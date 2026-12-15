@@ -1,0 +1,277 @@
+{
+  "case": "composer-btw-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f75f7927-9e5f-41e6-a869-336d666026e6",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the alternate screen",
+  "conditions": [
+    "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5. One interactive launch per run with a fresh home, profile, temporary directory and trusted workspace {ws}. The default fullscreen renderer starts in manual mode.",
+    "The harness seeds {profile}\\.claude.json with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for the workspace. {profile}\\settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The harness seeds {home}\\edit.py. The stand-in editor appends \" EDITED_PI\" to its last argument and logs that path in {home}\\edit.log.",
+    "The harness inherits no environment variables. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under {home}, TEMP and TMP are {home}\\temp, and CLAUDE_CONFIG_DIR is {profile}. PATH contains the Windows system directories and PowerShell. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND names an SSH stub.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. EDITOR and VISUAL both run {python} -I {home}\\edit.py.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} for the loopback mock Provider. HTTPS_PROXY and HTTP_PROXY point to the closed port at http://127.0.0.1:{proxyPort}. NO_PROXY=127.0.0.1,localhost.",
+    "The driver waits up to 90000 ms for the composer, sleeps 1500 ms and records the start snapshot. Text and keys use win32-input-mode records. The exit sequence is Ctrl+C twice, followed by a wait for exit of up to 20000 ms.",
+    "cx-btw ran inside a command sandbox. Type /btw side note SIGMA and press Enter. Wait 4000 ms, take snap-btw1, press Escape and wait 500 ms. Type Hold on. and press Enter. The mock answers BTW_SIGMA_REPLY, holds MAIN_TURN_DONE for 6000 ms and answers BTW_TAU_REPLY.",
+    "In run-1 sleep 1000 ms after submitting Hold on., type /btw side note TAU and press Enter separately. Sleep 600 ms before snap-btw2-now. In run-2 send \"/btw side note TAU\r\" in one write after submitting Hold on., then take snap-btw2-now.",
+    "Wait up to 20000 ms for MAIN_TURN_DONE, sleep 3000 ms and take snap-btw2-after. Only run-2 sends Escape and waits 300 ms before the exit keys."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "expected": {
+    "steps": [
+      {
+        "after": "snap-btw1",
+        "rows": {
+          "33": "",
+          "34": "{upperRuleFullWidth}",
+          "35": "  /btw side note SIGMA",
+          "36": "",
+          "37": "    BTW_SIGMA_REPLY",
+          "38": "",
+          "39": "  c to copy · f to fork · Esc to close"
+        }
+      },
+      {
+        "after": "esc-btw1",
+        "rows": {
+          "35": "",
+          "36": "{ruleFullWidth}",
+          "37": "❯",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        "drawnCursor": [37, 2]
+      },
+      {
+        "after": "submit-main",
+        "rows": {
+          "6": "❯ Hold on.",
+          "8": "",
+          "34": "{spinner} {verb}…",
+          "37": "❯",
+          "39": "  ⏸ manual mode on · esc to interrupt"
+        },
+        "drawnCursor": [37, 2]
+      },
+      {
+        "after": "snap-btw2-now",
+        "rows": {
+          "6": "❯ Hold on.",
+          "8": "● MAIN_TURN_DONE",
+          "10": "✻ {pastVerb} for 6s · done {clock}",
+          "33": "{upperRuleFullWidth}",
+          "34": "  /btw side note SIGMA",
+          "35": "  /btw side note TAU",
+          "36": "",
+          "37": "    BTW_TAU_REPLY",
+          "38": "",
+          "39": "  ⇧←/→ to browse · c to copy · f to fork · x to clear history · Esc to close"
+        },
+        "note": "This snapshot already shows the main reply. Both questions are visible, with the answer to TAU."
+      },
+      {
+        "after": "snap-btw2-after",
+        "rows": {
+          "6": "❯ Hold on.",
+          "8": "● MAIN_TURN_DONE",
+          "33": "{upperRuleFullWidth}",
+          "34": "  /btw side note SIGMA",
+          "35": "  /btw side note TAU",
+          "36": "",
+          "37": "    BTW_TAU_REPLY",
+          "38": "",
+          "39": "  ⇧←/→ to browse · c to copy · f to fork · x to clear history · Esc to close"
+        }
+      },
+      {
+        "after": "esc-btw2",
+        "rows": {
+          "6": "❯ Hold on.",
+          "8": "● MAIN_TURN_DONE",
+          "35": "",
+          "36": "{ruleFullWidth}",
+          "37": "❯",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        "drawnCursor": [37, 2],
+        "note": "Escape closes the overlay in run-2."
+      }
+    ],
+    "requests": [
+      {
+        "model": "claude-opus-5-5",
+        "history": [
+          {
+            "role": "user",
+            "text": ["{sideQuestionReminder}", "side note SIGMA"]
+          },
+          {
+            "role": "system",
+            "text": "{date}"
+          }
+        ],
+        "stream": true,
+        "systemCharacters": [70, 57, 7374],
+        "textCharacters": {
+          "sideQuestionReminder": 1326,
+          "date": 27
+        },
+        "markers": ["side question"],
+        "ends": [
+          {
+            "type": "response",
+            "status": 200,
+            "events": 6
+          }
+        ]
+      },
+      {
+        "model": "claude-opus-5-5",
+        "history": [
+          {
+            "role": "user",
+            "text": ["{systemReminder}", "Hold on."]
+          },
+          {
+            "role": "system",
+            "text": ["{environment}"]
+          }
+        ],
+        "stream": true,
+        "systemCharacters": [70, 57, 7374],
+        "textCharacters": {
+          "systemReminder": 580,
+          "environment": 10361
+        },
+        "delayMs": 6000,
+        "ends": [
+          {
+            "type": "response",
+            "status": 200,
+            "events": 6
+          }
+        ]
+      },
+      {
+        "model": "claude-opus-5-5",
+        "history": [
+          {
+            "role": "user",
+            "text": ["{systemReminder}", "Hold on.\n", "side note SIGMA"]
+          },
+          {
+            "role": "system",
+            "text": "{environment}"
+          },
+          {
+            "role": "assistant",
+            "text": ["BTW_SIGMA_REPLY"]
+          },
+          {
+            "role": "user",
+            "text": ["{sideQuestionReminder}", "side note TAU"]
+          }
+        ],
+        "stream": true,
+        "systemCharacters": [70, 57, 7374],
+        "textCharacters": {
+          "systemReminder": 580,
+          "environment": 10361,
+          "sideQuestionReminder": 1326
+        },
+        "markers": ["side question"],
+        "ends": [
+          {
+            "type": "response",
+            "status": 200,
+            "events": 6
+          }
+        ]
+      }
+    ],
+    "observed": "In run-2 the mock received request 3 while it held request 2. The first event for request 2 came 1919 ms after request 3 arrived. Request 3 completed first. Its initial user message includes Hold on. with a trailing LF and the earlier SIGMA question. The earlier side answer precedes the new reminder and TAU question.",
+    "negativePath": {
+      "run": "run-1",
+      "note": "The mock received request 3 after replying to request 2. MAIN_TURN_DONE was already in the history. Requests 1 and 2 had the same roles, text layout and lengths as in run-2.",
+      "requests": [
+        {
+          "model": "claude-opus-5-5",
+          "history": [
+            {
+              "role": "user",
+              "text": ["{systemReminder}", "Hold on."]
+            },
+            {
+              "role": "system",
+              "text": "{environment}"
+            },
+            {
+              "role": "assistant",
+              "text": ["MAIN_TURN_DONE"]
+            },
+            {
+              "role": "user",
+              "text": "side note SIGMA"
+            },
+            {
+              "role": "assistant",
+              "text": ["BTW_SIGMA_REPLY"]
+            },
+            {
+              "role": "user",
+              "text": ["{sideQuestionReminder}", "side note TAU"]
+            }
+          ],
+          "stream": true,
+          "systemCharacters": [70, 57, 7374],
+          "textCharacters": {
+            "systemReminder": 580,
+            "environment": 10361,
+            "sideQuestionReminder": 1326
+          },
+          "markers": ["side question"],
+          "ends": [
+            {
+              "type": "response",
+              "status": 200,
+              "events": 6
+            }
+          ]
+        }
+      ]
+    },
+    "files": {
+      "history": {
+        "path": "{profile}\\history.jsonl",
+        "keys": ["display", "pastedContents", "timestamp", "project", "sessionId"],
+        "display": ["/btw side note SIGMA", "Hold on.", "/btw side note TAU"]
+      },
+      "sessionFile": "In both runs the only user and assistant records in the project journal are Hold on. and MAIN_TURN_DONE."
+    },
+    "afterExit": "In run-1 the first Ctrl+C closed the overlay and the second showed the exit hint. The exit wait expired and the harness terminated the process (49374). Run-2 exited with code 0."
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code 2.1.337 is the captured product and version.",
+      "profile": "The seeded profile file is .claude.json. CLAUDE_CONFIG_DIR, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL name the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name its Provider.",
+      "model": "claude-opus-5-5 is the launch Model."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. {python} is the absolute path to the stand-in interpreter. Paths use backslashes.",
+    "{dummyKey} stands for the offline API key, {mockPort} for the loopback Provider port and {proxyPort} for the unused proxy port. WT_SESSION is recorded only as set.",
+    "Only listed rows are compared. Rows and columns count from zero. The after field names the capture step. The drawnCursor pair gives the row and column of the inverse cell. Compare U+00A0 as a space and ignore trailing spaces. {ruleFullWidth} is 120 copies of ─. {padToN} pads with spaces to column N.",
+    "{upperRuleFullWidth} is 120 copies of ▔.",
+    "{pastVerb} is the completion verb and {clock} the local completion time.",
+    "{spinner} is the animation cell and {verb} the spinner word.",
+    "Requests follow mock arrival order. Each history lists messages in wire order. The text field preserves the distinction between an array of text blocks and a string. Counts use Unicode code points before substitutions. The systemCharacters array follows the top-level system blocks. Each textCharacters entry names a placeholder in that request. {systemReminder} is the attribution reminder and {environment} the environment message. The markers array lists case text found in omitted prose.",
+    "{date} is the system message giving the date.",
+    "{sideQuestionReminder} is the leading <system-reminder> text block of each new side question. It contains the marker side question. The next block holds the question itself. Timing is observed on the mock clock.",
+    "The Opus requests carry the same tools in the same order as expected.tools in fixtures/terminal/composer-shell-mode-120x40.json."
+  ],
+  "coverage": "Two runs of cx-btw agreed on the two overlays, the final transcript rows, the input history and the three Opus requests by purpose. Only run-2 captured concurrent requests. Neither snap-btw2-now snapshot shows the overlay before the main reply. The overlay actions other than Escape were not exercised. Image paste and history search were not measured."
+}

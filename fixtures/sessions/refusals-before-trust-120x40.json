@@ -1,0 +1,249 @@
+{
+  "case": "refusals-before-trust-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "d9eba005-89a7-4135-9c10-2fb298e5d0bc",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Offline in a command sandbox. Each run has its own home, profile, app data, temporary directory and working directory {workspace}. inheritEnv is empty. PATH contains only Windows system directories. The mock Provider and the dead proxy use loopback. The workspace starts empty.",
+    "{profile}/.claude.json approves the last 20 characters of the dummy key in customApiKeyResponses.approved. The driver removed projects before launch.",
+    "{profile}/settings.json starts with {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Each -onb profile starts with hasCompletedOnboarding true and lastOnboardingVersion 2.1.337. Each -fresh profile starts with hasCompletedOnboarding false and no lastOnboardingVersion.",
+    "Only rbt-coll-onb and rbt-coll-fresh seed {profile}/projects/{projectKey}/{V}.jsonl. The driver copied the 29-line transcript of fixtures/sessions/trusted-refusals-120x40.json launches[0].steps[1].sessionFile with the workspace path, project key and {U} replaced for the local workspace and {V}.",
+    "The first wait was optional, up to 10000 ms in -onb and 12000 ms in -fresh. Keys follow the individual capture scenarios. All -onb runs also sent Ctrl+C twice after the process had exited."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--continue"],
+  "stdinUtf8": null,
+  "summary": "The three argument errors appear before either dialog. With --continue and an empty project, the missing conversation is reported only after accepting trust.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"],
+    "reply": "ok"
+  },
+  "variants": {
+    "rbt-nosp": {
+      "cases": ["rbt-nosp-onb", "rbt-nosp-fresh"],
+      "argv": ["--model", "claude-opus-5-5", "--no-session-persistence"],
+      "steps": [
+        {
+          "input": null,
+          "label": "first-screen",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "claude",
+          "cursor": { "row": 1, "col": 0, "visible": true },
+          "rows": { "0": "as fixtures/sessions/trusted-refusals-120x40.json launches[2].expected.mainScreenRows[0]" },
+          "length": 56,
+          "exitCode": 1,
+          "note": "Already exited. In -onb, before-trust and after-trust still show this diagnostic with Enter sent between them. In -fresh no keys were sent. No onboarding screen or trust dialog."
+        }
+      ],
+      "files": "Onboarding keys retain their seed state and projects is absent from .claude.json. No Session file."
+    },
+    "rbt-inval": {
+      "cases": ["rbt-inval-onb", "rbt-inval-fresh"],
+      "argv": ["--model", "claude-opus-5-5", "--session-id", "INVALID_SESSION_ID"],
+      "steps": [
+        {
+          "input": null,
+          "label": "first-screen",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "claude",
+          "cursor": { "row": 1, "col": 0, "visible": true },
+          "rows": { "0": "as fixtures/sessions/trusted-refusals-120x40.json launches[3].expected.mainScreenRows[0]" },
+          "length": 48,
+          "exitCode": 1,
+          "note": "Already exited. In -onb, before-trust and after-trust still show this diagnostic with Enter sent between them. In -fresh no keys were sent. No onboarding screen or trust dialog."
+        }
+      ],
+      "files": "Onboarding keys retain their seed state and projects is absent from .claude.json. No Session file."
+    },
+    "rbt-coll": {
+      "cases": ["rbt-coll-onb", "rbt-coll-fresh"],
+      "argv": ["--model", "claude-opus-5-5", "--session-id", "{V}"],
+      "steps": [
+        {
+          "input": null,
+          "label": "first-screen",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "claude",
+          "cursor": { "row": 1, "col": 0, "visible": true },
+          "rows": {
+            "0": "as fixtures/sessions/trusted-refusals-120x40.json launches[1].expected.mainScreenRows[0], using {V} for {U}"
+          },
+          "length": 73,
+          "exitCode": 1,
+          "note": "Already exited. In -onb, before-trust and after-trust still show this diagnostic with Enter sent between them. In -fresh no keys were sent. No onboarding screen or trust dialog."
+        }
+      ],
+      "files": "Onboarding keys retain their seed state and projects is absent from .claude.json. Only the seeded 29-line transcript remains, byte-identical to the adjusted seed."
+    },
+    "rbt-cont-onb": {
+      "argv": ["--model", "claude-opus-5-5", "--continue"],
+      "steps": [
+        {
+          "input": null,
+          "label": "first-screen",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "claude",
+          "cursor": { "row": 16, "col": 33, "visible": false },
+          "rows": "as fixtures/sessions/tty-resume-unknown-id-120x40.json variants.untrusted.steps[0].rows with Claude Code on row 9 and {workspace} in Windows backslash form on row 4. Same screen at before-trust."
+        }
+      ],
+      "runs": [
+        {
+          "n": 1,
+          "steps": [
+            {
+              "input": {
+                "keys": ["Enter"]
+              },
+              "label": "after-trust",
+              "outcome": { "settledBy": "quiet" },
+              "buffer": "main",
+              "title": "",
+              "cursor": { "row": 20, "col": 0, "visible": true },
+              "rows": "The dialog remains with rows 18 and 19 added as in fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json screens.trustNoUserHooksFinal.rows.",
+              "exitCode": 1,
+              "note": "Enter confirms the default No, exit. No missing-conversation message appears."
+            }
+          ],
+          "files": "No projects key in .claude.json. No Session file."
+        },
+        {
+          "n": 2,
+          "steps": [
+            {
+              "input": {
+                "keys": ["Down"]
+              },
+              "label": "trust-down",
+              "outcome": { "settledBy": "quiet" },
+              "buffer": "main",
+              "title": "claude",
+              "cursor": { "row": 14, "col": 2, "visible": false },
+              "rows": "as fixtures/sessions/tty-resume-unknown-id-120x40.json variants.untrusted.steps[1].rows",
+              "note": "Down focuses Yes, I trust this folder on row 14."
+            },
+            {
+              "input": {
+                "keys": ["Enter"]
+              },
+              "label": "after-trust",
+              "outcome": { "settledBy": "quiet" },
+              "buffer": "main",
+              "title": "claude",
+              "cursor": { "row": 1, "col": 0, "visible": true },
+              "rows": "only row 0 as fixtures/sessions/resume-picker-and-continue-120x40.json launches[7].expected.rows",
+              "exitCode": 1
+            }
+          ],
+          "files": "projects[{workspaceFwd}].hasTrustDialogAccepted true as in fixtures/sessions/tty-resume-unknown-id-120x40.json variants.untrusted.files. No Session file."
+        }
+      ]
+    },
+    "rbt-cont-fresh": {
+      "argv": ["--model", "claude-opus-5-5", "--continue"],
+      "steps": [
+        {
+          "input": null,
+          "label": "first-screen",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "claude",
+          "cursor": { "row": 36, "col": 52, "visible": false },
+          "rows": "as fixtures/terminal/first-run-120x40.json launches[0].steps[0].expect.rows with Claude Code v2.1.337. Auto is selected on row 22. Row 33 includes Hello, Claude!"
+        },
+        {
+          "input": {
+            "keys": ["Enter"]
+          },
+          "label": "security-screen",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "claude",
+          "cursor": { "row": 37, "col": 119, "visible": false },
+          "rows": "Welcome stays on row 0. Rows 17–26 as fixtures/terminal/first-run-120x40.json launches[0].steps[5].expect.rows with Claude and https://code.claude.com/docs/en/security. No sign-in or key prompt between the two screens."
+        },
+        {
+          "input": {
+            "keys": ["Enter"]
+          },
+          "label": "after-onboarding",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "claude",
+          "cursor": { "row": 16, "col": 33, "visible": false },
+          "rows": "as fixtures/sessions/tty-resume-unknown-id-120x40.json variants.untrusted.steps[0].rows with Claude Code on row 9 and {workspace} in Windows backslash form on row 4. Same screen at before-trust."
+        },
+        {
+          "input": {
+            "keys": ["Down"]
+          },
+          "label": "trust-down",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "claude",
+          "cursor": { "row": 14, "col": 2, "visible": false },
+          "rows": "as fixtures/sessions/tty-resume-unknown-id-120x40.json variants.untrusted.steps[1].rows"
+        },
+        {
+          "input": {
+            "keys": ["Enter"]
+          },
+          "label": "after-trust",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "claude",
+          "cursor": { "row": 1, "col": 0, "visible": true },
+          "rows": "only row 0 as fixtures/sessions/resume-picker-and-continue-120x40.json launches[7].expected.rows",
+          "exitCode": 1
+        }
+      ],
+      "files": "Run 3 leaves hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\" and projects[{workspaceFwd}].hasTrustDialogAccepted true in .claude.json. No Session file."
+    }
+  },
+  "expected": {
+    "providerRequests": 0,
+    "files": "Every run left a .claude.json backup. No run created a new project transcript."
+  },
+  "identity": {
+    "undecided": {
+      "title": "claude on first-screen and after acceptance. Declining clears it.",
+      "onboarding": "Welcome to Claude Code v2.1.337 on row 0, Claude in the theme preview and security notes, code.claude.com on row 24 of the notes.",
+      "trust": "Claude Code on row 9 and in the refusal on row 18, claude on row 19.",
+      "model": "claude-opus-5-5 in argv and mock target."
+    }
+  },
+  "normalizations": [
+    "{workspace} and {profile} are the absolute workspace and configuration paths under the run’s home. {workspaceFwd} is {workspace} with forward slashes. {projectKey} is the workspace directory name under projects, as in fixtures/sessions/print-create.json expected.sessionFile.projectKey.",
+    "{dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the approved key, the mock and dead proxy ports and WT_SESSION. {sshStub} stands for the harness SSH stub command.",
+    "{V} is the collision UUID in both profiles. {U} denotes the distinct ID of the original seed. Lengths use the 36-character ID.",
+    "Rows and columns are zero-based. Array indexes in fixture references start at 0."
+  ],
+  "coverage": "Nine of eleven attempts completed. The harness stopped rbt-cont-fresh runs 1 and 2. Each of the three argument errors ran once per profile state. Each pair agreed with the trusted diagnostic, title, cursor and exit after ID substitution. Both rbt-cont-onb runs agreed through before-trust, then declined (run 1) or accepted (run 2). All three rbt-cont-fresh attempts agreed on first-screen. Run 1 sent no keys. Run 2 sent Enter once and its after-onboarding matched run 3’s security-screen. Both timed out waiting for exit and were terminated by the harness (49374), leaving onboarding false, no version, no projects key, one key file under sessions/ and no transcript. Their natural exits are not covered. Only run 3 completed the listed sequence."
+}

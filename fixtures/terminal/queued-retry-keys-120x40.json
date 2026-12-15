@@ -1,0 +1,591 @@
+{
+  "case": "queued-retry-keys-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "d38136c2-517b-4f53-804c-0636cd21724c",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "Measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, temporary directory and trusted workspace. The profile is onboarded. Its settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The scenario inherits no environment variables. HOME and USERPROFILE point to the run home, CLAUDE_CONFIG_DIR to its profile, TEMP and TMP to its temp directory. The working directory is its ws subdirectory. WT_SESSION is set. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND uses the harness stub.",
+    "The loopback Python mock reads one queued script per main request in order. Its arguments describe the queue and routing from the case and captures. Title requests get ok. ANTHROPIC_BASE_URL points at the mock and ANTHROPIC_API_KEY holds a dummy key. The default renderer starts in manual mode. The driver waits for the composer and sleeps 1500 ms before start.",
+    "After a retry match and 500 ms the driver types and submits QUEUE_WAITING. It sleeps 1000 ms before queued and another 1000 ms after the key step."
+  ],
+  "provider": {
+    "tool": "pymock_c05b.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "scripts": {
+    "queued-retry-up-queue-1": "@header retry-after: 10\n@status 529\n{\"type\": \"error\", \"error\": {\"type\": \"overloaded_error\", \"message\": \"QUEUE_RETRY\"}}",
+    "queued-retry-up-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_qr_u1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"QUEUE_ONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "queued-retry-up-queue-3": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_qr_u2\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"QUEUE_TWO\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "queued-retry-esc-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_qr_e1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"QUEUE_ONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "queued-retry-esc-queue-3": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_qr_e2\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"QUEUE_TWO\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  },
+  "variants": [
+    {
+      "variant": "queued-retry-up",
+      "runs": [
+        "queued-retry-up/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:queued-retry-up-queue-1}",
+        "--queue-events",
+        "{script:queued-retry-up-queue-2}",
+        "--queue-events",
+        "{script:queued-retry-up-queue-3}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-active"
+          ],
+          "input": {
+            "text": "QUEUE_ACTIVE",
+            "atMs": 5532
+          }
+        },
+        {
+          "labels": [
+            "submit-active"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5958
+          }
+        },
+        {
+          "labels": [
+            "type-q"
+          ],
+          "input": {
+            "text": "QUEUE_WAITING",
+            "atMs": 7440
+          }
+        },
+        {
+          "labels": [
+            "submit-q"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 7859
+          }
+        },
+        {
+          "labels": [
+            "queued"
+          ],
+          "rows": {
+            "6": "❯ QUEUE_ACTIVE",
+            "34": "as in fixtures/terminal/queued-input-during-529-wait-120x40.json#/variants/0/steps/4/rows/34 with {n} = 9",
+            "39": "as in fixtures/authorization/turn-keys-120x40.json#/cases/7/held/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 9843,
+          "note": "Rows 8, 9 and 37 follow fixtures/terminal/queued-input-during-529-wait-120x40.json#/expected/summary for one queued prompt (QUEUE_WAITING)."
+        },
+        {
+          "labels": [
+            "key-q"
+          ],
+          "input": {
+            "keys": [
+              "Up"
+            ],
+            "atMs": 9845
+          }
+        },
+        {
+          "labels": [
+            "queue-key"
+          ],
+          "rows": {
+            "8": "",
+            "9": "",
+            "34": "as in fixtures/terminal/queued-input-during-529-wait-120x40.json#/variants/0/steps/4/rows/34 with {n} = 7",
+            "37": "❯ QUEUE_WAITING",
+            "39": "as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 15
+          },
+          "cursor": {
+            "col": 27,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 11824
+        },
+        {
+          "labels": [
+            "after-retry"
+          ],
+          "rows": {
+            "8": "● QUEUE_ONE",
+            "10": "✻ Cogitated for 12s · done {clock}",
+            "34": "",
+            "35": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 15
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 20874
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 20876
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 21354
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 2,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 213,
+              "markers": [
+                "QUEUE_ACTIVE"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "QUEUE_ACTIVE"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 1",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7384
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10366,
+          "markers": []
+        },
+        "observedRequestMs": [
+          6113,
+          18032
+        ],
+        "observedGapsMs": [
+          11919
+        ],
+        "observedKeyTimes": [
+          {
+            "key": "Up",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 3732,
+            "stepEndFromFirstRequestMs": 4296,
+            "fromLastResponseMs": 3730
+          }
+        ],
+        "note": "Up moved the queued text into the composer. The second request retried only the active prompt. The draft remained after the reply.",
+        "exitCode": 0
+      }
+    },
+    {
+      "variant": "queued-retry-esc",
+      "runs": [
+        "queued-retry-esc/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:queued-retry-up-queue-1}",
+        "--queue-events",
+        "{script:queued-retry-esc-queue-2}",
+        "--queue-events",
+        "{script:queued-retry-esc-queue-3}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-active"
+          ],
+          "input": {
+            "text": "QUEUE_ACTIVE",
+            "atMs": 5421
+          }
+        },
+        {
+          "labels": [
+            "submit-active"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5832
+          }
+        },
+        {
+          "labels": [
+            "type-q"
+          ],
+          "input": {
+            "text": "QUEUE_WAITING",
+            "atMs": 7400
+          }
+        },
+        {
+          "labels": [
+            "submit-q"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 7811
+          }
+        },
+        {
+          "labels": [
+            "queued"
+          ],
+          "rows": {
+            "6": "❯ QUEUE_ACTIVE",
+            "34": "as in fixtures/terminal/queued-input-during-529-wait-120x40.json#/variants/0/steps/4/rows/34 with {n} = 6",
+            "39": "as in fixtures/authorization/turn-keys-120x40.json#/cases/7/held/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 27,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 10482,
+          "note": "Rows 8, 9 and 37 follow fixtures/terminal/queued-input-during-529-wait-120x40.json#/expected/summary for one queued prompt (QUEUE_WAITING)."
+        },
+        {
+          "labels": [
+            "key-q"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 10484
+          }
+        },
+        {
+          "labels": [
+            "queue-key"
+          ],
+          "rows": {
+            "8": "as in fixtures/terminal/esc-interrupt-then-second-prompt-120x40.json#/steps/2/rows/10",
+            "9": "",
+            "10": "❯ QUEUE_WAITING",
+            "12": "● QUEUE_ONE",
+            "14": "✻ Cooked for 0s · done {clock}",
+            "34": "",
+            "35": "",
+            "37": "as in fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows/37",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 12518
+        },
+        {
+          "labels": [
+            "after-retry"
+          ],
+          "rows": {},
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 15346
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 15347
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 15826
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 2,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 213,
+              "markers": [
+                "QUEUE_ACTIVE"
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 214,
+              "markers": [
+                "QUEUE_WAITING"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "QUEUE_ACTIVE"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "QUEUE_ACTIVE\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/3/history/3/text/0"
+                  },
+                  {
+                    "type": "text",
+                    "text": "QUEUE_WAITING"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7386
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10367,
+          "markers": []
+        },
+        "observedRequestMs": [
+          6006,
+          10645
+        ],
+        "observedGapsMs": [
+          4640
+        ],
+        "observedKeyTimes": [
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 4478,
+            "stepEndFromFirstRequestMs": 5087,
+            "fromLastResponseMs": 4477
+          }
+        ],
+        "note": "Escape interrupted the wait. The second request carried both prompts in one user message with the interruption marker between them.",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "initialRows": "Launch 1 starts with fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows except for row 3 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/steps/0/rows/3 and row 39 as in fixtures/terminal/model-origin-display.json#/cases/0/composer/rows/39.",
+    "titleRequest": "Model and response as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/0. Title requests use the separate ok reply. Their sequence numbers include all requests.",
+    "tools": "Every main request uses the order in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/requests/0/tools.",
+    "toolDescriptionCharacters": "as in fixtures/terminal/draft-escape-120x40.json#/expected/toolDescriptionCharacters",
+    "files": {
+      "workspace": "as in fixtures/terminal/esc-before-first-event-120x40.json#/expected/files/workspace"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code in the referenced header and the title model in fixtures/terminal/stream-two-chunks-120x40.json#/identity/undecided/titleRequest.",
+      "interruptionText": "Claude in fixtures/terminal/esc-interrupt-then-second-prompt-120x40.json#/steps/2/rows/10",
+      "marker": "The user interruption marker is the block at fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/3/history/3/text/0"
+    }
+  },
+  "normalizations": [
+    "{out} is the run output directory. {mockPort} is the loopback mock port. {providerPlan} expands to the variant arguments. Each {script:NAME} names the corresponding scripts entry in queue order, including unused replies. The mock substitutes the requested model for {{model}}.",
+    "Requests and providerRequests count main requests only, starting at 1. Message and block indexes start at 0. observedRequestMs gives approximate arrival times from the first launch using the mock wall clock and process creation time. observedGapsMs uses consecutive arrival times on the mock monotonic clock. Times are observed milliseconds, not compared.",
+    "For each main request, prose gives character counts before normalization. systemCharacters follows system[].text in order. {attributionReminder} is messages[0].content[0].text. {environment} is messages[1].content[0].text or the later string content. Tool description counts use zero-based paths from the request root. None of these texts contains a case marker.",
+    "Input atMs is the write in the capture input log. Snapshot and step times use the capture clock. Relative key times use process creation plus capture time against mock wall times and are approximate. Step end includes settling.",
+    "Rows are zero-based changes from the initial frame or the preceding listed screen in each launch. U+00A0 and space compare alike in row references. Empty strings clear rows. Trailing spaces are ignored. References use a fixture path and JSON Pointer. drawnCursor is the inverse composer cell. cursor is the terminal cursor from the snapshot. {clock} replaces local time. For title requests systemCharacters follows system[].text and the marker list belongs to the user block. Tool cache_control is omitted.",
+    "{n} is the observed whole-second retry countdown."
+  ],
+  "coverage": "One run per key. Both queued one prompt during the first wait. No send-now or multiple queued prompts."
+}

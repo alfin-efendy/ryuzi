@@ -1,0 +1,158 @@
+{
+  "case": "composer-shell-long-output-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "06dbb2b1-156c-464a-bf2e-a9aa8cf50a15",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. Each launch has a fresh home, onboarded profile, app data and temporary directory. The trusted workspace {ws} starts empty. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Fullscreen with a loopback mock Provider, dead loopback proxy and telemetry off. No non-loopback connections or leftover processes recorded. Run 1 was inside a command sandbox and run 2 outside it, with the same offline harness. The steps below describe run 2.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} with the prefix sk-ant-api03- and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. HTTP_PROXY and HTTPS_PROXY point to http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND='{sh}' '{sshStub}'.",
+    "After the composer appeared, a 1500 ms wait preceded the start snapshot. Initial footer as in fixtures/selection/model-command-result-rows-120x40.json cases[0].steps[0].rows.39. Keys use win32-input-mode records. After the last snapshot send Ctrl+C twice and wait for exit.",
+    "Type ! and wait 400 ms before typing the command. After Enter wait for LINE_300, then 2500 ms before snap-cmd. After the follow-up Enter the scenario waited for the first reply marker and then 1500 ms."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ]
+  },
+  "scripts": [
+    { "id": "msg_c2_lg_1", "text": "LONG_REPLY", "request": 1 },
+    { "id": "msg_c2_lg_2", "text": "LONG_EXTRA", "request": 3 }
+  ],
+  "steps": [
+    { "input": { "text": "!" } },
+    {
+      "input": { "text": "{python} -I -c \"for i in range(1,301): print(f'LINE_{i:03d}')\"", "keys": ["Enter"] },
+      "rows": {
+        "0": "     LINE_270",
+        "1": "     LINE_271",
+        "2": "     LINE_272",
+        "3": "     LINE_273",
+        "4": "     LINE_274",
+        "5": "     LINE_275",
+        "6": "     LINE_276",
+        "7": "     LINE_277",
+        "8": "     LINE_278",
+        "9": "     LINE_279",
+        "10": "     LINE_280",
+        "11": "     LINE_281",
+        "12": "     LINE_282",
+        "13": "     LINE_283",
+        "14": "     LINE_284",
+        "15": "     LINE_285",
+        "16": "     LINE_286",
+        "17": "     LINE_287",
+        "18": "     LINE_288",
+        "19": "     LINE_289",
+        "20": "     LINE_290",
+        "21": "     LINE_291",
+        "22": "     LINE_292",
+        "23": "     LINE_293",
+        "24": "     LINE_294",
+        "25": "     LINE_295",
+        "26": "     LINE_296",
+        "27": "     LINE_297",
+        "28": "     LINE_298",
+        "29": "     LINE_299",
+        "30": "     LINE_300",
+        "32": "● LONG_REPLY"
+      },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "Rows 0 through 30 hold 31 consecutive lines. No row reports omitted output.",
+      "provider": "Request 1 carries the command and its output before the follow-up prompt."
+    },
+    {
+      "input": { "text": "What did I run?", "keys": ["Enter"] },
+      "rows": {
+        "0": "     LINE_276",
+        "24": "     LINE_300",
+        "26": "● LONG_REPLY",
+        "30": "❯ What did I run?",
+        "32": "● LONG_EXTRA"
+      },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "The tail now starts at LINE_276 and ends at LINE_300 on row 24."
+    }
+  ],
+  "expected": {
+    "providerRequests": 3,
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools. Input keys, types and description lengths as in fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.",
+    "systemCharacters": [70, 57, 7378],
+    "reminder": { "place": "Each main request, messages[0].content[0], system-reminder", "characters": 580 },
+    "firstRequest": {
+      "message": 0,
+      "role": "user",
+      "input": {
+        "block": 1,
+        "type": "text",
+        "text": "<bash-input>{python} -I -c \"for i in range(1,301): print(f'LINE_{i:03d}')\"</bash-input>\n",
+        "characters": 131
+      },
+      "output": {
+        "block": 2,
+        "type": "text",
+        "characters": 3052,
+        "first80": "<bash-stdout>LINE_001\r\nLINE_002\r\nLINE_003\r\nLINE_004\r\nLINE_005\r\nLINE_006\r\nLINE_00",
+        "last80": "\nLINE_297\r\nLINE_298\r\nLINE_299\r\nLINE_300</bash-stdout><bash-stderr></bash-stderr>",
+        "lines": "All 300 values from LINE_001 through LINE_300 in order, separated by CRLF, with no line ending after LINE_300. The stderr element is empty."
+      },
+      "system": "messages[1].content[0] is a 27-character system date notice."
+    },
+    "secondRequest": {
+      "titleRequest": "fixtures/selection/session-naming-key-form-120x40.json cases[0].steps[1].requestsByKeyForm.api03[0] (session naming, no queued reply consumed)",
+      "systemCharacters": [70, 57, 3059],
+      "message": 0,
+      "block": 0,
+      "characters": 216,
+      "marker": "What did I run?",
+      "reply": "ok"
+    },
+    "thirdRequest": {
+      "messageRoles": ["user", "system", "assistant", "user", "system"],
+      "messages": [
+        "messages[0] repeats the three text blocks of request 1.",
+        "messages[1] repeats the date as a string.",
+        { "message": 2, "block": 0, "type": "text", "text": "LONG_REPLY" },
+        { "message": 3, "content": "What did I run?" },
+        { "message": 4, "block": 0, "characters": 10334, "marker": "# Environment" }
+      ]
+    },
+    "exitCode": 0,
+    "files": {
+      "workspace": "No entries.",
+      "profile": "The display values of history.jsonl are listed in file order. Other fields as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.files.added[0]. One Session journal under projects/.",
+      "history": ["!{python} -I -c \"for i in range(1,301): print(f'LINE_{i:03d}')\"", "What did I run?"]
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 in the opening header. The model ID in argv and provider.args is the captured value.",
+      "titleRequest": "The title model is recorded in fixtures/selection/session-naming-key-form-120x40.json cases[0].steps[1].requestsByKeyForm.api03[0].",
+      "request": "The system blocks name Claude Code and Anthropic. The opening reminder names Claude Code. Only lengths are recorded for this prose.",
+      "environment": "The environment text names Claude, Claude Code and Anthropic."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile subdirectory and {temp} its temp subdirectory. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the API key, loopback ports and terminal identifier. {sh} and {sshStub} stand for the shell and the probe’s SSH stub, both with forward slashes.",
+    "Rows, columns, messages and blocks start at zero. Requests start at one. Only the named rows are compared. U+00A0 is a space and trailing spaces are trimmed. drawnCursor is the inverse cell. {padToN} pads to column N and {ruleFullWidth} is 120 horizontal strokes.",
+    "{python} replaces the 51-character absolute path to the interpreter, with forward slashes. Columns are measured before substitution.",
+    "scripts lists the queued text replies in file order. A null request means the reply was unused. systemCharacters counts Unicode characters in each main request’s system blocks before substitution. Waits are configured pauses unless identified as capture times.",
+    "Lengths count Unicode characters in the original request before path or identifier substitutions. A numbered block is an element of the message content array."
+  ],
+  "coverage": "c2-long — Two runs agreed on the initial composer and the input through the first Enter. Only run 2 outside the command sandbox measured a working shell. Run 1 could not start it. The complete 300-line output is verified in both main requests. Only LINE_268 through LINE_300 occur in raw terminal output. The settled snap-cmd starts at LINE_270. Display of all 300 lines, scrollback and output above 300 lines are unverified."
+}

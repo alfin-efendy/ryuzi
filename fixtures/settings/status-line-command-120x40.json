@@ -1,0 +1,494 @@
+{
+  "case": "status-line-command-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "112d247e-a595-40a0-9d76-c7a1679adc1f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (SHA-256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "In run 3 the status line command received JSON at startup in both cases and again after the reply in pn-statusline. Each output line moved the composer up one row. The third line ended in an ellipsis at column 117.",
+  "conditions": [
+    "Fullscreen. Fresh home per launch, {ws} under {home}. The profile starts with .claude.json holding hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key suffix approved and hasTrustDialogAccepted true for this workspace.",
+    "No inherited environment. PATH contains Windows system directories, Wbem and Windows PowerShell. AppData and temporary directories are under {home}. Git is limited to file transport with terminal prompts off and an SSH stub. The mock Provider and dead proxy are on loopback. No non-loopback connection was recorded.",
+    "User settings are given in the cases. The driver waits for the composer, then waits 1500 ms before the start snapshot. It ends each launch with Ctrl+C twice.",
+    "pn-statusline and pn-statusline-two ran twice in a command sandbox. Git Bash could not start the helper there. Both were repeated with the same harness outside that sandbox in run 3. The screens and stdin records below are from run 3.",
+    "User settings are in {profile}\\settings.json. The helper {home}\\sl.py reads stdin to EOF, parses one JSON object, appends a summary to {home}\\sl-log.jsonl and prints each line in seed.printLines. In both cases run 1 used backslashes in the command and runs 2 and 3 used forward slashes.",
+    "For pn-statusline the driver waited for SL-REPLY-DONE and another 1500 ms. For pn-statusline-two the second snapshot followed another 1500 ms without input. The auxiliary pn-sl-diag launch used --debug inside the sandbox."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse"],
+    "titleReply": "ok",
+    "replies": {
+      "pn-statusline": "SL-REPLY-DONE",
+      "pn-statusline-two": "SL2-DONE",
+      "pn-sl-diag": "SL-DIAG-DONE"
+    }
+  },
+  "screens": {
+    "oneLine": {
+      "case": "pn-statusline",
+      "step": "start",
+      "cursor": "hidden",
+      "inverse": [
+        [36, 2, 3]
+      ],
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "34": "                                                                                                    ◐ medium · /effort",
+        "35": "{boxRule}",
+        "36": "❯\u00a0",
+        "37": "{boxRule}",
+        "38": "  SL_ROW_PHI",
+        "39": "  ⏸ manual mode on · ← for agents"
+      }
+    },
+    "afterReply": {
+      "case": "pn-statusline",
+      "step": "prompt-1",
+      "cursor": "hidden",
+      "inverse": [
+        [36, 2, 3]
+      ],
+      "rows": {
+        "6": "❯ Hello there.",
+        "8": "● SL-REPLY-DONE",
+        "10": "✻ {pastVerb} for 0s · done {clock}",
+        "34": "                                                                                                    ◐ medium · /effort",
+        "35": "{boxRule}",
+        "36": "❯\u00a0",
+        "37": "{boxRule}",
+        "38": "  SL_ROW_PHI",
+        "39": "  ⏸ manual mode on · ← for agents"
+      }
+    },
+    "threeLines": {
+      "case": "pn-statusline-two",
+      "step": "start",
+      "cursor": "hidden",
+      "inverse": [
+        [34, 2, 3]
+      ],
+      "rows": {
+        "32": "                                                                                                    ◐ medium · /effort",
+        "33": "{boxRule}",
+        "34": "❯\u00a0",
+        "35": "{boxRule}",
+        "36": "  SL_ONE",
+        "37": "  SL_TWO",
+        "38": "  00abcdefgh01abcdefgh02abcdefgh03abcdefgh04abcdefgh05abcdefgh06abcdefgh07abcdefgh08abcdefgh09abcdefgh10abcdefgh11abc…",
+        "39": "  ⏸ manual mode on · ← for agents"
+      }
+    }
+  },
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "pn-statusline",
+      "seed": {
+        "user": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "{python} -I {homeFwd}/sl.py"
+          }
+        },
+        "run1Command": "{pythonWin} -I {home}\\sl.py",
+        "printLines": ["SL_ROW_PHI"]
+      },
+      "steps": "start, type 'Hello there.', Enter, prompt-1, Ctrl+C twice",
+      "requests": [
+        {
+          "request": 1,
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "systemTextChars": [70, 57, 3059],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 213,
+                  "markers": ["Hello there."]
+                }
+              ]
+            }
+          ],
+          "tools": []
+        },
+        {
+          "request": 2,
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "systemTextChars": [70, 57, 7384],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 580
+                },
+                {
+                  "type": "text",
+                  "text": "Hello there."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 10366,
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ],
+              "output_config": {
+                "effort": "medium"
+              }
+            }
+          ],
+          "tools": "As in background/shell-no-output-and-stop-120x40.json under expected.tools."
+        }
+      ],
+      "files": {
+        "history": ["Hello there."],
+        "transcript": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl",
+        "{home}\\sl-log.jsonl": [
+          {
+            "raw_len": 1088,
+            "keys": [
+              "session_id",
+              "transcript_path",
+              "cwd",
+              "effort",
+              "model",
+              "workspace",
+              "version",
+              "output_style",
+              "cost",
+              "context_window",
+              "exceeds_200k_tokens",
+              "fast_mode",
+              "thinking"
+            ],
+            "short": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{profile}\\projec...",
+              "cwd": "{ws}",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "{ws}",
+                "project_dir": "{ws}",
+                "added_dirs": "list"
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 488,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          },
+          {
+            "raw_len": 1532,
+            "keys": [
+              "session_id",
+              "transcript_path",
+              "cwd",
+              "prompt_id",
+              "effort",
+              "model",
+              "workspace",
+              "version",
+              "output_style",
+              "cost",
+              "context_window",
+              "exceeds_200k_tokens",
+              "prompt_cache",
+              "fast_mode",
+              "thinking"
+            ],
+            "short": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{profile}\\projec...",
+              "cwd": "{ws}",
+              "prompt_id": "{promptId}",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "{ws}",
+                "project_dir": "{ws}",
+                "added_dirs": "list"
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0.00015170000000000003,
+                "total_duration_ms": 5044,
+                "total_api_duration_ms": 122,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 12,
+                "total_output_tokens": 5,
+                "context_window_size": 1000000,
+                "current_usage": {
+                  "_keys": ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
+                },
+                "used_percentage": 0,
+                "remaining_percentage": 100
+              },
+              "exceeds_200k_tokens": false,
+              "prompt_cache": {
+                "warm": false,
+                "caching_observed": false,
+                "ttl": "5m",
+                "expires_at": null,
+                "requests": 1,
+                "misses": 0,
+                "expected_rebuilds": 0,
+                "hit_ratio": 0,
+                "cache_write_tokens": 0,
+                "miss_recache_tokens": 0,
+                "last_miss_at": null,
+                "last_miss_cause": null,
+                "miss_causes": {
+                  "_keys": []
+                },
+                "recache_tokens_if_cold": 12
+              },
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          }
+        ]
+      },
+      "result": "One invocation at startup and one after the reply. Row 38 shows the same marker in both snapshots."
+    },
+    {
+      "name": "pn-statusline-two",
+      "seed": {
+        "user": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "statusLine": {
+            "type": "command",
+            "command": "{python} -I {homeFwd}/sl.py"
+          }
+        },
+        "run1Command": "{pythonWin} -I {home}\\sl.py",
+        "printLines": ["SL_ONE", "SL_TWO", "00abcdefgh01abcdefgh02abcdefgh03abcdefgh04abcdefgh05abcdefgh06abcdefgh07abcdefgh08abcdefgh09abcdefgh10abcdefgh11abcdefgh12abcdefgh13abcdefgh14abcdefgh15abcdefgh16abcdefgh17abcdefgh18abcdefgh19abcdefgh"]
+      },
+      "steps": "start, after-start, Ctrl+C twice",
+      "requests": [],
+      "files": {
+        "history": [],
+        "transcript": null,
+        "{home}\\sl-log.jsonl": [
+          {
+            "raw_len": 1108,
+            "keys": [
+              "session_id",
+              "transcript_path",
+              "cwd",
+              "effort",
+              "model",
+              "workspace",
+              "version",
+              "output_style",
+              "cost",
+              "context_window",
+              "exceeds_200k_tokens",
+              "fast_mode",
+              "thinking"
+            ],
+            "short": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{profile}\\pr...",
+              "cwd": "{ws}",
+              "effort": {
+                "level": "medium"
+              },
+              "model": {
+                "id": "claude-opus-5-5",
+                "display_name": "Opus 5.5"
+              },
+              "workspace": {
+                "current_dir": "{ws}",
+                "project_dir": "{ws}",
+                "added_dirs": "list"
+              },
+              "version": "2.1.337",
+              "output_style": {
+                "name": "default"
+              },
+              "cost": {
+                "total_cost_usd": 0,
+                "total_duration_ms": 450,
+                "total_api_duration_ms": 0,
+                "total_lines_added": 0,
+                "total_lines_removed": 0
+              },
+              "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+              },
+              "exceeds_200k_tokens": false,
+              "fast_mode": false,
+              "thinking": {
+                "enabled": true
+              }
+            }
+          }
+        ]
+      },
+      "result": "One startup invocation. The after-start snapshot repeats threeLines. The last line shows two spaces, the first 115 characters and an ellipsis at column 117."
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "historyKeys": ["display", "pastedContents", "timestamp", "project", "sessionId"],
+    "helperLogKeys": ["t", "raw_len", "keys", "short"],
+    "files": "The profile contains .claude.json and one backup. settings.json keeps its seeded values. The helper remains in the run root.",
+    "placement": "The composer starts on row 36 without statusLine in pn-config. Each displayed line moves it up one row in these snapshots. The lower rule precedes the first output row. One line puts the upper rule on row 35 and three put it on row 33. The idle footer stays on row 39 without the shortcuts hint."
+  },
+  "negativePaths": [
+    {
+      "runs": "pn-statusline and pn-statusline-two, runs 1 and 2",
+      "observed": "No sl-log.jsonl or marker rows. The composer spans rows 35–37 with row 38 blank in both snapshots of each launch."
+    },
+    {
+      "name": "pn-sl-diag",
+      "argv": ["--model", "claude-opus-5-5", "--debug"],
+      "seed": "The one-line helper and forward-slash command of pn-statusline run 2.",
+      "steps": "start, type 'Hello.', Enter, wait for SL-DIAG-DONE, Ctrl+C twice",
+      "requests": [
+        {
+          "request": 1,
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "systemTextChars": [70, 57, 7378],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 580
+                },
+                {
+                  "type": "text",
+                  "text": "Hello."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 10363,
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ],
+              "output_config": {
+                "effort": "medium"
+              }
+            }
+          ],
+          "tools": "As in background/shell-no-output-and-stop-120x40.json under expected.tools."
+        }
+      ],
+      "observed": "No sl-log.jsonl. The profile debug log records two StatusLine stderr events from Bash and one explicit completion with status 66."
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "header": "Claude Code on row 1 and Opus 5.5 · API Usage Billing on row 2.",
+      "model": "claude-opus-5-5 and Opus 5.5 are the comparator’s model names. The title request uses claude-haiku-5-5."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} its ws directory and {profile} its profile directory. {dummyKey} replaces the mock credential. {mockPort} and {proxyPort} replace the loopback ports.",
+    "Rows use zero-based indices. Only the listed rows are compared, with trailing ASCII spaces removed and U+00A0 preserved. The cursor is hidden. Inverse spans use [row, first column, exclusive end].",
+    "{boxRule} is 120 copies of '─'. {pastVerb} is the varying Turn verb and {clock} the displayed completion time.",
+    "{projectKey} is the encoded workspace directory name and {sessionId} the session UUID. {promptId} replaces the prompt UUID. {homeFwd} is {home} with forward slashes. {python} and {pythonWin} are the Python executable with forward slashes and backslashes respectively.",
+    "The helper logs keys in input order. short preserves its own 80-character transcript_path prefix followed by ... before path substitution. list names the type of added_dirs. _keys lists the captured keys of a nested object. The logger did not retain the elements or deeper values. raw_len and durations are observations only. The timestamp t is omitted from the records.",
+    "Request numbers start at 1. Message, content and system block indices start at 0. Lengths count Unicode characters before substitutions. The tools are in wire order.",
+    "provider.args gives the replay arguments for the captured queues. The captures omit the mock command line."
+  ],
+  "coverage": "Three runs each of pn-statusline and pn-statusline-two. All agreed on the footer, exit 0 and request counts per case (two and zero respectively). All three pn-statusline runs showed SL-REPLY-DONE. Both sandbox runs of each case left row 38 blank. Only run 3 of each produced helper input records and output. pn-sl-diag had one separate diagnostic run. Not covered: a helper that itself exits with an error, slow or colored output, invocation frequency during a Turn and widths other than 120."
+}

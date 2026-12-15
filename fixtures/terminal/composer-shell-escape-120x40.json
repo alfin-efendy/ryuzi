@@ -1,0 +1,130 @@
+{
+  "case": "composer-shell-escape-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "06dbb2b1-156c-464a-bf2e-a9aa8cf50a15",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. Each launch has a fresh home, onboarded profile, app data and temporary directory. The trusted workspace {ws} starts empty. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Fullscreen with a loopback mock Provider, dead loopback proxy and telemetry off. No non-loopback connections or leftover processes recorded. Run 1 was inside a command sandbox and run 2 outside it, with the same offline harness. The steps below describe run 2.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. HTTP_PROXY and HTTPS_PROXY point to http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND='{sh}' '{sshStub}'.",
+    "After the composer appeared, a 1500 ms wait preceded the start snapshot. Initial footer as in fixtures/selection/model-command-result-rows-120x40.json cases[0].steps[0].rows.39. Keys use win32-input-mode records. After the last snapshot send Ctrl+C twice and wait for exit.",
+    "Type ! and wait 400 ms before typing the command. Wait 2000 ms after Enter for snap-running, then Escape and a 2000 ms wait before snap-stopped. After the follow-up Enter the scenario waited for the first reply marker and then 1500 ms."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ]
+  },
+  "scripts": [
+    { "id": "msg_c2_st_1", "text": "STOP_REPLY", "request": 1 },
+    { "id": "msg_c2_st_2", "text": "STOP_EXTRA", "request": null }
+  ],
+  "steps": [
+    { "input": { "text": "!" } },
+    {
+      "input": { "text": "{python} -I -c \"import time; time.sleep(20)\"", "keys": ["Enter"] },
+      "rows": { "6": "! {python} -I -c \"import time; time.sleep(20)\"", "7": "  ⎿  Running… (2s)" },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "Row 8 matches fixtures/authorization/bash-process-control-120x40.json steps[0].rows.10. Row 39 matches fixtures/authorization/turn-keys-120x40.json cases[7].held.39. No request yet."
+    },
+    {
+      "input": { "keys": ["Escape"] },
+      "rows": {
+        "6": "",
+        "7": "",
+        "8": "",
+        "35": "",
+        "37": "! {python} -I -c \"import time; time.sleep(20)\"",
+        "39": "  ! for shell mode"
+      },
+      "drawnCursor": { "row": 37, "column": 89 },
+      "note": "The running command leaves the transcript and returns as an editable shell draft. The first process ended before the second Enter.",
+      "provider": "No request for the interrupted command."
+    },
+    {
+      "input": { "text": "What happened?", "keys": ["Enter"] },
+      "rows": {
+        "6": "! {python} -I -c \"import time; time.sleep(20)\"What happened?",
+        "7": "  ⎿    File \"<string>\", line 1",
+        "8": "         import time; time.sleep(20)What",
+        "9": "{padTo36}^^^^",
+        "10": "     SyntaxError: invalid syntax",
+        "13": "● STOP_REPLY",
+        "37": "❯"
+      },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "The text was appended immediately after the closing quote. Enter ran the edited command.",
+      "provider": "Only this Enter produced a request. There is no separate input, result or interruption marker for the first execution."
+    }
+  ],
+  "expected": {
+    "providerRequests": 1,
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools. Input keys, types and description lengths as in fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.",
+    "systemCharacters": [70, 57, 7378],
+    "reminder": { "place": "Each main request, messages[0].content[0], system-reminder", "characters": 580 },
+    "firstRequest": {
+      "message": 0,
+      "role": "user",
+      "caveat": {
+        "block": 1,
+        "type": "text",
+        "characters": 218,
+        "marker": "<local-command-caveat>",
+        "note": "No separate record of the stopped command appears in the request."
+      },
+      "input": {
+        "block": 2,
+        "type": "text",
+        "text": "<bash-input>{python} -I -c \"import time; time.sleep(20)\"What happened?</bash-input>\n",
+        "characters": 127
+      },
+      "output": {
+        "block": 3,
+        "type": "text",
+        "text": "<bash-stdout></bash-stdout><bash-stderr>  File \"&lt;string&gt;\", line 1\r\n    import time; time.sleep(20)What\r\n                               ^^^^\r\nSyntaxError: invalid syntax\r\n</bash-stderr>",
+        "characters": 190
+      },
+      "system": "messages[1].content[0] is a 27-character system date notice."
+    },
+    "exitCode": 0,
+    "files": {
+      "workspace": "No entries.",
+      "profile": "The display values of history.jsonl are listed in file order. Other fields as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.files.added[0]. One Session journal under projects/.",
+      "history": [
+        "!{python} -I -c \"import time; time.sleep(20)\"",
+        "!{python} -I -c \"import time; time.sleep(20)\"What happened?"
+      ]
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 in the opening header. The model ID in argv and provider.args is the captured value.",
+      "caveat": "Claude Code occurs in request 1, messages[0].content[1].",
+      "request": "The system blocks name Claude Code and Anthropic. The opening reminder names Claude Code. Only lengths are recorded for this prose."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile subdirectory and {temp} its temp subdirectory. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the API key, loopback ports and terminal identifier. {sh} and {sshStub} stand for the shell and the probe’s SSH stub, both with forward slashes.",
+    "Rows, columns, messages and blocks start at zero. Requests start at one. Only the named rows are compared. U+00A0 is a space and trailing spaces are trimmed. drawnCursor is the inverse cell. {padToN} pads to column N and {ruleFullWidth} is 120 horizontal strokes.",
+    "{python} replaces the 51-character absolute path to the interpreter, with forward slashes. Columns are measured before substitution.",
+    "scripts lists the queued text replies in file order. A null request means the reply was unused. systemCharacters counts Unicode characters in each main request’s system blocks before substitution. Waits are configured pauses unless identified as capture times.",
+    "The shell draft uses ! followed by U+00A0. Its footer is the first hint of fixtures/terminal/shortcuts-panel-120x40.json expected.columns[0][0] alone, indented two spaces.",
+    "Lengths count Unicode characters in the original request before path or identifier substitutions. A numbered block is an element of the message content array."
+  ],
+  "coverage": "c2-stop — Two runs agreed on the initial composer and the input through the first Enter. Only run 2 outside the command sandbox measured a working shell. Run 1 could not start it. The only follow-up edited the restored command. A fresh ordinary prompt after stopping it was not measured. The caveat alone does not establish what caused it."
+}

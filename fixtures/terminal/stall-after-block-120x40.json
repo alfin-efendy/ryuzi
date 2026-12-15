@@ -1,0 +1,599 @@
+{
+  "case": "stall-after-block-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "d38136c2-517b-4f53-804c-0636cd21724c",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "Measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, temporary directory and trusted workspace. The profile is onboarded. Its settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The scenario inherits no environment variables. HOME and USERPROFILE point to the run home, CLAUDE_CONFIG_DIR to its profile, TEMP and TMP to its temp directory. The working directory is its ws subdirectory. WT_SESSION is set. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND uses the harness stub.",
+    "The loopback Python mock reads one queued script per main request in order. Its arguments describe the queue and routing from the case and captures. Title requests get ok. ANTHROPIC_BASE_URL points at the mock and ANTHROPIC_API_KEY holds a dummy key. The default renderer starts in manual mode. The driver waits for the composer and sleeps 1500 ms before start.",
+    "The driver sleeps 500 ms before block, 9500 ms before watchdog and, in the default run, 37000 ms before stall. Only stall-watchdog sets CLAUDE_ENABLE_BYTE_WATCHDOG=1 and CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS=8000. The script pauses for 55000 ms after content_block_stop."
+  ],
+  "provider": {
+    "tool": "pymock_c05b.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "scripts": {
+    "stall-default-queue-1": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_sab_d1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"STALL_FIRST\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\n@sleep 55000\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "stall-default-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_sab_d2\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"STALL_FINISHED\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "stall-default-queue-3": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_sab_d3\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"STALL_EXTRA\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "stall-watchdog-queue-1": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_sab_w1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"STALL_FIRST\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\n@sleep 55000\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "stall-watchdog-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_sab_w2\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"STALL_FINISHED\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "stall-watchdog-queue-3": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_sab_w3\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"STALL_EXTRA\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  },
+  "variants": [
+    {
+      "variant": "stall-default",
+      "runs": [
+        "stall-default/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:stall-default-queue-1}",
+        "--queue-events",
+        "{script:stall-default-queue-2}",
+        "--queue-events",
+        "{script:stall-default-queue-3}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-stall"
+          ],
+          "input": {
+            "text": "STALL_INPUT",
+            "atMs": 4727
+          }
+        },
+        {
+          "labels": [
+            "submit-stall"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5141
+          }
+        },
+        {
+          "labels": [
+            "block"
+          ],
+          "rows": {
+            "6": "❯ STALL_INPUT",
+            "8": "● STALL_FIRST",
+            "34": "· Bunning… (2s · ↓ 3 tokens)",
+            "39": "as in fixtures/authorization/turn-keys-120x40.json#/cases/7/held/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 7810
+        },
+        {
+          "labels": [
+            "watchdog"
+          ],
+          "rows": {
+            "34": "✢ Bunning… (16s · ↓ 3 tokens)",
+            "35": "",
+            "39": "as in fixtures/authorization/bash-process-control-120x40.json#/steps/0/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 21350
+        },
+        {
+          "labels": [
+            "stall"
+          ],
+          "rows": {
+            "34": "as in fixtures/terminal/stall-row-120x40.json#/variants/0/steps/6/rows/34 with {W} = 4m 7s"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 47,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 58802
+        },
+        {
+          "labels": [
+            "key-esc"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 58803
+          }
+        },
+        {
+          "labels": [
+            "after-escape"
+          ],
+          "rows": {
+            "10": "as in fixtures/terminal/esc-interrupt-then-second-prompt-120x40.json#/steps/2/rows/10",
+            "34": "",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 61226
+        },
+        {
+          "labels": [
+            "type-next"
+          ],
+          "input": {
+            "text": "STALL_NEXT",
+            "atMs": 61228
+          }
+        },
+        {
+          "labels": [
+            "submit-next"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 61652
+          }
+        },
+        {
+          "labels": [
+            "next"
+          ],
+          "rows": {
+            "12": "❯ STALL_NEXT",
+            "14": "● STALL_FINISHED",
+            "16": "✻ Cooked for 0s · done {clock}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 64562
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 64563
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 65038
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 2,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 212,
+              "markers": [
+                "STALL_INPUT"
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 211,
+              "markers": [
+                "STALL_NEXT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "STALL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 4,
+              "completed": false
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "STALL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": "{environment}"
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "STALL_FIRST"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/3/history/3/text/0"
+                  },
+                  {
+                    "type": "text",
+                    "text": "STALL_NEXT"
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7380
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10364,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5280,
+          61765
+        ],
+        "observedGapsMs": [
+          56485
+        ],
+        "observedKeyTimes": [
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 53523,
+            "stepEndFromFirstRequestMs": 54024,
+            "fromFirstStreamLastEventMs": 53520,
+            "stepEndFromFirstStreamLastEventMs": 54021
+          }
+        ],
+        "observedFromBlockStopMs": {
+          "block": 2527,
+          "watchdog": 16067,
+          "stall": 53519,
+          "after-escape": 55943
+        },
+        "note": "Escape followed the stall countdown. The second request followed STALL_NEXT and retained the completed block. No automatic retry appeared.",
+        "exitCode": 0
+      }
+    },
+    {
+      "variant": "stall-watchdog",
+      "runs": [
+        "stall-watchdog/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:stall-watchdog-queue-1}",
+        "--queue-events",
+        "{script:stall-watchdog-queue-2}",
+        "--queue-events",
+        "{script:stall-watchdog-queue-3}"
+      ],
+      "environment": {
+        "CLAUDE_ENABLE_BYTE_WATCHDOG": "1",
+        "CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS": "8000"
+      },
+      "steps": [
+        {
+          "labels": [
+            "type-stall"
+          ],
+          "input": {
+            "text": "STALL_INPUT",
+            "atMs": 4954
+          }
+        },
+        {
+          "labels": [
+            "submit-stall"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5380
+          }
+        },
+        {
+          "labels": [
+            "block"
+          ],
+          "rows": {
+            "6": "❯ STALL_INPUT",
+            "8": "● STALL_FIRST",
+            "34": "✽ Jitterbugging… (3s · ↓ 3 tokens)",
+            "39": "as in fixtures/authorization/turn-keys-120x40.json#/cases/7/held/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 8876
+        },
+        {
+          "labels": [
+            "watchdog"
+          ],
+          "rows": {
+            "10": "∷ API Error: The response stopped arriving. The response above may be incomplete.",
+            "34": "",
+            "35": "",
+            "37": "as in fixtures/terminal/error-placeholder-120x40.json#/variants/10/expected/finalRows/37",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 18810
+        },
+        {
+          "labels": [
+            "settled"
+          ],
+          "rows": {},
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 25225
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 25227
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 25719
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 1,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 212,
+              "markers": [
+                "STALL_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "STALL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "eventsWritten": 4,
+              "note": "No response record in the capture."
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7382
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10365,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5538
+        ],
+        "observedGapsMs": [],
+        "observedFromBlockStopMs": {
+          "block": 3333,
+          "watchdog": 13267,
+          "settled": 19682
+        },
+        "note": "The watchdog snapshot showed a terminal error. No retry or non-streaming request followed.",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "initialRows": "Launch 1 starts with fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows except for row 3 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/steps/0/rows/3 and row 39 as in fixtures/terminal/model-origin-display.json#/cases/0/composer/rows/39.",
+    "titleRequest": "Model and response as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/0. Title requests use the separate ok reply. Their sequence numbers include all requests.",
+    "tools": "Every main request uses the order in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/requests/0/tools.",
+    "toolDescriptionCharacters": "as in fixtures/terminal/draft-escape-120x40.json#/expected/toolDescriptionCharacters",
+    "files": {
+      "workspace": "as in fixtures/terminal/esc-before-first-event-120x40.json#/expected/files/workspace"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code in the referenced header and the title model in fixtures/terminal/stream-two-chunks-120x40.json#/identity/undecided/titleRequest.",
+      "interruptionText": "Claude in fixtures/terminal/esc-interrupt-then-second-prompt-120x40.json#/steps/2/rows/10",
+      "marker": "The user interruption marker is the block at fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/3/history/3/text/0"
+    }
+  },
+  "normalizations": [
+    "{out} is the run output directory. {mockPort} is the loopback mock port. {providerPlan} expands to the variant arguments. Each {script:NAME} names the corresponding scripts entry in queue order, including unused replies. The mock substitutes the requested model for {{model}}.",
+    "Requests and providerRequests count main requests only, starting at 1. Message and block indexes start at 0. observedRequestMs gives approximate arrival times from the first launch using the mock wall clock and process creation time. observedGapsMs uses consecutive arrival times on the mock monotonic clock. Times are observed milliseconds, not compared.",
+    "For each main request, prose gives character counts before normalization. systemCharacters follows system[].text in order. {attributionReminder} is messages[0].content[0].text. {environment} is messages[1].content[0].text or the later string content. Tool description counts use zero-based paths from the request root. None of these texts contains a case marker.",
+    "Input atMs is the write in the capture input log. Snapshot and step times use the capture clock. Relative key times use process creation plus capture time against mock wall times and are approximate. Step end includes settling.",
+    "Rows are zero-based changes from the initial frame or the preceding listed screen in each launch. U+00A0 and space compare alike in row references. Empty strings clear rows. Trailing spaces are ignored. References use a fixture path and JSON Pointer. drawnCursor is the inverse composer cell. cursor is the terminal cursor from the snapshot. {clock} replaces local time. For title requests systemCharacters follows system[].text and the marker list belongs to the user block. Tool cache_control is omitted.",
+    "{W} is the observed stall countdown."
+  ],
+  "coverage": "One run per environment. Both drew the completed text block. The default run ended the wait with Escape. No expiry of its full countdown was measured. The watchdog snapshot bounds the error time only."
+}

@@ -1,0 +1,854 @@
+{
+  "case": "escape-menu-open-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "d38136c2-517b-4f53-804c-0636cd21724c",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "Measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, temporary directory and trusted workspace. The profile is onboarded. Its settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The scenario inherits no environment variables. HOME and USERPROFILE point to the run home, CLAUDE_CONFIG_DIR to its profile, TEMP and TMP to its temp directory. The working directory is its ws subdirectory. WT_SESSION is set. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND uses the harness stub.",
+    "The loopback Python mock reads one queued script per main request in order. Its arguments describe the queue and routing from the case and captures. Title requests get ok. ANTHROPIC_BASE_URL points at the mock and ANTHROPIC_API_KEY holds a dummy key. The default renderer starts in manual mode. The driver waits for the composer and sleeps 1500 ms before start."
+  ],
+  "provider": {
+    "tool": "pymock_c05b.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "scripts": {
+    "escape-menu-open-queue-1": "@delay 10000\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_emo_1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"MENU_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "escape-menu-open-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_emo_2\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"MENU_DONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "escape-menu-open-queue-3": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_emo_3\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"MENU_EXTRA\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  },
+  "variants": [
+    {
+      "variant": "escape-menu-open-run-1",
+      "runs": [
+        "escape-menu-open/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:escape-menu-open-queue-1}",
+        "--queue-events",
+        "{script:escape-menu-open-queue-2}",
+        "--queue-events",
+        "{script:escape-menu-open-queue-3}"
+      ],
+      "conditions": [
+        "Sleeps after submission, menu match, first Escape, second Escape and turn-escape in ms are 1500, 500, 1000, 1000, 2000."
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-active"
+          ],
+          "input": {
+            "text": "MENU_ACTIVE",
+            "atMs": 5459
+          }
+        },
+        {
+          "labels": [
+            "submit-active"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5876
+          }
+        },
+        {
+          "labels": [
+            "type-slash"
+          ],
+          "input": {
+            "text": "/mod",
+            "atMs": 8352
+          }
+        },
+        {
+          "labels": [
+            "slash-open"
+          ],
+          "rows": {
+            "6": "❯ MENU_ACTIVE",
+            "31": "  ❯ /model                      Switch model (currently Opus 5.5)",
+            "32": "as in fixtures/discovery/alias-tab-capitals-and-wide-notices-120x40.json#/launches/0/steps/42/rowsChanged/32",
+            "33": "    /code-review                Review the current diff or a PR for bugs",
+            "34": "as in fixtures/extensions/hooks-panel-120x40.json#/launches/0/steps/0/rows/35",
+            "35": "as in fixtures/discovery/alias-tab-capitals-and-wide-notices-classic-120x40.json#/launches/2/steps/10/rowsChanged/34",
+            "37": "as in fixtures/discovery/argument-rows-and-hidden-commands-120x40.json#/launches/0/steps/42/rowsChanged/37",
+            "39": "as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 10246,
+          "focus": "/model is selected on row 31. The draft on row 37 is still /mod."
+        },
+        {
+          "labels": [
+            "key-esc-1"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 10248
+          },
+          "rows": {
+            "31": "",
+            "32": "",
+            "33": "",
+            "34": "✻ Hashing…",
+            "35": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 14318
+        },
+        {
+          "labels": [
+            "slash-escape"
+          ],
+          "rows": {
+            "8": "● MENU_LATE",
+            "10": "✻ Baked for 10s · done {clock}",
+            "34": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 16448,
+          "note": "Menu and draft behavior as in fixtures/discovery/esc-in-filtered-menu.json#/launches/0/steps/2 with /mod here."
+        },
+        {
+          "labels": [
+            "key-esc-2"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 16450
+          },
+          "rows": {
+            "35": "{padTo118}esc again to clear"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "cursor": {
+            "col": 118,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          },
+          "observedMs": 16936
+        },
+        {
+          "labels": [
+            "turn-escape"
+          ],
+          "rows": {
+            "35": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          },
+          "observedMs": 18355
+        },
+        {
+          "labels": [
+            "key-clear"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+U"
+            ],
+            "atMs": 20367
+          },
+          "rows": {
+            "35": "                                                                                          ctrl+y to paste deleted text",
+            "37": "as in fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows/37",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 20849
+        },
+        {
+          "labels": [
+            "type-next"
+          ],
+          "input": {
+            "text": "MENU_NEXT",
+            "atMs": 21261
+          }
+        },
+        {
+          "labels": [
+            "submit-next"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 21672
+          }
+        },
+        {
+          "labels": [
+            "next"
+          ],
+          "rows": {
+            "12": "❯ MENU_NEXT",
+            "14": "● MENU_DONE",
+            "16": "✻ Worked for 0s · done {clock}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 24499
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 24500
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 24975
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 2,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 212,
+              "markers": [
+                "MENU_ACTIVE"
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 212,
+              "markers": [
+                "MENU_ACTIVE"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "MENU_ACTIVE"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "MENU_ACTIVE"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": "{environment}"
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "MENU_LATE"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "MENU_NEXT"
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7386
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10367,
+          "markers": []
+        },
+        "observedRequestMs": [
+          6015,
+          21735
+        ],
+        "observedGapsMs": [
+          15720
+        ],
+        "observedKeyTimes": [
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 4233,
+            "stepEndFromFirstRequestMs": 8303
+          },
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 10435,
+            "stepEndFromFirstRequestMs": 10921,
+            "fromFirstStreamLastEventMs": 431,
+            "stepEndFromFirstStreamLastEventMs": 917,
+            "fromLastResponseMs": 430
+          }
+        ],
+        "note": "MENU_LATE arrived before slash-escape and the second Escape followed completion.",
+        "exitCode": 0
+      }
+    },
+    {
+      "variant": "escape-menu-open-run-2",
+      "runs": [
+        "escape-menu-open/run-2"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:escape-menu-open-queue-1}",
+        "--queue-events",
+        "{script:escape-menu-open-queue-2}",
+        "--queue-events",
+        "{script:escape-menu-open-queue-3}"
+      ],
+      "conditions": [
+        "Sleeps after submission, menu match, first Escape, second Escape and turn-escape in ms are 500, 200, 500, 1000, 1500."
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-active"
+          ],
+          "input": {
+            "text": "MENU_ACTIVE",
+            "atMs": 5524
+          }
+        },
+        {
+          "labels": [
+            "submit-active"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5936
+          }
+        },
+        {
+          "labels": [
+            "type-slash"
+          ],
+          "input": {
+            "text": "/mod",
+            "atMs": 7369
+          }
+        },
+        {
+          "labels": [
+            "slash-open"
+          ],
+          "rows": {
+            "6": "❯ MENU_ACTIVE",
+            "31": "  ❯ /model                      Switch model (currently Opus 5.5)",
+            "32": "as in fixtures/discovery/alias-tab-capitals-and-wide-notices-120x40.json#/launches/0/steps/42/rowsChanged/32",
+            "33": "    /code-review                Review the current diff or a PR for bugs",
+            "34": "as in fixtures/extensions/hooks-panel-120x40.json#/launches/0/steps/0/rows/35",
+            "35": "as in fixtures/discovery/alias-tab-capitals-and-wide-notices-classic-120x40.json#/launches/2/steps/10/rowsChanged/34",
+            "37": "as in fixtures/discovery/argument-rows-and-hidden-commands-120x40.json#/launches/0/steps/42/rowsChanged/37",
+            "39": "as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 9341,
+          "focus": "/model is selected on row 31. The draft on row 37 is still /mod."
+        },
+        {
+          "labels": [
+            "key-esc-1"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 9343
+          },
+          "rows": {
+            "31": "",
+            "32": "",
+            "33": "",
+            "34": "· Channeling…",
+            "35": "as in fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows/35"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 9889
+        },
+        {
+          "labels": [
+            "slash-escape"
+          ],
+          "rows": {
+            "34": "✻ Channeling…",
+            "35": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 14401
+        },
+        {
+          "labels": [
+            "key-esc-2"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 14405
+          },
+          "rows": {
+            "8": "as in fixtures/terminal/esc-interrupt-then-second-prompt-120x40.json#/steps/2/rows/10",
+            "34": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 14905
+        },
+        {
+          "labels": [
+            "turn-escape"
+          ],
+          "rows": {},
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 16325
+        },
+        {
+          "labels": [
+            "key-clear"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+U"
+            ],
+            "atMs": 17830
+          },
+          "rows": {
+            "35": "                                                                                          ctrl+y to paste deleted text",
+            "37": "as in fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows/37",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 18317
+        },
+        {
+          "labels": [
+            "type-next"
+          ],
+          "input": {
+            "text": "MENU_NEXT",
+            "atMs": 18729
+          }
+        },
+        {
+          "labels": [
+            "submit-next"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 19142
+          }
+        },
+        {
+          "labels": [
+            "next"
+          ],
+          "rows": {
+            "10": "❯ MENU_NEXT",
+            "12": "● MENU_DONE",
+            "14": "✻ Crunched for 0s · done {clock}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 21957
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 21958
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 22434
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 2,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 212,
+              "markers": [
+                "MENU_ACTIVE"
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 212,
+              "markers": [
+                "MENU_ACTIVE"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "MENU_ACTIVE"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "eventsWritten": 0,
+              "note": "No response record in the capture."
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "MENU_ACTIVE\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/3/history/3/text/0"
+                  },
+                  {
+                    "type": "text",
+                    "text": "MENU_NEXT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7386
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10367,
+          "markers": []
+        },
+        "observedRequestMs": [
+          6076,
+          19217
+        ],
+        "observedGapsMs": [
+          13140
+        ],
+        "observedKeyTimes": [
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 3267,
+            "stepEndFromFirstRequestMs": 3813
+          },
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 8329,
+            "stepEndFromFirstRequestMs": 8829
+          }
+        ],
+        "note": "The first Escape removed the menu and left the Turn running. The second interrupted it. Main request 2 contains no MENU_LATE.",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "initialRows": "Launch 1 starts with fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows except for row 3 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/steps/0/rows/3 and row 39 as in fixtures/terminal/model-origin-display.json#/cases/0/composer/rows/39.",
+    "titleRequest": "Model and response as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/0. Title requests use the separate ok reply. Their sequence numbers include all requests.",
+    "tools": "Every main request uses the order in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/requests/0/tools.",
+    "toolDescriptionCharacters": "as in fixtures/terminal/draft-escape-120x40.json#/expected/toolDescriptionCharacters",
+    "files": {
+      "workspace": "as in fixtures/terminal/esc-before-first-event-120x40.json#/expected/files/workspace"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code in the referenced header and the title model in fixtures/terminal/stream-two-chunks-120x40.json#/identity/undecided/titleRequest.",
+      "interruptionText": "Claude in fixtures/terminal/esc-interrupt-then-second-prompt-120x40.json#/steps/2/rows/10",
+      "marker": "The user interruption marker is the block at fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/3/history/3/text/0",
+      "menu": "Claude Code on slash-open row 34."
+    }
+  },
+  "normalizations": [
+    "{out} is the run output directory. {mockPort} is the loopback mock port. {providerPlan} expands to the variant arguments. Each {script:NAME} names the corresponding scripts entry in queue order, including unused replies. The mock substitutes the requested model for {{model}}.",
+    "Requests and providerRequests count main requests only, starting at 1. Message and block indexes start at 0. observedRequestMs gives approximate arrival times from the first launch using the mock wall clock and process creation time. observedGapsMs uses consecutive arrival times on the mock monotonic clock. Times are observed milliseconds, not compared.",
+    "For each main request, prose gives character counts before normalization. systemCharacters follows system[].text in order. {attributionReminder} is messages[0].content[0].text. {environment} is messages[1].content[0].text or the later string content. Tool description counts use zero-based paths from the request root. None of these texts contains a case marker.",
+    "Input atMs is the write in the capture input log. Snapshot and step times use the capture clock. Relative key times use process creation plus capture time against mock wall times and are approximate. Step end includes settling.",
+    "Rows are zero-based changes from the initial frame or the preceding listed screen in each launch. U+00A0 and space compare alike in row references. Empty strings clear rows. Trailing spaces are ignored. References use a fixture path and JSON Pointer. drawnCursor is the inverse composer cell. cursor is the terminal cursor from the snapshot. {clock} replaces local time. For title requests systemCharacters follows system[].text and the marker list belongs to the user block. Tool cache_control is omitted.",
+    "{padTo118} pads with ordinary spaces (U+0020) so that the row is 118 cells wide, as in fixtures/terminal/first-run-120x40.json; row 35 of the second Escape step equals fixtures/discovery/esc-in-filtered-menu.json $.launches[0].steps[3].rows[\"35\"]."
+  ],
+  "coverage": "Two runs agreed on the menu, its dismissal and retained draft. Only run 2 caught the active Turn with both Escapes. Run 1 received the held reply before the second Escape."
+}

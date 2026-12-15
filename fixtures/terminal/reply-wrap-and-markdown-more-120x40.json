@@ -1,0 +1,923 @@
+{
+  "case": "reply-wrap-and-markdown-more-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "a4d1c2de-beb7-4f38-979d-a593605c86f5",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 with WT_SESSION set. Rows and cells come from the capture screen model.",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "summary": "The default renderer at 120x40 with consecutive wrapped rows, list numbering, line endings, tabs, a space before a modifier, and additional Markdown blocks.",
+  "conditions": [
+    "One interactive launch in a command sandbox per fresh home, with a separate profile and temporary directory. The profile is onboarded, the dummy key approved and {ws} trusted. The loopback mock receives the requests. Both proxy variables point at a dead loopback port.",
+    "No inherited environment. The scenario sets the Windows system and processor variables, ComSpec, PATHEXT, a PATH limited to System32, Windows, Wbem and WindowsPowerShell, and HOMEDRIVE and HOMEPATH for {home}. HOME={home}, USERPROFILE={home}, APPDATA={home}\\AppData\\Roaming, LOCALAPPDATA={home}\\AppData\\Local, TEMP={home}\\temp, TMP={home}\\temp, CLAUDE_CONFIG_DIR={profile}, ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, HTTP_PROXY=http://127.0.0.1:{proxyPort}, HTTPS_PROXY=http://127.0.0.1:{proxyPort}, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={gitGuard}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, WT_SESSION={wtSession}, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1.",
+    "{profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. The default renderer uses the alternate buffer.",
+    "The composer wait is required. Wait up to 90000 ms for 'for shortcuts', '/effort' or 'shift+tab to cycle', then sleep 1500 ms and take 'start'. After the last snapshot send Ctrl+C twice and wait up to 20000 ms for exit.",
+    "Only the space-with-modifier variants seed a workspace file. Perform their menu and clear steps first. Type promptUtf8 and press Enter. All reply waits are optional. Wait up to 20000 ms for WRAP_END, LIST_DEEP, CODE_SPACE_FOUR or REPLY_CELLS as applicable, then sleep 1500 ms. For extra-markdown-blocks wait up to 5000 ms for TASK_DONE and sleep 1000 ms. Take the named snapshot.",
+    "The full-row control extends fixtures/terminal/reply-wrap-and-markdown.json at variants[8] and [10]. Its variants[14], [18], [22] and [24] cover leading whitespace, lists, quotes and echo widths. The menu description column is the one in fixtures/discovery/menu-wide-descriptions-120x40.json at observed.cut."
+  ],
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "driver/pymock.py",
+    "args": "The queue for claude-opus-5-5 contains queue-1.sse only. The title reply is ok. The mock command line was not captured.",
+    "queue": [
+      {
+        "file": "queue-1.sse",
+        "request": 2,
+        "messageId": "the variant's messageId",
+        "events": [
+          "message_start (12 input tokens, 0 cache creation and read tokens, 1 output token)",
+          "content_block_start (empty text)",
+          "content_block_delta (one text_delta with the variant's replyUtf8)",
+          "content_block_stop",
+          "message_delta (end_turn, 5 output tokens)",
+          "message_stop"
+        ]
+      }
+    ]
+  },
+  "variants": [
+    {
+      "variant": "full-row-chain-1",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "full-row-chain-1/run-1"
+      ],
+      "replyUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddddddddddddddddddddd eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff WRAP_END",
+      "promptUtf8": "WRAP_INPUT",
+      "messageId": "msg_c05_w1",
+      "note": "After a full row (58 a, space, 59 b), rows 9 and 10 each hold 58 letters, a space and 58 more. WRAP_END is on row 11.",
+      "snapshot": "wrap-settled",
+      "rows": {
+        "6": "❯ WRAP_INPUT",
+        "7": "",
+        "8": "● aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "9": "  cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "10": "  eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "11": "  WRAP_END",
+        "12": "",
+        "13": "✻ Brewed for 0s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        12
+      ],
+      "cells": {
+        "8": {
+          "leadCol": 0,
+          "lastCol": 119,
+          "trailingSpaces": 0
+        },
+        "9": {
+          "leadCol": 2,
+          "lastCol": 118,
+          "trailingSpaces": 0
+        },
+        "10": {
+          "leadCol": 2,
+          "lastCol": 118,
+          "trailingSpaces": 0
+        },
+        "11": {
+          "leadCol": 2,
+          "lastCol": 9,
+          "trailingSpaces": 0
+        }
+      },
+      "softWrappedRows": [],
+      "completionRow": 13,
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 211,
+          "markers": [
+            "WRAP_INPUT"
+          ]
+        },
+        "main system[2]": 7386,
+        "main messages[1]": {
+          "characters": 10367,
+          "markers": []
+        }
+      }
+    },
+    {
+      "variant": "full-row-chain-2",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "full-row-chain-2/run-1"
+      ],
+      "replyUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddddddddddddddddddddd eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff WRAP_END",
+      "promptUtf8": "WRAP_INPUT",
+      "messageId": "msg_c05_w2",
+      "note": "One fewer b leaves column 119 empty on row 8. The next three rows match full-row-chain-1.",
+      "snapshot": "wrap-settled",
+      "rows": {
+        "6": "❯ WRAP_INPUT",
+        "7": "",
+        "8": "● aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "9": "  cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "10": "  eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "11": "  WRAP_END",
+        "12": "",
+        "13": "✻ Crunched for 0s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        12
+      ],
+      "cells": {
+        "8": {
+          "leadCol": 0,
+          "lastCol": 118,
+          "trailingSpaces": 0
+        },
+        "9": {
+          "leadCol": 2,
+          "lastCol": 118,
+          "trailingSpaces": 0
+        },
+        "10": {
+          "leadCol": 2,
+          "lastCol": 118,
+          "trailingSpaces": 0
+        },
+        "11": {
+          "leadCol": 2,
+          "lastCol": 9,
+          "trailingSpaces": 0
+        }
+      },
+      "softWrappedRows": [],
+      "completionRow": 13,
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 211,
+          "markers": [
+            "WRAP_INPUT"
+          ]
+        },
+        "main system[2]": 7386,
+        "main messages[1]": {
+          "characters": 10367,
+          "markers": []
+        }
+      }
+    },
+    {
+      "variant": "full-row-chain-3",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "full-row-chain-3/run-1"
+      ],
+      "replyUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc WRAP_END",
+      "promptUtf8": "WRAP_INPUT",
+      "messageId": "msg_c05_w3",
+      "note": "Row 9 matches fixtures/terminal/reply-wrap-and-markdown.json at $.variants[10].rows[\"13\"]. The remaining 117 c characters fill row 10 to the same column, leaving WRAP_END on row 11.",
+      "snapshot": "wrap-settled",
+      "rows": {
+        "6": "❯ WRAP_INPUT",
+        "7": "",
+        "8": "● aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "10": "  ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "11": "  WRAP_END",
+        "12": "",
+        "13": "✻ Cooked for 0s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        12
+      ],
+      "cells": {
+        "8": {
+          "leadCol": 0,
+          "lastCol": 119,
+          "trailingSpaces": 0
+        },
+        "9": {
+          "leadCol": 2,
+          "lastCol": 118,
+          "trailingSpaces": 0
+        },
+        "10": {
+          "leadCol": 2,
+          "lastCol": 118,
+          "trailingSpaces": 0
+        },
+        "11": {
+          "leadCol": 2,
+          "lastCol": 9,
+          "trailingSpaces": 0
+        }
+      },
+      "softWrappedRows": [],
+      "completionRow": 13,
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 211,
+          "markers": [
+            "WRAP_INPUT"
+          ]
+        },
+        "main system[2]": 7386,
+        "main messages[1]": {
+          "characters": 10367,
+          "markers": []
+        }
+      }
+    },
+    {
+      "variant": "ordered-list-numbers",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "ordered-list-numbers/run-1"
+      ],
+      "replyUtf8": "1. LIST_ONE\n3. LIST_THREE\n7. LIST_SEVEN\n\n5. LIST_FIVE\n6. LIST_SIX\n\nLIST_PARA\n3. LIST_CONT\n\n1. LIST_OUTER\n   2. LIST_NEST\n      4. LIST_DEEP",
+      "promptUtf8": "LIST_INPUT",
+      "messageId": "msg_c05_l1",
+      "note": "The first five prefixes run from 1. to 5. at column 2 without a gap before LIST_FIVE. LIST_PARA has no prefix. The next line keeps 3. at column 2. Row 18 uses the indent in fixtures/terminal/reply-wrap-and-markdown.json at $.variants[18].rows[\"17\"] with “b. LIST_NEST”. The deeper “iv.” starts at column 8.",
+      "snapshot": "list-settled",
+      "rows": {
+        "6": "❯ LIST_INPUT",
+        "7": "",
+        "8": "● 1. LIST_ONE",
+        "9": "  2. LIST_THREE",
+        "10": "  3. LIST_SEVEN",
+        "11": "  4. LIST_FIVE",
+        "12": "  5. LIST_SIX",
+        "13": "",
+        "14": "  LIST_PARA",
+        "15": "  3. LIST_CONT",
+        "16": "",
+        "17": "  1. LIST_OUTER",
+        "19": "        iv. LIST_DEEP",
+        "20": "",
+        "21": "✻ Worked for 0s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        13,
+        16,
+        20
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 211,
+          "markers": [
+            "LIST_INPUT"
+          ]
+        },
+        "main system[2]": 7394,
+        "main messages[1]": {
+          "characters": 10371,
+          "markers": []
+        }
+      }
+    },
+    {
+      "variant": "line-break-and-tab",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "line-break-and-tab/run-1"
+      ],
+      "replyUtf8": "BREAK_CR_LEFT\rBREAK_CR_RIGHT\n\nBREAK_LF_LEFT\nBREAK_LF_RIGHT\n\nBREAK_CRLF_LEFT\r\nBREAK_CRLF_RIGHT\n\n \tCODE_TAB_ONE\n  \tCODE_TAB_TWO\n   \tCODE_TAB_THREE\n\n    CODE_SPACE_FOUR",
+      "promptUtf8": "BREAK_INPUT",
+      "messageId": "msg_c05_b1",
+      "note": "For CRLF see fixtures/terminal/reply-line-before-block.json at $.variants[5].rows and for lone CR see fixtures/terminal/reply-tab-before-line-break.json at $.expected.static. LF separates the markers onto consecutive rows at column 2. One, two and three spaces followed by a tab all put the code at column 10. Four spaces alone put it at column 2.",
+      "snapshot": "break-settled",
+      "rows": {
+        "6": "❯ BREAK_INPUT",
+        "7": "",
+        "8": "● BREAK_CR_LEFT",
+        "9": "  BREAK_CR_RIGHT",
+        "10": "",
+        "11": "  BREAK_LF_LEFT",
+        "12": "  BREAK_LF_RIGHT",
+        "13": "",
+        "14": "  BREAK_CRLF_LEFT",
+        "15": "  BREAK_CRLF_RIGHT",
+        "16": "",
+        "17": "          CODE_TAB_ONE",
+        "18": "          CODE_TAB_TWO",
+        "19": "          CODE_TAB_THREE",
+        "20": "",
+        "21": "  CODE_SPACE_FOUR",
+        "22": "",
+        "23": "✻ Baked for 0s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        13,
+        16,
+        20,
+        22
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 212,
+          "markers": [
+            "BREAK_INPUT"
+          ]
+        },
+        "main system[2]": 7390,
+        "main messages[1]": {
+          "characters": 10369,
+          "markers": []
+        }
+      }
+    },
+    {
+      "variant": "space-mod-1f3fb",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "space-mod-1f3fb/run-1"
+      ],
+      "replyUtf8": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr 🏻 REPLY_CELLS",
+      "promptUtf8": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee 🏻 ECHO_CELLS",
+      "messageId": "msg_c05_sm_1f3fb",
+      "note": "U+1F3FB takes two cells. No space remains before it beyond the indent in the menu, echo or reply.",
+      "files": {
+        "{ws}\\.claude\\skills\\probe-cells\\SKILL.md": "---\nname: probe-cells\ndescription: mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm 🏻MENU_CELLS\n---\nSKILL_CELLS\n"
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "/probe-cells"
+          },
+          "after": "1500 ms",
+          "labels": [
+            "menu-cells"
+          ],
+          "rows": {
+            "34": "  ❯ /probe-cells                mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+            "35": "                                🏻MENU_CELLS (project)"
+          },
+          "cells": {
+            "34": {
+              "leadCol": 2,
+              "lastCol": 116,
+              "trailingSpaces": 0
+            },
+            "35": {
+              "leadCol": 32,
+              "lastCol": 53,
+              "lastTextIndex": 52,
+              "trailingSpaces": 0
+            }
+          },
+          "wideCells": [
+            [
+              35,
+              32,
+              "🏻"
+            ]
+          ],
+          "softWrappedRows": [],
+          "note": "The 85 m characters occupy columns 32 to 116 of row 34. The modifier starts row 35 at column 32."
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "after": "400 ms"
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          "after": "400 ms",
+          "labels": [
+            "after-clear"
+          ],
+          "rows": {
+            "37": "❯ "
+          }
+        }
+      ],
+      "snapshot": "transcript-cells",
+      "rows": {
+        "6": "❯ eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "7": "  🏻 ECHO_CELLS",
+        "8": "",
+        "9": "● rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "10": "  🏻 REPLY_CELLS",
+        "11": "",
+        "12": "✻ Sautéed for 0s · done {clock}"
+      },
+      "blankRows": [
+        8,
+        11
+      ],
+      "cells": {
+        "6": {
+          "leadCol": 0,
+          "lastCol": 117,
+          "trailingSpaces": 0
+        },
+        "7": {
+          "leadCol": 2,
+          "lastCol": 14,
+          "lastTextIndex": 13,
+          "trailingSpaces": 0
+        },
+        "9": {
+          "leadCol": 0,
+          "lastCol": 118,
+          "trailingSpaces": 0
+        },
+        "10": {
+          "leadCol": 2,
+          "lastCol": 15,
+          "lastTextIndex": 14,
+          "trailingSpaces": 0
+        }
+      },
+      "wideCells": [
+        [
+          7,
+          2,
+          "🏻"
+        ],
+        [
+          10,
+          2,
+          "🏻"
+        ]
+      ],
+      "softWrappedRows": [],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 330,
+          "markers": [
+            "ECHO_CELLS"
+          ]
+        },
+        "main system[2]": 7384,
+        "main messages[1]": {
+          "characters": 10479,
+          "markers": [
+            "probe-cells",
+            "MENU_CELLS"
+          ]
+        }
+      }
+    },
+    {
+      "variant": "space-mod-0903",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "space-mod-0903/run-1"
+      ],
+      "replyUtf8": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ः REPLY_CELLS",
+      "promptUtf8": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ः ECHO_CELLS",
+      "messageId": "msg_c05_sm_0903",
+      "note": "U+0903 starts at column 32 in the menu and 3 in each continuation in the transcript, with a space at column 2.",
+      "files": {
+        "{ws}\\.claude\\skills\\probe-cells\\SKILL.md": "---\nname: probe-cells\ndescription: mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm ःMENU_CELLS\n---\nSKILL_CELLS\n"
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "/probe-cells"
+          },
+          "after": "1500 ms",
+          "labels": [
+            "menu-cells"
+          ],
+          "rows": {
+            "34": "  ❯ /probe-cells                mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+            "35": "                                ःMENU_CELLS (project)"
+          },
+          "cells": {
+            "34": {
+              "leadCol": 2,
+              "lastCol": 116,
+              "trailingSpaces": 0
+            },
+            "35": {
+              "leadCol": 32,
+              "lastCol": 52,
+              "trailingSpaces": 0
+            }
+          },
+          "wideCells": [],
+          "softWrappedRows": [],
+          "note": "The 85 m characters occupy columns 32 to 116 of row 34. The modifier starts row 35 at column 32."
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "after": "400 ms"
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+U"
+            ]
+          },
+          "after": "400 ms",
+          "labels": [
+            "after-clear"
+          ],
+          "rows": {
+            "37": "❯ "
+          }
+        }
+      ],
+      "snapshot": "transcript-cells",
+      "rows": {
+        "6": "❯ eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "7": "   ः ECHO_CELLS",
+        "8": "",
+        "9": "● rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "10": "   ः REPLY_CELLS",
+        "11": "",
+        "12": "✻ Churned for 0s · done {clock}"
+      },
+      "blankRows": [
+        8,
+        11
+      ],
+      "cells": {
+        "6": {
+          "leadCol": 0,
+          "lastCol": 117,
+          "trailingSpaces": 0
+        },
+        "7": {
+          "leadCol": 3,
+          "lastCol": 14,
+          "trailingSpaces": 0
+        },
+        "9": {
+          "leadCol": 0,
+          "lastCol": 118,
+          "trailingSpaces": 0
+        },
+        "10": {
+          "leadCol": 3,
+          "lastCol": 15,
+          "trailingSpaces": 0
+        }
+      },
+      "wideCells": [],
+      "softWrappedRows": [],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 330,
+          "markers": [
+            "ECHO_CELLS"
+          ]
+        },
+        "main system[2]": 7382,
+        "main messages[1]": {
+          "characters": 10478,
+          "markers": [
+            "probe-cells",
+            "MENU_CELLS"
+          ]
+        }
+      }
+    },
+    {
+      "variant": "extra-markdown-blocks",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "extra-markdown-blocks/run-1"
+      ],
+      "replyUtf8": "> QUOTE_MARK\n\n![IMAGE_ALT](probe-image.png)\n\n<span>HTML_MARK</span>\n\n- [ ] TASK_OPEN\n- [x] TASK_DONE",
+      "promptUtf8": "MARKDOWN_INPUT",
+      "messageId": "msg_c05_m1",
+      "note": "Row 8 starts with “● ” and uses the quote prefix in fixtures/terminal/reply-wrap-and-markdown.json at $.variants[22].rows[\"11\"] before QUOTE_MARK. The image shows its alt text and parenthesized path. The span tags and both checkbox markers stay visible. There are no style spans in the listed rows.",
+      "snapshot": "markdown-settled",
+      "rows": {
+        "6": "❯ MARKDOWN_INPUT",
+        "7": "",
+        "9": "",
+        "10": "  IMAGE_ALT (probe-image.png)",
+        "11": "",
+        "12": "  <span>HTML_MARK</span>",
+        "13": "",
+        "14": "  - [ ] TASK_OPEN",
+        "15": "  - [x] TASK_DONE",
+        "16": "",
+        "17": "✻ Churned for 0s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        9,
+        11,
+        13,
+        16
+      ],
+      "styles": [],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 215,
+          "markers": [
+            "MARKDOWN_INPUT"
+          ]
+        },
+        "main system[2]": 7396,
+        "main messages[1]": {
+          "characters": 10372,
+          "markers": []
+        }
+      }
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "stepFailures": [],
+    "requests": {
+      "title": "Request 1 follows fixtures/selection/session-naming-key-form-120x40.json at cases[0].steps[1].requestsByKeyForm.api03[0]. The response has six events.",
+      "main": "Request 2 follows fixtures/terminal/no-content-block-120x40.json at variants[0].expected.requests[1].messages with promptUtf8 in messages[0].content[1] and ephemeral cache_control on messages[1].content[0]. The queued text reply takes six events.",
+      "response": "Both streams completed with status 200."
+    },
+    "prose": {
+      "title system[0..2]": [
+        70,
+        57,
+        3059
+      ],
+      "main system[0..1]": [
+        70,
+        57
+      ],
+      "main messages[0].content[0]": 580,
+      "note": "The remaining lengths are in each variant's prose. The first user block in each main request is the attribution reminder. The environment is messages[1].content[0] when cached, otherwise messages[1].content as a string. None of the common blocks or tool descriptions contains a case marker."
+    },
+    "tools": {
+      "0": {
+        "description": 3047,
+        "input_schema": {
+          "description": "string, 42",
+          "prompt": "string, 33",
+          "subagent_type": "string, 50",
+          "model": "string, 358",
+          "effort": "string, 341",
+          "isolation": "string, 221"
+        }
+      },
+      "1": {
+        "description": 2083,
+        "input_schema": {
+          "questions": "array, 41",
+          "questions.items.question": "string, 247",
+          "questions.items.header": "string, 104",
+          "questions.items.options": "array, 228",
+          "questions.items.options.items.label": "string, 130",
+          "questions.items.options.items.description": "string, 131",
+          "questions.items.options.items.preview": "string, 207",
+          "questions.items.multiSelect": "boolean, 122",
+          "answers": "object, 50",
+          "annotations": "object, 108",
+          "annotations.additionalProperties.preview": "string, 74",
+          "annotations.additionalProperties.notes": "string, 50",
+          "metadata": "object, 77",
+          "metadata.source": "string, 122"
+        }
+      },
+      "2": {
+        "description": 2669,
+        "input_schema": {
+          "command": "string, 22",
+          "timeout": "number, 70",
+          "description": "string, 926",
+          "run_in_background": "boolean, 50",
+          "dangerouslyDisableSandbox": "boolean, 90"
+        }
+      },
+      "3": {
+        "description": 360,
+        "input_schema": {
+          "file_path": "string, 39",
+          "old_string": "string, 19",
+          "new_string": "string, 63",
+          "replace_all": "boolean, 53"
+        }
+      },
+      "4": {
+        "description": 140,
+        "input_schema": {
+          "pattern": "string, 39",
+          "path": "string, 268"
+        }
+      },
+      "5": {
+        "description": 477,
+        "input_schema": {
+          "pattern": "string, 61",
+          "path": "string, 80",
+          "glob": "string, 76",
+          "output_mode": "string, 246",
+          "-B": "number, 102",
+          "-A": "number, 101",
+          "-C": "number, 18",
+          "context": "number, 112",
+          "-n": "boolean, 106",
+          "-i": "boolean, 31",
+          "-o": "boolean, 187",
+          "type": "string, 125",
+          "head_limit": "number, 303",
+          "offset": "number, 140",
+          "multiline": "boolean, 118"
+        }
+      },
+      "6": {
+        "description": 1433,
+        "input_schema": {
+          "channel": "string, 41",
+          "q": "string, 41",
+          "cursor": "string, 96"
+        }
+      },
+      "7": {
+        "description": 790,
+        "input_schema": {
+          "file_path": "string, 37",
+          "offset": "integer, 92",
+          "limit": "integer, 83",
+          "pages": "string, 113",
+          "allow_large": "boolean, 281"
+        }
+      },
+      "8": {
+        "description": 574,
+        "input_schema": {
+          "level": "string, 30",
+          "findings": "array, 60",
+          "findings.items.file": "string, 48",
+          "findings.items.line": "integer, 37",
+          "findings.items.summary": "string, 23",
+          "findings.items.short_summary": "string, 96",
+          "findings.items.failure_scenario": "string, 42",
+          "findings.items.category": "string, 110",
+          "findings.items.severity": "string, 166",
+          "findings.items.verdict": "string, 57",
+          "findings.items.outcome": "string, 78"
+        }
+      },
+      "9": {
+        "description": 3396,
+        "input_schema": {
+          "delaySeconds": "number, 98",
+          "reason": "string, 136",
+          "prompt": "string, 355",
+          "stop": "boolean, 154",
+          "noop": "boolean, 307"
+        }
+      },
+      "10": {
+        "description": 1417,
+        "input_schema": {
+          "skill": "string, 71",
+          "args": "string, 32"
+        }
+      },
+      "11": {
+        "description": 952,
+        "input_schema": {
+          "query": "string, 99",
+          "max_results": "number, 48"
+        }
+      },
+      "12": {
+        "description": 3496,
+        "input_schema": {
+          "script": "string, 207",
+          "name": "string, 105",
+          "description": "string, 68",
+          "title": "string, 62",
+          "args": "unspecified, 280",
+          "scriptPath": "string, 329",
+          "resumeFromRunId": "string, 568"
+        }
+      },
+      "13": {
+        "description": 83,
+        "input_schema": {}
+      },
+      "14": {
+        "description": 240,
+        "input_schema": {
+          "file_path": "string, 71",
+          "content": "string, 32"
+        }
+      },
+      "order": "fixtures/authorization/plan-mode-questions-120x40.json at provider.tools",
+      "note": "For every main request the keys below are indices into tools. Each entry gives the character count of description and, under input_schema, the input property path, JSON type and length of its description. Each input schema is an object. Workflow args has no declared type."
+    },
+    "files": {
+      "profile": "The entries in fixtures/terminal/reply-rendering-120x40.json at expected.files.profile. The user settings match the seed.",
+      "workspace": "Empty except in the two space-mod variants, where the only file is the seeded SKILL.md with the content shown."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory and {profile} its profile subdirectory. {dummyKey} replaces the dummy API key, {mockPort} and {proxyPort} the loopback ports, {gitGuard} the shell command for the SSH stub and {wtSession} the WT_SESSION value.",
+    "Rows and columns are zero-based. Blank rows are empty strings. {clock} replaces the local time on completion rows. Spinner and completion words are individual observations.",
+    "Requests count from 1 in mock order. Messages, blocks and tools count from 0. Prose lengths count Unicode code points before normalization. The markers in title prompts and other blocks identify their contents without reproducing the prose.",
+    "Each rows map, including rows referenced in the note, spans the echo through the completion row unless attached to a menu or clear step. drawnCursor is the inverse cell. styles, wideCells and softWrappedRows refer to the selected rows. A wideCells entry gives row, first column and character. Its second cell is implicit.",
+    "leadCol and lastCol bound the occupied screen cells inclusively. lastTextIndex counts code points instead where they differ. trailingSpaces counts only spaces retained in the snapshot string. The capture trims trailing blank cells."
+  ],
+  "coverage": "One run per variant, eight launches. The three full-row-chain replies all end on row 11 with completion on row 13 and no blank row within the reply. Both space-with-modifier runs break the menu after 85 m characters and the transcript after 116 e and 117 r characters. The continuation cells differ as shown. The ordered list, line breaks and tabs, and extra Markdown each have one observation. All waits matched and all runs exited normally. No repeats under identical inputs, other widths, color, physical terminal rendering or untrimmed trailing cells are covered."
+}

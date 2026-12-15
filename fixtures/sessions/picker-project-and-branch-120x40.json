@@ -1,0 +1,116 @@
+{
+  "case": "picker-project-and-branch-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "ea7d5592-46c5-4e74-bd1b-7a6fc6a2e56f",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline command sandbox, fresh home, profile and temporary directory per run. The trusted workspace {ws} is {home}\\ws. The profile is {home}\\profile.",
+    "Onboarding completed for 2.1.337 and the dummy key approved in .claude.json. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy, NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points to a stub. The Provider is a loopback mock.",
+    "Seed {ws}\\.git with HEAD \"ref: refs/heads/probe-main\\n\", config \"[core]\\n\\trepositoryformatversion = 0\\n\\tbare = false\\n\" and empty objects and refs/heads directories. Create sibling {home}\\ws-other.",
+    "Each seed in {profile}/projects/{projectKey}/{sessionId}.jsonl is UTF-8 with LF. A cli user (parentUuid null) and cli assistant (parentUuid the user) share cwd and gitBranch. The next record has type last-prompt, lastPrompt the user text, leafUuid the assistant and sessionId the file stem. The files reuse the same user, assistant and prompt UUIDs across sessions.",
+    "Seed {ws} first with BRANCH_MAIN and BRANCH_MAIN_REPLY on probe-main, then BRANCH_SIDE and BRANCH_SIDE_REPLY on probe-side. Seed {home}\\ws-other under its own project key with BRANCH_OTHER and BRANCH_OTHER_REPLY on probe-other. Each cwd is the corresponding workspace.",
+    "In each file the user and assistant UUIDs equal the first and second session IDs respectively. The main workspace path has 78 characters. The queue is empty.",
+    "Seeded user and assistant keys as in fixtures/sessions/print-torn-record-variants.json#/expected/sessionFile/recordKeys/seedUser and fixtures/sessions/print-torn-record-variants.json#/expected/sessionFile/recordKeys/seedAssistant."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"],
+    "scripts": []
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--resume"],
+  "stdinUtf8": null,
+  "summary": "Ctrl+A adds the sibling project and shows paths. Ctrl+B then leaves one session and puts probe-main in the heading.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "picker-project-and-branch",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume"],
+      "steps": [
+        {
+          "label": "projects-default",
+          "input": {
+            "waitFor": ["BRANCH_MAIN", "BRANCH_SIDE", "Resume"]
+          },
+          "buffer": "alternate",
+          "title": "claude · resume",
+          "rows": {
+            "5": "    ws",
+            "7": "  ❯ BRANCH_SIDE",
+            "8": "    {age} · probe-side · 1.6KB",
+            "10": "    BRANCH_MAIN",
+            "11": "    {age} · probe-main · 1.6KB"
+          },
+          "cursor": "row 14, column 23, hidden",
+          "note": "Rows 1, 2, 4, 13 and 14 as in fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/2/steps/0/rows. Row 5 names only the project."
+        },
+        {
+          "label": "projects-all",
+          "input": {
+            "keys": ["Ctrl+A"]
+          },
+          "rows": {
+            "6": "  ❯ BRANCH_SIDE",
+            "7": "    {age} · probe-side · 1.6KB · {prefix}…{suffix}\\ws",
+            "9": "    BRANCH_OTHER",
+            "10": "    {age} · probe-other · 1.6KB · {otherPrefix}…{otherSuffix}\\ws-other",
+            "12": "    BRANCH_MAIN",
+            "13": "    {age} · probe-main · 1.6KB · {prefix}…{suffix}\\ws",
+            "15": "  Space to preview · Enter to resume · ctrl+a to only show current repo · ctrl+b to only show current branch · ctrl+r",
+            "16": "  to rename · Esc to close"
+          },
+          "cursor": "row 16, column 26, hidden",
+          "note": "Rows 1, 2 and 4 stay in place. No project heading. The sibling workspace appears between the two current-project sessions."
+        },
+        {
+          "label": "branch-only",
+          "input": {
+            "keys": ["Ctrl+B"]
+          },
+          "rows": {
+            "5": "    probe-main",
+            "7": "  ❯ BRANCH_MAIN",
+            "8": "    {age} · probe-main · 1.6KB · {prefix}…{suffix}\\ws",
+            "10": "  Space to preview · Enter to resume · ctrl+a to only show current repo · ctrl+b to show all branches · ctrl+r to"
+          },
+          "cursor": "row 16, column 119, hidden",
+          "note": "The heading now names the branch in .git/HEAD. Only BRANCH_MAIN is listed. Row 11 repeats fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/2/steps/0/rows/14."
+        },
+        {
+          "input": {
+            "keys": ["Escape"]
+          },
+          "note": "Exit as in fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/2/steps/5/exitCode before either Ctrl+C input."
+        }
+      ],
+      "requests": 0,
+      "files": "The three session files still hold their three seeded records each."
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in comparator, claude-opus-5-5 in argv and the mock configuration.",
+      "title": "claude in claude · resume."
+    }
+  },
+  "normalizations": [
+    "Substitute {home} for the run directory, {profile} for CLAUDE_CONFIG_DIR, {ws} for the absolute workspace path with Windows backslashes, {mockPort} for the loopback port and {dummyKey} for the API key.",
+    "{projectKey} is the sanitized cwd of each workspace, as in fixtures/sessions/print-create.json#/expected/sessionFile/projectKey. {sessionId} is the respective seeded ID.",
+    "The paths have one middle ellipsis. {prefix} and {otherPrefix} are the first 20 and 19 characters of {home}. {suffix} and {otherSuffix} are its last 53 and 47 characters, leaving 56 characters after each ellipsis including the workspace name.",
+    "Rows and cursor coordinates are zero-based. The hidden cursor is observed only. {age} stands for the relative age. File sizes are observations as in fixtures/sessions/resume-picker-and-continue-120x40.json#/normalizations/1.",
+    "{ruleFullWidth} is '─' (U+2500) repeated 120 times."
+  ],
+  "coverage": "One run of picker-project-and-branch. No repeat comparison. The branch filter was observed after Ctrl+A with seeded Git metadata. A checkout and the reverse key order were not measured."
+}

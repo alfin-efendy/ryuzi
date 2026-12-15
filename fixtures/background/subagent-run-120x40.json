@@ -1,0 +1,641 @@
+{
+  "case": "subagent-run-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "3b241a70-b0c0-4a9e-8e62-ef61c31d66df",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "sa-tty-run in a command sandbox with the offline harness. Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory. User settings are in {profile}/settings.json.",
+    "The profile backup shows a projects entry for {wsFwd} with hasTrustDialogAccepted true, hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and one approved dummy key suffix.",
+    "No workspace files seeded.",
+    "PATH contains only Windows system directories. GIT_SSH_COMMAND points to the harness SSH stub. The HTTP and HTTPS proxies point to an unused loopback endpoint.",
+    "Each launch is a separate run. Steps give the captured inputs in order. The driver supplied the snapshot labels before the run."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model, shared by the main conversation and its agents. Delays precede the first event. Title requests use the fixed reply."
+  },
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+  "stdinUtf8": null,
+  "summary": "The interactive schema omits run_in_background. A scripted false still produces a background launch. The main conversation makes another request with the completion event before any further prompt.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-1",
+      "note": "The 5000 ms hold is on main request 3. The agent takes MAIN_TTY_DONE after 2500 ms. Automatic request 5 gets ok and the optional wait for MAIN_TTY_DONE misses.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_sa_tr_1",
+            "name": "Agent",
+            "input": { "description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA.", "subagent_type": "general-purpose", "run_in_background": false }
+          }
+        },
+        { "delayMs": 5000, "text": "SUB_ALPHA done" },
+        { "delayMs": 2500, "text": "MAIN_TTY_DONE" }
+      ],
+      "steps": [
+        {
+          "label": "composer",
+          "input": { "required": true, "timeoutMs": 90000, "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"] },
+          "matched": true
+        },
+        { "label": "start-idle", "input": { "sleepMs": 1500 } },
+        {
+          "label": "start",
+          "input": { "snapshot": true },
+          "atMs": 5487,
+          "buffer": "alternate",
+          "title": "✳ Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        { "label": "type-run", "input": { "text": "Run the sub-agent." }, "sentAtMs": 5489 },
+        { "label": "submit-run", "input": { "keys": ["Enter"] }, "sentAtMs": 5904 },
+        { "label": "sleep-running", "input": { "sleepMs": 2000 } },
+        {
+          "label": "while-running",
+          "input": { "snapshot": true },
+          "atMs": 9912,
+          "buffer": "alternate",
+          "title": "◑ Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_ALPHA)",
+            "9": "  ⎿ \u00a0Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "34": "· Cascading… (3s · ↓ 5 tokens)",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents · esc to interrupt · ← for agents"
+          }
+        },
+        { "label": "sleep-after-sub", "input": { "sleepMs": 4000 } },
+        {
+          "label": "after-sub-ended",
+          "input": { "snapshot": true },
+          "atMs": 14340,
+          "buffer": "alternate",
+          "title": "✳ Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_ALPHA)",
+            "9": "  ⎿ \u00a0Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● SUB_ALPHA done",
+            "13": "✻ Cogitated for 5s · done {clock}",
+            "15": "● Agent \"Say SUB_ALPHA\" finished · 2s",
+            "17": "● ok",
+            "19": "✻ Worked for 5s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        { "label": "wait-main", "input": { "required": false, "timeoutMs": 20000, "waitFor": "MAIN_TTY_DONE" }, "matched": false },
+        { "label": "after-main-reply-idle", "input": { "sleepMs": 1500 } },
+        {
+          "label": "after-main-reply",
+          "input": { "snapshot": true },
+          "atMs": 36671,
+          "buffer": "alternate",
+          "title": "✳ Claude Code",
+          "rows": "As in after-sub-ended"
+        },
+        { "label": "exit-1", "input": { "keys": ["Ctrl+C"] }, "sentAtMs": 36673 },
+        { "label": "exit-2", "input": { "keys": ["Ctrl+C"] }, "sentAtMs": 37151 },
+        { "label": "wait-exit", "input": { "timeoutMs": 20000, "waitExit": true }, "matched": true }
+      ],
+      "providerRequests": 5,
+      "requests": [
+        {
+          "seq": 1,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "systemChars": [70, 57, 3059],
+          "toolsOffered": [],
+          "messages": [
+            { "role": "user", "blocks": [{ "chars": 219, "markers": ["Run the sub-agent."] }] }
+          ]
+        },
+        {
+          "seq": 2,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 6104,
+          "responseMs": 6111,
+          "queueIndex": 1,
+          "systemChars": [70, 57, 7384],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": ["Agent", "AskUserQuestion", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+          "messages": [
+            { "role": "user", "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Run the sub-agent." }] },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "chars": 10366,
+                  "section": "Environment",
+                  "markers": ["claude-opus-5-5"],
+                  "agentTypes": ["claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 3,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 6182,
+          "responseMs": 11188,
+          "queueIndex": 2,
+          "systemChars": [70, 57, 7384],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": "As in request 2",
+          "messages": [
+            { "role": "user", "asIn": "request 2 messages[0]" },
+            {
+              "role": "system",
+              "string": {
+                "chars": 10366,
+                "section": "Environment",
+                "markers": ["claude-opus-5-5"],
+                "agentTypes": ["claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup"]
+              }
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_sa_tr_1",
+                  "name": "Agent",
+                  "input": { "description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA.", "subagent_type": "general-purpose", "run_in_background": false }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "tool_use_id": "toolu_sa_tr_1",
+                  "type": "tool_result",
+                  "content": [
+                    {
+                      "type": "text",
+                      "chars": 1103,
+                      "launch": "Async agent launched successfully.",
+                      "internalMetadata": { "line": 0, "chars": 133, "markers": ["internal metadata", "agentId"] },
+                      "agentIdLine": { "line": 1, "chars": 165, "prefix": "agentId: {agentId}", "markers": ["internal ID", "SendMessage", "to", "summary"] },
+                      "backgroundInstructionsChars": [262, 93],
+                      "outputFileLine": "output_file: {temp}\\claude\\{hex16}\\{S}\\tasks\\{agentId}.output",
+                      "outputInstructionsChars": 235
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 4,
+          "conversation": "sub-agent",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 6254,
+          "responseMs": 8759,
+          "queueIndex": 3,
+          "systemChars": [91, 62, 3096],
+          "systemBlocks": "Billing header, identity, then general-purpose agent instructions.",
+          "toolsOffered": ["Agent", "Bash", "Edit", "Glob", "Grep", "Read", "Skill", "ToolSearch", "DeferredToolPlaceholder", "Write"],
+          "messages": [
+            {
+              "role": "user",
+              "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Say the word SUB_ALPHA." }]
+            },
+            { "role": "system", "blocks": [{ "chars": 7597, "section": "deferred tools", "markers": ["claude-opus-5-5"] }] }
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 11254,
+          "responseMs": 11258,
+          "systemChars": [70, 57, 7384],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": "As in request 2",
+          "messages": [
+            { "role": "user", "asIn": "request 2 messages[0]" },
+            { "role": "system", "asIn": "request 3 messages[1]" },
+            { "role": "assistant", "asIn": "request 3 messages[2]" },
+            { "role": "user", "asIn": "request 3 messages[3]" },
+            { "role": "assistant", "blocks": [{ "type": "text", "text": "SUB_ALPHA done" }] },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "chars": 1265,
+                  "taskNotificationOffset": 512,
+                  "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]"],
+                  "task-id": "{agentId}",
+                  "tool-use-id": "toolu_sa_tr_1",
+                  "output-file": "{temp}\\claude\\{hex16}\\{S}\\tasks\\{agentId}.output",
+                  "status": "completed",
+                  "summary": "Agent \"Say SUB_ALPHA\" finished",
+                  "result": "MAIN_TTY_DONE",
+                  "subagent_tokens": "17",
+                  "tool_uses": "0",
+                  "duration_ms": "2668",
+                  "noteChars": 196
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "captureExit": 0,
+      "captureStderr": "",
+      "exitCode": 0,
+      "terminatedByHarness": false
+    },
+    {
+      "n": 2,
+      "label": "run-2",
+      "note": "MAIN_LAUNCHED ends the main Turn. The agent reply is held for 5000 ms. Automatic request 5 waits 2500 ms for MAIN_TTY_DONE, already visible at after-sub-ended.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_sa_tr_1",
+            "name": "Agent",
+            "input": { "description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA.", "subagent_type": "general-purpose", "run_in_background": false }
+          }
+        },
+        { "text": "MAIN_LAUNCHED" },
+        { "delayMs": 5000, "text": "SUB_ALPHA done" },
+        { "delayMs": 2500, "text": "MAIN_TTY_DONE" }
+      ],
+      "steps": [
+        {
+          "label": "composer",
+          "input": { "required": true, "timeoutMs": 90000, "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"] },
+          "matched": true
+        },
+        { "label": "start-idle", "input": { "sleepMs": 1500 } },
+        {
+          "label": "start",
+          "input": { "snapshot": true },
+          "atMs": 5331,
+          "buffer": "alternate",
+          "title": "✳ Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        { "label": "type-run", "input": { "text": "Run the sub-agent." }, "sentAtMs": 5333 },
+        { "label": "submit-run", "input": { "keys": ["Enter"] }, "sentAtMs": 5749 },
+        { "label": "sleep-running", "input": { "sleepMs": 2000 } },
+        {
+          "label": "while-running",
+          "input": { "snapshot": true },
+          "atMs": 9336,
+          "buffer": "alternate",
+          "title": "◑ Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_ALPHA)",
+            "9": "  ⎿ \u00a0Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● MAIN_LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{pad100}◐ medium · /effort",
+            "33": "{rule120}",
+            "34": "❯\u00a0",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Say SUB_ALPHA                                                                                  3s"
+          }
+        },
+        { "label": "sleep-after-sub", "input": { "sleepMs": 4000 } },
+        {
+          "label": "after-sub-ended",
+          "input": { "snapshot": true },
+          "atMs": 13946,
+          "buffer": "alternate",
+          "title": "✳ Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the sub-agent.",
+            "8": "● Agent(Say SUB_ALPHA)",
+            "9": "  ⎿ \u00a0Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● MAIN_LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Say SUB_ALPHA\" finished · 5s",
+            "17": "● MAIN_TTY_DONE",
+            "19": "✻ Churned for 7s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        { "label": "wait-main", "input": { "required": false, "timeoutMs": 20000, "waitFor": "MAIN_TTY_DONE" }, "matched": true },
+        { "label": "after-main-reply-idle", "input": { "sleepMs": 1500 } },
+        {
+          "label": "after-main-reply",
+          "input": { "snapshot": true },
+          "atMs": 16289,
+          "buffer": "alternate",
+          "title": "✳ Claude Code",
+          "rows": "As in after-sub-ended"
+        },
+        { "label": "exit-1", "input": { "keys": ["Ctrl+C"] }, "sentAtMs": 16291 },
+        { "label": "exit-2", "input": { "keys": ["Ctrl+C"] }, "sentAtMs": 16783 },
+        { "label": "wait-exit", "input": { "timeoutMs": 20000, "waitExit": true }, "matched": true }
+      ],
+      "providerRequests": 5,
+      "requests": [
+        {
+          "seq": 1,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "systemChars": [70, 57, 3059],
+          "toolsOffered": [],
+          "messages": [
+            { "role": "user", "blocks": [{ "chars": 219, "markers": ["Run the sub-agent."] }] }
+          ]
+        },
+        {
+          "seq": 2,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 5897,
+          "responseMs": 5903,
+          "queueIndex": 1,
+          "systemChars": [70, 57, 7384],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": ["Agent", "AskUserQuestion", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+          "messages": [
+            { "role": "user", "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Run the sub-agent." }] },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "chars": 10366,
+                  "section": "Environment",
+                  "markers": ["claude-opus-5-5"],
+                  "agentTypes": ["claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 3,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 5979,
+          "responseMs": 5985,
+          "queueIndex": 2,
+          "systemChars": [70, 57, 7384],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": "As in request 2",
+          "messages": [
+            { "role": "user", "asIn": "request 2 messages[0]" },
+            {
+              "role": "system",
+              "string": {
+                "chars": 10366,
+                "section": "Environment",
+                "markers": ["claude-opus-5-5"],
+                "agentTypes": ["claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup"]
+              }
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_sa_tr_1",
+                  "name": "Agent",
+                  "input": { "description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA.", "subagent_type": "general-purpose", "run_in_background": false }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "tool_use_id": "toolu_sa_tr_1",
+                  "type": "tool_result",
+                  "content": [
+                    {
+                      "type": "text",
+                      "chars": 1103,
+                      "launch": "Async agent launched successfully.",
+                      "internalMetadata": { "line": 0, "chars": 133, "markers": ["internal metadata", "agentId"] },
+                      "agentIdLine": { "line": 1, "chars": 165, "prefix": "agentId: {agentId}", "markers": ["internal ID", "SendMessage", "to", "summary"] },
+                      "backgroundInstructionsChars": [262, 93],
+                      "outputFileLine": "output_file: {temp}\\claude\\{hex16}\\{S}\\tasks\\{agentId}.output",
+                      "outputInstructionsChars": 235
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 4,
+          "conversation": "sub-agent",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 5982,
+          "responseMs": 10986,
+          "queueIndex": 3,
+          "systemChars": [91, 62, 3096],
+          "systemBlocks": "Billing header, identity, then general-purpose agent instructions.",
+          "toolsOffered": ["Agent", "Bash", "Edit", "Glob", "Grep", "Read", "Skill", "ToolSearch", "DeferredToolPlaceholder", "Write"],
+          "messages": [
+            {
+              "role": "user",
+              "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Say the word SUB_ALPHA." }]
+            },
+            { "role": "system", "blocks": [{ "chars": 7597, "section": "deferred tools", "markers": ["claude-opus-5-5"] }] }
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 11053,
+          "responseMs": 13559,
+          "queueIndex": 4,
+          "systemChars": [70, 57, 7384],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": "As in request 2",
+          "messages": [
+            { "role": "user", "asIn": "request 2 messages[0]" },
+            { "role": "system", "asIn": "request 3 messages[1]" },
+            { "role": "assistant", "asIn": "request 3 messages[2]" },
+            { "role": "user", "asIn": "request 3 messages[3]" },
+            { "role": "assistant", "blocks": [{ "type": "text", "text": "MAIN_LAUNCHED" }] },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "chars": 1266,
+                  "taskNotificationOffset": 512,
+                  "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]"],
+                  "task-id": "{agentId}",
+                  "tool-use-id": "toolu_sa_tr_1",
+                  "output-file": "{temp}\\claude\\{hex16}\\{S}\\tasks\\{agentId}.output",
+                  "status": "completed",
+                  "summary": "Agent \"Say SUB_ALPHA\" finished",
+                  "result": "SUB_ALPHA done",
+                  "subagent_tokens": "17",
+                  "tool_uses": "0",
+                  "duration_ms": "5102",
+                  "noteChars": 196
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "captureExit": 0,
+      "captureStderr": "",
+      "exitCode": 0,
+      "terminatedByHarness": false
+    }
+  ],
+  "expected": {
+    "toolDefinitions": {
+      "source": "Both runs, all toolsOffered lists. Other definitions match subagent-offer-print.json. The interactive Agent schema has no run_in_background key.",
+      "format": "descriptionChars counts the tool description. Each inputProperties entry gives the property path, JSON type and character count of its description.",
+      "Agent": {
+        "descriptionChars": 3047,
+        "markers": ["fork", "general-purpose"],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "description": { "type": "string", "descriptionChars": 42 },
+            "prompt": { "type": "string", "descriptionChars": 33 },
+            "subagent_type": { "type": "string", "descriptionChars": 50 },
+            "model": { "type": "string", "enum": ["sonnet", "opus", "haiku", "fable"], "descriptionChars": 358 },
+            "effort": { "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"], "descriptionChars": 341 },
+            "isolation": { "type": "string", "enum": ["worktree", "remote"], "descriptionChars": 221 }
+          },
+          "required": ["description", "prompt"],
+          "additionalProperties": false
+        }
+      },
+      "AskUserQuestion": {
+        "descriptionChars": 2083,
+        "inputProperties": "questions array 41, questions[].question string 247, questions[].header string 104, questions[].options array 228, questions[].options[].label string 130, questions[].options[].description string 131, questions[].options[].preview string 207, questions[].multiSelect boolean 122, answers object 50, annotations object 108, annotations.*.preview string 74, annotations.*.notes string 50, metadata object 77, metadata.source string 122"
+      },
+      "Bash": {
+        "descriptionChars": 2669,
+        "inputProperties": "command string 22, timeout number 70, description string 926, run_in_background boolean 50, dangerouslyDisableSandbox boolean 90"
+      }
+    },
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": [
+        ".claude.json",
+        "settings.json",
+        "backups/.claude.json.backup.{epochMs}",
+        "sessions/",
+        "history.jsonl",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{S}.jsonl",
+        "projects/{projectKey}/{S}/subagents/agent-{agentId}.jsonl",
+        "projects/{projectKey}/{S}/subagents/agent-{agentId}.meta.json"
+      ],
+      "temporary directory": ["claude/", "claude/{hex16}/{S}/tasks/{agentId}.output"],
+      "taskOutput": "Each captured .output file is empty."
+    },
+    "network": "No non-loopback endpoints recorded."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name, header row 1 and window title. Opus 5.5 in row 2.",
+      "provider": "Captured names include the Model identifiers, x-anthropic-billing-header in system[0], Claude and Anthropic in identity blocks, Claude Code in the main instructions and the agent types claude and claude-code-guide.",
+      "paths": "Environment prefixes CLAUDE_ and ANTHROPIC_, profile file .claude.json, temporary directory claude."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root. {ws}, {profile} and {temp} are its ws, profile and temp directories. {wsFwd} uses forward slashes. {dummyKey}, {mockPort} and {proxyPort} replace the credential and loopback ports. {dummyGuid} replaces WT_SESSION.",
+    "{projectKey} is the encoded workspace path, {S} the original session UUID and {epochMs} the backup timestamp. {agentId} is the agent identifier. {hex16} is the 16-digit hexadecimal directory under temp\\claude.",
+    "Rows are zero-based in the alternate buffer. Shown rows retain spaces and U+00A0. {rule120} is 120 box drawing dashes and {pad100} is 100 spaces. {clock} replaces the local completion time. Capture times in milliseconds, elapsed seconds, title glyphs, spinner and completion verbs and timed hints are observations only.",
+    "Request seq and queueIndex start at 1. All requests use /v1/messages?beta=true. Messages, blocks and lines start at 0. systemChars lists character counts in system block order. Counts use Unicode code points before substitution. Tool results and message references omit cache_control. arrivalMs and responseMs are the mock log times in milliseconds. Durations and character counts are observations only."
+  ],
+  "coverage": "Two runs with different queues. Both showed the same call and background notice. Both reported completion and showed the /tasks footer. Only run 2 held the sub-agent for 5000 ms after the main reply. Neither run isolated a settled frame between the completion and the final main reply. The measurement did not establish whether a sub-agent action requiring approval prompts the user. It did not cover Down to manage agents, /tasks, Ctrl+O expansion, listing or messaging agents, isolation, model or effort overrides, nested delegation, agent failure, agent journal contents, user agent files or plugin agents."
+}

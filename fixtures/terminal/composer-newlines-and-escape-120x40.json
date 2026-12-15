@@ -1,0 +1,142 @@
+{
+  "case": "composer-newlines-and-escape-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "06dbb2b1-156c-464a-bf2e-a9aa8cf50a15",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. Each launch has a fresh home, onboarded profile, app data and temporary directory. The trusted workspace {ws} starts empty. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Fullscreen with a loopback mock Provider, dead loopback proxy and telemetry off. No non-loopback connections or leftover processes recorded. Both runs were inside a command sandbox.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. HTTP_PROXY and HTTPS_PROXY point to http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND='{sh}' '{sshStub}'.",
+    "After the composer appeared, a 1500 ms wait preceded the start snapshot. Initial footer as in fixtures/selection/model-command-result-rows-120x40.json cases[0].steps[0].rows.39. Keys use win32-input-mode records. After the last snapshot send Ctrl+C twice and wait for exit.",
+    "Wait 500 ms after line1. After Shift+Enter wait 1000 ms in run 1 or 1500 ms in run 2. Only run 2 retypes line1 and waits 400 ms before the backslash. Wait 300 ms after the backslash and 1000 ms after Enter, Ctrl+J and Alt+Enter. The configured wait between Escapes differs by run. The final snapshot follows a 1000 ms wait."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ]
+  },
+  "scripts": [
+    { "id": "msg_c2_nl_1", "text": "NL_UNUSED", "request": 1 },
+    { "id": "msg_c2_nl_2", "text": "NL_UNUSED_2", "request": null }
+  ],
+  "steps": [
+    {
+      "input": { "text": "line1" },
+      "rows": { "37": "❯ line1" },
+      "drawnCursor": { "row": 37, "column": 7 }
+    },
+    {
+      "input": { "keys": ["Shift+Enter"] },
+      "rows": { "6": "❯ line1", "8": "● NL_UNUSED", "37": "❯" },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "See fixtures/terminal/composer-editing-120x40.json $.steps[15]."
+    },
+    {
+      "after": "Only in run 2",
+      "input": { "text": "line1" },
+      "rows": { "37": "❯ line1" },
+      "drawnCursor": { "row": 37, "column": 7 }
+    },
+    {
+      "input": { "text": "\\", "keys": ["Enter"] },
+      "run1": { "rows": { "35": "{ruleFullWidth}", "36": "❯", "37": "", "38": "{ruleFullWidth}" } },
+      "run2": { "rows": { "35": "{ruleFullWidth}", "36": "❯ line1", "37": "", "38": "{ruleFullWidth}" } },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "See fixtures/terminal/composer-editing-120x40.json $.steps[3] and $.timedEffects.editorHint.text. Here the hint starts at column 93 on row 34."
+    },
+    {
+      "input": { "keys": ["Ctrl+J"] },
+      "run1": { "rows": { "34": "{ruleFullWidth}", "35": "❯", "36": "", "37": "", "38": "{ruleFullWidth}" } },
+      "run2": {
+        "rows": { "34": "{ruleFullWidth}", "35": "❯ line1", "36": "", "37": "", "38": "{ruleFullWidth}" }
+      },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "See fixtures/terminal/composer-editing-120x40.json $.steps[1]. The editor hint moves to row 33."
+    },
+    {
+      "input": { "keys": ["Alt+Enter"] },
+      "run1": {
+        "rows": { "33": "{ruleFullWidth}", "34": "❯", "35": "", "36": "", "37": "", "38": "{ruleFullWidth}" }
+      },
+      "run2": {
+        "rows": {
+          "33": "{ruleFullWidth}",
+          "34": "❯ line1",
+          "35": "",
+          "36": "",
+          "37": "",
+          "38": "{ruleFullWidth}"
+        }
+      },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "The fourth line opens. Row 32 shows the effort notice of fixtures/terminal/composer-editing-120x40.json timedEffects.effortNotice.text."
+    },
+    {
+      "input": { "keys": ["Escape"] },
+      "note": "Both runs show the hint of fixtures/sessions/rewind-picker-open-cancel-120x40.json launches[0].steps[12].rows.35 on row 32."
+    },
+    {
+      "input": { "keys": ["Escape"] },
+      "run1": {
+        "rows": { "33": "{ruleFullWidth}", "34": "❯", "35": "", "36": "", "37": "", "38": "{ruleFullWidth}" },
+        "drawnCursor": { "row": 37, "column": 2 },
+        "note": "500 ms configured wait, 995 ms between writes. Four rows remain."
+      },
+      "run2": {
+        "rows": { "36": "{ruleFullWidth}", "37": "❯", "38": "{ruleFullWidth}" },
+        "drawnCursor": { "row": 37, "column": 2 },
+        "note": "100 ms configured wait, 593 ms between writes. See fixtures/sessions/rewind-picker-open-cancel-120x40.json $.launches[0].steps[13].note. The four-line entry here is $.expected.files.history.run2[1]."
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 1,
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools. Input keys, types and description lengths as in fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.",
+    "systemCharacters": [70, 57, 7384],
+    "reminder": { "place": "Each main request, messages[0].content[0], system-reminder", "characters": 580 },
+    "firstRequest": {
+      "message": 0,
+      "role": "user",
+      "block": 1,
+      "type": "text",
+      "text": "line1",
+      "environment": { "message": 1, "block": 0, "characters": 10366, "marker": "# Environment" }
+    },
+    "files": {
+      "workspace": "No entries.",
+      "profile": "The display values of history.jsonl are listed in file order for each run. Other fields as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.files.added[0]. One Session journal under projects/.",
+      "history": { "run1": ["line1"], "run2": ["line1", "line1\n\n\n"] }
+    },
+    "exitCode": 0
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 in the opening header. The model ID in argv and provider.args is the captured value.",
+      "request": "The system blocks name Claude Code and Anthropic. The opening reminder names Claude Code. Only lengths are recorded for this prose.",
+      "environment": "The environment text names Claude, Claude Code and Anthropic."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile subdirectory and {temp} its temp subdirectory. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the API key, loopback ports and terminal identifier. {sh} and {sshStub} stand for the shell and the probe’s SSH stub, both with forward slashes.",
+    "Rows, columns, messages and blocks start at zero. Requests start at one. Only the named rows are compared. U+00A0 is a space and trailing spaces are trimmed. drawnCursor is the inverse cell. {padToN} pads to column N and {ruleFullWidth} is 120 horizontal strokes.",
+    "scripts lists the queued text replies in file order. A null request means the reply was unused. systemCharacters counts Unicode characters in each main request’s system blocks before substitution. Waits are configured pauses unless identified as capture times.",
+    "run1 and run2 name the two captured row maps where the draft text differs. The Escape gaps use consecutive input writes in input.jsonl.",
+    "Lengths count Unicode characters in the original request before path or identifier substitutions. A numbered block is an element of the message content array."
+  ],
+  "coverage": "c2-newline — Two runs. Both submitted line1 in one request and then grew to two, three and four rows with the same editor hint on rows 34 and 33. The drafts differed before Escape as well as the key gaps. The exact clearing threshold and Shift+Enter in a terminal that reports it as a distinct key are unverified. The Shift flag is present in the input records. Delivery to the application was not captured."
+}

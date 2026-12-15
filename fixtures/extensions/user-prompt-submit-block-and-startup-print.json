@@ -1,0 +1,585 @@
+{
+  "case": "user-prompt-submit-block-and-startup-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "8b037b0f-b6ee-40e3-8e62-d171d5d2b49b",
+  "platform": "Windows",
+  "host": "none: print mode with stdout and stderr captured separately, conhost.exe in the process log",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "The cases ran outside the measurement's command sandbox, with the same offline harness. The sandbox prevented the hook shell from starting.",
+    "Each run has its own home, trusted workspace, profile, app data and temporary directory. PATH contains only system32, Windows, Wbem and WindowsPowerShell. The mock Provider is on loopback and both proxies point at a dead loopback port. The harness reports no non-loopback endpoint or leftover process.",
+    "The profile's .claude.json backup contains only the workspace's projects entry with hasTrustDialogAccepted true. User settings set disableAutoMode to disable. The prompt is passed with -p. stdinUtf8 denotes no scripted input.",
+    "Command hooks come from {profileDir}\\settings.json. The helper at {home}\\hook.py logs the parsed JSON object on stdin, names of environment variables beginning with CLAUDE and its exit code to {home}\\hook-log.jsonl."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "loopback mock Provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "reply": "Hello.",
+    "note": "The args replay the captured queue files with tools/mock-provider. The launcher argv was not recorded. queue-1.sse is seeded even for hk-prompt-block, where it is unused."
+  },
+  "contributions": {
+    "workspace": {},
+    "home": {
+      "hook.py": "import json\nimport os\nimport sys\nimport time\n\n\ndef scrub(obj, run_root):\n    root_bs = run_root\n    root_fs = run_root.replace(\"\\\\\", \"/\")\n    drive = run_root[0].lower() if len(run_root) >= 2 and run_root[1] == \":\" else \"\"\n    root_msys = f\"/{drive}{root_fs[2:]}\" if drive else \"\"\n\n    def _rep(s):\n        for pat in (root_bs, root_fs, root_msys):\n            if pat:\n                s = s.replace(pat, \"<run>\")\n                s = s.replace(pat.lower(), \"<run>\")\n        return s\n\n    if isinstance(obj, str):\n        return _rep(obj)\n    if isinstance(obj, list):\n        return [scrub(x, run_root) for x in obj]\n    if isinstance(obj, dict):\n        return {k: scrub(v, run_root) for k, v in obj.items()}\n    return obj\n\n\ndef main():\n    # args: <run_root> <event_label> <mode> [extra]\n    run_root = os.path.normpath(sys.argv[1])\n    event_label = sys.argv[2]\n    mode = sys.argv[3]\n    extra = sys.argv[4] if len(sys.argv) > 4 else \"\"\n\n    raw = sys.stdin.read()\n    try:\n        parsed = json.loads(raw) if raw.strip() else None\n    except Exception:\n        parsed = {\"_raw\": raw}\n\n    claude_env = sorted(k for k in os.environ if k.startswith(\"CLAUDE\"))\n    rec = {\n        \"event\": event_label,\n        \"time\": round(time.time(), 3),\n        \"claude_env\": claude_env,\n        \"stdin_keys\": sorted(parsed.keys()) if isinstance(parsed, dict) else None,\n        \"stdin\": scrub(parsed, run_root),\n    }\n\n    if mode == \"pre-allow\":\n        target = os.path.join(run_root, \"ws\", extra)\n        rec[\"target_exists_during_hook\"] = os.path.exists(target)\n\n    exit_code = 0\n    if mode == \"stdout\":\n        sys.stdout.write(extra + \"\\n\")\n        sys.stdout.flush()\n    elif mode == \"stderr2\":\n        sys.stderr.write(extra + \"\\n\")\n        sys.stderr.flush()\n        exit_code = 2\n    elif mode == \"pre-allow\":\n        exit_code = 0\n    elif mode == \"json-deny\":\n        payload = {\n            \"hookSpecificOutput\": {\n                \"hookEventName\": \"PreToolUse\",\n                \"permissionDecision\": \"deny\",\n                \"permissionDecisionReason\": extra,\n            }\n        }\n        sys.stdout.write(json.dumps(payload) + \"\\n\")\n        sys.stdout.flush()\n    elif mode == \"json-allow\":\n        payload = {\n            \"hookSpecificOutput\": {\n                \"hookEventName\": \"PreToolUse\",\n                \"permissionDecision\": \"allow\",\n                \"permissionDecisionReason\": extra,\n            }\n        }\n        sys.stdout.write(json.dumps(payload) + \"\\n\")\n        sys.stdout.flush()\n    elif mode == \"stop-once\":\n        flag = os.path.join(run_root, \"stop-seen.flag\")\n        first = not os.path.exists(flag)\n        rec[\"first_stop\"] = first\n        if first:\n            with open(flag, \"w\", encoding=\"utf-8\") as f:\n                f.write(\"seen\\n\")\n            sys.stderr.write(extra + \"\\n\")\n            sys.stderr.flush()\n            exit_code = 2\n        else:\n            exit_code = 0\n    elif mode == \"silent\":\n        exit_code = 0\n\n    rec[\"exit_code\"] = exit_code\n    log_path = os.path.join(run_root, \"hook-log.jsonl\")\n    with open(log_path, \"a\", encoding=\"utf-8\", newline=\"\\n\") as f:\n        f.write(json.dumps(rec, ensure_ascii=False) + \"\\n\")\n\n    sys.exit(exit_code)\n\n\nif __name__ == \"__main__\":\n    main()\n"
+    },
+    "note": "Each case gives the user settings file under contributions.profile. No local settings or permission rules."
+  },
+  "argv": [
+    "-p",
+    "Say hello.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "hk-prompt-submit",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit stdout HOOK_CONTEXT_ALPHA\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Say hello.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit stdout HOOK_CONTEXT_ALPHA",
+            "stdinJson": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{transcriptPath}",
+              "cwd": "{ws}",
+              "prompt_id": "{promptId}",
+              "permission_mode": "default",
+              "hook_event_name": "UserPromptSubmit",
+              "prompt": "Say hello."
+            },
+            "exitCode": 0
+          }
+        ],
+        "providerRequests": 1,
+        "request": {
+          "model": "claude-opus-5-5",
+          "system": [
+            74,
+            62,
+            7125
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                "text: reminder, 580 characters",
+                {
+                  "type": "text",
+                  "text": "Say hello."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                "text: environment, 9317 characters, with cache_control, HOOK_CONTEXT_ALPHA once at character offset 9270 (zero-based)"
+              ]
+            }
+          ],
+          "hookContextForm": "As in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json $.expected.request.hookContextForm and fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json $.print.expected.requests, here with only UserPromptSubmit.",
+          "note": "The marker is in the environment near the end of the block."
+        },
+        "journal": {
+          "keys": [
+            "parentUuid",
+            "isSidechain",
+            "attachment",
+            "type",
+            "uuid",
+            "timestamp",
+            "rendered",
+            "renderedRole",
+            "userType",
+            "entrypoint",
+            "cwd",
+            "sessionId",
+            "version",
+            "gitBranch"
+          ],
+          "attachmentKeys": [
+            "type",
+            "hookName",
+            "toolUseID",
+            "hookEvent",
+            "content",
+            "stdout",
+            "stderr",
+            "exitCode",
+            "command",
+            "durationMs"
+          ],
+          "type": "hook_success",
+          "hookName": "UserPromptSubmit",
+          "hookEvent": "UserPromptSubmit",
+          "stdout": "HOOK_CONTEXT_ALPHA\r\n",
+          "stderr": "",
+          "exitCode": 0
+        },
+        "stdoutJson": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "terminal_reason": "completed",
+          "safety_stops": 0,
+          "is_error": false,
+          "num_turns": 1,
+          "subtype": "success",
+          "api_error_status": null,
+          "result": "Hello.",
+          "type": "result"
+        },
+        "stdoutKeys": [
+          "duration_api_ms",
+          "stop_reason",
+          "session_id",
+          "total_cost_usd",
+          "usage",
+          "modelUsage",
+          "permission_denials",
+          "terminal_reason",
+          "fast_mode_state",
+          "fast_mode_disabled_reason",
+          "subagent_stats",
+          "safety_stops",
+          "is_error",
+          "num_turns",
+          "subtype",
+          "api_error_status",
+          "result",
+          "ttft_ms",
+          "type",
+          "duration_ms",
+          "uuid",
+          "ttft_stream_ms",
+          "time_to_request_ms",
+          "first_content_frame_ms",
+          "queued_turn_count",
+          "result_index"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "hk-prompt-block",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit stderr2 BLOCK_REASON_BETA\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Say hello.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit stderr2 BLOCK_REASON_BETA",
+            "stdinJson": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{transcriptPath}",
+              "cwd": "{ws}",
+              "prompt_id": "{promptId}",
+              "permission_mode": "default",
+              "hook_event_name": "UserPromptSubmit",
+              "prompt": "Say hello."
+            },
+            "exitCode": 2
+          }
+        ],
+        "providerRequests": 0,
+        "journal": {
+          "keys": [
+            "parentUuid",
+            "isSidechain",
+            "type",
+            "subtype",
+            "content",
+            "isMeta",
+            "timestamp",
+            "uuid",
+            "level",
+            "preventContinuation",
+            "promptSubmitEnding",
+            "userType",
+            "entrypoint",
+            "cwd",
+            "sessionId",
+            "version",
+            "gitBranch"
+          ],
+          "type": "system",
+          "subtype": "informational",
+          "isMeta": false,
+          "level": "warning",
+          "preventContinuation": true,
+          "promptSubmitEnding": {
+            "ending": {
+              "kind": "blocked_by_hook",
+              "reason": "BLOCK_REASON_BETA"
+            },
+            "promptKept": false
+          },
+          "content": "Identical to stdoutJson.result."
+        },
+        "stdoutJson": {
+          "is_error": false,
+          "num_turns": 0,
+          "stop_reason": null,
+          "permission_denials": [],
+          "safety_stops": 0,
+          "subtype": "success",
+          "result": "UserPromptSubmit operation blocked by hook:\n[{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit stderr2 BLOCK_REASON_BETA]: BLOCK_REASON_BETA\r\n\n\nOriginal prompt: Say hello.",
+          "type": "result"
+        },
+        "stdoutKeys": [
+          "is_error",
+          "duration_api_ms",
+          "num_turns",
+          "stop_reason",
+          "session_id",
+          "total_cost_usd",
+          "usage",
+          "modelUsage",
+          "permission_denials",
+          "fast_mode_state",
+          "fast_mode_disabled_reason",
+          "subagent_stats",
+          "safety_stops",
+          "subtype",
+          "result",
+          "type",
+          "duration_ms",
+          "uuid",
+          "queued_turn_count",
+          "result_index"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "hk-session-start",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart stdout START_THETA\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Say hello.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "SessionStart",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart stdout START_THETA",
+            "stdinJson": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{transcriptPath}",
+              "cwd": "{ws}",
+              "hook_event_name": "SessionStart",
+              "source": "startup"
+            },
+            "exitCode": 0
+          }
+        ],
+        "providerRequests": 1,
+        "request": {
+          "model": "claude-opus-5-5",
+          "system": [
+            74,
+            62,
+            7125
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                "text: reminder, 580 characters",
+                {
+                  "type": "text",
+                  "text": "Say hello."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                "text: environment, 9314 characters, with cache_control, START_THETA once at character offset 35 (zero-based)"
+              ]
+            }
+          ],
+          "hookContextForm": "As in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json $.expected.request.hookContextForm and fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json $.print.expected.requests, here with only SessionStart:startup.",
+          "note": "The hook line opens the block."
+        },
+        "journal": {
+          "keys": [
+            "parentUuid",
+            "isSidechain",
+            "attachment",
+            "type",
+            "uuid",
+            "timestamp",
+            "rendered",
+            "renderedRole",
+            "userType",
+            "entrypoint",
+            "cwd",
+            "sessionId",
+            "version",
+            "gitBranch"
+          ],
+          "attachmentKeys": [
+            "type",
+            "hookName",
+            "toolUseID",
+            "hookEvent",
+            "content",
+            "stdout",
+            "stderr",
+            "exitCode",
+            "command",
+            "durationMs"
+          ],
+          "type": "hook_success",
+          "hookName": "SessionStart:startup",
+          "hookEvent": "SessionStart",
+          "stdout": "START_THETA\r\n",
+          "stderr": "",
+          "exitCode": 0
+        },
+        "stdoutJson": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "terminal_reason": "completed",
+          "safety_stops": 0,
+          "is_error": false,
+          "num_turns": 1,
+          "subtype": "success",
+          "api_error_status": null,
+          "result": "Hello.",
+          "type": "result"
+        },
+        "stdoutKeys": [
+          "duration_api_ms",
+          "stop_reason",
+          "session_id",
+          "total_cost_usd",
+          "usage",
+          "modelUsage",
+          "permission_denials",
+          "terminal_reason",
+          "fast_mode_state",
+          "fast_mode_disabled_reason",
+          "subagent_stats",
+          "safety_stops",
+          "is_error",
+          "num_turns",
+          "subtype",
+          "api_error_status",
+          "result",
+          "ttft_ms",
+          "type",
+          "duration_ms",
+          "uuid",
+          "ttft_stream_ms",
+          "time_to_request_ms",
+          "first_content_frame_ms",
+          "queued_turn_count",
+          "result_index"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "hookEnvironment": {
+      "names": [
+        "CLAUDECODE",
+        "CLAUDE_CODE_CHILD_NOTES_DIR",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_PID",
+        "CLAUDE_PROJECT_DIR"
+      ],
+      "note": "The helper logged only names beginning with CLAUDE. It did not log their values.",
+      "addedBySessionStartOnly": [
+        "CLAUDE_ENV_FILE"
+      ]
+    },
+    "toolsOffered": [
+      {
+        "name": "Agent",
+        "descriptionCharacters": 3225,
+        "input": "description string 42, prompt string 33, subagent_type string 50, model string 358, effort string 341, run_in_background boolean 286, isolation string 221"
+      },
+      {
+        "name": "Bash",
+        "descriptionCharacters": 2741,
+        "input": "command string 22, timeout number 70, description string 926, run_in_background boolean 181, dangerouslyDisableSandbox boolean 90"
+      },
+      {
+        "name": "Edit",
+        "descriptionCharacters": 360,
+        "input": "file_path string 39, old_string string 19, new_string string 63, replace_all boolean 53"
+      },
+      {
+        "name": "Glob",
+        "descriptionCharacters": 140,
+        "input": "pattern string 39, path string 268"
+      },
+      {
+        "name": "Grep",
+        "descriptionCharacters": 477,
+        "input": "pattern string 61, path string 80, glob string 76, output_mode string 246, -B number 102, -A number 101, -C number 18, context number 112, -n boolean 106, -i boolean 31, -o boolean 187, type string 125, head_limit number 303, offset number 140, multiline boolean 118"
+      },
+      {
+        "name": "ListAgents",
+        "descriptionCharacters": 1433,
+        "input": "channel string 41, q string 41, cursor string 96"
+      },
+      {
+        "name": "Read",
+        "descriptionCharacters": 790,
+        "input": "file_path string 37, offset integer 92, limit integer 83, pages string 113, allow_large boolean 281"
+      },
+      {
+        "name": "ReportFindings",
+        "descriptionCharacters": 574,
+        "input": "level string 30, findings array 60, findings.items.file string 48, findings.items.line integer 37, findings.items.summary string 23, findings.items.short_summary string 96, findings.items.failure_scenario string 42, findings.items.category string 110, findings.items.severity string 166, findings.items.verdict string 57, findings.items.outcome string 78"
+      },
+      {
+        "name": "ScheduleWakeup",
+        "descriptionCharacters": 3396,
+        "input": "delaySeconds number 98, reason string 136, prompt string 355, stop boolean 154, noop boolean 307"
+      },
+      {
+        "name": "Skill",
+        "descriptionCharacters": 1417,
+        "input": "skill string 71, args string 32"
+      },
+      {
+        "name": "ToolSearch",
+        "descriptionCharacters": 952,
+        "input": "query string 99, max_results number 48"
+      },
+      {
+        "name": "Workflow",
+        "descriptionCharacters": 3496,
+        "input": "script string 207, name string 105, description string 68, title string 62, args no type specified 280, scriptPath string 329, resumeFromRunId string 568"
+      },
+      {
+        "name": "DeferredToolPlaceholder",
+        "descriptionCharacters": 83,
+        "input": ""
+      },
+      {
+        "name": "Write",
+        "descriptionCharacters": 240,
+        "input": "file_path string 71, content string 32"
+      }
+    ],
+    "toolsNote": "Both received requests. In request order. Each tool lists the character count of its description. Input entries give the input_schema property path, JSON type and, where present, the property description's character count. Nested paths omit properties. No description contains a case marker. system lists character counts for system[i].text in order.",
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "plugins/",
+        "plugins/store/",
+        "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/",
+        "settings.json"
+      ],
+      "home": [
+        "hook.py",
+        "hook-log.jsonl"
+      ],
+      "note": "Home lists the helper and its files only.",
+      "profileNote": "hk-session-start also left session-env/ and its empty {sessionId}/ directory."
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "profileDirectory": ".claude.json and the profile paths follow ADR 0004.",
+      "variables": "CLAUDECODE, CLAUDE_CODE_ENTRYPOINT and the other CLAUDE-prefixed environment names follow ADR 0004 and ADR 0046."
+    },
+    "undecided": {
+      "hookText": "The hook success prefixes and the UserPromptSubmit block notice are recorded as observed."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory and {homeFwd} its forward-slash form. {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the absolute forward-slash path of the helper's Python executable.",
+    "{dummyKey} masks the dummy API key. {mockPort} and {proxyPort} are the mock and dead proxy ports. {gitSh} and {sshStub} are the shell and guard script paths in GIT_SSH_COMMAND.",
+    "{sessionId} and {promptId} stand for the session and prompt identifiers within a run. {projectKey} is the workspace directory name under projects. {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl. The helper replaced the run path with <run> before logging stdin.",
+    "The helper's environment is compared by name only. Hook log times are excluded. Character counts refer to the original decoded strings before path substitution and describe this capture only. Requests are numbered from 1 and message, block and tool indexes from 0.",
+    "stdoutJson retains the listed result fields in captured order. stdoutKeys lists all top-level keys. Volatile identifiers, times, costs and usage values are excluded.",
+    "{epochMs} masks the backup timestamp."
+  ],
+  "coverage": "One completed run per case outside the sandbox. No repeat for agreement. Two earlier sandbox attempts at hk-prompt-submit produced no hook log. These isolated user hooks add the blocked prompt, journal fields and individual marker positions to the combined project hooks of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json. This measurement does not cover whether a JSON allow replaces user permission, notifications, subagent stop, pre-compaction or session end, hooks from project or local settings or plugins, timeouts, multiple matching hooks and their order, JSON input changes or added context, ask decisions and non-command hooks."
+}

@@ -1,0 +1,429 @@
+{
+  "case": "print-torn-record-variants",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "ea7d5592-46c5-4e74-bd1b-7a6fc6a2e56f",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline command sandbox, fresh home, profile and temporary directory per run. The trusted workspace {ws} is {home}\\ws. The profile is {home}\\profile.",
+    "The seeded .claude.json holds only projects with workspace trust. Empty piped stdin. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy, NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points to a stub. The Provider is a loopback mock.",
+    "Five independent print steps, one per variant. Each starts with its own copy of {profile}/projects/{projectKey}/{S1}.jsonl and a fresh queue-1.sse.",
+    "Each UTF-8 seed begins with a cli user on line 0 (parentUuid null, TORN_BASE) and a cli assistant on line 1 (parentUuid line 0, text TORN_BASE_REPLY). All complete seeded messages have cwd {ws} and gitBranch HEAD. Line endings are LF unless specified. The three cuts are prepared without a final newline before launch.",
+    "Seeded user and assistant record keys appear under expected.sessionFile.recordKeys. User message keys are role and content. Assistant message keys are id, type, role, model, content, stop_reason, stop_sequence, usage."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"],
+    "scripts": [
+      "torn-user queue-1: msg_c06_t1 text 'TORN_ANSWER'",
+      "torn-attachment queue-1: msg_c06_t2 text 'TORN_ANSWER'",
+      "torn-result queue-1: msg_c06_t3 text 'TORN_ANSWER'",
+      "torn-crlf queue-1: msg_c06_t4 text 'TORN_ANSWER'",
+      "torn-bom queue-1: msg_c06_t5 text 'TORN_ANSWER'"
+    ],
+    "usage": "Each queue file has six events, one text block, 12 input tokens, 1 initial and 5 final output tokens, stop_reason end_turn."
+  },
+  "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}", "-p", "TORN_NEXT", "--output-format", "json"],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}", "-p", "TORN_NEXT", "--output-format", "json"],
+      "case": "torn-user",
+      "seed": "Cut the next user record inside message.content after TORN_USER_PAY. Its parentUuid names line 1.",
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "requestMessages": [
+          "m3 user b0 <system-reminder> 580 characters, b1 TORN_NEXT",
+          "m4 system b0 9260 characters with cache_control.type ephemeral"
+        ],
+        "absent": "TORN_USER",
+        "system": [74, 62, 7113],
+        "sessionFile": {
+          "recordCount": 31,
+          "torn": { "line": 2, "bytes": 198, "repaired": false },
+          "hasUtf8Bom": false,
+          "crlfCount": 0,
+          "lfOnlyCount": 32,
+          "appended": 29,
+          "order": [
+            "atis-latch",
+            "api-request-route",
+            "queue-operation enqueue",
+            "queue-operation dequeue",
+            "api-request-route ×2",
+            "user",
+            "attachment environment",
+            "attachment model",
+            "attachment deferred_tools_delta",
+            "attachment agent_listing_delta",
+            "attachment skill_listing",
+            "attachment session_context",
+            "attachment date",
+            "attachment remote_session_change",
+            "attachment prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob ×3",
+            "api-request",
+            "assistant",
+            "attachment prompt_snapshot",
+            "last-prompt",
+            "mode",
+            "atis-latch",
+            "api-request-route ×2",
+            "cost-state"
+          ],
+          "ancestry": [0, 1, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 24, 25],
+          "lastPromptLinks": [
+            [26, 25]
+          ],
+          "note": "The new user links directly to line 1."
+        }
+      }
+    },
+    {
+      "n": 2,
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}", "-p", "TORN_NEXT", "--output-format", "json"],
+      "case": "torn-attachment",
+      "seed": "Line 2 is a user with TORN_ATT_PROMPT, parent line 1. Cut the session_context attachment with parent line 2 inside attachment.text after TORN_ATTACHMENT_PAY.",
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "requestMessages": [
+          "m3 user string TORN_ATT_PROMPT",
+          "m4 assistant b0 synthetic text as in fixtures/sessions/print-torn-record.json#/steps/1/expected/sessionFile/order/5",
+          "m5 user b0 <system-reminder> 580 characters, b1 TORN_NEXT",
+          "m6 system b0 9266 characters with cache_control.type ephemeral"
+        ],
+        "absent": "TORN_ATTACHMENT",
+        "system": [74, 62, 7125],
+        "sessionFile": {
+          "recordCount": 38,
+          "torn": { "line": 3, "bytes": 147, "repaired": false },
+          "hasUtf8Bom": false,
+          "crlfCount": 0,
+          "lfOnlyCount": 39,
+          "appended": 35,
+          "order": [
+            "atis-latch",
+            "api-request-route",
+            "queue-operation enqueue",
+            "queue-operation dequeue",
+            "api-request-route ×2",
+            "assistant",
+            "user",
+            "attachment environment",
+            "attachment model",
+            "attachment deferred_tools_delta",
+            "attachment agent_listing_delta",
+            "attachment skill_listing",
+            "attachment session_context",
+            "attachment date",
+            "attachment remote_session_change",
+            "attachment prompt_snapshot",
+            "last-prompt",
+            "mode",
+            "atis-latch",
+            "api-request-route ×2",
+            "api-request-shape",
+            "api-request-blob ×3",
+            "api-request",
+            "assistant",
+            "attachment prompt_snapshot",
+            "last-prompt",
+            "mode",
+            "atis-latch",
+            "api-request-route ×2",
+            "cost-state"
+          ],
+          "ancestry": [0, 1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 31, 32],
+          "lastPromptLinks": [
+            [21, 32],
+            [33, 32]
+          ],
+          "note": "Line 10 is the synthetic assistant of fixtures/sessions/print-torn-record.json#/steps/1/expected/sessionFile/order/5 with parent line 2. The new user links to 10."
+        }
+      }
+    },
+    {
+      "n": 3,
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}", "-p", "TORN_NEXT", "--output-format", "json"],
+      "case": "torn-result",
+      "seed": "Line 2 is a user with TORN_TOOL_PROMPT, parent line 1. Line 3 is an assistant with parent 2 and stop_reason tool_use. Its block is the Read call below. Cut the next user record with parent 3 inside message.content[0].content after TORN_RESULT_PAY (type tool_result, tool_use_id torn-read-1).",
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "requestMessages": [
+          "m3 user string TORN_TOOL_PROMPT",
+          "m4 assistant b0 tool_use Read, id torn-read-1, input.file_path (string) {ws}\\missing.txt",
+          "m5 user b0 tool_result, tool_use_id torn-read-1, is_error true. Request 1 m5/b0.content (180 characters) starts with '[Tool call interrupted:' and reports an unknown outcome. The 70-character guidance sentence is omitted.",
+          "m6 assistant b0 synthetic text as in fixtures/sessions/print-killed-action.json#/steps/1/expected/sessionFile/order/4",
+          "m7 user b0 <system-reminder> 580 characters, b1 TORN_NEXT",
+          "m8 system b0 9262 characters with cache_control.type ephemeral"
+        ],
+        "absent": "TORN_RESULT",
+        "system": [74, 62, 7117],
+        "sessionFile": {
+          "recordCount": 41,
+          "torn": { "line": 4, "bytes": 214, "repaired": false },
+          "hasUtf8Bom": false,
+          "crlfCount": 0,
+          "lfOnlyCount": 42,
+          "appended": 37,
+          "order": [
+            "atis-latch",
+            "tools-used",
+            "api-request-route",
+            "queue-operation enqueue",
+            "queue-operation dequeue",
+            "api-request-route ×2",
+            "user",
+            "assistant",
+            "user",
+            "attachment environment",
+            "attachment model",
+            "attachment deferred_tools_delta",
+            "attachment agent_listing_delta",
+            "attachment skill_listing",
+            "attachment session_context",
+            "attachment date",
+            "attachment remote_session_change",
+            "attachment prompt_snapshot",
+            "last-prompt",
+            "mode",
+            "atis-latch",
+            "api-request-route ×2",
+            "api-request-shape",
+            "api-request-blob ×3",
+            "api-request",
+            "assistant",
+            "attachment prompt_snapshot",
+            "last-prompt",
+            "mode",
+            "atis-latch",
+            "api-request-route ×2",
+            "cost-state"
+          ],
+          "ancestry": [0, 1, 2, 3, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 34, 35],
+          "lastPromptLinks": [
+            [24, 35],
+            [36, 35]
+          ],
+          "note": "Line 12 is a synthetic user for torn-read-1. Both parentUuid and sourceToolAssistantUUID name line 3. Its toolUseResult matches the 180 characters at request 1 m5/b0.content. toolDenialKind is interrupted. Line 13 is the synthetic assistant of fixtures/sessions/print-killed-action.json#/steps/1/expected/sessionFile/order/4 with parent 12. The new user links to 13."
+        },
+        "toolResultKeys": ["type", "content", "is_error", "tool_use_id"],
+        "toolUseKeys": ["type", "id", "name", "input"]
+      }
+    },
+    {
+      "n": 4,
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}", "-p", "TORN_NEXT", "--output-format", "json"],
+      "case": "torn-crlf",
+      "seed": "Intact second turn, user TORN_CRLF_TURN2 on line 2 with parent 1, assistant TORN_CRLF_REPLY2 on line 3 with parent 2 and last-prompt on line 4 with lastPrompt TORN_CRLF_TURN2 and leafUuid naming 3. Use CRLF after all five seeded records.",
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "requestMessages": [
+          "m3 user string TORN_CRLF_TURN2",
+          "m4 assistant b0 TORN_CRLF_REPLY2",
+          "m5 user b0 <system-reminder> 580 characters, b1 TORN_NEXT",
+          "m6 system b0 9260 characters with cache_control.type ephemeral"
+        ],
+        "system": [74, 62, 7113],
+        "sessionFile": {
+          "recordCount": 34,
+          "hasUtf8Bom": false,
+          "crlfCount": 5,
+          "lfOnlyCount": 29,
+          "appended": 29,
+          "order": [
+            "atis-latch",
+            "api-request-route",
+            "queue-operation enqueue",
+            "queue-operation dequeue",
+            "api-request-route ×2",
+            "user",
+            "attachment environment",
+            "attachment model",
+            "attachment deferred_tools_delta",
+            "attachment agent_listing_delta",
+            "attachment skill_listing",
+            "attachment session_context",
+            "attachment date",
+            "attachment remote_session_change",
+            "attachment prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob ×3",
+            "api-request",
+            "assistant",
+            "attachment prompt_snapshot",
+            "last-prompt",
+            "mode",
+            "atis-latch",
+            "api-request-route ×2",
+            "cost-state"
+          ],
+          "ancestry": [0, 1, 2, 3, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 26, 27],
+          "lastPromptLinks": [
+            [4, 3],
+            [28, 27]
+          ],
+          "note": "All five seeded records survive. The new user links to 3."
+        }
+      }
+    },
+    {
+      "n": 5,
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}", "-p", "TORN_NEXT", "--output-format", "json"],
+      "case": "torn-bom",
+      "seed": "Intact second turn, user TORN_BOM_TURN2 on line 2 with parent 1, assistant TORN_BOM_REPLY2 on line 3 with parent 2 and last-prompt on line 4 with lastPrompt TORN_BOM_TURN2 and leafUuid naming 3. Prefix the UTF-8 file with a BOM.",
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "providerRequests": 1,
+        "requestMessages": [
+          "m3 user string TORN_BOM_TURN2",
+          "m4 assistant b0 TORN_BOM_REPLY2",
+          "m5 user b0 <system-reminder> 580 characters, b1 TORN_NEXT",
+          "m6 system b0 9259 characters with cache_control.type ephemeral"
+        ],
+        "system": [74, 62, 7111],
+        "sessionFile": {
+          "recordCount": 40,
+          "hasUtf8Bom": true,
+          "crlfCount": 0,
+          "lfOnlyCount": 40,
+          "appended": 35,
+          "order": [
+            "atis-latch",
+            "api-request-route",
+            "queue-operation enqueue",
+            "queue-operation dequeue",
+            "api-request-route ×2",
+            "user",
+            "attachment environment",
+            "attachment model",
+            "attachment deferred_tools_delta",
+            "attachment agent_listing_delta",
+            "attachment skill_listing",
+            "attachment session_context",
+            "attachment date",
+            "attachment remote_session_change",
+            "attachment prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob ×4",
+            "api-request",
+            "last-prompt",
+            "mode",
+            "atis-latch",
+            "api-request-route ×2",
+            "assistant",
+            "attachment prompt_snapshot",
+            "last-prompt",
+            "mode",
+            "atis-latch",
+            "api-request-route ×2",
+            "cost-state"
+          ],
+          "ancestry": [0, 1, 2, 3, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 32, 33],
+          "lastPromptLinks": [
+            [4, 3],
+            [27, 33],
+            [34, 33]
+          ],
+          "note": "All five seeded records survive. The new user links to 3."
+        }
+      }
+    }
+  ],
+  "expected": {
+    "summary": "Each independent --resume step returns TORN_ANSWER for {S1}. The request history and appended records depend on the seeded file.",
+    "stdout": "Framing and 26 keys in the order of fixtures/print/json-result.json#/expected/stdoutFraming and fixtures/print/json-result.json#/expected/stdoutJsonTemplate.",
+    "result": {
+      "subtype": "success",
+      "is_error": false,
+      "session_id": "{S1}",
+      "result": "TORN_ANSWER"
+    },
+    "requestMessages": "Each request 1 starts with m0 user string TORN_BASE, m1 system with content [] and output_config.effort medium, m2 assistant b0 TORN_BASE_REPLY. Each step lists the remaining messages. The reminder and final system block have no case markers. Queue 1 answers this request.",
+    "sessionFile": {
+      "path": "{profile}/projects/{projectKey}/{S1}.jsonl",
+      "torn": "Steps 1–3 follow fixtures/sessions/print-torn-record.json#/steps/1/expected/sessionFile/torn. Each request omits the partial text.",
+      "order": "Each order lists appended records only. The enqueue record carries TORN_NEXT. The dequeue record has no content key. After any synthetic records, the sdk-cli user holds TORN_NEXT and the final assistant holds TORN_ANSWER.",
+      "ancestry": "Zero-based physical lines with a uuid, including the surviving seed. Each parentUuid names the previous line in this list, starting with null. Each lastPromptLinks pair gives the last-prompt line and the line its leafUuid names. Appended lastPrompt values are TORN_NEXT. recordCount counts parseable records.",
+      "recordKeys": {
+        "seedUser": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, permissionMode, promptSource, rowSource, turnOrigin, turnPromptId, userType, entrypoint, cwd, sessionId, version, gitBranch",
+        "seedAssistant": "parentUuid, isSidechain, message, apiBlockIndex, requestId, requestedModel, type, uuid, timestamp, madeBy, userType, entrypoint, cwd, sessionId, version, gitBranch",
+        "syntheticUser": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, toolUseResult, toolDenialKind, sourceToolAssistantUUID, userType, entrypoint, cwd, sessionId, version, gitBranch",
+        "syntheticAssistant": "parentUuid, isSidechain, type, uuid, timestamp, message, isApiErrorMessage, madeBy, userType, entrypoint, cwd, sessionId, version, gitBranch",
+        "nextUser": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, permissionMode, promptSource, sentAtMs, rowSource, turnOrigin, turnPromptId, userType, entrypoint, cwd, sessionId, version, gitBranch"
+      }
+    }
+  },
+  "mainRequests": {
+    "requests": [1],
+    "tools": "fixtures/authorization/bash-default-deny-print.json#/expected/toolsOffered",
+    "descriptionLengths": [3225, 2741, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+    "inputDescriptionLengths": [
+      [42, 33, 50, 358, 341, 286, 221],
+      [22, 70, 926, 181, 90],
+      [39, 19, 63, 53],
+      [39, 268],
+      [61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+      [41, 41, 96],
+      [37, 92, 83, 113, 281],
+      [30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+      [98, 136, 355, 154, 307],
+      [71, 32],
+      [99, 48],
+      [207, 105, 68, 62, 280, 329, 568],
+      [],
+      [71, 32]
+    ],
+    "note": "system counts characters per top-level block. descriptionLengths follows tools[].description in tool order. inputDescriptionLengths counts the description strings in each tools[].input_schema in depth-first order. No case markers in these texts.",
+    "inputKeys": [
+      "description string, prompt string, subagent_type string, model string, effort string, run_in_background boolean, isolation string",
+      "command string, timeout number, description string, run_in_background boolean, dangerouslyDisableSandbox boolean",
+      "file_path string, old_string string, new_string string, replace_all boolean",
+      "pattern string, path string",
+      "pattern string, path string, glob string, output_mode string, -B number, -A number, -C number, context number, -n boolean, -i boolean, -o boolean, type string, head_limit number, offset number, multiline boolean",
+      "channel string, q string, cursor string",
+      "file_path string, offset integer, limit integer, pages string, allow_large boolean",
+      "level string, findings array of objects with file string, line integer, summary string, short_summary string, failure_scenario string, category string, severity string, verdict string, outcome string",
+      "delaySeconds number, reason string, prompt string, stop boolean, noop boolean",
+      "skill string, args string",
+      "query string, max_results number",
+      "script string, name string, description string, title string, args (no type specified), scriptPath string, resumeFromRunId string",
+      "fixtures/context/tool-search-select-print.json#/cases/0/observed/definitions/DeferredToolPlaceholder/input_schema",
+      "file_path string, content string"
+    ]
+  },
+  "identity": {
+    "undecided": { "comparator": "Claude Code in comparator and claude-opus-5-5 in argv." }
+  },
+  "normalizations": [
+    "Substitute {home} for the run directory, {profile} for CLAUDE_CONFIG_DIR, {ws} for the absolute workspace path with Windows backslashes, {mockPort} for the loopback port and {dummyKey} for the API key.",
+    "{S1} is the same seeded session ID in argv, the file name, the journal and stdout.session_id. {projectKey} stands for each workspace key.",
+    "Message, block and JSONL record indices are zero-based. The request number is the mock seq. Prose lengths count characters before substitutions. Record UUIDs are identified by their lines, preserving parentUuid and leafUuid links."
+  ],
+  "coverage": "One run each of torn-user, torn-attachment, torn-result, torn-crlf and torn-bom. All five agreed on exit, empty stderr, result keys, session identity, reply and one request. The extra early metadata in three files is recorded in observed order only. No repeat of any variant, live torn write or interactive reopen was measured."
+}

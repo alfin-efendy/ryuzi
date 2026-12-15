@@ -1,0 +1,100 @@
+{
+  "case": "composer-stash-replacement-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "06dbb2b1-156c-464a-bf2e-a9aa8cf50a15",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. Each launch has a fresh home, onboarded profile, app data and temporary directory. The trusted workspace {ws} starts empty. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Fullscreen with a loopback mock Provider, dead loopback proxy and telemetry off. No non-loopback connections or leftover processes recorded. One run inside a command sandbox.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. HTTP_PROXY and HTTPS_PROXY point to http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND='{sh}' '{sshStub}'.",
+    "After the composer appeared, a 1500 ms wait preceded the start snapshot. Initial footer as in fixtures/selection/model-command-result-rows-120x40.json cases[0].steps[0].rows.39. Keys use win32-input-mode records. After the last snapshot send Ctrl+C twice and wait for exit.",
+    "Wait 400 ms after typing each draft and 1000 ms after each Ctrl+S. Wait for GO_REPLY, then 1500 ms before go and another 1500 ms before snap-after-reply. Wait 500 ms after Ctrl+U."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ]
+  },
+  "scripts": [
+    { "id": "msg_c2_s2_1", "text": "GO_REPLY", "request": 1 },
+    { "id": "msg_c2_s2_2", "text": "GO_EXTRA", "request": null }
+  ],
+  "steps": [
+    {
+      "input": { "text": "one", "keys": ["Ctrl+S"] },
+      "rows": { "35": "{padTo84}◐ medium · /effort · draft stashed", "37": "❯" },
+      "drawnCursor": { "row": 37, "column": 2 }
+    },
+    {
+      "input": { "text": "two", "keys": ["Ctrl+S"] },
+      "rows": { "35": "{padTo84}◐ medium · /effort · draft stashed", "37": "❯" },
+      "drawnCursor": { "row": 37, "column": 2 }
+    },
+    {
+      "input": { "text": "go", "keys": ["Enter"] },
+      "rows": { "6": "❯ go", "8": "● GO_REPLY", "35": "{padTo104}draft restored", "37": "❯ two" },
+      "drawnCursor": { "row": 37, "column": 5 },
+      "note": "The second draft is back at both go and snap-after-reply. Only go was submitted. Row 39 matches fixtures/authorization/turn-keys-120x40.json cases[6].held.39."
+    },
+    {
+      "input": { "keys": ["Ctrl+U"] },
+      "rows": { "35": "{padTo90}ctrl+y to paste deleted text", "37": "❯" },
+      "drawnCursor": { "row": 37, "column": 2 }
+    },
+    {
+      "input": { "keys": ["Ctrl+S"] },
+      "rows": { "35": "{padTo90}ctrl+y to paste deleted text", "37": "❯" },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "The draft stays empty and the deletion hint stays on row 35. The first draft does not return."
+    }
+  ],
+  "expected": {
+    "providerRequests": 1,
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools. Input keys, types and description lengths as in fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.",
+    "systemCharacters": [70, 57, 7388],
+    "reminder": { "place": "Each main request, messages[0].content[0], system-reminder", "characters": 580 },
+    "firstRequest": {
+      "message": 0,
+      "role": "user",
+      "block": 1,
+      "type": "text",
+      "text": "go",
+      "environment": { "message": 1, "block": 0, "characters": 10368, "marker": "# Environment" }
+    },
+    "exitCode": 0,
+    "files": {
+      "workspace": "No entries.",
+      "profile": "The display values of history.jsonl are listed in file order. Other fields as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.files.added[0]. One Session journal under projects/.",
+      "history": ["go"]
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 in the opening header. The model ID in argv and provider.args is the captured value.",
+      "request": "The system blocks name Claude Code and Anthropic. The opening reminder names Claude Code. Only lengths are recorded for this prose.",
+      "environment": "The environment text names Claude, Claude Code and Anthropic."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile subdirectory and {temp} its temp subdirectory. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the API key, loopback ports and terminal identifier. {sh} and {sshStub} stand for the shell and the probe’s SSH stub, both with forward slashes.",
+    "Rows, columns, messages and blocks start at zero. Requests start at one. Only the named rows are compared. U+00A0 is a space and trailing spaces are trimmed. drawnCursor is the inverse cell. {padToN} pads to column N and {ruleFullWidth} is 120 horizontal strokes.",
+    "scripts lists the queued text replies in file order. A null request means the reply was unused. systemCharacters counts Unicode characters in each main request’s system blocks before substitution. Waits are configured pauses unless identified as capture times.",
+    "Lengths count Unicode characters in the original request before path or identifier substitutions. A numbered block is an element of the message content array."
+  ],
+  "coverage": "c2-stash-two — One run. Two successive stashes and one reply. The last Ctrl+S was on an empty composer after restoration and Ctrl+U. Persistence across Sessions is unverified."
+}

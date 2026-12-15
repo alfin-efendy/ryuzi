@@ -1,0 +1,845 @@
+{
+  "case": "subagent-background-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "3b241a70-b0c0-4a9e-8e62-ef61c31d66df",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "sa-background in a command sandbox with the offline harness. Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory. User settings are in {profile}/settings.json.",
+    "The profile backup shows a projects entry for {wsFwd} with hasTrustDialogAccepted true, hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and one approved dummy key suffix.",
+    "No workspace files seeded.",
+    "PATH contains only Windows system directories. GIT_SSH_COMMAND points to the harness SSH stub. The HTTP and HTTPS proxies point to an unused loopback endpoint.",
+    "Each launch is a separate run. Steps give the captured inputs in order. The driver supplied the snapshot labels before the run."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model, shared by the main conversation and its agents. Delays precede the first event. Title requests use the fixed reply."
+  },
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+  "stdinUtf8": null,
+  "summary": "Left opens the Sessions view while the agent reply is held. Escape leaves that view open in run 1. Run 2 returns to a redraw and reports that the previous session ended. Its follow-up carries a failed task notification before the typed prompt.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-1",
+      "note": "After 1000 ms of idle time before the panel snapshot, Escape gives the starting notice. Enter from the Sessions view starts a new conversation. Request 6 has no previous Agent history.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_sa_bg_1",
+            "name": "Agent",
+            "input": { "description": "BG task", "prompt": "Say BG_ALPHA.", "subagent_type": "general-purpose", "run_in_background": true }
+          }
+        },
+        { "text": "BG_LAUNCHED" },
+        { "delayMs": 6000, "text": "BG_ALPHA done" },
+        { "text": "BG_NOTIF_DONE" },
+        { "text": "BG_PROMPT_DONE" }
+      ],
+      "steps": [
+        {
+          "label": "composer",
+          "input": { "required": true, "timeoutMs": 90000, "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"] },
+          "matched": true
+        },
+        { "label": "start-idle", "input": { "sleepMs": 1500 } },
+        {
+          "label": "start",
+          "input": { "snapshot": true },
+          "atMs": 5214,
+          "buffer": "alternate",
+          "title": "✳ Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        { "label": "type-bg", "input": { "text": "Run background agent." }, "sentAtMs": 5216 },
+        { "label": "submit-bg", "input": { "keys": ["Enter"] }, "sentAtMs": 5632 },
+        { "label": "wait-bg-running", "input": { "required": false, "timeoutMs": 20000, "waitFor": "BG_LAUNCHED" }, "matched": true },
+        { "label": "bg-running-idle", "input": { "sleepMs": 1500 } },
+        {
+          "label": "bg-running",
+          "input": { "snapshot": true },
+          "atMs": 8594,
+          "buffer": "alternate",
+          "title": "◐ Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run background agent.",
+            "8": "● Agent(BG task)",
+            "9": "  ⎿ \u00a0Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● BG_LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{pad100}◐ medium · /effort",
+            "33": "{rule120}",
+            "34": "❯\u00a0",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        2s"
+          }
+        },
+        { "label": "key-bg-panel", "input": { "keys": ["Left"] }, "sentAtMs": 8595 },
+        { "label": "bg-panel-idle", "input": { "sleepMs": 1000 } },
+        {
+          "label": "bg-panel",
+          "input": { "snapshot": true },
+          "atMs": 10580,
+          "buffer": "alternate",
+          "title": "1 awaiting input · claude agents",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+            "3": " ▝▝   ▝▝   1 awaiting input",
+            "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+            "7": "  Needs input",
+            "8": "  Sessions that have a question or need your decision land here",
+            "9": "❯ ✻ Run background agent.  BG_LAUNCHED                                                                                0s",
+            "11": "  Working",
+            "12": "  Sessions at work, even after you exit. New ones default to a git worktree",
+            "14": "  Completed",
+            "15": "  Finished sessions wait here for you to review",
+            "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+            "34": "  the sections above so you know when it needs you.",
+            "36": "{rule120}",
+            "37": "❯ describe a task for a new session",
+            "38": "{rule120}",
+            "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+          }
+        },
+        { "label": "key-bg-esc", "input": { "keys": ["Escape"] }, "sentAtMs": 10581 },
+        { "label": "bg-esc-idle", "input": { "sleepMs": 500 } },
+        {
+          "label": "bg-esc",
+          "input": { "snapshot": true },
+          "atMs": 11989,
+          "buffer": "alternate",
+          "title": "1 awaiting input · claude agents",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+            "3": " ▝▝   ▝▝   1 awaiting input",
+            "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+            "7": "  Needs input",
+            "8": "  Sessions that have a question or need your decision land here",
+            "9": "❯ ✻ Run background agent.  BG_LAUNCHED                                                                                2s",
+            "11": "  Working",
+            "12": "  Sessions at work, even after you exit. New ones default to a git worktree",
+            "14": "  Completed",
+            "15": "  Finished sessions wait here for you to review",
+            "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+            "34": "  the sections above so you know when it needs you.",
+            "36": "{rule120}",
+            "37": "❯ describe a task for a new session",
+            "38": "{rule120}",
+            "39": "  Still starting — try again in a moment"
+          }
+        },
+        { "label": "sleep-bg-end", "input": { "sleepMs": 5500 } },
+        {
+          "label": "bg-after-end",
+          "input": { "snapshot": true },
+          "atMs": 17903,
+          "buffer": "alternate",
+          "title": "1 awaiting input · claude agents",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+            "3": " ▝▝   ▝▝   1 awaiting input",
+            "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+            "7": "  Needs input",
+            "8": "  Sessions that have a question or need your decision land here",
+            "9": "❯ ✻ Run background agent.  BG_LAUNCHED                                                                                8s",
+            "11": "  Working",
+            "12": "  Sessions at work, even after you exit. New ones default to a git worktree",
+            "14": "  Completed",
+            "15": "  Finished sessions wait here for you to review",
+            "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+            "34": "  the sections above so you know when it needs you.",
+            "36": "{rule120}",
+            "37": "❯ describe a task for a new session",
+            "38": "{rule120}",
+            "39": "  Still starting — try again in a moment"
+          }
+        },
+        { "label": "type-bg-followup", "input": { "text": "What did the agent do?" }, "sentAtMs": 17905 },
+        { "label": "submit-bg-followup", "input": { "keys": ["Enter"] }, "sentAtMs": 18655 },
+        {
+          "label": "wait-bg-followup",
+          "input": { "required": false, "timeoutMs": 20000, "waitFor": ["BG_PROMPT_DONE", "BG_NOTIF_DONE"] },
+          "matched": true
+        },
+        { "label": "bg-followup-idle", "input": { "sleepMs": 1500 } },
+        {
+          "label": "bg-followup",
+          "input": { "snapshot": true },
+          "atMs": 23384,
+          "buffer": "alternate",
+          "title": "1 awaiting input · claude agents",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+            "3": " ▝▝   ▝▝   1 awaiting input · 1 working",
+            "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+            "7": "  Needs input",
+            "8": "  ✻ Run background agent.  BG_LAUNCHED                                                                               14s",
+            "10": "  Working",
+            "11": "❯ ✻ ok                     BG_NOTIF_DONE                                                                              4s",
+            "36": "{rule120}",
+            "37": "❯ describe a task for a new session",
+            "38": "{rule120}",
+            "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+          }
+        },
+        { "label": "exit-1", "input": { "keys": ["Ctrl+C"] }, "sentAtMs": 23386 },
+        { "label": "exit-2", "input": { "keys": ["Ctrl+C"] }, "sentAtMs": 23873 },
+        { "label": "wait-exit", "input": { "timeoutMs": 20000, "waitExit": true }, "matched": true }
+      ],
+      "providerRequests": 9,
+      "requests": [
+        {
+          "seq": 1,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "x-app": "cli",
+          "systemChars": [70, 57, 3059],
+          "toolsOffered": [],
+          "messages": [
+            { "role": "user", "blocks": [{ "chars": 222, "markers": ["Run background agent."] }] }
+          ]
+        },
+        {
+          "seq": 2,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 5780,
+          "responseMs": 5785,
+          "x-app": "cli",
+          "queueIndex": 1,
+          "systemChars": [70, 57, 7390],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": ["Agent", "AskUserQuestion", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+          "messages": [
+            { "role": "user", "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Run background agent." }] },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "chars": 10369,
+                  "section": "Environment",
+                  "markers": ["claude-opus-5-5"],
+                  "agentTypes": ["claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 3,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 5861,
+          "responseMs": 5868,
+          "x-app": "cli",
+          "queueIndex": 2,
+          "systemChars": [70, 57, 7390],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": "As in request 2",
+          "messages": [
+            { "role": "user", "asIn": "request 2 messages[0]" },
+            {
+              "role": "system",
+              "string": {
+                "chars": 10369,
+                "section": "Environment",
+                "markers": ["claude-opus-5-5"],
+                "agentTypes": ["claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup"]
+              }
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_sa_bg_1",
+                  "name": "Agent",
+                  "input": { "description": "BG task", "prompt": "Say BG_ALPHA.", "subagent_type": "general-purpose", "run_in_background": true }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "tool_use_id": "toolu_sa_bg_1",
+                  "type": "tool_result",
+                  "content": [
+                    {
+                      "type": "text",
+                      "chars": 1106,
+                      "launch": "Async agent launched successfully.",
+                      "internalMetadata": { "line": 0, "chars": 133, "markers": ["internal metadata", "agentId"] },
+                      "agentIdLine": { "line": 1, "chars": 165, "prefix": "agentId: {agentId}", "markers": ["internal ID", "SendMessage", "to", "summary"] },
+                      "backgroundInstructionsChars": [262, 93],
+                      "outputFileLine": "output_file: {temp}\\claude\\{hex16}\\{S}\\tasks\\{agentId}.output",
+                      "outputInstructionsChars": 235
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 4,
+          "conversation": "sub-agent",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 5864,
+          "x-app": "cli",
+          "queueIndex": 3,
+          "response": "No response record in the mock log.",
+          "systemChars": [91, 62, 3096],
+          "systemBlocks": "Billing header, identity, then general-purpose agent instructions.",
+          "toolsOffered": ["Agent", "Bash", "Edit", "Glob", "Grep", "Read", "Skill", "ToolSearch", "DeferredToolPlaceholder", "Write"],
+          "messages": [
+            { "role": "user", "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Say BG_ALPHA." }] },
+            { "role": "system", "blocks": [{ "chars": 7600, "section": "deferred tools", "markers": ["claude-opus-5-5"] }] }
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "x-app": "cli",
+          "systemChars": [70, 57, 380],
+          "toolsOffered": [],
+          "messages": [
+            { "role": "user", "blocks": [{ "chars": 64, "markers": ["BG_LAUNCHED", "Run background agent."] }] }
+          ]
+        },
+        {
+          "seq": 6,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 19863,
+          "responseMs": 19869,
+          "x-app": "cli-bg",
+          "queueIndex": 4,
+          "systemChars": [70, 57, 11244],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": ["Agent", "AskUserQuestion", "Bash", "Edit", "EnterWorktree", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+          "messages": [
+            { "role": "user", "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "What did the agent do?" }] },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "chars": 10394,
+                  "section": "Environment",
+                  "markers": ["claude-opus-5-5"],
+                  "agentTypes": ["claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 7,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "x-app": "cli-bg",
+          "systemChars": [70, 16612, 2180],
+          "messages": [
+            { "role": "user", "string": { "chars": 251, "markers": ["BG_NOTIF_DONE", "What did the agent do?"] } }
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "x-app": "cli-bg",
+          "systemChars": [70, 16612, 2180],
+          "messages": [
+            { "role": "user", "string": { "chars": 339, "markers": ["BG_NOTIF_DONE", "What did the agent do?"] } }
+          ]
+        },
+        {
+          "seq": 9,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "x-app": "cli-bg",
+          "systemChars": [70],
+          "messages": [
+            { "role": "user", "string": { "chars": 476, "markers": ["BG_NOTIF_DONE", "What did the agent do?"] } }
+          ]
+        }
+      ],
+      "captureExit": 0,
+      "captureStderr": "",
+      "exitCode": 0,
+      "terminatedByHarness": false,
+      "profileAfterExit": "Three project transcripts, two job state files, one job timeline and two session JSON files."
+    },
+    {
+      "n": 2,
+      "label": "run-2",
+      "note": "After 2500 ms of idle time before the panel snapshot, Escape returns to the session. Request 6 has the earlier history and a failed notification without a result. The exit wait expires and the harness terminates the process.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_sa_bg_1",
+            "name": "Agent",
+            "input": { "description": "BG task", "prompt": "Say BG_ALPHA.", "subagent_type": "general-purpose", "run_in_background": true }
+          }
+        },
+        { "text": "BG_LAUNCHED" },
+        { "delayMs": 6000, "text": "BG_ALPHA done" },
+        { "text": "BG_NOTIF_DONE" },
+        { "text": "BG_PROMPT_DONE" }
+      ],
+      "steps": [
+        {
+          "label": "composer",
+          "input": { "required": true, "timeoutMs": 90000, "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"] },
+          "matched": true
+        },
+        { "label": "start-idle", "input": { "sleepMs": 1500 } },
+        {
+          "label": "start",
+          "input": { "snapshot": true },
+          "atMs": 4903,
+          "buffer": "alternate",
+          "title": "✳ Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        { "label": "type-bg", "input": { "text": "Run background agent." }, "sentAtMs": 4904 },
+        { "label": "submit-bg", "input": { "keys": ["Enter"] }, "sentAtMs": 5330 },
+        { "label": "wait-bg-running", "input": { "required": false, "timeoutMs": 20000, "waitFor": "BG_LAUNCHED" }, "matched": true },
+        { "label": "bg-running-idle", "input": { "sleepMs": 1500 } },
+        {
+          "label": "bg-running",
+          "input": { "snapshot": true },
+          "atMs": 8312,
+          "buffer": "alternate",
+          "title": "◐ Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run background agent.",
+            "8": "● Agent(BG task)",
+            "9": "  ⎿ \u00a0Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● BG_LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{pad100}◐ medium · /effort",
+            "33": "{rule120}",
+            "34": "❯\u00a0",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        2s"
+          }
+        },
+        { "label": "key-bg-panel", "input": { "keys": ["Left"] }, "sentAtMs": 8313 },
+        { "label": "bg-panel-idle", "input": { "sleepMs": 2500 } },
+        {
+          "label": "bg-panel",
+          "input": { "snapshot": true },
+          "atMs": 11779,
+          "buffer": "alternate",
+          "title": "1 awaiting input · claude agents",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+            "3": " ▝▝   ▝▝   1 awaiting input",
+            "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+            "7": "  Needs input",
+            "8": "  Sessions that have a question or need your decision land here",
+            "9": "❯ ✻ Run background agent.  BG_LAUNCHED                                                                                0s",
+            "11": "  Working",
+            "12": "  Sessions at work, even after you exit. New ones default to a git worktree",
+            "14": "  Completed",
+            "15": "  Finished sessions wait here for you to review",
+            "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+            "34": "  the sections above so you know when it needs you.",
+            "36": "{rule120}",
+            "37": "❯ describe a task for a new session",
+            "38": "{rule120}",
+            "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+          }
+        },
+        { "label": "key-bg-esc", "input": { "keys": ["Escape"] }, "sentAtMs": 11780 },
+        { "label": "bg-esc-idle", "input": { "sleepMs": 1500 } },
+        {
+          "label": "bg-esc",
+          "input": { "snapshot": true },
+          "atMs": 14195,
+          "buffer": "alternate",
+          "title": "Run background agent.",
+          "rows": {
+            "1": "  Waiting for session to redraw… Ctrl+Z to detach"
+          }
+        },
+        { "label": "sleep-bg-end", "input": { "sleepMs": 4500 } },
+        {
+          "label": "bg-after-end",
+          "input": { "snapshot": true },
+          "atMs": 19120,
+          "buffer": "alternate",
+          "title": "✳ Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run background agent.",
+            "8": "● Agent(BG task)",
+            "9": "  ⎿ \u00a0Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● BG_LAUNCHED",
+            "13": "✻ Churned for 0s · done {clock}",
+            "15": "● Background agent \"BG task\" didn't finish before the previous session ended",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ← for agents"
+          }
+        },
+        { "label": "type-bg-followup", "input": { "text": "What did the agent do?" }, "sentAtMs": 19122 },
+        { "label": "submit-bg-followup", "input": { "keys": ["Enter"] }, "sentAtMs": 19587 },
+        {
+          "label": "wait-bg-followup",
+          "input": { "required": false, "timeoutMs": 20000, "waitFor": ["BG_PROMPT_DONE", "BG_NOTIF_DONE", "ok"] },
+          "matched": true
+        },
+        { "label": "bg-followup-idle", "input": { "sleepMs": 1500 } },
+        {
+          "label": "bg-followup",
+          "input": { "snapshot": true },
+          "atMs": 23119,
+          "buffer": "alternate",
+          "title": "✳ ok",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run background agent.",
+            "8": "● Agent(BG task)",
+            "9": "  ⎿ \u00a0Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● BG_LAUNCHED",
+            "13": "✻ Churned for 0s · done {clock}",
+            "15": "● Background agent \"BG task\" didn't finish before the previous session ended",
+            "17": "❯ What did the agent do?",
+            "19": "● BG_NOTIF_DONE",
+            "21": "✻ Baked for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{rule115} ok ─",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ← for agents"
+          }
+        },
+        { "label": "exit-1", "input": { "keys": ["Ctrl+C"] }, "sentAtMs": 23121 },
+        { "label": "exit-2", "input": { "keys": ["Ctrl+C"] }, "sentAtMs": 23598 },
+        { "label": "wait-exit", "input": { "timeoutMs": 20000, "waitExit": true }, "matched": false }
+      ],
+      "providerRequests": 9,
+      "requests": [
+        {
+          "seq": 1,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "x-app": "cli",
+          "systemChars": [70, 57, 3059],
+          "toolsOffered": [],
+          "messages": [
+            { "role": "user", "blocks": [{ "chars": 222, "markers": ["Run background agent."] }] }
+          ]
+        },
+        {
+          "seq": 2,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 5502,
+          "responseMs": 5508,
+          "x-app": "cli",
+          "queueIndex": 1,
+          "systemChars": [70, 57, 7390],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": ["Agent", "AskUserQuestion", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+          "messages": [
+            { "role": "user", "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Run background agent." }] },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "chars": 10369,
+                  "section": "Environment",
+                  "markers": ["claude-opus-5-5"],
+                  "agentTypes": ["claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 3,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 5570,
+          "responseMs": 5575,
+          "x-app": "cli",
+          "queueIndex": 2,
+          "systemChars": [70, 57, 7390],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": "As in request 2",
+          "messages": [
+            { "role": "user", "asIn": "request 2 messages[0]" },
+            {
+              "role": "system",
+              "string": {
+                "chars": 10369,
+                "section": "Environment",
+                "markers": ["claude-opus-5-5"],
+                "agentTypes": ["claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup"]
+              }
+            },
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_sa_bg_1",
+                  "name": "Agent",
+                  "input": { "description": "BG task", "prompt": "Say BG_ALPHA.", "subagent_type": "general-purpose", "run_in_background": true }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "tool_use_id": "toolu_sa_bg_1",
+                  "type": "tool_result",
+                  "content": [
+                    {
+                      "type": "text",
+                      "chars": 1106,
+                      "launch": "Async agent launched successfully.",
+                      "internalMetadata": { "line": 0, "chars": 133, "markers": ["internal metadata", "agentId"] },
+                      "agentIdLine": { "line": 1, "chars": 165, "prefix": "agentId: {agentId}", "markers": ["internal ID", "SendMessage", "to", "summary"] },
+                      "backgroundInstructionsChars": [262, 93],
+                      "outputFileLine": "output_file: {temp}\\claude\\{hex16}\\{S}\\tasks\\{agentId}.output",
+                      "outputInstructionsChars": 235
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "seq": 4,
+          "conversation": "sub-agent",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 5620,
+          "x-app": "cli",
+          "queueIndex": 3,
+          "response": "No response record in the mock log.",
+          "systemChars": [91, 62, 3096],
+          "systemBlocks": "Billing header, identity, then general-purpose agent instructions.",
+          "toolsOffered": ["Agent", "Bash", "Edit", "Glob", "Grep", "Read", "Skill", "ToolSearch", "DeferredToolPlaceholder", "Write"],
+          "messages": [
+            { "role": "user", "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Say BG_ALPHA." }] },
+            { "role": "system", "blocks": [{ "chars": 7600, "section": "deferred tools", "markers": ["claude-opus-5-5"] }] }
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "x-app": "cli",
+          "systemChars": [70, 57, 380],
+          "toolsOffered": [],
+          "messages": [
+            { "role": "user", "blocks": [{ "chars": 64, "markers": ["BG_LAUNCHED", "Run background agent."] }] }
+          ]
+        },
+        {
+          "seq": 6,
+          "conversation": "main",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "arrivalMs": 19732,
+          "responseMs": 19737,
+          "x-app": "cli-bg",
+          "queueIndex": 4,
+          "systemChars": [70, 57, 7390],
+          "system2Markers": ["claude-opus-5-5"],
+          "toolsOffered": "As in request 2",
+          "messages": [
+            { "role": "user", "asIn": "request 2 messages[0]" },
+            { "role": "system", "asIn": "request 3 messages[1]" },
+            { "role": "assistant", "asIn": "request 3 messages[2]" },
+            { "role": "user", "asIn": "request 3 messages[3]" },
+            { "role": "assistant", "blocks": [{ "type": "text", "text": "BG_LAUNCHED" }] },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "type": "text",
+                  "chars": 1122,
+                  "taskNotificationOffset": 512,
+                  "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]"],
+                  "task-id": "{agentId}",
+                  "output-file": "{temp}\\claude\\{hex16}\\{S}\\tasks\\{agentId}.output",
+                  "status": "failed",
+                  "summary": "Background agent \"BG task\" didn't finish before the previous session ended",
+                  "noteChars": 188
+                },
+                { "type": "text", "text": "What did the agent do?" }
+              ]
+            },
+            { "role": "system", "blocks": [{ "chars": 287, "section": "deferred tools" }] }
+          ]
+        },
+        {
+          "seq": 7,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "x-app": "cli-bg",
+          "systemChars": [70, 16612, 2180],
+          "messages": [
+            { "role": "user", "string": { "chars": 252, "markers": ["BG_NOTIF_DONE", "What did the agent do?"] } }
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "x-app": "cli-bg",
+          "systemChars": [70, 16612, 2180],
+          "messages": [
+            { "role": "user", "string": { "chars": 340, "markers": ["BG_NOTIF_DONE", "What did the agent do?"] } }
+          ]
+        },
+        {
+          "seq": 9,
+          "conversation": "auxiliary",
+          "model": "claude-haiku-5-5",
+          "x-app": "cli-bg",
+          "systemChars": [70],
+          "messages": [
+            { "role": "user", "string": { "chars": 473, "markers": ["BG_LAUNCHED", "Run background agent."] } }
+          ]
+        }
+      ],
+      "captureExit": 0,
+      "captureStderr": "",
+      "exitCode": 49374,
+      "terminatedByHarness": true,
+      "profileAfterExit": "Two project transcripts, one job state file, one job timeline and three session JSON files."
+    }
+  ],
+  "expected": {
+    "toolDefinitions": {
+      "source": "For every toolsOffered list, see subagent-run-120x40.json and its reference to subagent-offer-print.json. EnterWorktree appears only in run 1 request 6.",
+      "format": "descriptionChars counts the tool description. Each inputProperties entry gives the property path, JSON type and character count of its description.",
+      "EnterWorktree": { "descriptionChars": 3220, "inputProperties": "name string 221, path string 262" }
+    },
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": [
+        ".claude.json",
+        "settings.json",
+        "backups/.claude.json.backup.{epochMs}",
+        "sessions/",
+        "history.jsonl",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{S}.jsonl",
+        "projects/{projectKey}/{S}/subagents/agent-{agentId}.jsonl",
+        "projects/{projectKey}/{S}/subagents/agent-{agentId}.meta.json",
+        "daemon.log",
+        "daemon.status.json",
+        "daemon/",
+        "file-history/",
+        "jobs/"
+      ],
+      "temporary directory": ["claude/", "claude/{hex16}/{S}/tasks/{agentId}.output"],
+      "taskOutput": "Each captured .output file is empty."
+    },
+    "network": "No non-loopback endpoints recorded."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name, header row 1 and window title. Opus 5.5 in row 2.",
+      "provider": "Captured names include the Model identifiers, x-anthropic-billing-header in system[0], Claude and Anthropic in identity blocks, Claude Code in the main instructions and the agent types claude and claude-code-guide.",
+      "paths": "Environment prefixes CLAUDE_ and ANTHROPIC_, profile file .claude.json, temporary directory claude.",
+      "sessions": "claude agents in the Sessions title, Claude twice in row 33 and the x-app values cli and cli-bg."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root. {ws}, {profile} and {temp} are its ws, profile and temp directories. {wsFwd} uses forward slashes. {dummyKey}, {mockPort} and {proxyPort} replace the credential and loopback ports. {dummyGuid} replaces WT_SESSION.",
+    "{projectKey} is the encoded workspace path, {S} the original session UUID and {epochMs} the backup timestamp. {agentId} is the agent identifier. {hex16} is the 16-digit hexadecimal directory under temp\\claude.",
+    "Rows are zero-based in the alternate buffer. Shown rows retain spaces and U+00A0. {rule120} is 120 box drawing dashes, {rule115} is 115 and {pad100} is 100 spaces. {clock} replaces the local completion time. Capture times in milliseconds, elapsed seconds, title glyphs, spinner and completion verbs and timed hints are observations only.",
+    "Request seq and queueIndex start at 1. All requests use /v1/messages?beta=true. Messages, blocks and lines start at 0. systemChars lists character counts in system block order. Counts use Unicode code points before substitution. Tool results and message references omit cache_control. arrivalMs and responseMs are the mock log times in milliseconds. Durations and character counts are observations only."
+  ],
+  "coverage": "Two runs. The launch, waiting rows and Sessions groups agreed. The Escape delay, follow-up history and exit differed. Neither mock log records a response for request 4. Neither run shows a typed follow-up after normal completion. The measurement did not establish whether a sub-agent action requiring approval prompts the user. It did not cover Down to manage agents, /tasks, Ctrl+O expansion, listing or messaging agents, isolation, model or effort overrides, nested delegation, agent failure, agent journal contents, user agent files or plugin agents."
+}

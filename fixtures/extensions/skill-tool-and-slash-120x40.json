@@ -1,0 +1,343 @@
+{
+  "case": "skill-tool-and-slash-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "3c6dd954-327b-4588-8ebd-11083827d89b",
+  "platform": "Windows",
+  "host": "conhost through ConPTY (conpty-capture), WT_SESSION set, 120 columns by 40 rows, alternate screen",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox with the offline harness. Each run has its own home, trusted workspace, profile, application data and temporary directory. The Windows PATH contains System32, Windows, Wbem and WindowsPowerShell. GIT_SSH_COMMAND points to a probe stub.",
+    "The mock Provider and the dead HTTP and HTTPS proxy are on loopback. Telemetry, nonessential traffic, automatic updates and CLAUDE.md discovery are disabled.",
+    "The profile's .claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved in customApiKeyResponses, no rejected keys and projects[{wsFwd}].hasTrustDialogAccepted true. No permission rules. The profile's settings.json contains {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Wait for the composer, pause 1500 ms and take the start snapshot. After the last snapshot send Ctrl+C twice and wait for exit.",
+    "The title request (claude-haiku-5-5) comes first and gets the fixed reply 'ok'. The queue serves only the main requests (claude-opus-5-5)."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "contributions": {
+    ".claude/skills/probe-skill/SKILL.md": "---\nname: probe-skill\ndescription: PROBE_SKILL_DESC\n---\nPROBE_SKILL_BODY first line\nArguments: $ARGUMENTS\n"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "launches": [
+    {
+      "name": "sk-slash",
+      "steps": [
+        {
+          "input": "Type '/probe-skill one two', pause 500 ms and press Enter. Wait for SLASH-DONE and pause 1500 ms.",
+          "snapshot": "slash-after",
+          "rows": {
+            "6": "❯ /probe-skill one two",
+            "8": "● SLASH-DONE",
+            "10": "✻ Baked for 0s · done {clock}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "titleRequest": {
+          "model": "claude-haiku-5-5",
+          "system": [
+            70,
+            57,
+            3059
+          ],
+          "tools": [],
+          "userTextCharacters": 238,
+          "markers": [
+            "/probe-skill one two",
+            "PROBE_SKILL_DESC"
+          ]
+        },
+        "prose": {
+          "system": [
+            70,
+            57,
+            7374
+          ],
+          "environmentCharacters": 10393,
+          "withWorkspacePlaceholder": 10334,
+          "markers": [
+            "probe-skill",
+            "PROBE_SKILL_DESC"
+          ]
+        },
+        "journalBodyKeys": "parentUuid, isSidechain, promptId, type, message, isMeta, turnCompanion, uuid, timestamp, rowSource, userType, entrypoint, cwd, sessionId, version, gitBranch",
+        "firstRequestUserTexts": [
+          "the attribution reminder",
+          "/probe-skill one two (126 characters in the command block)",
+          "PROBE_SKILL_BODY with 'Arguments: one two' (170 characters in the body block)"
+        ],
+        "request": "The only main request contains user messages[0] and system messages[1]. User text blocks 1 and 2 follow fixtures/extensions/slash-skill-and-command-print.json $.expected.skill.userMessage[1,2]. Neither tool_use nor tool_result occurs. The expanded body matches sk-call-args after path substitution."
+      }
+    },
+    {
+      "name": "sk-tty-call",
+      "steps": [
+        {
+          "input": "Type 'Run the skill.' and press Enter. Wait for any of 'Do you want', 'Allow', 'Use skill', 'TTY-CALL-DONE', then pause 1500 ms.",
+          "snapshot": "after-call",
+          "rows": {
+            "6": "❯ Run the skill.",
+            "8": "● Skill(probe-skill)",
+            "9": "  ⎿ \u00a0Loaded skill",
+            "11": "● TTY-CALL-DONE",
+            "13": "✻ Cogitated for 0s · done {clock}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "input": "Press Enter again, wait for TTY-CALL-DONE and pause 1500 ms.",
+          "snapshot": "finished",
+          "screen": "same rows as after-call"
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequest": {
+          "model": "claude-haiku-5-5",
+          "system": [
+            70,
+            57,
+            3059
+          ],
+          "tools": [],
+          "userTextCharacters": 215,
+          "markers": [
+            "Run the skill."
+          ]
+        },
+        "prose": {
+          "system": [
+            70,
+            57,
+            7380
+          ],
+          "environmentCharacters": 10396,
+          "withWorkspacePlaceholder": 10334,
+          "markers": [
+            "probe-skill",
+            "PROBE_SKILL_DESC"
+          ]
+        },
+        "request": "The first user message has the attribution reminder followed by the typed prompt. PROBE_SKILL_BODY is absent from the first main request. The next request adds assistant messages[2] and user messages[3].",
+        "secondRequestNewMessages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_sk_tty_1",
+                "name": "Skill",
+                "input": {
+                  "skill": "probe-skill"
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_sk_tty_1",
+                "content": "Launching skill: probe-skill"
+              },
+              {
+                "type": "text",
+                "text": "Base directory for this skill: {ws}\\.claude\\skills\\probe-skill\n\nPROBE_SKILL_BODY first line\nArguments: \n"
+              }
+            ]
+          }
+        ],
+        "journalUserRecords": [
+          {
+            "keys": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, toolUseResult, sourceToolAssistantUUID, toolResultScreened, permissionDecision, session_id, userType, entrypoint, cwd, sessionId, version, gitBranch",
+            "toolUseResult": {
+              "success": true,
+              "commandName": "probe-skill"
+            },
+            "permissionDecision": {
+              "decision": "accept",
+              "source": "config"
+            }
+          }
+        ],
+        "journalBodyKeys": "parentUuid, isSidechain, promptId, type, message, isMeta, turnCompanion, uuid, timestamp, sourceToolUseID, session_id, userType, entrypoint, cwd, sessionId, version, gitBranch",
+        "permission": "No question appeared. TTY-CALL-DONE and Loaded skill were visible at submit-prompt, before the second Enter."
+      }
+    }
+  ],
+  "expected": {
+    "start": {
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯\u00a0",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+      }
+    },
+    "requestModel": "claude-opus-5-5",
+    "toolsOffered": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+    ],
+    "toolsOfferedNote": "For every main request, toolsOffered gives tools[].name in order. Each entry under descriptionLengths gives the length of that tool's description and each input_schema.properties key with its JSON type and, in parentheses, the length of its description where present. Dotted paths follow nested properties. Tool descriptions and property descriptions carry no PROBE_SKILL markers. Unlisted definitions and description lengths match fixtures/extensions/skill-tool-print.json.",
+    "definitions": [
+      {
+        "name": "Skill",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "skill": {
+              "type": "string"
+            },
+            "args": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "skill"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "descriptionLengths": {
+      "Agent": {
+        "descriptionCharacters": 3047,
+        "properties": {
+          "description": "string (42)",
+          "prompt": "string (33)",
+          "subagent_type": "string (50)",
+          "model": "string (358)",
+          "effort": "string (341)",
+          "isolation": "string (221)"
+        }
+      },
+      "AskUserQuestion": {
+        "descriptionCharacters": 2083,
+        "properties": {
+          "questions": "array (41)",
+          "questions.items.question": "string (247)",
+          "questions.items.header": "string (104)",
+          "questions.items.options": "array (228)",
+          "questions.items.options.items.label": "string (130)",
+          "questions.items.options.items.description": "string (131)",
+          "questions.items.options.items.preview": "string (207)",
+          "questions.items.multiSelect": "boolean (122)",
+          "answers": "object (50)",
+          "annotations": "object (108)",
+          "annotations.additionalProperties.preview": "string (74)",
+          "annotations.additionalProperties.notes": "string (50)",
+          "metadata": "object (77)",
+          "metadata.source": "string (122)"
+        }
+      },
+      "Bash": {
+        "descriptionCharacters": 2669,
+        "properties": {
+          "command": "string (22)",
+          "timeout": "number (70)",
+          "description": "string (926)",
+          "run_in_background": "boolean (50)",
+          "dangerouslyDisableSandbox": "boolean (90)"
+        }
+      }
+    },
+    "request": "The title request has three system text lengths in block order and one user text at messages[0].content[0]. In every main request, system gives the lengths of system[0..2].text in order. The user text at messages[0].content[0] is the attribution reminder (580 characters). The environment is the system text at messages[1].content[0] in request 1 and the same string at messages[1].content thereafter. The markers in prose refer to the environment. Neither the reminder nor the three system blocks contains either PROBE_SKILL marker. Each queue has an unused final LATER reply.",
+    "captureStderr": "",
+    "stepFailures": [],
+    "exitCode": 0,
+    "entriesAfterExit": {
+      "workspace": "the contributed SKILL.md unchanged, no other files",
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "history.jsonl",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "projects/{projectKey}/memory/",
+        "sessions/",
+        "settings.json"
+      ],
+      "temporary directory": [
+        "claude/"
+      ]
+    },
+    "network": "no non-loopback endpoint observed",
+    "processes": "none left"
+  },
+  "identity": {
+    "substitutions": {
+      "projectSkillsPath": ".claude/skills/ as in fixtures/extensions/skill-front-matter-print.json (ADR 0005)",
+      "header": "Row 1 names Claude Code and shows its version. Row 2 names Opus 5.5."
+    },
+    "undecided": {
+      "profile": "The .claude.json name, claude/ temporary directory, CLAUDE.md and CLAUDE_ environment variables are recorded as measured.",
+      "models": "claude-opus-5-5 and claude-haiku-5-5 are the captured Model IDs.",
+      "commandEnvelope": "The base-directory line and the skill path are the comparator's, as are the command tags."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory. {ws} is {home}\\ws and {wsFwd} uses forward slashes. {profileDir} is {home}\\profile. {gitSh} and {sshStub} stand for the Git shell and the harness SSH stub.",
+    "{dummyKey} replaces the API key, {mockPort} the mock port and {proxyPort} the unused proxy port. {wtSession} replaces the WT_SESSION value.",
+    "{projectKey} is the profile directory name derived from the workspace path. {sessionId} replaces the session UUID and {epochMs} the backup timestamp. The backup is transient (ADR 0015).",
+    "Requests are numbered from 1 within the main Model's requests, so main request 1 is wire request 2. Message, block and tool indices start at 0. Lengths count Unicode characters before path substitution unless marked otherwise. Cache controls are omitted. The original tool_use IDs come from the scripted replies.",
+    "Rows use the capture's zero-based indices, with leading spaces and U+00A0 preserved. {clock} replaces the time of day. Spinner glyphs, random verbs, durations and the timed effort and agents hints are observations.",
+    "The result row has U+0020 then U+00A0 after ⎿. The command in the transcript has U+0020 after ❯."
+  ],
+  "coverage": "One run each of sk-slash and sk-tty-call. No repeat comparison. The interactive slash submission and the Model's call used the same project skill. Not covered: skills in the user's folder or a plugin, supporting files, an interactive question for a skill with allowed-tools or whether a skill loaded by the Model authorizes a command that would otherwise need approval."
+}

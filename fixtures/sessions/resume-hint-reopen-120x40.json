@@ -1,0 +1,285 @@
+{
+  "case": "resume-hint-reopen-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "d9eba005-89a7-4135-9c10-2fb298e5d0bc",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Offline in a command sandbox. Each run has its own home, profile, app data, temporary directory and working directory {workspace}. inheritEnv is empty. PATH contains only Windows system directories. The mock Provider and the dead proxy use loopback. The workspace starts empty.",
+    "{profile}/.claude.json approves the last 20 characters of the dummy key in customApiKeyResponses.approved. hasCompletedOnboarding is true, lastOnboardingVersion is 2.1.337 and projects[{workspaceFwd}].hasTrustDialogAccepted is true.",
+    "{profile}/settings.json starts with {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Three separate runs. Each created its own parent using the same fixed --session-id, then reopened in the same workspace and profile with the same mock. Each launch submitted one prompt at the composer.",
+    "The transcript before launch 2 is the copy in before-launch-2. Counts after exit come from the final profile.",
+    "Each queue file provides one six-event text reply ending in end_turn. Queue entries identify the request answered, starting at 1 for the run."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--continue", "--effort", "low"],
+  "stdinUtf8": null,
+  "summary": "Each hint ends with one --resume and the active transcript ID. Continue keeps the model and effort. Explicit resume keeps the model. The named fork keeps the model and uses its new ID, omitting --fork-session and --name.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "reply": "ok",
+    "queue": {
+      "rhr-continue-effort": [
+        "queue-1.sse (msg_c06b_rhr_continue-effort_p): text HINT_PARENT_REPLY, request 2",
+        "queue-2.sse (msg_c06b_rhr_continue-effort_c): text HINT_CHILD_REPLY, request 3"
+      ],
+      "rhr-resume": [
+        "queue-1.sse (msg_c06b_rhr_resume_p): text HINT_PARENT_REPLY, request 2",
+        "queue-2.sse (msg_c06b_rhr_resume_c): text HINT_CHILD_REPLY, request 3"
+      ],
+      "rhr-fork-name": [
+        "queue-1.sse (msg_c06b_rhr_fork-name_p): text HINT_PARENT_REPLY, request 2",
+        "queue-2.sse (msg_c06b_rhr_fork-name_c): text HINT_CHILD_REPLY, request 3"
+      ]
+    }
+  },
+  "launches": [
+    {
+      "n": 1,
+      "label": "parent",
+      "workingDirectory": "{workspace}",
+      "argv": ["--model", "claude-opus-5-5", "--session-id", "{S1}"],
+      "steps": [
+        {
+          "input": {
+            "text": "HINT_PARENT",
+            "keys": ["Enter"],
+            "waitFor": "HINT_PARENT_REPLY"
+          },
+          "label": "parent",
+          "buffer": "alternate",
+          "rows": { "6": "❯ HINT_PARENT", "8": "● HINT_PARENT_REPLY" },
+          "requests": [
+            "Request 1 (claude-haiku-5-5), system[0..2] lengths 70, 57, 3059. Title as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.requests[0]. messages[0].content[0] holds HINT_PARENT in 212 characters. Default reply ok.",
+            "Request 2 as given per case below."
+          ]
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"],
+            "waitExit": true
+          },
+          "label": "after-exit",
+          "buffer": "main",
+          "title": "",
+          "cursor": { "row": 3, "col": 0, "visible": true },
+          "exitCode": 0,
+          "mainScreenRows": "rows 1 and 2 as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit, with row 2 in the form of fixtures/selection/launch-model-flag-120x40.json expected.afterExit (claude, claude-opus-5-5, {S1})",
+          "files": {
+            "added": ["{profile}/projects/{projectKey}/{S1}.jsonl"]
+          },
+          "sessionFile": "29 records as in fixtures/sessions/trusted-refusals-120x40.json launches[0].steps[1].sessionFile with HINT_PARENT and HINT_PARENT_REPLY. The last record with a uuid is record 22, system/turn_duration ({leaf})."
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "reopened",
+      "case": "rhr-continue-effort",
+      "workingDirectory": "{workspace}",
+      "argv": ["--model", "claude-opus-5-5", "--continue", "--effort", "low"],
+      "parentRequest": "Request 2 (claude-opus-5-5), system[0..2] lengths 70, 57, 7392. messages[0] user, content[0] reminder 580 characters, content[1] HINT_PARENT. messages[1] system, content[0] 10370 characters.",
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": "Rows 6 and 8 of the parent turn."
+        },
+        {
+          "input": {
+            "text": "HINT_CHILD",
+            "keys": ["Enter"],
+            "waitFor": "HINT_CHILD_REPLY"
+          },
+          "label": "reopened",
+          "buffer": "alternate",
+          "rows": { "6": "❯ HINT_PARENT", "8": "● HINT_PARENT_REPLY", "12": "❯ HINT_CHILD", "14": "● HINT_CHILD_REPLY" },
+          "requests": [
+            "Request 3 (claude-opus-5-5), system[0..2] lengths 70, 57, 7392. messages[0] user, content[0] reminder 580 characters, content[1] HINT_PARENT. messages[1] system, content 10370 characters. messages[2] assistant content[0] replays HINT_PARENT_REPLY from request 2. messages[3] user content[0] is HINT_CHILD. messages[4] system has content [] and output_config.effort low."
+          ]
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"],
+            "waitExit": true
+          },
+          "label": "reopen-exit",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "",
+          "cursor": { "row": 3, "col": 0, "visible": true },
+          "exitCode": 0,
+          "mainScreenRows": {
+            "1": "as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit row 1",
+            "2": "claude --model claude-opus-5-5 --effort low --resume {S1}"
+          },
+          "note": "--continue drops out. --model and --effort retain their order.",
+          "files": {
+            "modified": ["{profile}/projects/{projectKey}/{S1}.jsonl"],
+            "parent": "The original 29 records are a byte prefix. No new Session file."
+          },
+          "sessionFile": {
+            "recordCount": 40,
+            "records": "Appended record sequence as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[4].steps[2].files for HINT_CHILD and HINT_CHILD_REPLY in {S1} with one extra api-request-blob between user and api-request.",
+            "newTurn": [
+              { "type": "user", "sessionId": "{S1}", "uuid": "{child}", "parentUuid": "{leaf}", "text": "HINT_CHILD" },
+              { "type": "assistant", "sessionId": "{S1}", "parentUuid": "{child}", "text": "HINT_CHILD_REPLY" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "reopened",
+      "case": "rhr-resume",
+      "workingDirectory": "{workspace}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "parentRequest": "Request 2 (claude-opus-5-5), system[0..2] lengths 70, 57, 7374. messages[0] user, content[0] reminder 580 characters, content[1] HINT_PARENT. messages[1] system, content[0] 10361 characters.",
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": "Rows 6 and 8 of the parent turn."
+        },
+        {
+          "input": {
+            "text": "HINT_CHILD",
+            "keys": ["Enter"],
+            "waitFor": "HINT_CHILD_REPLY"
+          },
+          "label": "reopened",
+          "buffer": "alternate",
+          "rows": { "6": "❯ HINT_PARENT", "8": "● HINT_PARENT_REPLY", "12": "❯ HINT_CHILD", "14": "● HINT_CHILD_REPLY" },
+          "requests": [
+            "Request 3 (claude-opus-5-5), system[0..2] lengths 70, 57, 7374. messages[0] user, content[0] reminder 580 characters, content[1] HINT_PARENT. messages[1] system, content 10361 characters. messages[2] assistant content[0] replays HINT_PARENT_REPLY from request 2. messages[3] user content[0] is HINT_CHILD."
+          ]
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"],
+            "waitExit": true
+          },
+          "label": "reopen-exit",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "",
+          "cursor": { "row": 3, "col": 0, "visible": true },
+          "exitCode": 0,
+          "mainScreenRows": "rows 1 and 2 as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit, with row 2 in the form of fixtures/selection/launch-model-flag-120x40.json expected.afterExit (claude, claude-opus-5-5, {S1})",
+          "note": "The single --resume names the original file.",
+          "files": {
+            "modified": ["{profile}/projects/{projectKey}/{S1}.jsonl"],
+            "parent": "The original 29 records are a byte prefix. No new Session file."
+          },
+          "sessionFile": {
+            "recordCount": 39,
+            "records": "Appended record sequence as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[4].steps[2].files for HINT_CHILD and HINT_CHILD_REPLY in {S1}.",
+            "newTurn": [
+              { "type": "user", "sessionId": "{S1}", "uuid": "{child}", "parentUuid": "{leaf}", "text": "HINT_CHILD" },
+              { "type": "assistant", "sessionId": "{S1}", "parentUuid": "{child}", "text": "HINT_CHILD_REPLY" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "reopened",
+      "case": "rhr-fork-name",
+      "workingDirectory": "{workspace}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}", "--fork-session", "--name", "HINT FORK"],
+      "parentRequest": "Request 2 (claude-opus-5-5), system[0..2] lengths 70, 57, 7380. messages[0] user, content[0] reminder 580 characters, content[1] HINT_PARENT. messages[1] system, content[0] 10364 characters.",
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": "Rows 6 and 8 of the parent turn."
+        },
+        {
+          "input": {
+            "text": "HINT_CHILD",
+            "keys": ["Enter"],
+            "waitFor": "HINT_CHILD_REPLY"
+          },
+          "label": "reopened",
+          "buffer": "alternate",
+          "rows": {
+            "6": "❯ HINT_PARENT",
+            "8": "● HINT_PARENT_REPLY",
+            "12": "❯ HINT_CHILD",
+            "14": "● HINT_CHILD_REPLY",
+            "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── HINT FORK ─"
+          },
+          "title": "✳ HINT FORK",
+          "requests": [
+            "Request 3 (claude-opus-5-5), system[0..2] lengths 70, 57, 7380. messages[0] user, content[0] reminder 580 characters, content[1] HINT_PARENT. messages[1] system, content 10364 characters. messages[2] assistant content[0] replays HINT_PARENT_REPLY from request 2. messages[3] user content[0] is HINT_CHILD."
+          ]
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"],
+            "waitExit": true
+          },
+          "label": "reopen-exit",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "",
+          "cursor": { "row": 3, "col": 0, "visible": true },
+          "exitCode": 0,
+          "mainScreenRows": "rows 1 and 2 as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit, with row 2 in the form of fixtures/selection/launch-model-flag-120x40.json expected.afterExit (claude, claude-opus-5-5, {F1})",
+          "note": "The single --resume names the new file. Neither --name nor --fork-session appears.",
+          "files": {
+            "added": ["{profile}/projects/{projectKey}/{F1}.jsonl"],
+            "parent": "As for {S1} in fixtures/sessions/interactive-forks-and-ids-120x40.json launches[2].expected, here with 29 records."
+          },
+          "sessionFile": {
+            "recordCount": 37,
+            "records": "Parent chain copied as in fixtures/sessions/interactive-forks-and-ids-120x40.json launches[1].steps[2].sessionFile. There are 13 copied records with a uuid here. The copied turn_duration at record 21 keeps {leaf}. The copied assistant has requestSessionId {S1}. custom-title and agent-name both hold HINT FORK before mode and again after last-prompt.",
+            "newTurn": [
+              { "type": "user", "sessionId": "{F1}", "uuid": "{child}", "parentUuid": "{leaf}", "text": "HINT_CHILD" },
+              { "type": "assistant", "sessionId": "{F1}", "parentUuid": "{child}", "text": "HINT_CHILD_REPLY" }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "requestText": "Requests 2 and 3 offer the tools with description lengths of fixtures/sessions/trusted-refusals-120x40.json requestText. Launch 2 sends only request 3 in rhr-continue-effort and rhr-resume. For rhr-fork-name, see fixtures/sessions/interactive-forks-and-ids-120x40.json launches[2].expected for whether the fork requests a title. In each run, X-Claude-Code-Session-Id matches the corresponding launch’s hint. In request 3, messages[1].output_config.effort remains medium in every run. Only rhr-continue-effort adds messages[4] and changes the request effort to low.",
+  "identity": {
+    "undecided": {
+      "command": "claude in the command on row 2 of the exit hint.",
+      "models": "claude-opus-5-5 and claude-haiku-5-5 in the mock and requests, and the captured model name where repeated in the hint.",
+      "header": "X-Claude-Code-Session-Id in the request headers."
+    }
+  },
+  "normalizations": [
+    "{workspace} and {profile} are the absolute workspace and configuration paths under the run’s home. {workspaceFwd} is {workspace} with forward slashes. {projectKey} is the workspace directory name under projects, as in fixtures/sessions/print-create.json expected.sessionFile.projectKey.",
+    "{dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the approved key, the mock and dead proxy ports and WT_SESSION. {sshStub} stands for the harness SSH stub command.",
+    "{S1} is the fixed parent ID and {F1} the generated fork ID. {leaf} is the parent turn_duration uuid in that run and {child} the new user record’s uuid.",
+    "Rows and columns are zero-based. Request numbers start at 1 per run. Text lengths count Unicode characters before substitution. Array indexes in fixture references start at 0."
+  ],
+  "coverage": "Three runs of resume-hint-reopen, one each of rhr-continue-effort, rhr-resume and rhr-fork-name. The parent launches agreed on rows 6 and 8, hint, cursor, exit, request sequence and 29 records. All second launches exited 0 with the same cursor and linked the new turn to the parent leaf. No independent repeat per reopening option."
+}

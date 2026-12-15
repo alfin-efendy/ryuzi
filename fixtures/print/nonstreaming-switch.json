@@ -1,0 +1,303 @@
+{
+  "case": "print-nonstreaming-switch",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "ff983944-77fb-4fa0-a892-effd605bcc98",
+  "platform": "Windows",
+  "host": "none: print with stdout and stderr captured separately",
+  "comparator": "Claude Code 2.1.337, pinned binary",
+  "conditions": [
+    "Print mode in the Antigravity command sandbox on Windows. Each run used a fresh home with its own profile, app data, temporary directory and trusted workspace. The prompt was an argument. No keys were sent.",
+    "The user settings in {profile}\\settings.json were {\"disableAutoMode\":\"disable\"}. The workspace started empty.",
+    "The offline harness used a dummy API key, a loopback Provider and a dead loopback proxy. GIT_SSH_COMMAND pointed to the harness stub. The environment omitted ANTHROPIC_AUTH_TOKEN and ANTHROPIC_MODEL.",
+    "The mock consumed one queued script per POST /v1/messages?beta=true for probe-model-unknown in order. No other model or title request was logged. The replay arguments set the title reply to ok as specified by the harness task.",
+    "Each variant lists its environment override or unset variable alongside argv."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "",
+  "provider": {
+    "tool": "MEASURED/spec/pymock_c05a.py",
+    "args": "the variant's providerArgs",
+    "scriptPlaceholder": "{script:NAME} is the path of the queue file with the contents given by scripts[NAME]."
+  },
+  "scripts": {
+    "nonstreaming-unset-1": "@reset\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_nsu_1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"FALLBACK_PART\"}}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n",
+    "nonstreaming-unset-2": "@text msg_nsu_2\nFALLBACK_REPLY",
+    "nonstreaming-unset-3": "@text msg_nsu_3\nFALLBACK_REPLY",
+    "nonstreaming-disable-1": "@reset\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_nsd_1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"FALLBACK_PART\"}}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n",
+    "nonstreaming-disable-2": "@text msg_nsd_2\nFALLBACK_REPLY",
+    "nonstreaming-disable-3": "@text msg_nsd_3\nFALLBACK_REPLY"
+  },
+  "scriptFormat": "SSE events are separated by a blank line. The mock replaces {{model}} with the requested model. @reset requests a TCP reset after the last event and a 50 ms pause. @text gives the message ID and the following line gives its text. The mock sends six events for a streaming request and a JSON message otherwise.",
+  "expected": {
+    "summary": "The first stream followed the open-block reset in fixtures/print/stream-endings-around-message-delta.json expected.resendOrContinuation.block-open-at-message-delta-rst with one text delta. With the switch unset, only stream changed in the second request body. With the switch set to 1 the turn ended after one request. Neither run wrote an api_retry or FALLBACK_PART to stdout.",
+    "tools": "Order as in fixtures/context/tool-search-switches-print.json cases[2].observed.launches[0].requests[0].tools.",
+    "toolDescriptionLengths": "as in fixtures/print/bad-request-output.json expected.toolDescriptionLengths",
+    "stderrUtf8": "[claude-code:unrecognized_model] {\"model\":\"probe-model-unknown\",\"query_source\":\"sdk\"}\n",
+    "stderrBytes": 86
+  },
+  "variants": [
+    {
+      "variant": "nonstreaming-unset",
+      "argv": [
+        "-p",
+        "FALLBACK_INPUT",
+        "--model",
+        "probe-model-unknown",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "unset": [
+        "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"
+      ],
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutFraming": "as in fixtures/print/stream-json-two-deltas.json expected.stdoutFraming",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "Record type as in fixtures/print/stream-json-two-deltas.json expected.records[0]"
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "message": {
+                "id": "msg_nsu_2",
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "FALLBACK_REPLY"
+                  }
+                ],
+                "stop_reason": "end_turn"
+              },
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "FALLBACK_REPLY",
+              "resultLength": 14
+            }
+          }
+        ],
+        "stderrUtf8": "as in the top-level expected.stderrUtf8",
+        "exitCode": 0,
+        "unusedScripts": [
+          "{script:nonstreaming-unset-3}"
+        ],
+        "requests": "As in fixtures/print/stream-endings-around-message-delta.json variants[9].expected.requests with probe-model-unknown, maxTokens 32000 and FALLBACK_INPUT on both requests. Request 1 system lengths were [74, 62, 6864]. The text lengths at messages[0].content[0] and messages[1].content[0] were 576 and 9194. Response 1 had eventsWritten 4, completed true and reset true. Response 2 had empty headers.",
+        "absentFromStdout": [
+          "FALLBACK_PART"
+        ]
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "probe-model-unknown",
+        "--queue-events",
+        "{script:nonstreaming-unset-1}",
+        "--queue-events",
+        "{script:nonstreaming-unset-2}",
+        "--queue-events",
+        "{script:nonstreaming-unset-3}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "nonstreaming-disable",
+      "argv": [
+        "-p",
+        "FALLBACK_INPUT",
+        "--model",
+        "probe-model-unknown",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "comparatorEnvironment": {
+        "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"
+      },
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutFraming": "as in fixtures/print/stream-json-two-deltas.json expected.stdoutFraming",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "Record type as in fixtures/print/stream-json-two-deltas.json expected.records[0]"
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "message": {
+                "role": "assistant",
+                "stop_reason": "stop_sequence",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Same as the final result.result"
+                  }
+                ]
+              },
+              "error": "server_error",
+              "request_id": "req_mock_000001",
+              "is_api_error_message": true,
+              "api_error": "connection_failed"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "stop_reason": "stop_sequence",
+              "terminal_reason": "api_error",
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "api_error": "connection_failed",
+              "result": {
+                "length": 99,
+                "prefix": "API Error: Connection to the API was lost (StreamTruncated).",
+                "guidanceLength": 38
+              }
+            }
+          }
+        ],
+        "stderrUtf8": "as in the top-level expected.stderrUtf8",
+        "exitCode": 1,
+        "unusedScripts": [
+          "{script:nonstreaming-disable-2}",
+          "{script:nonstreaming-disable-3}"
+        ],
+        "requests": [
+          {
+            "seq": 1,
+            "model": "probe-model-unknown",
+            "stream": true,
+            "maxTokens": 32000,
+            "system": [
+              74,
+              62,
+              6868
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 576
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "FALLBACK_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 9196
+                    },
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 4,
+              "completed": true,
+              "reset": true
+            }
+          }
+        ],
+        "absentFromStdout": [
+          "FALLBACK_PART",
+          "FALLBACK_REPLY"
+        ]
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "probe-model-unknown",
+        "--queue-events",
+        "{script:nonstreaming-disable-1}",
+        "--queue-events",
+        "{script:nonstreaming-disable-2}",
+        "--queue-events",
+        "{script:nonstreaming-disable-3}"
+      ],
+      "stdinUtf8": ""
+    }
+  ],
+  "files": {
+    "workspace": "no entries",
+    "profile": "Entries as in fixtures/print/retry-before-stream.json variants[0].expected.entriesAfterExit.profile plus settings.json with the user settings."
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code is the measured product. The environment variable names and configuration paths belong to the comparator.",
+      "warningTag": "'[claude-code:unrecognized_model]' carries the comparator name in both stderr lines, as in fixtures/selection/print-model-alias-and-unknown.json identity.undecided.warningTag."
+    }
+  },
+  "normalizations": [
+    "{home} is the fresh home directory and {profile} its configuration directory.",
+    "{dummyKey} replaces the dummy credential. {mockPort} and {proxyPort} are the loopback Provider and dead proxy ports. {mockLog} is the request log path. {script:NAME} denotes the queue file named by NAME. {{model}} is the mock’s model substitution.",
+    "Requests are numbered from 1. Message, block, tool and stdout record indexes start at 0. Templates show selected fields in record order. The result fields describe the final stdout object.",
+    "Lengths count Unicode characters before substitutions. System and environment lengths can depend on the run paths. Request 1 system lists the lengths of system[].text in order. Text lengths in messages stand for omitted prose. The omitted prompts, reminders and tool descriptions contain no case markers. Later requests retain the same system blocks.",
+    "Tool description lengths follow the referenced tools array by index. Each properties entry gives the length of the description at that path under input_schema.properties.",
+    "Message IDs beginning with msg_ come from the queue. The mock numbers req_mock_ request IDs from 1 with six digits.",
+    "For errors with guidance, length covers the entire text. guidanceLength excludes the space after the functional prefix."
+  ],
+  "coverage": "One run per variant in a separate fresh profile. No repeat runs for comparison. Only the open-block reset on probe-model-unknown was measured. Other switch values, repeated streaming failures and a failed fallback were not covered."
+}

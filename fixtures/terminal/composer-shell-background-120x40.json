@@ -1,0 +1,122 @@
+{
+  "case": "composer-shell-background-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "06dbb2b1-156c-464a-bf2e-a9aa8cf50a15",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. Each launch has a fresh home, onboarded profile, app data and temporary directory. The trusted workspace {ws} starts empty. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Fullscreen with a loopback mock Provider, dead loopback proxy and telemetry off. No non-loopback connections or leftover processes recorded. Run 1 was inside a command sandbox and run 2 outside it, with the same offline harness. The steps below describe run 2.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. HTTP_PROXY and HTTPS_PROXY point to http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND='{sh}' '{sshStub}'.",
+    "After the composer appeared, a 1500 ms wait preceded the start snapshot. Initial footer as in fixtures/selection/model-command-result-rows-120x40.json cases[0].steps[0].rows.39. Keys use win32-input-mode records. The two Ctrl+C inputs below came after snap-bg.",
+    "Type ! and wait 400 ms before typing the command. Wait 2000 ms after Enter for snap-running, then Ctrl+B and a 2500 ms wait before snap-bg. The exit wait was limited to 20000 ms."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse"]
+  },
+  "scripts": [{ "id": "msg_c2_bg_1", "text": "BG_UNUSED", "request": 1 }],
+  "steps": [
+    { "input": { "text": "!" } },
+    {
+      "input": { "text": "{python} -I -c \"import time; time.sleep(20)\"", "keys": ["Enter"] },
+      "rows": { "6": "! {python} -I -c \"import time; time.sleep(20)\"", "7": "  ⎿  Running… (2s)" },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "Row 8 matches fixtures/authorization/bash-process-control-120x40.json steps[0].rows.10. Row 39 matches fixtures/authorization/turn-keys-120x40.json cases[7].held.39. No request yet."
+    },
+    {
+      "input": { "keys": ["Ctrl+B"] },
+      "rows": {
+        "7": "  ⎿  Command was manually backgrounded by user with ID: {taskId}. Output is being written to:",
+        "8": "     {temp}\\claude\\{hex16}\\{sessionIdStart}",
+        "9": "     {sessionIdEnd}\\tasks\\{taskId}.output.",
+        "35": ""
+      },
+      "note": "The command stays on row 6. Row 39 matches fixtures/authorization/bash-process-control-120x40.json steps[1].rows.39. No request by snap-bg.",
+      "drawnCursor": { "row": 37, "column": 2 }
+    },
+    {
+      "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+      "note": "The exit dialog matches fixtures/authorization/bash-process-control-120x40.json $.steps[9].rows except for rows 27 and 33. Both exceptions apply at exit-2 and wait-exit. No option was selected.",
+      "rows": { "27": "", "33": "  shell · {pythonPrefix}…" }
+    },
+    {
+      "after": "While waiting for exit, with the dialog still open",
+      "rows": {
+        "11": "● Background command \"{python} -I -c \"import time; time.sleep(20)\"\" completed",
+        "12": "  (exit code 0)",
+        "14": "● BG_UNUSED"
+      },
+      "provider": "The only request arrived at mock time 26306 ms. On the capture clock Ctrl+B was written at 8512 ms and snap-bg was at 11900 ms. The command completed and the reply appeared while the dialog was open."
+    }
+  ],
+  "expected": {
+    "providerRequests": 1,
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools. Input keys, types and description lengths as in fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.",
+    "systemCharacters": [70, 57, 7390],
+    "reminder": { "place": "Each main request, messages[0].content[0], system-reminder", "characters": 580 },
+    "firstRequest": {
+      "message": 0,
+      "role": "user",
+      "caveat": { "block": 1, "type": "text", "characters": 218, "marker": "<local-command-caveat>" },
+      "input": {
+        "block": 2,
+        "type": "text",
+        "text": "<bash-input>{python} -I -c \"import time; time.sleep(20)\"</bash-input>\n",
+        "characters": 113
+      },
+      "output": {
+        "block": 3,
+        "type": "text",
+        "characters": 303,
+        "text": "<bash-stdout>{backgroundResult}</bash-stdout><bash-stderr></bash-stderr>\n"
+      },
+      "notification": {
+        "block": 4,
+        "type": "text",
+        "characters": 1034,
+        "markers": [
+          "<system-reminder>",
+          "{python} -I -c \"import time; time.sleep(20)\"",
+          "completed",
+          "exit code 0"
+        ],
+        "note": "The marker and tag layout match fixtures/authorization/bash-failures-120x40.json $.expected.notification. The task and output file match block 3."
+      },
+      "system": "messages[1].content[0] is a 27-character system date notice."
+    },
+    "files": {
+      "workspace": "No entries.",
+      "profile": "The display values of history.jsonl are listed in file order. Other fields as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.files.added[0]. One Session journal under projects/.",
+      "history": ["!{python} -I -c \"import time; time.sleep(20)\""],
+      "temp": {
+        "path": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "content": "\n[exited with code 0]\n"
+      }
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 in the opening header. The model ID in argv and provider.args is the captured value.",
+      "caveat": "Claude Code occurs in request 1, messages[0].content[1].",
+      "path": "The captured path component claude appears on row 8, in the output path and in request 1, messages[0].content[3] and [4].",
+      "request": "The system blocks name Claude Code and Anthropic. The opening reminder names Claude Code. Only lengths are recorded for this prose."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile subdirectory and {temp} its temp subdirectory. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the API key, loopback ports and terminal identifier. {sh} and {sshStub} stand for the shell and the probe’s SSH stub, both with forward slashes.",
+    "Rows, columns, messages and blocks start at zero. Requests start at one. Only the named rows are compared. U+00A0 is a space and trailing spaces are trimmed. drawnCursor is the inverse cell. {padToN} pads to column N and {ruleFullWidth} is 120 horizontal strokes.",
+    "{python} replaces the 51-character absolute path to the interpreter, with forward slashes. Columns are measured before substitution.",
+    "scripts lists the queued text replies in file order. A null request means the reply was unused. systemCharacters counts Unicode characters in each main request’s system blocks before substitution. Waits are configured pauses unless identified as capture times.",
+    "{backgroundResult} is fixtures/authorization/bash-process-control-120x40.json expected.toolResults.movedToBackground.content. Here the text is inside a bash-stdout element, without a tool_result object.",
+    "{taskId} is the nine-character task ID, {hex16} a directory of 16 hexadecimal characters and {sessionId} the Session UUID. {sessionIdStart} and {sessionIdEnd} split it after character 17 at the row boundary. {pythonPrefix} is the first 49 characters of {python}. Mock and capture times use separate clocks.",
+    "Lengths count Unicode characters in the original request before path or identifier substitutions. A numbered block is an element of the message content array."
+  ],
+  "coverage": "c2-background — Two runs agreed on the initial composer and the input through the first Enter. Only run 2 outside the command sandbox measured a working shell. Run 1 could not start it. One manual background action. The reply appeared roughly 15 seconds after the background snapshot. The harness ended the process after the exit wait expired (terminatedByHarness true, code 49374). A normal exit and the timing without the exit dialog are unverified."
+}

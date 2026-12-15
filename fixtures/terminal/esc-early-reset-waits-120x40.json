@@ -1,0 +1,944 @@
+{
+  "case": "esc-early-reset-waits-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "d38136c2-517b-4f53-804c-0636cd21724c",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "Measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, temporary directory and trusted workspace. The profile is onboarded. Its settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The scenario inherits no environment variables. HOME and USERPROFILE point to the run home, CLAUDE_CONFIG_DIR to its profile, TEMP and TMP to its temp directory. The working directory is its ws subdirectory. WT_SESSION is set. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND uses the harness stub.",
+    "The loopback Python mock reads one queued script per main request in order. Its arguments describe the queue and routing from the case and captures. Title requests get ok. ANTHROPIC_BASE_URL points at the mock and ANTHROPIC_API_KEY holds a dummy key. The default renderer starts in manual mode. The driver waits for the composer and sleeps 1500 ms before start."
+  ],
+  "provider": {
+    "tool": "pymock_c05b.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "scripts": {
+    "esc-reset-1-queue-1": "@reset\n",
+    "esc-reset-1-queue-2": "@delay 7000\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_er_1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"RESET_WAIT_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "esc-reset-2-queue-3": "@delay 7000\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_er_2\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"RESET_WAIT_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "esc-reset-3-queue-4": "@delay 7000\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_er_3\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"RESET_WAIT_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  },
+  "variants": [
+    {
+      "variant": "esc-reset-1-run-1",
+      "runs": [
+        "esc-reset-1/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:esc-reset-1-queue-1}",
+        "--queue-events",
+        "{script:esc-reset-1-queue-2}"
+      ],
+      "conditions": [
+        "sleep-target is 500 ms after the Enter step."
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-rw"
+          ],
+          "input": {
+            "text": "RESET_WAIT_INPUT",
+            "atMs": 5247
+          }
+        },
+        {
+          "labels": [
+            "submit-rw"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5660
+          }
+        },
+        {
+          "labels": [
+            "sleep-target"
+          ],
+          "rows": {
+            "6": "❯ RESET_WAIT_INPUT",
+            "34": "as in fixtures/terminal/reset-then-retry-120x40.json#/variants/0/steps/6/rows/34",
+            "39": "as in fixtures/authorization/turn-keys-120x40.json#/cases/7/held/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 6687
+        },
+        {
+          "labels": [
+            "key-esc"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 6690
+          }
+        },
+        {
+          "labels": [
+            "reset-escape"
+          ],
+          "rows": {
+            "39": "as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 8208,
+          "note": "Rows 6, 34 and 37 follow fixtures/terminal/esc-before-first-event-120x40.json#/steps/1 with RESET_WAIT_INPUT here."
+        },
+        {
+          "labels": [
+            "reset-settled"
+          ],
+          "rows": {
+            "35": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          },
+          "observedMs": 12130,
+          "note": "The draft and transcript remain unchanged as in fixtures/terminal/esc-before-first-event-120x40.json#/steps/2. Row 35 clears here."
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 12133
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 12624
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 2,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 217,
+              "markers": [
+                "RESET_WAIT_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "RESET_WAIT_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 0,
+              "reset": "before_status",
+              "eventsWritten": 0,
+              "completed": false
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 1",
+            "response": {
+              "eventsWritten": 0,
+              "note": "No response record in the capture."
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7376
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10362,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5806,
+          6336
+        ],
+        "observedGapsMs": [
+          531
+        ],
+        "observedKeyTimes": [
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 2,
+            "fromFirstRequestMs": 884,
+            "stepEndFromFirstRequestMs": 1386
+          }
+        ],
+        "note": "The second request was already in the hold at Escape. No further request arrived.",
+        "exitCode": 0
+      }
+    },
+    {
+      "variant": "esc-reset-1-run-2",
+      "runs": [
+        "esc-reset-1/run-2"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:esc-reset-1-queue-1}",
+        "--queue-events",
+        "{script:esc-reset-1-queue-2}"
+      ],
+      "conditions": [
+        "sleep-target is 50 ms after the Enter step."
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-rw"
+          ],
+          "input": {
+            "text": "RESET_WAIT_INPUT",
+            "atMs": 4921
+          }
+        },
+        {
+          "labels": [
+            "submit-rw"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5333
+          }
+        },
+        {
+          "labels": [
+            "sleep-target"
+          ],
+          "rows": {
+            "6": "❯ RESET_WAIT_INPUT",
+            "34": "as in fixtures/terminal/queued-input-during-529-wait-120x40.json#/variants/0/steps/4/rows/34 with {n} = 1",
+            "39": "as in fixtures/authorization/turn-keys-120x40.json#/cases/7/held/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 43,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 5947
+        },
+        {
+          "labels": [
+            "key-esc"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 5949
+          }
+        },
+        {
+          "labels": [
+            "reset-escape"
+          ],
+          "rows": {
+            "6": "",
+            "34": "",
+            "37": "❯ RESET_WAIT_INPUT",
+            "39": "as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 7472
+        },
+        {
+          "labels": [
+            "reset-settled"
+          ],
+          "rows": {},
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 11387
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 11388
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 12112
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 1,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 217,
+              "markers": [
+                "RESET_WAIT_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "RESET_WAIT_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 0,
+              "reset": "before_status",
+              "eventsWritten": 0,
+              "completed": false
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7376
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10362,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5497
+        ],
+        "observedGapsMs": [],
+        "observedKeyTimes": [
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 452,
+            "stepEndFromFirstRequestMs": 958,
+            "fromLastResponseMs": 450
+          }
+        ],
+        "note": "Escape followed reset 1 before another request arrived. No further request arrived. Both snapshots show the restored prompt without a retry, spinner or interruption row.",
+        "exitCode": 0
+      }
+    },
+    {
+      "variant": "esc-reset-2",
+      "runs": [
+        "esc-reset-2/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:esc-reset-1-queue-1}",
+        "--queue-events",
+        "{script:esc-reset-1-queue-1}",
+        "--queue-events",
+        "{script:esc-reset-2-queue-3}"
+      ],
+      "conditions": [
+        "sleep-target is 1200 ms after the Enter step."
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-rw"
+          ],
+          "input": {
+            "text": "RESET_WAIT_INPUT",
+            "atMs": 4741
+          }
+        },
+        {
+          "labels": [
+            "submit-rw"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5158
+          }
+        },
+        {
+          "labels": [
+            "sleep-target"
+          ],
+          "rows": {
+            "6": "❯ RESET_WAIT_INPUT",
+            "34": "as in fixtures/terminal/esc-during-retry-wait-120x40.json#/steps/1/rows/34 with {n} = 1",
+            "39": "as in fixtures/authorization/turn-keys-120x40.json#/cases/7/held/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 27,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 6931
+        },
+        {
+          "labels": [
+            "key-esc"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 6933
+          }
+        },
+        {
+          "labels": [
+            "reset-escape"
+          ],
+          "rows": {
+            "6": "",
+            "34": "",
+            "37": "❯ RESET_WAIT_INPUT",
+            "39": "as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 8449
+        },
+        {
+          "labels": [
+            "reset-settled"
+          ],
+          "rows": {
+            "35": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          },
+          "observedMs": 12356
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 12357
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 12823
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 2,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 217,
+              "markers": [
+                "RESET_WAIT_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "RESET_WAIT_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 0,
+              "reset": "before_status",
+              "eventsWritten": 0,
+              "completed": false
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 1",
+            "response": {
+              "status": 0,
+              "reset": "before_status",
+              "eventsWritten": 0,
+              "completed": false
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7376
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10362,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5322,
+          5909
+        ],
+        "observedGapsMs": [
+          587
+        ],
+        "observedKeyTimes": [
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 2,
+            "fromFirstRequestMs": 1611,
+            "stepEndFromFirstRequestMs": 2103,
+            "fromLastResponseMs": 1023
+          }
+        ],
+        "note": "Escape followed reset 2 before another request arrived. No further request arrived. Both snapshots show the restored prompt without a retry, spinner or interruption row.",
+        "exitCode": 0
+      }
+    },
+    {
+      "variant": "esc-reset-3",
+      "runs": [
+        "esc-reset-3/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:esc-reset-1-queue-1}",
+        "--queue-events",
+        "{script:esc-reset-1-queue-1}",
+        "--queue-events",
+        "{script:esc-reset-1-queue-1}",
+        "--queue-events",
+        "{script:esc-reset-3-queue-4}"
+      ],
+      "conditions": [
+        "sleep-target is 2600 ms after the Enter step."
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-rw"
+          ],
+          "input": {
+            "text": "RESET_WAIT_INPUT",
+            "atMs": 5014
+          }
+        },
+        {
+          "labels": [
+            "submit-rw"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5443
+          }
+        },
+        {
+          "labels": [
+            "sleep-target"
+          ],
+          "rows": {
+            "6": "❯ RESET_WAIT_INPUT",
+            "34": "as in fixtures/terminal/connection-reset-120x40.json#/variants/0/steps/2/rows/34 with {n} = 1",
+            "39": "as in fixtures/authorization/turn-keys-120x40.json#/cases/7/held/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 49,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 8609
+        },
+        {
+          "labels": [
+            "key-esc"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 8611
+          }
+        },
+        {
+          "labels": [
+            "reset-escape"
+          ],
+          "rows": {
+            "6": "",
+            "34": "",
+            "37": "❯ RESET_WAIT_INPUT",
+            "39": "as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 10131
+        },
+        {
+          "labels": [
+            "reset-settled"
+          ],
+          "rows": {
+            "35": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 18
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          },
+          "observedMs": 14055
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 14056
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 14533
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 3,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 217,
+              "markers": [
+                "RESET_WAIT_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "RESET_WAIT_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 0,
+              "reset": "before_status",
+              "eventsWritten": 0,
+              "completed": false
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 1",
+            "response": {
+              "status": 0,
+              "reset": "before_status",
+              "eventsWritten": 0,
+              "completed": false
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 2",
+            "response": {
+              "status": 0,
+              "reset": "before_status",
+              "eventsWritten": 0,
+              "completed": false
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7376
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10362,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5601,
+          6189,
+          7322
+        ],
+        "observedGapsMs": [
+          588,
+          1133
+        ],
+        "observedKeyTimes": [
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 3,
+            "fromFirstRequestMs": 3010,
+            "stepEndFromFirstRequestMs": 3513,
+            "fromLastResponseMs": 1288
+          }
+        ],
+        "note": "Escape followed reset 3 before another request arrived. No further request arrived. Both snapshots show the restored prompt without a retry, spinner or interruption row.",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "initialRows": "Launch 1 starts with fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows except for row 3 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/steps/0/rows/3 and row 39 as in fixtures/terminal/model-origin-display.json#/cases/0/composer/rows/39.",
+    "titleRequest": "Model and response as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/0. Title requests use the separate ok reply. Their sequence numbers include all requests.",
+    "tools": "Every main request uses the order in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/requests/0/tools.",
+    "toolDescriptionCharacters": "as in fixtures/terminal/draft-escape-120x40.json#/expected/toolDescriptionCharacters",
+    "files": {
+      "workspace": "as in fixtures/terminal/esc-before-first-event-120x40.json#/expected/files/workspace"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code in the referenced header and the title model in fixtures/terminal/stream-two-chunks-120x40.json#/identity/undecided/titleRequest."
+    }
+  },
+  "normalizations": [
+    "{out} is the run output directory. {mockPort} is the loopback mock port. {providerPlan} expands to the variant arguments. Each {script:NAME} names the corresponding scripts entry in queue order, including unused replies. The mock substitutes the requested model for {{model}}.",
+    "Requests and providerRequests count main requests only, starting at 1. Message and block indexes start at 0. observedRequestMs gives approximate arrival times from the first launch using the mock wall clock and process creation time. observedGapsMs uses consecutive arrival times on the mock monotonic clock. Times are observed milliseconds, not compared.",
+    "For each main request, prose gives character counts before normalization. systemCharacters follows system[].text in order. {attributionReminder} is messages[0].content[0].text. {environment} is messages[1].content[0].text or the later string content. Tool description counts use zero-based paths from the request root. None of these texts contains a case marker.",
+    "Input atMs is the write in the capture input log. Snapshot and step times use the capture clock. Relative key times use process creation plus capture time against mock wall times and are approximate. Step end includes settling.",
+    "Rows are zero-based changes from the initial frame or the preceding listed screen in each launch. U+00A0 and space compare alike in row references. Empty strings clear rows. Trailing spaces are ignored. References use a fixture path and JSON Pointer. drawnCursor is the inverse composer cell. cursor is the terminal cursor from the snapshot. {clock} replaces local time. For title requests systemCharacters follows system[].text and the marker list belongs to the user block. Tool cache_control is omitted.",
+    "{n} is the observed whole-second retry countdown."
+  ],
+  "coverage": "Two runs with one scheduled reset and one each with two and three. All restored the input. The first one-reset run reached the held second request. Only its rerun caught the first backoff."
+}

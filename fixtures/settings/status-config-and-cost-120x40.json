@@ -1,0 +1,393 @@
+{
+  "case": "status-config-and-cost-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "112d247e-a595-40a0-9d76-c7a1679adc1f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (SHA-256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "Tab moves from Status through Config and Usage to Stats. Config shows 29 settings and an explanation. After a Turn, /cost opens Usage with model totals and a prompt cache report.",
+  "conditions": [
+    "Fullscreen. Fresh home per launch, {ws} under {home}. The profile starts with .claude.json holding hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key suffix approved and hasTrustDialogAccepted true for this workspace.",
+    "No inherited environment. PATH contains Windows system directories, Wbem and Windows PowerShell. AppData and temporary directories are under {home}. Git is limited to file transport with terminal prompts off and an SSH stub. The mock Provider and dead proxy are on loopback. No non-loopback connection was recorded.",
+    "User settings in {profile}\\settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}. The driver waits for the composer, then waits 1500 ms before the start snapshot. It ends each launch with Ctrl+C twice.",
+    "These cases ran in a command sandbox. The driver waits 500 ms between typing a slash command and Enter. The driver waited 2000 ms after Enter and 1000 ms after each Tab or Escape. The first three Down presses were each followed by 300 ms and the fourth by 1000 ms.",
+    "Only pn-cost submitted a prompt. After COST-REPLY-DONE the driver waited 1500 ms before the prompt-1 snapshot. Run 1 sent the exit keys while Usage was open. Run 2 added Escape first."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"],
+    "replies": {
+      "pn-status": "UNUSED",
+      "pn-config": "UNUSED",
+      "pn-cost": "COST-REPLY-DONE"
+    }
+  },
+  "screens": {
+    "status": {
+      "case": "pn-status",
+      "step": "status",
+      "cursor": "hidden",
+      "inverse": [
+        [3, 11, 19]
+      ],
+      "rows": {
+        "0": " ▝▝   ▝▝   ~\\ws",
+        "2": "{upperRuleFullWidth}",
+        "14": "  Proxy:                      http://127.0.0.1:9",
+        "16": "  Model:                      claude-opus-5-5",
+        "20": "  Auto mode server:           Disabled",
+        "22": "                              /advisor, /artifact-diagramming, /design, /design-login, /design-sync, /import,",
+        "23": "                              /skill-doctor: https://code.claude.com/docs/en/env-vars"
+      },
+      "note": "Rows 3 to 13, 17 to 19 and 21 are as in fixtures/access/status-and-logout-interactive-120x40.json $.cases[0].launch1[1].rows. Row 14 shows this run's HTTP_PROXY value. Rows 22–23 continue the Features list."
+    },
+    "configViaTab": {
+      "case": "pn-status",
+      "step": "tab-1",
+      "cursor": "hidden",
+      "inverse": [
+        [3, 20, 28]
+      ],
+      "rows": {
+        "0": " ▝▝   ▝▝   ~\\ws",
+        "2": "{upperRuleFullWidth}",
+        "3": "  Settings  Status   Config   Usage   Stats",
+        "5": "  ⌕ Search settings…",
+        "7": "  ❯ Auto-compact                                on",
+        "8": "    Auto-compact window                         auto (400k tokens) ›",
+        "9": "    Idle compaction                             on",
+        "10": "    Continue automatically at usage limit       on",
+        "11": "    Switch models when a message is flagged     Switch automatically ›",
+        "12": "    Show tips                                   on",
+        "13": "    Reduce motion                               off",
+        "14": "    Thinking mode                               on",
+        "15": "    Thinking can't be turned off for Opus 5.5",
+        "16": "    Session recap                               on",
+        "17": "    Rewind code (checkpoints)                   on",
+        "18": "    Dynamic workflows                           on",
+        "19": "    Ultracode keyword trigger                   on",
+        "20": "    Dynamic workflow size                       medium (default)",
+        "21": "    Verbose output                              off",
+        "22": "    Terminal progress bar                       on",
+        "23": "    Show turn duration                          on",
+        "24": "    Time format                                 auto ›",
+        "25": "    Default permission mode                     Manual (default)",
+        "26": "    Worktree base ref                           fresh",
+        "27": "    Use auto mode during plan                   on",
+        "28": "    Respect .gitignore in file picker           on",
+        "29": "    Skip the /copy picker                       off",
+        "30": "    Copy on select                              on",
+        "31": "    Auto-scroll                                 on",
+        "32": "    Open agents view by default                 off",
+        "33": "    ← opens agents                              on",
+        "34": "    Auto-update channel                         disabled (set by env: DISABLE_AUTOUPDATER) ›",
+        "35": "    Theme                                       Auto (match terminal) ›",
+        "36": "    Local notifications                         Auto",
+        "37": "    ↓ 13 more",
+        "39": "  ↓ to navigate · ←/→ to switch · Esc to close"
+      }
+    },
+    "usageViaTab": {
+      "case": "pn-status",
+      "step": "tab-2",
+      "note": "The second Tab reaches the Usage screen in fixtures/discovery/unavailable-commands.json $.launches[1].steps[1]. The wall duration here was 10s."
+    },
+    "statsViaTab": {
+      "case": "pn-status",
+      "step": "tab-3",
+      "cursor": "hidden",
+      "inverse": [
+        [3, 37, 44]
+      ],
+      "rows": {
+        "0": " ▝▝   ▝▝   ~\\ws",
+        "2": "{upperRuleFullWidth}",
+        "3": "  Settings  Status   Config   Usage   Stats",
+        "5": "  No stats yet",
+        "6": "  Stats appear after your first conversation",
+        "8": "  ←/→ to switch · Esc to close"
+      }
+    },
+    "config": {
+      "case": "pn-config",
+      "step": "config",
+      "note": "For direct entry see fixtures/terminal/esc-in-pickers-120x40.json $.expected.config.panel. The settings and values on rows 7–36 match configViaTab."
+    },
+    "down1": {
+      "case": "pn-config",
+      "step": "d1-p",
+      "note": "For the first Down see fixtures/terminal/esc-in-pickers-120x40.json $.expected.config.listFocused."
+    },
+    "down2": {
+      "case": "pn-config",
+      "step": "d2-p",
+      "cursor": "hidden",
+      "inverse": [
+        [3, 20, 28]
+      ],
+      "rows": {
+        "7": "    Auto-compact                                on",
+        "8": "  ❯ Auto-compact window                         auto (400k tokens) ›",
+        "39": "  ↑/↓ to navigate · / to search · Enter to open · Esc to close"
+      }
+    },
+    "down3": {
+      "case": "pn-config",
+      "step": "d3-p",
+      "cursor": "hidden",
+      "inverse": [
+        [3, 20, 28]
+      ],
+      "rows": {
+        "8": "    Auto-compact window                         auto (400k tokens) ›",
+        "9": "  ❯ Idle compaction                             on",
+        "39": "  ↑/↓ to navigate · Space to toggle · / to search · Esc to close"
+      }
+    },
+    "down4": {
+      "case": "pn-config",
+      "step": "after-down4",
+      "cursor": "hidden",
+      "inverse": [
+        [3, 20, 28]
+      ],
+      "rows": {
+        "7": "    Auto-compact                                on",
+        "9": "    Idle compaction                             on",
+        "10": "  ❯ Continue automatically at usage limit       on",
+        "39": "  ↑/↓ to navigate · Space to toggle · / to search · Esc to close"
+      }
+    },
+    "closed": {
+      "case": "pn-config",
+      "step": "esc",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "35": "",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "prompt": {
+      "case": "pn-cost",
+      "step": "prompt-1",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "6": "❯ Say hi.",
+        "8": "● COST-REPLY-DONE",
+        "10": "✻ {pastVerb} for 0s · done {clock}"
+      }
+    },
+    "cost": {
+      "case": "pn-cost",
+      "step": "cost",
+      "cursor": "hidden",
+      "inverse": [
+        [3, 29, 36]
+      ],
+      "rows": {
+        "1": "✻ {pastVerb} for 0s · done {clock}",
+        "2": "{upperRuleFullWidth}",
+        "3": "  Settings  Status   Config   Usage   Stats",
+        "5": "  Session",
+        "6": "  Estimated cost:         $0.0001",
+        "7": "  Total duration (API):   0s",
+        "8": "  Total duration (wall):  10s",
+        "9": "  Total code changes:     0 lines added, 0 lines removed",
+        "10": "  Usage by model:",
+        "11": "  claude-opus-5-5:        12 input, 5 output, 0 cache read, 0 cache write ($0.0001)",
+        "12": "  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the",
+        "13": "                          API",
+        "15": "  ←/→ to switch · Esc to close"
+      }
+    },
+    "costClosed": {
+      "case": "pn-cost",
+      "step": "esc",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "6": "❯ Say hi.",
+        "8": "● COST-REPLY-DONE",
+        "10": "✻ {pastVerb} for 0s · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "costRun1": {
+      "case": "pn-cost",
+      "step": "cost",
+      "cursor": "hidden",
+      "inverse": [
+        [3, 29, 36]
+      ],
+      "rows": {
+        "8": "  Total duration (wall):  9s"
+      }
+    },
+    "costRun1FirstCtrlC": {
+      "case": "pn-cost",
+      "step": "exit-1",
+      "cursor": "hidden",
+      "inverse": [
+        [3, 29, 36]
+      ],
+      "rows": {
+        "15": "  Press Ctrl-C again to close"
+      }
+    },
+    "costRun1SecondCtrlC": {
+      "case": "pn-cost",
+      "step": "exit-2",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    }
+  },
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "pn-status",
+      "steps": "type '/status', Enter, Tab, Tab, Tab, Escape, Ctrl+C twice",
+      "requests": [],
+      "files": {
+        "history": ["/status"]
+      },
+      "result": "Status → Config → Usage → Stats. For Escape and the transcript see fixtures/settings/local-settings-git-ignore-first-submission-120x40.json $.cases[1]."
+    },
+    {
+      "name": "pn-config",
+      "steps": "type '/config', Enter, Down four times, Escape, Ctrl+C twice",
+      "requests": [],
+      "files": {
+        "history": ["/config"],
+        "transcript": null
+      },
+      "result": "Rows 7–36 contain 29 settings and the explanation on row 15. Down presses 2–4 select Auto-compact window, Idle compaction and Continue automatically at usage limit. The second press offers Enter to open. For Escape see fixtures/terminal/esc-in-pickers-120x40.json $.expected.config.listFocused."
+    },
+    {
+      "name": "pn-cost",
+      "steps": "type 'Say hi.', Enter, wait for COST-REPLY-DONE, type '/cost', Enter, Escape in run 2 only, Ctrl+C twice",
+      "requests": [
+        {
+          "request": 1,
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "systemTextChars": [70, 57, 7372],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 580
+                },
+                {
+                  "type": "text",
+                  "text": "Say hi."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 10360,
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ],
+              "output_config": {
+                "effort": "medium"
+              }
+            }
+          ],
+          "tools": "As in background/shell-no-output-and-stop-120x40.json under expected.tools."
+        }
+      ],
+      "files": {
+        "history": ["Say hi.", "/cost"],
+        "transcript": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl"
+      },
+      "result": "Usage opens over the completed Turn. Its prompt cache text wraps onto row 13. Run 2 returns to the transcript on Escape and exits 0."
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "appliesTo": "pn-status, pn-config and pn-cost run 2. The pn-cost run 1 exit is in negativePaths.",
+    "files": "The profile contains .claude.json and one backup. settings.json keeps its seeded values. History lists display values in order from {profile}\\history.jsonl.",
+    "historyKeys": ["display", "pastedContents", "timestamp", "project", "sessionId"]
+  },
+  "negativePaths": [
+    {
+      "name": "pn-cost",
+      "run": 1,
+      "steps": "The first Ctrl+C changes the panel footer. The second closes Usage. wait-exit did not match within 20000 ms.",
+      "terminatedByHarness": true,
+      "exitCode": 49374,
+      "files": "The profile also retained sessions\\{pid}.json and sessions\\{pid}.{hash}.key."
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "product": "Status row 23 names code.claude.com.",
+      "models": "Status row 16 and Usage row 11 show claude-opus-5-5. Config row 15 names Opus 5.5."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} its ws directory and {profile} its profile directory. {dummyKey} replaces the mock credential. {mockPort} and {proxyPort} replace the loopback ports.",
+    "Rows use zero-based indices. Only the listed rows are compared, with trailing ASCII spaces removed and U+00A0 preserved. The cursor is hidden. Inverse spans use [row, first column, exclusive end].",
+    "{boxRule} is 120 copies of '─'. {upperRuleFullWidth} is 120 copies of '▔'. {pastVerb} is the varying Turn verb and {clock} the displayed completion time. Wall durations are observations only. cost and prompt use run 2. costRun1 gives the differing panel row.",
+    "{projectKey} is the encoded workspace directory name and {sessionId} the session UUID. {pid} denotes the process ID and {hash} the variable key filename component.",
+    "Request numbers start at 1. Message, content and system block indices start at 0. Lengths count Unicode characters before substitutions. The tools are in wire order.",
+    "provider.args gives the replay arguments for the captured queues. The captures omit the mock command line."
+  ],
+  "coverage": "One run of pn-status and one of pn-config. Their visible Config entries and values agree, with different focus and footer on entry. Two runs of pn-cost agree on the prompt, recorded request fields, reply, selected tab, cost, API duration, changes, model counts and cache rows. Wall duration was 9s then 10s. Only run 2 closed with Escape and exited normally. Not covered: the remaining Config rows, toggling settings, Stats with data or actual left/right arrow presses."
+}

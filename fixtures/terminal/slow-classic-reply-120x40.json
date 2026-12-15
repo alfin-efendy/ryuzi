@@ -1,0 +1,942 @@
+{
+  "case": "slow-classic-reply-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "a4d1c2de-beb7-4f38-979d-a593605c86f5",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 with WT_SESSION set. Rows and cells come from the capture screen model.",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "One interactive launch in a command sandbox per fresh home, with a separate profile and temporary directory. The profile is onboarded, the dummy key approved and {ws} trusted. The loopback mock receives the requests. Both proxy variables point at a dead loopback port.",
+    "No inherited environment. The scenario sets the Windows system and processor variables, ComSpec, PATHEXT, a PATH limited to System32, Windows, Wbem and WindowsPowerShell, and HOMEDRIVE and HOMEPATH for {home}. HOME={home}, USERPROFILE={home}, APPDATA={home}\\AppData\\Roaming, LOCALAPPDATA={home}\\AppData\\Local, TEMP={home}\\temp, TMP={home}\\temp, CLAUDE_CONFIG_DIR={profile}, ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, HTTP_PROXY=http://127.0.0.1:{proxyPort}, HTTPS_PROXY=http://127.0.0.1:{proxyPort}, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={gitGuard}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, WT_SESSION={wtSession}, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1.",
+    "{profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\",\"tui\":\"default\"}. The classic renderer uses the main buffer.",
+    "The composer wait is required. Wait up to 90000 ms for 'for shortcuts', '/effort' or 'shift+tab to cycle', then sleep 1500 ms and take 'start'. After the last snapshot send Ctrl+C twice and wait up to 20000 ms for exit.",
+    "The slow-classic-main queues in run-1 and run-2 delay the entire response by 3500 and 7000 ms respectively. Both send an empty text block start and two text deltas in that block.",
+    "Only slow-classic-read-empty seeds probe.txt and the local Read permission. Both Read runs also contain {home}\\.config\\git\\ignore. The empty and Read variants in run-1 submit CLASSIC_FOLLOWUP as a second prompt after the automatic reply. In run-2 the same text is the automatic reply and there is only one submission."
+  ],
+  "provider": {
+    "tool": "driver/pymock.py",
+    "args": "The variant's providerArgs list the queued SSE scripts in order for claude-opus-5-5. The default reply is ok, including for title requests. The mock command line was not captured."
+  },
+  "scripts": {
+    "delay3500": "@delay 3500\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_c05_sc1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CLASSIC_FIRST \"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CLASSIC_SECOND\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "delay7000": "@delay 7000\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_c05_sc1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CLASSIC_FIRST \"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CLASSIC_SECOND\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "empty": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_c05_sc_empty\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 1}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "done": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_c05_sc_follow\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"FOLLOWUP_DONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "followup": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_c05_sc_follow\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CLASSIC_FOLLOWUP\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "read": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_toolu_c05_cr1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"toolu_c05_cr1\", \"name\": \"Read\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"file_path\\\": \\\"{ws}\\\\\\\\probe.txt\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "read-empty": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_c05_cr_empty\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 1}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "read-done": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_c05_cr_follow\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"FOLLOWUP_DONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "read-followup": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_c05_cr_follow\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CLASSIC_FOLLOWUP\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  },
+  "variants": [
+    {
+      "variant": "slow-classic-main-run-1",
+      "runs": [
+        "slow-classic-main/run-1"
+      ],
+      "providerArgs": [
+        "{script:delay3500}"
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "CLASSIC_SLOW_INPUT",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "after": "sleep 1500 ms",
+          "labels": [
+            "before-text"
+          ],
+          "rows": {
+            "5": "❯ CLASSIC_SLOW_INPUT",
+            "6": "",
+            "7": "● CLASSIC_FIRST CLASSIC_SECOND",
+            "8": "",
+            "9": "✻ Churned for 3s · done {clock}",
+            "10": "",
+            "11": "{ruleFullWidth}",
+            "12": "❯ ",
+            "13": "{ruleFullWidth}",
+            "14": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          },
+          "drawnCursor": {
+            "row": 12,
+            "column": 2
+          },
+          "cursor": {
+            "col": 118,
+            "pendingWrap": false,
+            "row": 14,
+            "visible": false
+          },
+          "note": "Both deltas and the completion row were already visible at this snapshot."
+        },
+        {
+          "after": "optional wait of up to 15000 ms for CLASSIC_SECOND, then sleep 1500 ms",
+          "labels": [
+            "finished"
+          ],
+          "rows": {
+            "5": "❯ CLASSIC_SLOW_INPUT",
+            "6": "",
+            "7": "● CLASSIC_FIRST CLASSIC_SECOND",
+            "8": "",
+            "9": "✻ Churned for 3s · done {clock}",
+            "10": "",
+            "11": "{ruleFullWidth}",
+            "12": "❯ ",
+            "13": "{ruleFullWidth}",
+            "14": "{manualFooter}"
+          },
+          "drawnCursor": {
+            "row": 12,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 14,
+            "visible": false
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "request": 1,
+            "history": "title",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reply": "ok"
+            }
+          },
+          {
+            "request": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "main",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true,
+              "queue": 1
+            }
+          }
+        ]
+      },
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 219,
+          "markers": [
+            "CLASSIC_SLOW_INPUT"
+          ]
+        },
+        "main system[2]": 7388,
+        "main messages[1]": {
+          "characters": 10368,
+          "markers": []
+        }
+      }
+    },
+    {
+      "variant": "slow-classic-main-run-2",
+      "runs": [
+        "slow-classic-main/run-2"
+      ],
+      "providerArgs": [
+        "{script:delay7000}"
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "CLASSIC_SLOW_INPUT",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "after": "sleep 1500 ms",
+          "labels": [
+            "before-text"
+          ],
+          "rows": {
+            "5": "❯ CLASSIC_SLOW_INPUT",
+            "6": "",
+            "8": "",
+            "12": "  ⏸ manual mode on · esc to interrupt · ← for agents                                                ◐ medium · /effort"
+          },
+          "drawnCursor": {
+            "row": 10,
+            "column": 2
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 7,
+            "visible": false
+          },
+          "note": "See fixtures/terminal/classic-stream-and-esc-120x40.json at $.steps[1].rows[\"7\",\"9\",\"10\",\"11\"] for the spinner and composer. Here the spinner reads “✽ Bloviating…” without a token count. Neither text delta is visible."
+        },
+        {
+          "after": "optional wait of up to 20000 ms for CLASSIC_SECOND, then sleep 1500 ms",
+          "labels": [
+            "finished"
+          ],
+          "rows": {
+            "5": "❯ CLASSIC_SLOW_INPUT",
+            "6": "",
+            "7": "● CLASSIC_FIRST CLASSIC_SECOND",
+            "8": "",
+            "9": "✻ Baked for 7s · done {clock}",
+            "10": "",
+            "11": "{ruleFullWidth}",
+            "12": "❯ ",
+            "13": "{ruleFullWidth}",
+            "14": "{manualFooter}"
+          },
+          "drawnCursor": {
+            "row": 12,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 14,
+            "visible": false
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "request": 1,
+            "history": "title",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reply": "ok"
+            }
+          },
+          {
+            "request": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "main",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true,
+              "queue": 1
+            }
+          }
+        ]
+      },
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 219,
+          "markers": [
+            "CLASSIC_SLOW_INPUT"
+          ]
+        },
+        "main system[2]": 7388,
+        "main messages[1]": {
+          "characters": 10368,
+          "markers": []
+        }
+      }
+    },
+    {
+      "variant": "slow-classic-empty-run-1",
+      "runs": [
+        "slow-classic-empty/run-1"
+      ],
+      "providerArgs": [
+        "{script:empty}",
+        "{script:done}"
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "CLASSIC_SLOW_INPUT",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "after": "sleep 4000 ms",
+          "labels": [
+            "after-empty"
+          ],
+          "rows": {
+            "5": "❯ CLASSIC_SLOW_INPUT",
+            "6": "",
+            "7": "● FOLLOWUP_DONE",
+            "8": "",
+            "9": "✻ Cooked for 0s · done {clock}",
+            "10": "",
+            "11": "{ruleFullWidth}",
+            "12": "❯ ",
+            "13": "{ruleFullWidth}",
+            "14": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          },
+          "drawnCursor": {
+            "row": 12,
+            "column": 2
+          },
+          "cursor": {
+            "col": 118,
+            "pendingWrap": false,
+            "row": 14,
+            "visible": false
+          }
+        },
+        {
+          "input": {
+            "text": "CLASSIC_FOLLOWUP",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "after": "optional wait of up to 20000 ms for FOLLOWUP_DONE, then sleep 1500 ms",
+          "labels": [
+            "after-followup"
+          ],
+          "rows": {
+            "11": "❯ CLASSIC_FOLLOWUP",
+            "12": "",
+            "13": "● ok",
+            "14": "",
+            "15": "✻ Cooked for 0s · done {clock}",
+            "16": "",
+            "17": "{ruleFullWidth}",
+            "18": "❯ ",
+            "19": "{ruleFullWidth}",
+            "20": "{manualFooter}"
+          },
+          "drawnCursor": {
+            "row": 18,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 20,
+            "visible": false
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "request": 1,
+            "history": "title",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reply": "ok"
+            }
+          },
+          {
+            "request": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "main",
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true,
+              "queue": 1
+            }
+          },
+          {
+            "request": 3,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "afterEmpty",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "queue": 2
+            }
+          },
+          {
+            "request": 4,
+            "history": "title",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reply": "ok"
+            }
+          },
+          {
+            "request": 5,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "secondPrompt",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reply": "ok"
+            },
+            "replay": {
+              "messages[2]": {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "FOLLOWUP_DONE"
+                  }
+                ]
+              },
+              "messages[3]": {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "CLASSIC_FOLLOWUP",
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 219,
+          "markers": [
+            "CLASSIC_SLOW_INPUT"
+          ]
+        },
+        "main system[2]": 7390,
+        "main messages[1]": {
+          "characters": 10369,
+          "markers": []
+        },
+        "request 4 messages[0].content[0]": {
+          "characters": 217,
+          "markers": [
+            "CLASSIC_FOLLOWUP"
+          ]
+        }
+      }
+    },
+    {
+      "variant": "slow-classic-empty-run-2",
+      "runs": [
+        "slow-classic-empty/run-2"
+      ],
+      "providerArgs": [
+        "{script:empty}",
+        "{script:followup}"
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "CLASSIC_SLOW_INPUT",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "after": "optional wait of up to 15000 ms for CLASSIC_FOLLOWUP, then sleep 1500 ms",
+          "labels": [
+            "after-empty"
+          ],
+          "rows": {
+            "5": "❯ CLASSIC_SLOW_INPUT",
+            "6": "",
+            "7": "● CLASSIC_FOLLOWUP",
+            "8": "",
+            "9": "✻ Sautéed for 0s · done {clock}",
+            "10": "",
+            "11": "{ruleFullWidth}",
+            "12": "❯ ",
+            "13": "{ruleFullWidth}",
+            "14": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          },
+          "drawnCursor": {
+            "row": 12,
+            "column": 2
+          },
+          "cursor": {
+            "col": 118,
+            "pendingWrap": false,
+            "row": 14,
+            "visible": false
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "request": 1,
+            "history": "title",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reply": "ok"
+            }
+          },
+          {
+            "request": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "main",
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true,
+              "queue": 1
+            }
+          },
+          {
+            "request": 3,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "afterEmpty",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "queue": 2
+            }
+          }
+        ]
+      },
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 219,
+          "markers": [
+            "CLASSIC_SLOW_INPUT"
+          ]
+        },
+        "main system[2]": 7390,
+        "main messages[1]": {
+          "characters": 10369,
+          "markers": []
+        }
+      }
+    },
+    {
+      "variant": "slow-classic-read-empty-run-1",
+      "runs": [
+        "slow-classic-read-empty/run-1"
+      ],
+      "providerArgs": [
+        "{script:read}",
+        "{script:read-empty}",
+        "{script:read-done}"
+      ],
+      "files": {
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Read"
+            ]
+          }
+        },
+        "{ws}\\probe.txt": "CLASSIC_FILE\n",
+        "{home}\\.config\\git\\ignore": "**/.claude/settings.local.json\n"
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CLASSIC_SLOW_INPUT",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "after": "sleep 6000 ms",
+          "labels": [
+            "after-read-empty"
+          ],
+          "rows": {
+            "5": "❯ CLASSIC_SLOW_INPUT",
+            "6": "",
+            "7": "  Read 1 file (ctrl+o to expand)",
+            "8": "",
+            "9": "● FOLLOWUP_DONE",
+            "10": "",
+            "11": "✻ Churned for 0s · done {clock}",
+            "12": "",
+            "13": "{ruleFullWidth}",
+            "14": "❯ ",
+            "15": "{ruleFullWidth}",
+            "16": "{manualFooter}"
+          },
+          "drawnCursor": {
+            "row": 14,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 16,
+            "visible": false
+          },
+          "note": "The Read summary is collapsed. CLASSIC_FILE is absent from the screen."
+        },
+        {
+          "input": {
+            "text": "CLASSIC_FOLLOWUP",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "after": "optional wait of up to 20000 ms for FOLLOWUP_DONE, then sleep 1500 ms",
+          "labels": [
+            "after-followup"
+          ],
+          "rows": {
+            "13": "❯ CLASSIC_FOLLOWUP",
+            "14": "",
+            "15": "● ok",
+            "16": "",
+            "17": "✻ Sautéed for 0s · done {clock}",
+            "18": "",
+            "19": "{ruleFullWidth}",
+            "20": "❯ ",
+            "21": "{ruleFullWidth}",
+            "22": "{manualFooter}"
+          },
+          "drawnCursor": {
+            "row": 20,
+            "column": 2
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 22,
+            "visible": false
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "request": 1,
+            "history": "title",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reply": "ok"
+            }
+          },
+          {
+            "request": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "main",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "queue": 1
+            }
+          },
+          {
+            "request": 3,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "readResult",
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true,
+              "queue": 2
+            }
+          },
+          {
+            "request": 4,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "afterReadEmpty",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "queue": 3
+            }
+          },
+          {
+            "request": 5,
+            "history": "title",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reply": "ok"
+            }
+          },
+          {
+            "request": 6,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "secondPrompt",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reply": "ok"
+            },
+            "replay": {
+              "messages[4]": {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "FOLLOWUP_DONE"
+                  }
+                ]
+              },
+              "messages[5]": {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "CLASSIC_FOLLOWUP",
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 219,
+          "markers": [
+            "CLASSIC_SLOW_INPUT"
+          ]
+        },
+        "main system[2]": 7400,
+        "main messages[1]": {
+          "characters": 10374,
+          "markers": []
+        },
+        "request 5 messages[0].content[0]": {
+          "characters": 217,
+          "markers": [
+            "CLASSIC_FOLLOWUP"
+          ]
+        }
+      }
+    },
+    {
+      "variant": "slow-classic-read-empty-run-2",
+      "runs": [
+        "slow-classic-read-empty/run-2"
+      ],
+      "providerArgs": [
+        "{script:read}",
+        "{script:read-empty}",
+        "{script:read-followup}"
+      ],
+      "files": {
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Read"
+            ]
+          }
+        },
+        "{ws}\\probe.txt": "CLASSIC_FILE\n",
+        "{home}\\.config\\git\\ignore": "**/.claude/settings.local.json\n"
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CLASSIC_SLOW_INPUT",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "after": "optional wait of up to 15000 ms for CLASSIC_FOLLOWUP, then sleep 1500 ms",
+          "labels": [
+            "after-read-empty"
+          ],
+          "rows": {
+            "5": "❯ CLASSIC_SLOW_INPUT",
+            "6": "",
+            "7": "  Read 1 file (ctrl+o to expand)",
+            "8": "",
+            "9": "● CLASSIC_FOLLOWUP",
+            "10": "",
+            "11": "✻ Sautéed for 0s · done {clock}",
+            "12": "",
+            "13": "{ruleFullWidth}",
+            "14": "❯ ",
+            "15": "{ruleFullWidth}",
+            "16": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+          },
+          "drawnCursor": {
+            "row": 14,
+            "column": 2
+          },
+          "cursor": {
+            "col": 118,
+            "pendingWrap": false,
+            "row": 16,
+            "visible": false
+          },
+          "note": "The Read summary is collapsed. CLASSIC_FILE is absent from the screen."
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "request": 1,
+            "history": "title",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reply": "ok"
+            }
+          },
+          {
+            "request": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "main",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "queue": 1
+            }
+          },
+          {
+            "request": 3,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "readResult",
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true,
+              "queue": 2
+            }
+          },
+          {
+            "request": 4,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "history": "afterReadEmpty",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "queue": 3
+            }
+          }
+        ]
+      },
+      "prose": {
+        "request 1 messages[0].content[0]": {
+          "characters": 219,
+          "markers": [
+            "CLASSIC_SLOW_INPUT"
+          ]
+        },
+        "main system[2]": 7400,
+        "main messages[1]": {
+          "characters": 10374,
+          "markers": []
+        }
+      }
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "stepFailures": [],
+    "requests": {
+      "title": "fixtures/selection/session-naming-key-form-120x40.json at cases[0].steps[1].requestsByKeyForm.api03[0]. Each title request is for the prompt submitted immediately before it.",
+      "main": "Request 2 has the initial history in fixtures/terminal/reply-wrap-and-markdown-more-120x40.json at expected.requests.main with CLASSIC_SLOW_INPUT as the prompt. For every main-model request see that file at expected.tools and expected.prose for the shared tool details and prose lengths.",
+      "reminder": {
+        "type": "text",
+        "characters": 137,
+        "markers": [],
+        "reference": "fixtures/terminal/no-content-block-120x40.json at variants[0].expected.requests[2].messages[0].content[2]"
+      },
+      "afterEmpty": "Request 3 follows fixtures/terminal/no-content-block-120x40.json at $.expected.followUpRequest with CLASSIC_SLOW_INPUT as the prompt. The reminder is at messages[0].content[2]. The system block at messages[1].content[0] retains ephemeral cache_control.",
+      "readResult": {
+        "note": "Request 3 replays the Read from the response to request 2. The environment becomes a string at messages[1].content. The result has the member order in fixtures/context/read-tool-results-print.json at requestLayout.successMembers.",
+        "messages[2]": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_c05_cr1",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\probe.txt"
+              }
+            }
+          ]
+        },
+        "messages[3]": {
+          "role": "user",
+          "content": [
+            {
+              "tool_use_id": "toolu_c05_cr1",
+              "type": "tool_result",
+              "content": "1\tCLASSIC_FILE\n2\t",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      },
+      "afterReadEmpty": "Request 4 retains the Read and result from request 3. The reminder follows the result at messages[3].content[1]. The ephemeral cache_control moves from messages[3].content[0] to that reminder. No empty assistant message appears.",
+      "secondPrompt": "In run-1 the last main request retains the automatic follow-up history and appends the two messages under replay. The environment is a string, and only the new user block in messages carries cache_control. The earlier assistant text comes from request 3 in slow-classic-empty or request 4 in slow-classic-read-empty.",
+      "cache": "On the main model, system[1] and system[2] also have ephemeral cache_control throughout. These are separate from the messages array."
+    },
+    "files": {
+      "profile": "The entries in fixtures/terminal/reply-rendering-120x40.json at expected.files.profile. The user settings match the seed.",
+      "workspace": "The two seeded files in slow-classic-read-empty retain their contents in both runs. The other workspaces have no entries."
+    }
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code is the captured product name. The model IDs claude-opus-5-5 and claude-haiku-5-5 are the models in these requests.",
+      "renderer": "The comparator selects its classic renderer with tui set to default."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory and {profile} its profile subdirectory. {dummyKey} replaces the dummy API key, {mockPort} and {proxyPort} the loopback ports, {gitGuard} the shell command for the SSH stub and {wtSession} the WT_SESSION value.",
+    "Rows and columns are zero-based. Blank rows are empty strings. {clock} replaces the local time on completion rows. Spinner and completion words are individual observations.",
+    "Requests count from 1 in mock order. Messages, blocks and tools count from 0. Prose lengths count Unicode code points before normalization. The markers in title prompts and other blocks identify their contents without reproducing the prose.",
+    "Each {script:NAME} denotes the corresponding entry of scripts. The queue numbers are the one-based positions of queue-N.sse in providerArgs. In the Read script {ws} stands for the workspace escaped inside partial_json. {{model}} is the literal template token in the captured SSE.",
+    "Rows start at the echo and end at the footer. The after-followup steps start at the second echo. {ruleFullWidth} stands for the 120 horizontal rule cells as in fixtures/terminal/classic-stream-and-esc-120x40.json at steps[1].rows[9]. {manualFooter} stands for fixtures/authorization/turn-keys-120x40.json at cases[0].steps[1].rows[39]. The blank after the composer prompt is U+00A0.",
+    "cursor is the terminal cursor as captured. drawnCursor is the inverse cell of the composer. Prose entries for main requests apply to every request for that model in the run. The reminder length applies wherever that block recurs. The history names in each requests array refer to expected.requests in this fixture."
+  ],
+  "coverage": "Two runs each of slow-classic-main, slow-classic-empty and slow-classic-read-empty, six launches with different queues, all exiting normally. Both main runs finish with the same reply and cursor. Only the 7000 ms run catches the spinner at before-text. Both empty runs request a continuation automatically, as do both Read runs, which agree on the collapsed row, tool result and cache movement. The automatic reply text, later input and footer timing differ as shown. No after-delta-one, after-delta-two or after-block snapshot was captured. The mock could delay only a whole response, so visibility and token counts between events are not established."
+}

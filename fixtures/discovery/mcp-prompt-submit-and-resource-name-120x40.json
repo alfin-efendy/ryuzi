@@ -1,0 +1,352 @@
+{
+  "case": "mcp-prompt-submit-and-resource-name-120x40",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "b92a9a24-31e4-4e70-95ff-f4fc3a4a7b0d",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Claude Code 2.1.337, pinned binary (SHA-256 prefix 22c67de30d21ccd5). Measured in the Antigravity CLI command sandbox with the offline harness. Each run has its own home, profile, app data, temporary directory and trusted workspace. The working directory is {workspace}. HOME and USERPROFILE are {runDir}, CLAUDE_CONFIG_DIR is {profileDir}, APPDATA and LOCALAPPDATA are {runDir}\\AppData\\Roaming and {runDir}\\AppData\\Local, and TEMP and TMP are {runDir}\\temp.",
+    "System PATH with Windows, System32, Wbem and Windows PowerShell. Git uses an SSH stub, GIT_ALLOW_PROTOCOL=file and GIT_TERMINAL_PROMPT=0. DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1. HTTP_PROXY and HTTPS_PROXY point to the dead proxy http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost. ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} and CLAUDE_CODE_DISABLE_CLAUDE_MDS=1. WT_SESSION={wtSession} and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1.",
+    "The earliest profile backup of .claude.json records completed onboarding (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337), dummy key approval and workspace trust (hasTrustDialogAccepted true). The user file {profileDir}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "{runDir}\\mcp_probe.py is the measurement's Python stdio server. It logs received and sent JSON-RPC messages to {runDir}\\out\\mcp_probe.log.",
+    "The server named probe offers the tools, prompt, resource and instructions in protocols/mcp-stdio-tools-prompts-and-resources-print.json (peerTranscript).",
+    "Keys are win32-input-mode records. The harness sends each text step as a single input and ends each launch with Ctrl+C twice.",
+    "Each launch starts with a fresh workspace. Its contributions.workspace replaces the default map when present. Only mc-tty-approval uses .mcp.json. The prompt and resource launches pass --mcp-config mcp-config.json.",
+    "The mock is configured to answer title requests with 'ok'. The queued reply is 'PROMPT_DONE' for mc-tty-prompt and 'Done.' for the other cases."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "Submitting a one-argument MCP prompt and looking up a resource without a description. The project approval run shows the combined tools, prompts and resources exchange in manual mode.",
+  "contributions": {
+    "workspace": {
+      "mcp-config.json": "{\n  \"mcpServers\": {\n    \"probe\": {\n      \"command\": \"{pythonExeJson}\",\n      \"args\": [\n        \"-I\",\n        \"{runDirJson}\\\\mcp_probe.py\",\n        \"{runDirJson}\\\\out\\\\mcp_probe.log\"\n      ]\n    }\n  }\n}"
+    }
+  },
+  "serverInitialize": {
+    "firstRequest": "server/discover over stdio as in fixtures/protocols/mcp-panel-authenticate-120x40.json $.expected.startupExchange[0].body, answered with -32601.",
+    "initialize": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+        "roots": {
+          "listChanged": true
+        },
+        "elicitation": {
+          "form": {},
+          "url": {}
+        }
+      },
+      "clientInfo": "{productName} identity and version (not compared)"
+    },
+    "tools/list": "Requested before prompts/list and resources/list.",
+    "resources/templates/list": "As in fixtures/discovery/mcp-prompts-and-resources-120x40.json $.serverInitialize['resources/templates/list']. In mc-tty-resource, request id 4 returned an empty resourceTemplates array."
+  },
+  "launches": [
+    {
+      "name": "mc-tty-approval",
+      "run": 2,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "contributions": {
+        "workspace": {
+          ".mcp.json": "{\n  \"mcpServers\": {\n    \"probe\": {\n      \"command\": \"{pythonExeJson}\",\n      \"args\": [\n        \"-I\",\n        \"{runDirJson}\\\\mcp_probe.py\",\n        \"{runDirJson}\\\\out\\\\mcp_probe.log\"\n      ]\n    }\n  }\n}"
+        }
+      },
+      "steps": [
+        {
+          "input": {
+            "waitFor": ["probe", "MCP", "for shortcuts"],
+            "waitMs": 1500
+          },
+          "result": "Main buffer rows match fixtures/discovery/mcp-prompts-and-resources-120x40.json $.launches[0].steps[0].rows.",
+          "note": "The dialog opens directly in the trusted workspace with focus as in fixtures/discovery/mcp-prompts-and-resources-120x40.json $.launches[0].steps[0].rows['9']."
+        },
+        {
+          "input": {
+            "keys": ["Up", "Up"],
+            "waitMs": 1500
+          },
+          "result": "Main buffer rows match fixtures/discovery/mcp-prompts-and-resources-120x40.json $.launches[0].steps[1].rows.",
+          "note": "The cursor is now on Use this MCP server."
+        },
+        {
+          "input": {
+            "keys": ["Enter"],
+            "waitMs": 2500
+          },
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "note": "The composer is in the alternate buffer."
+        },
+        {
+          "input": {
+            "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"],
+            "waitMs": 1500
+          },
+          "result": "Same rows as the preceding snapshot."
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"]
+          },
+          "result": "Exit 0."
+        }
+      ],
+      "workspaceAfter": "fixtures/discovery/mcp-prompts-and-resources-120x40.json $.launches[0].workspaceAfter",
+      "homeAfter": "fixtures/discovery/mcp-prompts-and-resources-120x40.json $.launches[0].homeAfter",
+      "mockRequests": [],
+      "serverMethods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "prompts/list", "resources/list"]
+    },
+    {
+      "name": "mc-tty-prompt",
+      "argv": ["--permission-mode", "default", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "input": {
+            "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"],
+            "waitMs": 1500
+          },
+          "rows": {
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "input": {
+            "text": "/hello",
+            "waitMs": 1500
+          },
+          "rows": {
+            "36": "{ruleFullWidth}",
+            "37": "❯ /hello",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "note": "Row 35 follows fixtures/discovery/mcp-prompts-and-resources-120x40.json $.launches[1].steps[5] for /probe:hello, with description \"Greet by name.\" and one argument, name."
+        },
+        {
+          "input": {
+            "keys": ["Tab"],
+            "waitMs": 1000
+          },
+          "rows": {
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "note": "Row 37 follows fixtures/discovery/mcp-prompts-and-resources-120x40.json $.launches[1].steps[7] with /mcp__probe__hello and the single hint [name]."
+        },
+        {
+          "input": {
+            "text": "Ana",
+            "waitMs": 1500
+          },
+          "rows": {
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /mcp__probe__hello Ana",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "input": {
+            "keys": ["Enter"],
+            "waitMs": 2500
+          },
+          "rows": {
+            "6": "❯ /mcp__probe__hello Ana",
+            "8": "● PROMPT_DONE",
+            "10": "✻ Crunched for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "input": {
+            "waitFor": "PROMPT_DONE",
+            "waitMs": 1500
+          },
+          "result": "Same rows as the preceding snapshot."
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"]
+          },
+          "result": "Exit 0."
+        }
+      ],
+      "mockRequests": [
+        {
+          "request": 1,
+          "model": "claude-haiku-5-5",
+          "systemChars": [70, 57, 3059],
+          "roles": ["user"],
+          "tools": [],
+          "user": {
+            "place": "messages[0].content[0].text",
+            "chars": 238,
+            "contains": "/mcp__probe__hello Ana"
+          }
+        },
+        {
+          "request": 2,
+          "model": "claude-opus-5-5",
+          "systemChars": [70, 57, 7378],
+          "roles": ["user", "system"],
+          "reminder": {
+            "place": "messages[0].content[0].text",
+            "chars": 580
+          },
+          "user": {
+            "place": "messages[0].content[1] and messages[0].content[2]",
+            "content": [
+              {
+                "type": "text",
+                "text": "<command-message>mcp__probe__hello</command-message>\n<command-name>/mcp__probe__hello</command-name>\n<command-args>Ana</command-args>\n"
+              },
+              {
+                "type": "text",
+                "text": "HELLO_PROMPT_MU Ana"
+              }
+            ]
+          },
+          "systemMessage": {
+            "place": "messages[1].content[0].text",
+            "chars": 27,
+            "note": "Date only. No deferred names or probe instructions appear in this request."
+          },
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "toolsOfferedNote": "Tool input types and description lengths match expected.tools and toolsOfferedNote of protocols/mcp-stdio-tool-permission-120x40.json."
+        }
+      ],
+      "serverMethods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "prompts/list",
+        "resources/list",
+        "prompts/get"
+      ],
+      "peer": [
+        {
+          "dir": "in",
+          "line": "{\"method\":\"prompts/get\",\"params\":{\"name\":\"hello\",\"arguments\":{\"name\":\"Ana\"}},\"jsonrpc\":\"2.0\",\"id\":4}"
+        },
+        {
+          "dir": "out",
+          "line": "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":\"HELLO_PROMPT_MU Ana\"}}]}}"
+        }
+      ]
+    },
+    {
+      "name": "mc-tty-resource",
+      "argv": ["--permission-mode", "default", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "input": {
+            "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"],
+            "waitMs": 1500
+          },
+          "rows": {
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "input": {
+            "text": "@note",
+            "waitMs": 1500
+          },
+          "rows": {
+            "35": "    ◇ probe:probe://note   note",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @note",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "input": {
+            "keys": ["Escape"],
+            "waitMs": 1000
+          },
+          "rows": {
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ @note",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"]
+          },
+          "result": "Exit 0."
+        }
+      ],
+      "mockRequests": [],
+      "serverMethods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "prompts/list", "resources/list"],
+      "note": "After startup, @note triggers the template query in $.serverInitialize. The resource has a name and no description. Escape dismisses the menu and leaves @note in the draft. No resources/read or Provider request was sent. See mc-print-config for the three deferred resource tools."
+    }
+  ],
+  "normalizations": [
+    "{runDir} is the run directory, {workspace} its ws subdirectory and {profileDir} its profile subdirectory, with backslashes. In the seed JSON, {runDirJson} and {pythonExeJson} stand for the run directory and Python executable path with doubled backslashes. {productName} stands for Claude Code.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the mock and dead proxy ports. {wtSession} replaces the WT_SESSION value.",
+    "Rows are zero-based. Only listed rows are compared. The space immediately after ❯ in the composer is nonbreaking. waitFor arrays give alternative matches. waitMs is the driver delay before the snapshot. {ruleFullWidth} stands for 120 copies of ─. Row 35's effort reminder and the agents suffix on row 39 are timed observations.",
+    "{clock} replaces the local completion time. Elapsed time and the completion verb describe this run only.",
+    "Character counts are Unicode code points in the captured strings before path substitutions. Requests start at 1. Message, block and tool indices start at 0. System lengths follow system[].text in order. Counts describe this capture only.",
+    "The display path ~\\ws is literal. Keys are sent in order. The peer lines give the logged messages after the initial exchange without their timestamps. For mc-tty-resource, serverMethods lists startup only and serverInitialize gives the subsequent request."
+  ],
+  "coverage": "Two runs of mc-tty-approval agreed on the initial dialog, final composer rows, absence of Provider requests and exit 0. They used different keys. Run 1 pressed Enter on the default third choice, then Ctrl+C twice. It left disabledMcpjsonServers [\"probe\"] in .claude/settings.local.json and no probe log. The note excludes choice 3, so this is a run observation only. Run 2 used Up, Up, Enter. The shared dialog rows are in mcp-prompts-and-resources-120x40.json. One run each of mc-tty-prompt and mc-tty-resource. Neither submitting this resource nor other prompt arguments were measured. Not covered here: HTTP or SSE servers and sign-in, server requests for sampling, elicitation or roots, list-changed notifications, reconnecting, timeouts, result size limits or images, --strict-mcp-config, other mcp add scopes, variables in .mcp.json, permission choice 2 or project approval choice 2.",
+  "identity": {
+    "settled": {
+      "clientInfo": "The name, title, version, description and websiteUrl in server/discover and initialize identify Claude Code and Anthropic (ADR 0037).",
+      "serverDiscover": "ADR 0037 covers the server/discover probe.",
+      "profile": "CLAUDE_CONFIG_DIR and the comparator's .claude.json identify its profile (ADRs 0004 and 0037).",
+      "environment": "CLAUDE_CODE_* names refer to the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name the Provider (ADR 0004).",
+      "projectFile": "ADR 0037 covers .mcp.json. The .claude/settings.local.json path and git ignore entry use the comparator's settings directory (ADR 0005)."
+    },
+    "undecided": {
+      "composer": "The approval run's header identifies Claude Code v2.1.337 and Opus 5.5 with API Usage Billing."
+    }
+  }
+}

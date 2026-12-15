@@ -1,0 +1,487 @@
+{
+  "case": "print-non-opus-overload",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "ff983944-77fb-4fa0-a892-effd605bcc98",
+  "platform": "Windows",
+  "host": "none: print with stdout and stderr captured separately",
+  "comparator": "Claude Code 2.1.337, pinned binary",
+  "conditions": [
+    "Print mode in the Antigravity command sandbox on Windows. Each run used a fresh home with its own profile, app data, temporary directory and trusted workspace. The prompt was an argument. No keys were sent.",
+    "The user settings in {profile}\\settings.json were {\"disableAutoMode\":\"disable\"}. The workspace started empty.",
+    "The offline harness used a dummy API key, a loopback Provider and a dead loopback proxy. GIT_SSH_COMMAND pointed to the harness stub. The environment omitted ANTHROPIC_AUTH_TOKEN and ANTHROPIC_MODEL.",
+    "The mock consumed one queued script per POST /v1/messages?beta=true for claude-sonnet-4-6 in order. No other model or title request was logged. The replay arguments set the title reply to ok as specified by the harness task.",
+    "No --fallback-model was supplied."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "",
+  "provider": {
+    "tool": "MEASURED/spec/pymock_c05a.py",
+    "args": "the variant's providerArgs",
+    "scriptPlaceholder": "{script:NAME} is the path of the queue file with the contents given by scripts[NAME]."
+  },
+  "scripts": {
+    "non-opus-overload-1": "@status 529\n{\"type\": \"error\", \"error\": {\"type\": \"overloaded_error\", \"message\": \"OVERLOAD_TRY\"}}",
+    "non-opus-overload-5": "@text msg_noo_5\nOVERLOAD_RECOVERED"
+  },
+  "scriptFormat": "@status gives the HTTP status followed by a JSON body. @text gives the message ID and the following line gives its text. The mock sends six events for a streaming request and a JSON message otherwise.",
+  "expected": {
+    "summary": "With no --fallback-model, four 529 responses on claude-sonnet-4-6 led to four retry records and a fifth streaming request. OVERLOAD_TRY was absent from stdout.",
+    "tools": "Order as in fixtures/context/tool-search-switches-print.json cases[2].observed.launches[0].requests[0].tools.",
+    "toolDescriptionLengths": [
+      {
+        "description": 8227,
+        "properties": {
+          "description": 42,
+          "prompt": 33,
+          "subagent_type": 50,
+          "model": 358,
+          "effort": 341,
+          "run_in_background": 286,
+          "isolation": 221
+        }
+      },
+      {
+        "description": 11164,
+        "properties": {
+          "command": 22,
+          "timeout": 70,
+          "description": 926,
+          "run_in_background": 181,
+          "dangerouslyDisableSandbox": 90
+        }
+      },
+      {
+        "description": 1094,
+        "properties": {
+          "file_path": 39,
+          "old_string": 19,
+          "new_string": 63,
+          "replace_all": 53
+        }
+      },
+      {
+        "description": 386,
+        "properties": {
+          "pattern": 39,
+          "path": 268
+        }
+      },
+      {
+        "description": 881,
+        "properties": {
+          "pattern": 61,
+          "path": 80,
+          "glob": 76,
+          "output_mode": 246,
+          "-B": 102,
+          "-A": 101,
+          "-C": 18,
+          "context": 112,
+          "-n": 106,
+          "-i": 31,
+          "-o": 187,
+          "type": 125,
+          "head_limit": 303,
+          "offset": 140,
+          "multiline": 118
+        }
+      },
+      {
+        "description": 1433,
+        "properties": {
+          "channel": 41,
+          "q": 41,
+          "cursor": 96
+        }
+      },
+      {
+        "description": 1782,
+        "properties": {
+          "file_path": 37,
+          "offset": 92,
+          "limit": 83,
+          "pages": 113,
+          "allow_large": 281
+        }
+      },
+      {
+        "description": 574,
+        "properties": {
+          "level": 30,
+          "findings": 60,
+          "findings.items.properties.file": 48,
+          "findings.items.properties.line": 37,
+          "findings.items.properties.summary": 23,
+          "findings.items.properties.short_summary": 96,
+          "findings.items.properties.failure_scenario": 42,
+          "findings.items.properties.category": 110,
+          "findings.items.properties.severity": 166,
+          "findings.items.properties.verdict": 57,
+          "findings.items.properties.outcome": 78
+        }
+      },
+      {
+        "description": 3396,
+        "properties": {
+          "delaySeconds": 98,
+          "reason": 136,
+          "prompt": 355,
+          "stop": 154,
+          "noop": 307
+        }
+      },
+      {
+        "description": 1417,
+        "properties": {
+          "skill": 71,
+          "args": 32
+        }
+      },
+      {
+        "description": 953,
+        "properties": {
+          "query": 99,
+          "max_results": 48
+        }
+      },
+      {
+        "description": 3480,
+        "properties": {
+          "script": 207,
+          "name": 105,
+          "description": 68,
+          "title": 62,
+          "args": 280,
+          "scriptPath": 329,
+          "resumeFromRunId": 568
+        }
+      },
+      {
+        "description": 83
+      },
+      {
+        "description": 618,
+        "properties": {
+          "file_path": 71,
+          "content": 32
+        }
+      }
+    ],
+    "requests": "In every variant with a retry the request body was byte-identical across attempts.",
+    "apiRetry": "Record keys as in fixtures/print/retry-before-stream.json variants[1].expected.records[1].template. Each record here gives the values for one announcement."
+  },
+  "variants": [
+    {
+      "variant": "non-opus-overload",
+      "argv": [
+        "-p",
+        "OVERLOAD_INPUT",
+        "--model",
+        "claude-sonnet-4-6",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutFraming": "as in fixtures/print/stream-json-two-deltas.json expected.stdoutFraming",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "Record type as in fixtures/print/stream-json-two-deltas.json expected.records[0]"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": 546,
+              "error_status": 529,
+              "error": "overloaded"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": 1199,
+              "error_status": 529,
+              "error": "overloaded"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "attempt": 3,
+              "max_retries": 10,
+              "retry_delay_ms": 2175,
+              "error_status": 529,
+              "error": "overloaded"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "attempt": 4,
+              "max_retries": 10,
+              "retry_delay_ms": 4233,
+              "error_status": 529,
+              "error": "overloaded"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "message": {
+                "id": "msg_noo_5",
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "OVERLOAD_RECOVERED"
+                  }
+                ],
+                "stop_reason": null
+              },
+              "request_id": "req_mock_000005"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "OVERLOAD_RECOVERED",
+              "resultLength": 18
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-sonnet-4-6",
+            "stream": true,
+            "maxTokens": 32000,
+            "system": [
+              74,
+              62,
+              28368
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 853
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 167
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 443
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 1880
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 6325
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 86
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 64
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 582
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "OVERLOAD_INPUT",
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "observedRequestMs": 3140,
+            "observedResponseMs": 3143,
+            "observedElapsedMs": 3,
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": []
+            }
+          },
+          {
+            "seq": 2,
+            "model": "claude-sonnet-4-6",
+            "stream": true,
+            "maxTokens": 32000,
+            "messages": "as in request 1",
+            "observedRequestMs": 3699,
+            "observedResponseMs": 3701,
+            "observedElapsedMs": 2,
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": []
+            }
+          },
+          {
+            "seq": 3,
+            "model": "claude-sonnet-4-6",
+            "stream": true,
+            "maxTokens": 32000,
+            "messages": "as in request 1",
+            "observedRequestMs": 4905,
+            "observedResponseMs": 4908,
+            "observedElapsedMs": 3,
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": []
+            }
+          },
+          {
+            "seq": 4,
+            "model": "claude-sonnet-4-6",
+            "stream": true,
+            "maxTokens": 32000,
+            "messages": "as in request 1",
+            "observedRequestMs": 7086,
+            "observedResponseMs": 7088,
+            "observedElapsedMs": 2,
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": []
+            }
+          },
+          {
+            "seq": 5,
+            "model": "claude-sonnet-4-6",
+            "stream": true,
+            "maxTokens": 32000,
+            "messages": "as in request 1",
+            "observedRequestMs": 11332,
+            "observedResponseMs": 11340,
+            "observedElapsedMs": 8,
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reset": false
+            }
+          }
+        ],
+        "observedGapsMs": [
+          556,
+          1204,
+          2178,
+          4244
+        ]
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-sonnet-4-6",
+        "--queue-events",
+        "{script:non-opus-overload-1}",
+        "--queue-events",
+        "{script:non-opus-overload-1}",
+        "--queue-events",
+        "{script:non-opus-overload-1}",
+        "--queue-events",
+        "{script:non-opus-overload-1}",
+        "--queue-events",
+        "{script:non-opus-overload-5}"
+      ],
+      "stdinUtf8": ""
+    }
+  ],
+  "files": {
+    "workspace": "no entries",
+    "profile": "Entries as in fixtures/print/retry-before-stream.json variants[0].expected.entriesAfterExit.profile plus settings.json with the user settings. The profile also held .last-cleanup in non-opus-overload."
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code is the measured product. The environment variable names and configuration paths belong to the comparator.",
+      "model": "claude-sonnet-4-6 is the model ID supplied to the comparator.",
+      "apiRetry": "The comparator assigns the recorded error categories."
+    }
+  },
+  "normalizations": [
+    "{home} is the fresh home directory and {profile} its configuration directory.",
+    "{dummyKey} replaces the dummy credential. {mockPort} and {proxyPort} are the loopback Provider and dead proxy ports. {mockLog} is the request log path. {script:NAME} denotes the queue file named by NAME.",
+    "Requests are numbered from 1. Message, block, tool and stdout record indexes start at 0. Templates show selected fields in record order. The result fields describe the final stdout object.",
+    "Lengths count Unicode characters before substitutions. System and environment lengths can depend on the run paths. Request 1 system lists the lengths of system[].text in order. Text lengths in messages stand for omitted prose. The omitted prompts, reminders and tool descriptions contain no case markers. Later requests retain the same system blocks.",
+    "Tool description lengths follow the referenced tools array by index. Each properties entry gives the length of the description at that path under input_schema.properties.",
+    "Times, durations and retry_delay_ms are single observations in milliseconds. They vary between runs and are not compared exactly. Request and response times use the mock’s elapsed clock. Gaps run from one response to the next request.",
+    "Message IDs beginning with msg_ come from the queue. The mock numbers req_mock_ request IDs from 1 with six digits."
+  ],
+  "coverage": "One run in a fresh profile. No repeat runs for comparison. The advertised maximum was 10. Exhaustion, a later cutoff and other models were not measured."
+}

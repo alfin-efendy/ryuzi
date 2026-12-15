@@ -1,0 +1,420 @@
+{
+  "case": "subagent-run-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "3b241a70-b0c0-4a9e-8e62-ef61c31d66df",
+  "platform": "Windows",
+  "host": "print mode with separate stdout and stderr captures and conhost.exe in the process timeline",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "sa-print-run in a command sandbox with the offline harness. Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory. User settings are in {profile}/settings.json.",
+    "The profile backup shows a projects entry for {wsFwd} with hasTrustDialogAccepted true. The print backup contains only projects. The prompt is an argument. No stdin payload is recorded.",
+    "No workspace files seeded.",
+    "PATH contains only Windows system directories. GIT_SSH_COMMAND points to the harness SSH stub. The HTTP and HTTPS proxies point to an unused loopback endpoint."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model, shared by the main conversation and its agents. Delays precede the first event."
+  },
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "userSettings": { "disableAutoMode": "disable" },
+  "argv": ["-p", "Run the sub-agent.", "--model", "claude-opus-5-5", "--output-format", "json"],
+  "stdinUtf8": "",
+  "summary": "Omitting run_in_background launches a background agent. With false, the next request belongs to the agent and the main conversation receives its indented report in one text block.",
+  "cases": [
+    {
+      "name": "run-1",
+      "note": "The Agent input omits run_in_background. Main request 2 arrives before agent request 3. The mock assigns SUB_ALPHA done to the main conversation and MAIN_DONE to the agent. Request 4 carries MAIN_DONE in the completion notification.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_sa_pr_1",
+            "name": "Agent",
+            "input": { "description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA.", "subagent_type": "general-purpose" }
+          }
+        },
+        { "text": "SUB_ALPHA done" },
+        { "text": "MAIN_DONE" },
+        { "text": "EXTRA_DONE" }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "arrivalMs": 1638,
+            "responseMs": 1643,
+            "queueIndex": 1,
+            "systemChars": [74, 62, 7129],
+            "system2Markers": ["claude-opus-5-5"],
+            "toolsOffered": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+            "messages": [
+              { "role": "user", "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Run the sub-agent." }] },
+              {
+                "role": "system",
+                "blocks": [
+                  {
+                    "chars": 9268,
+                    "section": "Environment",
+                    "markers": ["claude-opus-5-5"],
+                    "agentTypes": ["claude", "Explore", "general-purpose", "Plan", "statusline-setup"]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "arrivalMs": 1705,
+            "responseMs": 1713,
+            "queueIndex": 2,
+            "systemChars": [74, 62, 7129],
+            "system2Markers": ["claude-opus-5-5"],
+            "toolsOffered": "As in request 1",
+            "messages": [
+              { "role": "user", "asIn": "request 1 messages[0]" },
+              {
+                "role": "system",
+                "string": {
+                  "chars": 9268,
+                  "section": "Environment",
+                  "markers": ["claude-opus-5-5"],
+                  "agentTypes": ["claude", "Explore", "general-purpose", "Plan", "statusline-setup"]
+                }
+              },
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_sa_pr_1",
+                    "name": "Agent",
+                    "input": { "description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA.", "subagent_type": "general-purpose" }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "tool_use_id": "toolu_sa_pr_1",
+                    "type": "tool_result",
+                    "content": [
+                      {
+                        "type": "text",
+                        "chars": 1105,
+                        "launch": "Async agent launched successfully.",
+                        "internalMetadata": { "line": 0, "chars": 133, "markers": ["internal metadata", "agentId"] },
+                        "agentIdLine": { "line": 1, "chars": 165, "prefix": "agentId: {agentId}", "markers": ["internal ID", "SendMessage", "to", "summary"] },
+                        "backgroundInstructionsChars": [262, 93],
+                        "outputFileLine": "output_file: {temp}\\claude\\{hex16}\\{S}\\tasks\\{agentId}.output",
+                        "outputFileLineNumber": 4,
+                        "outputFileLineChars": 177,
+                        "outputInstructionsChars": 235
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "arrivalMs": 1709,
+            "responseMs": 1714,
+            "queueIndex": 3,
+            "systemChars": [95, 62, 3096],
+            "systemBlocks": "Billing header, identity, then general-purpose agent instructions.",
+            "toolsOffered": ["Agent", "Bash", "Edit", "Glob", "Grep", "Read", "Skill", "ToolSearch", "DeferredToolPlaceholder", "Write"],
+            "messages": [
+              {
+                "role": "user",
+                "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Say the word SUB_ALPHA." }]
+              },
+              { "role": "system", "blocks": [{ "chars": 7599, "section": "deferred tools", "markers": ["claude-opus-5-5"] }] }
+            ]
+          },
+          {
+            "seq": 4,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "arrivalMs": 1791,
+            "responseMs": 1796,
+            "queueIndex": 4,
+            "systemChars": [74, 62, 7129],
+            "system2Markers": ["claude-opus-5-5"],
+            "toolsOffered": "As in request 1",
+            "messages": [
+              { "role": "user", "asIn": "request 1 messages[0]" },
+              { "role": "system", "asIn": "request 2 messages[1]" },
+              { "role": "assistant", "asIn": "request 2 messages[2]" },
+              { "role": "user", "asIn": "request 2 messages[3]" },
+              { "role": "assistant", "blocks": [{ "type": "text", "text": "SUB_ALPHA done" }] },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "type": "text",
+                    "chars": 1262,
+                    "taskNotificationOffset": 512,
+                    "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]"],
+                    "task-id": "{agentId}",
+                    "tool-use-id": "toolu_sa_pr_1",
+                    "output-file": "{temp}\\claude\\{hex16}\\{S}\\tasks\\{agentId}.output",
+                    "status": "completed",
+                    "summary": "Agent \"Say SUB_ALPHA\" finished",
+                    "result": "MAIN_DONE",
+                    "subagent_tokens": "17",
+                    "tool_uses": "0",
+                    "duration_ms": "101",
+                    "noteChars": 196
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "result": "EXTRA_DONE",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": [],
+          "origin": { "kind": "task-notification", "producer": "session-task" },
+          "subagent_stats": {
+            "spawned": 1,
+            "requested": { "background": 0, "foreground": 0, "unset": 1 },
+            "started_in_background": 1,
+            "max_depth": 1,
+            "spawned_by_subagents": 0,
+            "completed": 1,
+            "failed": 0,
+            "killed": { "parent": 0, "user": 0, "system": 0 },
+            "refused": { "depth_limit": 0, "concurrency_limit": 0, "budget": 0 },
+            "by_type": { "general-purpose": 1 }
+          },
+          "api_error_status": null,
+          "safety_stops": 0,
+          "result_index": 1
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "run-2",
+      "note": "With run_in_background false the agent takes SUB_ALPHA done. The main request follows its hand-back and takes MAIN_DONE.",
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_sa_pr_1",
+            "name": "Agent",
+            "input": { "description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA.", "subagent_type": "general-purpose", "run_in_background": false }
+          }
+        },
+        { "text": "SUB_ALPHA done" },
+        { "text": "MAIN_DONE" }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "requests": [
+          {
+            "seq": 1,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "arrivalMs": 2442,
+            "responseMs": 2447,
+            "queueIndex": 1,
+            "systemChars": [74, 62, 7129],
+            "system2Markers": ["claude-opus-5-5"],
+            "toolsOffered": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+            "messages": [
+              { "role": "user", "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Run the sub-agent." }] },
+              {
+                "role": "system",
+                "blocks": [
+                  {
+                    "chars": 9268,
+                    "section": "Environment",
+                    "markers": ["claude-opus-5-5"],
+                    "agentTypes": ["claude", "Explore", "general-purpose", "Plan", "statusline-setup"]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "conversation": "sub-agent",
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "arrivalMs": 2527,
+            "responseMs": 2532,
+            "queueIndex": 2,
+            "systemChars": [95, 62, 3096],
+            "systemBlocks": "Billing header, identity, then general-purpose agent instructions.",
+            "toolsOffered": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "Skill", "ToolSearch", "DeferredToolPlaceholder", "Write"],
+            "messages": [
+              {
+                "role": "user",
+                "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Say the word SUB_ALPHA." }]
+              },
+              { "role": "system", "blocks": [{ "chars": 7630, "section": "deferred tools", "markers": ["claude-opus-5-5"] }] }
+            ]
+          },
+          {
+            "seq": 3,
+            "conversation": "main",
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "arrivalMs": 2608,
+            "responseMs": 2614,
+            "queueIndex": 3,
+            "systemChars": [74, 62, 7129],
+            "system2Markers": ["claude-opus-5-5"],
+            "toolsOffered": "As in request 1",
+            "messages": [
+              { "role": "user", "asIn": "request 1 messages[0]" },
+              {
+                "role": "system",
+                "string": {
+                  "chars": 9268,
+                  "section": "Environment",
+                  "markers": ["claude-opus-5-5"],
+                  "agentTypes": ["claude", "Explore", "general-purpose", "Plan", "statusline-setup"]
+                }
+              },
+              {
+                "role": "assistant",
+                "blocks": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_sa_pr_1",
+                    "name": "Agent",
+                    "input": { "description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA.", "subagent_type": "general-purpose", "run_in_background": false }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "blocks": [
+                  {
+                    "tool_use_id": "toolu_sa_pr_1",
+                    "type": "tool_result",
+                    "content": [
+                      {
+                        "type": "text",
+                        "chars": 683,
+                        "handBack": { "line": 0, "chars": 474, "marker": "[Subagent hand-back]" },
+                        "replyLine": "  SUB_ALPHA done",
+                        "agentIdLine": { "line": 2, "chars": 126, "prefix": "agentId: {agentId}", "guidanceChars": 99, "markers": ["SendMessage", "to", "summary"] },
+                        "usage": "<usage>subagent_tokens: 17\ntool_uses: 0\nduration_ms: 119</usage>"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "MAIN_DONE",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": [],
+          "subagent_stats": {
+            "spawned": 1,
+            "requested": { "background": 0, "foreground": 1, "unset": 0 },
+            "started_in_background": 0,
+            "max_depth": 1,
+            "spawned_by_subagents": 0,
+            "completed": 1,
+            "failed": 0,
+            "killed": { "parent": 0, "user": 0, "system": 0 },
+            "refused": { "depth_limit": 0, "concurrency_limit": 0, "budget": 0 },
+            "by_type": { "general-purpose": 1 }
+          },
+          "api_error_status": null,
+          "safety_stops": 0,
+          "result_index": 0
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "toolDefinitions": { "source": "For each name in toolsOffered, the input keys, types and description lengths match subagent-offer-print.json." },
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": [
+        ".claude.json",
+        "settings.json",
+        "backups/.claude.json.backup.{epochMs}",
+        "sessions/",
+        "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{S}.jsonl",
+        "projects/{projectKey}/{S}/subagents/agent-{agentId}.jsonl",
+        "projects/{projectKey}/{S}/subagents/agent-{agentId}.meta.json"
+      ],
+      "temporary directory": ["claude/", "claude/fswatch-probe-{hex12}/probe", "claude/{hex16}/{S}/tasks/{agentId}.output"],
+      "taskOutput": "Each captured .output file is empty."
+    },
+    "network": "No non-loopback endpoints recorded."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name.",
+      "provider": "Captured names include the Model identifiers, x-anthropic-billing-header in system[0], Claude and Anthropic in identity blocks, Claude Code in the main instructions and the agent type claude.",
+      "paths": "Environment prefixes CLAUDE_ and ANTHROPIC_, profile file .claude.json, temporary directory claude."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root. {ws}, {profile} and {temp} are its ws, profile and temp directories. {wsFwd} uses forward slashes. {dummyKey}, {mockPort} and {proxyPort} replace the credential and loopback ports.",
+    "{projectKey} is the encoded workspace path, {S} the original session UUID and {epochMs} the backup timestamp. {agentId} is the agent identifier. {hex16} is the 16-digit hexadecimal directory under temp\\claude. {hex12} is the 12-digit hexadecimal suffix of the transient file watcher probe, excluded from comparison.",
+    "stdoutJson gives selected fields of the single LF-terminated result. Volatile IDs, cost, usage and timing fields are not compared.",
+    "Request seq and queueIndex start at 1. All requests use /v1/messages?beta=true. Messages, blocks and lines start at 0. systemChars lists character counts in system block order. Counts use Unicode code points before substitution. Tool results and message references omit cache_control. arrivalMs and responseMs are the mock log times in milliseconds. Durations and character counts are observations only."
+  ],
+  "coverage": "Two runs, one per input. Both offered Agent and used the same Model and prompt for the sub-agent. Both left a transcript and metadata pair and exited successfully. The request order, tools, result and stdout differed. The measurement did not establish whether a sub-agent action requiring approval prompts the user. It did not cover Down to manage agents, /tasks, Ctrl+O expansion, listing or messaging agents, isolation, model or effort overrides, nested delegation, agent failure, agent journal contents, user agent files or plugin agents."
+}

@@ -1,0 +1,360 @@
+{
+  "case": "silent-tools-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "0ba03cac-ff98-4f58-906e-dab9d3e0e82c",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "The offline harness ran in a command sandbox with a fresh home, profile, workspace, application data and temporary directory per run. The working directory was {ws}. The profile’s .claude.json trusted {ws}. Onboarding was complete and the dummy key was approved.",
+    "HOME and USERPROFILE were {home}, CLAUDE_CONFIG_DIR was {profile}, TEMP and TMP were {home}\\temp. PATH contained only system32, Windows, Wbem and WindowsPowerShell. The harness set GIT_ALLOW_PROTOCOL=file and GIT_TERMINAL_PROMPT=0. GIT_SSH_COMMAND pointed to the harness stub.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1. HTTP_PROXY and HTTPS_PROXY pointed to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost.",
+    "WT_SESSION was set, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and CLAUDE_CODE_DISABLE_CLAUDE_MDS=1. ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} and ANTHROPIC_API_KEY={dummyKey}. ANTHROPIC_AUTH_TOKEN and ANTHROPIC_MODEL were unset. Both helper variables were unset.",
+    "{profile}\\settings.json held {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. {ws}\\.claude\\settings.local.json held {\"permissions\":{\"allow\":[\"Read\"]}}. The harness seeded {ws}\\probe.txt with \"NUDGE_INTERACTIVE_FILE\\n\".",
+    "The driver waited for the composer, then 1500 ms before the start snapshot. Each prompt and Enter were separate inputs. Each settled snapshot followed the reply marker by a 1500 ms idle step.",
+    "The loopback mock served the queued SSE replies in order for the target model. The title requests took the fixed ok reply outside that queue. The provider arguments express the captured routing and queue in tools/mock-provider notation."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse",
+      "--queue-events",
+      "queue-6.sse",
+      "--queue-events",
+      "queue-7.sse",
+      "--queue-events",
+      "queue-8.sse",
+      "--queue-events",
+      "queue-9.sse",
+      "--queue-events",
+      "queue-10.sse",
+      "--queue-events",
+      "queue-11.sse",
+      "--queue-events",
+      "queue-12.sse",
+      "--queue-events",
+      "queue-13.sse",
+      "--queue-events",
+      "queue-14.sse",
+      "--queue-events",
+      "queue-15.sse"
+    ]
+  },
+  "scripts": {
+    "queue-1.sse": {
+      "seq": 2,
+      "id": "msg_toolu_sti_1",
+      "content": [{"type": "tool_use", "id": "toolu_sti_1", "name": "Read", "input": {"file_path": "{ws}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "queue-2.sse": {
+      "seq": 3,
+      "id": "msg_toolu_sti_2",
+      "content": [
+        {"type": "tool_use", "id": "toolu_sti_2", "name": "Read", "input": {"file_path": "{ws}\\probe.txt", "offset": 1, "limit": 1}}
+      ],
+      "stop_reason": "tool_use"
+    },
+    "queue-3.sse": {
+      "seq": 4,
+      "id": "msg_toolu_sti_3",
+      "content": [{"type": "tool_use", "id": "toolu_sti_3", "name": "Read", "input": {"file_path": "{ws}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "queue-4.sse": {
+      "seq": 5,
+      "id": "msg_toolu_sti_4",
+      "content": [
+        {"type": "tool_use", "id": "toolu_sti_4", "name": "Read", "input": {"file_path": "{ws}\\probe.txt", "offset": 1, "limit": 1}}
+      ],
+      "stop_reason": "tool_use"
+    },
+    "queue-5.sse": {
+      "seq": 6,
+      "id": "msg_toolu_sti_5",
+      "content": [{"type": "tool_use", "id": "toolu_sti_5", "name": "Read", "input": {"file_path": "{ws}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "queue-6.sse": {
+      "seq": 7,
+      "id": "msg_toolu_sti_6",
+      "content": [
+        {"type": "tool_use", "id": "toolu_sti_6", "name": "Read", "input": {"file_path": "{ws}\\probe.txt", "offset": 1, "limit": 1}}
+      ],
+      "stop_reason": "tool_use"
+    },
+    "queue-7.sse": {
+      "seq": 8,
+      "id": "msg_toolu_sti_7",
+      "content": [{"type": "tool_use", "id": "toolu_sti_7", "name": "Read", "input": {"file_path": "{ws}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "queue-8.sse": {"seq": 9, "id": "msg_sti_1", "content": [{"type": "text", "text": "NUDGE_REPLY_ONE"}], "stop_reason": "end_turn"},
+    "queue-9.sse": {
+      "seq": 11,
+      "id": "msg_toolu_sti_8",
+      "content": [
+        {"type": "tool_use", "id": "toolu_sti_8", "name": "Read", "input": {"file_path": "{ws}\\probe.txt", "offset": 1, "limit": 1}}
+      ],
+      "stop_reason": "tool_use"
+    },
+    "queue-10.sse": {
+      "seq": 12,
+      "id": "msg_toolu_sti_9",
+      "content": [{"type": "tool_use", "id": "toolu_sti_9", "name": "Read", "input": {"file_path": "{ws}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "queue-11.sse": {
+      "seq": 13,
+      "id": "msg_toolu_sti_10",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_sti_10",
+          "name": "Read",
+          "input": {"file_path": "{ws}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "queue-12.sse": {
+      "seq": 14,
+      "id": "msg_toolu_sti_11",
+      "content": [{"type": "tool_use", "id": "toolu_sti_11", "name": "Read", "input": {"file_path": "{ws}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "queue-13.sse": {
+      "seq": 15,
+      "id": "msg_toolu_sti_12",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_sti_12",
+          "name": "Read",
+          "input": {"file_path": "{ws}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "queue-14.sse": {
+      "seq": 16,
+      "id": "msg_toolu_sti_13",
+      "content": [{"type": "tool_use", "id": "toolu_sti_13", "name": "Read", "input": {"file_path": "{ws}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "queue-15.sse": {"seq": 17, "id": "msg_sti_2", "content": [{"type": "text", "text": "NUDGE_REPLY_TWO"}], "stop_reason": "end_turn"}
+  },
+  "scriptFormat": "Each queue file starts with message_start for the requested model (12 input tokens, zero cache creation and read tokens, 1 output token). Each content block has start, one text_delta or input_json_delta, and stop. Then message_delta carries stop_reason and 5 output tokens, followed by message_stop.",
+  "steps": [
+    {
+      "after": "start",
+      "rows": {"37": "❯\u00a0"},
+      "note": "Other rows follow fixtures/context/tool-search-120x40.json $.cases[0].observed.launches[0].steps[0].rows."
+    },
+    {
+      "input": {"text": "NUDGE_TURN_ONE", "keys": ["Enter"], "waitFor": "NUDGE_REPLY_ONE"},
+      "after": "turn-one-settled",
+      "rows": {"6": "❯ NUDGE_TURN_ONE", "8": "  Read 1 file", "10": "● NUDGE_REPLY_ONE", "12": "✻ Crunched for 2s · done {clock}"}
+    },
+    {
+      "input": {"text": "NUDGE_TURN_TWO", "keys": ["Enter"], "waitFor": "NUDGE_REPLY_TWO"},
+      "after": "turn-two-settled",
+      "rows": {"14": "❯ NUDGE_TURN_TWO", "16": "  Read 1 file", "18": "● NUDGE_REPLY_TWO", "20": "✻ Baked for 2s · done {clock}"}
+    },
+    {"input": {"keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true}, "exitCode": 0}
+  ],
+  "expected": {
+    "providerRequests": 17,
+    "target": "/v1/messages?beta=true",
+    "path": "/v1/messages",
+    "titleRequests": {
+      "stream": true,
+      "shape": "See fixtures/selection/session-naming-key-form-120x40.json $.cases[0].steps[1].requestsByKeyForm.api03[0] for the model, token limit, tool count, user role and title schema. system[2] contains the <session> instruction. The single prompt block uses the wrapper in fixtures/sessions/title-reply-json-120x40.json launches[0].steps[0].requests[0].",
+      "systemLengths": [70, 57, 3059],
+      "prompts": [
+        {"seq": 1, "msg": 0, "role": "user", "block": 0, "markers": ["<session>", "NUDGE_TURN_ONE", "</session>"], "length": 215},
+        {"seq": 10, "msg": 0, "role": "user", "block": 0, "markers": ["<session>", "NUDGE_TURN_TWO", "</session>"], "length": 215}
+      ],
+      "messageRoles": ["user"]
+    },
+    "mainRequests": {
+      "model": "claude-opus-5-5",
+      "stream": true,
+      "max_tokens": 128000,
+      "tools": 15,
+      "toolsOffered": "fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].requests[0].tools",
+      "toolDescriptionLengths": [
+        [3047, 42, 33, 50, 358, 341, 221],
+        [2083, 41, 247, 104, 228, 130, 131, 207, 122, 50, 108, 74, 50, 77, 122],
+        [2669, 22, 70, 926, 50, 90],
+        [360, 39, 19, 63, 53],
+        [140, 39, 268],
+        [477, 61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+        [1433, 41, 41, 96],
+        [790, 37, 92, 83, 113, 281],
+        [574, 30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+        [3396, 98, 136, 355, 154, 307],
+        [1417, 71, 32],
+        [952, 99, 48],
+        [3496, 207, 105, 68, 62, 280, 329, 568],
+        [83],
+        [240, 71, 32]
+      ],
+      "systemLengths": [70, 57, 7402],
+      "history": "Requests 2–9 and 11–17 all carry a 580-character reminder and NUDGE_TURN_ONE at messages[0].content[0] and [1]. The environment at messages[1] has 10375 characters. Request 11 first replays the reply to request 9 at messages[17].content[0] (assistant, NUDGE_REPLY_ONE) and carries NUDGE_TURN_TWO at messages[18].content[0] (user). That prompt becomes a string in requests 12–17. systemLengths gives system[0..2] on all main requests.",
+      "requestLayout": {
+        "marker": "lastCache gives the last message block with the marker defined in fixtures/context/message-cache-marker-print.json definitions.marker. The first environment block and its later string form follow definitions.environmentMessage there.",
+        "replay": "assistantMessage is the newest assistant message replayed from the preceding main reply. For tool calls the next user message holds the results. toolResultIds lists every accumulated tool_use_id in wire order.",
+        "results": "Successful result members follow fixtures/context/read-tool-results-print.json requestLayout.successMembers with cache_control only on a marked block. Odd and even refer to the numeric suffix of tool_use_id.",
+        "updates": "Each entry pairs the message index with its form in updateInstruction. A carried string has no block or cache_control member. An empty list means there was no update in the request."
+      },
+      "updateInstruction": {
+        "text": "Same update instruction as fixtures/context/tool-search-select-print.json cases[0].observed.launches[0].requests[5].newMessages[3].content[0].text. No case marker occurs in it.",
+        "new": {"role": "system", "block": 0, "type": "text", "length": 139, "cache_control": {"type": "ephemeral"}},
+        "carried": {"role": "system", "block": null, "content": "string", "length": 139, "cache_control": null}
+      },
+      "toolResults": {"Read": {"odd": {"content": "1\tNUDGE_INTERACTIVE_FILE\n2\t"}, "even": {"content": "1\tNUDGE_INTERACTIVE_FILE"}}}
+    },
+    "requests": [
+      {"seq": 2, "toolResultIds": [], "updates": [], "lastCache": {"msg": 1, "role": "system", "block": 0}},
+      {
+        "seq": 3,
+        "assistantMessage": 2,
+        "toolResultIds": ["toolu_sti_1"],
+        "updates": [],
+        "lastCache": {"msg": 3, "role": "user", "block": 0}
+      },
+      {
+        "seq": 4,
+        "assistantMessage": 4,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2"],
+        "updates": [],
+        "lastCache": {"msg": 5, "role": "user", "block": 0}
+      },
+      {
+        "seq": 5,
+        "assistantMessage": 6,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3"],
+        "updates": [],
+        "lastCache": {"msg": 7, "role": "user", "block": 0}
+      },
+      {
+        "seq": 6,
+        "assistantMessage": 8,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3", "toolu_sti_4"],
+        "updates": [],
+        "lastCache": {"msg": 9, "role": "user", "block": 0}
+      },
+      {
+        "seq": 7,
+        "assistantMessage": 10,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3", "toolu_sti_4", "toolu_sti_5"],
+        "updates": [{"msg": 12, "status": "new"}],
+        "lastCache": {"msg": 12, "role": "system", "block": 0}
+      },
+      {
+        "seq": 8,
+        "assistantMessage": 13,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3", "toolu_sti_4", "toolu_sti_5", "toolu_sti_6"],
+        "updates": [{"msg": 12, "status": "carried"}],
+        "lastCache": {"msg": 14, "role": "user", "block": 0}
+      },
+      {
+        "seq": 9,
+        "assistantMessage": 15,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3", "toolu_sti_4", "toolu_sti_5", "toolu_sti_6", "toolu_sti_7"],
+        "updates": [{"msg": 12, "status": "carried"}],
+        "lastCache": {"msg": 16, "role": "user", "block": 0}
+      },
+      {
+        "seq": 11,
+        "assistantMessage": 17,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3", "toolu_sti_4", "toolu_sti_5", "toolu_sti_6", "toolu_sti_7"],
+        "updates": [{"msg": 12, "status": "carried"}],
+        "lastCache": {"msg": 18, "role": "user", "block": 0}
+      },
+      {
+        "seq": 12,
+        "assistantMessage": 19,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3", "toolu_sti_4", "toolu_sti_5", "toolu_sti_6", "toolu_sti_7", "toolu_sti_8"],
+        "updates": [{"msg": 12, "status": "carried"}],
+        "lastCache": {"msg": 20, "role": "user", "block": 0}
+      },
+      {
+        "seq": 13,
+        "assistantMessage": 21,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3", "toolu_sti_4", "toolu_sti_5", "toolu_sti_6", "toolu_sti_7", "toolu_sti_8", "toolu_sti_9"],
+        "updates": [{"msg": 12, "status": "carried"}],
+        "lastCache": {"msg": 22, "role": "user", "block": 0}
+      },
+      {
+        "seq": 14,
+        "assistantMessage": 23,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3", "toolu_sti_4", "toolu_sti_5", "toolu_sti_6", "toolu_sti_7", "toolu_sti_8", "toolu_sti_9", "toolu_sti_10"],
+        "updates": [{"msg": 12, "status": "carried"}],
+        "lastCache": {"msg": 24, "role": "user", "block": 0}
+      },
+      {
+        "seq": 15,
+        "assistantMessage": 25,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3", "toolu_sti_4", "toolu_sti_5", "toolu_sti_6", "toolu_sti_7", "toolu_sti_8", "toolu_sti_9", "toolu_sti_10", "toolu_sti_11"],
+        "updates": [{"msg": 12, "status": "carried"}],
+        "lastCache": {"msg": 26, "role": "user", "block": 0}
+      },
+      {
+        "seq": 16,
+        "assistantMessage": 27,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3", "toolu_sti_4", "toolu_sti_5", "toolu_sti_6", "toolu_sti_7", "toolu_sti_8", "toolu_sti_9", "toolu_sti_10", "toolu_sti_11", "toolu_sti_12"],
+        "updates": [{"msg": 12, "status": "carried"}, {"msg": 29, "status": "new"}],
+        "lastCache": {"msg": 29, "role": "system", "block": 0}
+      },
+      {
+        "seq": 17,
+        "assistantMessage": 30,
+        "toolResultIds": ["toolu_sti_1", "toolu_sti_2", "toolu_sti_3", "toolu_sti_4", "toolu_sti_5", "toolu_sti_6", "toolu_sti_7", "toolu_sti_8", "toolu_sti_9", "toolu_sti_10", "toolu_sti_11", "toolu_sti_12", "toolu_sti_13"],
+        "updates": [{"msg": 12, "status": "carried"}, {"msg": 29, "status": "carried"}],
+        "lastCache": {"msg": 31, "role": "user", "block": 0}
+      }
+    ],
+    "transcript": "Each Turn shows one collapsed Read row as in fixtures/settings/webfetch-read-ask-prompt-120x40.json screens.read.rows[8], after seven and six calls respectively. The first Turn stays visible in the second snapshot. Neither settled snapshot shows an update row.",
+    "files": {
+      "profile": "The files in fixtures/terminal/three-prompts-120x40.json expected.files.profile, excluding directory entries.",
+      "workspace": [".claude/settings.local.json", "probe.txt"]
+    },
+    "exitCode": 0
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in comparator and the referenced header row 1.",
+      "modelIds": "claude-haiku-5-5 and claude-opus-5-5 in the recorded requests.",
+      "variables": "ANTHROPIC_ and CLAUDE_ variable names, the api03 key form and .claude paths belong to the comparator and its vendor.",
+      "words": "The completion verbs follow fixtures/terminal/stream-two-chunks-120x40.json identity.undecided.words."
+    }
+  },
+  "normalizations": [
+    "{home} is the per-run home, {ws} is {home}\\ws and {profile} is {home}\\profile. {mockPort} replaces the loopback port and {dummyKey} replaces the api03-form key of fixtures/selection/session-naming-key-form-120x40.json conditions[2].",
+    "{projectKey} and {sessionId} replace the workspace key and session UUID. {epochMs} replaces the backup timestamp. File lists cover the captured profile and workspace files after exit.",
+    "Request seq is one-based in mock arrival order. Message, tool and block indexes are zero-based. Lengths count Unicode characters before path substitution. Tool description lengths follow tools in wire order, one array per tool, starting with description and then each string description in input_schema in document order.",
+    "Rows are zero-based. Only trailing ASCII spaces are ignored. Row 37 retains the no-break space (U+00A0) after ❯. {clock} replaces the local time on each completion row. For the effort notice and footer suffix see fixtures/terminal/stream-two-chunks-120x40.json $.timedEffects. Only the captured states are in scope.",
+    "The main request arrived 1 ms after the title request in each Turn on the mock clock. The order within a title and main request pair can vary as in fixtures/terminal/three-prompts-120x40.json normalizations[4].",
+    "seq in scripts identifies the main request answered. The two title requests consume no scripts. The completion verbs and elapsed seconds are those of this run."
+  ],
+  "coverage": "One run of silent-tools-interactive. Each Turn added a marked update after its fifth silent Read reply. Request 16 carried the first update at message 12 and added the second at message 29. Request 17 carried both as strings. All steps completed, with no leftover processes or observed non-loopback connections. Only the two settled snapshots establish the transcript rows. Transient frames and repeatability are outside coverage."
+}

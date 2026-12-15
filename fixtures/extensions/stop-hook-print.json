@@ -1,0 +1,369 @@
+{
+  "case": "stop-hook-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "8b037b0f-b6ee-40e3-8e62-d171d5d2b49b",
+  "platform": "Windows",
+  "host": "none: print mode with stdout and stderr captured separately, conhost.exe in the process log",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "The cases ran outside the measurement's command sandbox, with the same offline harness. The sandbox prevented the hook shell from starting.",
+    "Each run has its own home, trusted workspace, profile, app data and temporary directory. PATH contains only system32, Windows, Wbem and WindowsPowerShell. The mock Provider is on loopback and both proxies point at a dead loopback port. The harness reports no non-loopback endpoint or leftover process.",
+    "The profile's .claude.json backup contains only the workspace's projects entry with hasTrustDialogAccepted true. User settings set disableAutoMode to disable. The prompt is passed with -p. stdinUtf8 denotes no scripted input.",
+    "Command hooks come from {profileDir}\\settings.json. The helper at {home}\\hook.py logs the parsed JSON object on stdin, names of environment variables beginning with CLAUDE and its exit code to {home}\\hook-log.jsonl."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "loopback mock Provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "reply": [
+      "First reply.",
+      "Second reply."
+    ],
+    "note": "The args replay the captured queue files with tools/mock-provider. The launcher argv was not recorded."
+  },
+  "contributions": {
+    "workspace": {},
+    "profile": {
+      "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} Stop stop-once STOP_ETA\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+    },
+    "home": {
+      "hook.py": "The owned helper at contributions.home in fixtures/extensions/user-prompt-submit-block-and-startup-print.json."
+    },
+    "note": "No local settings. The helper creates {home}\\stop-seen.flag on its first invocation, writes STOP_ETA to stderr and exits 2. With the flag present it exits 0 silently."
+  },
+  "argv": [
+    "-p",
+    "Say hello.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+  ],
+  "stdinUtf8": "",
+  "expected": {
+    "hookRuns": [
+      {
+        "event": "Stop",
+        "command": "{python} -I {homeFwd}/hook.py {homeFwd} Stop stop-once STOP_ETA",
+        "stdinJson": {
+          "session_id": "{sessionId}",
+          "transcript_path": "{transcriptPath}",
+          "cwd": "{ws}",
+          "prompt_id": "{promptId}",
+          "permission_mode": "default",
+          "effort": {
+            "level": "medium"
+          },
+          "hook_event_name": "Stop",
+          "stop_hook_active": false,
+          "last_assistant_message": "First reply.",
+          "background_tasks": [],
+          "session_crons": []
+        },
+        "first_stop": true,
+        "exitCode": 2
+      },
+      {
+        "event": "Stop",
+        "command": "{python} -I {homeFwd}/hook.py {homeFwd} Stop stop-once STOP_ETA",
+        "stdinJson": {
+          "session_id": "{sessionId}",
+          "transcript_path": "{transcriptPath}",
+          "cwd": "{ws}",
+          "prompt_id": "{promptId}",
+          "permission_mode": "default",
+          "effort": {
+            "level": "medium"
+          },
+          "hook_event_name": "Stop",
+          "stop_hook_active": true,
+          "last_assistant_message": "Second reply.",
+          "background_tasks": [],
+          "session_crons": []
+        },
+        "first_stop": false,
+        "exitCode": 0
+      }
+    ],
+    "hookEnvironment": {
+      "names": [
+        "CLAUDECODE",
+        "CLAUDE_CODE_CHILD_NOTES_DIR",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID",
+        "CLAUDE_PROJECT_DIR"
+      ],
+      "note": "The helper logged only names beginning with CLAUDE. It did not log their values."
+    },
+    "order": [
+      "The first reply precedes the first Stop invocation.",
+      "After exit 2 the mock receives request 2. Its assistant message contains First reply.",
+      "The second Stop invocation has the same session_id and prompt_id, stop_hook_active true and the second reply. No third request reached the mock."
+    ],
+    "providerRequests": 2,
+    "toolsOffered": "Both requests have the tools, input types and description lengths in expected.toolsOffered of fixtures/extensions/user-prompt-submit-block-and-startup-print.json.",
+    "request": {
+      "model": "claude-opus-5-5",
+      "system": [
+        74,
+        62,
+        7107
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            "text: reminder, 580 characters",
+            {
+              "type": "text",
+              "text": "Say hello."
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "content": [
+            "text: environment, 9257 characters, with cache_control"
+          ]
+        }
+      ]
+    },
+    "requestNote": "system lists character counts for system[i].text in order.",
+    "secondRequest": {
+      "model": "claude-opus-5-5",
+      "note": "The system array has the same text lengths as request 1. Messages 0 and 1 repeat its user blocks and environment, with message 1 content now a string.",
+      "messages": [
+        "user as in request 1",
+        "system as in request 1, string content",
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "First reply."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "characters": 673,
+              "marker": "STOP_ETA",
+              "occurrences": 2,
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      ],
+      "noteOnReminder": "The final user message has one system-reminder block. STOP_ETA occurs in the command and again in its stderr with CRLF."
+    },
+    "journal": [
+      {
+        "keys": [
+          "parentUuid",
+          "isSidechain",
+          "type",
+          "subtype",
+          "hookCount",
+          "hookInfos",
+          "hookErrors",
+          "failedHookErrorIndexes",
+          "hookAdditionalContext",
+          "preventedContinuation",
+          "stopReason",
+          "hasOutput",
+          "level",
+          "timestamp",
+          "uuid",
+          "toolUseID",
+          "userType",
+          "entrypoint",
+          "cwd",
+          "sessionId",
+          "version",
+          "gitBranch"
+        ],
+        "type": "system",
+        "subtype": "stop_hook_summary",
+        "hookCount": 1,
+        "hookInfoKeys": [
+          "command"
+        ],
+        "hookErrors": [
+          "[{python} -I {homeFwd}/hook.py {homeFwd} Stop stop-once STOP_ETA]: STOP_ETA\r\n"
+        ],
+        "failedHookErrorIndexes": [],
+        "hookAdditionalContext": [],
+        "preventedContinuation": false,
+        "stopReason": "",
+        "hasOutput": true,
+        "level": "suggestion"
+      },
+      {
+        "keys": [
+          "parentUuid",
+          "isSidechain",
+          "type",
+          "subtype",
+          "hookCount",
+          "hookInfos",
+          "hookErrors",
+          "failedHookErrorIndexes",
+          "hookAdditionalContext",
+          "preventedContinuation",
+          "stopReason",
+          "hasOutput",
+          "level",
+          "timestamp",
+          "uuid",
+          "toolUseID",
+          "userType",
+          "entrypoint",
+          "cwd",
+          "sessionId",
+          "version",
+          "gitBranch"
+        ],
+        "type": "system",
+        "subtype": "stop_hook_summary",
+        "hookCount": 1,
+        "hookInfoKeys": [
+          "command",
+          "durationMs"
+        ],
+        "hookErrors": [],
+        "failedHookErrorIndexes": [],
+        "hookAdditionalContext": [],
+        "preventedContinuation": false,
+        "stopReason": "",
+        "hasOutput": false,
+        "level": "suggestion"
+      }
+    ],
+    "stdoutJson": {
+      "stop_reason": "end_turn",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "Second reply.",
+      "type": "result"
+    },
+    "stdoutKeys": [
+      "duration_api_ms",
+      "stop_reason",
+      "session_id",
+      "total_cost_usd",
+      "usage",
+      "modelUsage",
+      "permission_denials",
+      "terminal_reason",
+      "fast_mode_state",
+      "fast_mode_disabled_reason",
+      "subagent_stats",
+      "safety_stops",
+      "is_error",
+      "num_turns",
+      "subtype",
+      "api_error_status",
+      "result",
+      "ttft_ms",
+      "type",
+      "duration_ms",
+      "uuid",
+      "ttft_stream_ms",
+      "time_to_request_ms",
+      "first_content_frame_ms",
+      "queued_turn_count",
+      "result_index"
+    ],
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "plugins/",
+        "plugins/store/",
+        "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/",
+        "settings.json"
+      ],
+      "home": [
+        "hook.py",
+        "hook-log.jsonl",
+        "stop-seen.flag"
+      ],
+      "note": "Home lists the helper and its files only.",
+      "homeNote": "hook-log.jsonl has two entries. stop-seen.flag contains \"seen\\r\\n\"."
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "profileDirectory": ".claude.json and the profile paths follow ADR 0004.",
+      "variables": "CLAUDECODE, CLAUDE_CODE_ENTRYPOINT and the other CLAUDE-prefixed environment names follow ADR 0004 and ADR 0046."
+    },
+    "undecided": {
+      "hookText": "The Stop reminder's wording is outside this fixture."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory and {homeFwd} its forward-slash form. {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the absolute forward-slash path of the helper's Python executable.",
+    "{dummyKey} masks the dummy API key. {mockPort} and {proxyPort} are the mock and dead proxy ports. {gitSh} and {sshStub} are the shell and guard script paths in GIT_SSH_COMMAND.",
+    "{sessionId} and {promptId} stand for the session and prompt identifiers within a run. {projectKey} is the workspace directory name under projects. {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl. The helper replaced the run path with <run> before logging stdin.",
+    "The helper's environment is compared by name only. Hook log times are excluded. Character counts refer to the original decoded strings before path substitution and describe this capture only. Requests are numbered from 1 and message, block and tool indexes from 0.",
+    "stdoutJson retains the listed result fields in captured order. stdoutKeys lists all top-level keys. Volatile identifiers, times, costs and usage values are excluded.",
+    "{epochMs} masks the backup timestamp."
+  ],
+  "coverage": "One run of hk-stop outside the sandbox, two Stop invocations in the same run. No repeat for agreement. The reminder's wording is excluded. This measurement does not cover whether a JSON allow replaces user permission, notifications, subagent stop, pre-compaction or session end, hooks from project or local settings or plugins, timeouts, multiple matching hooks and their order, JSON input changes or added context, ask decisions and non-command hooks."
+}

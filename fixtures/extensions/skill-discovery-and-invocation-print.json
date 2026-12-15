@@ -1,0 +1,515 @@
+{
+  "case": "skill-discovery-and-invocation-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "edef1d48-6409-4297-9835-f4cb1a2a6f8b",
+  "platform": "Windows",
+  "host": "none: print mode with stdout and stderr captured separately, conhost in the process job",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run took place inside a command sandbox with a fresh home, profile, temporary directory and trusted workspace {ws}. The profile's .claude.json starts with only the workspace's projects entry (hasTrustDialogAccepted true). No permission rules or project settings are seeded.",
+    "User settings in {profileDir}\\settings.json are {\"disableAutoMode\":\"disable\"}. The Provider is a loopback mock. Both proxy variables point to the same dead loopback proxy. PATH contains system32, Windows, Wbem and WindowsPowerShell. Git is off PATH, GIT_ALLOW_PROTOCOL is file, GIT_TERMINAL_PROMPT is 0 and GIT_SSH_COMMAND points to a local stub.",
+    "One print launch per case. Every request names the selected model. For replay, provider.args queues one file per request in order. For s2-file append --queue-events queue-3.sse. For s2-many omit --queue-events queue-2.sse. Queue one file per queuedToolUse entry in the listed order. The final file in every case holds 'Done.' and is the only reply in s2-many."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ]
+  },
+  "contributions": {
+    "s2-user-folder": {
+      "profile": {
+        "skills/user-skill/SKILL.md": "---\nname: user-skill\ndescription: USER_SKILL_DESC\n---\nUSER_SKILL_BODY\n"
+      }
+    },
+    "s2-same-name": {
+      "profile": {
+        "skills/twin/SKILL.md": "---\nname: twin\ndescription: TWIN_USER\n---\nBODY_USER\n"
+      },
+      "workspace": {
+        ".claude/skills/twin/SKILL.md": "---\nname: twin\ndescription: TWIN_PROJECT\n---\nBODY_PROJECT\n"
+      }
+    },
+    "s2-file": {
+      "workspace": {
+        ".claude/skills/file-skill/notes.md": "NOTES_SEVEN\n",
+        ".claude/skills/file-skill/SKILL.md": "---\nname: file-skill\ndescription: FILE_SKILL_DESC\n---\nRead notes.md in this skill's folder.\n"
+      }
+    },
+    "s2-model": {
+      "workspace": {
+        ".claude/skills/model-skill/SKILL.md": "---\nname: model-skill\ndescription: MODEL_SKILL_DESC\nmodel: claude-haiku-5-5\n---\nMODEL_SKILL_BODY\n"
+      }
+    },
+    "s2-many": {
+      "workspace": {
+        ".claude/skills/bulk-NN/SKILL.md": "---\nname: bulk-NN\ndescription: BULK_NN {words}wz\n---\nBODY_NN\n"
+      },
+      "note": "NN runs from 01 through 40, inclusive. {words} is 78 copies of 'word ' including the final space."
+    },
+    "s2-nested": {
+      "workspace": {
+        "sub/file.txt": "SUB_FILE_CONTENT\n",
+        "sub/.claude/skills/deep-skill/SKILL.md": "---\nname: deep-skill\ndescription: DEEP_DESC\n---\nDEEP_BODY\n"
+      }
+    }
+  },
+  "argv": [
+    "-p",
+    "Run user-skill.",
+    "--output-format",
+    "json",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "s2-user-folder",
+      "argv": [
+        "-p",
+        "Run user-skill.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queuedToolUse": [
+        {
+          "tool": "Skill",
+          "id": "toolu_s2_uf_1",
+          "input": {
+            "skill": "user-skill"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "system[].text": [
+          74,
+          62,
+          7129
+        ],
+        "request1.messages[1].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 9298,
+          "listing": [
+            "- user-skill: USER_SKILL_DESC"
+          ]
+        },
+        "request2.messages[3]": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_s2_uf_1",
+              "content": "Launching skill: user-skill"
+            },
+            {
+              "type": "text",
+              "text": "Base directory for this skill: {profileDir}\\skills\\user-skill\n\nUSER_SKILL_BODY\n",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        "note": "The profile skill appears in the environment listing. The base directory in the loaded text is under the profile.",
+        "stdoutJson": {
+          "num_turns": 3,
+          "result": "Done.",
+          "permission_denials": []
+        }
+      }
+    },
+    {
+      "name": "s2-same-name",
+      "argv": [
+        "-p",
+        "Run twin.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queuedToolUse": [
+        {
+          "tool": "Skill",
+          "id": "toolu_s2_sn_1",
+          "input": {
+            "skill": "twin"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "system[].text": [
+          74,
+          62,
+          7125
+        ],
+        "request1.messages[1].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 9284,
+          "listing": [
+            "- twin: TWIN_USER"
+          ]
+        },
+        "request2.messages[3]": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_s2_sn_1",
+              "content": "Launching skill: twin"
+            },
+            {
+              "type": "text",
+              "text": "Base directory for this skill: {profileDir}\\skills\\twin\n\nBODY_USER\n",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        "note": "The listing has only one twin. TWIN_PROJECT is absent from request 1 and BODY_PROJECT is absent from request 2.",
+        "stdoutJson": {
+          "num_turns": 3,
+          "result": "Done.",
+          "permission_denials": []
+        }
+      }
+    },
+    {
+      "name": "s2-file",
+      "argv": [
+        "-p",
+        "Run file-skill and read notes.md.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queuedToolUse": [
+        {
+          "tool": "Skill",
+          "id": "toolu_s2_f_1",
+          "input": {
+            "skill": "file-skill"
+          }
+        },
+        {
+          "tool": "Read",
+          "id": "toolu_s2_f_2",
+          "input": {
+            "file_path": "{ws}\\.claude\\skills\\file-skill\\notes.md"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "system[].text": [
+          74,
+          62,
+          7115
+        ],
+        "request1.messages[1].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 9291,
+          "listing": [
+            "- file-skill: FILE_SKILL_DESC"
+          ]
+        },
+        "request2.messages[3]": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_s2_f_1",
+              "content": "Launching skill: file-skill"
+            },
+            {
+              "type": "text",
+              "text": "Base directory for this skill: {ws}\\.claude\\skills\\file-skill\n\nRead notes.md in this skill's folder.\n",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        "request3.messages[4].content[0]": "The second queued call, using the directory in request 2.",
+        "request3.messages[5].content[0].content": "1\tNOTES_SEVEN\n2\t",
+        "note": "The adjacent file was read without a rule. For the result of the second queued call, see fixtures/context/read-tool-results-print.json $.requestLayout.successMembers and $.requestLayout.note.",
+        "stdoutJson": {
+          "num_turns": 4,
+          "result": "Done.",
+          "permission_denials": []
+        }
+      }
+    },
+    {
+      "name": "s2-model",
+      "argv": [
+        "-p",
+        "Run model-skill.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queuedToolUse": [
+        {
+          "tool": "Skill",
+          "id": "toolu_s2_m_1",
+          "input": {
+            "skill": "model-skill"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "system[].text": [
+          74,
+          62,
+          7117
+        ],
+        "request1.messages[1].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 9294,
+          "listing": [
+            "- model-skill: MODEL_SKILL_DESC"
+          ]
+        },
+        "request2.messages[3]": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_s2_m_1",
+              "content": "Launching skill: model-skill"
+            },
+            {
+              "type": "text",
+              "text": "Base directory for this skill: {ws}\\.claude\\skills\\model-skill\n\nMODEL_SKILL_BODY\n",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        "modelIdsInOrder": [
+          "claude-opus-5-5",
+          "claude-opus-5-5"
+        ],
+        "note": "The next request carries MODEL_SKILL_BODY and still names the model selected on the command line.",
+        "stdoutJson": {
+          "num_turns": 3,
+          "result": "Done.",
+          "permission_denials": []
+        }
+      }
+    },
+    {
+      "name": "s2-many",
+      "argv": [
+        "-p",
+        "List available skills.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 1,
+        "system[].text": [
+          74,
+          62,
+          7115
+        ],
+        "request1.messages[1].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 25741,
+          "listing": "Each line has the form '- bulk-NN: ' followed by the entire description from the corresponding seed. The lines run from bulk-01 through bulk-40 in order, with markers BULK_01 through BULK_40.",
+          "announcedCount": 40,
+          "descriptionLengths": [
+            400
+          ],
+          "omittedLine": null
+        },
+        "stdoutJson": {
+          "num_turns": 1,
+          "result": "Done.",
+          "permission_denials": []
+        }
+      }
+    },
+    {
+      "name": "s2-nested",
+      "argv": [
+        "-p",
+        "Read sub/file.txt.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queuedToolUse": [
+        {
+          "tool": "Read",
+          "id": "toolu_s2_n_1",
+          "input": {
+            "file_path": "{ws}\\sub\\file.txt"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "system[].text": [
+          74,
+          62,
+          7119
+        ],
+        "request1.messages[1].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 9263,
+          "listing": "Neither deep-skill nor DEEP_DESC occurs in request 1."
+        },
+        "request2.messages[2]": "The queued Read call as in fixtures/context/read-tool-results-print.json requestLayout.request2.messages[2], with this case's ID and input.",
+        "request2.messages[3].content[0]": {
+          "tool_use_id": "toolu_s2_n_1",
+          "type": "tool_result",
+          "content": "1\tSUB_FILE_CONTENT\n2\t"
+        },
+        "request2.messages[4].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 250,
+          "markers": [
+            "sub\\.claude\\skills",
+            "deep-skill",
+            "DEEP_DESC",
+            "sub/.claude/skills",
+            "sub/"
+          ],
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        },
+        "note": "A new system text block after the Read result announces deep-skill. The relative directory has backslashes in the opening line and forward slashes beside the description.",
+        "stdoutJson": {
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": []
+        }
+      }
+    }
+  ],
+  "expected": {
+    "requestModel": "The --model argument in each case, on every request.",
+    "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered in the same order on every request.",
+    "descriptionLengths": {
+      "tools[].description": [
+        3225,
+        2741,
+        360,
+        140,
+        477,
+        1433,
+        790,
+        574,
+        3396,
+        1417,
+        952,
+        3496,
+        83,
+        240
+      ],
+      "tools[].input_schema": [
+        "42, 33, 50, 358, 341, 286, 221",
+        "22, 70, 926, 181, 90",
+        "39, 19, 63, 53",
+        "39, 268",
+        "61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118",
+        "41, 41, 96",
+        "37, 92, 83, 113, 281",
+        "30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78",
+        "98, 136, 355, 154, 307",
+        "71, 32",
+        "99, 48",
+        "207, 105, 68, 62, 280, 329, 568",
+        "",
+        "71, 32"
+      ],
+      "note": "In tool order, each input_schema entry lists the lengths of all description strings in depth-first wire order, including nested properties. An empty entry has none."
+    },
+    "inputTypes": {
+      "Skill": {
+        "skill": "string",
+        "args": "string"
+      },
+      "Read": {
+        "file_path": "string",
+        "offset": "integer",
+        "limit": "integer",
+        "pages": "string",
+        "allow_large": "boolean"
+      }
+    },
+    "request": "The three system text lengths apply to all requests of the case. messages[0].content[0] is the 580-character attribution reminder, followed by the prompt. The environment block in request 1 becomes a string in messages[1].content on later requests.",
+    "skill": "For a Skill reply to request 1, request 2 replays that tool_use at messages[2].content[0]. The user message follows with the result and a text block in the form of fixtures/extensions/slash-skill-and-command-print.json expected.skill.userMessage[2]. In s2-file, request 3 still carries both blocks without cache_control.",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "entriesAfterExit": {
+      "workspace": "The seeded files only.",
+      "profile": "The files in fixtures/extensions/slash-skill-and-command-print.json expected.entriesAfterExit.profile plus settings.json and any seeded profile skills."
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "projectPaths": "The workspace's .claude/ directory follows ADR 0005. Profile paths and environment names follow ADR 0004."
+    },
+    "undecided": {
+      "model": "The model IDs in argv, provider arguments, requests and any model front matter are the comparator's.",
+      "skillText": "The Skill result and base-directory line are provider-facing text. See fixtures/extensions/slash-skill-and-command-print.json identity.undecided.providerText."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} is {home}\\ws and {profileDir} is {home}\\profile. Absolute paths use backslashes. Contribution keys use forward slashes relative to the named directory.",
+    "{dummyKey} replaces the dummy API key. {mockPort} and {proxyPort} replace the mock and dead proxy ports.",
+    "Request numbers are one-based capture sequence numbers. Message, block and tool indexes are zero-based. Character counts are Unicode code points before path substitution. Counts of bundled prose describe these captures only.",
+    "{words} and NN expand as specified in contributions.s2-many. The tool_use IDs in the queue are fixed. Usage, timing and session identifiers are not compared.",
+    "stdinUtf8 represents the absence of supplied input. The capture does not identify the stdin handle."
+  ],
+  "coverage": "One run each of s2-user-folder, s2-same-name, s2-file, s2-model, s2-many and s2-nested inside a command sandbox. No repeat comparison. Not covered are plugin skills, larger lists or longer descriptions and the point at which any listing would be cut short."
+}

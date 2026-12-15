@@ -1,0 +1,911 @@
+{
+  "case": "interactive-stream-endings-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "d38136c2-517b-4f53-804c-0636cd21724c",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "Measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, temporary directory and trusted workspace. The profile is onboarded. Its settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The scenario inherits no environment variables. HOME and USERPROFILE point to the run home, CLAUDE_CONFIG_DIR to its profile, TEMP and TMP to its temp directory. The working directory is its ws subdirectory. WT_SESSION is set. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND uses the harness stub.",
+    "The loopback Python mock reads one queued script per main request in order. Its arguments describe the queue and routing from the case and captures. Title requests get ok. ANTHROPIC_BASE_URL points at the mock and ANTHROPIC_API_KEY holds a dummy key. The default renderer starts in manual mode. The driver waits for the composer and sleeps 1500 ms before start.",
+    "Ctrl+O opens the detailed transcript. The two Ctrl+C keys are followed by a 20000 ms exit wait."
+  ],
+  "provider": {
+    "tool": "pymock_c05b.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "scripts": {
+    "ending-eof-queue-1": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_ise_eof\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"ENDING_PART\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n",
+    "ending-eof-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_ise_eof_rec\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"ENDING_RECOVERED\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "ending-rst-closed-queue-1": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_ise_rc\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"ENDING_PART\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\n@reset\n",
+    "ending-rst-closed-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_ise_rc_rec\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"ENDING_RECOVERED\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "ending-rst-open-queue-1": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_ise_ro\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"ENDING_PART\"}}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\n@reset\n",
+    "ending-rst-open-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_ise_ro_rec\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"ENDING_RECOVERED\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "ending-redacted-queue-1": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_ise_red\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"redacted_thinking\", \"data\": \"UkVEQUNURURfUFJPQkU=\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 1, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 1, \"delta\": {\"type\": \"text_delta\", \"text\": \"ENDING_PART\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 1}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 8, \"thinking_tokens\": 3}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "ending-redacted-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_ise_red_rec\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"ENDING_RECOVERED\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  },
+  "variants": [
+    {
+      "variant": "ending-eof",
+      "runs": [
+        "ending-eof/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:ending-eof-queue-1}",
+        "--queue-events",
+        "{script:ending-eof-queue-2}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-end"
+          ],
+          "input": {
+            "text": "ENDING_INPUT",
+            "atMs": 5205
+          }
+        },
+        {
+          "labels": [
+            "submit-end"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5631
+          }
+        },
+        {
+          "labels": [
+            "ending"
+          ],
+          "rows": {
+            "6": "❯ ENDING_INPUT",
+            "8": "● ENDING_PART",
+            "10": "∷ API Error: Connection lost mid-response. The response above may be incomplete.",
+            "37": "as in fixtures/terminal/error-placeholder-120x40.json#/variants/10/expected/finalRows/37"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 11519
+        },
+        {
+          "labels": [
+            "key-ctrl-o"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+O"
+            ],
+            "atMs": 11521
+          }
+        },
+        {
+          "labels": [
+            "expanded"
+          ],
+          "rows": {
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● ENDING_PART",
+            "10": "",
+            "11": "                                                                                                   {clock} <synthetic>",
+            "12": "∷ API Error: Connection lost mid-response. The response above may be incomplete.",
+            "35": "",
+            "36": "",
+            "37": "",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/1/rows/39"
+          },
+          "drawnCursor": null,
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 13931
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 13932
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 14407
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 1,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 213,
+              "markers": [
+                "ENDING_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "ENDING_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 4,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7374
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10361,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5842
+        ],
+        "observedGapsMs": [],
+        "sessionFile": {
+          "system": [],
+          "assistantBlocks": [
+            [
+              "text"
+            ],
+            [
+              "text"
+            ]
+          ]
+        },
+        "note": "After Ctrl+O the first Ctrl+C left the detailed view and the second showed the exit hint. The exit wait expired.",
+        "harnessExit": {
+          "code": 49374,
+          "terminatedByHarness": true
+        }
+      }
+    },
+    {
+      "variant": "ending-rst-closed",
+      "runs": [
+        "ending-rst-closed/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:ending-rst-closed-queue-1}",
+        "--queue-events",
+        "{script:ending-rst-closed-queue-2}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-end"
+          ],
+          "input": {
+            "text": "ENDING_INPUT",
+            "atMs": 4523
+          }
+        },
+        {
+          "labels": [
+            "submit-end"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 4948
+          }
+        },
+        {
+          "labels": [
+            "ending"
+          ],
+          "rows": {
+            "6": "❯ ENDING_INPUT",
+            "8": "● ENDING_PART",
+            "10": "∷ API Error: Connection lost mid-response. The response above may be incomplete.",
+            "37": "as in fixtures/terminal/error-placeholder-120x40.json#/variants/10/expected/finalRows/37"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 10866
+        },
+        {
+          "labels": [
+            "key-ctrl-o"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+O"
+            ],
+            "atMs": 10868
+          }
+        },
+        {
+          "labels": [
+            "expanded"
+          ],
+          "rows": {
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● ENDING_PART",
+            "10": "",
+            "11": "                                                                                                   {clock} <synthetic>",
+            "12": "∷ API Error: Connection lost mid-response. The response above may be incomplete.",
+            "35": "",
+            "36": "",
+            "37": "",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/1/rows/39"
+          },
+          "drawnCursor": null,
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 13283
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 13285
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 13760
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 1,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 213,
+              "markers": [
+                "ENDING_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "ENDING_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "reset": "mid_stream",
+              "eventsWritten": 4,
+              "completed": false
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7388
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10368,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5107
+        ],
+        "observedGapsMs": [],
+        "sessionFile": {
+          "system": [],
+          "assistantBlocks": [
+            [
+              "text"
+            ],
+            [
+              "text"
+            ]
+          ]
+        },
+        "note": "After Ctrl+O the first Ctrl+C left the detailed view and the second showed the exit hint. The exit wait expired.",
+        "harnessExit": {
+          "code": 49374,
+          "terminatedByHarness": true
+        }
+      }
+    },
+    {
+      "variant": "ending-rst-open",
+      "runs": [
+        "ending-rst-open/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:ending-rst-open-queue-1}",
+        "--queue-events",
+        "{script:ending-rst-open-queue-2}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-end"
+          ],
+          "input": {
+            "text": "ENDING_INPUT",
+            "atMs": 7401
+          }
+        },
+        {
+          "labels": [
+            "submit-end"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 7896
+          }
+        },
+        {
+          "labels": [
+            "ending"
+          ],
+          "rows": {
+            "6": "❯ ENDING_INPUT",
+            "8": "∷ Streaming response ended before any complete data was received. Retrying without streaming. If this keeps",
+            "9": "  happening, check any proxy or gateway between Claude Code and your model provider.",
+            "11": "● ENDING_RECOVERED",
+            "13": "✻ Brewed for 0s · done {clock}",
+            "35": "",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 28841
+        },
+        {
+          "labels": [
+            "key-ctrl-o"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+O"
+            ],
+            "atMs": 28843
+          }
+        },
+        {
+          "labels": [
+            "expanded"
+          ],
+          "rows": {
+            "11": "                                                                                               {clock} claude-opus-5-5",
+            "12": "● ENDING_RECOVERED",
+            "13": "",
+            "14": "✻ Brewed for 0s · done {clock}",
+            "36": "",
+            "37": "",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/1/rows/39"
+          },
+          "drawnCursor": null,
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 31246
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 31248
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 31739
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 2,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 213,
+              "markers": [
+                "ENDING_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "ENDING_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "reset": "mid_stream",
+              "eventsWritten": 4,
+              "completed": false
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": false,
+            "messages": "same as main request 1",
+            "response": {
+              "status": 200,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7384
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10366,
+          "markers": []
+        },
+        "observedRequestMs": [
+          8021,
+          8073
+        ],
+        "observedGapsMs": [
+          52
+        ],
+        "sessionFile": {
+          "system": [
+            {
+              "subtype": "informational",
+              "keys": [
+                "parentUuid",
+                "isSidechain",
+                "type",
+                "subtype",
+                "content",
+                "isMeta",
+                "timestamp",
+                "uuid",
+                "level",
+                "session_id",
+                "userType",
+                "entrypoint",
+                "cwd",
+                "sessionId",
+                "version",
+                "gitBranch"
+              ],
+              "thinkingKeys": []
+            },
+            {
+              "subtype": "turn_duration",
+              "keys": [
+                "parentUuid",
+                "isSidechain",
+                "type",
+                "subtype",
+                "durationMs",
+                "messageCount",
+                "timestamp",
+                "uuid",
+                "isMeta",
+                "userType",
+                "entrypoint",
+                "cwd",
+                "sessionId",
+                "version",
+                "gitBranch"
+              ],
+              "thinkingKeys": []
+            }
+          ],
+          "assistantBlocks": [
+            [
+              "text"
+            ]
+          ]
+        },
+        "note": "The wait for ENDING_PART missed. Main request 2 omitted it and used stream false. The mock returned the queued text as JSON. After Ctrl+O the first Ctrl+C left the detailed view and the second showed the exit hint. The exit wait expired.",
+        "harnessExit": {
+          "code": 49374,
+          "terminatedByHarness": true
+        }
+      }
+    },
+    {
+      "variant": "ending-redacted",
+      "runs": [
+        "ending-redacted/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:ending-redacted-queue-1}",
+        "--queue-events",
+        "{script:ending-redacted-queue-2}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-end"
+          ],
+          "input": {
+            "text": "ENDING_INPUT",
+            "atMs": 4856
+          }
+        },
+        {
+          "labels": [
+            "submit-end"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5282
+          }
+        },
+        {
+          "labels": [
+            "ending"
+          ],
+          "rows": {
+            "6": "❯ ENDING_INPUT",
+            "8": "● ENDING_PART",
+            "10": "✻ Crunched for 0s · done {clock}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 11213
+        },
+        {
+          "labels": [
+            "key-ctrl-o"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+O"
+            ],
+            "atMs": 11214
+          }
+        },
+        {
+          "labels": [
+            "expanded"
+          ],
+          "rows": {
+            "8": "✻ Thinking…",
+            "10": "                                                                                               {clock} claude-opus-5-5",
+            "11": "● ENDING_PART",
+            "13": "✻ Crunched for 0s · done {clock}",
+            "35": "",
+            "36": "",
+            "37": "",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/1/rows/39"
+          },
+          "drawnCursor": null,
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 13612
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 13615
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 14086
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 1,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 213,
+              "markers": [
+                "ENDING_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "ENDING_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 8,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7384
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10366,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5443
+        ],
+        "observedGapsMs": [],
+        "sessionFile": {
+          "system": [
+            {
+              "subtype": "turn_duration",
+              "keys": [
+                "parentUuid",
+                "isSidechain",
+                "type",
+                "subtype",
+                "durationMs",
+                "messageCount",
+                "timestamp",
+                "uuid",
+                "isMeta",
+                "userType",
+                "entrypoint",
+                "cwd",
+                "sessionId",
+                "version",
+                "gitBranch"
+              ],
+              "thinkingKeys": []
+            }
+          ],
+          "assistantBlocks": [
+            [
+              "redacted_thinking"
+            ],
+            [
+              "text"
+            ]
+          ]
+        },
+        "note": "After Ctrl+O the first Ctrl+C left the detailed view and the second showed the exit hint. The exit wait expired.",
+        "harnessExit": {
+          "code": 49374,
+          "terminatedByHarness": true
+        }
+      }
+    }
+  ],
+  "expected": {
+    "initialRows": "Launch 1 starts with fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows except for row 3 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/steps/0/rows/3 and row 39 as in fixtures/terminal/model-origin-display.json#/cases/0/composer/rows/39.",
+    "titleRequest": "Model and response as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/0. Title requests use the separate ok reply. Their sequence numbers include all requests.",
+    "tools": "Every main request uses the order in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/requests/0/tools.",
+    "toolDescriptionCharacters": "as in fixtures/terminal/draft-escape-120x40.json#/expected/toolDescriptionCharacters",
+    "files": {
+      "workspace": "as in fixtures/terminal/esc-before-first-event-120x40.json#/expected/files/workspace"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code in the referenced header and the title model in fixtures/terminal/stream-two-chunks-120x40.json#/identity/undecided/titleRequest.",
+      "transcript": "Claude Code on row 9 of ending-rst-open and claude-opus-5-5 on the expanded model rows."
+    }
+  },
+  "normalizations": [
+    "{out} is the run output directory. {mockPort} is the loopback mock port. {providerPlan} expands to the variant arguments. Each {script:NAME} names the corresponding scripts entry in queue order, including unused replies. The mock substitutes the requested model for {{model}}.",
+    "Requests and providerRequests count main requests only, starting at 1. Message and block indexes start at 0. observedRequestMs gives approximate arrival times from the first launch using the mock wall clock and process creation time. observedGapsMs uses consecutive arrival times on the mock monotonic clock. Times are observed milliseconds, not compared.",
+    "For each main request, prose gives character counts before normalization. systemCharacters follows system[].text in order. {attributionReminder} is messages[0].content[0].text. {environment} is messages[1].content[0].text or the later string content. Tool description counts use zero-based paths from the request root. None of these texts contains a case marker.",
+    "Input atMs is the write in the capture input log. Snapshot and step times use the capture clock. Relative key times use process creation plus capture time against mock wall times and are approximate. Step end includes settling.",
+    "Rows are zero-based changes from the initial frame or the preceding listed screen in each launch. U+00A0 and space compare alike in row references. Empty strings clear rows. Trailing spaces are ignored. References use a fixture path and JSON Pointer. drawnCursor is the inverse composer cell. cursor is the terminal cursor from the snapshot. {clock} replaces local time. For title requests systemCharacters follows system[].text and the marker list belongs to the user block. Tool cache_control is omitted."
+  ],
+  "coverage": "One run per ending. EOF and the closed-block reset agreed on the error and one request. All four were terminated by the harness after the snapshots. Normal exit is unmeasured."
+}

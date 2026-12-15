@@ -1,0 +1,345 @@
+{
+  "case": "vim-and-output-style-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "112d247e-a595-40a0-9d76-c7a1679adc1f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (SHA-256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "This build treats /vim as an unknown command. Escape leaves abc in the draft and i appends a literal character. /output-style lists the styles inline.",
+  "conditions": [
+    "Fullscreen. Fresh home per launch, {ws} under {home}. The profile starts with .claude.json holding hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key suffix approved and hasTrustDialogAccepted true for this workspace.",
+    "No inherited environment. PATH contains Windows system directories, Wbem and Windows PowerShell. AppData and temporary directories are under {home}. Git is limited to file transport with terminal prompts off and an SSH stub. The mock Provider and dead proxy are on loopback. No non-loopback connection was recorded.",
+    "User settings in {profile}\\settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}. The driver waits for the composer, then waits 1500 ms before the start snapshot. It ends each launch with Ctrl+C twice.",
+    "These cases ran in a command sandbox. The driver waits 500 ms between typing a slash command and Enter. The driver waited 1500 ms after each /vim submission, 500 ms after abc, 1000 ms each after Escape and i, 300 ms after the Backspaces, 2000 ms after submitting /output-style and 1000 ms after Escape.",
+    "Run 1 sent three Backspaces after abci. Run 2 sent four to empty the draft. The mock reply UNUSED was consumed only in run 1."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"],
+    "reply": "UNUSED"
+  },
+  "screens": {
+    "first": {
+      "case": "pn-vim",
+      "step": "vim-on",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "note": "Row 6 follows fixtures/discovery/unknown-command.json $.steps[1] with /vim in place of /nosuchcommand."
+    },
+    "afterEscape": {
+      "case": "pn-vim",
+      "step": "vim-esc",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 5, 6]
+      ],
+      "rows": {
+        "37": "❯\u00a0abc",
+        "39": "  ⏸ manual mode on"
+      }
+    },
+    "afterI": {
+      "case": "pn-vim",
+      "step": "vim-i",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 6, 7]
+      ],
+      "rows": {
+        "37": "❯\u00a0abci",
+        "39": "  ⏸ manual mode on"
+      }
+    },
+    "second": {
+      "case": "pn-vim",
+      "step": "vim-off",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "8": "∷ Unknown command: /vim",
+        "37": "❯\u00a0",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "inline": {
+      "case": "pn-vim",
+      "step": "output-style",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "10": "❯ /output-style",
+        "11": "  ⎿ \u00a0Output style: default",
+        "12": "",
+        "13": "     Available styles:",
+        "14": "     - default (current)",
+        "15": "     - Proactive: Claude executes immediately, minimizes interruptions, and prefers action over planning",
+        "16": "     - Concise: Claude responds tersely, leading with results and skipping preamble and narration",
+        "17": "     - Explanatory: Claude explains its implementation choices and codebase patterns",
+        "18": "     - Learning: Claude pauses and asks you to write small pieces of code for hands-on practice",
+        "19": "",
+        "20": "     Usage: /output-style <style>",
+        "35": "",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "note": "Rows 6 and 8 remain as in second."
+    },
+    "firstRunPrompt": {
+      "case": "pn-vim",
+      "step": "vim-off",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "8": "❯ a/vim",
+        "10": "● UNUSED",
+        "12": "✻ {pastVerb} for 0s · done {clock}",
+        "37": "❯\u00a0",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "firstRunInline": {
+      "case": "pn-vim",
+      "step": "output-style",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "14": "❯ /output-style",
+        "15": "  ⎿ \u00a0Output style: default",
+        "17": "     Available styles:",
+        "18": "     - default (current)",
+        "24": "     Usage: /output-style <style>",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    }
+  },
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "pn-vim",
+      "run": 1,
+      "steps": "type '/vim', Enter, type 'abc', Escape, i, Backspace three times, type '/vim', Enter, type '/output-style', Enter, Escape, Ctrl+C twice",
+      "requests": [
+        {
+          "request": 1,
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "systemTextChars": [70, 57, 7370],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 580
+                },
+                {
+                  "type": "text",
+                  "text": "a/vim"
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 10359,
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ],
+              "output_config": {
+                "effort": "medium"
+              }
+            }
+          ],
+          "tools": "As in background/shell-no-output-and-stop-120x40.json under expected.tools."
+        }
+      ],
+      "files": {
+        "history": ["/vim", "a/vim", "/output-style"],
+        "transcript": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl"
+      },
+      "result": "The remaining a makes the next submission a/vim. The mock replies UNUSED. Rows 14–24 repeat inline rows 10–20 four rows lower."
+    },
+    {
+      "name": "pn-vim",
+      "run": 2,
+      "steps": "type '/vim', Enter, type 'abc', Escape, i, Backspace four times, type '/vim', Enter, type '/output-style', Enter, Escape, Ctrl+C twice",
+      "requests": [],
+      "files": {
+        "history": ["/vim", "/output-style"],
+        "transcript": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl"
+      },
+      "result": "Both /vim submissions show the unknown command notice. History contains one /vim entry. The style listing appears above the composer."
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "files": "The profile contains .claude.json and one backup. settings.json keeps its seeded values. History lists display values from {profile}\\history.jsonl in order.",
+    "historyKeys": ["display", "pastedContents", "timestamp", "project", "sessionId"],
+    "transcript": {
+      "unknownCommand": {
+        "keys": [
+          "parentUuid",
+          "isSidechain",
+          "type",
+          "subtype",
+          "content",
+          "isMeta",
+          "timestamp",
+          "uuid",
+          "level",
+          "userType",
+          "entrypoint",
+          "cwd",
+          "sessionId",
+          "version",
+          "gitBranch"
+        ],
+        "note": "The informational record follows fixtures/discovery/unknown-command.json $.steps[1] with /vim in place of /nosuchcommand."
+      },
+      "outputStyle": [
+        {
+          "keys": [
+            "parentUuid",
+            "isSidechain",
+            "promptId",
+            "type",
+            "message",
+            "isMeta",
+            "rowSource",
+            "uuid",
+            "timestamp",
+            "userType",
+            "entrypoint",
+            "cwd",
+            "sessionId",
+            "version",
+            "gitBranch"
+          ],
+          "type": "user",
+          "rowSource": "harness",
+          "message": {
+            "role": "user",
+            "contentChars": 217
+          }
+        },
+        {
+          "keys": [
+            "parentUuid",
+            "isSidechain",
+            "promptId",
+            "type",
+            "message",
+            "uuid",
+            "timestamp",
+            "rowSource",
+            "userType",
+            "entrypoint",
+            "cwd",
+            "sessionId",
+            "version",
+            "gitBranch"
+          ],
+          "type": "user",
+          "rowSource": "local",
+          "message": {
+            "role": "user",
+            "content": "<command-name>/output-style</command-name>\n            <command-message>output-style</command-message>\n            <command-args></command-args>"
+          }
+        },
+        {
+          "keys": [
+            "parentUuid",
+            "isSidechain",
+            "type",
+            "subtype",
+            "content",
+            "level",
+            "timestamp",
+            "uuid",
+            "isMeta",
+            "commandRun",
+            "userType",
+            "entrypoint",
+            "cwd",
+            "sessionId",
+            "version",
+            "gitBranch"
+          ],
+          "type": "system",
+          "subtype": "local_command",
+          "commandRun": {
+            "command": "output-style",
+            "args": ""
+          },
+          "contentChars": 499,
+          "markers": ["Output style: default", "Usage: /output-style <style>"]
+        }
+      ]
+    },
+    "escape": "os-esc has the same rows as output-style in each run."
+  },
+  "identity": {
+    "undecided": {
+      "assistant": "Claude in all four style descriptions on rows 15–18 of run 2 and 19–22 of run 1.",
+      "product": "The local command caveat names Claude Code.",
+      "model": "The single run 1 request uses claude-opus-5-5."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} its ws directory and {profile} its profile directory. {dummyKey} replaces the mock credential. {mockPort} and {proxyPort} replace the loopback ports.",
+    "Rows use zero-based indices. Only the listed rows are compared, with trailing ASCII spaces removed and U+00A0 preserved. The cursor is hidden. Inverse spans use [row, first column, exclusive end].",
+    "{boxRule} is 120 copies of '─'. {pastVerb} is the varying Turn verb and {clock} the displayed completion time. {projectKey} is the encoded workspace directory name and {sessionId} the session UUID.",
+    "Screens use run 2 except firstRunPrompt and firstRunInline. The outputStyle records are in journal order. contentChars measures the stored content including markup.",
+    "Request numbers start at 1. Message, content and system block indices start at 0. Lengths count Unicode characters before substitutions. The tools are in wire order.",
+    "provider.args gives the replay arguments for the captured queues. The captures omit the mock command line."
+  ],
+  "coverage": "Two runs of pn-vim agreed on the first unknown command notice, the draft after Escape, literal i, all style listing rows relative to /output-style, the unchanged screen after the last Escape and exit 0. Only run 2 submitted /vim twice. Changing output style and other ways of configuring editing modes were not measured."
+}

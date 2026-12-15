@@ -1,0 +1,666 @@
+{
+  "case": "print-silent-tools",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "0ba03cac-ff98-4f58-906e-dab9d3e0e82c",
+  "platform": "Windows",
+  "host": "none: print with stdout and stderr captured separately",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "The offline harness ran in a command sandbox with a fresh home, profile, workspace, application data and temporary directory per run. The working directory was {workspace}. The profile’s .claude.json trusted {workspace}.",
+    "HOME and USERPROFILE were {home}, CLAUDE_CONFIG_DIR was {profile}, TEMP and TMP were {home}\\temp. PATH contained only system32, Windows, Wbem and WindowsPowerShell. The harness set GIT_ALLOW_PROTOCOL=file and GIT_TERMINAL_PROMPT=0. GIT_SSH_COMMAND pointed to the harness stub.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1. HTTP_PROXY and HTTPS_PROXY pointed to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost.",
+    "The prompt was an argument. The harness captured stdout and stderr separately. {profile}\\settings.json held {\"disableAutoMode\":\"disable\"}. {workspace}\\.claude\\settings.local.json held {\"permissions\":{\"allow\":[\"Read\",\"Glob\"]}}. The harness seeded {workspace}\\probe.txt with \"NUDGE_FILE\\n\".",
+    "The loopback mock served the queued SSE replies in order for the target model. All requests took queued replies. The provider arguments express the captured routing and queue in tools/mock-provider notation."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "NUDGE_INPUT", "--output-format", "json", "--max-turns", "12", "--model", "claude-opus-5-5"],
+  "stdinUtf8": "",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": "the variant's providerArgs",
+    "scriptPlaceholder": "{script:NAME} is the path of the queue file described by scripts[NAME]."
+  },
+  "scripts": {
+    "stp-read-1": {
+      "seq": 1,
+      "id": "msg_toolu_stpr_1",
+      "content": [{"type": "tool_use", "id": "toolu_stpr_1", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-read-2": {
+      "seq": 2,
+      "id": "msg_toolu_stpr_2",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_stpr_2",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "stp-read-3": {
+      "seq": 3,
+      "id": "msg_toolu_stpr_3",
+      "content": [{"type": "tool_use", "id": "toolu_stpr_3", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-read-4": {
+      "seq": 4,
+      "id": "msg_toolu_stpr_4",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_stpr_4",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "stp-read-5": {
+      "seq": 5,
+      "id": "msg_toolu_stpr_5",
+      "content": [{"type": "tool_use", "id": "toolu_stpr_5", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-read-6": {
+      "seq": 6,
+      "id": "msg_toolu_stpr_6",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_stpr_6",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "stp-read-7": {
+      "seq": 7,
+      "id": "msg_toolu_stpr_7",
+      "content": [{"type": "tool_use", "id": "toolu_stpr_7", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-read-8": {
+      "seq": 8,
+      "id": "msg_toolu_stpr_8",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_stpr_8",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "stp-read-9": {"seq": 9, "id": "msg_stpr_done", "content": [{"type": "text", "text": "NUDGE_DONE"}], "stop_reason": "end_turn"},
+    "stp-glob-1": {
+      "seq": 1,
+      "id": "msg_toolu_stpg_1",
+      "content": [{"type": "tool_use", "id": "toolu_stpg_1", "name": "Glob", "input": {"pattern": "*.txt", "path": "{workspace}"}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-glob-2": {
+      "seq": 2,
+      "id": "msg_toolu_stpg_2",
+      "content": [{"type": "tool_use", "id": "toolu_stpg_2", "name": "Glob", "input": {"pattern": "*.txt", "path": "{workspace}"}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-glob-3": {
+      "seq": 3,
+      "id": "msg_toolu_stpg_3",
+      "content": [{"type": "tool_use", "id": "toolu_stpg_3", "name": "Glob", "input": {"pattern": "*.txt", "path": "{workspace}"}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-glob-4": {
+      "seq": 4,
+      "id": "msg_toolu_stpg_4",
+      "content": [{"type": "tool_use", "id": "toolu_stpg_4", "name": "Glob", "input": {"pattern": "*.txt", "path": "{workspace}"}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-glob-5": {
+      "seq": 5,
+      "id": "msg_toolu_stpg_5",
+      "content": [{"type": "tool_use", "id": "toolu_stpg_5", "name": "Glob", "input": {"pattern": "*.txt", "path": "{workspace}"}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-glob-6": {
+      "seq": 6,
+      "id": "msg_toolu_stpg_6",
+      "content": [{"type": "tool_use", "id": "toolu_stpg_6", "name": "Glob", "input": {"pattern": "*.txt", "path": "{workspace}"}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-glob-7": {
+      "seq": 7,
+      "id": "msg_toolu_stpg_7",
+      "content": [{"type": "tool_use", "id": "toolu_stpg_7", "name": "Glob", "input": {"pattern": "*.txt", "path": "{workspace}"}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-glob-8": {
+      "seq": 8,
+      "id": "msg_toolu_stpg_8",
+      "content": [{"type": "tool_use", "id": "toolu_stpg_8", "name": "Glob", "input": {"pattern": "*.txt", "path": "{workspace}"}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-glob-9": {"seq": 9, "id": "msg_stpg_done", "content": [{"type": "text", "text": "NUDGE_DONE"}], "stop_reason": "end_turn"},
+    "stp-batch-1": {
+      "seq": 1,
+      "id": "msg_stpb_1",
+      "content": [
+        {"type": "tool_use", "id": "toolu_stpb_1", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}},
+        {
+          "type": "tool_use",
+          "id": "toolu_stpb_2",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        },
+        {"type": "tool_use", "id": "toolu_stpb_3", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}},
+        {
+          "type": "tool_use",
+          "id": "toolu_stpb_4",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "stp-batch-2": {
+      "seq": 2,
+      "id": "msg_stpb_2",
+      "content": [
+        {"type": "tool_use", "id": "toolu_stpb_5", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}},
+        {
+          "type": "tool_use",
+          "id": "toolu_stpb_6",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        },
+        {"type": "tool_use", "id": "toolu_stpb_7", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}},
+        {
+          "type": "tool_use",
+          "id": "toolu_stpb_8",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "stp-batch-3": {"seq": 3, "id": "msg_stpb_done", "content": [{"type": "text", "text": "NUDGE_DONE"}], "stop_reason": "end_turn"},
+    "stp-text-1": {
+      "seq": 1,
+      "id": "msg_toolu_stpt_1",
+      "content": [{"type": "tool_use", "id": "toolu_stpt_1", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-text-2": {
+      "seq": 2,
+      "id": "msg_toolu_stpt_2",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_stpt_2",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "stp-text-3": {
+      "seq": 3,
+      "id": "msg_toolu_stpt_3",
+      "content": [{"type": "tool_use", "id": "toolu_stpt_3", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-text-4": {
+      "seq": 4,
+      "id": "msg_stpt_4",
+      "content": [
+        {"type": "text", "text": "NUDGE_PROGRESS"},
+        {
+          "type": "tool_use",
+          "id": "toolu_stpt_4",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "stp-text-5": {
+      "seq": 5,
+      "id": "msg_toolu_stpt_5",
+      "content": [{"type": "tool_use", "id": "toolu_stpt_5", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-text-6": {
+      "seq": 6,
+      "id": "msg_toolu_stpt_6",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_stpt_6",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "stp-text-7": {
+      "seq": 7,
+      "id": "msg_toolu_stpt_7",
+      "content": [{"type": "tool_use", "id": "toolu_stpt_7", "name": "Read", "input": {"file_path": "{workspace}\\probe.txt", "offset": 1}}],
+      "stop_reason": "tool_use"
+    },
+    "stp-text-8": {
+      "seq": 8,
+      "id": "msg_toolu_stpt_8",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_stpt_8",
+          "name": "Read",
+          "input": {"file_path": "{workspace}\\probe.txt", "offset": 1, "limit": 1}
+        }
+      ],
+      "stop_reason": "tool_use"
+    },
+    "stp-text-9": {"seq": 9, "id": "msg_stpt_done", "content": [{"type": "text", "text": "NUDGE_DONE"}], "stop_reason": "end_turn"}
+  },
+  "scriptFormat": "Each queue file starts with message_start for the requested model (12 input tokens, zero cache creation and read tokens, 1 output token). Each content block has start, one text_delta or input_json_delta, and stop. Then message_delta carries stop_reason and 5 output tokens, followed by message_stop.",
+  "expected": {
+    "summary": "Read and Glob agreed on the single update and all cache locations. The batch and progress cases had no update through eight results.",
+    "target": "/v1/messages?beta=true",
+    "path": "/v1/messages",
+    "model": "claude-opus-5-5",
+    "stream": true,
+    "max_tokens": 128000,
+    "tools": 14,
+    "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+    "toolDescriptionLengths": [
+      [3225, 42, 33, 50, 358, 341, 286, 221],
+      [2741, 22, 70, 926, 181, 90],
+      [360, 39, 19, 63, 53],
+      [140, 39, 268],
+      [477, 61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+      [1433, 41, 41, 96],
+      [790, 37, 92, 83, 113, 281],
+      [574, 30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+      [3396, 98, 136, 355, 154, 307],
+      [1417, 71, 32],
+      [952, 99, 48],
+      [3496, 207, 105, 68, 62, 280, 329, 568],
+      [83],
+      [240, 71, 32]
+    ],
+    "history": "In every request messages[0] holds a 580-character reminder in block 0 and NUDGE_INPUT in block 1. messages[1] has the variant’s environmentLength. systemLengths gives system[0..2] for every request of the variant.",
+    "requestLayout": {
+      "marker": "lastCache gives the last message block with the marker defined in fixtures/context/message-cache-marker-print.json definitions.marker. The first environment block and its later string form follow definitions.environmentMessage there.",
+      "replay": "assistantMessage is the newest assistant message, replayed from the preceding main reply. Its tool results occupy the next user message. toolResultIds lists every accumulated tool_use_id in wire order.",
+      "results": "Successful result members follow fixtures/context/read-tool-results-print.json requestLayout.successMembers with cache_control only on a marked block. Odd and even refer to the numeric suffix of tool_use_id.",
+      "updates": "Each entry pairs the message index with its form in updateInstruction. A carried string has no block or cache_control member. An empty list means there was no update in the request."
+    },
+    "updateInstruction": {
+      "text": "Same update instruction as fixtures/context/tool-search-select-print.json cases[0].observed.launches[0].requests[5].newMessages[3].content[0].text. No case marker occurs in it.",
+      "new": {"role": "system", "block": 0, "type": "text", "length": 139, "cache_control": {"type": "ephemeral"}},
+      "carried": {"role": "system", "block": null, "content": "string", "length": 139, "cache_control": null},
+      "precedent": "For insertion and persistence of the stp-read update see fixtures/authorization/write-over-and-edit-failures-print.json $.expected.nudge."
+    },
+    "toolResults": {"Read": {"odd": {"content": "1\tNUDGE_FILE\n2\t"}, "even": {"content": "1\tNUDGE_FILE"}}, "Glob": {"content": "probe.txt"}},
+    "stdoutFraming": "As in fixtures/print/json-result.json expected.stdoutFraming. Only the following fields are compared.",
+    "stdoutJson": {
+      "stop_reason": "end_turn",
+      "permission_denials": [],
+      "is_error": false,
+      "num_turns": 9,
+      "subtype": "success",
+      "result": "NUDGE_DONE",
+      "type": "result"
+    },
+    "stderrUtf8": "",
+    "exitCode": 0
+  },
+  "variants": [
+    {
+      "variant": "stp-read",
+      "runs": ["stp-read"],
+      "providerArgs": [
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:stp-read-1}",
+        "--queue-events",
+        "{script:stp-read-2}",
+        "--queue-events",
+        "{script:stp-read-3}",
+        "--queue-events",
+        "{script:stp-read-4}",
+        "--queue-events",
+        "{script:stp-read-5}",
+        "--queue-events",
+        "{script:stp-read-6}",
+        "--queue-events",
+        "{script:stp-read-7}",
+        "--queue-events",
+        "{script:stp-read-8}",
+        "--queue-events",
+        "{script:stp-read-9}"
+      ],
+      "expected": {
+        "providerRequests": 9,
+        "systemLengths": [74, 62, 7111],
+        "environmentLength": 9259,
+        "requests": [
+          {"seq": 1, "toolResultIds": [], "updates": [], "lastCache": {"msg": 1, "role": "system", "block": 0}},
+          {
+            "seq": 2,
+            "assistantMessage": 2,
+            "toolResultIds": ["toolu_stpr_1"],
+            "updates": [],
+            "lastCache": {"msg": 3, "role": "user", "block": 0}
+          },
+          {
+            "seq": 3,
+            "assistantMessage": 4,
+            "toolResultIds": ["toolu_stpr_1", "toolu_stpr_2"],
+            "updates": [],
+            "lastCache": {"msg": 5, "role": "user", "block": 0}
+          },
+          {
+            "seq": 4,
+            "assistantMessage": 6,
+            "toolResultIds": ["toolu_stpr_1", "toolu_stpr_2", "toolu_stpr_3"],
+            "updates": [],
+            "lastCache": {"msg": 7, "role": "user", "block": 0}
+          },
+          {
+            "seq": 5,
+            "assistantMessage": 8,
+            "toolResultIds": ["toolu_stpr_1", "toolu_stpr_2", "toolu_stpr_3", "toolu_stpr_4"],
+            "updates": [],
+            "lastCache": {"msg": 9, "role": "user", "block": 0}
+          },
+          {
+            "seq": 6,
+            "assistantMessage": 10,
+            "toolResultIds": ["toolu_stpr_1", "toolu_stpr_2", "toolu_stpr_3", "toolu_stpr_4", "toolu_stpr_5"],
+            "lastCache": {"msg": 12, "role": "system", "block": 0}
+          },
+          {
+            "seq": 7,
+            "assistantMessage": 13,
+            "toolResultIds": ["toolu_stpr_1", "toolu_stpr_2", "toolu_stpr_3", "toolu_stpr_4", "toolu_stpr_5", "toolu_stpr_6"],
+            "lastCache": {"msg": 14, "role": "user", "block": 0}
+          },
+          {
+            "seq": 8,
+            "assistantMessage": 15,
+            "toolResultIds": ["toolu_stpr_1", "toolu_stpr_2", "toolu_stpr_3", "toolu_stpr_4", "toolu_stpr_5", "toolu_stpr_6", "toolu_stpr_7"],
+            "lastCache": {"msg": 16, "role": "user", "block": 0}
+          },
+          {
+            "seq": 9,
+            "assistantMessage": 17,
+            "toolResultIds": ["toolu_stpr_1", "toolu_stpr_2", "toolu_stpr_3", "toolu_stpr_4", "toolu_stpr_5", "toolu_stpr_6", "toolu_stpr_7", "toolu_stpr_8"],
+            "lastCache": {"msg": 18, "role": "user", "block": 0}
+          }
+        ],
+        "note": "Requests 6 through 9 follow $.expected.updateInstruction.precedent at message 12. Request 6 uses the new form and requests 7 through 9 use the carried form."
+      }
+    },
+    {
+      "variant": "stp-glob",
+      "runs": ["stp-glob"],
+      "providerArgs": [
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:stp-glob-1}",
+        "--queue-events",
+        "{script:stp-glob-2}",
+        "--queue-events",
+        "{script:stp-glob-3}",
+        "--queue-events",
+        "{script:stp-glob-4}",
+        "--queue-events",
+        "{script:stp-glob-5}",
+        "--queue-events",
+        "{script:stp-glob-6}",
+        "--queue-events",
+        "{script:stp-glob-7}",
+        "--queue-events",
+        "{script:stp-glob-8}",
+        "--queue-events",
+        "{script:stp-glob-9}"
+      ],
+      "expected": {
+        "providerRequests": 9,
+        "systemLengths": [74, 62, 7111],
+        "environmentLength": 9259,
+        "requests": [
+          {"seq": 1, "toolResultIds": [], "updates": [], "lastCache": {"msg": 1, "role": "system", "block": 0}},
+          {
+            "seq": 2,
+            "assistantMessage": 2,
+            "toolResultIds": ["toolu_stpg_1"],
+            "updates": [],
+            "lastCache": {"msg": 3, "role": "user", "block": 0}
+          },
+          {
+            "seq": 3,
+            "assistantMessage": 4,
+            "toolResultIds": ["toolu_stpg_1", "toolu_stpg_2"],
+            "updates": [],
+            "lastCache": {"msg": 5, "role": "user", "block": 0}
+          },
+          {
+            "seq": 4,
+            "assistantMessage": 6,
+            "toolResultIds": ["toolu_stpg_1", "toolu_stpg_2", "toolu_stpg_3"],
+            "updates": [],
+            "lastCache": {"msg": 7, "role": "user", "block": 0}
+          },
+          {
+            "seq": 5,
+            "assistantMessage": 8,
+            "toolResultIds": ["toolu_stpg_1", "toolu_stpg_2", "toolu_stpg_3", "toolu_stpg_4"],
+            "updates": [],
+            "lastCache": {"msg": 9, "role": "user", "block": 0}
+          },
+          {
+            "seq": 6,
+            "assistantMessage": 10,
+            "toolResultIds": ["toolu_stpg_1", "toolu_stpg_2", "toolu_stpg_3", "toolu_stpg_4", "toolu_stpg_5"],
+            "updates": [{"msg": 12, "status": "new"}],
+            "lastCache": {"msg": 12, "role": "system", "block": 0}
+          },
+          {
+            "seq": 7,
+            "assistantMessage": 13,
+            "toolResultIds": ["toolu_stpg_1", "toolu_stpg_2", "toolu_stpg_3", "toolu_stpg_4", "toolu_stpg_5", "toolu_stpg_6"],
+            "updates": [{"msg": 12, "status": "carried"}],
+            "lastCache": {"msg": 14, "role": "user", "block": 0}
+          },
+          {
+            "seq": 8,
+            "assistantMessage": 15,
+            "toolResultIds": ["toolu_stpg_1", "toolu_stpg_2", "toolu_stpg_3", "toolu_stpg_4", "toolu_stpg_5", "toolu_stpg_6", "toolu_stpg_7"],
+            "updates": [{"msg": 12, "status": "carried"}],
+            "lastCache": {"msg": 16, "role": "user", "block": 0}
+          },
+          {
+            "seq": 9,
+            "assistantMessage": 17,
+            "toolResultIds": ["toolu_stpg_1", "toolu_stpg_2", "toolu_stpg_3", "toolu_stpg_4", "toolu_stpg_5", "toolu_stpg_6", "toolu_stpg_7", "toolu_stpg_8"],
+            "updates": [{"msg": 12, "status": "carried"}],
+            "lastCache": {"msg": 18, "role": "user", "block": 0}
+          }
+        ],
+        "note": "The eight Glob replies give the same update and cache positions as stp-read."
+      }
+    },
+    {
+      "variant": "stp-batch",
+      "runs": ["stp-batch"],
+      "providerArgs": [
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:stp-batch-1}",
+        "--queue-events",
+        "{script:stp-batch-2}",
+        "--queue-events",
+        "{script:stp-batch-3}"
+      ],
+      "expected": {
+        "providerRequests": 3,
+        "systemLengths": [74, 62, 7113],
+        "environmentLength": 9260,
+        "requests": [
+          {"seq": 1, "toolResultIds": [], "updates": [], "lastCache": {"msg": 1, "role": "system", "block": 0}},
+          {
+            "seq": 2,
+            "assistantMessage": 2,
+            "toolResultIds": ["toolu_stpb_2", "toolu_stpb_4", "toolu_stpb_1", "toolu_stpb_3"],
+            "updates": [],
+            "lastCache": {"msg": 3, "role": "user", "block": 3}
+          },
+          {
+            "seq": 3,
+            "assistantMessage": 4,
+            "toolResultIds": ["toolu_stpb_2", "toolu_stpb_4", "toolu_stpb_1", "toolu_stpb_3", "toolu_stpb_7", "toolu_stpb_5", "toolu_stpb_8", "toolu_stpb_6"],
+            "updates": [],
+            "lastCache": {"msg": 5, "role": "user", "block": 3}
+          }
+        ],
+        "note": "Each assistant reply before NUDGE_DONE calls Read four times. Requests 2 and 3 each add four result blocks. Neither adds an update."
+      }
+    },
+    {
+      "variant": "stp-text",
+      "runs": ["stp-text"],
+      "providerArgs": [
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:stp-text-1}",
+        "--queue-events",
+        "{script:stp-text-2}",
+        "--queue-events",
+        "{script:stp-text-3}",
+        "--queue-events",
+        "{script:stp-text-4}",
+        "--queue-events",
+        "{script:stp-text-5}",
+        "--queue-events",
+        "{script:stp-text-6}",
+        "--queue-events",
+        "{script:stp-text-7}",
+        "--queue-events",
+        "{script:stp-text-8}",
+        "--queue-events",
+        "{script:stp-text-9}"
+      ],
+      "expected": {
+        "providerRequests": 9,
+        "systemLengths": [74, 62, 7111],
+        "environmentLength": 9259,
+        "requests": [
+          {"seq": 1, "toolResultIds": [], "updates": [], "lastCache": {"msg": 1, "role": "system", "block": 0}},
+          {
+            "seq": 2,
+            "assistantMessage": 2,
+            "toolResultIds": ["toolu_stpt_1"],
+            "updates": [],
+            "lastCache": {"msg": 3, "role": "user", "block": 0}
+          },
+          {
+            "seq": 3,
+            "assistantMessage": 4,
+            "toolResultIds": ["toolu_stpt_1", "toolu_stpt_2"],
+            "updates": [],
+            "lastCache": {"msg": 5, "role": "user", "block": 0}
+          },
+          {
+            "seq": 4,
+            "assistantMessage": 6,
+            "toolResultIds": ["toolu_stpt_1", "toolu_stpt_2", "toolu_stpt_3"],
+            "updates": [],
+            "lastCache": {"msg": 7, "role": "user", "block": 0}
+          },
+          {
+            "seq": 5,
+            "assistantMessage": 8,
+            "toolResultIds": ["toolu_stpt_1", "toolu_stpt_2", "toolu_stpt_3", "toolu_stpt_4"],
+            "updates": [],
+            "lastCache": {"msg": 9, "role": "user", "block": 0}
+          },
+          {
+            "seq": 6,
+            "assistantMessage": 10,
+            "toolResultIds": ["toolu_stpt_1", "toolu_stpt_2", "toolu_stpt_3", "toolu_stpt_4", "toolu_stpt_5"],
+            "updates": [],
+            "lastCache": {"msg": 11, "role": "user", "block": 0}
+          },
+          {
+            "seq": 7,
+            "assistantMessage": 12,
+            "toolResultIds": ["toolu_stpt_1", "toolu_stpt_2", "toolu_stpt_3", "toolu_stpt_4", "toolu_stpt_5", "toolu_stpt_6"],
+            "updates": [],
+            "lastCache": {"msg": 13, "role": "user", "block": 0}
+          },
+          {
+            "seq": 8,
+            "assistantMessage": 14,
+            "toolResultIds": ["toolu_stpt_1", "toolu_stpt_2", "toolu_stpt_3", "toolu_stpt_4", "toolu_stpt_5", "toolu_stpt_6", "toolu_stpt_7"],
+            "updates": [],
+            "lastCache": {"msg": 15, "role": "user", "block": 0}
+          },
+          {
+            "seq": 9,
+            "assistantMessage": 16,
+            "toolResultIds": ["toolu_stpt_1", "toolu_stpt_2", "toolu_stpt_3", "toolu_stpt_4", "toolu_stpt_5", "toolu_stpt_6", "toolu_stpt_7", "toolu_stpt_8"],
+            "updates": [],
+            "lastCache": {"msg": 17, "role": "user", "block": 0}
+          }
+        ],
+        "note": "The reply to request 4 first appears in request 5 with NUDGE_PROGRESS at messages[8].content[0] (assistant), then toolu_stpt_4 in block 1. Requests 6 through 9 keep both. No request carries an update."
+      }
+    }
+  ],
+  "files": {
+    "profile": "The files in fixtures/print/json-result.json expected.entriesAfterExit.profile plus settings.json. Directory entries are excluded.",
+    "workspace": [".claude/settings.local.json", "probe.txt"]
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in comparator.",
+      "modelIds": "claude-opus-5-5 in argv and the requests.",
+      "variables": "ANTHROPIC_ and CLAUDE_ variable names, the api03 key form and .claude paths belong to the comparator and its vendor."
+    }
+  },
+  "normalizations": [
+    "{home} is the per-run home, {workspace} is {home}\\ws and {profile} is {home}\\profile. {mockPort} replaces the loopback port and {dummyKey} replaces the api03-form key of fixtures/selection/session-naming-key-form-120x40.json conditions[2].",
+    "{projectKey} and {sessionId} replace the workspace key and session UUID. {epochMs} replaces the backup timestamp. File lists cover the captured profile and workspace files after exit. {hash} replaces the plugin file suffix.",
+    "Request seq is one-based in mock arrival order. Message, tool and block indexes are zero-based. Lengths count Unicode characters before path substitution. Tool description lengths follow tools in wire order, one array per tool, starting with description and then each string description in input_schema in document order.",
+    "The batch result order is the order observed in a single run. The scripts give the call order separately. seq in scripts identifies the request answered, before the reply enters the history.",
+    "Only the recorded stdout fields are compared. The session and result identifiers and timings are omitted as in fixtures/print/json-result.json normalizations.",
+    "The runs arrays use case names. Each case has one completed run (run 1)."
+  ],
+  "coverage": "One run each of stp-read, stp-glob, stp-batch and stp-text. All four returned NUDGE_DONE with num_turns 9, no permission denials, empty stderr and exit 0. No process remained and no non-loopback connection was observed. Repeatability of batch ordering and longer sequences were not measured."
+}

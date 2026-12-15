@@ -1,0 +1,492 @@
+{
+  "case": "pretooluse-refusal-and-hooks-panel-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "8b037b0f-b6ee-40e3-8e62-d171d5d2b49b",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "The cases ran outside the measurement's command sandbox, with the same offline harness. The sandbox prevented the hook shell from starting.",
+    "Each run has its own home, trusted workspace, profile, app data and temporary directory. PATH contains only system32, Windows, Wbem and WindowsPowerShell. The mock Provider is on loopback and both proxies point at a dead loopback port. The harness reports no non-loopback endpoint or leftover process.",
+    "The profile's .claude.json has completed onboarding (lastOnboardingVersion 2.1.337), the dummy key's approved tail and hasTrustDialogAccepted true for the workspace. User settings include theme auto and disableAutoMode disable.",
+    "Command hooks come from {profileDir}\\settings.json. The helper at {home}\\hook.py logs the parsed JSON object on stdin, names of environment variables beginning with CLAUDE and its exit code to {home}\\hook-log.jsonl.",
+    "The driver typed each text in one write in win32-input-mode. The startup and Escape snapshots followed 1500 ms idle steps. After submission it waited for TTY_DONE and idled 1500 ms. The panel snapshot followed a 2500 ms idle step."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "contributions": {
+    "workspace": {
+      ".claude/settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo *)\"\n    ]\n  }\n}"
+    },
+    "profile": {
+      "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"theme\": \"auto\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} PreToolUse stderr2 PRE_BLOCK_GAMMA\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}"
+    },
+    "home": {
+      "hook.py": "The owned helper at contributions.home in fixtures/extensions/user-prompt-submit-block-and-startup-print.json."
+    },
+    "note": "The same user hook as hk-pre-block. The interactive settings also set theme to auto."
+  },
+  "launches": [
+    {
+      "name": "hk-tty",
+      "steps": [
+        {
+          "input": {},
+          "rows": {
+            "rowRange": [
+              0,
+              39
+            ],
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Settled startup before the first input."
+        },
+        {
+          "input": {
+            "text": "Run the echo command.",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              0,
+              39
+            ],
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run the echo command.",
+            "8": "  Did not run 1 call",
+            "9": "  ⎿  $ echo one",
+            "10": "  ⎿  Not run · permission denied",
+            "11": "     │ Reason: PreToolUse:Bash hook error: PRE_BLOCK_GAMMA",
+            "13": "● TTY_DONE",
+            "15": "✻ Cogitated for 0s · done {time}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "/hooks",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              28,
+              35
+            ],
+            "28": "{overlineFullWidth}",
+            "29": "  Hooks",
+            "30": "  1 hook on 1 event",
+            "34": "    PreToolUse  before tool execution",
+            "35": "  ❯ [User] {pythonPrefix}…   Bash · command"
+          },
+          "cursorVisible": false,
+          "inverse": [],
+          "note": "Opening and dismissal follow fixtures/extensions/hooks-panel-120x40.json $.launches[0].steps[0,1,8]. Rows 32, 37 and 39 match rows 23, 37 and 39 of step 1 there. The refusal remains above the single user hook."
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              35,
+              39
+            ],
+            "37": "❯ ",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Dismissal and rules on rows 36 and 38 as in fixtures/extensions/hooks-panel-120x40.json $.launches[0].steps[8]. The refusal remains as in this launch's step 1."
+        }
+      ],
+      "hookRuns": [
+        {
+          "event": "PreToolUse",
+          "command": "{python} -I {homeFwd}/hook.py {homeFwd} PreToolUse stderr2 PRE_BLOCK_GAMMA",
+          "stdinJson": {
+            "session_id": "{sessionId}",
+            "transcript_path": "{transcriptPath}",
+            "cwd": "{ws}",
+            "prompt_id": "{promptId}",
+            "permission_mode": "default",
+            "effort": {
+              "level": "medium"
+            },
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "echo one",
+              "description": "Echo one"
+            },
+            "tool_use_id": "toolu_bash_1"
+          },
+          "exitCode": 2
+        }
+      ],
+      "hookEnvironment": {
+        "names": [
+          "CLAUDECODE",
+          "CLAUDE_CODE_CHILD_NOTES_DIR",
+          "CLAUDE_CODE_CHILD_SESSION",
+          "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
+          "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+          "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL",
+          "CLAUDE_CODE_ENTRYPOINT",
+          "CLAUDE_CODE_MESSAGING_SOCKET",
+          "CLAUDE_CODE_MESSAGING_TOKEN",
+          "CLAUDE_CODE_SESSION_ATTENDED",
+          "CLAUDE_CODE_SESSION_ID",
+          "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+          "CLAUDE_CONFIG_DIR",
+          "CLAUDE_EFFORT",
+          "CLAUDE_PID",
+          "CLAUDE_PROJECT_DIR"
+        ],
+        "note": "The helper logged only names beginning with CLAUDE. It did not log their values."
+      },
+      "providerRequests": 3,
+      "provider": {
+        "tool": "loopback mock Provider",
+        "reply": [
+          "ok",
+          {
+            "type": "tool_use",
+            "id": "toolu_bash_1",
+            "name": "Bash",
+            "input": {
+              "command": "echo one",
+              "description": "Echo one"
+            }
+          },
+          "TTY_DONE"
+        ]
+      },
+      "requests": [
+        {
+          "model": "claude-haiku-5-5",
+          "system": [
+            70,
+            57,
+            3059
+          ],
+          "toolsOffered": [],
+          "output_config": {
+            "effort": "medium",
+            "format": {
+              "type": "json_schema",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                "text: title request, 222 characters, includes Run the echo command."
+              ]
+            }
+          ]
+        },
+        {
+          "model": "claude-opus-5-5",
+          "system": [
+            70,
+            57,
+            7364
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                "text: reminder, 580 characters",
+                {
+                  "type": "text",
+                  "text": "Run the echo command."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                "text: environment, 10356 characters, with cache_control"
+              ]
+            }
+          ],
+          "toolsOffered": [
+            {
+              "name": "Agent",
+              "descriptionCharacters": 3047,
+              "input": "description string 42, prompt string 33, subagent_type string 50, model string 358, effort string 341, isolation string 221"
+            },
+            {
+              "name": "AskUserQuestion",
+              "descriptionCharacters": 2083,
+              "input": "questions array 41, questions.items.question string 247, questions.items.header string 104, questions.items.options array 228, questions.items.options.items.label string 130, questions.items.options.items.description string 131, questions.items.options.items.preview string 207, questions.items.multiSelect boolean 122, answers object 50, annotations object 108, annotations.additionalProperties.preview string 74, annotations.additionalProperties.notes string 50, metadata object 77, metadata.source string 122"
+            },
+            {
+              "name": "Bash",
+              "descriptionCharacters": 2669,
+              "input": "command string 22, timeout number 70, description string 926, run_in_background boolean 50, dangerouslyDisableSandbox boolean 90"
+            },
+            {
+              "name": "Edit",
+              "descriptionCharacters": 360,
+              "input": "file_path string 39, old_string string 19, new_string string 63, replace_all boolean 53"
+            },
+            {
+              "name": "Glob",
+              "descriptionCharacters": 140,
+              "input": "pattern string 39, path string 268"
+            },
+            {
+              "name": "Grep",
+              "descriptionCharacters": 477,
+              "input": "pattern string 61, path string 80, glob string 76, output_mode string 246, -B number 102, -A number 101, -C number 18, context number 112, -n boolean 106, -i boolean 31, -o boolean 187, type string 125, head_limit number 303, offset number 140, multiline boolean 118"
+            },
+            {
+              "name": "ListAgents",
+              "descriptionCharacters": 1433,
+              "input": "channel string 41, q string 41, cursor string 96"
+            },
+            {
+              "name": "Read",
+              "descriptionCharacters": 790,
+              "input": "file_path string 37, offset integer 92, limit integer 83, pages string 113, allow_large boolean 281"
+            },
+            {
+              "name": "ReportFindings",
+              "descriptionCharacters": 574,
+              "input": "level string 30, findings array 60, findings.items.file string 48, findings.items.line integer 37, findings.items.summary string 23, findings.items.short_summary string 96, findings.items.failure_scenario string 42, findings.items.category string 110, findings.items.severity string 166, findings.items.verdict string 57, findings.items.outcome string 78"
+            },
+            {
+              "name": "ScheduleWakeup",
+              "descriptionCharacters": 3396,
+              "input": "delaySeconds number 98, reason string 136, prompt string 355, stop boolean 154, noop boolean 307"
+            },
+            {
+              "name": "Skill",
+              "descriptionCharacters": 1417,
+              "input": "skill string 71, args string 32"
+            },
+            {
+              "name": "ToolSearch",
+              "descriptionCharacters": 952,
+              "input": "query string 99, max_results number 48"
+            },
+            {
+              "name": "Workflow",
+              "descriptionCharacters": 3496,
+              "input": "script string 207, name string 105, description string 68, title string 62, args no type specified 280, scriptPath string 329, resumeFromRunId string 568"
+            },
+            {
+              "name": "DeferredToolPlaceholder",
+              "descriptionCharacters": 83,
+              "input": ""
+            },
+            {
+              "name": "Write",
+              "descriptionCharacters": 240,
+              "input": "file_path string 71, content string 32"
+            }
+          ],
+          "toolsNote": "In request order. Each tool lists the character count of its description. Input entries give the input_schema property path, JSON type and, where present, the property description's character count. Nested paths omit properties. No description contains a case marker."
+        },
+        {
+          "model": "claude-opus-5-5",
+          "system": [
+            70,
+            57,
+            7364
+          ],
+          "toolsOffered": "As in request 2.",
+          "messages": [
+            "user as in request 2",
+            "system as in request 2, string content",
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_bash_1",
+                  "name": "Bash",
+                  "input": {
+                    "command": "echo one",
+                    "description": "Echo one"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                "As in fixtures/extensions/tool-use-hooks-print.json $.expected.byExitStatus[\"2\"].secondRequestToolResult with hookRuns[0].command, stderr PRE_BLOCK_GAMMA ending in CRLF, tool_use_id toolu_bash_1 and ephemeral cache_control."
+              ]
+            }
+          ]
+        }
+      ],
+      "requestNote": "system lists character counts for system[i].text in order. The title request came first. Request 3 carries the full hook command and stderr in the tool_result. The transcript reason shows just the error prefix and stderr marker. There was no additional request for /hooks or Escape.",
+      "journal": {
+        "keys": [
+          "parentUuid",
+          "isSidechain",
+          "promptId",
+          "type",
+          "message",
+          "uuid",
+          "timestamp",
+          "toolUseResult",
+          "toolDenialKind",
+          "sourceToolAssistantUUID",
+          "permissionDecision",
+          "session_id",
+          "userType",
+          "entrypoint",
+          "cwd",
+          "sessionId",
+          "version",
+          "gitBranch"
+        ],
+        "type": "user",
+        "toolDenialKind": "permission-rule",
+        "permissionDecision": {
+          "decision": "reject",
+          "source": "hook",
+          "reasonType": "hook",
+          "reasonCode": "hook:PreToolUse"
+        }
+      },
+      "exit": "Two Ctrl+C presses after the Escape snapshot. Exit status 0, no step failures and no harness termination."
+    }
+  ],
+  "entriesAfterExit": {
+    "workspace": [
+      ".claude/",
+      ".claude/settings.local.json"
+    ],
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "history.jsonl",
+      "projects/",
+      "projects/{projectKey}/",
+      "projects/{projectKey}/memory/",
+      "projects/{projectKey}/{sessionId}.jsonl",
+      "sessions/",
+      "settings.json"
+    ],
+    "home": [
+      "hook.py",
+      "hook-log.jsonl"
+    ],
+    "note": "Home lists the helper and its files only."
+  },
+  "identity": {
+    "substitutions": {
+      "profileDirectory": ".claude.json and the profile paths follow ADR 0004.",
+      "localSettingsPath": ".claude/settings.local.json follows ADR 0005.",
+      "variables": "CLAUDECODE, CLAUDE_CODE_ENTRYPOINT and the other CLAUDE-prefixed environment names follow ADR 0004 and ADR 0046.",
+      "branding": "The header names Claude Code and Opus 5.5. Panel row 32 names the assistant in 'ask Claude' as in fixtures/extensions/hooks-panel-120x40.json (ADR 0001 and ADR 0003)."
+    },
+    "undecided": {
+      "hookText": "The refusal and reason rows and the PreToolUse:Bash hook error prefix are recorded as displayed."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory and {homeFwd} its forward-slash form. {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the absolute forward-slash path of the helper's Python executable.",
+    "{dummyKey} masks the dummy API key. {mockPort} and {proxyPort} are the mock and dead proxy ports. {gitSh} and {sshStub} are the shell and guard script paths in GIT_SSH_COMMAND.",
+    "{sessionId} and {promptId} stand for the session and prompt identifiers within a run. {projectKey} is the workspace directory name under projects. {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl. The helper replaced the run path with <run> before logging stdin.",
+    "The helper's environment is compared by name only. Hook log times are excluded. Character counts refer to the original decoded strings before path substitution and describe this capture only. Requests are numbered from 1 and message, block and tool indexes from 0.",
+    "{wtSession} masks WT_SESSION. {pythonPrefix} is the first 49 characters of {python} shown before the ellipsis on panel row 35.",
+    "{ruleFullWidth} and {overlineFullWidth} are 120 copies of ─ and ▔ respectively. {time} replaces the completion time of day on row 15.",
+    "Rows and columns start at zero. Unlisted rows within rowRange are blank unless the step references another snapshot for that row. Each inverse span gives its row, first column and exclusive end column in cells. Each input's then lists keys pressed after typing.",
+    "{epochMs} masks the backup timestamp."
+  ],
+  "coverage": "One run of hk-tty outside the sandbox. No repeat for agreement. The refused call and single truncated [User] command add to the project list in fixtures/extensions/hooks-panel-120x40.json. No detail view or All events selection was exercised. This measurement does not cover whether a JSON allow replaces user permission, notifications, subagent stop, pre-compaction or session end, hooks from project or local settings or plugins, timeouts, multiple matching hooks and their order, JSON input changes or added context, ask decisions and non-command hooks."
+}

@@ -1,0 +1,133 @@
+{
+  "case": "theme-diff-preview-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "112d247e-a595-40a0-9d76-c7a1679adc1f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Pin 22c67de30d21ccd5, fullscreen. Fresh home per launch, {ws} under {home}. The profile starts with .claude.json holding hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key suffix approved and hasTrustDialogAccepted true for this workspace.",
+    "No inherited environment. PATH contains Windows system directories, Wbem and Windows PowerShell. AppData and temporary directories are under {home}. Git is limited to file transport with terminal prompts off and an SSH stub. The mock Provider and dead proxy are on loopback. No non-loopback connection was recorded.",
+    "User settings in {profile}\\settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}. The driver waits for the composer, then waits 1500 ms before the start snapshot. It ends each launch with Ctrl+C twice.",
+    "These cases ran in a command sandbox. The driver waits 500 ms between typing a slash command and Enter. The driver waited 2000 ms after Enter and 1000 ms after each of Down and Escape."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"],
+    "reply": "UNUSED"
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "/theme",
+        "keys": ["Enter"]
+      },
+      "case": "pn-theme",
+      "step": "theme",
+      "cursor": "hidden",
+      "inverse": [],
+      "rows": {
+        "31": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+        "32": "   1  function greet() {",
+        "33": "   2 -  console.log(\"Hello, World!\");",
+        "34": "   2 +  console.log(\"Hello, Claude!\");",
+        "35": "   3  }",
+        "36": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"
+      },
+      "styles": [
+        [32, 2, 5, "dim"],
+        [32, 6, 14, "fg=81"],
+        [32, 15, 20, "fg=148"],
+        [33, 2, 8, "fg=167,bg=52"],
+        [33, 8, 37, "fg=231,bg=52"],
+        [33, 37, 118, "bg=52"],
+        [34, 2, 8, "fg=77,bg=22"],
+        [34, 8, 16, "fg=231,bg=22"],
+        [34, 16, 19, "fg=148,bg=22"],
+        [34, 19, 20, "fg=231,bg=22"],
+        [34, 20, 28, "fg=186,bg=22"],
+        [34, 28, 34, "fg=186,bg=28"],
+        [34, 34, 36, "fg=186,bg=22"],
+        [34, 36, 38, "fg=231,bg=22"],
+        [34, 38, 118, "bg=22"],
+        [35, 2, 5, "dim"]
+      ],
+      "note": "For the picker frame see fixtures/terminal/esc-in-pickers-120x40.json $.expected.theme."
+    },
+    {
+      "input": {
+        "keys": ["Down"]
+      },
+      "case": "pn-theme",
+      "step": "down-1",
+      "cursor": "hidden",
+      "inverse": [],
+      "note": "The preview rows and style spans stay identical after Down. For the highlight see fixtures/terminal/esc-in-pickers-120x40.json $.expected.theme.picker."
+    },
+    {
+      "input": {
+        "keys": ["Escape"]
+      },
+      "case": "pn-theme",
+      "step": "esc",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯\u00a0",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 0,
+    "exitCode": 0,
+    "files": {
+      "note": "For cancellation, history and transcript effects see fixtures/terminal/esc-in-pickers-120x40.json $.expected.theme.esc. The profile contains .claude.json and one backup. The retained settings here include disableAutoMode set to \"disable\".",
+      "historyKeys": ["display", "pastedContents", "timestamp", "project", "sessionId"]
+    },
+    "preview": "Source line 2 appears twice, once with a minus and once with a plus. The preview has four code rows between dashed rules."
+  },
+  "identity": {
+    "undecided": {
+      "assistant": "Claude in the added line on row 34."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} its ws directory and {profile} its profile directory. {dummyKey} replaces the mock credential. {mockPort} and {proxyPort} replace the loopback ports.",
+    "Rows use zero-based indices. Only the listed rows are compared, with trailing ASCII spaces removed and U+00A0 preserved. The cursor is hidden. Inverse spans use [row, first column, exclusive end].",
+    "{ruleFullWidth} is 120 copies of '─'. styles are [row, first column, exclusive end, attributes] as captured.",
+    "provider.args gives the replay arguments for the captured queues. The captures omit the mock command line."
+  ],
+  "coverage": "One run of pn-theme. Only Auto and the next highlight were observed. No selection was applied. Other highlights and custom theme creation are outside this case."
+}

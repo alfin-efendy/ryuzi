@@ -1,0 +1,473 @@
+{
+  "case": "empty-after-tool-reopen-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "d38136c2-517b-4f53-804c-0636cd21724c",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "Measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, temporary directory and trusted workspace. The profile is onboarded. Its settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The scenario inherits no environment variables. HOME and USERPROFILE point to the run home, CLAUDE_CONFIG_DIR to its profile, TEMP and TMP to its temp directory. The working directory is its ws subdirectory. WT_SESSION is set. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND uses the harness stub.",
+    "The loopback Python mock reads one queued script per main request in order. Its arguments describe the queue and routing from the case and captures. Title requests get ok. ANTHROPIC_BASE_URL points at the mock and ANTHROPIC_API_KEY holds a dummy key. The default renderer starts in manual mode. The driver waits for the composer and sleeps 1500 ms before start.",
+    "The workspace file .claude/settings.local.json holds {\"permissions\":{\"allow\":[\"Read\"]}}. Seed probe.txt with the UTF-8 text \"REOPEN_TOOL_FILE\\n\". Both launches share the same workspace, profile and mock queue."
+  ],
+  "provider": {
+    "tool": "pymock_c05b.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "{script:empty-after-tool-reopen-queue-1}",
+      "--queue-events",
+      "{script:empty-after-tool-reopen-queue-2}",
+      "--queue-events",
+      "{script:empty-after-tool-reopen-queue-3}",
+      "--queue-events",
+      "{script:empty-after-tool-reopen-queue-4}",
+      "--queue-events",
+      "{script:empty-after-tool-reopen-queue-5}"
+    ]
+  },
+  "scripts": {
+    "empty-after-tool-reopen-queue-1": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_reopen-read-1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"reopen-read-1\", \"name\": \"Read\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"file_path\\\": \\\"{ws}\\\\\\\\probe.txt\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "empty-after-tool-reopen-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_eatr_empty\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "empty-after-tool-reopen-queue-3": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_eatr_3\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"REOPEN_TOOL_FOLLOWED\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "empty-after-tool-reopen-queue-4": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_eatr_4\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"REOPEN_TOOL_REPLY\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "empty-after-tool-reopen-queue-5": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_eatr_5\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"REOPEN_TOOL_EXTRA\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  },
+  "runs": [
+    "empty-after-tool-reopen/run-1"
+  ],
+  "launches": [
+    {
+      "argv": [],
+      "steps": [
+        {
+          "labels": [
+            "type-first"
+          ],
+          "input": {
+            "text": "REOPEN_TOOL_INPUT",
+            "atMs": 4545
+          }
+        },
+        {
+          "labels": [
+            "submit-first"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 4972
+          }
+        },
+        {
+          "labels": [
+            "tool-turn-settled"
+          ],
+          "rows": {
+            "6": "❯ REOPEN_TOOL_INPUT",
+            "8": "as in fixtures/authorization/bash-shapes-follow-ups-120x40.json#/cases/2/afterSubmit/8",
+            "10": "● REOPEN_TOOL_FOLLOWED",
+            "12": "✻ Worked for 0s · done {clock}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 10555
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 10557
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 11035
+          }
+        }
+      ],
+      "mainRequests": [
+        1,
+        2,
+        3
+      ],
+      "exitCode": 0
+    },
+    {
+      "argv": [
+        "--continue"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "tool-turn-reopened"
+          ],
+          "rows": {
+            "6": "❯ REOPEN_TOOL_INPUT",
+            "8": "as in fixtures/authorization/bash-shapes-follow-ups-120x40.json#/cases/2/afterSubmit/8",
+            "10": "● REOPEN_TOOL_FOLLOWED",
+            "12": "✻ Worked for 0s · done {clock}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 51,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 4706
+        },
+        {
+          "labels": [
+            "type-reopen-next"
+          ],
+          "input": {
+            "text": "REOPEN_TOOL_NEXT",
+            "atMs": 4707
+          }
+        },
+        {
+          "labels": [
+            "submit-reopen-next"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5122
+          }
+        },
+        {
+          "labels": [
+            "reopen-next"
+          ],
+          "rows": {
+            "14": "❯ REOPEN_TOOL_NEXT",
+            "16": "● REOPEN_TOOL_REPLY",
+            "18": "✻ Sautéed for 0s · done {clock}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 8065
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 8066
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 8530
+          }
+        }
+      ],
+      "mainRequests": [
+        4
+      ],
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "initialRows": "Launch 1 starts with fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows except for row 3 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/steps/0/rows/3 and row 39 as in fixtures/terminal/model-origin-display.json#/cases/0/composer/rows/39.",
+    "titleRequest": "Model and response as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/0. Title requests use the separate ok reply. Their sequence numbers include all requests.",
+    "tools": "Every main request uses the order in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/requests/0/tools.",
+    "toolDescriptionCharacters": "as in fixtures/terminal/draft-escape-120x40.json#/expected/toolDescriptionCharacters",
+    "providerRequests": 4,
+    "titleRequests": [
+      {
+        "seq": 1,
+        "systemCharacters": [
+          70,
+          57,
+          3059
+        ],
+        "messages[0].content[0]": {
+          "characters": 218,
+          "markers": [
+            "REOPEN_TOOL_INPUT"
+          ]
+        }
+      }
+    ],
+    "requests": [
+      {
+        "model": "claude-opus-5-5",
+        "stream": true,
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "{attributionReminder}",
+              {
+                "type": "text",
+                "text": "REOPEN_TOOL_INPUT"
+              }
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              "{environment}"
+            ]
+          }
+        ],
+        "response": {
+          "status": 200,
+          "eventsWritten": 6,
+          "completed": true
+        }
+      },
+      {
+        "model": "claude-opus-5-5",
+        "stream": true,
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "{attributionReminder}",
+              {
+                "type": "text",
+                "text": "REOPEN_TOOL_INPUT"
+              }
+            ]
+          },
+          {
+            "role": "system",
+            "content": "{environment}"
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "reopen-read-1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\probe.txt"
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "tool_use_id": "reopen-read-1",
+                "type": "tool_result",
+                "content": "1\tREOPEN_TOOL_FILE\n2\t",
+                "cache_control": {
+                  "type": "ephemeral"
+                }
+              }
+            ]
+          }
+        ],
+        "response": {
+          "status": 200,
+          "eventsWritten": 3,
+          "completed": true
+        }
+      },
+      {
+        "model": "claude-opus-5-5",
+        "stream": true,
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "{attributionReminder}",
+              {
+                "type": "text",
+                "text": "REOPEN_TOOL_INPUT"
+              }
+            ]
+          },
+          {
+            "role": "system",
+            "content": "{environment}"
+          },
+          {
+            "role": "assistant",
+            "content": [
+              "as in main request 2, messages[2].content[0]"
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              "as in main request 2, messages[3].content[0] without cache_control",
+              {
+                "type": "text",
+                "characters": 137,
+                "markers": [],
+                "sameTextAs": "fixtures/terminal/no-content-block-120x40.json#/variants/0/expected/requests/2/messages/0/content/2/text",
+                "cache_control": {
+                  "type": "ephemeral"
+                }
+              }
+            ]
+          }
+        ],
+        "response": {
+          "status": 200,
+          "eventsWritten": 6,
+          "completed": true
+        }
+      },
+      {
+        "model": "claude-opus-5-5",
+        "stream": true,
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              "{attributionReminder}",
+              {
+                "type": "text",
+                "text": "REOPEN_TOOL_INPUT"
+              }
+            ]
+          },
+          {
+            "role": "system",
+            "content": "{environment}"
+          },
+          {
+            "role": "assistant",
+            "content": [
+              "as in main request 3, messages[2].content[0]"
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              "as in main request 3, messages[3].content[0]",
+              "as in main request 3, messages[3].content[1] without cache_control"
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "REOPEN_TOOL_FOLLOWED"
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "REOPEN_TOOL_NEXT"
+              }
+            ]
+          }
+        ],
+        "response": {
+          "status": 200,
+          "eventsWritten": 6,
+          "completed": true
+        }
+      }
+    ],
+    "prose": {
+      "systemCharacters": [
+        70,
+        57,
+        7400
+      ],
+      "attributionReminderCharacters": 580,
+      "environmentCharacters": 10374,
+      "markers": []
+    },
+    "observedRequestMs": [
+      5140,
+      5675,
+      5697,
+      18781
+    ],
+    "observedGapsMs": [
+      536,
+      21,
+      13085
+    ],
+    "note": "Main request 2 carried the Read result. Its empty reply led to main request 3 with a new reminder. Main request 4 on --continue retained both. No extra request preceded the reopened prompt.",
+    "files": {
+      "workspace": {
+        "probe.txt": "REOPEN_TOOL_FILE\n"
+      }
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code in the referenced header and the title model in fixtures/terminal/stream-two-chunks-120x40.json#/identity/undecided/titleRequest."
+    }
+  },
+  "normalizations": [
+    "{out} is the run output directory. {mockPort} is the loopback mock port. Each {script:NAME} names the corresponding scripts entry in queue order, including unused replies. The mock substitutes the requested model for {{model}}.",
+    "Requests and providerRequests count main requests only, starting at 1. Message and block indexes start at 0. observedRequestMs gives approximate arrival times from the first launch using the mock wall clock and process creation time. observedGapsMs uses consecutive arrival times on the mock monotonic clock. Times are observed milliseconds, not compared.",
+    "For each main request, prose gives character counts before normalization. systemCharacters follows system[].text in order. {attributionReminder} is messages[0].content[0].text. {environment} is messages[1].content[0].text or the later string content. Tool description counts use zero-based paths from the request root. None of these texts contains a case marker.",
+    "Input atMs is the write in the capture input log. Snapshot and step times use the capture clock. Relative key times use process creation plus capture time against mock wall times and are approximate. Step end includes settling.",
+    "Rows are zero-based changes from the initial frame or the preceding listed screen in each launch. U+00A0 and space compare alike in row references. Empty strings clear rows. Trailing spaces are ignored. References use a fixture path and JSON Pointer. drawnCursor is the inverse composer cell. cursor is the terminal cursor from the snapshot. {clock} replaces local time. For title requests systemCharacters follows system[].text and the marker list belongs to the user block. Tool definitions omit cache_control.",
+    "{ws} replaces the workspace path, escaped twice inside the queued input_json_delta and once in JSON tool input."
+  ],
+  "coverage": "One run with two launches. The tool, reply and completion rows agreed across --continue. Only one empty response was sent."
+}

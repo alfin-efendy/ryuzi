@@ -1,0 +1,118 @@
+{
+  "case": "subagent-tools-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "ff3a3250-4b3e-45f0-8ada-4c0028423b8e",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "conditions": [
+    "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5. Inside a command sandbox with a fresh home, profile, AppData and temporary directory per run. The workspace entry in the profile's .claude.json has hasTrustDialogAccepted true. The seed contains only projects. User settings.json contains {\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH without Git. Loopback mock, dead loopback HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "No permission rule is seeded. The workspace file .claude/agents/reader.md contains the following text with LF line endings.\n---\nname: reader\ndescription: READER_AGENT_DESC\ntools: Read\n---\nREADER_AGENT_BODY\n",
+    "The mock uses tools/mock-provider --reply ok --target-model claude-opus-5-5 --queue-events queue-1.sse --queue-events queue-2.sse --queue-events queue-3.sse --queue-events queue-4.sse. It answers requests in order with msg_toolu_pm_ct_1 (Agent toolu_pm_ct_1 {\"description\":\"Run reader\",\"prompt\":\"Run mkdir probe-dir-5.\",\"subagent_type\":\"reader\",\"run_in_background\":false}), msg_toolu_pm_ct_bash (Bash toolu_pm_ct_bash {\"command\":\"mkdir probe-dir-5\",\"description\":\"Create probe-dir-5\"}), msg_pm_ct_sub (\"READER_DONE\"), msg_pm_ct_main (\"MAIN_CT_DONE\")."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "Run reader agent.",
+    "--output-format",
+    "json",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "summary": "The reader sub-agent receives only Read. Its attempted Bash call gets a tool-use error and the print result lists no denial.",
+  "expected": {
+    "providerRequests": 4,
+    "request": "Requests 1 and 4 are main requests. Requests 2 and 3 belong to the sub-agent. Request 3 replays the Bash call from reply 2 and request 4 replays Agent from reply 1, each at messages[2].content[0] with the corresponding tool_result at messages[3].content[0]. The sub-agent prompt is the string messages[0].content in requests 2 and 3. It matches the Agent input's prompt. The Agent tool_result omits is_error.",
+    "toolsOffered": "Requests 1 and 4 match fixtures/authorization/bash-default-deny-print.json expected.toolsOffered.",
+    "subagentTools": [
+      "Read"
+    ],
+    "inputTypes": {
+      "Agent": "fixtures/authorization/subagent-bash-permissions-print.json expected.inputTypes.Agent",
+      "Read": {
+        "file_path": "string",
+        "offset": "integer",
+        "limit": "integer",
+        "pages": "string",
+        "allow_large": "boolean"
+      }
+    },
+    "thirdRequestToolResult": {
+      "type": "tool_result",
+      "content": "As in fixtures/protocols/permission-prompt-tool-print.json cases[4].expect.toolResult.content",
+      "is_error": true,
+      "tool_use_id": "toolu_pm_ct_bash"
+    },
+    "transcriptDecisions": "The result for toolu_pm_ct_bash has no permissionDecision in the sub-agent journal.",
+    "textLengths": {
+      "requests 1 and 4": {
+        "system": [
+          74,
+          62,
+          7133
+        ],
+        "messages[0].content[0].text": 580,
+        "messages[1].content[0].text in 1, messages[1].content in 4": {
+          "length": 9312,
+          "markers": [
+            "reader",
+            "READER_AGENT_DESC"
+          ]
+        }
+      },
+      "requests 2 and 3": {
+        "system": [
+          95,
+          62,
+          1679
+        ],
+        "system[2].text marker": "READER_AGENT_BODY",
+        "messages[1].content[0].text in 2, messages[1].content in 3": 973
+      },
+      "request 4 messages[3].content[0].content[0].text": {
+        "length": 679,
+        "markers": [
+          "READER_DONE"
+        ]
+      }
+    },
+    "descriptionLengths": "All requests use fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths for the tools offered in each.",
+    "stdoutJson": {
+      "type": "result",
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 2,
+      "result": "MAIN_CT_DONE",
+      "permission_denials": []
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "workspaceAfterExit": [
+      ".claude/",
+      ".claude/agents/",
+      ".claude/agents/reader.md"
+    ]
+  },
+  "identity": {
+    "undecided": {
+      "agentPath": ".claude/agents/reader.md is the comparator's project agent path.",
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {ws} its ws directory and {profile} its profile directory. Paths use backslashes. {dummyKey} is the disposable credential, {mockPort} the loopback mock port and {sshStub} the Git shell command for the local SSH stub.",
+    "The mock arguments describe the replay configuration. Each queued reply uses one six-event script. Requests are numbered from 1. Message and block indices start at 0. Ignore cache_control. Lengths count Unicode characters before path substitution. Each system array gives the lengths of system[i].text. Lengths are observations only.",
+    "Only listed result fields are compared. Ignore volatile usage, cost, timing and run identifiers."
+  ],
+  "coverage": "One run of pm-agent-custom-tools inside a command sandbox. Not covered are what choice 2 records, a question after the main Turn ends with the composer in use, a skill's list in a sub-agent, dontAsk or bypassPermissions with a sub-agent, a Bash question in plan mode and a Write outside the workspace."
+}

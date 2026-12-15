@@ -1,0 +1,186 @@
+{
+  "case": "subagent-offer-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "3b241a70-b0c0-4a9e-8e62-ef61c31d66df",
+  "platform": "Windows",
+  "host": "print mode with separate stdout and stderr captures and conhost.exe in the process timeline",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "sa-offer in a command sandbox with the offline harness. Each run has a fresh home, profile, app data and temporary directory. The trusted workspace {ws} is the working directory. User settings are in {profile}/settings.json.",
+    "The profile backup shows a projects entry for {wsFwd} with hasTrustDialogAccepted true. The print backup contains only projects. The prompt is an argument. No stdin payload is recorded.",
+    "No workspace files seeded.",
+    "PATH contains only Windows system directories. GIT_SSH_COMMAND points to the harness SSH stub. The HTTP and HTTPS proxies point to an unused loopback endpoint."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model, shared by the main conversation and its agents. Delays precede the first event.",
+    "queueEvents": [{ "text": "OK." }]
+  },
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "userSettings": { "disableAutoMode": "disable" },
+  "argv": ["-p", "Reply with ok.", "--model", "claude-opus-5-5", "--output-format", "json"],
+  "stdinUtf8": "",
+  "summary": "Request 1 offers Agent directly as tools[0]. Its description mentions fork and general-purpose. The system-role environment lists five types.",
+  "expected": {
+    "providerRequests": 1,
+    "requests": [
+      {
+        "seq": 1,
+        "conversation": "main",
+        "model": "claude-opus-5-5",
+        "stream": true,
+        "arrivalMs": 1741,
+        "responseMs": 1746,
+        "queueIndex": 1,
+        "systemChars": [74, 62, 7121],
+        "system2Markers": ["claude-opus-5-5"],
+        "toolsOffered": "The 14 names in fixtures/authorization/bash-default-deny-print.json $.expected.toolsOffered in the same order.",
+        "messages": [
+          { "role": "user", "blocks": [{ "type": "text", "chars": 580, "reminder": "attribution" }, { "type": "text", "text": "Reply with ok." }] },
+          {
+            "role": "system",
+            "blocks": [
+              {
+                "chars": 9264,
+                "section": "Environment",
+                "markers": ["claude-opus-5-5"],
+                "agentTypes": ["claude", "Explore", "general-purpose", "Plan", "statusline-setup"]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "stdoutJson": {
+      "type": "result",
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 1,
+      "result": "OK.",
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": [],
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": { "background": 0, "foreground": 0, "unset": 0 },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": { "parent": 0, "user": 0, "system": 0 },
+        "refused": { "depth_limit": 0, "concurrency_limit": 0, "budget": 0 },
+        "by_type": {}
+      },
+      "api_error_status": null,
+      "safety_stops": 0,
+      "result_index": 0
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "toolDefinitions": {
+      "source": "Request 1, in tools order. Agent is offered directly.",
+      "format": "descriptionChars counts the tool description. Each inputProperties entry gives the property path, JSON type and character count of its description.",
+      "Agent": {
+        "descriptionChars": 3225,
+        "markers": ["fork", "general-purpose", "run_in_background"],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "description": { "type": "string", "descriptionChars": 42 },
+            "prompt": { "type": "string", "descriptionChars": 33 },
+            "subagent_type": { "type": "string", "descriptionChars": 50 },
+            "model": { "type": "string", "enum": ["sonnet", "opus", "haiku", "fable"], "descriptionChars": 358 },
+            "effort": { "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"], "descriptionChars": 341 },
+            "run_in_background": { "type": "boolean", "descriptionChars": 286 },
+            "isolation": { "type": "string", "enum": ["worktree", "remote"], "descriptionChars": 221 }
+          },
+          "required": ["description", "prompt"],
+          "additionalProperties": false
+        }
+      },
+      "Bash": {
+        "descriptionChars": 2741,
+        "inputProperties": "command string 22, timeout number 70, description string 926, run_in_background boolean 181, dangerouslyDisableSandbox boolean 90"
+      },
+      "Edit": { "descriptionChars": 360, "inputProperties": "file_path string 39, old_string string 19, new_string string 63, replace_all boolean 53" },
+      "Glob": { "descriptionChars": 140, "inputProperties": "pattern string 39, path string 268" },
+      "Grep": {
+        "descriptionChars": 477,
+        "inputProperties": "pattern string 61, path string 80, glob string 76, output_mode string 246, -B number 102, -A number 101, -C number 18, context number 112, -n boolean 106, -i boolean 31, -o boolean 187, type string 125, head_limit number 303, offset number 140, multiline boolean 118"
+      },
+      "ListAgents": { "descriptionChars": 1433, "inputProperties": "channel string 41, q string 41, cursor string 96" },
+      "Read": {
+        "descriptionChars": 790,
+        "inputProperties": "file_path string 37, offset integer 92, limit integer 83, pages string 113, allow_large boolean 281"
+      },
+      "ReportFindings": {
+        "descriptionChars": 574,
+        "inputProperties": "level string 30, findings array 60, findings[].file string 48, findings[].line integer 37, findings[].summary string 23, findings[].short_summary string 96, findings[].failure_scenario string 42, findings[].category string 110, findings[].severity string 166, findings[].verdict string 57, findings[].outcome string 78"
+      },
+      "ScheduleWakeup": {
+        "descriptionChars": 3396,
+        "inputProperties": "delaySeconds number 98, reason string 136, prompt string 355, stop boolean 154, noop boolean 307"
+      },
+      "Skill": { "descriptionChars": 1417, "inputProperties": "skill string 71, args string 32" },
+      "ToolSearch": { "descriptionChars": 952, "inputProperties": "query string 99, max_results number 48" },
+      "Workflow": {
+        "descriptionChars": 3496,
+        "inputProperties": "script string 207, name string 105, description string 68, title string 62, args (no type) 280, scriptPath string 329, resumeFromRunId string 568"
+      },
+      "DeferredToolPlaceholder": { "descriptionChars": 83 },
+      "Write": { "descriptionChars": 240, "inputProperties": "file_path string 71, content string 32" }
+    },
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": [
+        ".claude.json",
+        "settings.json",
+        "backups/.claude.json.backup.{epochMs}",
+        "sessions/",
+        "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{S}.jsonl"
+      ],
+      "temporary directory": ["claude/", "claude/fswatch-probe-{hex12}/probe"]
+    },
+    "network": "No non-loopback endpoints recorded."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name.",
+      "provider": "Captured names include the Model identifiers, x-anthropic-billing-header in system[0], Claude and Anthropic in identity blocks, Claude Code in the main instructions and the agent type claude.",
+      "paths": "Environment prefixes CLAUDE_ and ANTHROPIC_, profile file .claude.json, temporary directory claude."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root. {ws}, {profile} and {temp} are its ws, profile and temp directories. {wsFwd} uses forward slashes. {dummyKey}, {mockPort} and {proxyPort} replace the credential and loopback ports.",
+    "{projectKey} is the encoded workspace path, {S} the original session UUID and {epochMs} the backup timestamp. {hex12} is the 12-digit hexadecimal suffix of the transient file watcher probe, excluded from comparison.",
+    "stdoutJson gives selected fields of the single LF-terminated result. Volatile IDs, cost, usage and timing fields are not compared.",
+    "Request seq and queueIndex start at 1. All requests use /v1/messages?beta=true. Messages, blocks and lines start at 0. systemChars lists character counts in system block order. Counts use Unicode code points before substitution. Tool results and message references omit cache_control. arrivalMs and responseMs are the mock log times in milliseconds. Durations and character counts are observations only."
+  ],
+  "coverage": "One run. No Agent call. The schema records the available options only. The measurement did not establish whether a sub-agent action requiring approval prompts the user. It did not cover Down to manage agents, /tasks, Ctrl+O expansion, listing or messaging agents, isolation, model or effort overrides, nested delegation, agent failure, agent journal contents, user agent files or plugin agents."
+}

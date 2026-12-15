@@ -1,0 +1,188 @@
+{
+  "case": "resume-mode-after-print-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "abf96116-3738-4d39-9cf4-4f6a955c218e",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set for both launches, including -p",
+  "comparator": "Claude Code 2.1.337 (22c67de30d21ccd5)",
+  "conditions": [
+    "Each run takes place inside a command sandbox with a fresh home, profile, app data and temporary directory. Both launches use the same onboarded profile and trusted {ws} (~\\ws), with no workspace files seeded. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Empty inheritEnv, Windows system paths only, HOME and USERPROFILE set to {home}, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy, NO_PROXY=127.0.0.1,localhost. Git has GIT_ALLOW_PROTOCOL=file and GIT_TERMINAL_PROMPT=0. GIT_SSH_COMMAND names a stub.",
+    "One loopback mock per run. Each scriptedReplies list gives the queue files in argument order. Each file supplies one six-event reply, 12 input and 5 output tokens. Only the first reply was used.",
+    "Each interactive launch waits for one of “for shortcuts”, “/effort” or “shift+tab to cycle”, then 1500 ms for the start snapshot. Launch 2 sends no prompt and makes no request. Both launches exit 0.",
+    "Each pair of steps starts a fresh run. Launch 1 uses -p with the prompt in argv. Wait for exit without sending keys. The session_id in the JSON result on the captured screen matches {S1} passed to launch 2. Read {profile}/projects/{projectKey}/{S1}.jsonl after launch 1, before reopening. {projectKey} is the workspace key of fixtures/sessions/print-create.json expected.sessionFile.projectKey."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "scriptedReplies": {
+      "r6-print-accept": [
+        { "messageId": "msg_n34_c10_1", "text": "PRINT_ACCEPT_ONE" },
+        { "messageId": "msg_n34_c10_extra", "text": "EXTRA_FALLBACK" }
+      ],
+      "r6-print-plan": [
+        { "messageId": "msg_n34_c11_1", "text": "PRINT_PLAN_ONE" },
+        { "messageId": "msg_n34_c11_extra", "text": "EXTRA_FALLBACK" }
+      ]
+    }
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+  "stdinUtf8": null,
+  "summary": "Interactive --resume by ID starts in default after a print Turn in acceptEdits and in plan after a print Turn in plan. Neither print journal has a mode or permission-mode record.",
+  "cases": {
+    "r6-print-accept": "steps 1 and 2",
+    "r6-print-plan": "steps 3 and 4"
+  },
+  "steps": [
+    {
+      "n": 1,
+      "mode": "print",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "-p", "Say hello.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "input": { "waitExit": true, "timeoutMs": 60000 },
+      "expected": {
+        "exitCode": 0,
+        "stdout": "In the wait-exit snapshot compare only session_id = {S1} and result = \"PRINT_ACCEPT_ONE\" in the JSON object of fixtures/print/json-result.json $.expected.stdoutJsonTemplate.",
+        "characters": {
+          "1 system[*].text": [74, 62, 7123],
+          "1 messages[0].content[0].text": 580,
+          "1 messages[1].content[0].text": 9265
+        },
+        "sessionFile": {
+          "recordCount": 24,
+          "records": "Types in order as fixtures/sessions/print-create.json expected.sessionFile.records, expanding the attachment and api-request-blob counts. Only types are compared."
+        },
+        "files": { "workspaceAfterExit": [] }
+      }
+    },
+    {
+      "n": 2,
+      "mode": "interactive",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "input": "Wait for the composer, take the start snapshot after 1500 ms, then press Ctrl+C twice and wait for exit.",
+      "expected": {
+        "exitCode": 0,
+        "rows": {
+          "6": "❯ Say hello.",
+          "8": "● PRINT_ACCEPT_ONE",
+          "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows.39"
+        },
+        "mode": "default",
+        "providerRequests": 0
+      }
+    },
+    {
+      "n": 3,
+      "mode": "print",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "-p", "Say hello.", "--permission-mode", "plan", "--output-format", "json"],
+      "input": { "waitExit": true, "timeoutMs": 60000 },
+      "expected": {
+        "exitCode": 0,
+        "stdout": "In the wait-exit snapshot compare only session_id = {S1} and result = \"PRINT_PLAN_ONE\" in the JSON object of fixtures/print/json-result.json $.expected.stdoutJsonTemplate.",
+        "characters": {
+          "1 system[*].text": [74, 62, 7119],
+          "1 messages[0].content[0].text": 580,
+          "1 messages[1].content[0].text": 14211
+        },
+        "sessionFile": {
+          "recordCount": 30,
+          "records": [
+            "api-request-route",
+            "queue-operation",
+            "queue-operation",
+            "user",
+            "attachment",
+            "attachment",
+            "attachment",
+            "attachment",
+            "attachment",
+            "attachment",
+            "atis-latch",
+            "attachment",
+            "attachment",
+            "attachment",
+            "attachment",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "system",
+            "api-request",
+            "assistant",
+            "attachment",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ]
+        },
+        "files": { "workspaceAfterExit": [] }
+      }
+    },
+    {
+      "n": 4,
+      "mode": "interactive",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "input": "Wait for the composer, take the start snapshot after 1500 ms, then press Ctrl+C twice and wait for exit.",
+      "expected": {
+        "exitCode": 0,
+        "rows": {
+          "6": "❯ Say hello.",
+          "8": "● PRINT_PLAN_ONE",
+          "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with {agentsSuffix} present"
+        },
+        "mode": "plan",
+        "providerRequests": 0
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": "For each print step, as fixtures/sessions/print-create.json $.expected.providerRequests.",
+    "requestMessages": "As fixtures/sessions/print-create.json $.expected.requestMessages with “Say hello.” in messages[0].content[1]. The first queued reply supplies the result. No title request or replay. EXTRA_FALLBACK remains queued.",
+    "tools": {
+      "toolsOffered": "as fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+      "descriptionCharacters": [3225, 2741, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "inputDescriptionCharacters": [
+        [42, 33, 50, 358, 341, 286, 221],
+        [22, 70, 926, 181, 90],
+        [39, 19, 63, 53],
+        [39, 268],
+        [61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+        [41, 41, 96],
+        [37, 92, 83, 113, 281],
+        [30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+        [98, 136, 355, 154, 307],
+        [71, 32],
+        [99, 48],
+        [207, 105, 68, 62, 280, 329, 568],
+        [],
+        [71, 32]
+      ],
+      "order": "One entry per offered tool in request order. The first list counts tools[i].description. Each inner list counts the string description fields in tools[i].input_schema in JSON document order, including nested properties."
+    },
+    "sessionRecords": "The plan journal has one system record and two api-request records. The acceptEdits journal has no system record and one api-request record."
+  },
+  "identity": {
+    "undecided": { "productName": "Claude Code in comparator and in header row 1 is the captured product name." }
+  },
+  "normalizations": [
+    "{home} is the per-run home, {ws} its ws directory and {profile} its profile directory. {dummyKey} replaces the dummy API key and {mockPort} the loopback mock port. {S1} is the Session ID in the first launch’s journal filename. {projectKey} is the per-run workspace key described in conditions.",
+    "Rows and JSON indices are zero-based. Requests are numbered from 1 in capture order, including titles. Text lengths count Unicode characters before substitutions. Only selected rows are given. Row 39 refers to the captured point in time, with the timed {agentsSuffix} as in fixtures/authorization/mode-cycle-no-auto-120x40.json normalizations[1]."
+  ],
+  "coverage": "One run per case (run-1), each with a print launch and an interactive reopen inside a command sandbox. No repeat for comparison. No shell action was requested. The journal comparison covers types only. What carries plan mode remains unestablished. Reopening a print Session with --continue, a fork or the picker was not measured."
+}
