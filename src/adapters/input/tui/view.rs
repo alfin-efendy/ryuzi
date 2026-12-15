@@ -639,7 +639,13 @@ impl Entry {
                         0 => format!("❯ {row}"),
                         _ => format!("  {row}"),
                     });
-                echo.chain(result_rows(result, width)).collect()
+                if line.split_whitespace().next() == Some("/compact") {
+                    // Each compaction result has its own marker, including restored skills.
+                    echo.chain(result.chunks(1).flat_map(|part| result_rows(part, width)))
+                        .collect()
+                } else {
+                    echo.chain(result_rows(result, width)).collect()
+                }
             }
             Entry::Answered { row, result } => std::iter::once(row.clone())
                 .chain(result_rows(result, width))

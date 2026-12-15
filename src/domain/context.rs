@@ -7,7 +7,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use super::action::Content;
+use super::action::{Content, Outcome};
 use super::session::Message;
 use super::turn::reminder;
 
@@ -664,6 +664,72 @@ fn tools_used(history: &[Message]) -> String {
     }
     names.remove("");
     names.into_iter().collect::<Vec<_>>().join(", ")
+}
+
+/// The Skill instructions carried across full summaries, in first-load order.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RestoredSkills(Vec<(String, String)>);
+
+impl RestoredSkills {
+    /// A batch puts all results first, then the successful Skill bodies in call order.
+    /// On journal replay a Read reminder can already precede those bodies.
+    pub fn collect_loads(&mut self, history: &[Message]) {
+        for pair in history.windows(2) {
+            let [Message::AssistantBlocks(calls), Message::UserBlocks(results)] = pair else {
+                continue;
+            };
+            let names = calls.iter().filter_map(|block| {
+                let Content::ToolUse(call) = block else {
+                    return None;
+                };
+                if call.name != "Skill"
+                    || !results.iter().any(|block| {
+                        matches!(block, Content::ToolResult(r) if r.tool_use_id == call.id
+                        && matches!(r.outcome, Outcome::Ran(None | Some(false))))
+                    })
+                {
+                    return None;
+                }
+                call.text("skill")
+            });
+            let bodies = results.iter().filter_map(|block| match block {
+                Content::Text(text) if !text.starts_with("<system-reminder>\nContents of ") => {
+                    Some(text)
+                }
+                _ => None,
+            });
+            for (name, body) in names.zip(bodies) {
+                if let Some((_, previous)) = self.0.iter_mut().find(|(key, _)| key == name) {
+                    previous.clone_from(body);
+                } else {
+                    self.0.push((name.to_owned(), body.clone()));
+                }
+            }
+        }
+    }
+
+    pub fn names(&self) -> Vec<&str> {
+        self.0.iter().map(|(name, _)| name.as_str()).collect()
+    }
+
+    pub fn prepend_to(&self, environment: &mut String) {
+        if self.0.is_empty() {
+            return;
+        }
+        let mut text = String::from(
+            "The conversation before this point was summarized. These skills were loaded in it, and their instructions still apply:\n\n",
+        );
+        for (name, body) in &self.0 {
+            text.push_str(&format!("Skill: {name}\n\n"));
+            text.push_str(body);
+            if !body.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push('\n');
+        }
+        text.push_str(environment);
+        *environment = text;
+    }
 }
 
 /// Full compaction always keeps recent messages after the summary.

@@ -12,6 +12,166 @@ const SIZE: (usize, usize) = (120, 40);
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn compact_skill_replay() {
+    replay_skill(false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn compact_skill_resume() {
+    replay_skill(true);
+}
+
+fn replay_skill(resume: bool) {
+    use common::shell::sleep;
+    use serde_json::{json, Value};
+
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../fixtures/extensions/skill-after-compact-120x40.json"
+    ))
+    .unwrap();
+    let run = &fixture["launches"][1];
+    assert_eq!(run["run"], 2);
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let file = probe.dir("ws/.ryuzi/skills/compact-skill").join("SKILL.md");
+    let seed = fixture["contributions"]["workspace"][".claude/skills/compact-skill/SKILL.md"]
+        .as_str()
+        .unwrap();
+    fs::write(&file, seed).unwrap();
+    let events = probe.dir("mock").join("skill.sse");
+    fs::write(
+        &events,
+        common::mock::tool_use_script(
+            "msg_skill",
+            "toolu_s2_c_1",
+            "Skill",
+            r#"{"skill":"compact-skill"}"#,
+        ),
+    )
+    .unwrap();
+    // Ryuzi sends no title requests and asks once for a tagged summary (ADR 0055).
+    let mut scripts = vec![events];
+    for reply in [
+        "TURN1-DONE",
+        "TURN2-DONE",
+        "TURN3-DONE",
+        "<summary>SUMMARY_EIGHT</summary>",
+        "AFTER-COMPACT-DONE",
+        "LATER",
+    ] {
+        let path = probe.dir("mock").join(format!("{}.sse", scripts.len()));
+        fs::write(&path, common::mock::text_script("msg_reply", reply)).unwrap();
+        scripts.push(path);
+    }
+    let queue = scripts
+        .iter()
+        .flat_map(|path| ["--queue-events", path.to_str().unwrap()])
+        .collect::<Vec<_>>();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &queue);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let prompt = |i: usize| run["steps"][i]["input"]["text"].as_str().unwrap();
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        sleep("ready", 1500),
+        text("first", prompt(0)),
+        keys("send1", &["Enter"]),
+        wait_for("one", "TURN1-DONE"),
+        keys("extra", &["Enter"]),
+        text("second", prompt(2)),
+        keys("send2", &["Enter"]),
+        wait_for("two", "TURN2-DONE"),
+        text("third", prompt(3)),
+        keys("send3", &["Enter"]),
+        wait_for("three", "TURN3-DONE"),
+        text("compact", prompt(4)),
+        sleep("settle", 500),
+        keys("summarize", &["Enter"]),
+        wait_for("summary", "Compacted (ctrl+o to see full summary)"),
+        sleep("compacted", 1500),
+        text("after", prompt(5)),
+        keys("send4", &["Enter"]),
+        wait_for("done", "AFTER-COMPACT-DONE"),
+        sleep("afterward", 1500),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let first = probe.launch_with(&[], &ws, SIZE, &steps, &env);
+    assert_eq!(first.exit_code(), 0);
+    if resume {
+        fs::write(&file, seed.replace("COMPACT_SKILL_BODY_MARKER", "CHANGED")).unwrap();
+        let mut steps = vec![
+            wait_for("restored", "AFTER-COMPACT-DONE"),
+            text("next", "Continue."),
+            keys("send", &["Enter"]),
+            wait_for("later", "LATER"),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let reopened = probe.launch_with(&["--continue"], &ws, SIZE, &steps, &env);
+        assert_eq!(reopened.exit_code(), 0);
+    }
+    let requests = mock.finish();
+    let messages = |i: usize| {
+        serde_json::from_str::<Value>(requests[i]["bodyUtf8"].str()).unwrap()["messages"].take()
+    };
+    let expected = &fixture["expected"]["requests"];
+    let body = expected[1]["messages[3]"]["content"][1]["text"]
+        .as_str()
+        .unwrap()
+        .replace("{ws}", ws.to_str().unwrap())
+        .replace(".claude", ".ryuzi");
+    assert_eq!(messages(1)[3]["content"][1]["text"], body);
+    let original = messages(0);
+    let listing = original[1]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .strip_suffix(common::SHELL_ANNOUNCEMENT)
+        .unwrap();
+    assert!(listing.contains("- compact-skill: COMPACT_SKILL_DESC"));
+    let block = format!(
+        "The conversation before this point was summarized. These skills were loaded in it, and their instructions still apply:\n\n\
+         Skill: compact-skill\n\n{body}\n{listing}\
+         The following deferred tools are available via ToolSearch. Their schemas are NOT loaded. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\n\
+         ExitPlanMode\nNotebookEdit\nWebFetch\nWebSearch"
+    );
+    assert_eq!(requests.len(), 6 + usize::from(resume));
+    if resume {
+        assert_eq!(messages(6)[4]["content"], block);
+        return;
+    }
+    let after = messages(5);
+    let summary = after[0]["content"].as_str().unwrap();
+    assert!(summary.contains("SUMMARY_EIGHT") && summary.contains("Skill"));
+    assert!(!summary.contains("COMPACT_SKILL_BODY_MARKER"));
+    let wire = &expected[6]["messages[4].content[0]"];
+    assert_eq!(expected[6]["request"], 11);
+    assert_eq!(
+        after[4],
+        json!({"role":wire["role"],"content":[
+            {"type":wire["type"],"text":block,"cache_control":wire["cache_control"]}
+        ]})
+    );
+    eprintln!(
+        "Restored system block: {} characters",
+        block.chars().count()
+    );
+    let rows = first.screen("compacted");
+    assert_eq!(row(rows, 27), "❯ /compact");
+    assert_eq!(row(rows, 28), "  ⎿  Compacted (ctrl+o to see full summary)");
+    assert_eq!(row(rows, 29), run["steps"][4]["rows"]["29"]);
+    for i in [30, 32] {
+        assert_eq!(
+            row(first.screen("afterward"), i),
+            run["steps"][5]["rows"][i.to_string()]
+        );
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn memory_lists_only_loaded_sources_and_closes_without_dispatch() {
     let mut probe = Probe::new();
     // Use the home-relative profile from the fixture, independent of the test root's length.

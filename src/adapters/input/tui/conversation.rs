@@ -2384,9 +2384,11 @@ impl Conversation {
                 result.join("\n")
             }
             Ok(OperationResult::Compacted(summary)) => {
-                let result = "Compacted (ctrl+o to see full summary)".to_owned();
-                if let Some(journal) = &self.journal {
-                    let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
+                let mut journal = self
+                    .journal
+                    .as_ref()
+                    .map(|j| j.lock().unwrap_or_else(|p| p.into_inner()));
+                if let Some(recorder) = &mut journal {
                     recorder.protect(self.credential_mask());
                     if let Err(why) = recorder.message(&Message::Summary(summary.clone())) {
                         let line = self.operation.take().unwrap().line;
@@ -2396,12 +2398,19 @@ impl Conversation {
                         });
                         return;
                     }
-                    if let Err(why) = recorder.command(&op.line, std::slice::from_ref(&result)) {
+                }
+                let mut result = vec!["Compacted (ctrl+o to see full summary)".to_owned()];
+                let names = self.chat.compact(summary.clone());
+                if !names.is_empty() {
+                    result.push(format!("Skills restored ({})", names.join(", ")));
+                }
+                if let Some(recorder) = &mut journal {
+                    if let Err(why) = recorder.command(&op.line, &result) {
                         transcript
                             .push(Entry::Notice(format!("Could not save the command: {why}")));
                     }
                 }
-                self.chat.compact(summary.clone());
+                drop(journal);
                 self.compact_reads();
                 if self.journal.is_some() {
                     self.command_point(op.line.clone(), transcript.len());
@@ -2411,7 +2420,7 @@ impl Conversation {
                 }
                 self.omitted.clear();
                 transcript.push(Entry::Summary(summary));
-                result
+                result.join("\n")
             }
             Ok(OperationResult::Report(text)) => text,
             Ok(OperationResult::Models {
@@ -2794,8 +2803,7 @@ impl Conversation {
             if self.transfer_target(reopened).is_some() {
                 self.chat.protect_transfer();
             }
-            self.chat
-                .restore_history(reopened.history.clone(), reopened.summarized_prefix);
+            self.chat.restore_journal(reopened);
         }
         let mut points = Vec::new();
         let rows = transcript(
@@ -3294,7 +3302,7 @@ impl Conversation {
                                 prefix,
                             );
                         } else if let Some(branch) = &branch {
-                            self.chat.restore_history(branch.history.clone(), prefix);
+                            self.chat.restore_journal(branch);
                         }
                         if let Some((actions, _)) = &self.actions {
                             let actions = actions.lock().unwrap_or_else(|p| p.into_inner());

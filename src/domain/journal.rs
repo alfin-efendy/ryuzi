@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 
 use super::action::{Content, ToolResult, ToolUse};
+use super::context::RestoredSkills;
 use super::permission::Mode;
 use super::session::Message;
 
@@ -238,6 +239,7 @@ pub struct Reopened {
     pub history: Vec<Message>,
     pub starts: Starts,
     pub summarized_prefix: bool,
+    pub restored_skills: RestoredSkills,
     /// What the reopened Session owes its journal, written before its next prompt or summary: a result for
     /// each Action whose start has none, then a reply for a Turn left on the user's side.
     pub repairs: Vec<Record>,
@@ -264,7 +266,7 @@ pub fn restore_prefixes(mut records: Vec<Record>, prefixes: Vec<RewindSummary>) 
 
 /// Reads a Session back from the valid `records` of its journal.
 pub fn reopen(records: Vec<Record>) -> Reopened {
-    let (kept, starts, summarized_prefix) = project(&records);
+    let (kept, starts, summarized_prefix, restored_skills) = project(&records);
     // A prefix summary with a retained suffix leaves that suffix's ending intact.
     let last = records.iter().rev().find(|r| {
         !matches!(
@@ -301,6 +303,7 @@ pub fn reopen(records: Vec<Record>) -> Reopened {
         history,
         starts,
         summarized_prefix,
+        restored_skills,
         records,
         repairs,
         route,
@@ -322,8 +325,9 @@ pub fn history(records: &[Record]) -> Vec<Message> {
     project(records).0
 }
 
-fn project(records: &[Record]) -> (Vec<Message>, Starts, bool) {
+fn project(records: &[Record]) -> (Vec<Message>, Starts, bool, RestoredSkills) {
     let mut history: Vec<Message> = Vec::new();
+    let mut skills = RestoredSkills::default();
     let mut starts = Starts::new();
     let mut prefix = false;
     for (id, record) in records.iter().enumerate() {
@@ -334,6 +338,7 @@ fn project(records: &[Record]) -> (Vec<Message>, Starts, bool) {
                 continue;
             }
             Record::Message(Message::Summary(summary)) => {
+                skills.collect_loads(&history);
                 compact(&mut history, summary.clone());
                 starts.clear();
                 prefix = false;
@@ -390,7 +395,7 @@ fn project(records: &[Record]) -> (Vec<Message>, Starts, bool) {
             push_message(&mut history, message);
         }
     }
-    (history, starts, prefix)
+    (history, starts, prefix, skills)
 }
 
 /// Results and interruption text share a user message, live and on reopen.

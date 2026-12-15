@@ -595,8 +595,9 @@ impl Chat {
             Arc::make_mut(&mut context).environment = announcement;
         } else {
             let listing = judgement.as_ref().and_then(|j| j.skill_listing());
-            for text in listing.into_iter().chain(announcement.as_deref()) {
-                if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
+            if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
+                self.session.restored_skills.prepend_to(environment);
+                for text in listing.into_iter().chain(announcement.as_deref()) {
                     environment.push_str("\n\n");
                     environment.push_str(text);
                 }
@@ -1285,12 +1286,20 @@ impl Chat {
         self.session.summarized_prefix = summarized_prefix;
     }
 
+    pub fn restore_journal(&mut self, reopened: &crate::domain::journal::Reopened) {
+        self.restore_history(reopened.history.clone(), reopened.summarized_prefix);
+        self.session
+            .restored_skills
+            .clone_from(&reopened.restored_skills);
+    }
+
     /// Apply the same boundary live as a restart reads from the journal.
-    pub fn compact(&mut self, summary: String) {
+    pub fn compact(&mut self, summary: String) -> Vec<&str> {
         self.session.compact(summary);
         if let Some(inventory) = &self.inventory {
             tools::judged(&inventory.judgement).discovery.compact();
         }
+        self.session.restored_skills.names()
     }
 
     /// The adapter and the credential for a request to `recipient`, which needs access to it.
@@ -1372,6 +1381,9 @@ impl Chat {
                 }
             })?;
         self.session.summarized_prefix = reopened.summarized_prefix;
+        self.session
+            .restored_skills
+            .clone_from(&reopened.restored_skills);
         Ok(())
     }
 

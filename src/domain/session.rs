@@ -7,7 +7,7 @@
 //! ends, so that consent always covers everything the next prompt sends.
 
 use super::action::Content;
-use super::context::Attachment;
+use super::context::{Attachment, RestoredSkills};
 use super::model::{ModelRef, SelectedModel, Unconnected};
 
 /// One message of the Conversation History.
@@ -121,6 +121,7 @@ enum PromptGate {
 pub struct Session {
     history: Vec<Message>,
     pub summarized_prefix: bool,
+    pub restored_skills: RestoredSkills,
     /// The prompt of the Turn being answered, with the files its mentions attached, which join
     /// the history before it with its reply.
     running: Option<(Vec<Attachment>, Message)>,
@@ -144,6 +145,7 @@ impl Default for Session {
         Session {
             history: Vec::new(),
             summarized_prefix: false,
+            restored_skills: RestoredSkills::default(),
             running: None,
             active: None,
             configured: None,
@@ -485,6 +487,7 @@ impl Session {
     /// Compaction changes the context covered by any pending consent. It never
     /// changes the destination or releases the wait for a submitted prompt.
     pub fn compact(&mut self, summary: String) {
+        self.restored_skills.collect_loads(&self.history);
         super::journal::compact(&mut self.history, summary);
         self.summarized_prefix = false;
         self.pending = None;
@@ -504,6 +507,7 @@ impl Session {
     pub fn restore(&mut self, history: Vec<Message>) {
         if history.is_empty() {
             self.gate = PromptGate::Launch;
+            self.restored_skills = RestoredSkills::default();
         }
         self.history = history;
         self.summarized_prefix = false;

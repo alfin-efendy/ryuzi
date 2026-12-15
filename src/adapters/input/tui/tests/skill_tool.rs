@@ -56,6 +56,124 @@ fn with_turns<'a>(
     (shell, provider)
 }
 
+#[test]
+fn compact_skill_slash_only_keeps_the_environment_without_a_restore_row() {
+    let (workspace, _) = skill_workspace("compact-slash");
+    let mut boot = Boot::default();
+    let (mut shell, provider) = with_turns(
+        &mut boot,
+        &workspace.0,
+        Default::default(),
+        vec![
+            text("Done."),
+            text("<summary>Done.</summary>"),
+            text("After."),
+        ],
+    );
+    shell.enter("/p29-skill slash-only");
+    shell.wait(|s| !provider.requests().is_empty() && !s.conversation.busy());
+    shell.prompt("/compact");
+    assert!(!shell.screen().join("\n").contains("Skills restored"));
+    shell.prompt("Next.");
+    let requests = provider.requests();
+    assert!(matches!(
+        requests[0].messages[0],
+        Message::ExpandedPrompt { .. }
+    ));
+    assert!(matches!(requests[2].messages[0], Message::Summary(_)));
+    let listing = shell.skills.as_ref().unwrap().catalog.skill_listing();
+    let environment = requests[2].context.environment.as_ref().unwrap();
+    assert!(environment.starts_with(&format!("Workspace\n\n{listing}\n\nThe following deferred")));
+    assert!(!environment.contains("slash-only"));
+}
+
+#[test]
+fn compact_skill_batch_keeps_first_load_order_and_latest_arguments() {
+    let (workspace, file) = skill_workspace("compact-batch");
+    let second = workspace.0.join(".ryuzi/skills/another/SKILL.md");
+    std::fs::create_dir_all(second.parent().unwrap()).unwrap();
+    std::fs::write(&second, "Second body.").unwrap();
+    let mut boot = Boot::default();
+    let (mut shell, provider) = with_turns(
+        &mut boot,
+        &workspace.0,
+        Default::default(),
+        vec![
+            vec![
+                tool_call("a", "Skill", json!({"skill":"p29-skill","args":"old"})),
+                tool_call("b", "Skill", json!({"skill":"another"})),
+            ],
+            vec![tool_call(
+                "c",
+                "Skill",
+                json!({"skill":"p29-skill","args":"new"}),
+            )],
+            text("Done."),
+            text("<summary>Done.</summary>"),
+            text("After."),
+        ],
+    );
+    shell.prompt("Load them.");
+    std::fs::write(file, "Changed on disk.").unwrap();
+    shell.prompt("/compact");
+    let rows = shell.screen();
+    shell.prompt("Next.");
+    let requests = provider.requests();
+    let Message::UserBlocks(batch) = &requests[1].messages[2] else {
+        panic!()
+    };
+    let Message::UserBlocks(latest) = &requests[2].messages[4] else {
+        panic!()
+    };
+    let (Content::Text(first), Content::Text(second)) = (&latest[1], &batch[3]) else {
+        panic!()
+    };
+    assert!(first.ends_with("The original skill. new\n"));
+    let environment = requests[4].context.environment.as_ref().unwrap();
+    assert!(environment.contains(&format!(
+        "Skill: p29-skill\n\n{first}\nSkill: another\n\n{second}\n\nWorkspace"
+    )));
+    assert_eq!(environment.matches("Skill: p29-skill").count(), 1);
+    assert!(rows
+        .iter()
+        .any(|r| r == "  ⎿  Skills restored (p29-skill, another)"));
+}
+
+#[test]
+fn compact_skill_again_retains_one_copy_in_later_requests() {
+    let (workspace, _) = skill_workspace("compact-again");
+    let mut boot = Boot::default();
+    let (mut shell, provider) = with_turns(
+        &mut boot,
+        &workspace.0,
+        Default::default(),
+        vec![
+            vec![tool_call(
+                "a",
+                "Skill",
+                json!({"skill":"p29-skill","args":"kept"}),
+            )],
+            text("Done."),
+            text("<summary>First.</summary>"),
+            text("After."),
+            text("<summary>Second.</summary>"),
+            text("Again."),
+            text("Later."),
+        ],
+    );
+    for prompt in [
+        "Load.", "/compact", "After.", "/compact", "Again.", "Later.",
+    ] {
+        shell.prompt(prompt);
+    }
+    let requests = provider.requests();
+    let block = requests[5].context.environment.as_ref().unwrap();
+    assert_eq!(block.matches("The original skill. kept").count(), 1);
+    for i in [3, 4, 6] {
+        assert_eq!(requests[i].context.environment.as_ref().unwrap(), block);
+    }
+}
+
 // fixtures/extensions/skill-tool-and-slash-120x40.json, sk-tty-call.
 #[test]
 fn interactive_request_offers_skill() {
