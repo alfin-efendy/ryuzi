@@ -919,6 +919,14 @@ impl Chat {
         }
     }
 
+    #[cfg(all(test, windows))]
+    pub(crate) fn selected_account(&self, provider: &str) -> Option<&str> {
+        self.selected_accounts
+            .iter()
+            .find(|(p, _, _)| p == provider)
+            .map(|(_, label, _)| label.as_str())
+    }
+
     pub fn select_account(
         &mut self,
         provider: &str,

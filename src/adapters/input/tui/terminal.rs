@@ -24,6 +24,7 @@ const RESET_MOUSE: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
 /// A key read longer than this after the previous read is preceded by `RESUMED_MODES`.
 const RESUME_AFTER: Duration = Duration::from_secs(5);
 const PASTE_IDLE: Duration = Duration::from_secs(1);
+const HISTORY_QUIET: Duration = Duration::from_millis(300);
 /// Leaves one blank row below the cursor, scrolling the screen when the cursor is on its last row.
 pub const SPARE_ROW: &str = "\n\x1b[A";
 
@@ -38,6 +39,7 @@ pub enum Event {
 enum Received {
     Text(u64, String, Read),
     Boundary,
+    #[cfg_attr(unix, allow(dead_code))] // Unix reports resizes through SIGWINCH.
     Resize,
     Wake,
     Closed,
@@ -93,6 +95,11 @@ pub struct Console {
     buffered: VecDeque<Received>,
     following: Option<Received>,
     prompt_deadline: Option<Instant>,
+    history_ready: Option<Instant>,
+    #[cfg(unix)]
+    resized: Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(unix)]
+    resize_handler: signal_hook::SigId,
     partial_char: bool,
     wake: Sender<Received>,
     parser: Parser,
@@ -114,7 +121,14 @@ impl Console {
     pub fn open() -> io::Result<Console> {
         #[cfg(windows)]
         crossterm::ansi_support::supports_ansi();
-        let modes = mode::Saved::raw()?;
+        #[cfg(unix)]
+        let resized = Arc::default();
+        #[cfg(unix)]
+        let resize_handler = signal_hook::flag::register(libc::SIGWINCH, Arc::clone(&resized))?;
+        let modes = mode::Saved::raw().inspect_err(|_| {
+            #[cfg(unix)]
+            signal_hook::low_level::unregister(resize_handler);
+        })?;
         let (wake, received) = mpsc::channel();
         let reader = Arc::default();
         reader::spawn(wake.clone(), Arc::clone(&reader));
@@ -126,6 +140,11 @@ impl Console {
             buffered: VecDeque::new(),
             following: None,
             prompt_deadline: None,
+            history_ready: None,
+            #[cfg(unix)]
+            resized,
+            #[cfg(unix)]
+            resize_handler,
             partial_char: false,
             wake,
             parser: Parser::default(),
@@ -166,7 +185,13 @@ impl Console {
             } else {
                 deadline
             };
-            let until = self.held.into_iter().chain(deadline).min();
+            let hold = self.held.filter(|_| {
+                self.history_ready.is_some()
+                    || self.before_prompt()
+                    || self.prompt_deadline.is_some()
+                    || !self.parser.pasting()
+            });
+            let until = hold.into_iter().chain(deadline).min();
             let received = match (
                 self.buffered.pop_front().or_else(|| self.following.take()),
                 until,
@@ -187,7 +212,44 @@ impl Console {
                     let at = read.at;
                     let partial = read.partial;
                     let gap = at.saturating_duration_since(self.last_read);
+                    // Queued fragments can cross the deadline without a receive timeout.
+                    if self.history_ready.is_some() && self.held.is_some_and(|until| at >= until) {
+                        self.expire_history();
+                    }
                     self.last_read = at;
+                    if let Some(ready) = self.history_ready {
+                        // A discarded paste can outlast any quiet interval. Its
+                        // terminator (or abandonment) starts a new one.
+                        if frame < self.discard_before
+                            || at < ready
+                            || (self.held.is_none() && self.parser.continues_history(&text))
+                        {
+                            if gap >= PASTE_IDLE && read.lone_interrupt {
+                                self.parser = Parser::default();
+                            } else {
+                                self.parser.discard_history(&text);
+                            }
+                            self.held = None;
+                        } else {
+                            if gap > RESUME_AFTER {
+                                self.resume()?;
+                            }
+                            self.input_frame = frame;
+                            let key = self.parser.history_key(&text, partial);
+                            // A continuation never buys the key another hold.
+                            self.held = self
+                                .parser
+                                .holding()
+                                .then(|| self.held.unwrap_or(at + ESCAPE_HOLD));
+                            if let Some(key) = key {
+                                return Ok(Some(Event::Input(Input::Key(key))));
+                            }
+                        }
+                        if self.held.is_none() {
+                            self.history_ready = Some(ready.max(at + HISTORY_QUIET));
+                        }
+                        continue;
+                    }
                     // Only a lone interrupt after silence can abandon a paste.
                     // The interrupt itself belongs to this read, even across a frame.
                     if gap >= PASTE_IDLE && self.parser.pasting() && read.lone_interrupt {
@@ -197,9 +259,32 @@ impl Console {
                             text.remove(0);
                         }
                     }
+                    // Compare read times even when both batches were queued during
+                    // a draw. A cutoff never buys a prefix another hold interval.
+                    if self.parser.prefix()
+                        && (frame < self.discard_before || self.input_frame < frame)
+                    {
+                        if self.held.is_some_and(|until| at >= until) {
+                            self.parser = Parser::default();
+                        } else {
+                            let used = self.parser.finish_prefix(&text);
+                            text.drain(..used);
+                            if self.parser.prefix() && partial {
+                                // The decoder has already seen a non-ASCII unit.
+                                // Its character starts in this read, not the prefix's.
+                                self.parser = Parser::default();
+                            } else if self.parser.prefix() {
+                                if used > 0 {
+                                    self.held = Some(at + ESCAPE_HOLD);
+                                }
+                                continue;
+                            }
+                        }
+                    }
                     if frame < self.discard_before {
                         self.parser.push(&text);
                         self.parser.discard();
+                        self.held = self.parser.prefix().then(|| at + ESCAPE_HOLD);
                         continue;
                     }
                     if gap > RESUME_AFTER {
@@ -218,11 +303,11 @@ impl Console {
                             used += c.len_utf8();
                             let mut bytes = [0; 4];
                             let c = c.encode_utf8(&mut bytes);
-                            self.inputs.extend(if crossing {
-                                self.parser.push(c)
+                            if crossing {
+                                self.inputs.extend(self.parser.push(c));
                             } else {
-                                self.parser.push_waiting(c)
-                            });
+                                self.inputs.extend(self.parser.push_waiting(c));
+                            }
                             if !self.parser.incomplete()
                                 || self.prompt_deadline.is_some_and(|d| Instant::now() >= d)
                             {
@@ -246,8 +331,7 @@ impl Console {
                             },
                         );
                     }
-                    self.held =
-                        (self.parser.holding() && !self.parser.pasting()).then(|| at + ESCAPE_HOLD);
+                    self.held = self.parser.prefix().then(|| at + ESCAPE_HOLD);
                     // Let the shell poll for a question even when continuous
                     // paste fragments keep recv_timeout from timing out.
                     if !self.queued() && deadline.is_some_and(|d| Instant::now() >= d) {
@@ -258,7 +342,19 @@ impl Console {
                 Ok(Received::Wake) => return Ok(None),
                 Err(RecvTimeoutError::Timeout) => {
                     let now = Instant::now();
-                    if self.held.is_some_and(|held| now >= held) {
+                    if hold.is_some_and(|held| now >= held) {
+                        if self.history_ready.is_some() && self.parser.in_sequence() {
+                            // Never replay the pieces of an unfinished key as Escape and text.
+                            self.expire_history();
+                            continue;
+                        }
+                        if self.before_prompt()
+                            || (self.prompt_deadline.is_some() && self.parser.in_sequence())
+                        {
+                            self.parser = Parser::default();
+                            self.held = None;
+                            continue;
+                        }
                         self.inputs.extend(self.parser.flush());
                         self.held = self.parser.holding().then(|| now + ESCAPE_HOLD);
                     } else if deadline.is_some_and(|deadline| now >= deadline) {
@@ -272,6 +368,12 @@ impl Console {
         }
     }
 
+    fn expire_history(&mut self) {
+        self.parser.expire_history();
+        self.held = None;
+        self.history_ready = Some(self.last_read + HISTORY_QUIET);
+    }
+
     /// All queued inputs share a read, including a split input's first read.
     pub fn before_prompt(&self) -> bool {
         self.input_frame < self.frame
@@ -282,13 +384,38 @@ impl Console {
         self.cutoff(self.available)
     }
 
+    /// Windows reports resize records in the input stream. On Unix a
+    /// SIGWINCH can be the only trace of a shrink followed by a restore.
+    pub fn take_resize(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.resized
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    }
+
+    /// Preserve an open paste and partial delimiters through every redraw.
+    pub fn history_frame(&mut self) -> io::Result<()> {
+        self.first_frame()?;
+        self.held = None;
+        self.history_ready = Some(Instant::now() + HISTORY_QUIET);
+        Ok(())
+    }
+
+    pub fn end_history(&mut self) {
+        self.history_ready = None;
+    }
+
     fn cutoff(&mut self, available: impl FnOnce() -> io::Result<usize>) -> io::Result<()> {
         self.publish(available, true)?;
         self.discard_before = self.frame;
         self.inputs.clear();
         self.parser.discard();
         self.partial_char = false;
-        self.held = None;
         Ok(())
     }
 
@@ -432,6 +559,8 @@ impl Console {
 
 impl Drop for Console {
     fn drop(&mut self) {
+        #[cfg(unix)]
+        signal_hook::low_level::unregister(self.resize_handler);
         let _ = self.restore();
         self.modes.restore();
     }
@@ -514,7 +643,17 @@ mod mode {
     #[cfg(test)]
     mod tests {
         use super::super::*;
-        use crate::adapters::input::tui::{Effect, Shell};
+        use crate::adapters::input::tui::{
+            ask_on,
+            tests::{history_shell, user},
+            Answer, Boot, Dialog, Drawing, Effect, PromptFrame, Screen, Shell,
+        };
+        use ratatui::{
+            backend::{Backend, TestBackend, WindowSize},
+            buffer::Cell,
+            layout::{Position, Size},
+            Terminal, TerminalOptions, Viewport,
+        };
 
         fn console() -> Console {
             let (wake, received) = mpsc::channel();
@@ -529,6 +668,7 @@ mod mode {
                 buffered: VecDeque::new(),
                 following: None,
                 prompt_deadline: None,
+                history_ready: None,
                 partial_char: false,
                 wake,
                 parser: Parser::default(),
@@ -736,12 +876,7 @@ mod mode {
             assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
             console.prompt_deadline = Some(Instant::now());
             console.draw_prompt(|| Ok(())).unwrap();
-            assert_eq!(
-                console
-                    .next(Some(Instant::now() + ESCAPE_HOLD * 2))
-                    .unwrap(),
-                None
-            );
+            // Finish the opener after publication but within its original hold.
             deliver(&console, "0~1\x1b[201~2");
             assert_eq!(
                 console.next(None).unwrap(),
@@ -878,6 +1013,992 @@ mod mode {
                 panic!("expected input");
             };
             shell.console_input(console, input, Instant::now(), 120, 40)
+        }
+
+        fn drawing(height: u16) -> Drawing<TestBackend> {
+            Drawing {
+                screen: Screen::Fullscreen(Box::new(
+                    Terminal::new(TestBackend::new(120, height)).unwrap(),
+                )),
+                message: None,
+                shown: None,
+                printed: 0,
+            }
+        }
+
+        fn send_at(console: &Console, frame: u64, text: &str, at: Instant) {
+            let mut read = Read::new(false, text == "\x03");
+            read.at = at;
+            console
+                .wake
+                .send(Received::Text(frame, text.into(), read))
+                .unwrap();
+        }
+
+        fn step(shell: &mut Shell<'_>, console: &mut Console, screen: &mut Drawing<impl Backend>) {
+            shell.read_effects(console, screen, &mut false).unwrap();
+        }
+
+        fn history_approval(shell: &mut Shell<'_>, line: &str, prefix: &str, focus: &str) {
+            let mut console = console();
+            let mut screen = drawing(40);
+            let tail = if prefix.is_empty() {
+                "\x1b[A\r"
+            } else {
+                prefix
+            };
+            if line.is_empty() {
+                // The Account dialog opens with a previous read already parsed.
+                deliver(&console, &format!("\r{tail}"));
+                assert_eq!(
+                    console.next(None).unwrap(),
+                    Some(Event::Input(Input::Key(Key::Enter)))
+                );
+            } else {
+                deliver(&console, &format!("{line}{tail}"));
+            }
+            for _ in line.chars() {
+                step(shell, &mut console, &mut screen);
+            }
+            assert!(shell.conversation.undrawn_prompt());
+            if prefix == "\x1b" {
+                // Let the lone Escape's original hold expire before publication.
+                std::thread::sleep(ESCAPE_HOLD);
+            }
+            console.wake.send(Received::Wake).unwrap();
+            step(shell, &mut console, &mut screen);
+            assert_eq!(
+                shell.conversation.history_frame(),
+                Some(PromptFrame::Visible)
+            );
+            let Screen::Fullscreen(terminal) = &screen.screen else {
+                unreachable!()
+            };
+            assert!(format!("{:?}", terminal.backend().buffer()).contains(focus));
+            let now = Instant::now();
+            let early = if prefix == "\x1b" {
+                "[200~\x1b[A\r"
+            } else {
+                "\x1b[B\r"
+            };
+            for (ms, text) in [
+                (0, early),
+                (200, "draft\x1b\x03"),
+                (if prefix == "\x1b" { 550 } else { 400 }, "\r"),
+                (600, "\x1b[201~"),
+                (699, "\x1b[200~"),
+                (699, "\x1b[201~"),
+            ] {
+                send_at(
+                    &console,
+                    console.frame,
+                    text,
+                    now + Duration::from_millis(ms),
+                );
+                console.wake.send(Received::Wake).unwrap();
+                assert!(shell
+                    .read_effects(&mut console, &mut screen, &mut false)
+                    .unwrap()
+                    .is_none());
+            }
+            assert_eq!(shell.composer.draft().text(), "");
+            send_at(
+                &console,
+                console.frame,
+                "\x1b[B",
+                now + Duration::from_millis(999),
+            );
+            send_at(
+                &console,
+                console.frame,
+                "\r",
+                now + Duration::from_millis(1300),
+            );
+            console.wake.send(Received::Wake).unwrap();
+            step(shell, &mut console, &mut screen);
+            assert!(shell.conversation.modal());
+            step(shell, &mut console, &mut screen);
+            let Screen::Fullscreen(terminal) = &screen.screen else {
+                unreachable!()
+            };
+            let moved = if focus == "❯ No" {
+                "❯ Yes"
+            } else {
+                "❯ 2. No"
+            };
+            assert!(format!("{:?}", terminal.backend().buffer()).contains(moved));
+            assert!(!shell.conversation.modal());
+        }
+
+        #[test]
+        fn turn_keys_frame_combo() {
+            for prefix in ["\x1b", "", "\x1bO", "\x1b[1;", "\x1b[200~"] {
+                let mut boot = Boot::default();
+                let (mut shell, recipient) = history_shell(&mut boot, true);
+                history_approval(&mut shell, "send\r", prefix, "❯ No");
+                shell.take_until(|s| !s.conversation.busy());
+                assert_eq!(
+                    recipient.requests()[0].messages,
+                    [user("previous"), user("send")]
+                );
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_account() {
+            for prefix in ["", "\x1b", "\x1bO", "\x1b[1;"] {
+                let mut boot = Boot::default();
+                let (mut shell, recipient) = history_shell(&mut boot, false);
+                shell.conversation.ask_about_saved_account();
+                history_approval(&mut shell, "", prefix, "❯ No");
+                assert!(recipient.requests().is_empty());
+                assert_eq!(recipient.logins().last().unwrap(), "synthetic");
+                assert_eq!(shell.conversation.selected_account("openai"), Some("work"));
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_switch() {
+            for prefix in ["", "\x1b", "\x1bO", "\x1b[1;"] {
+                let mut boot = Boot::default();
+                let (mut shell, recipient) = history_shell(&mut boot, false);
+                history_approval(
+                    &mut shell,
+                    "/model openai::openai-default\r",
+                    prefix,
+                    "❯ 1. Yes",
+                );
+                assert!(shell
+                    .conversation
+                    .model_label()
+                    .unwrap()
+                    .contains("anthropic-default"));
+                assert!(recipient.requests().is_empty());
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_switch_approval() {
+            let mut boot = Boot::default();
+            let (mut shell, recipient) = history_shell(&mut boot, false);
+            let mut console = console();
+            let mut screen = drawing(40);
+            let line = "/model openai::openai-default\r";
+            deliver(&console, line);
+            for _ in line.chars() {
+                step(&mut shell, &mut console, &mut screen);
+            }
+            console.wake.send(Received::Wake).unwrap();
+            step(&mut shell, &mut console, &mut screen);
+            std::thread::sleep(HISTORY_QUIET);
+            deliver(&console, "\r");
+            console.wake.send(Received::Closed).unwrap();
+            step(&mut shell, &mut console, &mut screen);
+            assert!(!shell.conversation.modal());
+            assert!(shell
+                .conversation
+                .model_label()
+                .unwrap()
+                .contains("openai-default"));
+            assert!(recipient.requests().is_empty());
+        }
+
+        #[test]
+        fn turn_keys_frame_inner_close() {
+            single_key_reads(
+                "\x1b[200~before",
+                &["\x1b[200~inner\x1b[201~", "\x1b[A\r\x1b[201~"],
+            );
+        }
+
+        #[test]
+        fn turn_keys_frame_pasted_interrupt() {
+            single_key_reads("\x1b[200~before", &["\x03", "\x1b[A\r"]);
+        }
+
+        #[test]
+        fn turn_keys_frame_one_key() {
+            single_key_reads("", &["\x1b[A\r"]);
+        }
+
+        #[test]
+        fn turn_keys_frame_extra_bytes() {
+            single_key_reads(
+                "",
+                &[
+                    "\r\x1b[201~",
+                    "\x1b[A\x1b[20",
+                    "x\r",
+                    "\x1b[I\r",
+                    "\x1b[\rA",
+                ],
+            );
+        }
+
+        const READ_GAP: Duration = Duration::from_millis(400);
+
+        #[test]
+        fn turn_keys_frame_native_bytes() {
+            let mut console = console();
+            console.history_frame().unwrap();
+            let mut at = Instant::now() + READ_GAP;
+            for report in ["\x1b[I", "\x1b[<0;1;2M", "\x1b[8;24;80t", "\x00"] {
+                for text in [format!("\r{report}"), format!("{report}\r")] {
+                    let bytes = decode_utf8(&mut text.into_bytes());
+                    send_at(&console, console.frame, &bytes, at);
+                    console.wake.send(Received::Wake).unwrap();
+                    assert_eq!(console.next(None).unwrap(), None, "{bytes:?}");
+                    at += READ_GAP;
+                }
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_native_hold() {
+            for (middle, end) in [(400, 800), (30, 60), (10, 50), (10, 49)] {
+                let mut console = console();
+                console.history_frame().unwrap();
+                let at = Instant::now() + READ_GAP;
+                send_at(&console, 1, "\x1b[", at);
+                send_at(&console, 1, "13", at + Duration::from_millis(middle));
+                let last = at + Duration::from_millis(end);
+                send_at(&console, 1, "u", last);
+                if end >= 50 {
+                    send_at(&console, 1, "\r", last + Duration::from_millis(299));
+                    console.wake.send(Received::Wake).unwrap();
+                    assert_eq!(console.next(None).unwrap(), None, "{middle}, {end}");
+                    send_at(&console, 1, "\r", last + Duration::from_millis(599));
+                }
+                console.wake.send(Received::Closed).unwrap();
+                assert_eq!(
+                    console.next(None).unwrap(),
+                    Some(Event::Input(Input::Key(Key::Enter)))
+                );
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_native_stray_prefix() {
+            let mut console = console();
+            console.history_frame().unwrap();
+            let at = Instant::now() + READ_GAP;
+            send_at(&console, 1, "\x1b[", at);
+            send_at(&console, 1, "\r", at + READ_GAP);
+            console.wake.send(Received::Wake).unwrap();
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Enter)))
+            );
+        }
+
+        #[test]
+        fn turn_keys_frame_native_timeout() {
+            let mut console = console();
+            console.history_frame().unwrap();
+            let at = Instant::now() - READ_GAP;
+            console.history_ready = Some(at);
+            send_at(&console, 1, "\x1b[", at);
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            assert!(!console.parser.holding());
+            send_at(&console, 1, "200~", at + READ_GAP);
+            send_at(&console, 1, "\r", at + READ_GAP * 2);
+            send_at(&console, 1, "\x1b[201~", at + READ_GAP * 3);
+            console.wake.send(Received::Wake).unwrap();
+            assert_eq!(console.next(None).unwrap(), None);
+        }
+
+        #[test]
+        fn turn_keys_frame_native_launch_focus() {
+            let mut console = console();
+            let at = Instant::now() + READ_GAP;
+            send_at(&console, 1, "\x1b[A", at);
+            send_at(&console, 1, "\x1b[B\r", at + READ_GAP);
+            console.wake.send(Received::Closed).unwrap();
+            let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+            let answer = ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal);
+            assert!(answer.is_err());
+            assert!(format!("{:?}", terminal.backend().buffer()).contains("❯ Yes"));
+        }
+
+        fn launch_key_reads(opener: &str, dropped: &[&str], arrow: &[&str]) {
+            // Stop after each dropped read to inspect the last rendered focus.
+            for end in 1..=dropped.len() + 1 {
+                let mut launch = console();
+                deliver(&launch, opener);
+                let mut at = Instant::now() + PASTE_IDLE * 2;
+                for text in dropped.iter().take(end) {
+                    send_at(&launch, 1, text, at);
+                    at += READ_GAP;
+                }
+                // A rejected read starts the full quiet period again.
+                send_at(&launch, 1, "\r", at - Duration::from_millis(101));
+                if end > dropped.len() {
+                    at += READ_GAP;
+                    for text in arrow {
+                        send_at(&launch, 1, text, at);
+                    }
+                    send_at(&launch, 1, "\r", at + READ_GAP);
+                }
+                launch.wake.send(Received::Closed).unwrap();
+                let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+                let answer = ask_on(&mut launch, &Dialog::Transfer("openai"), &mut terminal);
+                if end > dropped.len() {
+                    assert!(matches!(answer, Ok(Answer::Proceed)));
+                } else {
+                    assert!(answer.is_err());
+                    assert!(format!("{:?}", terminal.backend().buffer()).contains("❯ No"));
+                }
+            }
+        }
+
+        fn single_key_reads(opener: &str, dropped: &[&str]) {
+            for arrow in [&["\x1b[A"][..], &["\x1b[", "A"]] {
+                launch_key_reads(opener, dropped, arrow);
+                for panel in ["transfer", "account", "switch"] {
+                    let mut console = console();
+                    let mut boot = Boot::default();
+                    let (mut shell, recipient) = history_shell(&mut boot, panel == "transfer");
+                    let line = match panel {
+                        "transfer" => "send\r",
+                        "switch" => "/model openai::openai-default\r",
+                        "account" => {
+                            shell.conversation.ask_about_saved_account();
+                            ""
+                        }
+                        _ => unreachable!(),
+                    };
+                    let mut screen = drawing(40);
+                    deliver(&console, &format!("{line}{opener}"));
+                    for _ in line.chars() {
+                        step(&mut shell, &mut console, &mut screen);
+                    }
+                    console.wake.send(Received::Wake).unwrap();
+                    step(&mut shell, &mut console, &mut screen);
+                    let (initial, moved) = if panel == "switch" {
+                        ("❯ 1. Yes", "❯ 2. No")
+                    } else {
+                        ("❯ No", "❯ Yes")
+                    };
+                    let focused = |shell: &Shell<'_>, focus| {
+                        shell
+                            .conversation
+                            .panel_at(120, 40)
+                            .unwrap()
+                            .iter()
+                            .any(|row| row.contains(focus))
+                    };
+                    let mut at = Instant::now() + PASTE_IDLE * 2;
+                    for text in dropped {
+                        send_at(&console, console.frame, text, at);
+                        console.wake.send(Received::Wake).unwrap();
+                        let event = shell
+                            .read_effects(&mut console, &mut screen, &mut false)
+                            .unwrap();
+                        assert!(focused(&shell, initial), "{panel}: {text:?}");
+                        assert!(event.is_none(), "{panel}: {text:?}");
+                        at += READ_GAP;
+                    }
+                    send_at(
+                        &console,
+                        console.frame,
+                        "\r",
+                        at - Duration::from_millis(101),
+                    );
+                    console.wake.send(Received::Wake).unwrap();
+                    assert!(shell
+                        .read_effects(&mut console, &mut screen, &mut false)
+                        .unwrap()
+                        .is_none());
+                    assert!(focused(&shell, initial));
+                    at += READ_GAP;
+                    for text in arrow {
+                        send_at(&console, console.frame, text, at);
+                    }
+                    console.wake.send(Received::Wake).unwrap();
+                    step(&mut shell, &mut console, &mut screen);
+                    assert!(focused(&shell, moved));
+                    step(&mut shell, &mut console, &mut screen);
+                    // Keep checking whole reads after a valid key has moved the focus.
+                    send_at(&console, console.frame, "\x1b[A\r", at + READ_GAP);
+                    console.wake.send(Received::Wake).unwrap();
+                    assert!(shell
+                        .read_effects(&mut console, &mut screen, &mut false)
+                        .unwrap()
+                        .is_none());
+                    assert!(focused(&shell, moved));
+                    send_at(&console, console.frame, "\r", at + READ_GAP * 2);
+                    console.wake.send(Received::Closed).unwrap();
+                    step(&mut shell, &mut console, &mut screen);
+                    assert!(!shell.conversation.modal());
+                    match panel {
+                        "transfer" => {
+                            shell.take_until(|s| !s.conversation.busy());
+                            assert_eq!(
+                                recipient.requests()[0].messages,
+                                [user("previous"), user("send")]
+                            );
+                        }
+                        "account" => {
+                            assert_eq!(shell.conversation.selected_account("openai"), Some("work"))
+                        }
+                        _ => assert!(shell
+                            .conversation
+                            .model_label()
+                            .unwrap()
+                            .contains("anthropic-default")),
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_paste() {
+            let mut answered = Vec::new();
+            for delay in [400, 2000] {
+                for panel in ["transfer", "account", "switch", "launch"] {
+                    let mut console = console();
+                    let mut boot = Boot::default();
+                    let (mut shell, _) = history_shell(&mut boot, panel == "transfer");
+                    let line = match panel {
+                        "transfer" => "send\r",
+                        "switch" => "/model openai::openai-default\r",
+                        "account" => {
+                            shell.conversation.ask_about_saved_account();
+                            ""
+                        }
+                        _ => "",
+                    };
+                    deliver(&console, &format!("{line}\x1b[200~before"));
+                    let mut screen = drawing(40);
+                    for _ in line.chars() {
+                        step(&mut shell, &mut console, &mut screen);
+                    }
+                    let tail = if panel == "switch" { "\r" } else { "\x1b[A\r" };
+                    let at = Instant::now() + Duration::from_millis(delay);
+                    send_at(&console, 1, &format!("{tail}\x1b[20"), at);
+                    send_at(&console, 1, "1~", at + Duration::from_millis(400));
+                    send_at(&console, 1, tail, at + Duration::from_millis(600));
+                    if panel == "launch" {
+                        send_at(&console, 1, "\r", at + Duration::from_secs(1));
+                        console.wake.send(Received::Closed).unwrap();
+                        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+                        if !matches!(
+                            ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal),
+                            Ok(Answer::Erase(_))
+                        ) {
+                            answered.push((panel, delay));
+                        }
+                    } else {
+                        console.wake.send(Received::Wake).unwrap();
+                        while shell
+                            .read_effects(&mut console, &mut screen, &mut false)
+                            .unwrap()
+                            .is_some()
+                        {
+                            if !shell.conversation.modal() {
+                                answered.push((panel, delay));
+                                break;
+                            }
+                        }
+                        assert_eq!(shell.composer.draft().text(), "");
+                    }
+                }
+            }
+            assert!(answered.is_empty(), "{answered:?}");
+        }
+
+        #[test]
+        fn turn_keys_frame_split_opener() {
+            let opener = "\x1b[200~";
+            for split in 1..opener.len() {
+                let mut console = console();
+                deliver(&console, &opener[..split]);
+                console.history_frame().unwrap();
+                let at = Instant::now() + Duration::from_secs(2);
+                send_at(&console, console.frame, &opener[split..], at);
+                let at = at + HISTORY_QUIET;
+                send_at(&console, console.frame, "\r", at);
+                send_at(&console, console.frame, "\x1b[A\r\x1b[201~", at);
+                console.wake.send(Received::Wake).unwrap();
+                assert_eq!(console.next(None).unwrap(), None, "split at {split}");
+                send_at(&console, console.frame, "\r", at + HISTORY_QUIET);
+                console.wake.send(Received::Closed).unwrap();
+                assert_eq!(
+                    console.next(None).unwrap(),
+                    Some(Event::Input(Input::Key(Key::Enter))),
+                    "split at {split}"
+                );
+                assert!(!console.queued());
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_abandoned_paste() {
+            let mut console = console();
+            deliver(&console, "\x1b[200~before");
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.history_frame().unwrap();
+            let at = Instant::now() + PASTE_IDLE * 2;
+            send_at(&console, 1, "\x03", at);
+            send_at(&console, 1, "\r", at + Duration::from_millis(299));
+            send_at(&console, 1, "\x1b[B", at + Duration::from_millis(599));
+            send_at(&console, 1, "\r", at + Duration::from_millis(900));
+            console.wake.send(Received::Closed).unwrap();
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Down)))
+            );
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Enter)))
+            );
+        }
+
+        #[test]
+        fn turn_keys_frame_narrow() {
+            let mut boot = Boot::default();
+            let (mut shell, _) = history_shell(&mut boot, false);
+            shell.conversation.ask_about_saved_account();
+            let mut screen = drawing(40);
+            let Screen::Fullscreen(terminal) = &mut screen.screen else {
+                unreachable!()
+            };
+            terminal.backend_mut().resize(8, 40);
+            let mut console = console();
+            console.wake.send(Received::Wake).unwrap();
+            step(&mut shell, &mut console, &mut screen);
+            assert!(shell.conversation.undrawn_prompt());
+        }
+
+        #[test]
+        fn turn_keys_frame_refuse_clipped() {
+            let mut boot = Boot::default();
+            let (mut shell, recipient) = history_shell(&mut boot, false);
+            shell.conversation.ask_about_saved_account();
+            let mut console = console();
+            let mut screen = drawing(2);
+            console.wake.send(Received::Wake).unwrap();
+            step(&mut shell, &mut console, &mut screen);
+            deliver(&console, "\x1b.");
+            console.wake.send(Received::Wake).unwrap();
+            step(&mut shell, &mut console, &mut screen);
+            assert!(shell.conversation.modal());
+            let at = Instant::now() + HISTORY_QUIET;
+            for key in ["\x1b[A", "\r", "\x1b"] {
+                send_at(&console, console.frame, key, at);
+            }
+            close_later(&console);
+            for _ in 0..2 {
+                step(&mut shell, &mut console, &mut screen);
+                assert!(shell.conversation.modal());
+            }
+            step(&mut shell, &mut console, &mut screen);
+            assert!(!shell.conversation.modal());
+            assert_ne!(recipient.logins().last().unwrap(), "synthetic");
+        }
+
+        /// The size changes between drawing and acting, without a Resize event.
+        struct Resizing(Size, Size);
+
+        impl Backend for Resizing {
+            fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
+            where
+                I: Iterator<Item = (u16, u16, &'a Cell)>,
+            {
+                if content.count() != 0 {
+                    self.0 = self.1;
+                }
+                Ok(())
+            }
+            fn hide_cursor(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn show_cursor(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn get_cursor_position(&mut self) -> io::Result<Position> {
+                Ok(Position::default())
+            }
+            fn set_cursor_position<P: Into<Position>>(&mut self, _: P) -> io::Result<()> {
+                Ok(())
+            }
+            fn clear(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn clear_region(&mut self, _: ratatui::backend::ClearType) -> io::Result<()> {
+                Ok(())
+            }
+            fn size(&self) -> io::Result<Size> {
+                Ok(self.0)
+            }
+            fn window_size(&mut self) -> io::Result<WindowSize> {
+                Ok(WindowSize {
+                    columns_rows: self.0,
+                    pixels: Size::default(),
+                })
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_size_at_key() {
+            for after in [Size::new(120, 2), Size::new(119, 40), Size::new(120, 40)] {
+                let mut boot = Boot::default();
+                let (mut shell, _) = history_shell(&mut boot, false);
+                shell.conversation.ask_about_saved_account();
+                let mut console = console();
+                let terminal = Terminal::new(Resizing(Size::new(120, 40), after)).unwrap();
+                let mut screen = Drawing {
+                    screen: Screen::Fullscreen(Box::new(terminal)),
+                    shown: None,
+                    message: None,
+                    printed: 0,
+                };
+                if after == Size::new(120, 40) {
+                    // A transient resize, already restored when the shell looks.
+                    console.wake.send(Received::Resize).unwrap();
+                    step(&mut shell, &mut console, &mut screen);
+                }
+                send_at(&console, 1, "\r", Instant::now() + Duration::from_secs(1));
+                console.wake.send(Received::Wake).unwrap();
+                step(&mut shell, &mut console, &mut screen);
+                assert!(shell.conversation.modal(), "{after:?}");
+                console.wake.send(Received::Wake).unwrap();
+                step(&mut shell, &mut console, &mut screen);
+                assert_eq!(console.frame, 2);
+            }
+        }
+
+        // Allow a lone Escape to expire, but bound the wait if it goes missing.
+        fn close_later(console: &Console) {
+            let wake = console.wake.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(2));
+                let _ = wake.send(Received::Closed);
+            });
+        }
+
+        #[test]
+        fn turn_keys_frame_launch_grow() {
+            let mut console = console();
+            let reader = console.reader.clone();
+            let wake = console.wake.clone();
+            // Only the idle poll can publish the second frame. Send no input until then.
+            let keys = std::thread::spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(2);
+                while reader.lock().unwrap().frame < 2 {
+                    if Instant::now() >= deadline {
+                        wake.send(Received::Closed).unwrap();
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                std::thread::sleep(HISTORY_QUIET);
+                for key in ["\x1b[A", "\r"] {
+                    let mut units = key.encode_utf16().collect();
+                    assert!(reader::send_text(&mut units, &wake, 2, 0));
+                }
+                let _ = wake.send(Received::Closed);
+            });
+            let mut terminal = Terminal::with_options(
+                Resizing(Size::new(8, 2), Size::new(120, 40)),
+                TerminalOptions {
+                    viewport: Viewport::Inline(6),
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal).unwrap(),
+                Answer::Proceed
+            ));
+            keys.join().unwrap();
+            assert_eq!(console.frame, 2);
+        }
+
+        #[test]
+        fn turn_keys_frame_launch_resize() {
+            let mut console = console();
+            let now = Instant::now();
+            console.wake.send(Received::Resize).unwrap();
+            send_at(&console, 1, "\x1b[A", now + Duration::from_millis(500));
+            send_at(&console, 1, "\r", now + Duration::from_millis(500));
+            console.wake.send(Received::Resize).unwrap();
+            send_at(&console, 3, "\r", now + Duration::from_secs(1));
+            console.wake.send(Received::Closed).unwrap();
+            let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+            assert!(matches!(
+                ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal),
+                Ok(Answer::Erase(_))
+            ));
+        }
+
+        #[test]
+        fn turn_keys_frame_launch_clipped() {
+            for (width, height) in [(8, 40), (120, 2)] {
+                let mut console = console();
+                let at = Instant::now() + Duration::from_millis(500);
+                for key in ["\x1b[A", "\r", "\x03", "\x03", "\x1b"] {
+                    send_at(&console, 1, key, at);
+                }
+                close_later(&console);
+                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                assert!(matches!(
+                    ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal),
+                    Ok(Answer::Erase(ending)) if ending.code == 0
+                ));
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_clipped() {
+            let mut boot = Boot::default();
+            let (mut shell, recipient) = history_shell(&mut boot, true);
+            let mut console = console();
+            let mut screen = drawing(2);
+            deliver(&console, "send\r");
+            for _ in "send\r".chars() {
+                step(&mut shell, &mut console, &mut screen);
+            }
+            assert_eq!(console.frame, 0);
+            for round in 1..=2 {
+                let Screen::Fullscreen(terminal) = &mut screen.screen else {
+                    unreachable!()
+                };
+                terminal.backend_mut().resize(120, 2);
+                console.wake.send(Received::Wake).unwrap();
+                step(&mut shell, &mut console, &mut screen);
+                assert!(shell.conversation.undrawn_prompt());
+                assert!(recipient.requests().is_empty());
+                let clipped = console.frame;
+                send_at(&console, clipped, "\x1b[A", Instant::now() + HISTORY_QUIET);
+                send_at(&console, clipped, "\r", Instant::now() + HISTORY_QUIET);
+                console.wake.send(Received::Wake).unwrap();
+                step(&mut shell, &mut console, &mut screen);
+                step(&mut shell, &mut console, &mut screen);
+                assert!(shell.conversation.undrawn_prompt());
+                let Screen::Fullscreen(terminal) = &mut screen.screen else {
+                    unreachable!()
+                };
+                terminal.backend_mut().resize(120, 40);
+                deliver(&console, "\x1b[A\r");
+                step(&mut shell, &mut console, &mut screen);
+                assert_eq!(console.frame, clipped + 1);
+                assert_eq!(console.frame, round * 2);
+                assert_eq!(
+                    shell.conversation.history_frame(),
+                    Some(PromptFrame::Visible)
+                );
+                deliver(&console, "\x1b[A\r");
+                console.wake.send(Received::Wake).unwrap();
+                step(&mut shell, &mut console, &mut screen);
+                assert!(shell.conversation.modal());
+                assert!(recipient.requests().is_empty());
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_launch() {
+            let mut console = console();
+            let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+            deliver(&console, "\x1bO");
+            let now = Instant::now();
+            send_at(&console, 1, "\x1b[200~\x1b[A\r\x1b[201~", now);
+            send_at(&console, 1, "\x1b[B\r", now + Duration::from_millis(150));
+            send_at(&console, 1, "\r", now + Duration::from_millis(500));
+            console.wake.send(Received::Closed).unwrap();
+            assert!(matches!(
+                ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal).unwrap(),
+                Answer::Erase(_)
+            ));
+        }
+
+        #[test]
+        fn turn_keys_frame_picker_down() {
+            for (prefix, tail) in [("\x1b[", "B"), ("\x1b[1;", "2B"), ("\x1b[1;", "2C")] {
+                let mut console = console();
+                deliver(&console, &format!("\r{prefix}"));
+                assert_eq!(
+                    console.next(None).unwrap(),
+                    Some(Event::Input(Input::Key(Key::Enter)))
+                );
+                console.first_frame().unwrap();
+                deliver(&console, &format!("{tail}x"));
+                assert_eq!(
+                    console.next(Some(Instant::now())).unwrap(),
+                    Some(Event::Input(Input::Key(Key::Char('x'))))
+                );
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_startup_digit() {
+            let mut console = console();
+            deliver(&console, "\x1b[");
+            console.first_frame().unwrap();
+            deliver(&console, "13u2");
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('2'))))
+            );
+        }
+
+        #[test]
+        fn turn_keys_frame_picker_paste() {
+            let mut console = console();
+            deliver(&console, "\x1bO");
+            console.first_frame().unwrap();
+            deliver(&console, "\x1b[200~a\rb\x1b[201~");
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Paste("a\rb".into())))
+            );
+        }
+
+        #[test]
+        fn turn_keys_frame_picker_invalid() {
+            for prefix in ["\x1b[1;", "\x1bO", "\x1b"] {
+                for (text, key) in [
+                    ("é", Key::Char('é')),
+                    ("\x1b[B\r", Key::Down),
+                    ("\x03", Key::CtrlC),
+                ] {
+                    let mut console = console();
+                    deliver(&console, prefix);
+                    console.first_frame().unwrap();
+                    deliver(&console, text);
+                    assert_eq!(
+                        console.next(Some(Instant::now())).unwrap(),
+                        Some(Event::Input(Input::Key(key))),
+                        "{prefix:?} followed by {text:?}"
+                    );
+                    if key == Key::Down {
+                        assert_eq!(
+                            console.next(Some(Instant::now())).unwrap(),
+                            Some(Event::Input(Input::Key(Key::Enter)))
+                        );
+                        assert!(!console.before_prompt());
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_picker_expiry() {
+            for prefix in ["\x1b", "\x1b[1;", "\x1bO", "\x1b[20"] {
+                for queued in [false, true] {
+                    let mut console = console();
+                    send_at(&console, 0, prefix, Instant::now() - ESCAPE_HOLD * 2);
+                    if !queued {
+                        assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+                    }
+                    console.first_frame().unwrap();
+                    console.first_frame().unwrap();
+                    deliver(&console, "x");
+                    assert_eq!(
+                        console.next(Some(Instant::now())).unwrap(),
+                        Some(Event::Input(Input::Key(Key::Char('x')))),
+                        "{prefix:?} queued={queued}"
+                    );
+                }
+            }
+        }
+
+        fn across_question(prefix: &str) -> Console {
+            let mut console = console();
+            deliver(&console, prefix);
+            assert!(!console.draw_prompt(|| panic!("early")).unwrap());
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.prompt_deadline = Some(Instant::now());
+            assert!(console.draw_prompt(|| Ok(())).unwrap());
+            console
+        }
+
+        #[test]
+        fn turn_keys_frame_question_fresh() {
+            for (prefix, text, input) in [
+                ("\x1b[1;", "\x1b[B\r", Input::Key(Key::Down)),
+                ("\x1b[1;", "\x03", Input::Key(Key::CtrlC)),
+                ("\x1bO", "\x1b", Input::Key(Key::Esc)),
+                (
+                    "\x1bO",
+                    "\x1b[200~a\rb\x1b[201~",
+                    Input::Paste("a\rb".into()),
+                ),
+                ("\x1b[1;", "é", Input::Key(Key::Char('é'))),
+            ] {
+                let mut console = across_question(prefix);
+                deliver(&console, text);
+                let until = Instant::now() + ESCAPE_HOLD * 2;
+                assert_eq!(
+                    console.next(Some(until)).unwrap(),
+                    Some(Event::Input(input))
+                );
+                assert!(!console.before_prompt());
+                if text.ends_with('\r') {
+                    assert_eq!(
+                        console.next(Some(until)).unwrap(),
+                        Some(Event::Input(Input::Key(Key::Enter)))
+                    );
+                    assert!(!console.before_prompt());
+                }
+            }
+        }
+
+        #[test]
+        fn turn_keys_frame_question_unicode() {
+            let mut console = across_question("\x1b[1;");
+            let mut units = vec![0xd83d];
+            assert!(reader::send_text(&mut units, &console.wake, 1, 0));
+            units.push(0xde00);
+            assert!(reader::send_text(&mut units, &console.wake, 1, 1));
+            assert_eq!(
+                console.next(Some(Instant::now() + ESCAPE_HOLD)).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('😀'))))
+            );
+            assert!(!console.before_prompt());
+        }
+
+        #[test]
+        fn turn_keys_frame_question_expiry() {
+            let mut console = across_question("\x1b[1;");
+            assert_eq!(
+                console
+                    .next(Some(Instant::now() + ESCAPE_HOLD * 2))
+                    .unwrap(),
+                None
+            );
+            deliver(&console, "x");
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('x'))))
+            );
+            assert!(!console.before_prompt());
+        }
+
+        #[test]
+        fn turn_keys_frame_permission_digit() {
+            use crate::adapters::input::tui::tests::recorded_permission;
+            let mut boot = Boot::default();
+            let (mut shell, record) = recorded_permission(&mut boot);
+            let mut console = console();
+            let mut screen = drawing(40);
+            deliver(&console, "\x1b[1;");
+            shell.draw_prompt(&mut console, &mut screen).unwrap();
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.prompt_deadline = Some(Instant::now());
+            shell.draw_prompt(&mut console, &mut screen).unwrap();
+            // Complete the old sequence within its hold, then choose Yes once.
+            deliver(&console, "1Bx\r");
+            take(&mut console, &mut shell);
+            assert!(!console.before_prompt());
+            assert!(shell.conversation.modal());
+            take(&mut console, &mut shell);
+            assert!(!shell.conversation.modal());
+            shell.take_until(|s| !s.conversation.busy());
+            assert_eq!(record.ran(), ["ping -n 1 127.0.0.1"]);
+            assert!(record.rules().is_empty());
         }
 
         #[test]
@@ -1604,11 +2725,16 @@ mod reader {
 
     pub fn available() -> io::Result<usize> {
         let mut count: libc::c_int = 0;
-        // SAFETY: FIONREAD writes a single integer to count.
-        if unsafe { libc::ioctl(libc::STDIN_FILENO, libc::FIONREAD, &mut count) } < 0 {
-            return Err(io::Error::last_os_error());
+        loop {
+            // SAFETY: FIONREAD writes a single integer to count.
+            if unsafe { libc::ioctl(libc::STDIN_FILENO, libc::FIONREAD, &mut count) } >= 0 {
+                return Ok(count as usize);
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
         }
-        Ok(count as usize)
     }
 
     pub fn spawn(sender: Sender<Received>, reader: Arc<Mutex<Reader>>) {
@@ -1639,6 +2765,9 @@ mod reader {
             // SAFETY: count is bounded by the buffer. Avoid stdin's read-ahead,
             // which would hide unread bytes from FIONREAD.
             let read = unsafe { libc::read(stdin.fd, buffer.as_mut_ptr().cast(), count) };
+            if read < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
             if read <= 0 {
                 return;
             }

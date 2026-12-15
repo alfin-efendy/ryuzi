@@ -43,6 +43,8 @@ oxiarc-lzw = "0.4.2"
 [target.'cfg(unix)'.dependencies]
 # Poll and count raw terminal bytes at a screen handoff.
 libc = "0.2"
+# Remember even a transient resize while waiting for history consent.
+signal-hook = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.5.0"

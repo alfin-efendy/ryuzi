@@ -69,38 +69,94 @@ const PASTE_END: &str = "\x1b[201~";
 pub struct Parser {
     pending: String,
     paste: Option<String>,
-    discard_paste: bool,
+    discarding: bool,
+    expired_sequence: bool,
 }
 
 impl Parser {
-    /// Input from an earlier screen can still be inside a bracketed paste, or
-    /// even inside its opening marker. Never turn its suffix into keystrokes.
+    /// Finish parsing the old screen's last sequence, including a possible
+    /// bracketed paste, without reporting it or retaining the paste body.
     pub fn discard(&mut self) {
         if let Some(paste) = &mut self.paste {
             paste.clear();
-        } else if !PASTE_START.starts_with(&self.pending) {
-            self.pending.clear();
         }
-        self.discard_paste = self.paste.is_some() || !self.pending.is_empty();
+        self.discarding = self.paste.is_some() || !self.pending.is_empty();
+    }
+
+    /// Forget the key, but still reject a late sequence tail and track paste markers.
+    pub fn expire_history(&mut self) {
+        self.expired_sequence = self.in_sequence();
+        self.discard_history("");
+    }
+
+    /// During history consent's quiet period only paste delimiters matter.
+    /// Keep at most a partial delimiter, even for an unbounded paste.
+    pub fn discard_history(&mut self, text: &str) {
+        // Parameter bytes can be followed by a final byte in yet another read.
+        self.expired_sequence &= text.bytes().all(|byte| (0x20..=0x3f).contains(&byte));
+        self.pending.push_str(text);
+        let mut rest = self.pending.as_str();
+        loop {
+            let open = self.paste.is_some();
+            let marker = if open { PASTE_END } else { PASTE_START };
+            let Some((_, after)) = rest.split_once(marker) else {
+                let keep = partial_suffix(rest, marker);
+                self.pending.drain(..self.pending.len() - keep);
+                self.discard();
+                return;
+            };
+            self.paste = (!open).then(String::new);
+            rest = after;
+        }
+    }
+
+    /// A delayed read can itself finish an opener split by publication.
+    /// Unrelated fresh keys must still break a stale escape prefix.
+    pub fn continues_history(&self, text: &str) -> bool {
+        self.paste.is_some()
+            || (self.expired_sequence && matches!(text.as_bytes().first(), Some(0x20..=0x7e)))
+            || (!self.pending.is_empty()
+                && PASTE_START
+                    .strip_prefix(&self.pending)
+                    .is_some_and(|rest| text.starts_with(rest) || rest.starts_with(text)))
+    }
+
+    /// Consent needs the entire read, including bytes the normal parser ignores.
+    /// A discarded prefix can only continue a paste (checked by the caller).
+    pub fn history_key(&mut self, text: &str, partial: bool) -> Option<Key> {
+        if self.discarding || self.expired_sequence {
+            *self = Self::default();
+        }
+        self.pending.push_str(text);
+        // The general CSI parser tolerates stray controls in its parameters.
+        let malformed = self
+            .pending
+            .strip_prefix("\x1b[")
+            .is_some_and(|body| !body.bytes().all(|byte| (0x20..=0x7e).contains(&byte)));
+        if !partial && !malformed {
+            match next(&self.pending) {
+                Parsed::Done(n, Some(Token::Key(key))) if n == self.pending.len() => {
+                    self.pending.clear();
+                    return Some(key);
+                }
+                Parsed::Incomplete => return None,
+                _ => {}
+            }
+        }
+        self.discard_history("");
+        None
     }
 
     /// Adds `text` and returns every input it completes.
     pub fn push(&mut self, text: &str) -> Vec<Input> {
-        if self.discard_paste && self.paste.is_none() {
-            let rest = &PASTE_START[self.pending.len()..];
-            if !text.starts_with(rest) && !rest.starts_with(text) {
-                self.pending.clear();
-                self.discard_paste = false;
-            }
-        }
         self.pending.push_str(text);
         let mut inputs = Vec::new();
         loop {
             if let Some(paste) = &mut self.paste {
                 match self.pending.find(PASTE_END) {
                     Some(end) => {
-                        if self.discard_paste {
-                            self.discard_paste = false;
+                        if self.discarding {
+                            self.discarding = false;
                             self.paste = None;
                         } else {
                             paste.push_str(&self.pending[..end]);
@@ -113,7 +169,7 @@ impl Parser {
                         // Keep what could be the start of the end marker.
                         let keep = partial_suffix(&self.pending, PASTE_END);
                         let take = self.pending.len() - keep;
-                        if !self.discard_paste {
+                        if !self.discarding {
                             paste.push_str(&self.pending[..take]);
                         }
                         self.pending.drain(..take);
@@ -126,10 +182,11 @@ impl Parser {
                 Parsed::Done(length, parsed) => {
                     self.pending.drain(..length);
                     match parsed {
-                        Some(Token::Key(key)) => inputs.push(Input::Key(key)),
+                        Some(Token::Key(key)) if !self.discarding => inputs.push(Input::Key(key)),
                         Some(Token::PasteStart) => self.paste = Some(String::new()),
-                        None => {}
+                        _ => {}
                     }
+                    self.discarding &= self.paste.is_some();
                 }
             }
         }
@@ -137,12 +194,51 @@ impl Parser {
 
     /// Whether a lone ESC or the start of a sequence is waiting for more text.
     pub fn holding(&self) -> bool {
-        !self.discard_paste && self.paste.is_none() && !self.pending.is_empty()
+        !self.discarding && self.prefix()
+    }
+
+    pub fn in_sequence(&self) -> bool {
+        self.holding() && self.pending.len() > 1
+    }
+
+    /// Includes a discarded prefix, but not a partial end marker inside a paste.
+    pub fn prefix(&self) -> bool {
+        self.paste.is_none() && !self.pending.is_empty()
+    }
+
+    /// Finish only the old key. In particular, never let the ordinary malformed
+    /// CSI fallback replay its parameters, or let SS3 eat a new Escape.
+    pub fn finish_prefix(&mut self, text: &str) -> usize {
+        let mut used = 0;
+        for byte in text.bytes() {
+            let complete = match (self.pending.as_str(), byte) {
+                ("\x1b", b'[' | b'O') => false,
+                ("\x1b", c) if c.is_ascii_alphanumeric() => true,
+                ("\x1bO", 0x40..=0x7e) => true,
+                (csi, 0x20..=0x7e) if csi.starts_with("\x1b[") => byte >= 0x40,
+                _ => {
+                    *self = Self::default();
+                    break;
+                }
+            };
+            self.pending.push(char::from(byte));
+            used += 1;
+            if complete {
+                if self.pending == PASTE_START {
+                    self.paste = Some(String::new());
+                } else {
+                    self.discarding = false;
+                }
+                self.pending.clear();
+                break;
+            }
+        }
+        used
     }
 
     /// A key or paste begun on the current screen still belongs to it.
     pub fn incomplete(&self) -> bool {
-        self.holding() || (self.paste.is_some() && !self.discard_paste)
+        self.holding() || (self.paste.is_some() && !self.discarding)
     }
 
     pub fn pasting(&self) -> bool {

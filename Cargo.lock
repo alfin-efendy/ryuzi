@@ -1393,6 +1393,7 @@ dependencies = [
  "rustix 1.1.6",
  "rustls",
  "serde_json",
+ "signal-hook",
  "time",
  "tokio",
  "unicode-segmentation",

@@ -44,6 +44,13 @@ use crate::domain::session::{Choice, Consent, Denied, Login, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PromptFrame {
+    Pending,
+    Clipped,
+    Visible,
+}
+
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
 /// The Session's journal, shared with the thread that runs a Turn.
@@ -1647,6 +1654,7 @@ enum Panel {
         focus: usize,
     },
     Transfer {
+        drawn: PromptFrame,
         prompt: Message,
         invocation: Option<Invocation>,
         line: String,
@@ -1654,6 +1662,7 @@ enum Panel {
         confirm: bool,
     },
     Account {
+        drawn: PromptFrame,
         line: String,
         provider: String,
         label: String,
@@ -1692,6 +1701,7 @@ enum Panel {
 /// The consent panel: the selection waiting for an answer, the command line that made it, the
 /// target Provider's name, and the focused choice.
 struct Switch {
+    drawn: PromptFrame,
     consent: Consent,
     line: String,
     selector: String,
@@ -1942,6 +1952,24 @@ impl Conversation {
         }
     }
 
+    #[cfg(all(test, windows))]
+    pub(super) fn selected_account(&self, provider: &str) -> Option<&str> {
+        self.chat.selected_account(provider)
+    }
+
+    #[cfg(test)]
+    pub(super) fn ask_about_saved_account(&mut self) {
+        assert!(self
+            .select_saved(
+                "/account openai work",
+                "openai",
+                "work",
+                Credential::api_key("synthetic"),
+                None,
+            )
+            .is_none());
+    }
+
     fn select_saved(
         &mut self,
         line: &str,
@@ -1960,6 +1988,7 @@ impl Conversation {
             return Some(self.activate_account(provider, label, key));
         }
         self.panel = Some(Panel::Account {
+            drawn: PromptFrame::Pending,
             line: line.into(),
             provider: provider.into(),
             label: label.into(),
@@ -2445,7 +2474,20 @@ impl Conversation {
             Some(Panel::Permission(prompt)) => !prompt.drawn,
             Some(Panel::Collect(dialog)) => !dialog.drawn,
             Some(Panel::Plan(dialog)) => !dialog.drawn,
-            _ => false,
+            _ => matches!(
+                self.history_frame(),
+                Some(PromptFrame::Pending | PromptFrame::Clipped)
+            ),
+        }
+    }
+
+    /// A transfer decision suspends the submission or selection. Unlike a
+    /// running Turn's question, it has no composer to defer input to.
+    pub fn history_frame(&self) -> Option<PromptFrame> {
+        match &self.panel {
+            Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => Some(*drawn),
+            Some(Panel::Switch(switch)) => Some(switch.drawn),
+            _ => None,
         }
     }
 
@@ -2474,14 +2516,19 @@ impl Conversation {
 
     /// A /tui command read before the old frame may have deferred its question.
     pub fn renderer_changed(&mut self) {
-        Self::clear_drawn(self.panel.as_mut());
-        Self::clear_drawn(self.running.as_mut().and_then(|r| r.waiting.as_mut()));
+        Self::set_drawn(self.panel.as_mut(), PromptFrame::Pending);
+        Self::set_drawn(
+            self.running.as_mut().and_then(|r| r.waiting.as_mut()),
+            PromptFrame::Pending,
+        );
     }
 
-    fn clear_drawn(panel: Option<&mut Panel>) {
+    fn set_drawn(panel: Option<&mut Panel>, value: PromptFrame) {
         match panel {
-            Some(Panel::Permission(prompt)) => prompt.drawn = false,
-            Some(Panel::Collect(dialog)) => dialog.drawn = false,
+            Some(Panel::Permission(prompt)) => prompt.drawn = value == PromptFrame::Visible,
+            Some(Panel::Collect(dialog)) => dialog.drawn = value == PromptFrame::Visible,
+            Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => *drawn = value,
+            Some(Panel::Switch(switch)) => switch.drawn = value,
             Some(Panel::Plan(dialog)) => dialog.invalidate(),
             _ => {}
         }
@@ -2491,7 +2538,10 @@ impl Conversation {
         if self.panel.is_some() {
             // Earlier input can open a panel over an already drawn question.
             // Once it closes, the question needs a new frame to take keys.
-            Self::clear_drawn(self.running.as_mut().and_then(|r| r.waiting.as_mut()));
+            Self::set_drawn(
+                self.running.as_mut().and_then(|r| r.waiting.as_mut()),
+                PromptFrame::Pending,
+            );
         } else {
             self.panel = self
                 .running
@@ -2533,6 +2583,10 @@ impl Conversation {
             }
             _ => {}
         }
+    }
+
+    pub fn prompt_frame(&mut self, frame: PromptFrame) {
+        Self::set_drawn(self.panel.as_mut(), frame);
     }
 
     /// The first frame offering Ctrl+B for this call has reached the terminal.
@@ -3443,6 +3497,7 @@ impl Conversation {
             Ok(Choice::Confirm(consent)) => {
                 let name = self.chat.name(&consent.target.provider).unwrap_or_default();
                 self.panel = Some(Panel::Switch(Switch {
+                    drawn: PromptFrame::Pending,
                     name: name.to_owned(),
                     consent,
                     line,
@@ -3581,6 +3636,7 @@ impl Conversation {
             (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
             (Err(Denied::OtherProvider { .. }), _) if self.chat.pending_combo().is_some() => {
                 self.panel = Some(Panel::Transfer {
+                    drawn: PromptFrame::Pending,
                     prompt,
                     invocation,
                     line,

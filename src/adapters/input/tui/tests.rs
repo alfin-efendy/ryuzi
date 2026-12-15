@@ -344,7 +344,7 @@ impl Shell<'_> {
     }
 
     /// Takes the running Turn's events, with no frame drawn, until `done` holds.
-    fn take_until(&mut self, done: impl Fn(&Shell) -> bool) {
+    pub(super) fn take_until(&mut self, done: impl Fn(&Shell) -> bool) {
         let until = Instant::now() + Duration::from_secs(10);
         while !done(self) {
             assert!(Instant::now() < until, "timed out: {:#?}", self.screen());
@@ -413,7 +413,7 @@ impl Shell<'_> {
     }
 }
 
-fn user(text: &str) -> Message {
+pub(super) fn user(text: &str) -> Message {
     Message::User(text.into())
 }
 
@@ -3699,7 +3699,7 @@ fn put_file(files: &Files, path: &Path, content: &[u8]) {
 
 /// What a tool shell recorded: the requests, the commands run, the rules saved and its files;
 /// and where the test ends its background commands.
-struct ToolRecord {
+pub(super) struct ToolRecord {
     provider: Arc<Recording>,
     judgement: crate::application::tools::SharedJudgement,
     ran: Arc<Mutex<Vec<String>>>,
@@ -3709,7 +3709,7 @@ struct ToolRecord {
 }
 
 impl ToolRecord {
-    fn ran(&self) -> Vec<String> {
+    pub(super) fn ran(&self) -> Vec<String> {
         self.ran.lock().unwrap().clone()
     }
 
@@ -3723,7 +3723,7 @@ impl ToolRecord {
         self.ended.lock().unwrap().push((task.to_owned(), code));
     }
 
-    fn rules(&self) -> Vec<String> {
+    pub(super) fn rules(&self) -> Vec<String> {
         self.rules.lock().unwrap().clone()
     }
 }
@@ -5491,11 +5491,62 @@ fn ping_turns(after: &str) -> Vec<Vec<Content>> {
     vec![vec![ping], text(after)]
 }
 
+pub(super) fn history_shell(boot: &mut Boot, combo: bool) -> (Shell<'_>, Arc<Recording>) {
+    let recipient = openai().shared();
+    let mut chat = chat(&[anthropic().shared(), recipient.clone()]);
+    if combo {
+        let settings = serde_json::json!({
+            "combos":{"team":{"strategy":"priority","targets":[
+                {"provider":"openai","model":"openai-default","account":"work"}
+            ]}}
+        });
+        let combo = crate::application::combo::parse_combos(&settings)
+            .unwrap()
+            .remove("team")
+            .unwrap();
+        chat.select_combo(combo, vec![Credential::api_key(OPENAI_KEY)])
+            .unwrap();
+    } else {
+        chat.login("anthropic").unwrap();
+        chat.login("openai").unwrap();
+    }
+    chat.restore(vec![user("previous")]);
+    (shell(boot, talk(chat).0), recipient)
+}
+
+#[test]
+fn turn_keys_frame_classic() {
+    for command in ["send", "/model openai::openai-default", ""] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = history_shell(&mut boot, command == "send");
+        if command.is_empty() {
+            shell.conversation.ask_about_saved_account();
+        } else {
+            shell.enter(command);
+        }
+        for width in [8, WIDTH] {
+            let (shown, frame) = shell.frame(None, width, HEIGHT);
+            let rows = view::classic_frame(width, HEIGHT, &frame);
+            assert_eq!(rows, shown.panel.unwrap());
+            // With the cursor below the choices, only the rule may scroll off.
+            assert_eq!(history_fits(&rows, width, HEIGHT - 1), width == WIDTH);
+            assert!(!history_fits(&rows, width, rows.len() - 2));
+            if width == WIDTH {
+                assert!(history_fits(&rows, width, rows.len() - 1));
+            }
+        }
+    }
+}
+
 pub(super) fn permission_shell(boot: &mut Boot) -> Shell<'_> {
-    let (mut shell, _) = tool_shell(boot, ping_turns("Done."), Policy::default(), None);
+    recorded_permission(boot).0
+}
+
+pub(super) fn recorded_permission(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
+    let (mut shell, record) = tool_shell(boot, ping_turns("Done."), Policy::default(), None);
     shell.enter("Ping it.");
     shell.take_until(|s| s.conversation.undrawn_prompt());
-    shell
+    (shell, record)
 }
 
 pub(super) fn question_shell(boot: &mut Boot) -> Shell<'_> {
@@ -5685,7 +5736,7 @@ fn plan_dialog_changed_area() {
             let mut boot = Boot::default();
             let mut shell = plan_dialog_shell(&mut boot);
             if classic {
-                let mut drawing = Drawing {
+                let mut drawing: Drawing = Drawing {
                     screen: Screen::Classic(0),
                     message: None,
                     shown: None,

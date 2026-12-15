@@ -31,7 +31,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use ratatui::backend::CrosstermBackend;
+use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
@@ -57,7 +57,7 @@ use crate::domain::permission::{self, Kind, Mode, Places, Policy, Rule, Source};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
-use conversation::{Conversation, Pin, Save, SaveRule, SharedActions};
+use conversation::{Conversation, Pin, PromptFrame, Save, SaveRule, SharedActions};
 use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
@@ -929,6 +929,16 @@ fn quit(code: u8) -> Ending {
     }
 }
 
+/// The rule may scroll off the top in the shell. Every other row must
+/// survive exactly as laid out, including the recipient and both choices.
+fn history_fits(rows: &[String], width: usize, available: usize) -> bool {
+    available >= rows.len().saturating_sub(1)
+        && rows
+            .iter()
+            .skip(1)
+            .all(|row| !row.chars().any(char::is_control) && wrap::cells(row) <= width)
+}
+
 /// Draws a dialog below the cursor and waits for its answer. Proceeding or erasing erases the
 /// dialog and leaves the cursor where it started; ending leaves the dialog and puts the cursor on
 /// the blank row below it.
@@ -937,13 +947,25 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
     let height = dialog.rows(width, 0, false).len() + 1;
     let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
     let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
-    let answer = ask_with(console, &Boot::default(), dialog, |rows| {
-        terminal.draw(|frame| {
-            let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
-            frame.render_widget(Paragraph::new(lines), frame.area());
-        })?;
-        Ok(())
-    })?;
+    ask_on(console, dialog, &mut terminal)
+}
+
+fn ask_on(
+    console: &mut Console,
+    dialog: &Dialog,
+    terminal: &mut Terminal<impl Backend>,
+) -> io::Result<Answer> {
+    let answer = if matches!(dialog, Dialog::Transfer(_)) {
+        ask_transfer(console, dialog, terminal)?
+    } else {
+        ask_with(console, &Boot::default(), dialog, |rows| {
+            terminal.draw(|frame| {
+                let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
+                frame.render_widget(Paragraph::new(lines), frame.area());
+            })?;
+            Ok(())
+        })?
+    };
     match answer {
         Answer::Proceed | Answer::Approve(_) | Answer::Erase(_) => terminal.clear()?,
         Answer::End(_) => {
@@ -962,7 +984,6 @@ fn ask_with(
     dialog: &Dialog,
     mut draw: impl FnMut(Vec<String>) -> io::Result<()>,
 ) -> io::Result<Answer> {
-    let choices = dialog.choices();
     let mut focus = dialog.first_focus();
     let mut armed: Option<Instant> = None;
     let mut drawn = None;
@@ -983,22 +1004,102 @@ fn ask_with(
             Some(Event::Input(Input::Key(key))) => key,
             Some(_) => continue,
         };
-        match key {
-            // Focus wraps from either end to the other.
-            Key::Up => focus = (focus + choices - 1) % choices,
-            Key::Down => focus = (focus + 1) % choices,
-            Key::Enter => {
-                if let Some(answer) = dialog.choose(focus) {
-                    break answer;
-                }
-            }
-            Key::Esc => break dialog.escape(),
-            Key::CtrlC if armed.is_some() => break dialog.interrupt(),
-            Key::CtrlC => armed = Some(Instant::now()),
-            _ => {}
+        if let Some(answer) = dialog_key(dialog, key, &mut focus, &mut armed) {
+            break answer;
         }
     };
     Ok(answer)
+}
+
+fn ask_transfer(
+    console: &mut Console,
+    dialog: &Dialog,
+    terminal: &mut Terminal<impl Backend>,
+) -> io::Result<Answer> {
+    let mut focus = dialog.first_focus();
+    let mut armed: Option<Instant> = None;
+    let mut drawn = None;
+    // Earlier resizes predate this dialog's first frame.
+    console.take_resize();
+    let mut history_size = None;
+    let mut fits = true;
+    let answer = loop {
+        let state = (focus, armed.is_some());
+        if drawn != Some(state) {
+            let size = terminal.size()?;
+            let rows = dialog.rows(usize::from(size.width), focus, armed.is_some());
+            let previous = fits;
+            terminal.draw(|frame| {
+                let area = frame.area();
+                // Inline starts at the rule. Check the actual viewport,
+                // which may be shorter than the terminal.
+                fits = history_fits(
+                    &rows,
+                    usize::from(area.width),
+                    usize::from(area.height.saturating_sub(1)),
+                );
+                let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
+                frame.render_widget(Paragraph::new(lines), area);
+            })?;
+            if Some(size) != history_size || previous != fits {
+                console.history_frame()?;
+                history_size = Some(size);
+            }
+            drawn = Some(state);
+        }
+        let deadline = if fits {
+            armed.map(|pressed| pressed + EXIT_WINDOW)
+        } else {
+            // The Unix reader emits no resize events. Notice when a clipped
+            // dialog fits again even if the user is waiting for it to redraw.
+            Some(Instant::now() + std::time::Duration::from_millis(100))
+        };
+        let event = console.next(deadline)?;
+        let size = terminal.size()?;
+        if console.take_resize()
+            || Some(size) != history_size
+            || matches!(event, Some(Event::Resize))
+        {
+            terminal.clear()?;
+            history_size = None;
+            drawn = None;
+            armed = None;
+            continue;
+        }
+        let key = match event {
+            None => {
+                armed = None;
+                continue;
+            }
+            Some(Event::Input(Input::Key(key))) if fits || key == Key::Esc => key,
+            Some(_) => continue,
+        };
+        if let Some(answer) = dialog_key(dialog, key, &mut focus, &mut armed) {
+            break answer;
+        }
+    };
+    console.end_history();
+    Ok(answer)
+}
+
+fn dialog_key(
+    dialog: &Dialog,
+    key: Key,
+    focus: &mut usize,
+    armed: &mut Option<Instant>,
+) -> Option<Answer> {
+    let choices = dialog.choices();
+    match key {
+        // Focus wraps from either end to the other.
+        Key::Up => *focus = (*focus + choices - 1) % choices,
+        Key::Down => *focus = (*focus + 1) % choices,
+        Key::Enter => return dialog.choose(*focus),
+        Key::Esc => return Some(dialog.escape()),
+        Key::CtrlC if armed.is_some() => return Some(dialog.interrupt()),
+        Key::CtrlC => *armed = Some(Instant::now()),
+        _ => {}
+    }
+    None
 }
 
 /// The composer, the conversation and what they need to act on their effects.
@@ -1029,8 +1130,8 @@ struct Shell<'a> {
 }
 
 /// Where the composer is drawn.
-enum Screen {
-    Fullscreen(Box<Terminal<Joined<CrosstermBackend<Stdout>>>>),
+enum Screen<B: Backend> {
+    Fullscreen(Box<Terminal<B>>),
     /// Inline on the main screen; the number of rows the frame took when last drawn, with the
     /// cursor on the row below it.
     Classic(usize),
@@ -1038,11 +1139,32 @@ enum Screen {
 
 /// A drawn screen: what the composer showed, the message under the header, and how many
 /// transcript entries the classic renderer printed above its frame.
-struct Drawing {
-    screen: Screen,
+struct Drawing<B: Backend = Joined<CrosstermBackend<Stdout>>> {
+    screen: Screen<B>,
     message: Option<&'static str>,
     shown: Option<Shown>,
     printed: usize,
+}
+
+impl<B: Backend> Drawing<B> {
+    fn invalidate(&mut self) -> io::Result<()> {
+        self.shown = None;
+        // A shrink and restore can erase cells ratatui considers unchanged.
+        if let Screen::Fullscreen(terminal) = &mut self.screen {
+            terminal.clear()?;
+        }
+        Ok(())
+    }
+
+    fn size(&self) -> io::Result<(usize, usize)> {
+        match &self.screen {
+            Screen::Fullscreen(terminal) => {
+                let size = terminal.size()?;
+                Ok((usize::from(size.width), usize::from(size.height)))
+            }
+            Screen::Classic(_) => size(),
+        }
+    }
 }
 
 /// What a frame showed, to leave the screen alone when nothing changed.
@@ -1612,6 +1734,14 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
+        if let Some(frame) = self.conversation.history_frame() {
+            if console.before_prompt()
+                || frame == PromptFrame::Pending
+                || (frame == PromptFrame::Clipped && input != Input::Key(Key::Esc))
+            {
+                return Vec::new();
+            }
+        }
         let earlier = console.before_prompt().then_some(console.input_frame);
         let effects = self.take_console_input(earlier, console.typing(), input, now, width, height);
         if console.read_complete() {
@@ -1645,6 +1775,119 @@ impl Shell<'_> {
         Ok(())
     }
 
+    fn draw_prompt(
+        &mut self,
+        console: &mut Console,
+        drawing: &mut Drawing<impl Backend>,
+    ) -> io::Result<()> {
+        if let Some(previous) = self.conversation.history_frame() {
+            console.cancel_prompt_wait();
+            if console.take_resize() {
+                drawing.invalidate()?;
+            }
+            let last_size = drawing.shown.as_ref().map(|shown| shown.size);
+            self.draw(drawing)?;
+            let shown = drawing.shown.as_ref().unwrap();
+            let (width, height) = shown.size;
+            // Classic leaves the cursor on a blank line below the panel.
+            let spare = usize::from(matches!(drawing.screen, Screen::Classic(_)));
+            let fits = shown
+                .panel
+                .as_ref()
+                .is_some_and(|rows| history_fits(rows, width, height.saturating_sub(spare)));
+            let frame = if fits {
+                PromptFrame::Visible
+            } else {
+                PromptFrame::Clipped
+            };
+            if previous != frame || last_size != Some(shown.size) {
+                console.history_frame()?;
+                self.conversation.prompt_frame(frame);
+            }
+        } else {
+            self.publish_prompt(|shell| {
+                console
+                    .draw_prompt(|| {
+                        // A covering panel may have opened and closed within one batch.
+                        drawing.shown = None;
+                        shell.draw(drawing).map(|_| ())
+                    })
+                    .map(|drawn| drawn.then_some(console.frame))
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Draw and handle one event. The outer loop applies effects that need
+    /// the real console or persistent state.
+    fn read_effects(
+        &mut self,
+        console: &mut Console,
+        drawing: &mut Drawing<impl Backend>,
+        first: &mut bool,
+    ) -> io::Result<Option<(usize, Vec<Effect>)>> {
+        // Keys read in one batch, such as text typed in one write, are drawn once, after the
+        // last: the menu a '/' would open is not drawn for a whole command line, and a
+        // permission prompt the Turn opens during the batch takes none of its keys.
+        self.conversation.show_waiting_prompt();
+        if self.export.is_none()
+            && (self.conversation.undrawn_prompt() || self.conversation.history_frame().is_some())
+        {
+            self.draw_prompt(console, drawing)?;
+            if self.conversation.history_frame().is_some() {
+                *first = false;
+            }
+        } else {
+            console.cancel_prompt_wait();
+            if *first || !console.queued() {
+                if self.draw(drawing)? {
+                    console.progress_drawn()?;
+                }
+                if *first {
+                    console.first_frame()?;
+                    *first = false;
+                }
+            }
+        }
+        let deadline = [
+            self.composer.deadline(),
+            self.conversation.deadline(Instant::now()),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+        let event = self.boot.next(console, deadline)?;
+        let now = Instant::now();
+        self.tick(now);
+        match event {
+            None => self.composer.expire(now),
+            Some(Event::Resize) => {
+                if self.conversation.history_frame().is_some() {
+                    drawing.invalidate()?;
+                } else {
+                    drawing.shown = None;
+                }
+                self.conversation.renderer_changed();
+            }
+            Some(Event::Input(input)) => {
+                let (width, height) = drawing.size()?;
+                if self.conversation.history_frame().is_some()
+                    && (console.take_resize()
+                        || drawing.shown.as_ref().map(|s| s.size) != Some((width, height)))
+                {
+                    drawing.invalidate()?;
+                    return Ok(None);
+                }
+                let effects = self.console_input(console, input, now, width, height);
+                if self.conversation.history_frame().is_none() {
+                    console.end_history();
+                }
+                return Ok(Some((width, effects)));
+            }
+        }
+        Ok(None)
+    }
+
     /// Runs the composer until it exits.
     fn run(
         &mut self,
@@ -1663,105 +1906,60 @@ impl Shell<'_> {
         drawing.printed = 0;
         let mut first = picked;
         loop {
-            // Keys read in one batch, such as text typed in one write, are drawn once, after the
-            // last: the menu a '/' would open is not drawn for a whole command line, and a
-            // permission prompt the Turn opens during the batch takes none of its keys.
-            self.conversation.show_waiting_prompt();
-            if self.export.is_none() && self.conversation.undrawn_prompt() {
-                self.publish_prompt(|shell| {
-                    console
-                        .draw_prompt(|| {
-                            // A covering panel may have opened and closed within one batch.
-                            drawing.shown = None;
-                            shell.draw(&mut drawing).map(|_| ())
-                        })
-                        .map(|drawn| drawn.then_some(console.frame))
-                })?;
-            } else {
-                console.cancel_prompt_wait();
-                if first || !console.queued() {
-                    if self.draw(&mut drawing)? {
-                        console.progress_drawn()?;
-                    }
-                    if first {
-                        console.first_frame()?;
-                        first = false;
-                    }
-                }
-            }
-            let deadline = [
-                self.composer.deadline(),
-                self.conversation.deadline(Instant::now()),
-            ]
-            .into_iter()
-            .flatten()
-            .min();
-            let event = self.boot.next(console, deadline)?;
-            let now = Instant::now();
-            self.tick(now);
-            match event {
-                None => self.composer.expire(now),
-                Some(Event::Resize) => {
-                    drawing.shown = None;
-                    self.conversation.renderer_changed();
-                }
-                Some(Event::Input(input)) => {
-                    let (width, height) = size()?;
-                    for effect in self.console_input(console, input, now, width, height) {
-                        match effect {
-                            Effect::History(text) => {
-                                let _ = history::append(&text, &self.workspace, &self.session);
-                            }
-                            Effect::BackslashReturn => {
-                                let _ = profile::record_backslash_return();
-                            }
-                            Effect::Exit => return Ok(self.exit(width)),
-                            Effect::Clear(_) | Effect::Resume(_) | Effect::Redraw => {
-                                if let Effect::Resume(line) = effect {
-                                    let switched = self.resume(console, &mut drawing, line)?;
-                                    drawing.shown = None;
-                                    first = true;
-                                    if matches!(drawing.screen, Screen::Fullscreen(_)) {
-                                        self.composer.after_picker(started, None);
-                                    }
-                                    if !switched {
-                                        continue;
-                                    }
-                                } else if let Effect::Clear(line) = effect {
-                                    if !self.clear(line) {
-                                        continue;
-                                    }
-                                }
-                                drawing.shown = None;
-                                if matches!(drawing.screen, Screen::Classic(_)) {
-                                    terminal::write("\x1b[2J\x1b[H")?;
-                                    drawing =
-                                        self.open(console, Renderer::Classic, drawing.message)?;
-                                    drawing.printed = 0;
-                                }
-                            }
-                            Effect::Switch(target, command) => {
-                                drawing = self.switch(console, drawing, target, &command)?;
-                            }
-                            // The shell's own effects were taken in `input`.
-                            Effect::Transcript(_)
-                            | Effect::Submit(_)
-                            | Effect::Effort { .. }
-                            | Effect::Compact { .. }
-                            | Effect::Context { .. }
-                            | Effect::Memory
-                            | Effect::PluginPanel(_)
-                            | Effect::Rewind
-                            | Effect::AccountCommand(_)
-                            | Effect::Export { .. }
-                            | Effect::SubmitCommand(_)
-                            | Effect::ReloadSkills(_)
-                            | Effect::Login { .. }
-                            | Effect::Logout { .. }
-                            | Effect::Model { .. }
-                            | Effect::Permissions { .. }
-                            | Effect::AddDirectory { .. } => {}
+            if let Some((width, effects)) = self.read_effects(console, &mut drawing, &mut first)? {
+                for effect in effects {
+                    match effect {
+                        Effect::History(text) => {
+                            let _ = history::append(&text, &self.workspace, &self.session);
                         }
+                        Effect::BackslashReturn => {
+                            let _ = profile::record_backslash_return();
+                        }
+                        Effect::Exit => return Ok(self.exit(width)),
+                        Effect::Clear(_) | Effect::Resume(_) | Effect::Redraw => {
+                            if let Effect::Resume(line) = effect {
+                                let switched = self.resume(console, &mut drawing, line)?;
+                                drawing.shown = None;
+                                first = true;
+                                if matches!(drawing.screen, Screen::Fullscreen(_)) {
+                                    self.composer.after_picker(started, None);
+                                }
+                                if !switched {
+                                    continue;
+                                }
+                            } else if let Effect::Clear(line) = effect {
+                                if !self.clear(line) {
+                                    continue;
+                                }
+                            }
+                            drawing.shown = None;
+                            if matches!(drawing.screen, Screen::Classic(_)) {
+                                terminal::write("\x1b[2J\x1b[H")?;
+                                drawing = self.open(console, Renderer::Classic, drawing.message)?;
+                                drawing.printed = 0;
+                            }
+                        }
+                        Effect::Switch(target, command) => {
+                            drawing = self.switch(console, drawing, target, &command)?;
+                        }
+                        // The shell's own effects were taken in `input`.
+                        Effect::Transcript(_)
+                        | Effect::Submit(_)
+                        | Effect::Effort { .. }
+                        | Effect::Compact { .. }
+                        | Effect::Context { .. }
+                        | Effect::Memory
+                        | Effect::PluginPanel(_)
+                        | Effect::Rewind
+                        | Effect::AccountCommand(_)
+                        | Effect::Export { .. }
+                        | Effect::SubmitCommand(_)
+                        | Effect::ReloadSkills(_)
+                        | Effect::Login { .. }
+                        | Effect::Logout { .. }
+                        | Effect::Model { .. }
+                        | Effect::Permissions { .. }
+                        | Effect::AddDirectory { .. } => {}
                     }
                 }
             }
@@ -1966,18 +2164,21 @@ impl Shell<'_> {
     /// which takes keys from then on: a permission prompt opened by the Turn's events, which the
     /// loop takes just before the key it read, never takes a key read before it was drawn.
     /// Returns true on the first frame showing the current command's Ctrl+B hint.
-    fn draw(&mut self, drawing: &mut Drawing) -> io::Result<bool> {
+    fn draw(&mut self, drawing: &mut Drawing<impl Backend>) -> io::Result<bool> {
         self.draw_with(drawing, size, rewrite_inline)
     }
 
     fn draw_with(
         &mut self,
-        drawing: &mut Drawing,
+        drawing: &mut Drawing<impl Backend>,
         mut size: impl FnMut() -> io::Result<(usize, usize)>,
         rewrite_inline: impl FnOnce(&mut usize, &[String], &[String]) -> io::Result<()>,
     ) -> io::Result<bool> {
-        let (width, height) = size()?;
-        let (shown, frame) = self.frame(drawing.message, width, height);
+        let (width, height) = match drawing.screen {
+            Screen::Fullscreen(_) => drawing.size()?,
+            Screen::Classic(_) => size()?,
+        };
+        let (mut shown, frame) = self.frame(drawing.message, width, height);
         if drawing.shown.as_ref() == Some(&shown) {
             return Ok(false);
         }
@@ -2032,7 +2233,10 @@ impl Shell<'_> {
                 drawing.printed = self.transcript.len();
             }
         }
-        drawing.shown = (painted == (width, height)).then_some(shown);
+        if self.conversation.history_frame().is_some() {
+            shown.size = painted;
+        }
+        drawing.shown = (painted == shown.size).then_some(shown);
         Ok(offered)
     }
 }
