@@ -3,6 +3,8 @@ use super::*;
 use serde_json::Value;
 use std::sync::OnceLock;
 
+#[path = "mcp_plugin.rs"]
+mod plugin;
 #[path = "mcp_project.rs"]
 mod project;
 

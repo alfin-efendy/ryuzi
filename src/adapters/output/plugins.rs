@@ -180,7 +180,7 @@ fn read(root: &Path, source: Source, id: String, read_extensions: bool) -> Resul
                 .map(|agent| plugin::agent(&name, agent))
                 .collect(),
             hook_handlers(&root.join("hooks").join("hooks.json")),
-            servers(&root.join(".mcp.json")),
+            servers(root).map_or(0, |entries| entries.len()),
         )
     } else {
         Default::default()
@@ -224,11 +224,38 @@ fn hook_handlers(file: &Path) -> usize {
         .sum()
 }
 
-/// The MCP servers of an `.mcp.json` file.
-fn servers(file: &Path) -> usize {
-    read_json(file)
-        .and_then(|config| Some(config.get("mcpServers")?.as_object()?.len()))
-        .unwrap_or(0)
+/// The server file is optional. Keep file errors separate from individual launch failures.
+fn servers(root: &Path) -> Result<Map<String, Value>, String> {
+    let bytes = match fs::read(root.join(".mcp.json")) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(e) => return Err(format!("Cannot read .mcp.json: {e}")),
+    };
+    let mut file =
+        engine::parse(&decoded(&bytes)).map_err(|e| format!("Invalid JSON in .mcp.json: {e}"))?;
+    match file.get_mut("mcpServers").map(Value::take) {
+        Some(Value::Object(servers)) => Ok(servers),
+        _ => Err("Expected .mcp.json to contain an mcpServers object".into()),
+    }
+}
+
+/// Only a directory named on this command line supplies servers (ADR 0052).
+pub fn mcp_servers<'a>(
+    loaded: &'a Inventory,
+    notices: &mut Vec<String>,
+) -> Vec<(&'a Plugin, Map<String, Value>)> {
+    let mut files = Vec::new();
+    for plugin in &loaded.plugins {
+        if plugin.source != Source::Inline || plugin.withheld() {
+            continue;
+        }
+        match servers(&plugin.root) {
+            Ok(entries) if !entries.is_empty() => files.push((plugin, entries)),
+            Ok(_) => {}
+            Err(error) => notices.push(format!("Plugin {:?}: {error}", plugin.name)),
+        }
+    }
+    files
 }
 
 fn read_json(file: &Path) -> Option<Value> {

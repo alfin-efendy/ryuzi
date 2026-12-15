@@ -30,7 +30,8 @@ pub struct CallResult {
 
 impl Server {
     pub fn full_name(&self, tool: &Tool) -> String {
-        format!("mcp__{}__{}", self.name, tool.name)
+        // Only plugin inventory names have separators outside the tool alphabet.
+        format!("mcp__{}__{}", self.name.replace(':', "_"), tool.name)
     }
 }
 

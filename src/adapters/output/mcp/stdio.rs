@@ -8,11 +8,33 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{Error, StdioConfig};
-use crate::adapters::output::tools;
+use crate::adapters::output::{profile, tools};
+use crate::domain::plugin::Plugin;
 #[cfg(windows)]
 use tools::job;
 
 impl StdioConfig {
+    fn launch_config(&self, plugin: Option<&Plugin>) -> Result<Self, Error> {
+        let Some(plugin) = plugin else {
+            return self.expanded(|name| env::var(name).ok());
+        };
+        // A hook can create this directory. The server receives the path only.
+        let data = profile::data_dir()
+            .ok_or_else(|| Error::Failed("No plugin data directory".into()))?
+            .join("plugins/data")
+            .join(format!("{}-inline", plugin.name));
+        let root = profile::project_key(&plugin.root);
+        let data = profile::project_key(&data);
+        let mut config = self.expanded(|name| match name {
+            "RYUZI_PLUGIN_ROOT" => Some(root.clone()),
+            "RYUZI_PLUGIN_DATA" => Some(data.clone()),
+            _ => env::var(name).ok(),
+        })?;
+        config.env.insert("RYUZI_PLUGIN_ROOT".into(), root);
+        config.env.insert("RYUZI_PLUGIN_DATA".into(), data);
+        Ok(config)
+    }
+
     fn expanded(&self, var: impl Fn(&str) -> Option<String>) -> Result<Self, Error> {
         let expand = |value: &String| {
             let mut rest = value.as_str();
@@ -56,8 +78,9 @@ pub(super) struct Process {
 pub(super) fn start(
     config: &StdioConfig,
     workspace: &Path,
+    plugin: Option<&Plugin>,
 ) -> Result<(Process, BufReader<ChildStdout>, ChildStdin), Error> {
-    let config = config.expanded(|name| env::var(name).ok())?;
+    let config = config.launch_config(plugin)?;
     let mut command =
         tools::child_command(Path::new(&config.command), env::var("HOME").ok().as_deref());
     command
@@ -196,7 +219,7 @@ mod tests {
         config
             .env
             .insert("TEST".into(), "${RYUZI_MCP_TEST_UNSET}".into());
-        let result = Peer::connect(&config, &scratch.0);
+        let result = Peer::connect(&config, &scratch.0, None);
         assert!(matches!(result, Err(Error::Failed(s)) if s.contains("RYUZI_MCP_TEST_UNSET")));
         assert!(!scratch.0.join("started").exists());
     }
@@ -280,7 +303,7 @@ mod tests {
     #[test]
     fn close_delivers_eof_to_a_hidden_peer_in_the_workspace() {
         let scratch = Scratch::new("mcp-close");
-        let mut peer = Peer::connect(&server("normal"), &scratch.0).unwrap();
+        let mut peer = Peer::connect(&server("normal"), &scratch.0, None).unwrap();
         assert_eq!(peer.info.name, "test");
         assert!(peer.list_tools().unwrap().is_empty());
         let result = peer.call_tool("env", json!({}), "t").unwrap();
@@ -296,7 +319,7 @@ mod tests {
     #[test]
     fn rejected_connection_also_closes_stdin() {
         let scratch = Scratch::new("mcp-rejected");
-        assert!(Peer::connect(&server("unsupported"), &scratch.0).is_err());
+        assert!(Peer::connect(&server("unsupported"), &scratch.0, None).is_err());
         assert!(scratch.0.join("eof").exists());
         assert!(process::gone(pid(&scratch, "started")));
     }
@@ -304,7 +327,7 @@ mod tests {
     #[test]
     fn drop_ends_a_peer_and_its_descendant_after_the_eof_grace_period() {
         let scratch = Scratch::new("mcp-drop");
-        let peer = Peer::connect(&server("stubborn"), &scratch.0).unwrap();
+        let peer = Peer::connect(&server("stubborn"), &scratch.0, None).unwrap();
         let parent = pid(&scratch, "started");
         let descendant = pid(&scratch, "descendant");
         assert!(!process::gone(parent) && !process::gone(descendant));

@@ -229,7 +229,9 @@ fn main() -> ExitCode {
             )
             .with_web_search(web_search);
             let mut project = serde_json::Map::new();
+            let mut plugin_servers = Vec::new();
             if !options.limits.strict_mcp_config {
+                plugin_servers = plugins::mcp_servers(&plugins, &mut notices);
                 match mcp::project_servers(&workspace) {
                     Ok(mut entries) if trusted => {
                         entries.retain(|name, _| !disabled_mcp_servers.contains(name));
@@ -246,10 +248,15 @@ fn main() -> ExitCode {
                     Err(message) => notices.push(message),
                 }
             }
-            if !project.is_empty() || !servers.is_empty() {
+            if !project.is_empty() || !servers.is_empty() || !plugin_servers.is_empty() {
                 let entrypoint = adapters::output::journal::Entrypoint::Print.name();
-                actions =
-                    actions.with_mcp(mcp::Client::start(project, servers, &workspace, entrypoint));
+                actions = actions.with_mcp(mcp::Client::start(
+                    project,
+                    servers,
+                    plugin_servers,
+                    &workspace,
+                    entrypoint,
+                ));
             }
             if options.slash_commands {
                 let (user, project) =

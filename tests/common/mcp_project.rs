@@ -12,7 +12,7 @@ fn notice(run: &ToolRun, count: usize) -> String {
     )
 }
 
-fn started(run: &ToolRun, name: &str, expected: bool) {
+pub(super) fn started(run: &ToolRun, name: &str, expected: bool) {
     let path = run.dirs.harness().join(format!("{name}.jsonl"));
     if !expected {
         assert!(!path.exists(), "{name} started");
@@ -154,7 +154,7 @@ fn disabled_untrusted() {
     replay(6, false)
 }
 
-fn write_project(root: &Path, servers: Value) {
+pub(super) fn write_project(root: &Path, servers: Value) {
     fs::write(
         root.join("workspace/.mcp.json"),
         json!({"mcpServers":servers}).to_string(),
@@ -162,7 +162,7 @@ fn write_project(root: &Path, servers: Value) {
     .unwrap();
 }
 
-fn stream(setup: Setup, files: impl Fn(&Path) -> Vec<String>) -> ToolRun {
+pub(super) fn stream(setup: Setup, files: impl Fn(&Path) -> Vec<String>) -> ToolRun {
     let run = ToolRun::new_with_argv(
         |root| {
             let mut args = [
@@ -186,7 +186,7 @@ fn stream(setup: Setup, files: impl Fn(&Path) -> Vec<String>) -> ToolRun {
     run
 }
 
-fn dynamic(root: &Path, servers: Value) -> Vec<String> {
+pub(super) fn dynamic(root: &Path, servers: Value) -> Vec<String> {
     let file = root.join("config.json");
     fs::write(&file, json!({"mcpServers":servers}).to_string()).unwrap();
     vec!["--mcp-config".into(), file.display().to_string()]

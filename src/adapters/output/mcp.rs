@@ -11,6 +11,7 @@ use serde_json::{json, Map, Value};
 use crate::application::tools::mcp::{CallResult, Mcp, Server, Tool};
 use crate::domain::action::ToolUse;
 use crate::domain::permission::Grant;
+use crate::domain::plugin::Plugin;
 
 mod stdio;
 
@@ -79,11 +80,23 @@ pub fn project_servers(workspace: &Path) -> Result<Map<String, Value>, String> {
     }
 }
 
+fn plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+// Files can specify stdio explicitly. Other transports and unknown fields fail per entry.
+fn file_config(name: &str, mut entry: Value) -> Option<StdioConfig> {
+    if entry.get("type").is_some_and(|kind| kind == "stdio") {
+        entry.as_object_mut().unwrap().remove("type");
+    }
+    stdio_config(name, &entry).ok()
+}
+
 fn stdio_config(name: &str, entry: &Value) -> Result<StdioConfig, String> {
-    // A server's name becomes part of its tools' names, and a Provider accepts only
-    // these characters there. The comparator rewrites other names: not measured.
-    let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-    if name.is_empty() || !name.chars().all(plain) {
+    if !plain_name(name) {
         return Err(format!(
             "unsupported server name {name:?}: use letters, digits, _ and -"
         ));
@@ -136,27 +149,30 @@ impl Client {
     pub fn start(
         mut project: Map<String, Value>,
         dynamic: Vec<(String, StdioConfig)>,
+        plugins: Vec<(&Plugin, Map<String, Value>)>,
         workspace: &Path,
         entrypoint: &str,
     ) -> Self {
         for (name, _) in &dynamic {
             project.shift_remove(name);
         }
-        let project = project.into_iter().map(|(name, mut entry)| {
-            // mcp add writes an explicit stdio type. Other types and unknown fields
-            // leave a failed server in the inventory without launching a command.
-            if entry.get("type").is_some_and(|kind| kind == "stdio") {
-                entry.as_object_mut().unwrap().remove("type");
-            }
-            let config = stdio_config(&name, &entry).ok();
-            (name, "project", config)
+        let project = project.into_iter().map(|(name, entry)| {
+            let config = file_config(&name, entry);
+            (name, "project", config, None)
         });
         let dynamic = dynamic
             .into_iter()
-            .map(|(name, config)| (name, "dynamic", Some(config)));
+            .map(|(name, config)| (name, "dynamic", Some(config), None));
+        let plugins = plugins.into_iter().flat_map(|(plugin, entries)| {
+            entries.into_iter().map(move |(name, entry)| {
+                let config = file_config(&name, entry).filter(|_| plain_name(&plugin.name));
+                let name = format!("plugin:{}:{name}", plugin.name);
+                (name, "plugin", config, Some(plugin))
+            })
+        });
         let mut peers = BTreeMap::new();
         let mut servers = Vec::new();
-        for (name, source, config) in project.chain(dynamic) {
+        for (name, source, config, plugin) in project.chain(dynamic).chain(plugins) {
             let config = config.map(|mut config| {
                 session_names(&mut config.env, workspace, entrypoint);
                 config
@@ -167,7 +183,7 @@ impl Client {
                 display_name: None,
                 tools: Vec::new(),
             };
-            if let Some(mut peer) = config.and_then(|c| Peer::connect(&c, workspace).ok()) {
+            if let Some(mut peer) = config.and_then(|c| Peer::connect(&c, workspace, plugin).ok()) {
                 let tools = if peer.info.capabilities["tools"].is_object() {
                     peer.list_tools()
                 } else {
@@ -235,8 +251,12 @@ pub struct Peer {
 }
 
 impl Peer {
-    pub fn connect(config: &StdioConfig, workspace: &Path) -> Result<Self, Error> {
-        let (process, reader, writer) = stdio::start(config, workspace)?;
+    pub fn connect(
+        config: &StdioConfig,
+        workspace: &Path,
+        plugin: Option<&Plugin>,
+    ) -> Result<Self, Error> {
+        let (process, reader, writer) = stdio::start(config, workspace, plugin)?;
         let mut protocol = Protocol::new(reader, writer, workspace);
         let info = protocol.initialize(None)?;
         Ok(Self {
