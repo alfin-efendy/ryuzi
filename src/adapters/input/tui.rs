@@ -7,6 +7,7 @@
 mod composer;
 mod conversation;
 mod draft;
+mod effort_panel;
 mod export;
 mod help;
 mod joined;
@@ -1369,6 +1370,7 @@ impl Shell<'_> {
                     (width, height),
                     &mut self.transcript,
                     &mut self.queue,
+                    &mut self.composer,
                 ) =>
             {
                 self.conversation

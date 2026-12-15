@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::effort_panel;
 use super::keys::Key;
 use super::permissions::{AddDir, Host, Permissions, View};
 use super::plan::Dialog as PlanDialog;
@@ -1954,6 +1955,7 @@ fn setup_reuse_checks_billing_and_asks_before_sharing_history() {
         (120, 40),
         &mut transcript,
         &mut Default::default(),
+        &mut Default::default(),
     );
     assert!(!conversation.modal());
     assert!(
@@ -2071,10 +2073,7 @@ enum Panel {
     Help(super::help::Panel),
     Plugins(plugin_panel::Panel),
     ModelPicker(super::model_picker::Picker),
-    Effort {
-        choices: Vec<String>,
-        focus: usize,
-    },
+    Effort(effort_panel::Panel),
     Setup {
         focus: usize,
         label: Option<String>,
@@ -3166,6 +3165,7 @@ impl Conversation {
         size: (usize, usize),
         transcript: &mut Vec<Entry>,
         queue: &mut super::Queue,
+        composer: &mut super::Composer,
     ) -> bool {
         if key == Key::CtrlB && self.panel.is_some() {
             return true;
@@ -3432,23 +3432,25 @@ impl Conversation {
                     self.pick_model(decision, transcript);
                 }
             }
-            Some(Panel::Effort { choices, focus }) => match key {
-                Key::Left | Key::Up => *focus = focus.saturating_sub(1),
-                Key::Right | Key::Down => *focus = (*focus + 1).min(choices.len() - 1),
-                Key::Esc | Key::CtrlC => {
-                    self.panel = None;
-                    transcript.push(Entry::Submitted {
-                        line: "/effort".into(),
-                        result: vec!["Cancelled".into()],
-                    });
+            // Ctrl+C closes the panel as Escape does, as it did before the panel had a view of its own.
+            Some(Panel::Effort(panel)) => {
+                match panel.key(if key == Key::CtrlC { Key::Esc } else { key }) {
+                    Some(effort_panel::Decision::Cancel) => {
+                        self.panel = None;
+                        composer.after_picker(None);
+                        transcript.push(Entry::Submitted {
+                            line: "/effort".into(),
+                            result: vec!["Cancelled".into()],
+                        });
+                    }
+                    Some(effort_panel::Decision::Apply(level, notice)) => {
+                        self.panel = None;
+                        self.effort(&level, "/effort".into(), transcript);
+                        composer.after_picker(notice);
+                    }
+                    None => {}
                 }
-                Key::Enter | Key::Char('s') => {
-                    let level = choices[*focus].clone();
-                    self.panel = None;
-                    self.effort(&level, "/effort".into(), transcript);
-                }
-                _ => {}
-            },
+            }
             Some(Panel::Models { options, focus }) => match key {
                 Key::Up => *focus = (*focus + options.len() - 1) % options.len(),
                 Key::Down => *focus = (*focus + 1) % options.len(),
@@ -4124,12 +4126,13 @@ impl Conversation {
                 if !matches!(provider.as_str(), "anthropic" | "openai") || choices.is_empty() {
                     format!("Effort not supported for {id}")
                 } else if level.is_empty() {
-                    let current = self.effort.level(provider, id).ok().flatten();
-                    let focus = choices
-                        .iter()
-                        .position(|v| Some(v) == current.as_ref())
-                        .unwrap_or(0);
-                    self.panel = Some(Panel::Effort { choices, focus });
+                    let current = self.effort.selected(provider, id);
+                    let effective = self.effort.level(provider, id).ok().flatten();
+                    self.panel = Some(Panel::Effort(effort_panel::Panel::new(
+                        choices,
+                        current.as_deref(),
+                        effective.as_deref(),
+                    )));
                     return;
                 } else if level == "auto" {
                     self.effort.clear();
@@ -5361,26 +5364,7 @@ impl Conversation {
                 Some(rows)
             }
             Panel::ModelPicker(picker) => Some(picker.rows(width, height)),
-            Panel::Effort { choices, focus } => Some(vec![
-                "─".repeat(width),
-                format!(" Effort · {}", choices[*focus]),
-                format!(
-                    " {}",
-                    choices
-                        .iter()
-                        .enumerate()
-                        .map(|(i, level)| {
-                            if i == *focus {
-                                format!("[{level}]")
-                            } else {
-                                level.clone()
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                        .join("  ")
-                ),
-                " ←→ to move · Enter for this session · Esc to cancel".into(),
-            ]),
+            Panel::Effort(panel) => Some(panel.rows(width)),
             Panel::Models { options, focus } => {
                 let first = focus.saturating_sub(4).min(options.len().saturating_sub(9));
                 let mut rows = vec![

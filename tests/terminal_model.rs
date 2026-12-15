@@ -89,6 +89,63 @@ fn model_picker_routes_only_the_two_submitted_prompts() {
     }
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn effort_panel_applies_on_enter_and_keeps_the_previous_level_on_escape() {
+    use common::shell::{exit_by_ctrl_c_twice, raw};
+
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(
+        r#"{"theme":"auto","tui":"fullscreen","modelSettings":{"anthropic::original":{
+            "effortLevels":["low","medium","high","xhigh","max"],"defaultEffort":"medium"
+        }}}"#,
+    );
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "reply:First reply.",
+            "--respond",
+            "reply:Second reply.",
+        ],
+    );
+    let mut steps = vec![
+        wait_for("ready", "original"),
+        raw("open", "/effort\r"),
+        wait_for("panel", "Effort"),
+        keys("apply", &["Right", "Enter"]),
+        wait_for("chosen", "Set effort level to high (this session only)"),
+        raw("first", "First prompt.\r"),
+        wait_for("answered", "First reply."),
+        raw("reopen", "/effort\r"),
+        wait_for("again", "Effort"),
+        keys("cancel", &["Right", "Esc"]),
+        wait_for("kept", "Cancelled"),
+        raw("second", "Second prompt.\r"),
+        wait_for("done", "Second reply."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--model", "anthropic::original"],
+        &ws,
+        (COLUMNS, ROWS),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    for request in requests {
+        let body = Json::parse(request["bodyUtf8"].str());
+        assert_eq!(body["output_config"]["effort"].str(), "high");
+    }
+    for label in ["panel", "again"] {
+        assert_rows(capture.screen(label), &[(33, "  Effort".into())], label);
+    }
+}
+
 /// Writes `.ryuzi/<name>` in `workspace`.
 fn project_file(workspace: &Path, name: &str, text: &str) {
     fs::create_dir_all(workspace.join(".ryuzi")).unwrap();

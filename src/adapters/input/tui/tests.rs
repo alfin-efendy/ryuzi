@@ -26,6 +26,7 @@ use crate::domain::session::Message;
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
 mod default_footer;
+mod effort_panel;
 mod escape;
 mod help;
 mod model_picker;
@@ -478,10 +479,13 @@ fn effort_picker_cancel_override_and_auto_are_session_only() {
     let mut shell = shell(&mut boot, conversation.with_effort(effort.clone()));
     shell.enter("/login anthropic");
     shell.enter("/effort");
-    assert!(shell
-        .screen()
-        .iter()
-        .any(|row| row.contains("Effort") && row.contains("low")));
+    // effort-save-unsupported-level-120x40.json separates the heading and labels.
+    let rows = shell.screen();
+    assert_eq!(rows[33], "  Effort");
+    assert_eq!(
+        rows[37].split_whitespace().collect::<Vec<_>>(),
+        ["low", "high"]
+    );
     shell.key(Key::Right);
     shell.key(Key::Esc);
     let level = || {

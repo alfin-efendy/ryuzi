@@ -1,6 +1,8 @@
 //! The /model panel. All choices and effort values come from the caller.
 use super::{keys::Key, wrap};
 
+pub(super) const MAX_WARNING: &str = "May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.";
+
 pub(super) struct Model {
     pub selector: String,
     pub label: String,
@@ -110,7 +112,7 @@ impl Picker {
                 footer.push(format!("{line} ←/→ to adjust"));
                 if self.expanded {
                     footer.push(if level == Some("max") {
-                        "  May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.".into()
+                        format!("  {MAX_WARNING}")
                     } else {
                         String::new()
                     });
