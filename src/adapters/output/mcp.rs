@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::ChildStdin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -761,7 +761,10 @@ impl Peer {
                     stdio::start(config, workspace, plugin).map_err(|e| {
                         Error::Failed(format!(
                             "launch: {}",
-                            stdio::clean(&stdio::reason(&e), config.env.values())
+                            stdio::clean(
+                                &stdio::reason(&e),
+                                config.env.values().map(String::as_str)
+                            )
                         ))
                     })?;
                 Ok((process, (reader, writer)))
@@ -813,7 +816,7 @@ impl Peer {
         let mut result = match &mut self.transport {
             Transport::Stdio { protocol, process } => {
                 let result = protocol.call_tool(name, &arguments, tool_use_id, None);
-                if protocol.io.closed {
+                if protocol.io.frames.is_none() {
                     process.end_tree();
                 }
                 result.map_err(|error| process.mask(error))
@@ -843,54 +846,69 @@ impl Peer {
 // The exchange loop continues reading while a complete line is being written.
 // Bound queued answers to peer requests too, failing a peer that never reads.
 type Frames = mpsc::SyncSender<io::Result<Value>>;
-struct PipeWriter(mpsc::SyncSender<Vec<u8>>);
+struct PipeWriter {
+    lines: mpsc::SyncSender<Vec<u8>>,
+    broken: Arc<AtomicBool>,
+    #[cfg(test)]
+    worker: Box<thread::JoinHandle<()>>,
+}
 
 impl PipeWriter {
-    fn start(mut writer: ChildStdin, errors: Frames) -> io::Result<Self> {
+    fn start(mut writer: impl Write + Send + 'static, errors: Frames) -> io::Result<Self> {
         let (send, lines) = mpsc::sync_channel::<Vec<u8>>(64);
-        thread::Builder::new().spawn(move || {
+        let broken = Arc::new(AtomicBool::new(false));
+        let failed = broken.clone();
+        let _worker = thread::Builder::new().spawn(move || {
             for line in lines {
                 if let Err(error) = writer.write_all(&line).and_then(|_| writer.flush()) {
-                    let _ = errors.send(Err(error));
+                    failed.store(true, Ordering::Release);
+                    let _ = errors.try_send(Err(error));
                     break;
                 }
             }
         })?;
-        Ok(Self(send))
+        Ok(Self {
+            lines: send,
+            broken,
+            #[cfg(test)]
+            worker: Box::new(_worker),
+        })
     }
 }
 
 impl Write for PipeWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0
+        self.flush()?;
+        self.lines
             .try_send(bytes.to_vec())
             .map_err(|_| io::Error::other("MCP input closed or write queue full"))?;
         Ok(bytes.len())
     }
     fn flush(&mut self) -> io::Result<()> {
+        // Waiting for the writer here could deadlock a full duplex exchange.
+        // A full frame queue can prevent the error notification.
+        if self.broken.load(Ordering::Acquire) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
         Ok(())
     }
 }
 
 struct Pipes<W> {
     writer: W,
-    frames: mpsc::Receiver<io::Result<Value>>,
+    #[cfg(test)]
+    reader: Box<thread::JoinHandle<()>>,
+    frames: Option<mpsc::Receiver<io::Result<Value>>>,
     list_page: usize,
     retry: bool,
     unanswered: bool,
     restart: bool,
-    closed: bool,
     workspace: PathBuf,
     step: Arc<Mutex<String>>,
 }
 
 trait Exchange {
-    fn probe(
-        &mut self,
-        probe: &Value,
-        _initialize: &Value,
-        deadline: Option<Instant>,
-    ) -> Result<Value, Error> {
+    fn probe(&mut self, probe: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
         self.exchange(probe, deadline)
     }
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error>;
@@ -919,7 +937,7 @@ impl<W: Write> Protocol<Pipes<W>> {
         // Bound the queue even when the server sends unsolicited messages.
         let (send, frames) = mpsc::sync_channel(1);
         let writer = writer(send.clone())?;
-        thread::Builder::new().spawn(move || loop {
+        let _reader = thread::Builder::new().spawn(move || loop {
             let mut line = Vec::new();
             let frame = match reader
                 .by_ref()
@@ -949,12 +967,13 @@ impl<W: Write> Protocol<Pipes<W>> {
         Ok(Self {
             io: Pipes {
                 writer,
-                frames,
+                #[cfg(test)]
+                reader: Box::new(_reader),
+                frames: Some(frames),
                 list_page: 0,
                 retry: false,
                 unanswered: false,
                 restart: false,
-                closed: false,
                 workspace: workspace.to_owned(),
                 step: Arc::new(Mutex::new("launch".into())),
             },
@@ -1008,31 +1027,7 @@ impl<T: Exchange> Protocol<T> {
                 "io.modelcontextprotocol/clientCapabilities":capabilities
             }}
         });
-        let mut initialize = json!({"method":"initialize","params":{
-            "protocolVersion":LEGACY[0],"capabilities":capabilities,"clientInfo":client
-        },"jsonrpc":"2.0","id":0});
-        let mut reply = self.io.probe(&probe, &initialize, deadline)?;
-        if !supports_modern(&reply) {
-            if let Some(versions) = advertised_versions(&reply) {
-                let legacy = LEGACY
-                    .iter()
-                    .find(|&&v| versions.iter().any(|offered| offered == v));
-                match legacy {
-                    Some(version) if reply.get("error").is_some() => {
-                        initialize["params"]["protocolVersion"] = json!(version)
-                    }
-                    _ => {
-                        return Err(Error::Failed(format!(
-                            "No supported MCP revision in {versions:?}"
-                        )))
-                    }
-                }
-            }
-            // A late HTTP discovery can race the initialize request on a separate socket.
-            if reply["id"] != 0 {
-                reply = self.io.exchange(&initialize, deadline)?;
-            }
-        }
+        let reply = self.io.probe(&probe, deadline)?;
         if supports_modern(&reply) {
             self.next_id = 0;
             self.meta = Some(probe["params"]["_meta"].take());
@@ -1046,6 +1041,23 @@ impl<T: Exchange> Protocol<T> {
                 protocol_version: MODERN.into(),
             });
         }
+        let version = match advertised_versions(&reply) {
+            Some(versions) => LEGACY
+                .iter()
+                .copied()
+                .find(|v| versions.iter().any(|offered| offered == v))
+                .ok_or_else(|| {
+                    Error::Failed(format!("No supported MCP revision in {versions:?}"))
+                })?,
+            None if reply["error"]["code"] == UNSUPPORTED_VERSION => {
+                return Err(Error::Rpc(reply["error"].clone()));
+            }
+            None => LEGACY[0],
+        };
+        let initialize = json!({"method":"initialize","params":{
+            "protocolVersion":version,"capabilities":capabilities,"clientInfo":client
+        },"jsonrpc":"2.0","id":0});
+        let mut reply = self.io.exchange(&initialize, deadline)?;
         if let Some(error) = reply.get_mut("error") {
             return Err(Error::Rpc(error.take()));
         }
@@ -1162,22 +1174,27 @@ impl<T: Exchange> Protocol<T> {
 }
 
 impl<W: Write> Pipes<W> {
+    fn close(&mut self, error: io::Error) -> Error {
+        // Release a reader waiting to deliver a frame even if the peer is retained.
+        self.frames = None;
+        error.into()
+    }
+
     fn send(&mut self, message: &Value) -> Result<(), Error> {
+        if self.frames.is_none() {
+            return Err(Error::Failed("MCP server closed its output".into()));
+        }
         // Formatting a Value directly into ChildStdin writes even the opening
         // brace separately. Submit the complete frame, including its delimiter.
-        self.writer.write_all(format!("{message}\n").as_bytes())?;
-        self.writer.flush()?;
-        Ok(())
+        self.writer
+            .write_all(format!("{message}\n").as_bytes())
+            .and_then(|_| self.writer.flush())
+            .map_err(|error| self.close(error))
     }
 }
 
 impl<W: Write> Exchange for Pipes<W> {
-    fn probe(
-        &mut self,
-        probe: &Value,
-        _initialize: &Value,
-        deadline: Option<Instant>,
-    ) -> Result<Value, Error> {
+    fn probe(&mut self, probe: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
         let limit = Instant::now() + if self.retry { START_LIMIT } else { PROBE_LIMIT };
         match self.exchange(probe, Some(deadline.map_or(limit, |d| d.min(limit)))) {
             Err(Error::Timeout) if !self.retry && deadline.is_none_or(|d| Instant::now() < d) => {
@@ -1206,24 +1223,20 @@ impl<W: Write> Exchange for Pipes<W> {
                 _ => "request".into(),
             };
         }
-        if self.closed {
-            return Err(Error::Failed("MCP server closed its output".into()));
-        }
-        if let Err(error) = self.send(request) {
-            self.closed = true;
-            self.restart = self.unanswered && request["method"] == "initialize";
-            return Err(error);
-        }
+        self.send(request)?;
         let Some(id) = request.get("id") else {
             return Ok(Value::Null);
         };
         loop {
+            // The writer may have failed while a different frame occupied the queue.
+            self.writer.flush().map_err(|error| self.close(error))?;
+            let frames = self.frames.as_ref().expect("send checked the open pipe");
             let frame = match deadline {
                 Some(end) => {
                     let remaining = end
                         .checked_duration_since(Instant::now())
                         .ok_or(Error::Timeout)?;
-                    self.frames
+                    frames
                         .recv_timeout(remaining)
                         .map_err(|error| match error {
                             mpsc::RecvTimeoutError::Timeout => Error::Timeout,
@@ -1232,21 +1245,11 @@ impl<W: Write> Exchange for Pipes<W> {
                             }
                         })?
                 }
-                None => self
-                    .frames
+                None => frames
                     .recv()
                     .map_err(|_| Error::Failed("MCP reader stopped".into()))?,
             };
-            let message = frame.map_err(|error| {
-                self.closed = true;
-                if self.unanswered
-                    && request["method"] == "initialize"
-                    && error.kind() != io::ErrorKind::InvalidData
-                {
-                    self.restart = true;
-                }
-                Error::from(error)
-            })?;
+            let message = frame.map_err(|error| self.close(error))?;
             let Some(peer_id) = message.get("id") else {
                 continue; // notification
             };
@@ -1264,6 +1267,8 @@ impl<W: Write> Exchange for Pipes<W> {
                 self.send(&reply)?;
             } else if self.unanswered
                 && peer_id == PROBE_ID
+                && message.get("result").is_some()
+                && message.get("error").is_none()
                 && supports_modern(&message)
                 && deadline.is_some()
             {
@@ -1404,6 +1409,49 @@ mod tests {
             matches!(protocol.initialize(None), Err(Error::Failed(s)) if s.contains("1999-01-01"))
         );
         assert_eq!(String::from_utf8(sent).unwrap().lines().count(), 2);
+    }
+
+    #[test]
+    fn pipe_writer_remembers_a_broken_notification() {
+        struct Broken;
+        impl Write for Broken {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (send, frames) = mpsc::sync_channel(1);
+        let mut writer = PipeWriter::start(Broken, send).unwrap();
+        writer.write_all(b"notification\n").unwrap();
+        assert!(frames
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .is_err());
+        assert_eq!(
+            writer.flush().unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        assert_eq!(
+            writer.write_all(b"next\n").unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+
+        let (send, frames) = mpsc::sync_channel(1);
+        send.send(Ok(Value::Null)).unwrap();
+        let mut writer = PipeWriter::start(Broken, send).unwrap();
+        writer.write_all(b"notification\n").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !writer.worker.is_finished() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(frames.recv().unwrap().unwrap(), Value::Null);
+        assert_eq!(
+            writer.flush().unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
     }
 
     #[test]
@@ -1572,16 +1620,20 @@ mod tests {
 
     #[test]
     fn legacy_version_offer_uses_newest_common_revision() {
-        let error = json!({"id":PROBE_ID,"error":{"code":-32022,
-            "data":{"supported":["2024-10-07","2025-06-18","2025-03-26"]}}});
-        let replies = format!("{error}\n{}", lines(&transcript()[3..4], "out"));
-        let mut sent = Vec::new();
-        recorded(replies.as_bytes(), &mut sent, workspace())
-            .initialize(None)
-            .unwrap();
-        assert!(String::from_utf8(sent)
-            .unwrap()
-            .contains(r#""protocolVersion":"2025-06-18""#));
+        let versions = json!(["2024-10-07", "2025-06-18", "2025-03-26"]);
+        for offer in [
+            json!({"id":PROBE_ID,"error":{"code":-32022,"data":{"supported":versions}}}),
+            json!({"id":PROBE_ID,"result":{"supportedVersions":versions}}),
+        ] {
+            let replies = format!("{offer}\n{}", lines(&transcript()[3..4], "out"));
+            let mut sent = Vec::new();
+            recorded(replies.as_bytes(), &mut sent, workspace())
+                .initialize(None)
+                .unwrap();
+            assert!(String::from_utf8(sent)
+                .unwrap()
+                .contains(r#""protocolVersion":"2025-06-18""#));
+        }
     }
 
     #[test]

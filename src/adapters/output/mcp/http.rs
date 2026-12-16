@@ -2,8 +2,6 @@
 //! supplies a request's answer. The independent GET stays open until shutdown.
 use std::collections::BTreeMap;
 use std::io::{self, Read};
-use std::sync::mpsc;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use ::http::{HeaderName, HeaderValue, Uri};
@@ -11,8 +9,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
 use super::{
-    CallResult, Connection, Error, Exchange, Peer, Protocol, Transport, BODY_LIMIT, PROBE_LIMIT,
-    START_LIMIT,
+    CallResult, Connection, Error, Exchange, Peer, Protocol, Transport, BODY_LIMIT, START_LIMIT,
 };
 use crate::adapters::output::http::{Endpoint, Persistent};
 
@@ -261,7 +258,16 @@ fn resource_metadata(mut params: &str) -> Option<&str> {
 
 impl Session {
     pub(super) fn clean(&self, text: &str) -> String {
-        super::stdio::clean(text, self.config.headers.values())
+        let values = self.config.headers.values().flat_map(|value| {
+            let token = value.split_once(' ').and_then(|(scheme, token)| {
+                (!scheme.is_empty()
+                    && !scheme.contains(char::is_whitespace)
+                    && !token.contains(char::is_whitespace))
+                .then_some(token)
+            });
+            std::iter::once(value.as_str()).chain(token)
+        });
+        super::stdio::clean(text, values)
     }
 
     pub(super) fn mask(&self, error: Error) -> Error {
@@ -332,8 +338,15 @@ impl Session {
         serde_json::from_slice(&bytes).ok()
     }
 
-    fn discover_auth(&mut self, params: &str, deadline: Instant) -> Option<Value> {
+    fn discover_auth(
+        &mut self,
+        params: &str,
+        connection: Persistent,
+        headers: &[(String, String)],
+        deadline: Instant,
+    ) -> Option<Value> {
         let target = self.metadata_target(resource_metadata(params)?)?;
+        self.discovery_body(connection, headers).ok()?;
         let resource = self.metadata(&target, true, deadline)?;
         let issuer = resource["authorization_servers"]
             .as_array()?
@@ -428,12 +441,36 @@ impl Session {
         let header = |name: &str| header(&headers, name);
         let probe =
             message.is_some_and(|m| m["method"] == "server/discover" && m.get("id").is_some());
-        let length = content_length(&headers)?;
-        if !probe && matches!(status, 401 | 403) {
+        if first && probe && status == 401 {
+            if let Some(params) = header("www-authenticate").and_then(bearer_params) {
+                // The challenge determines the status even if discovery fails.
+                let _ = self.discover_auth(params, connection, &headers, deadline);
+                return Err(Fault::NeedsAuth);
+            }
+        }
+        if matches!(status, 401 | 403) {
             self.failed = true;
             self.stream = None;
             return Err(Fault::Status(status));
         }
+        // Only a received HTTP response can trigger fallback. A lost connection
+        // before the response head or a timeout is a transport failure.
+        match self.response(connection, status, &headers, message, probe) {
+            Err(Fault::Malformed | Fault::Dropped) if probe => Ok(Value::Null),
+            result => result,
+        }
+    }
+
+    fn response(
+        &mut self,
+        mut connection: Persistent,
+        status: u16,
+        headers: &[(String, String)],
+        message: Option<&Value>,
+        probe: bool,
+    ) -> Result<Value, Fault> {
+        let header = |name: &str| header(headers, name);
+        let length = content_length(headers)?;
         if message.is_none() && status == 200 {
             self.stream = Some(connection);
             return Ok(Value::Null);
@@ -472,19 +509,9 @@ impl Session {
             return Ok(Value::Null);
         }
         if probe {
-            let answer = event
+            return Ok(event
                 .or_else(|| matching_reply(&bytes, &json!(super::PROBE_ID)))
-                .filter(|reply| super::advertised_versions(reply).is_some());
-            if let Some(answer) = answer {
-                return Ok(answer);
-            }
-            if first && status == 401 {
-                if let Some(params) = header("www-authenticate").and_then(bearer_params) {
-                    let _ = self.discover_auth(params, deadline);
-                    return Err(Fault::NeedsAuth);
-                }
-            }
-            return Ok(Value::Null);
+                .unwrap_or(Value::Null));
         }
         if status == 404
             && self.id.is_some()
@@ -608,77 +635,6 @@ fn event_answer(reader: impl Read, id: &Value) -> Result<Value, Fault> {
 }
 
 impl Exchange for Session {
-    // Keep the probe socket alive past the short wait. Only the winning
-    // exchange supplies the connection and session state for subsequent calls.
-    fn probe(
-        &mut self,
-        probe: &Value,
-        initialize: &Value,
-        deadline: Option<Instant>,
-    ) -> Result<Value, Error> {
-        let deadline = deadline.unwrap_or_else(|| Instant::now() + START_LIMIT);
-        let (tx, rx) = mpsc::channel();
-        let launch = |mut io: Session, message: Value| {
-            let tx = tx.clone();
-            thread::Builder::new().spawn(move || {
-                let probe = message["method"] == "server/discover";
-                let reply = io.send(Some(&message), deadline);
-                let _ = tx.send((probe, io, reply));
-            })
-        };
-        let fresh = session_for(self.name.clone(), self.config.clone())?;
-        launch(std::mem::replace(self, fresh), probe.clone())?;
-        let remaining = || deadline.saturating_duration_since(Instant::now());
-        match rx.recv_timeout(PROBE_LIMIT.min(remaining())) {
-            Ok((_, io, reply)) => {
-                *self = io;
-                return match reply {
-                    Ok(answer) => Ok(answer),
-                    Err(Fault::NeedsAuth) => {
-                        // Try legacy initialization without resending refused credentials.
-                        let headers = std::mem::take(&mut self.config.headers);
-                        let result = self.send(Some(initialize), deadline);
-                        self.config.headers = headers;
-                        result.map_err(|_| Error::Http(Fault::NeedsAuth))
-                    }
-                    Err(Fault::Malformed | Fault::Dropped) => Ok(Value::Null),
-                    Err(error) => Err(Error::Http(error)),
-                };
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Http(Fault::Dropped)),
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-        }
-        if remaining().is_zero() {
-            return Err(Error::Timeout);
-        }
-        let mut legacy = session_for(self.name.clone(), self.config.clone())?;
-        legacy.first_request = false;
-        launch(legacy, initialize.clone())?;
-        drop(tx);
-        let mut fallback = Err(Fault::Timeout);
-        for _ in 0..2 {
-            let Ok((is_probe, io, reply)) = rx.recv_timeout(remaining()) else {
-                break;
-            };
-            if is_probe {
-                if reply.as_ref().is_ok_and(super::supports_modern) {
-                    *self = io;
-                    return reply.map_err(Error::Http);
-                }
-            } else {
-                *self = io;
-                if reply
-                    .as_ref()
-                    .is_ok_and(|r| r["result"]["protocolVersion"].is_string())
-                {
-                    return reply.map_err(Error::Http);
-                }
-                fallback = reply;
-            }
-        }
-        fallback.map_err(Error::Http)
-    }
-
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
         let deadline = deadline.unwrap_or_else(|| Instant::now() + self.config.timeout);
         let result = self.send(Some(message), deadline).map_err(Error::Http)?;
@@ -795,6 +751,7 @@ mod tests {
 
     use std::io::{BufRead, BufReader, Write};
     use std::net::{TcpListener, TcpStream};
+    use std::thread;
 
     fn loopback() -> (TcpListener, Protocol<Session>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -832,6 +789,11 @@ mod tests {
     }
 
     fn read_post(socket: &mut BufReader<TcpStream>) -> (String, Value) {
+        let (headers, bytes) = read_post_bytes(socket);
+        (headers, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    fn read_post_bytes(socket: &mut BufReader<TcpStream>) -> (String, Vec<u8>) {
         let mut headers = String::new();
         while !headers.ends_with("\r\n\r\n") {
             assert_ne!(socket.read_line(&mut headers).unwrap(), 0);
@@ -845,22 +807,22 @@ mod tests {
             .unwrap();
         let mut bytes = vec![0; len];
         socket.read_exact(&mut bytes).unwrap();
-        (headers, serde_json::from_slice(&bytes).unwrap())
+        (headers, bytes)
     }
 
     #[test]
-    fn late_http_discovery_wins_during_initialize() {
+    fn slow_http_discovery_never_starts_initialize() {
         let (listener, mut protocol) = loopback();
         let peer = thread::spawn(move || {
             let mut probe = accept(&listener);
             let (_, request) = read_post(&mut probe);
-            let start = Instant::now();
-            let mut init = accept(&listener);
-            assert_eq!(read_post(&mut init).1["method"], "initialize");
-            assert!(start.elapsed() >= Duration::from_millis(2700));
+            thread::sleep(Duration::from_millis(3300));
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
             let body = json!({"jsonrpc":"2.0","id":request["id"],"result":{"supportedVersions":["2026-07-28"],"capabilities":{}}}).to_string();
             write!(probe.get_mut(),"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-            drop(init);
         });
         let (info, tools) = protocol
             .handshake(Instant::now() + Duration::from_secs(10))
@@ -1022,7 +984,7 @@ mod tests {
                     if first {
                         Err(Fault::NeedsAuth)
                     } else {
-                        Ok(Value::Null)
+                        Err(Fault::Status(401))
                     }
                 );
             }
@@ -1175,7 +1137,7 @@ mod tests {
     }
 
     #[test]
-    fn masks_http_rpc_failure_before_logging() {
+    fn masks_http_rpc_failure_reason() {
         let mut io = session(String::new());
         io.config.headers.insert("x-test".into(), "private".into());
         let error = io.mask(Error::Rpc(
@@ -1267,8 +1229,6 @@ mod tests {
                 400,
                 r#"{"jsonrpc":"2.0","id":"wrong","error":{"code":-32022}}"#,
             ),
-            (401, ""),
-            (403, ""),
         ] {
             let init = r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"ok","version":"1"}}}"#;
             let media = if body.starts_with('{') {
@@ -1286,6 +1246,77 @@ mod tests {
                 .handshake(Instant::now() + START_LIMIT)
                 .unwrap_or_else(|e| panic!("{status}: {e:?}"));
             assert_eq!(info.name, "ok");
+        }
+    }
+
+    #[test]
+    fn denied_probe_ignores_even_a_discovery_body() {
+        let body = r#"{"jsonrpc":"2.0","id":"server-discover-probe-1","result":{"supportedVersions":["2026-07-28"]}}"#;
+        let mut io = session(format!(
+            "HTTP/1.1 401 Denied\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ));
+        let probe = json!({"method":"server/discover","id":super::super::PROBE_ID});
+        assert_eq!(
+            io.send(Some(&probe), Instant::now() + START_LIMIT),
+            Err(Fault::Status(401))
+        );
+    }
+
+    #[test]
+    fn non_discovery_probe_preserves_legacy_bytes() {
+        let body = r#"{"jsonrpc":"2.0","id":"server-discover-probe-1","result":{"other":true}}"#;
+        for status in [400, 404, 405, 500, 200] {
+            let (listener, mut protocol) = loopback();
+            let peer = thread::spawn(move || {
+                let mut socket = accept(&listener);
+                let wire = super::super::tests::legacy_requests();
+                let mut expected = wire.lines();
+                for (status, body) in [
+                    (status, body),
+                    (
+                        200,
+                        r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"ok","version":"1"}}}"#,
+                    ),
+                    (202, ""),
+                ] {
+                    let line = expected.next().unwrap();
+                    assert_eq!(read_post_bytes(&mut socket).1, line.as_bytes());
+                    write!(socket.get_mut(),"HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+                }
+                assert!(socket
+                    .by_ref()
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .unwrap()
+                    .starts_with("GET "));
+                write!(
+                    socket.get_mut(),
+                    "HTTP/1.1 405 No\r\nContent-Length: 0\r\n\r\n"
+                )
+                .unwrap();
+            });
+            let result = protocol.handshake(Instant::now() + START_LIMIT);
+            peer.join().unwrap();
+            assert_eq!(result.unwrap().0.name, "ok");
+        }
+    }
+
+    #[test]
+    fn masks_header_tokens_and_encoded_values() {
+        let mut io = session(String::new());
+        for scheme in ["Basic", "Bearer", "Token", "Other"] {
+            io.config
+                .headers
+                .insert("Authorization".into(), format!("{scheme} a/b+c"));
+            io.config.headers.insert("X-Pin".into(), "123".into());
+            assert_eq!(
+                io.clean(&format!(
+                    "{scheme} a/b+c a/b+c a%2Fb%2Bc {scheme}%20a%2Fb%2Bc 123"
+                )),
+                "<token> <token> <token> <token> 123"
+            );
         }
     }
 

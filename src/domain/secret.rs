@@ -73,6 +73,33 @@ pub fn masked(text: &str) -> String {
         .fold(text.to_owned(), |text, rule| replace_all(&text, *rule))
 }
 
+/// Byte ranges to hide when combining both sets of masks with other rules.
+/// Unlike the ordered replacements, matches here can overlap one another.
+pub fn masked_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
+    let (mut offsets, chars): (Vec<_>, Vec<_>) = text.char_indices().unzip();
+    offsets.push(text.len());
+    let mut ranges = Vec::new();
+    for at in 0..chars.len() {
+        for rule in MASKS.iter().chain(&EXPORT_MASKS) {
+            let Some((end, replacement)) = rule(&chars, at) else {
+                continue;
+            };
+            // A replacement can retain a delimiter, a scheme or a JWT prefix.
+            // Bearer and Basic normalize the space before the value.
+            let prefix = replacement
+                .strip_suffix(TOKEN)
+                .or_else(|| replacement.strip_suffix("<jwt>"))
+                .unwrap_or_default();
+            let mut start = at + prefix.chars().count();
+            while start < end && space(chars[start]) {
+                start += 1;
+            }
+            ranges.push(offsets[start]..offsets[end]);
+        }
+    }
+    ranges
+}
+
 /// Masks the secret spans in an exported line without dropping the surrounding text.
 pub fn exported(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();

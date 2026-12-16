@@ -5,9 +5,11 @@ use std::fs;
 use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use regex::Regex;
 
 use super::{Error, StdioConfig};
 use crate::adapters::output::{plugins, profile, tools};
@@ -36,27 +38,61 @@ pub(super) fn reason(error: &Error) -> String {
     }
 }
 
-pub(super) fn clean<'a>(text: &str, values: impl Iterator<Item = &'a String>) -> String {
-    use regex::Regex;
-    use std::sync::LazyLock;
+pub(super) fn clean<'a>(text: &str, values: impl Iterator<Item = &'a str>) -> String {
+    mask_text(text, values, 0)
+}
+
+// Mark spans in the original text so one replacement cannot hide the start
+// of another secret. The raw lookbehind is context only, never printable.
+fn mask_text<'a>(text: &str, values: impl Iterator<Item = &'a str>, hidden: usize) -> String {
     static USER: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)([a-z][a-z0-9+.-]*://)[^\s/?#]*@").unwrap());
+        LazyLock::new(|| Regex::new(r"(?i)[a-z][a-z0-9+.-]*://([^\s/?#]*)@").unwrap());
     static QUERY: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(?i)([a-z][a-z0-9+.-]*://[^\s?#]*)\?[^\s"']*"#).unwrap());
-    static HEADER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?i)(\bx-api-key["']?\s*[:=]\s*["']?|\b(?:basic|bearer|token)\s+)[^\s"'<>]+"#)
+        LazyLock::new(|| Regex::new(r#"(?i)[a-z][a-z0-9+.-]*://[^\s?#]*\?([^\s"']*)"#).unwrap());
+    static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)(?:\bx-api-key["']?\s*[:=]\s*["']?|\b(?:basic|bearer|token)\s+|\b(?:token|access_token|api_key|apikey|key|secret|password)=["']?)([^\s"'<>]+)"#)
             .unwrap()
     });
-    let mut values: Vec<_> = values.filter(|v| v.chars().count() >= 4).collect();
-    values.sort_by_key(|v| std::cmp::Reverse(v.len()));
-    let mut text = text.to_owned();
-    for value in values {
-        text = text.replace(value, "<token>");
+    static ESCAPE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"%[a-fA-F0-9]{2}").unwrap());
+    let mut masked = vec![false; text.len()];
+    masked[..text.ceil_char_boundary(hidden)].fill(true);
+    let normalized = ESCAPE.replace_all(text, |m: &regex::Captures| m[0].to_ascii_uppercase());
+    // Short configured values (fewer than four characters) stay literal.
+    for value in values.filter(|v| v.chars().count() >= 4) {
+        for (at, _) in text.match_indices(value) {
+            masked[at..at + value.len()].fill(true);
+        }
+        let encoded: String = form_urlencoded::byte_serialize(value.as_bytes()).collect();
+        if encoded == value && !value.contains('*') {
+            continue;
+        }
+        let percent = encoded
+            .replace('+', "%20")
+            .replace("%7E", "~")
+            .replace('*', "%2A");
+        for pattern in [&encoded, &percent] {
+            for (at, _) in normalized.match_indices(pattern) {
+                masked[at..at + pattern.len()].fill(true);
+            }
+        }
     }
-    let text = USER.replace_all(&text, "$1<token>@");
-    let text = QUERY.replace_all(&text, "$1?<token>");
-    let text = HEADER.replace_all(&text, "$1<token>");
-    secret::masked(&secret::exported(&text).replace(char::is_control, " "))
+    for rule in [&*USER, &*QUERY, &*CREDENTIAL] {
+        for captures in rule.captures_iter(text) {
+            masked[captures.get(1).unwrap().range()].fill(true);
+        }
+    }
+    for range in secret::masked_ranges(text) {
+        masked[range].fill(true);
+    }
+    let mut out = String::new();
+    for (i, ch) in text.char_indices() {
+        if !masked[i] {
+            out.push(if ch.is_control() { ' ' } else { ch });
+        } else if i == 0 || !masked[i - 1] {
+            out.push_str("<token>");
+        }
+    }
+    out
 }
 
 pub(super) fn record(name: &str, error: &Error) {
@@ -79,17 +115,25 @@ fn with_log_directory(write: impl FnOnce(&Path) -> io::Result<()>) {
     }
 }
 
-fn rotate(dir: &Path) -> io::Result<()> {
+fn rotate(entries: impl IntoIterator<Item = io::Result<fs::DirEntry>>) -> io::Result<()> {
+    static NAME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^mcp-[0-9]+-[0-9]+\.log$").unwrap());
     let mut logs = Vec::new();
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name
-            .to_str()
-            .is_some_and(|n| n.starts_with("mcp-") && n.ends_with(".log"))
-            && entry.file_type()?.is_file()
-        {
-            logs.push((entry.metadata()?.modified()?, entry.path()));
+    for entry in entries {
+        let entry = match entry {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            other => other?,
+        };
+        if !entry.file_name().to_str().is_some_and(|n| NAME.is_match(n)) {
+            continue;
+        }
+        let path = entry.path();
+        // One lookup checks type and timestamp without following symlinks.
+        match path.symlink_metadata() {
+            Ok(meta) if meta.is_file() => logs.push((meta.modified()?, path)),
+            Ok(_) => (),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
         }
     }
     logs.sort_unstable();
@@ -112,27 +156,37 @@ pub(super) fn log_failure(dir: &Path, name: &str, error: &Error) -> io::Result<(
 }
 
 fn write_log(dir: &Path, message: &str) -> io::Result<()> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    write_log_at(dir, message, stamp)
+}
+
+fn write_log_at(dir: &Path, message: &str, mut stamp: u128) -> io::Result<()> {
     static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     fs::create_dir_all(dir)?;
     if !dir.symlink_metadata()?.is_dir() {
         return Err(io::Error::other("Invalid MCP log directory"));
     }
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let path = dir.join(format!("mcp-{}-{stamp}.log", std::process::id()));
     let mut options = fs::OpenOptions::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut file = options.write(true).create_new(true).open(path)?;
+    options.write(true).create_new(true);
+    let mut file = loop {
+        let path = dir.join(format!("mcp-{}-{stamp}.log", std::process::id()));
+        match options.open(path) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => stamp += 1,
+            other => break other?,
+        }
+    };
     writeln!(file, "{message}")?;
     drop(file);
-    rotate(dir)
+    rotate(fs::read_dir(dir)?)
 }
 
 impl StdioConfig {
@@ -194,11 +248,60 @@ impl StdioConfig {
     }
 }
 
+#[derive(Default)]
+struct StderrTail {
+    bytes: Vec<u8>,
+    hidden: usize,
+    in_credential: bool,
+}
+
+impl StderrTail {
+    fn push(&mut self, bytes: &[u8], context: usize) {
+        self.bytes.extend_from_slice(bytes);
+        let capacity = STDERR_LIMIT + context;
+        if self.bytes.len() <= 2 * capacity {
+            return;
+        }
+        let cut = self.bytes.len() - capacity;
+        // A URL or credential may itself exceed the entire buffer. Remember
+        // whether the discarded bytes started a word that must stay hidden.
+        static OPEN: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
+            regex::bytes::Regex::new(r#"(?i-u)(?:://|\bx-api-key["']?\s*[:=]\s*|\b(?:basic|bearer|token)\s+|\b(?:token|access_token|api_key|apikey|key|secret|password)=)\S*\z"#).unwrap()
+        });
+        let boundary = cut + context;
+        self.in_credential = (self.in_credential
+            && !self.bytes[self.hidden..boundary]
+                .iter()
+                .any(u8::is_ascii_whitespace))
+            || OPEN.is_match(&self.bytes[..boundary]);
+        self.bytes.drain(..cut);
+        self.hidden = context;
+    }
+
+    fn masked(&self, values: &[String]) -> String {
+        let text = String::from_utf8_lossy(&self.bytes);
+        // A partial last character in the prefix counts once, just like the
+        // complete character in the retained text. Hide it in full.
+        let prefix = String::from_utf8_lossy(&self.bytes[..self.hidden]);
+        let mut hidden = text
+            .char_indices()
+            .nth(prefix.chars().count())
+            .map_or(text.len(), |(offset, _)| offset);
+        if self.in_credential {
+            hidden += text[hidden..]
+                .find(char::is_whitespace)
+                .unwrap_or(text.len() - hidden);
+        }
+        let masked = mask_text(&text, values.iter().map(String::as_str), hidden);
+        masked[masked.ceil_char_boundary(masked.len().saturating_sub(STDERR_LIMIT))..].into()
+    }
+}
+
 pub(super) struct Process {
     child: Mutex<Child>,
     pub(super) step: Arc<Mutex<String>>,
     values: Vec<String>,
-    stderr: Arc<Mutex<Vec<u8>>>,
+    stderr: Arc<Mutex<StderrTail>>,
     drain: Option<thread::JoinHandle<()>>,
     #[cfg(windows)]
     job: job::Job,
@@ -241,7 +344,7 @@ pub(super) fn start(
     let reader = BufReader::new(child.stdout.take().unwrap());
     let writer = child.stdin.take().unwrap();
     let mut stderr = child.stderr.take().unwrap();
-    let tail = Arc::new(Mutex::new(Vec::new()));
+    let tail = Arc::new(Mutex::new(StderrTail::default()));
     let mut process = Process {
         child: Mutex::new(child),
         step: Arc::new(Mutex::new("launch".into())),
@@ -251,12 +354,11 @@ pub(super) fn start(
         #[cfg(windows)]
         job,
     };
-    // Keep context across pipe reads and the eventual tail boundary. Even a
-    // configured value spanning several reads must be complete before masking.
-    let capacity = STDERR_LIMIT + 8192 + process.values.iter().map(String::len).max().unwrap_or(0);
+    // Reserve 8 KiB for URL/header syntax and up to three bytes per
+    // configured byte for percent escapes, beyond the visible tail.
+    let context = 8192 + 3 * process.values.iter().map(String::len).max().unwrap_or(0);
     process.drain = Some(thread::Builder::new().spawn(move || {
         let mut buf = [0; 8192];
-        let mut skipping_url = false;
         loop {
             let n = match stderr.read(&mut buf) {
                 Ok(0) => break,
@@ -264,37 +366,9 @@ pub(super) fn start(
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => break,
             };
-            let mut tail = tail.lock().unwrap_or_else(|e| e.into_inner());
-            let mut bytes = &buf[..n];
-            if skipping_url {
-                let Some(end) = bytes.iter().position(u8::is_ascii_whitespace) else {
-                    continue;
-                };
-                bytes = &bytes[end..];
-                skipping_url = false;
-            }
-            tail.extend_from_slice(bytes);
-            if tail.len() > 2 * capacity {
-                // A URL can itself exceed the entire buffer. Never retain a
-                // fragment whose scheme was discarded with the old output.
-                let mut cut = tail.len() - capacity;
-                let start = tail[..cut]
-                    .iter()
-                    .rposition(u8::is_ascii_whitespace)
-                    .map_or(0, |i| i + 1);
-                let end = tail[cut..]
-                    .iter()
-                    .position(u8::is_ascii_whitespace)
-                    .map(|i| i + cut);
-                if tail[start..end.unwrap_or(tail.len())]
-                    .windows(3)
-                    .any(|w| w == b"://")
-                {
-                    skipping_url = end.is_none();
-                    cut = end.unwrap_or(tail.len());
-                }
-                tail.drain(..cut);
-            }
+            tail.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(&buf[..n], context);
         }
     })?);
     Ok((process, reader, writer))
@@ -302,7 +376,7 @@ pub(super) fn start(
 
 impl Process {
     pub(super) fn clean(&self, text: &str) -> String {
-        clean(text, self.values.iter())
+        clean(text, self.values.iter().map(String::as_str))
     }
 
     pub(super) fn mask(&self, error: Error) -> Error {
@@ -337,18 +411,12 @@ impl Process {
             Ok(None) => "still running".into(),
             Err(e) => format!("exit status unavailable: {e}"),
         };
-        let tail = self
+        let stderr = self
             .stderr
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let stderr = clean(&String::from_utf8_lossy(&tail), self.values.iter());
-        let stderr =
-            &stderr[stderr.ceil_char_boundary(stderr.len().saturating_sub(STDERR_LIMIT))..];
-        let reason: String = clean(&reason(&error), self.values.iter())
-            .chars()
-            .take(512)
-            .collect();
+            .masked(&self.values);
+        let reason: String = self.clean(&reason(&error)).chars().take(512).collect();
         let message = format!("{step}: {reason} ({status}), stderr: {stderr}");
         if error == Error::Timeout {
             Error::StdioTimeout(message)
@@ -531,9 +599,27 @@ mod tests {
             return;
         }
         fs::write("started", std::process::id().to_string()).unwrap();
+        if matches!(mode.as_str(), "cut" | "final-cut") {
+            let offset: usize = env::var("OFFSET").unwrap().parse().unwrap();
+            let value = env::var("SECRET").unwrap();
+            // The last write crosses twice the drain capacity. A long URL
+            // collapses during masking, exposing any surviving raw suffix.
+            let capacity = STDERR_LIMIT + 8192 + 3 * value.len();
+            let (cut, prefix) = if mode == "cut" {
+                (capacity, " https://host/?")
+            } else {
+                (STDERR_LIMIT, " ")
+            };
+            let last = " done!!";
+            let padding = "q".repeat(cut + offset - value.len() - prefix.len() - last.len());
+            let first = "x".repeat(20480 - cut - offset);
+            let text = format!("{first}{value}{prefix}{padding}{last}");
+            io::stderr().write_all(text.as_bytes()).unwrap();
+            std::process::exit(25);
+        }
         if matches!(
             mode.as_str(),
-            "slow-modern" | "exit-on-init" | "always-exit"
+            "slow-modern" | "restart-legacy" | "exit-on-init"
         ) {
             let mut attempts = fs::OpenOptions::new()
                 .create(true)
@@ -542,13 +628,14 @@ mod tests {
                 .unwrap();
             writeln!(attempts, "start").unwrap();
             if attempts.metadata().unwrap().len() > 6 {
-                if mode == "always-exit" {
-                    std::process::exit(19);
-                }
                 if mode == "slow-modern" {
                     thread::sleep(Duration::from_millis(3200));
                 }
-                discovery_peer("modern");
+                discovery_peer(if mode == "restart-legacy" {
+                    "legacy"
+                } else {
+                    "modern"
+                });
                 return;
             }
             let mut requests = io::stdin().lines();
@@ -558,7 +645,7 @@ mod tests {
                 .unwrap()
                 .contains("server/discover"));
             assert!(requests.next().unwrap().unwrap().contains("initialize"));
-            if mode == "slow-modern" {
+            if mode != "exit-on-init" {
                 println!(
                     "{}",
                     json!({"id":"server-discover-probe-1","result":{
@@ -567,6 +654,7 @@ mod tests {
                 // Stay alive so only the late discovery can trigger the restart.
                 let _ = requests.next();
             }
+            eprintln!("legacy peer stopped");
             std::process::exit(18);
         }
         if matches!(
@@ -677,6 +765,14 @@ mod tests {
                 "tools/list" => json!({"tools":[]}),
                 "tools/call" if mode == "tool-error" => {
                     json!({"isError":true,"content":[{"type":"text","text":"configured https://user:pass@host/path?private"}]})
+                }
+                "tools/call" if mode == "pings" => {
+                    let id = "p".repeat(8192);
+                    for _ in 0..100 {
+                        println!("{}", json!({"method":"ping","id":id}));
+                    }
+                    thread::sleep(Duration::from_secs(10));
+                    return;
                 }
                 "tools/call" => {
                     json!({"content":[env::var("HOME").unwrap(), env::var_os("RYUZI_TEST_ROOT"),
@@ -884,6 +980,7 @@ mod tests {
                 .stderr
                 .lock()
                 .unwrap()
+                .bytes
                 .ends_with(b"waiting for newline\n");
             ready
         });
@@ -1102,24 +1199,55 @@ mod tests {
 
     #[test]
     fn late_discovery_restarts_only_once() {
-        for mode in ["slow-modern", "exit-on-init", "always-exit"] {
+        for mode in ["slow-modern", "restart-legacy"] {
             let scratch = Scratch::new("mcp-late");
             let result = Peer::connect(&server(mode), &scratch.0, None);
             assert_eq!(
-                fs::read_to_string(scratch.0.join("attempts"))
-                    .unwrap()
-                    .lines()
-                    .count(),
-                2
+                fs::read_to_string(scratch.0.join("attempts")).unwrap(),
+                "start\nstart\n"
             );
-            if mode == "always-exit" {
-                assert!(result.is_err());
+            if mode == "restart-legacy" {
+                let failure = reason(&result.err().unwrap());
+                assert!(failure.contains("Expected modern MCP discovery after restart"));
             } else {
                 let (peer, tools) = result.unwrap();
                 assert_eq!(peer.info.protocol_version, "2026-07-28");
                 assert_eq!(tools[0].name, "echo");
             }
         }
+    }
+
+    #[test]
+    fn exit_after_unanswered_probe_fails_without_restart() {
+        let scratch = Scratch::new("mcp-exit");
+        let start = Instant::now();
+        let result = Peer::connect(&server("exit-on-init"), &scratch.0, None);
+        assert!(start.elapsed() < super::super::PROBE_LIMIT + Duration::from_secs(2));
+        assert_eq!(
+            fs::read_to_string(scratch.0.join("attempts")).unwrap(),
+            "start\n"
+        );
+        let failure = reason(&result.err().unwrap());
+        for part in ["initialize", "exit code 18", "legacy peer stopped"] {
+            assert!(failure.contains(part), "{failure}");
+        }
+    }
+
+    #[test]
+    fn unread_ping_answers_close_the_peer() {
+        let scratch = Scratch::new("mcp-pings");
+        let (mut peer, _) = Peer::connect(&server("pings"), &scratch.0, None).unwrap();
+        let err = peer.call_tool("env", json!({}), "t").unwrap_err();
+        assert!(reason(&err).contains("queue full"), "{err:?}");
+        wait_for_peer(|| process::gone(pid(&scratch, "started")));
+        let super::super::Transport::Stdio { protocol, .. } = &peer.transport else {
+            unreachable!();
+        };
+        wait_for_peer(|| {
+            protocol.io.writer.worker.is_finished() && protocol.io.reader.is_finished()
+        });
+        let err = peer.call_tool("env", json!({}), "t").unwrap_err();
+        assert!(reason(&err).contains("closed"));
     }
 
     #[test]
@@ -1193,8 +1321,112 @@ mod tests {
     }
 
     #[test]
-    fn masks_before_cutting_the_tail() {
-        let value = "env-private".to_string();
+    fn stderr_masks_domain_secrets_across_the_hidden_boundary() {
+        for (prefix, value) in [
+            ("sk-ant-api03-", "SECRET12345678901234567890"),
+            (" Authorization: SECR", "ET12345678901234567890"),
+            (" eyaaaaaaaaaa.", "bbbbbbbbbb.cccccccccc"),
+        ] {
+            let mut tail = StderrTail::default();
+            let padding = "z".repeat(STDERR_LIMIT - value.len());
+            let text = format!(
+                "{}{}{prefix}{value}{padding}",
+                "x".repeat(10194),
+                "y".repeat(8192 - prefix.len())
+            );
+            tail.push(text.as_bytes(), 8192);
+            assert_eq!(tail.hidden, 8192);
+            assert_eq!(tail.masked(&[]), "<token>");
+        }
+    }
+
+    #[test]
+    fn stderr_invalid_utf8_keeps_the_drained_query_hidden() {
+        let scratch = Scratch::new("mcp-invalid");
+        for first in [2077, 2173] {
+            let mut tail = StderrTail::default();
+            let mut bytes = format!("{}https://host/?", "x".repeat(10170)).into_bytes();
+            bytes.extend([0xff; 6000]);
+            let url = |n| format!("https://host/?{}", "q".repeat(n));
+            bytes.extend(
+                format!("LEAKED_SECRET {} {} done", url(first), url(4154 - first)).as_bytes(),
+            );
+            assert_eq!(bytes.len(), 20386);
+            tail.push(&bytes, 8192);
+            let text = tail.masked(&[]);
+            assert!(text.ends_with(" done") && !text.contains("LEAKED_SECRET"));
+            log_failure(&scratch.0, "peer", &Error::Failed(text)).unwrap();
+        }
+        for log in fs::read_dir(&scratch.0).unwrap() {
+            assert!(!fs::read_to_string(log.unwrap().path())
+                .unwrap()
+                .contains("LEAKED_SECRET"));
+        }
+    }
+
+    #[test]
+    fn stderr_hides_the_whole_character_at_a_split_boundary() {
+        for ch in ['é', '界', '🍎'] {
+            let mut tail = StderrTail::default();
+            let mut bytes = vec![0xff; 10194 + 8191];
+            bytes.extend(format!("{ch}visible https://host/?").as_bytes());
+            bytes.resize(20386, b'.');
+            tail.push(&bytes, 8192);
+            assert!(tail.masked(&[]).starts_with("<token>visible"));
+        }
+    }
+
+    #[test]
+    fn masks_configured_values_across_drain_and_tail_cuts() {
+        let scratch = Scratch::new("mcp-cut");
+        let value = "QQQQQQQQQQQQQ";
+        for mode in ["cut", "final-cut"] {
+            let dir = scratch.0.join(mode);
+            for offset in 0..=value.len() {
+                let mut config = server(mode);
+                config.env.insert("OFFSET".into(), offset.to_string());
+                config.env.insert("SECRET".into(), value.into());
+                let failure = Peer::connect(&config, &scratch.0, None).err().unwrap();
+                let text = reason(&failure);
+                assert!(
+                    text.contains("done!!") && !text.contains('Q'),
+                    "offset {offset}: {text}"
+                );
+                log_failure(&dir, "peer", &failure).unwrap();
+            }
+            for file in fs::read_dir(dir).unwrap() {
+                assert!(!fs::read_to_string(file.unwrap().path())
+                    .unwrap()
+                    .contains('Q'));
+            }
+        }
+    }
+
+    #[test]
+    fn clean_masks_credentials_urls_and_assignments() {
+        assert_eq!(
+            clean(
+                "界 sk-ant-api03-SECRET1234567890 ok",
+                std::iter::once("api03")
+            ),
+            "界 <token> ok"
+        );
+        for key in [
+            "ToKeN",
+            "access_token",
+            "api_key",
+            "APIKEY",
+            "key",
+            "secret",
+            "Password",
+        ] {
+            let text = format!("{key}=hidden");
+            assert_eq!(clean(&text, std::iter::empty()), format!("{key}=<token>"));
+        }
+        assert_eq!(
+            clean("a%2Fb%2Bc a%2fb%2bc 123", ["a/b+c", "123"].into_iter()),
+            "<token> <token> 123"
+        );
         for private in [
             "env-private",
             "https://alice:passwd@host/path?query-secret",
@@ -1204,8 +1436,7 @@ mod tests {
             "Authorization: Token hidden",
             "xoxb-1234567890123456",
         ] {
-            let line = format!("{private} {}", "a".repeat(STDERR_LIMIT - 7));
-            let masked = clean(&line, std::iter::once(&value));
+            let masked = clean(private, std::iter::once("env-private"));
             for leaked in [
                 "private", "alice", "passwd", "secret", "123456", "YWJj", "hidden",
             ] {
@@ -1215,11 +1446,40 @@ mod tests {
     }
 
     #[test]
+    fn rotation_continues_after_an_entry_vanishes() {
+        let scratch = Scratch::new("mcp-vanished");
+        for i in 0..23 {
+            fs::write(scratch.0.join(format!("mcp-1-{i}.log")), "").unwrap();
+        }
+        let entries: Vec<_> = fs::read_dir(&scratch.0).unwrap().collect();
+        fs::remove_file(entries[0].as_ref().unwrap().path()).unwrap();
+        rotate(entries).unwrap();
+        assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 20);
+    }
+
+    #[test]
+    fn same_tick_failures_get_separate_logs() {
+        let scratch = Scratch::new("mcp-tick");
+        for message in ["first", "second"] {
+            write_log_at(&scratch.0, message, 42).unwrap();
+        }
+        let mut logs: Vec<_> = fs::read_dir(&scratch.0)
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+            .collect();
+        logs.sort();
+        assert_eq!(logs, ["first\n", "second\n"]);
+    }
+
+    #[test]
     fn rotates_only_own_failure_logs() {
         let scratch = Scratch::new("mcp-logs");
         let dir = &scratch.0;
         for name in [
             "mcp-other.txt",
+            "mcp-other.log",
+            "mcp-1-2-3.log",
+            "mcp--2.log",
             "other.log",
             "mcp-1-2.log.bak",
             "mcp-0-0.log",
@@ -1232,7 +1492,7 @@ mod tests {
             thread::sleep(Duration::from_millis(2));
         }
         assert!(!dir.join("mcp-0-0.log").exists());
-        assert_eq!(fs::read_dir(dir).unwrap().count(), 24);
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 27);
     }
 
     #[test]
