@@ -7,7 +7,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, exit_by_ctrl_c_twice, fixture_rows, inverse_cells, keys, post, quick, row,
-    text, tree, wait_for, Probe, PRODUCT, VERSION,
+    text, tree, wait_for, Probe, Step, PRODUCT, VERSION,
 };
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -21,6 +21,15 @@ const PLAN: &str = "  ⏸ plan mode on (shift+tab to cycle)";
 
 fn footer(text: &str) -> &str {
     text.trim_end_matches("{agentsSuffix}")
+}
+
+// The dialog stays open until we answer. Let it settle first, then capture the
+// marked tool row immediately, before another settle can hide the mark again.
+fn wait_for_decision(label: &str, dialog: &str, marked_tool: &str) -> [Step; 2] {
+    [
+        wait_for(&format!("{label}-dialog"), dialog),
+        quick(wait_for(label, marked_tool)),
+    ]
 }
 
 /// plan-mode-120x40.expected.planFile and plan-ctrlg-and-names-120x40, w9-e2-names.
@@ -122,8 +131,22 @@ fn plan_questions() {
             text("prompt", provider["prompt"].str()),
             keys("submit", &["Enter"]),
         ]);
+        let mut question = case
+            .get("question")
+            .map(|q| fixture_rows(&fixture["questions"][q.str()], 120, &folder))
+            .unwrap_or_default();
+        for (_, expected) in &mut question {
+            *expected = expected
+                .replace("{blink}", "● ")
+                .replace("{ws}", &folder)
+                .replace("{dashedRuleFullWidth}", &"╌".repeat(120));
+        }
         if let Some(key) = case.get("key") {
-            steps.push(wait_for("ask", "Esc to cancel"));
+            let (_, tool) = question
+                .iter()
+                .find(|(_, text)| text.starts_with("● "))
+                .expect("marked tool row in question");
+            steps.extend(wait_for_decision("ask", "Esc to cancel", tool));
             steps.push(keys(
                 "answer",
                 &[if shortcut { "Shift+Tab" } else { key.str() }],
@@ -160,25 +183,9 @@ fn plan_questions() {
                 "{name} {label}"
             );
         }
-        if let Some(q) = case.get("question") {
-            for (i, expected) in fixture_rows(&fixture["questions"][q.str()], 120, &folder) {
-                let expected = expected
-                    .replace("{ws}", &folder)
-                    .replace("{dashedRuleFullWidth}", &"╌".repeat(120));
-                let actual = row(cap.screen("ask"), i).replace('\u{a0}', " ");
-                // The first two cells of the live tool row blink until answered.
-                if let Some(text) = expected
-                    .strip_prefix("{blink}")
-                    .or_else(|| expected.strip_prefix("● "))
-                {
-                    assert!(
-                        actual == format!("● {text}") || actual == format!("  {text}"),
-                        "{name} row {i}: {actual}"
-                    );
-                } else {
-                    assert_eq!(actual, expected, "{name} row {i}");
-                }
-            }
+        for (i, expected) in question {
+            let actual = row(cap.screen("ask"), i).replace('\u{a0}', " ");
+            assert_eq!(actual, expected, "{name} row {i}");
         }
         let outcome = &fixture["outcomes"][case["outcome"].str()];
         for (i, expected) in fixture_rows(outcome, 120, &folder) {
@@ -1877,9 +1884,12 @@ fn new_write_answers() {
             sleep("idle", 1500),
             text("prompt", "CREATE_PROMPT"),
             keys("ask-enter", &["Enter"]),
-            wait_for("CREATE_ASK-write", "● Write(create.txt)"),
-            wait_for("CREATE_ASK", "Do you want to create create.txt?"),
         ];
+        steps.extend(wait_for_decision(
+            "CREATE_ASK",
+            "Do you want to create create.txt?",
+            "● Write(create.txt)",
+        ));
         for step in case["steps"].array() {
             let label = step["label"].str();
             let input = &step["input"];
@@ -1899,8 +1909,11 @@ fn new_write_answers() {
                     steps.push(wait_for(label, "CREATE_DONE"));
                 }
                 "FOLLOW_DECISION" if name == "nwa-choice1" => {
-                    steps.push(wait_for(&format!("{label}-write"), "● Write(follow.txt)"));
-                    steps.push(wait_for(label, "Do you want to create follow.txt?"));
+                    steps.extend(wait_for_decision(
+                        label,
+                        "Do you want to create follow.txt?",
+                        "● Write(follow.txt)",
+                    ));
                 }
                 "FOLLOW_DECISION" => {
                     steps.push(wait_for(&format!("{label}-write"), "● Write(follow.txt)"));
