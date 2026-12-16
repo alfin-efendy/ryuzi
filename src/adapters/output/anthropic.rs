@@ -411,12 +411,15 @@ impl Anthropic {
             || self.subscription
         {
             let mut json: Value = serde_json::from_str(&body).map_err(|e| failed(e.to_string()))?;
+            // `Effort::level` decides, the Model's default included, on a subscription as with
+            // a key; a Model without effort gets no member.
             if let Some(effort) = effort {
                 json["output_config"] = json!({"effort":effort});
             } else if self.subscription
                 && thinking == Thinking::Adaptive
                 && json.get("output_config").is_none()
             {
+                // No default is known for this Model: the comparator's last resort.
                 json["output_config"] = json!({"effort": "high"});
             }
             if let Some(max) = settings.max_output_tokens {
@@ -4374,7 +4377,8 @@ mod tests {
             req.body["context_management"]["edits"][0]["type"],
             "clear_thinking_20251015"
         );
-        assert_eq!(req.body["output_config"]["effort"], "high");
+        // The Model's built-in default, as with a key (fixtures/print/effort-levels.json).
+        assert_eq!(req.body["output_config"]["effort"], "medium");
         assert!(req
             .head
             .contains("mid-conversation-tool-changes-2026-07-01"));

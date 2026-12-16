@@ -394,7 +394,16 @@ fn main() -> ExitCode {
                             cli::report(warning);
                         }
                         if let Some(level) = &options.limits.effort {
-                            if let Err(message) = effort.select(&provider, &id, level) {
+                            // An Anthropic Model without effort gets no effort member and the run
+                            // goes on, as the comparator does (fixtures/print/
+                            // effort-and-budget.json, c6-effort-budget).
+                            let without_effort = provider == "anthropic"
+                                && effort.levels(&provider, &id).choices.is_empty();
+                            let refused = effort
+                                .select(&provider, &id, level)
+                                .err()
+                                .filter(|_| !without_effort);
+                            if let Some(message) = refused {
                                 return cli::refuse(&message, 1);
                             }
                         }

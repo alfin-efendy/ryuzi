@@ -728,7 +728,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                             "med" => limits.effort = Some("medium".into()),
                             "ultra" => limits.effort = Some("max".into()),
                             level @ ("low" | "medium" | "high" | "xhigh" | "max") => limits.effort = Some(level.into()),
-                            _ => report(format!("Warning: Unknown --effort value '{value}' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max, ultra.")),
+                            _ => report(format!("Warning: Unknown --effort value '{value}' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max.")),
                         }
                     }
                     "--betas"

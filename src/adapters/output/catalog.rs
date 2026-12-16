@@ -104,7 +104,7 @@ impl Levels {
     /// in fixtures/print/effort-levels.json and effort-and-budget.json): none for the 3.x
     /// Models, Opus 4 and 4.1, Sonnet 4 and 4.5 and Haiku 4.5; otherwise low, medium and high,
     /// with xhigh except on Opus 4.5, 4.6 and Sonnet 4.6, and max except on Opus 4.5. A level
-    /// the Model lacks is sent as high (ADR 0034). The rule names no default.
+    /// the Model lacks is sent as high (ADR 0034). For the default see `comparator_default`.
     fn follow_comparator(&mut self, model: &str) {
         let id = model.to_ascii_lowercase();
         let id = id.strip_suffix("[1m]").unwrap_or(&id);
@@ -143,6 +143,39 @@ impl Levels {
                 self.caps.insert(level.into(), "high".into());
             }
         }
+    }
+
+    /// The level the comparator sends a Model that `follow_comparator` gave levels when none was
+    /// asked for and settings name no default (2.1.337's effort module; recorded in
+    /// fixtures/print/effort-levels.json, the case without an option): medium for Opus, Sonnet
+    /// and Haiku 5.5, Fable and Mythos 5.2, xhigh for Opus 4.7, otherwise high.
+    fn comparator_default(&mut self, model: &str) {
+        if self.default.is_some() || self.choices.is_empty() {
+            return;
+        }
+        let id = model.to_ascii_lowercase();
+        let id = id.strip_suffix("[1m]").unwrap_or(&id);
+        let is = |name: &str| {
+            id.strip_prefix(name)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+        };
+        let built_in = if [
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-fable-5-2",
+            "claude-mythos-5-2",
+        ]
+        .into_iter()
+        .any(is)
+        {
+            "medium"
+        } else if is("claude-opus-4-7") {
+            "xhigh"
+        } else {
+            "high"
+        };
+        self.default = Some(built_in.into());
     }
 
     fn resolve(&self, requested: &str) -> Option<String> {
@@ -233,9 +266,11 @@ impl Effort {
             }
             settings.max_output_tokens = listed.max_output_tokens.or(settings.max_output_tokens);
         }
-        // Neither names a level: the comparator's own rule answers for its Models.
+        // Neither names a level: the comparator's own rule answers for its Models, their
+        // default included unless settings name one.
         if settings.choices.is_empty() && provider == "anthropic" {
             settings.follow_comparator(model);
+            settings.comparator_default(model);
         }
         // Between launches a saved level may be the only known capability
         // until the next successful listing.
@@ -1434,8 +1469,11 @@ pub(super) mod tests {
                 Err(format!("Effort not supported for {model}"))
             );
         }
-        // The rule has no default: a level is sent only when one is chosen or saved.
-        assert_eq!(effort.level("anthropic", "claude-fable-5-2"), Ok(None));
+        // Unchosen, the Model's built-in default is sent (see the test below).
+        assert_eq!(
+            effort.level("anthropic", "claude-fable-5-2").as_ref(),
+            Ok(&Some("medium".to_owned()))
+        );
         // Other Providers and IDs the rule does not know keep to the listing and settings.
         assert!(effort
             .select("openai", "claude-opus-5-5", "medium")
@@ -1463,6 +1501,50 @@ pub(super) mod tests {
             Ok("medium")
         );
         assert!(named.select("anthropic", "claude-opus-5-5", "low").is_err());
+    }
+
+    #[test]
+    /// Without a chosen level or a named default, a first-party Model that takes effort gets the
+    /// comparator's built-in default (fixtures/print/effort-levels.json, the case without an
+    /// option); a Model without effort gets none, and a default from settings wins.
+    fn effort_default_of_an_anthropic_model_follows_the_comparator_rule() {
+        let effort = Effort::default();
+        let level = |model: &str| effort.level("anthropic", model).unwrap();
+        for model in [
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-fable-5-2[1m]",
+            "claude-mythos-5-2",
+        ] {
+            assert_eq!(level(model).as_deref(), Some("medium"), "{model}");
+        }
+        assert_eq!(level("claude-opus-4-7").as_deref(), Some("xhigh"));
+        for model in [
+            "claude-opus-4-6",
+            "claude-sonnet-4-6",
+            "claude-opus-4-5-20251101",
+        ] {
+            assert_eq!(level(model).as_deref(), Some("high"), "{model}");
+        }
+        for model in [
+            "claude-haiku-4-5",
+            "claude-3-7-sonnet-20250219",
+            "anthropic-default",
+        ] {
+            assert_eq!(level(model), None, "{model}");
+        }
+        assert_eq!(effort.level("openai", "claude-opus-5-5"), Ok(None));
+        let named = Effort::from_settings(&json!({"modelSettings":{
+            "anthropic::claude-opus-5-5":{"defaultEffort":"low"}
+        }}));
+        assert_eq!(
+            named
+                .level("anthropic", "claude-opus-5-5")
+                .unwrap()
+                .as_deref(),
+            Some("low")
+        );
     }
 
     #[test]

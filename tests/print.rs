@@ -4009,6 +4009,96 @@ fn print_effort_reaches_the_request_in_a_fresh_profile() {
     assert_eq!(count, 8);
 }
 
+/// The effort level of the first request, if it has one.
+fn sent_effort(run: &Run) -> Option<String> {
+    let body = Json::parse(run.requests[0]["bodyUtf8"].str());
+    body.get("output_config")
+        .map(|config| config["effort"].str().to_owned())
+}
+
+/// `--effort xhigh` with a Model that takes no effort, in a fresh profile: no refusal, no word on
+/// stderr, no effort member, exit 0 (fixtures/print/effort-and-budget.json, c6-effort-budget;
+/// its `--max-budget-usd` is left out, since ADR 0020 refuses a budget it cannot price).
+#[test]
+fn print_effort_on_a_model_without_effort_is_left_out_of_the_request() {
+    let fixture = common::fixture("print/effort-and-budget.json");
+    let case = &fixture["cases"][0];
+    let argv = case["argv"].strings();
+    assert_eq!(argv[4..6], ["--effort", "xhigh"]);
+    let run = scripted_print(&argv[..6], "", &[], 0);
+    let expect = &case["expect"];
+    assert_eq!(run.stderr(), expect["stderrUtf8"].str());
+    assert_eq!(
+        run.output.status.code(),
+        Some(expect["exitCode"].integer() as i32)
+    );
+    assert_eq!(run.requests.len(), 1);
+    let body = Json::parse(run.requests[0]["bodyUtf8"].str());
+    assert_eq!(body["model"].str(), expect["request"]["model"].str());
+    for key in expect["request"]["absentKeys"].strings() {
+        assert!(body.get(&key).is_none(), "{key}");
+    }
+}
+
+/// No `--effort` in a fresh profile: the Model's built-in default is sent (the recorded case
+/// without an option in fixtures/print/effort-levels.json), none to a Model without effort, and a
+/// default from settings wins.
+#[test]
+fn print_without_effort_sends_the_models_default() {
+    let fixture = common::fixture("print/effort-levels.json");
+    let prefix = fixture["argvPrefix"].strings();
+    let recorded = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["argvSuffix"].array().is_empty())
+        .unwrap();
+    let run = scripted_print(&prefix, "", &[], 0);
+    assert_eq!(run.stderr(), "");
+    assert_eq!(run.output.status.code(), Some(0));
+    assert_eq!(
+        sent_effort(&run).as_deref(),
+        Some(recorded["request"]["output_config"]["effort"].str())
+    );
+    for (model, expected) in [
+        ("claude-sonnet-4-6", Some("high")),
+        ("claude-haiku-4-5", None),
+    ] {
+        let argv = [prefix.clone(), strings(&["--model", model])].concat();
+        let run = scripted_print(&argv, "", &[], 0);
+        assert_eq!(run.stderr(), "", "{model}");
+        assert_eq!(run.output.status.code(), Some(0), "{model}");
+        assert_eq!(sent_effort(&run).as_deref(), expected, "{model}");
+    }
+    let settings = r#"{"modelSettings":{"anthropic::claude-opus-5-5":{"defaultEffort":"low"}}}"#;
+    let run = scripted_with_settings(&prefix, "", &[], 0, Some(settings));
+    assert_eq!(run.output.status.code(), Some(0));
+    assert_eq!(sent_effort(&run).as_deref(), Some("low"));
+}
+
+/// An unknown `--effort` value: the recorded warning on stderr, then the default level is sent
+/// (fixtures/print/effort-levels.json, the case `nope`).
+#[test]
+fn print_unknown_effort_warns_as_recorded() {
+    let fixture = common::fixture("print/effort-levels.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["argvSuffix"].strings().iter().any(|arg| arg == "nope"))
+        .unwrap();
+    let argv = [
+        fixture["argvPrefix"].strings(),
+        case["argvSuffix"].strings(),
+    ]
+    .concat();
+    let run = scripted_print(&argv, "", &[], 0);
+    assert_eq!(run.stderr(), case["stderrUtf8"].str());
+    assert_eq!(run.output.status.code(), Some(0));
+    assert_eq!(
+        sent_effort(&run).as_deref(),
+        Some(case["request"]["output_config"]["effort"].str())
+    );
+}
+
 #[test]
 fn fallback_uses_its_own_output_limit_effort_and_betas() {
     let settings = r#"{"modelSettings":{"anthropic::backup":{"maxOutputTokens":8123,"effortLevels":["low"],"defaultEffort":"low","betas":["sample-2026-01-01"]}}}"#;
