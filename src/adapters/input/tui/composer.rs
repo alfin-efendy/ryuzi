@@ -94,6 +94,7 @@ pub enum Effect {
     Memory,
     Help(Vec<menu::HelpCommand>, bool),
     Usage,
+    Status,
     PluginPanel(String),
     Hooks,
     Mcp,
@@ -1318,6 +1319,7 @@ impl Composer {
             ("memory", _) => Effect::Memory,
             ("help", "") => Effect::Help(menu::help_commands(&self.catalog), self.classic),
             ("usage", "") => Effect::Usage,
+            ("status", "") => Effect::Status,
             ("plugin", "") => Effect::PluginPanel(line.clone()),
             ("hooks", "") => {
                 effects.clear(); // Browsing hooks leaves no history file.

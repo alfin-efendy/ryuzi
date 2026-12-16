@@ -39,6 +39,7 @@ mod project_mcp;
 mod shortcuts;
 mod skill_panel;
 mod skill_tool;
+mod status;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;

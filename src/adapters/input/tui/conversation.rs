@@ -33,7 +33,7 @@ use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::{mcp, plan, process};
 use crate::application::chat::{
     replacement, BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
-    USER_INTERRUPT,
+    Source, USER_INTERRUPT,
 };
 use crate::application::combo::QuotaSnapshot;
 use crate::application::policy::{Editor, Files, NotSaved};
@@ -2786,6 +2786,7 @@ enum Panel {
     Effort(effort_panel::Panel),
     Hooks(hooks_panel::Panel),
     Mcp(mcp_panel::Panel),
+    Status(super::status::Panel),
     Setup {
         focus: usize,
         label: Option<String>,
@@ -4084,6 +4085,11 @@ impl Conversation {
                 }
             }
             Some(Panel::Mcp(panel)) => {
+                if panel.key(key) {
+                    self.panel = None;
+                }
+            }
+            Some(Panel::Status(panel)) => {
                 if panel.key(key) {
                     self.panel = None;
                 }
@@ -6415,6 +6421,7 @@ impl Conversation {
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
+            Panel::Status(panel) => Some(panel.rows(width, height)),
             Panel::Skills(panel) => Some(panel.rows(width, height)),
             Panel::Setup {
                 focus,
@@ -6508,6 +6515,7 @@ impl Conversation {
             Panel::Permissions { panel, .. } => panel.inverse(),
             Panel::Plugins(panel) => Some(panel.inverse(width)),
             Panel::Help(panel) => Some(panel.inverse()),
+            Panel::Status(panel) => Some(panel.inverse()),
             _ => None,
         }
     }
@@ -6522,6 +6530,126 @@ impl Conversation {
 
     pub fn show_mcp(&mut self, panel: mcp_panel::Panel) {
         self.panel = Some(Panel::Mcp(panel));
+    }
+
+    /// Opens the read-only `/status` overview; it builds its snapshot once and sends nothing.
+    pub fn show_status(
+        &mut self,
+        workspace: &std::path::Path,
+        session: &str,
+        data_dir: Option<&std::path::Path>,
+    ) {
+        let snapshot = self.status_snapshot(workspace, session, data_dir, Instant::now());
+        self.panel = Some(Panel::Status(super::status::Panel::new(snapshot)));
+    }
+
+    /// The `/status` snapshot for the Session, its active route and its saved configuration.
+    pub fn status_snapshot(
+        &self,
+        workspace: &std::path::Path,
+        session: &str,
+        data_dir: Option<&std::path::Path>,
+        now: Instant,
+    ) -> super::status::Snapshot {
+        let active = self.chat.active();
+        let credential =
+            active.and_then(|model| self.chat.credential(&model.provider).ok().flatten());
+        let api_key = match credential.as_ref() {
+            Some((_, Source::Environment(variable))) if variable != "public" => {
+                Some(variable.clone())
+            }
+            _ => self.chat.providers().iter().find_map(|(provider, _)| {
+                match self.chat.credential(provider) {
+                    Ok(Some((_, Source::Environment(variable)))) if variable != "public" => {
+                        Some(variable)
+                    }
+                    _ => None,
+                }
+            }),
+        };
+        let provider_account = active.map(|model| {
+            let name = self
+                .chat
+                .name(&model.provider)
+                .unwrap_or(&model.provider)
+                .to_owned();
+            match &credential {
+                Some((credential, source)) => {
+                    let label = self.status_account_label(&model.provider, credential, source);
+                    format!(
+                        "{name} / {label} · {}",
+                        status_account_kind(&model.provider, credential)
+                    )
+                }
+                None => format!("{name} / Not signed in"),
+            }
+        });
+        let combo = self
+            .chat
+            .active_combo()
+            .map(|(name, strategy)| format!("{name} · {strategy}"));
+        let model = if combo.is_some() {
+            None
+        } else {
+            self.chat.model_id().map(|id| {
+                let effort = active
+                    .and_then(|model| self.effort.level(&model.provider, &model.id).ok().flatten());
+                match effort {
+                    Some(level) => format!("{id} · {} effort", status_effort_label(&level)),
+                    None => id.to_owned(),
+                }
+            })
+        };
+        let mut warnings = Vec::new();
+        if let Some(error) = &self.launch_error {
+            warnings.push(error.clone());
+        }
+        if active.is_none() && self.chat.model_id().is_none() {
+            warnings.push("No model selected · Run /model to choose one".into());
+        }
+        let usage = self.usage.rows(now).into_iter().skip(2).collect::<Vec<_>>();
+        let mut snapshot = super::status::Snapshot::empty();
+        snapshot.session_id = session.to_owned();
+        snapshot.cwd = workspace.to_string_lossy().into_owned();
+        snapshot.api_key = api_key;
+        snapshot.provider_account = provider_account;
+        snapshot.model = model;
+        snapshot.combo = combo;
+        snapshot.setting_sources = super::status::settings_sources(workspace, data_dir);
+        snapshot.mcp_servers = self
+            .started_servers
+            .iter()
+            .map(|server| server.name.clone())
+            .collect();
+        snapshot.warnings = warnings;
+        snapshot.usage = usage;
+        snapshot
+    }
+
+    /// The account label the Status tab shows: the Session choice, or the stored label of the
+    /// Provider's saved account. Never a secret or an id when a label is known.
+    fn status_account_label(
+        &self,
+        provider: &str,
+        credential: &Credential,
+        source: &Source,
+    ) -> String {
+        if let Some(label) = self.chat.selected_label(provider) {
+            return label.to_owned();
+        }
+        match source {
+            Source::Environment(variable) if variable == "public" => "Public access".into(),
+            Source::Environment(_) => "Environment key".into(),
+            Source::Saved | Source::OAuth(..) => credential
+                .account_id
+                .as_deref()
+                .and_then(|id| {
+                    self.chat
+                        .saved_account_label(provider, id)
+                        .or_else(|| Some(id.to_owned()))
+                })
+                .unwrap_or_else(|| "default".into()),
+        }
     }
 
     pub fn started_servers(&self) -> &[mcp::StartedServer] {
@@ -6676,6 +6804,35 @@ impl Conversation {
         }
         rows.extend([String::new(), "  Esc to cancel".into()]);
         rows
+    }
+}
+
+/// The credential kind the Status Provider/account row shows, never a secret or id.
+fn status_account_kind(provider: &str, credential: &Credential) -> &'static str {
+    if provider == "opencode-free" {
+        return "Public catalog";
+    }
+    if credential.is_plan() || credential.authorization.is_some() {
+        return match provider {
+            "anthropic" => "Claude subscription",
+            "openai" => "Codex subscription",
+            "antigravity" => "Antigravity subscription",
+            _ => "Subscription",
+        };
+    }
+    "API key"
+}
+
+/// An effort level as the Status Model row shows it.
+fn status_effort_label(level: &str) -> String {
+    let (_, label) = super::model_picker::display(level);
+    if label == level {
+        let mut chars = level.chars();
+        chars.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(chars).collect()
+        })
+    } else {
+        label.to_owned()
     }
 }
 

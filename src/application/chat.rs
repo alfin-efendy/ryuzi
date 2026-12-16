@@ -269,6 +269,10 @@ pub trait CredentialStore: Send {
     ) -> Option<crate::application::combo::QuotaSnapshot> {
         None
     }
+    /// The label of the saved account `id` of `provider`, when the store keeps labels.
+    fn account_label(&self, _provider: &str, _id: &str) -> Option<String> {
+        None
+    }
     /// The credential saved for `provider`, if there is one.
     fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError>;
     /// Saves `credential` for `provider` in place of any it had; the others stay.
@@ -760,6 +764,19 @@ impl Chat {
             .iter()
             .map(|provider| (provider.id().to_owned(), provider.name().to_owned()))
             .collect()
+    }
+
+    /// The label of the account selected for this Session for `provider`, if any.
+    pub fn selected_label(&self, provider: &str) -> Option<&str> {
+        self.selected_accounts
+            .iter()
+            .find(|(p, _, _)| p == provider)
+            .map(|(_, label, _)| label.as_str())
+    }
+
+    /// The label a saved account of `provider` was stored under, never its secret.
+    pub fn saved_account_label(&self, provider: &str, id: &str) -> Option<String> {
+        self.store.account_label(provider, id)
     }
 
     /// The credential `provider` uses and where it comes from: the environment's before a saved

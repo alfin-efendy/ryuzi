@@ -30,6 +30,7 @@ mod resume;
 mod rewind;
 mod skill_panel;
 mod skills;
+mod status;
 mod terminal;
 mod view;
 mod wrap;
@@ -1643,6 +1644,7 @@ impl Shell<'_> {
             if matches!(
                 effect,
                 Effect::Usage
+                    | Effect::Status
                     | Effect::Model { .. }
                     | Effect::Permissions { .. }
                     | Effect::AddDirectory { .. }
@@ -1668,6 +1670,11 @@ impl Shell<'_> {
                 Effect::Usage => self
                     .conversation
                     .show_usage(now, self.composer.has_effort_notice()),
+                Effect::Status => self.conversation.show_status(
+                    &self.workspace,
+                    &self.session,
+                    self.session_data.as_deref(),
+                ),
                 Effect::Model { selector, line }
                     if self.queue.is_empty()
                         && !self.checking_skills()
@@ -2536,6 +2543,7 @@ impl Shell<'_> {
                         | Effect::Memory
                         | Effect::Help(..)
                         | Effect::Usage
+                        | Effect::Status
                         | Effect::PluginPanel(_)
                         | Effect::Hooks
                         | Effect::Mcp

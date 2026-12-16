@@ -755,6 +755,13 @@ impl<P: Protect> CredentialStore for Protected<P> {
             super::quota::snapshot(provider, key, model)
         }
     }
+    fn account_label(&self, provider: &str, id: &str) -> Option<String> {
+        self.accounts(provider)
+            .ok()?
+            .into_iter()
+            .find(|account| account.id == id)
+            .map(|account| account.label)
+    }
     fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
         let Some(data) = self.read(provider)? else {
             return Ok(None);

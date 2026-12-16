@@ -143,6 +143,20 @@ impl Chat {
         }
     }
 
+    /// The active Combo's name and strategy as the shell displays them.
+    pub fn active_combo(&self) -> Option<(String, &'static str)> {
+        let run = self.combo.as_ref()?;
+        let strategy = match run.combo.strategy {
+            Strategy::Priority => "In order (priority)",
+            Strategy::Weighted => "Weighted",
+            Strategy::RoundRobin => "Round robin",
+            Strategy::ResetAware => "Reset aware",
+            Strategy::QuotaShare => "Quota share",
+            Strategy::QuotaWeighted => "Quota weighted",
+        };
+        Some((run.combo.name.clone(), strategy))
+    }
+
     pub fn combo_model(&self) -> Option<ModelRef> {
         let run = self.combo.as_ref()?;
         let d = run.destinations.get(run.last.load(Ordering::Acquire))?;
