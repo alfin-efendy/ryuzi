@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use super::effort_panel;
 use super::hooks_panel;
 use super::keys::Key;
+use super::mcp_panel;
 use super::permissions::{AddDir, Host, Permissions, View};
 use super::plan::Dialog as PlanDialog;
 use super::plugin_panel;
@@ -141,6 +142,8 @@ pub struct Conversation {
     /// offers no tools.
     actions: Option<(SharedActions, SaveRule)>,
     mcp: McpTools,
+    /// Connected servers as the read-only /mcp panel lists them.
+    started_servers: Vec<mcp::StartedServer>,
     // Retain the current journal chain until ToolSearch can see the server inventory.
     pub(super) mcp_startup: Option<(mcp::Startup, Vec<Record>)>,
     /// Last snapshot before a Turn takes the Actions lock.
@@ -2242,6 +2245,7 @@ enum Panel {
     ModelPicker(super::model_picker::Picker),
     Effort(effort_panel::Panel),
     Hooks(hooks_panel::Panel),
+    Mcp(mcp_panel::Panel),
     Setup {
         focus: usize,
         label: Option<String>,
@@ -2820,6 +2824,7 @@ impl Conversation {
             placeholder: None,
             actions: None,
             mcp: McpTools::new(),
+            started_servers: Vec::new(),
             mcp_startup: None,
             footer_shells: Vec::new(),
             shell_focus: false,
@@ -3529,6 +3534,11 @@ impl Conversation {
                 }
             }
             Some(Panel::Hooks(panel)) => {
+                if panel.key(key) {
+                    self.panel = None;
+                }
+            }
+            Some(Panel::Mcp(panel)) => {
                 if panel.key(key) {
                     self.panel = None;
                 }
@@ -5065,6 +5075,7 @@ impl Conversation {
             .and_then(|(startup, _)| startup.poll())
         {
             let (_, records) = self.mcp_startup.take().unwrap();
+            self.started_servers = client.started_servers();
             let (actions, _) = self.actions.as_ref().expect("shell actions");
             let mut shared = actions.lock().unwrap();
             shared.set_mcp(client);
@@ -5635,6 +5646,7 @@ impl Conversation {
             Panel::Help(panel) => Some(panel.rows(width, height)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
+            Panel::Mcp(panel) => Some(panel.rows(width, height)),
             Panel::Skills(panel) => Some(panel.rows(width, height)),
             Panel::Setup {
                 focus,
@@ -5738,6 +5750,14 @@ impl Conversation {
 
     pub fn show_hooks(&mut self, panel: hooks_panel::Panel) {
         self.panel = Some(Panel::Hooks(panel));
+    }
+
+    pub fn show_mcp(&mut self, panel: mcp_panel::Panel) {
+        self.panel = Some(Panel::Mcp(panel));
+    }
+
+    pub fn started_servers(&self) -> &[mcp::StartedServer] {
+        &self.started_servers
     }
 
     pub fn show_plugins(&mut self, panel: plugin_panel::Panel) {

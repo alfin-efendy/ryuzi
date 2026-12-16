@@ -94,6 +94,7 @@ pub enum Effect {
     Usage,
     PluginPanel(String),
     Hooks,
+    Mcp,
     SkillPanel(Vec<super::skill_panel::Skill>),
     Rewind,
     Resume(Resume),
@@ -291,6 +292,8 @@ pub struct Composer {
     /// while it is the draft's highest-numbered placeholder.
     last_paste: Option<(usize, String)>,
     catalog: Catalog,
+    /// The launch configured at least one MCP server.
+    mcp_configured: bool,
     /// The Active Model's effort levels, which `/effort` draws rows for.
     effort_levels: Vec<String>,
     completed_prompt: Option<CompletedPrompt>,
@@ -356,6 +359,11 @@ impl Composer {
     /// The composer, offering `agents` in the @ list too.
     pub fn with_agents(self, agents: Vec<Agent>) -> Composer {
         Composer { agents, ..self }
+    }
+
+    /// Whether this launch configured any MCP server; without one `/mcp` keeps its old answer.
+    pub fn set_mcp_configured(&mut self, configured: bool) {
+        self.mcp_configured = configured;
     }
 
     /// The Active Model's effort levels, which `/effort` offers rows for.
@@ -1308,6 +1316,11 @@ impl Composer {
                 effects.clear(); // Browsing hooks leaves no history file.
                 self.picker_effort = None;
                 Effect::Hooks
+            }
+            ("mcp", "") if self.mcp_configured => {
+                effects.clear(); // Browsing MCP servers leaves no history file.
+                self.picker_effort = None;
+                Effect::Mcp
             }
             ("skills", "") => {
                 effects.clear(); // Read-only, including the on-disk command history.

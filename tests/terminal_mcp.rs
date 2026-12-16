@@ -7,7 +7,7 @@ mod mcp_peer;
 
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, keys, row, sleep, text, wait_exit, wait_for,
+    exit_by_ctrl_c_twice, fixture_rows, keys, keys_apart, row, sleep, text, wait_exit, wait_for,
     wait_for_within, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use serde_json::{json, Value};
@@ -705,6 +705,179 @@ fn mcp_escape() {
 #[ignore = "pseudo-console lane"]
 fn mcp_deny() {
     replay("deny");
+}
+
+fn recorded_rows(fixture: &common::json::Json, step: usize) -> Vec<(usize, String)> {
+    fixture_rows(&fixture["steps"][step]["rows"], 120, "")
+}
+
+fn assert_recorded(capture: &Capture, label: &str, rows: &[(usize, String)]) {
+    let screen = capture.screen(label);
+    for (index, want) in rows {
+        assert_eq!(
+            row(screen, *index),
+            want.trim_end_matches(' '),
+            "{label}: row {index}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn mcp_panel_connected_replays_recording() {
+    // fixtures/protocols/mcp-panel-connected-120x40.json, with the other list rows
+    // and step 6's rows from fixtures/protocols/mcp-panel-authenticate-120x40.json
+    // steps[2].rows, as the recording's notes say.
+    let connected = common::fixture("protocols/mcp-panel-connected-120x40.json");
+    let authenticate = common::fixture("protocols/mcp-panel-authenticate-120x40.json");
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    let server = json!({
+        "command": mcp_peer::peer(),
+        "args": ["--log", "peer.jsonl", "--list-names", "echo,fail"]
+    });
+    fs::write(
+        ws.join("mcp-config.json"),
+        json!({"mcpServers": {"probe": server}}).to_string(),
+    )
+    .unwrap();
+    probe.seed_profile(&[&ws]);
+
+    let steps = vec![
+        wait_for("composer", "for shortcuts"),
+        sleep("0", 1500),
+        text("typed", "/mcp"),
+        sleep("1", 1500),
+        keys("2", &["Enter"]),
+        keys("3", &["Enter"]),
+        keys("4", &["Enter"]),
+        keys("5", &["Esc"]),
+        keys("6", &["Esc"]),
+        keys("7", &["Esc"]),
+        keys_apart("8", &["Ctrl+C", "Ctrl+C"], 300),
+        wait_exit("exit"),
+    ];
+    let cap = probe.launch_with(ARGS, &ws, (120, 40), &steps, &[]);
+    assert_eq!(cap.exit_code(), 0);
+    probe.assert_no_provider_request();
+
+    // Step 0, composer. Fixture normalizations: row 35's effort reminder and row 39's
+    // " · ← for agents" suffix are timed observations.
+    for (index, want) in recorded_rows(&connected, 0) {
+        let actual = row(cap.screen("0"), index);
+        match index {
+            35 => assert!(
+                actual == want.trim_end_matches(' ') || actual.is_empty(),
+                "0: row 35: got {actual:?}, recorded {want:?}"
+            ),
+            39 => assert_eq!(
+                actual,
+                want.trim_end_matches(" · ← for agents"),
+                "0: row 39"
+            ),
+            _ => assert_eq!(actual, want.trim_end_matches(' '), "0: row {index}"),
+        }
+    }
+
+    // Step 1, the /mcp menu. Difference 5: these menu rows below /mcp depend on commands
+    // Ryuzi does not have (a server's prompt as a command) and are not compared:
+    //   32 "    /probe:hello (MCP)          Greet by name. (arguments: name)"
+    //   33 "    /fewer-permission-prompts   Pre-approve safe read-only commands based on your usage"
+    //   34 "    /doctor                     Health-check your setup and fix issues: installation, unused extensions, duplicated or"
+    //   35 "                                bloated memory files, slow hooks, updates, permissions"
+    // Comparator row 31 as recorded:
+    //   "  ❯ /mcp                        Manage MCP servers"
+    // Its 32-cell description column and rows 31-35 came from those rows; from Ryuzi's own
+    // commands the description column is 23 (tests/terminal_discovery.rs), and the shorter
+    // filtered menu is bottom-aligned, so compare the /mcp row where it falls.
+    let want = format!("  ❯ /mcp{}Manage MCP servers", " ".repeat(23 - 4 - 4));
+    let menu_row = (0..40).find(|&index| row(cap.screen("1"), index).starts_with("  ❯ /mcp"));
+    assert_eq!(
+        menu_row.map(|index| row(cap.screen("1"), index)),
+        Some(want),
+        "1: /mcp row"
+    );
+    let menu: Vec<_> = recorded_rows(&connected, 1)
+        .into_iter()
+        .filter(|(index, _)| *index >= 36)
+        .collect();
+    assert_recorded(&cap, "1", &menu);
+
+    // Steps 2 and 6, the connected server list. The connected step 2 row 35 replaces the
+    // needs-sign-in peer row of authenticate steps[2].rows.
+    let mut list = recorded_rows(&authenticate, 2);
+    for (index, want) in recorded_rows(&connected, 2) {
+        match list.iter_mut().find(|(at, _)| *at == index) {
+            Some(slot) => slot.1 = want,
+            None => list.push((index, want)),
+        }
+    }
+    list.sort_by_key(|(index, _)| *index);
+    // Difference 1: comparator row 37 as recorded:
+    //   "  Learn more: https://code.claude.com/docs/en/mcp"
+    // Ryuzi has no documentation address, so the row is not drawn.
+    list.retain(|(index, _)| *index != 37);
+    for label in ["2", "6"] {
+        assert_recorded(&cap, label, &list);
+        assert_eq!(row(cap.screen(label), 37), "", "{label}: row 37");
+    }
+
+    // Steps 3 and 5, server details.
+    let mut details = recorded_rows(&connected, 3);
+    for (index, text) in &mut details {
+        match *index {
+            // Difference 2: comparator row 32 as recorded:
+            //   "  Capabilities:     2 tools · 1 resource · 1 prompt"
+            // Ryuzi's client reads tools only: the row names the tools and nothing else.
+            32 => *text = "  Capabilities:     2 tools".into(),
+            // Difference 3: comparator rows 35 to 37 as recorded:
+            //   35 "    Reconnect"
+            //   36 "    Disable in this project"
+            //   37 "    Back"
+            // Reconnect and Disable in this project are not built and are not drawn; the menu
+            // is "View tools" and "Back", on the rows they then fall on.
+            35 => *text = "    Back".into(),
+            36 | 37 => text.clear(),
+            _ => {}
+        }
+    }
+    assert_recorded(&cap, "3", &details);
+    assert_recorded(&cap, "5", &details);
+
+    // Step 4, tools view.
+    let mut tools = recorded_rows(&connected, 4);
+    for (index, text) in &mut tools {
+        if *index == 39 {
+            // Difference 4: comparator row 39 as recorded:
+            //   "  ↑/↓ to navigate · Enter to view · Esc to go back"
+            // Ryuzi does not answer Enter there and does not draw that hint.
+            *text = "  ↑/↓ to navigate · Esc to go back".into();
+        }
+    }
+    assert_recorded(&cap, "4", &tools);
+
+    // Step 7, Esc back to the composer.
+    assert_recorded(&cap, "7", &recorded_rows(&connected, 7));
+
+    assert!(
+        probe.history().is_empty(),
+        "browsing /mcp wrote the command history"
+    );
+    let peer = stopped(&ws);
+    let methods: Vec<_> = peer
+        .iter()
+        .filter_map(|record| record["msg"]["method"].as_str())
+        .collect();
+    assert_eq!(
+        methods,
+        [
+            "server/discover",
+            "initialize",
+            "notifications/initialized",
+            "tools/list"
+        ],
+        "the panel sent the server a message"
+    );
 }
 
 #[test]

@@ -17,6 +17,7 @@ mod hooks_panel;
 mod joined;
 mod keys;
 mod markdown;
+mod mcp_panel;
 mod memory;
 mod mentions;
 mod menu;
@@ -674,7 +675,8 @@ fn session<P: Profile>(
         }
     }
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
-    if !launch.servers.is_empty() {
+    let has_mcp = !launch.servers.is_empty();
+    if has_mcp {
         let (startup, shutdown) = mcp::Startup::begin(launch.servers, &workspace);
         _shutdown = shutdown;
         conversation.mcp_startup = Some((startup, opened.reopened.records));
@@ -685,6 +687,7 @@ fn session<P: Profile>(
             .map(|failure| Entry::Notice(conversation::login_failed(failure))),
     );
     let mut composer = Composer::new(catalog, Some(Box::new(paths))).with_agents(agents);
+    composer.set_mcp_configured(has_mcp);
     composer.set_renderer(renderer);
     let mut shell = Shell {
         session_data: profile::data_dir(),
@@ -1562,6 +1565,7 @@ impl Shell<'_> {
                 | Effect::Help(..)
                 | Effect::PluginPanel(_)
                 | Effect::Hooks
+                | Effect::Mcp
                 | Effect::SkillPanel(_)
                 | Effect::Rewind
                 | Effect::AccountCommand(_)
@@ -1655,6 +1659,20 @@ impl Shell<'_> {
                         settings::hooks::read(&self.workspace, self.session_data.as_deref());
                     hooks.extend_from_slice(&self.plugin_hooks);
                     self.conversation.show_hooks(hooks_panel::Panel::new(hooks));
+                }
+                Effect::Mcp => {
+                    // The shell starts only --mcp-config's dynamic stdio servers.
+                    let servers = self
+                        .conversation
+                        .started_servers()
+                        .iter()
+                        .filter(|server| server.source == "dynamic")
+                        .map(|server| mcp_panel::Server {
+                            name: server.name.clone(),
+                            tools: server.tools.clone(),
+                        })
+                        .collect();
+                    self.conversation.show_mcp(mcp_panel::Panel::new(servers));
                 }
                 Effect::SkillPanel(entries) => self
                     .conversation
@@ -2394,6 +2412,7 @@ impl Shell<'_> {
                         | Effect::Usage
                         | Effect::PluginPanel(_)
                         | Effect::Hooks
+                        | Effect::Mcp
                         | Effect::SkillPanel(_)
                         | Effect::Rewind
                         | Effect::AccountCommand(_)

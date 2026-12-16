@@ -470,6 +470,27 @@ impl Client {
         }
         Self { servers, peers }
     }
+
+    /// The connected servers, in configuration order, with how they were configured and the
+    /// tools they offer. A failed or still-connecting server is not listed.
+    pub fn started_servers(&self) -> Vec<StartedServer> {
+        self.servers
+            .iter()
+            .filter(|server| self.peers.contains_key(&server.name))
+            .map(|server| StartedServer {
+                name: server.name.clone(),
+                source: server.source,
+                tools: server.tools.iter().map(|tool| tool.name.clone()).collect(),
+            })
+            .collect()
+    }
+}
+
+/// A connected server as the read-only /mcp panel shows it.
+pub struct StartedServer {
+    pub name: String,
+    pub source: &'static str,
+    pub tools: Vec<String>,
 }
 
 impl Mcp for Client {
