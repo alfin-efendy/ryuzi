@@ -27,6 +27,7 @@ fn fake(provider: &str, replies: Vec<Value>) -> (Client, thread::JoinHandle<Vec<
     } else {
         "claude-cli/2.1.337 (external, cli)".to_owned()
     };
+    let cache = client.path.clone();
     let server = thread::spawn(move || {
         let mut calls = Vec::new();
         for body in replies {
@@ -48,6 +49,10 @@ fn fake(provider: &str, replies: Vec<Value>) -> (Client, thread::JoinHandle<Vec<
             assert!(request.contains("Authorization: Bearer synthetic-access"));
             assert!(request.contains(&format!("User-Agent: {user_agent}")));
             calls.push(request);
+            // A reply marked `_peek` records the cache as it stood when its request arrived.
+            if body["_peek"] == true {
+                calls.push(fs::read_to_string(&cache).unwrap_or_default());
+            }
             if !body.is_null() {
                 let status = body["_status"].as_u64().unwrap_or(200);
                 let data = body.to_string();
@@ -550,4 +555,132 @@ fn changing_account_or_revision_invalidates_the_offer() {
         );
         assert!(!second(&report).is_empty());
     }
+}
+
+#[test]
+fn redemption_in_flight_keeps_replies_out_until_usage_is_read_again() {
+    let (client, server) = fake(
+        "openai",
+        vec![
+            usage(100),
+            credits(),
+            credits(),
+            json!({"code":"reset","_peek":true}),
+            json!({"_status":500}),
+            usage(10),
+            json!({"available_count":0,"credits":[]}),
+        ],
+    );
+    let report = client.quota().unwrap();
+    let applied = client.redeem(second(&report)).unwrap();
+    assert!(applied.contains("applied") && applied.contains("Last usage (stale)"));
+    // The failed refresh keeps the mark.
+    let kept = fs::read(&client.path).unwrap();
+    let row: Value = serde_json::from_slice(&kept).unwrap();
+    assert_eq!(row["redeeming"], true);
+    assert_eq!(row["stale"], true);
+    // Replies sent before the reset change nothing, with or without windows.
+    let reading = json!({"used": 3.0, "minutes": 300, "reset": now() + 3600});
+    observe_at(&client.path, true, Some(reading.clone()), Some(reading));
+    observe_at(&client.path, true, None, None);
+    assert_eq!(fs::read(&client.path).unwrap(), kept);
+    // A successful refresh saves a whole new row.
+    client.quota().unwrap();
+    let row = usage::load(&client.path).unwrap();
+    assert!(row.get("redeeming").is_none() && usage::fresh(&row));
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 8);
+    assert!(requests[3].starts_with("POST /backend-api/wham/rate-limit-reset-credits/consume "));
+    // The mark is saved with `stale` before the consume request is sent.
+    let marked: Value = serde_json::from_str(&requests[4]).unwrap();
+    assert_eq!(marked["stale"], true);
+    assert_eq!(marked["redeeming"], true);
+    assert!(marked["choices"].is_null());
+}
+
+#[test]
+fn replies_keep_uncarried_windows_and_clear_a_claimed_exhaustion() {
+    let root = Scratch::new("plan-observe");
+    let path = root.0.join("plan.json");
+    let reset = now() + 3600;
+    let window = |used: f64| json!({"used": used, "minutes": 300, "reset": reset});
+    observe_at(&path, true, Some(window(10.0)), Some(window(95.0)));
+    observe_at(&path, true, Some(window(20.0)), None);
+    let row = usage::load(&path).unwrap();
+    assert_eq!(row["session"]["used"], 20.0);
+    assert_eq!(row["weekly"]["used"], 95.0);
+    observe_at(&path, false, None, Some(window(97.0)));
+    let row = usage::load(&path).unwrap();
+    assert_eq!(row["session"]["used"], 20.0);
+    assert_eq!(row["weekly"]["used"], 97.0);
+    assert!(read_snapshot(&path).unwrap().weekly.unwrap().saturated);
+    // A refusal's full window stays through another refusal and goes with the next answer.
+    observe_at(&path, false, None, Some(window(100.0)));
+    observe_at(&path, false, Some(window(21.0)), None);
+    assert_eq!(usage::load(&path).unwrap()["weekly"]["used"], 100.0);
+    observe_at(&path, true, Some(window(22.0)), None);
+    let row = usage::load(&path).unwrap();
+    assert_eq!(row["session"]["used"], 22.0);
+    assert!(row["weekly"].is_null());
+
+    let claimed = json!({"at": 1, "codex": true, "exhausted": true, "stale": true,
+        "choices": ["offer"], "session": {"used": 100, "reset": reset},
+        "weekly": {"used": 40, "reset": reset}});
+    fs::write(&path, claimed.to_string()).unwrap();
+    // A refusal without windows changes nothing.
+    observe_at(&path, false, None, None);
+    assert_eq!(fs::read_to_string(&path).unwrap(), claimed.to_string());
+    observe_at(&path, true, None, None);
+    let mut expected = claimed.clone();
+    expected.as_object_mut().unwrap().remove("exhausted");
+    expected["session"] = Value::Null;
+    assert_eq!(usage::load(&path).unwrap(), expected);
+
+    let full = json!({"at": 1, "codex": true, "exhausted": false,
+        "session": {"used": 30}, "weekly": {"used": 100.0, "reset": reset}});
+    fs::write(&path, full.to_string()).unwrap();
+    observe_at(&path, true, None, None);
+    assert_eq!(
+        usage::load(&path).unwrap(),
+        json!({"at": 1, "codex": true, "session": {"used": 30}, "weekly": null})
+    );
+
+    // A row that claims no exhaustion is not written.
+    let calm = json!({"at": 1, "codex": true, "exhausted": false,
+        "session": {"used": 30}, "weekly": {"used": 99.5}});
+    fs::write(&path, calm.to_string()).unwrap();
+    observe_at(&path, true, None, None);
+    assert_eq!(fs::read_to_string(&path).unwrap(), calm.to_string());
+    let missing = root.0.join("missing.json");
+    observe_at(&missing, true, None, None);
+    assert!(!missing.exists());
+}
+
+#[test]
+fn an_offer_expires_by_its_own_time_and_a_burned_offer_stays_burned() {
+    let reading = json!({"used": 50.0, "minutes": 300, "reset": now() + 3600});
+    let (client, server) = fake("openai", vec![usage(50), credits()]);
+    let report = client.quota().unwrap();
+    let mut row = usage::load(&client.path).unwrap();
+    row["at"] = json!(now() - 301);
+    fs::write(&client.path, row.to_string()).unwrap();
+    // A reply keeps the row fresh, but the offer keeps its own time.
+    observe_at(&client.path, true, Some(reading.clone()), None);
+    let row = usage::load(&client.path).unwrap();
+    assert!(usage::fresh(&row) && row["choices"].is_array());
+    assert_eq!(client.redeem(second(&report)).unwrap_err(), CHANGED);
+    assert_eq!(server.join().unwrap().len(), 2);
+
+    let (client, server) = fake("openai", vec![usage(50), credits(), json!({"_status":500})]);
+    let report = client.quota().unwrap();
+    let token = second(&report);
+    assert_eq!(
+        client.redeem(token).unwrap_err(),
+        "Cannot verify reset credit."
+    );
+    observe_at(&client.path, true, Some(reading), None);
+    let row = usage::load(&client.path).unwrap();
+    assert!(usage::fresh(&row) && row["choices"].is_null());
+    assert_eq!(client.redeem(token).unwrap_err(), CHANGED);
+    assert_eq!(server.join().unwrap().len(), 3);
 }

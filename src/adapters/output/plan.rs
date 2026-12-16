@@ -54,8 +54,14 @@ fn scope(provider: &str, key: &Credential) -> Option<String> {
 }
 
 /// Header observations share the usage cache. Cache failures never fail a reply.
-pub(super) fn observe_codex(key: &Credential, session: Option<Value>, weekly: Option<Value>) {
-    if session.is_none() && weekly.is_none() {
+/// `answered` is true for a successful (200) reply.
+pub(super) fn observe_codex(
+    key: &Credential,
+    answered: bool,
+    session: Option<Value>,
+    weekly: Option<Value>,
+) {
+    if !answered && session.is_none() && weekly.is_none() {
         return;
     }
     let Some(file) = scope("openai", key) else {
@@ -64,8 +70,33 @@ pub(super) fn observe_codex(key: &Credential, session: Option<Value>, weekly: Op
     let Some(root) = profile::data_dir() else {
         return;
     };
+    observe_at(&root.join(file), answered, session, weekly);
+}
+
+fn observe_at(path: &Path, answered: bool, session: Option<Value>, weekly: Option<Value>) {
     let at = now();
-    let _ = profile::update_object(&root.join(file), |row| {
+    let _ = profile::update_object(path, |row| {
+        // A redemption in flight owns the row until the usage endpoint answers again.
+        if row.get("redeeming") == Some(&Value::Bool(true)) {
+            return;
+        }
+        let full = |w: &Value| w["used"].as_f64().is_some_and(|used| used >= 100.0);
+        if session.is_none() && weekly.is_none() {
+            // The account just answered, so a claimed exhaustion no longer stands.
+            let claimed = row.get("exhausted") == Some(&Value::Bool(true))
+                || ["session", "weekly"]
+                    .iter()
+                    .any(|&k| row.get(k).is_some_and(full));
+            if answered && row.get("codex") == Some(&Value::Bool(true)) && claimed {
+                row.remove("exhausted");
+                for k in ["session", "weekly"] {
+                    if row.get(k).is_some_and(full) {
+                        row.insert(k.into(), Value::Null);
+                    }
+                }
+            }
+            return;
+        }
         // Later replies must not renew a reset offer from the usage endpoint.
         if row.get("choices").is_some_and(Value::is_array) {
             let offered = row.get("at").cloned().unwrap_or_default();
@@ -73,8 +104,21 @@ pub(super) fn observe_codex(key: &Credential, session: Option<Value>, weekly: Op
         }
         row.insert("at".into(), json!(at));
         row.insert("codex".into(), Value::Bool(true));
-        row.insert("session".into(), session.unwrap_or_default());
-        row.insert("weekly".into(), weekly.unwrap_or_default());
+        // A window the reply did not carry stays as saved.
+        for (k, window) in [("session", session), ("weekly", weekly)] {
+            match window {
+                Some(window) => {
+                    row.insert(k.into(), window);
+                }
+                // Nor does an uncarried window that claims the limit, once the account answered.
+                None if answered && row.get(k).is_some_and(full) => {
+                    row.insert(k.into(), Value::Null);
+                }
+                None => {
+                    row.entry(k).or_insert(Value::Null);
+                }
+            }
+        }
         row.remove("stale");
         // Headers report individual windows, not an account-wide refusal.
         row.remove("exhausted");
@@ -578,7 +622,9 @@ impl Client {
             .iter()
             .find(|item| self.token(nonce, item) == choice && eligible(&details, item))
             .ok_or(CHANGED)?;
+        // Replies sent before the reset leave this row alone until usage is read again.
         row["stale"] = json!(true);
+        row["redeeming"] = json!(true);
         self.save(&row)?;
         let result = self.request(
             CONSUME,

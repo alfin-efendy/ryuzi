@@ -954,7 +954,7 @@ fn codex_replies_feed_account_quota_and_combo() {
                 "200 OK\r\nX-Codex-Primary-Used-Percent: 100\r\nX-Codex-Primary-Reset-At: {}",
                 now - 1
             ),
-            ok.1,
+            ok.1.clone(),
         ),
         (
             &format!(
@@ -963,6 +963,14 @@ fn codex_replies_feed_account_quota_and_combo() {
             ),
             json!({"error":{"type":"usage_limit_reached"}}).to_string(),
         ),
+        (
+            &format!(
+                "200 OK\r\nX-Codex-Primary-Used-Percent: 30\r\n\
+                 X-Codex-Primary-Window-Minutes: 300\r\nX-Codex-Primary-Reset-At: {reset}"
+            ),
+            ok.1.clone(),
+        ),
+        ok,
     ]);
     let send = |key: &Credential| {
         send_to(
@@ -1023,7 +1031,6 @@ fn codex_replies_feed_account_quota_and_combo() {
     assert!(refused.exhausted);
     assert_eq!(refused.session.unwrap().remaining, Some(0.0));
     assert_eq!(quota(&one).unwrap().weekly.unwrap().remaining, Some(0.8));
-    assert_eq!(worker.join().unwrap().len(), 5);
 
     let combo = parse_combos(
         &json!({"combos":{"team":{"strategy":"reset-aware","targets":[
@@ -1051,6 +1058,17 @@ fn codex_replies_feed_account_quota_and_combo() {
         || unreachable!(),
     );
     assert_eq!(selected.order, [1]);
+
+    // A reply carrying only the primary window keeps the saved secondary one.
+    send(&one).unwrap();
+    let partial = quota(&one).unwrap();
+    assert_eq!(partial.session.unwrap().remaining, Some(0.7));
+    assert_eq!(partial.weekly.unwrap().remaining, Some(0.8));
+    // A successful reply without windows clears the claimed exhaustion.
+    send(&two).unwrap();
+    let answered = quota(&two).unwrap();
+    assert!(!answered.exhausted && answered.session.is_none());
+    assert_eq!(worker.join().unwrap().len(), 7);
 }
 
 #[test]

@@ -97,6 +97,7 @@ impl Limits {
         };
         crate::adapters::output::plan::observe_codex(
             key,
+            response.status == 200,
             reading(&default.primary),
             reading(&default.secondary),
         );
