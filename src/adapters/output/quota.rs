@@ -26,7 +26,8 @@ fn scope(provider: &str, key: &Credential) -> Option<String> {
     ))
 }
 
-const MAX_WAIT: u64 = 8 * 86400;
+/// The longest a limit is remembered for, and the furthest a subscription reset is believed.
+pub(super) const MAX_WAIT: u64 = 8 * 86400;
 /// `combo-limits.json` larger than this is ignored and replaced at the next save.
 const MAX_BYTES: u64 = 1 << 20;
 /// The saved limits kept at most: those resetting soonest.

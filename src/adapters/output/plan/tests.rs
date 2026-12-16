@@ -581,8 +581,14 @@ fn redemption_in_flight_keeps_replies_out_until_usage_is_read_again() {
     assert_eq!(row["stale"], true);
     // Replies sent before the reset change nothing, with or without windows.
     let reading = json!({"used": 3.0, "minutes": 300, "reset": now() + 3600});
-    observe_at(&client.path, true, Some(reading.clone()), Some(reading));
-    observe_at(&client.path, true, None, None);
+    observe_at(
+        &client.path,
+        "openai",
+        true,
+        Some(reading.clone()),
+        Some(reading),
+    );
+    observe_at(&client.path, "openai", true, None, None);
     assert_eq!(fs::read(&client.path).unwrap(), kept);
     // A successful refresh saves a whole new row.
     client.quota().unwrap();
@@ -604,21 +610,27 @@ fn replies_keep_uncarried_windows_and_clear_a_claimed_exhaustion() {
     let path = root.0.join("plan.json");
     let reset = now() + 3600;
     let window = |used: f64| json!({"used": used, "minutes": 300, "reset": reset});
-    observe_at(&path, true, Some(window(10.0)), Some(window(95.0)));
-    observe_at(&path, true, Some(window(20.0)), None);
+    observe_at(
+        &path,
+        "openai",
+        true,
+        Some(window(10.0)),
+        Some(window(95.0)),
+    );
+    observe_at(&path, "openai", true, Some(window(20.0)), None);
     let row = usage::load(&path).unwrap();
     assert_eq!(row["session"]["used"], 20.0);
     assert_eq!(row["weekly"]["used"], 95.0);
-    observe_at(&path, false, None, Some(window(97.0)));
+    observe_at(&path, "openai", false, None, Some(window(97.0)));
     let row = usage::load(&path).unwrap();
     assert_eq!(row["session"]["used"], 20.0);
     assert_eq!(row["weekly"]["used"], 97.0);
     assert!(read_snapshot(&path).unwrap().weekly.unwrap().saturated);
     // A refusal's full window stays through another refusal and goes with the next answer.
-    observe_at(&path, false, None, Some(window(100.0)));
-    observe_at(&path, false, Some(window(21.0)), None);
+    observe_at(&path, "openai", false, None, Some(window(100.0)));
+    observe_at(&path, "openai", false, Some(window(21.0)), None);
     assert_eq!(usage::load(&path).unwrap()["weekly"]["used"], 100.0);
-    observe_at(&path, true, Some(window(22.0)), None);
+    observe_at(&path, "openai", true, Some(window(22.0)), None);
     let row = usage::load(&path).unwrap();
     assert_eq!(row["session"]["used"], 22.0);
     assert!(row["weekly"].is_null());
@@ -628,9 +640,9 @@ fn replies_keep_uncarried_windows_and_clear_a_claimed_exhaustion() {
         "weekly": {"used": 40, "reset": reset}});
     fs::write(&path, claimed.to_string()).unwrap();
     // A refusal without windows changes nothing.
-    observe_at(&path, false, None, None);
+    observe_at(&path, "openai", false, None, None);
     assert_eq!(fs::read_to_string(&path).unwrap(), claimed.to_string());
-    observe_at(&path, true, None, None);
+    observe_at(&path, "openai", true, None, None);
     let mut expected = claimed.clone();
     expected.as_object_mut().unwrap().remove("exhausted");
     expected["session"] = Value::Null;
@@ -639,7 +651,7 @@ fn replies_keep_uncarried_windows_and_clear_a_claimed_exhaustion() {
     let full = json!({"at": 1, "codex": true, "exhausted": false,
         "session": {"used": 30}, "weekly": {"used": 100.0, "reset": reset}});
     fs::write(&path, full.to_string()).unwrap();
-    observe_at(&path, true, None, None);
+    observe_at(&path, "openai", true, None, None);
     assert_eq!(
         usage::load(&path).unwrap(),
         json!({"at": 1, "codex": true, "session": {"used": 30}, "weekly": null})
@@ -649,11 +661,39 @@ fn replies_keep_uncarried_windows_and_clear_a_claimed_exhaustion() {
     let calm = json!({"at": 1, "codex": true, "exhausted": false,
         "session": {"used": 30}, "weekly": {"used": 99.5}});
     fs::write(&path, calm.to_string()).unwrap();
-    observe_at(&path, true, None, None);
+    observe_at(&path, "openai", true, None, None);
     assert_eq!(fs::read_to_string(&path).unwrap(), calm.to_string());
     let missing = root.0.join("missing.json");
-    observe_at(&missing, true, None, None);
+    observe_at(&missing, "openai", true, None, None);
     assert!(!missing.exists());
+}
+
+#[test]
+fn claude_replies_keep_the_claude_row_and_its_labels() {
+    let root = Scratch::new("plan-claude-observe");
+    let path = root.0.join("plan.json");
+    let reset = now() + 3600;
+    let window = |used: f64| json!({"used": used, "reset": reset});
+    let usage_reply = json!({"five_hour": {"utilization": 20, "resets_at": reset},
+        "seven_day": {"utilization": 40}});
+    let (row, _) = usage::parse(&usage_reply, false);
+    fs::write(&path, row.to_string()).unwrap();
+    observe_at(&path, "anthropic", true, Some(window(25.0)), None);
+    let row = usage::load(&path).unwrap();
+    assert_eq!(row["codex"], false);
+    assert_eq!(row["session"], window(25.0));
+    assert_eq!(row["weekly"]["used"], 40.0);
+    let text = usage::windows(&row);
+    assert!(text.starts_with("Claude 5 hour · 25% used"), "{text}");
+    assert!(text.contains("\nClaude 7 day · 40% used"), "{text}");
+    // A refusal's full window exhausts the account until the next answer.
+    observe_at(&path, "anthropic", false, Some(window(100.0)), None);
+    let snapshot = read_snapshot(&path).unwrap();
+    assert!(snapshot.exhausted && !snapshot.stale);
+    observe_at(&path, "anthropic", true, None, None);
+    let row = usage::load(&path).unwrap();
+    assert!(row["session"].is_null() && row["codex"] == false);
+    assert!(!read_snapshot(&path).unwrap().exhausted);
 }
 
 #[test]
@@ -665,7 +705,7 @@ fn an_offer_expires_by_its_own_time_and_a_burned_offer_stays_burned() {
     row["at"] = json!(now() - 301);
     fs::write(&client.path, row.to_string()).unwrap();
     // A reply keeps the row fresh, but the offer keeps its own time.
-    observe_at(&client.path, true, Some(reading.clone()), None);
+    observe_at(&client.path, "openai", true, Some(reading.clone()), None);
     let row = usage::load(&client.path).unwrap();
     assert!(usage::fresh(&row) && row["choices"].is_array());
     assert_eq!(client.redeem(second(&report)).unwrap_err(), CHANGED);
@@ -678,7 +718,7 @@ fn an_offer_expires_by_its_own_time_and_a_burned_offer_stays_burned() {
         client.redeem(token).unwrap_err(),
         "Cannot verify reset credit."
     );
-    observe_at(&client.path, true, Some(reading), None);
+    observe_at(&client.path, "openai", true, Some(reading), None);
     let row = usage::load(&client.path).unwrap();
     assert!(usage::fresh(&row) && row["choices"].is_null());
     assert_eq!(client.redeem(token).unwrap_err(), CHANGED);

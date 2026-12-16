@@ -248,7 +248,8 @@ pub(super) fn recent(at: &Value) -> bool {
 pub(super) fn read_snapshot(path: &Path) -> Option<QuotaSnapshot> {
     let row = load(path)?;
     let stale = !fresh(&row);
-    let observed = row["codex"] == true && row["exhausted"].is_null();
+    // Reply headers last wrote the row: the usage endpoint always names `exhausted`.
+    let observed = row["exhausted"].is_null();
     let reading = |key: &str| {
         let w = &row[key];
         let used = w["used"].as_f64().filter(|p| (0.0..=100.0).contains(p))?;

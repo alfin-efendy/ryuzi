@@ -95,7 +95,8 @@ impl Limits {
                 "used": w.used_percent, "minutes": w.minutes, "reset": w.reset
             }))
         };
-        crate::adapters::output::plan::observe_codex(
+        crate::adapters::output::plan::observe(
+            "openai",
             key,
             response.status == 200,
             reading(&default.primary),

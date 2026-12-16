@@ -583,11 +583,45 @@ impl Anthropic {
                     super::quota::observe(Self::PROVIDER, credential, model, &response)
                 };
                 let mut request_id = request_id(|name| response.header(name));
+                // The account's own limit, with when it resets, when a subscription's 429 is it.
+                let mut account_limit = None;
                 if self.subscription {
                     request_id = request_id.map(|id| id.replace(credential.secret(), "[redacted]"));
+                    let now = unix_now();
+                    if let Some((session, weekly)) = plan_levels(|name| response.header(name), now)
+                    {
+                        super::plan::observe(
+                            Self::PROVIDER,
+                            credential,
+                            response.status == 200,
+                            session,
+                            weekly,
+                        );
+                    }
+                    if response.status == 429
+                        && PLAN_LIMIT_HEADERS
+                            .iter()
+                            .any(|name| response.header(name).is_some())
+                    {
+                        account_limit = Some(
+                            plan_seconds(response.header("anthropic-ratelimit-unified-reset"))
+                                .and_then(|reset| plan_reset(reset, now)),
+                        );
+                    }
                 }
                 if response.status != 200 {
                     let mut error = self.answer(response, request_id);
+                    if let (TurnError::Answered(answer), Some(reset)) = (&mut error, account_limit)
+                    {
+                        // Waiting does not lift the account's own limit: the request is final, as
+                        // the first-party client leaves it. Its enterprise exception needs the
+                        // plan, which is not known here, so every plan stops.
+                        answer.should_retry = Some("false".into());
+                        let claim = answer.limit.take().map(|limit| limit.claim);
+                        let claim = claim.unwrap_or_default();
+                        answer.limit = (!claim.is_empty() || reset.is_some())
+                            .then_some(Limit { claim, reset });
+                    }
                     if let TurnError::Answered(answer) = &mut error {
                         answer.account_refused &= self.free_session.is_none();
                         if credential.combo && answer.account_refused {
@@ -703,6 +737,60 @@ const ANSWER_HEADERS: [&str; 4] = [
     "anthropic-ratelimit-unified-representative-claim",
     "anthropic-ratelimit-unified-reset",
 ];
+
+/// The headers that mark a subscription's 429 as the account's own limit, with any value.
+const PLAN_LIMIT_HEADERS: [&str; 2] = [
+    "anthropic-ratelimit-unified-representative-claim",
+    "anthropic-ratelimit-unified-overage-status",
+];
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// A header's finite number.
+fn plan_seconds(value: Option<&str>) -> Option<f64> {
+    value?
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
+}
+
+/// A reset time in seconds since 1970 that lies after `now`, and no further away than a
+/// remembered limit is kept.
+fn plan_reset(seconds: f64, now: u64) -> Option<u64> {
+    let seconds = seconds.ceil();
+    (seconds > now as f64 && seconds <= now.saturating_add(super::quota::MAX_WAIT) as f64)
+        .then_some(seconds as u64)
+}
+
+/// The account's limit levels a Claude subscription reply carries, as the first-party client
+/// reads them from its headers (`header`): none when `anthropic-ratelimit-unified-status` is
+/// absent, for the limiter did not run; otherwise the five-hour and the seven-day window, each
+/// only with a used fraction from 0 to 1 and a reset in `plan_reset`'s bounds, kept as the
+/// percentage and the reset `ryuzi usage` saves.
+fn plan_levels<'a>(
+    header: impl Fn(&str) -> Option<&'a str>,
+    now: u64,
+) -> Option<(Option<Value>, Option<Value>)> {
+    header("anthropic-ratelimit-unified-status")?;
+    let window = |abbreviation: &str| {
+        let field = |name: &str| {
+            plan_seconds(header(&format!(
+                "anthropic-ratelimit-unified-{abbreviation}-{name}"
+            )))
+        };
+        let used = field("utilization").filter(|fraction| (0.0..=1.0).contains(fraction))?;
+        let reset = plan_reset(field("reset")?, now)?;
+        // Hundredths of a percent, so that 0.07 is saved as 7, not 7.000000000000001.
+        Some(json!({"used": (used * 10_000.0).round() / 100.0, "reset": reset}))
+    };
+    Some((window("5h"), window("7d")))
+}
 
 /// The answer of an error `status` with `body`, its headers as `header` gives them: the error's
 /// message and type from the body (the whole body when it names no message), the request's ID,
@@ -4341,6 +4429,375 @@ mod tests {
             panic!("missing answer");
         };
         assert_eq!(answer.limit.unwrap().reset, Some(2_000_000_000));
+    }
+
+    /// A status line with extra header lines, as `serve` writes it after `HTTP/1.1 `.
+    fn leak(text: String) -> &'static str {
+        Box::leak(text.into_boxed_str())
+    }
+
+    /// The subscription adapter against a loopback server, with an account UUID given so no
+    /// bootstrap look-up is made.
+    fn plan_client(endpoint: Endpoint) -> Anthropic {
+        let mut client = Anthropic::new(|_| None).subscription();
+        client.bootstrap_account_uuid = Some("00000000-0000-4000-8000-000000000001".into());
+        client.endpoint = Ok(endpoint);
+        client
+    }
+
+    fn limited() -> String {
+        json!({"error": {"type": "rate_limit_error", "message": "limited"}}).to_string()
+    }
+
+    /// A subscription 429 carrying either header of the account's own limit is final: one
+    /// request, no wait, and a reset ahead within the remembered limits' bound is its limit's
+    /// reset time; a claimless reset reaches a Combo only, as before.
+    #[test]
+    fn a_subscription_429_at_the_accounts_limit_is_sent_once_with_its_reset() {
+        let reset = unix_now() + 3600;
+        let far = unix_now() + 30 * 86400;
+        let limit = |claim: &str, reset| {
+            Some(Limit {
+                claim: claim.into(),
+                reset,
+            })
+        };
+        for (headers, combo, expected) in [
+            (
+                format!(
+                    "anthropic-ratelimit-unified-representative-claim: five_hour\r\n\
+                     anthropic-ratelimit-unified-reset: {reset}"
+                ),
+                false,
+                limit("five_hour", Some(reset)),
+            ),
+            (
+                format!(
+                    "anthropic-ratelimit-unified-overage-status: rejected\r\n\
+                     anthropic-ratelimit-unified-reset: {reset}"
+                ),
+                true,
+                limit("", Some(reset)),
+            ),
+            (
+                format!(
+                    "anthropic-ratelimit-unified-representative-claim: seven_day\r\n\
+                     anthropic-ratelimit-unified-reset: {far}"
+                ),
+                false,
+                limit("seven_day", None),
+            ),
+            (
+                "anthropic-ratelimit-unified-overage-status: allowed\r\nx-should-retry: true"
+                    .to_owned(),
+                true,
+                None,
+            ),
+        ] {
+            let status = leak(format!("429 Too Many Requests\r\n{headers}"));
+            let (endpoint, worker) =
+                super::super::catalog::tests::serve(vec![(status, "application/json", limited())]);
+            let mut key = Credential::api_key("synthetic-plan");
+            key.combo = combo;
+            let result = plan_client(endpoint).send(
+                &outbound("fixture", &[Message::User("hello".into())]),
+                &key,
+                &mut |part| assert!(!matches!(part, Delta::Retry(_)), "{headers}"),
+                &mut |_| {},
+                &Interrupt::default(),
+            );
+            let Err(TurnError::Answered(answer)) = result else {
+                panic!("{result:?}")
+            };
+            assert_eq!(answer.status, 429);
+            assert_eq!(answer.limit, expected, "{headers}");
+            assert_eq!(answer.should_retry.as_deref(), Some("false"));
+            assert_eq!(worker.join().unwrap().len(), 1, "{headers}");
+        }
+    }
+
+    /// A subscription 429 without either header, and an API-key 429 with both, wait for a retry
+    /// as before; the interrupt during the wait ends the Turn.
+    #[test]
+    fn other_429s_are_retried_as_before() {
+        let both = leak(format!(
+            "429 Too Many Requests\r\n\
+             anthropic-ratelimit-unified-representative-claim: five_hour\r\n\
+             anthropic-ratelimit-unified-overage-status: rejected\r\n\
+             anthropic-ratelimit-unified-reset: {}",
+            unix_now() + 3600
+        ));
+        let neither = "429 Too Many Requests\r\nanthropic-ratelimit-unified-reset: 2000000000";
+        for (subscription, status) in [(true, neither), (false, both)] {
+            let (endpoint, worker) =
+                super::super::catalog::tests::serve(vec![(status, "application/json", limited())]);
+            let base = format!("http://{}/api", endpoint.host_header());
+            let client = if subscription {
+                plan_client(endpoint)
+            } else {
+                Anthropic::new(|name| (name == "ANTHROPIC_BASE_URL").then(|| base.clone()))
+            };
+            let stop = Interrupt::default();
+            let mut retries = 0;
+            let result = client.send(
+                &outbound("fixture", &[Message::User("hello".into())]),
+                &Credential::api_key("synthetic-key"),
+                &mut |part| {
+                    if matches!(part, Delta::Retry(_)) {
+                        retries += 1;
+                        stop.set();
+                    }
+                },
+                &mut |_| {},
+                &stop,
+            );
+            assert_eq!(result.unwrap_err(), TurnError::Interrupted, "{status}");
+            assert_eq!(retries, 1, "{status}");
+            assert_eq!(worker.join().unwrap().len(), 1);
+        }
+    }
+
+    /// The levels need the status header; a window needs a used fraction from 0 to 1 and a reset
+    /// ahead within eight days, and is kept as a percentage.
+    #[test]
+    fn plan_levels_keep_only_a_fraction_with_a_reset_ahead() {
+        fn levels(headers: &[(&str, &str)]) -> Option<(Option<Value>, Option<Value>)> {
+            plan_levels(
+                |name| {
+                    headers
+                        .iter()
+                        .find(|(other, _)| *other == name)
+                        .map(|(_, value)| *value)
+                },
+                1_800_000_000,
+            )
+        }
+        let status = ("anthropic-ratelimit-unified-status", "allowed");
+        let both = [
+            ("anthropic-ratelimit-unified-5h-utilization", "0.07"),
+            ("anthropic-ratelimit-unified-5h-reset", "1800003600"),
+            ("anthropic-ratelimit-unified-5h-status", "allowed"),
+            ("anthropic-ratelimit-unified-7d-utilization", "1"),
+            ("anthropic-ratelimit-unified-7d-reset", "1800691200"),
+            ("anthropic-ratelimit-unified-7d-status", "rejected"),
+        ];
+        assert_eq!(levels(&both), None);
+        let mut carried = vec![status];
+        carried.extend(both);
+        assert_eq!(
+            levels(&carried),
+            Some((
+                Some(json!({"used": 7.0, "reset": 1_800_003_600u64})),
+                Some(json!({"used": 100.0, "reset": 1_800_691_200u64})),
+            ))
+        );
+        for (utilization, reset) in [
+            ("1.5", Some("1800003600")),
+            ("-0.1", Some("1800003600")),
+            ("NaN", Some("1800003600")),
+            ("42%", Some("1800003600")),
+            ("0.5", None),
+            ("0.5", Some("1799999999")),
+            ("0.5", Some("1800000000")),
+            ("0.5", Some("1800691201")),
+            ("0.5", Some("inf")),
+        ] {
+            let mut headers = vec![
+                status,
+                ("anthropic-ratelimit-unified-5h-utilization", utilization),
+            ];
+            headers.extend(reset.map(|reset| ("anthropic-ratelimit-unified-5h-reset", reset)));
+            assert_eq!(
+                levels(&headers),
+                Some((None, None)),
+                "{utilization} {reset:?}"
+            );
+        }
+    }
+
+    /// Claude subscription replies store the account's levels, by account and revision, where a
+    /// Combo's quota-aware strategy reads them; an API-key reply stores none.
+    #[test]
+    fn claude_subscription_replies_feed_account_quota_and_combo() {
+        use crate::adapters::output::{credentials::Memory, profile::tests::Scratch};
+        use crate::application::{
+            chat::CredentialStore,
+            combo::{parse_combos, SelectionState, TargetStatus},
+        };
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+        // Isolate the profile without changing the environment of other tests.
+        const CHILD: &str = "RYUZI_TEST_CLAUDE_QUOTA";
+        if std::env::var_os(CHILD).is_none() {
+            let root = Scratch::new("claude-quota");
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .env("RYUZI_CONFIG_DIR", &root.0)
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+            return;
+        }
+
+        let [one, two, three] = ["one", "two", "three"].map(|id| {
+            let mut key = Credential::api_key("synthetic-plan");
+            key.account_id = Some(id.into());
+            key.revision = Some("same-revision".into());
+            key.authorization = Some(json!({"plan_provider": "anthropic"}).into());
+            key
+        });
+        let store = Memory::default();
+        let quota = |key: &Credential| store.quota("anthropic", key, "fixture");
+        let reset = unix_now() + 3600;
+        let week = unix_now() + 86400;
+        let window = |abbreviation: &str, utilization: &str, reset: u64| {
+            format!(
+                "\r\nanthropic-ratelimit-unified-{abbreviation}-utilization: {utilization}\
+                 \r\nanthropic-ratelimit-unified-{abbreviation}-reset: {reset}"
+            )
+        };
+        let status = "\r\nanthropic-ratelimit-unified-status: ";
+        let ok = |headers: String| {
+            (
+                leak(format!("200 OK{headers}")),
+                "text/event-stream",
+                FREE_SSE.to_owned(),
+            )
+        };
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![
+            // Without the status header the limiter did not run: nothing is read.
+            ok(window("5h", "0.25", reset)),
+            ok(format!(
+                "{status}allowed{}{}",
+                window("5h", "0.25", reset),
+                window("7d", "0.5", week)
+            )),
+            ok(format!(
+                "{status}allowed_warning{}",
+                window("5h", "0.3", reset)
+            )),
+            (
+                leak(format!(
+                    "429 Too Many Requests{status}rejected\
+                     \r\nanthropic-ratelimit-unified-representative-claim: five_hour\
+                     \r\nanthropic-ratelimit-unified-reset: {reset}{}{}",
+                    window("5h", "1", reset),
+                    window("7d", "0.4", week)
+                )),
+                "application/json",
+                limited(),
+            ),
+            ok(format!("{status}allowed{}", window("5h", "0.1", reset))),
+        ]);
+        let base = format!("http://{}/api", endpoint.host_header());
+        let plan = plan_client(endpoint);
+        let api = Anthropic::new(|name| (name == "ANTHROPIC_BASE_URL").then(|| base.clone()));
+        let messages = [Message::User("hello".into())];
+        let send = |client: &Anthropic, key: &Credential| {
+            client.send(
+                &outbound("fixture", &messages),
+                key,
+                &mut |part| assert!(!matches!(part, Delta::Retry(_))),
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+        };
+        let root = std::path::PathBuf::from(std::env::var_os("RYUZI_CONFIG_DIR").unwrap());
+        let rows = || {
+            std::fs::read_dir(&root)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| {
+                    path.file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .starts_with("plan-")
+                })
+                .collect::<Vec<_>>()
+        };
+
+        send(&plan, &one).unwrap();
+        assert!(quota(&one).is_none() && rows().is_empty());
+        send(&plan, &one).unwrap();
+        let first = quota(&one).unwrap();
+        assert!(!first.stale && !first.exhausted);
+        assert_eq!(first.session.unwrap().remaining, Some(0.75));
+        assert_eq!(first.weekly.unwrap().remaining, Some(0.5));
+        assert_eq!(
+            first.weekly.unwrap().reset_at,
+            Some(UNIX_EPOCH + Duration::from_secs(week))
+        );
+        // The row `ryuzi usage` writes for Claude: its members, percentages and labels.
+        let saved = rows();
+        let [saved] = &saved[..] else {
+            panic!("{saved:?}")
+        };
+        let text = std::fs::read_to_string(saved).unwrap();
+        assert!(!text.contains("synthetic-plan"));
+        let row: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(row["codex"], false);
+        assert_eq!(row["session"], json!({"used": 25.0, "reset": reset}));
+        assert_eq!(row["weekly"], json!({"used": 50.0, "reset": week}));
+        // A window the reply did not carry stays as saved.
+        send(&plan, &one).unwrap();
+        let partial = quota(&one).unwrap();
+        assert_eq!(partial.session.unwrap().remaining, Some(0.7));
+        assert_eq!(partial.weekly.unwrap().remaining, Some(0.5));
+
+        // A refusal at the limit is sent once, and stores its windows for its own account.
+        let Err(TurnError::Answered(answer)) = send(&plan, &two) else {
+            panic!("expected the limit")
+        };
+        assert_eq!(
+            answer.limit,
+            Some(Limit {
+                claim: "five_hour".into(),
+                reset: Some(reset)
+            })
+        );
+        let refused = quota(&two).unwrap();
+        assert!(refused.exhausted);
+        assert_eq!(refused.session.unwrap().remaining, Some(0.0));
+        assert_eq!(refused.weekly.unwrap().remaining, Some(0.6));
+        assert_eq!(quota(&one).unwrap().session.unwrap().remaining, Some(0.7));
+
+        // The API-key path stores no subscription level.
+        send(&api, &three).unwrap();
+        assert!(quota(&three).is_none());
+        assert_eq!(rows().len(), 2);
+
+        let combo = parse_combos(
+            &json!({"combos":{"team":{"strategy":"reset-aware","targets":[
+                {"provider":"anthropic","model":"fixture","account":"two"},
+                {"provider":"anthropic","model":"fixture","account":"one"}
+            ]}}}),
+        )
+        .unwrap()
+        .remove("team")
+        .unwrap();
+        let selected = SelectionState::default().select(
+            &combo,
+            SystemTime::now(),
+            |target| {
+                let key = if target.account == one.account_id {
+                    &one
+                } else {
+                    &two
+                };
+                Some(TargetStatus {
+                    quota: quota(key),
+                    in_flight: 0,
+                })
+            },
+            || unreachable!(),
+        );
+        assert_eq!(selected.order, [1]);
+        assert_eq!(worker.join().unwrap().len(), 5);
     }
 
     /// An error answer names the body's message and type, or the whole body when it is not an

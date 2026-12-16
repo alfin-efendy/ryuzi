@@ -54,8 +54,10 @@ fn scope(provider: &str, key: &Credential) -> Option<String> {
 }
 
 /// Header observations share the usage cache. Cache failures never fail a reply.
-/// `answered` is true for a successful (200) reply.
-pub(super) fn observe_codex(
+/// `answered` is true for a successful (200) reply. `provider` is `openai` for a ChatGPT row,
+/// whose windows show as Codex's, or `anthropic` for a Claude row, as `ryuzi usage` writes them.
+pub(super) fn observe(
+    provider: &str,
     key: &Credential,
     answered: bool,
     session: Option<Value>,
@@ -64,16 +66,23 @@ pub(super) fn observe_codex(
     if !answered && session.is_none() && weekly.is_none() {
         return;
     }
-    let Some(file) = scope("openai", key) else {
+    let Some(file) = scope(provider, key) else {
         return;
     };
     let Some(root) = profile::data_dir() else {
         return;
     };
-    observe_at(&root.join(file), answered, session, weekly);
+    observe_at(&root.join(file), provider, answered, session, weekly);
 }
 
-fn observe_at(path: &Path, answered: bool, session: Option<Value>, weekly: Option<Value>) {
+fn observe_at(
+    path: &Path,
+    provider: &str,
+    answered: bool,
+    session: Option<Value>,
+    weekly: Option<Value>,
+) {
+    let codex = provider == "openai";
     let at = now();
     let _ = profile::update_object(path, |row| {
         // A redemption in flight owns the row until the usage endpoint answers again.
@@ -87,7 +96,7 @@ fn observe_at(path: &Path, answered: bool, session: Option<Value>, weekly: Optio
                 || ["session", "weekly"]
                     .iter()
                     .any(|&k| row.get(k).is_some_and(full));
-            if answered && row.get("codex") == Some(&Value::Bool(true)) && claimed {
+            if answered && row.get("codex") == Some(&Value::Bool(codex)) && claimed {
                 row.remove("exhausted");
                 for k in ["session", "weekly"] {
                     if row.get(k).is_some_and(full) {
@@ -103,7 +112,7 @@ fn observe_at(path: &Path, answered: bool, session: Option<Value>, weekly: Optio
             row.entry("choices_at").or_insert(offered);
         }
         row.insert("at".into(), json!(at));
-        row.insert("codex".into(), Value::Bool(true));
+        row.insert("codex".into(), Value::Bool(codex));
         // A window the reply did not carry stays as saved.
         for (k, window) in [("session", session), ("weekly", weekly)] {
             match window {
