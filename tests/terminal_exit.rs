@@ -788,17 +788,34 @@ fn console_modes_after_ctrl_d_twice_and_a_forced_kill() {
     let fixture = common::fixture("terminal/console-mode-ctrld-and-kill-80x24.json");
     let hex = |text: &str| u32::from_str_radix(text.trim_start_matches("0x"), 16).unwrap();
     let wrappers = fixture["wrappers"].array();
-    for (index, label) in [(0, "ctrld"), (2, "kill")] {
+    // Wrappers 0-3 cover both renderers by Ctrl+D twice and by a forced kill: fullscreen
+    // Ctrl+D, classic Ctrl+D, fullscreen kill and classic kill. The recording names a fifth
+    // wrapper, "control of the kill mode" (console-mode-ctrld-and-kill-80x24.json), which runs
+    // the wrapper itself and holds no inputDuring or inputOnExit entry for a Ryuzi launch; it is
+    // left out rather than guessing those values.
+    for (index, label, classic) in [
+        (0, "ctrld", false),
+        (1, "ctrld", true),
+        (2, "kill", false),
+        (3, "kill", true),
+    ] {
+        let name = wrappers[index]["name"].str();
         let observed = &wrappers[index]["observed"];
         let input_before = hex(observed["inputBefore"].str());
         let during = hex(observed["inputDuring"].str());
         let input_after = hex(observed["inputAfter"].str());
-        let output = hex(observed["outputBefore"].str());
+        let output_before = hex(observed["outputBefore"].str());
+        let output_during = hex(observed["outputDuring"].str());
+        let output_after = hex(observed["outputAfter"].str());
         let code = observed["exitCode"].integer() as i32;
         let probe = Probe::new();
         let workspace = probe.dir("ws");
         probe.seed_profile(&[&workspace]);
-        probe.write_settings("{\"theme\":\"auto\"}");
+        if classic {
+            probe.write_settings(r#"{"tui":"default"}"#);
+        } else {
+            probe.write_settings("{\"theme\":\"auto\"}");
+        }
         let report = probe.dir("report").join("modes.txt");
         let mut steps = vec![composer()];
         let mut extra = vec![
@@ -828,14 +845,22 @@ fn console_modes_after_ctrl_d_twice_and_a_forced_kill() {
             &steps,
             &extra,
         );
-        let context = format!("console modes, {label}");
+        let context = format!("console modes, {name}");
         assert_eq!(capture.exit_code(), 0, "{context}: the wrapper");
         let report = read_report(&report);
-        assert_eq!(report.before, (input_before, output), "{context}: before");
-        assert_eq!(report.after, (input_after, output), "{context}: after");
+        assert_eq!(
+            report.before,
+            (input_before, output_before),
+            "{context}: before"
+        );
+        assert_eq!(
+            report.after,
+            (input_after, output_after),
+            "{context}: after"
+        );
         assert_eq!(report.code, code, "{context}: ryuzi's exit code");
         assert!(
-            report.samples.iter().all(|(_, out)| *out == output),
+            report.samples.iter().all(|(_, out)| *out == output_during),
             "{context}: output mode changed: {:?}",
             report.samples
         );
@@ -854,26 +879,40 @@ fn console_modes_after_ctrl_d_twice_and_a_forced_kill() {
         );
         let transcript = capture.transcript();
         let before_line =
-            format!("[conmode {label}-before] in={input_before:#06X} out={output:#06X}");
+            format!("[conmode {label}-before] in={input_before:#06X} out={output_before:#06X}");
         match label {
             "ctrld" => {
-                // The composer drew only on the alternate screen.
+                // The fullscreen composer drew only on the alternate screen; the classic one
+                // leaves its last frame between the wrapper's lines.
                 let at = transcript
                     .iter()
                     .position(|line| line.trim_end() == before_line)
                     .unwrap_or_else(|| panic!("{context}: {transcript:?}"));
+                let after_line = format!(
+                    "[conmode {label}-after] in={input_after:#06X} out={output_after:#06X}"
+                );
+                let after_at = transcript[at + 1..]
+                    .iter()
+                    .position(|line| line.trim_end() == after_line)
+                    .map(|offset| at + 1 + offset)
+                    .unwrap_or_else(|| panic!("{context}: {transcript:?}"));
+                if !classic {
+                    assert_eq!(after_at, at + 1, "{context}: the fullscreen main screen");
+                }
                 assert_eq!(
-                    transcript[at + 1].trim_end(),
-                    format!("[conmode {label}-after] in={input_after:#06X} out={output:#06X}"),
+                    transcript[after_at + 1].trim_end(),
+                    format!("[conmode {label}] child exit Some(0)"),
                     "{context}"
                 );
                 assert_restored(capture.screen("exit"), &context);
             }
             _ => {
-                // The kill leaves every mode the fullscreen renderer set.
+                // The kill leaves every mode the renderer set: fullscreen leaves the alternate
+                // screen and mouse modes too, the classic renderer neither.
                 let screen = capture.screen("killed");
-                assert_eq!(screen["buffer"].str(), "alternate", "{context}");
-                assert_shell_modes(screen, true, &context);
+                let buffer = if classic { "main" } else { "alternate" };
+                assert_eq!(screen["buffer"].str(), buffer, "{context}");
+                assert_shell_modes(screen, !classic, &context);
             }
         }
     }
@@ -1003,8 +1042,10 @@ fn interactive_console_mode_wrapper() {
     let label = env::var(LABEL).expect("a label");
     let read = || (console_mode("CONIN$"), console_mode("CONOUT$"));
     let (input_before, output_before) = read();
-    // The test harness has printed the test's name without a line break.
-    println!();
+    // The test harness has printed its progress on the console; clear it so that the wrapper's
+    // before line is whole in the transcript, as the extension's line lookup requires (and where
+    // the recording's standalone wrapper put it).
+    print!("\x1b[2J\x1b[H");
     println!("[conmode {label}-before] in={input_before:#06X} out={output_before:#06X}");
     let stop = Arc::new(AtomicBool::new(false));
     let sampler = {
