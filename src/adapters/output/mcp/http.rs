@@ -1301,6 +1301,31 @@ mod tests {
         }
     }
 
+    /// A server skipped because another holds its tool names hides no refused server: a call
+    /// to the refused server's tool still names it for a retry.
+    #[test]
+    fn a_skipped_server_does_not_hide_a_refused_one() {
+        use crate::application::tools::mcp::Mcp;
+        let refuse: fn(&mut BTreeMap<String, Protocol<Session>>) -> Connection = |refused| {
+            refused.insert("plugin_a_b".into(), loopback().1);
+            Err(Error::Http(Fault::Forbidden(String::new())))
+        };
+        let entries = vec![
+            ("plugin_a_b".to_owned(), "project", Some(refuse)),
+            ("plugin:a:b".to_owned(), "plugin", None),
+        ];
+        let mut notices = Vec::new();
+        let client = Client::assemble(entries.into_iter(), "cli", &mut notices);
+        assert_eq!(client.servers.len(), 2);
+        assert!(notices
+            .iter()
+            .any(|notice| notice.contains("\"plugin:a:b\" was not started")));
+        assert_eq!(
+            client.refused_server("mcp__plugin_a_b__echo").as_deref(),
+            Some("plugin_a_b")
+        );
+    }
+
     #[test]
     fn event_stream_skips_unrelated_events_and_requires_a_blank_line() {
         let reply = r#"{"jsonrpc":"2.0","id":2,"result":42}"#;

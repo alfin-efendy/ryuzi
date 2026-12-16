@@ -676,15 +676,20 @@ impl Mcp for Client {
             name.strip_prefix(&server.tool_prefix())
                 .is_some_and(plain_name)
         });
-        let server = candidates.next()?;
-        if candidates.next().is_some() {
+        let prefix = candidates.next()?.tool_prefix();
+        // A server skipped for a colliding name shares the prefix of the one assembled in its
+        // place and is never started, so it is no other candidate.
+        if candidates.any(|server| server.tool_prefix() != prefix) {
             return None;
         }
         // Only the two start-up 403 sign-in failures enter refused. The
         // insufficient_scope case is reported as failed but also retries.
-        self.refused
-            .contains_key(&server.name)
-            .then(|| server.name.clone())
+        self.servers
+            .iter()
+            .find(|server| {
+                server.tool_prefix() == prefix && self.refused.contains_key(&server.name)
+            })
+            .map(|server| server.name.clone())
     }
 
     fn retry_unavailable(&mut self, server: &str, cancel: &Cancel) -> Option<String> {

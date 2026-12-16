@@ -623,7 +623,13 @@ pub(in crate::adapters::output) fn answered(
         }
     }
     let (kind, message) = error_details(&json);
-    if matches!(access, Access::Codex(..)) {
+    if matches!(access, Access::Codex(..)) && kind.as_deref() == Some("FreeTierError") {
+        return failed(access.redact(&message));
+    }
+    answer.kind = kind.map(|value| access.redact(&value));
+    answer.message = access.redact(&message);
+    // A service restriction says so itself; it never reads as a refused account.
+    if matches!(access, Access::Codex(..)) && !answer.is_service_restriction() {
         let error = &json["error"];
         answer.account_refused = super::super::credentials::refused(
             answer.status,
@@ -631,11 +637,6 @@ pub(in crate::adapters::output) fn answered(
             error["code"].as_str(),
         );
     }
-    if matches!(access, Access::Codex(..)) && kind.as_deref() == Some("FreeTierError") {
-        return failed(access.redact(&message));
-    }
-    answer.kind = kind.map(|value| access.redact(&value));
-    answer.message = access.redact(&message);
     if matches!(answer.status, 401 | 403) || answer.is_service_restriction() {
         answer.should_retry = Some("false".into());
     }

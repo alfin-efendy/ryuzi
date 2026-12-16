@@ -730,12 +730,14 @@ fn a_codex_401_after_its_refresh_refuses_the_account_whatever_the_body() {
 /// resend, and it does not refuse the account, whether or not the key was just refreshed.
 #[test]
 fn a_codex_401_service_restriction_gets_no_recovery() {
-    let restricted = (
-        "401 Unauthorized",
-        json!({"error":{"code":"FreeUsageLimitError","message":"limit"}}).to_string(),
-    );
     let key = Credential::api_key(TOKEN);
-    for refreshed in [false, true] {
+    let bodies = [
+        json!({"error":{"code":"FreeUsageLimitError","message":"limit"}}),
+        // A type that alone refuses the account still names no refused account here.
+        json!({"error":{"type":"authentication_error","code":"FreeUsageLimitError","message":"limit"}}),
+    ];
+    for (body, refreshed) in bodies.iter().flat_map(|body| [(body, false), (body, true)]) {
+        let restricted = ("401 Unauthorized", body.to_string());
         let recovered = std::cell::Cell::new(0);
         let mut resends = 0;
         let (endpoint, worker) = mock(vec![restricted.clone()]);

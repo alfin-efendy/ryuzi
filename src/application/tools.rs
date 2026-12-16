@@ -1640,11 +1640,15 @@ impl<E: Effects> Actions<E> {
     /// The folders the running Session saves its tools' long outputs in, which Read, Grep and
     /// Glob may read without the outside question: the commands' and the fetches' folders, each
     /// only when it is `{sessionId}/tool-results` for the Session's own identifier. A sub-agent
-    /// runs on its parent's Actions, so its rounds save in and read this same folder.
+    /// runs on its parent's Actions, so its rounds save in and read this same folder. An
+    /// identifier holding a separator or naming `.` or `..` has none.
     fn own_results(&self) -> Vec<PathBuf> {
         let Some((id, folder)) = &self.session else {
             return Vec::new();
         };
+        if id.is_empty() || id == "." || id == ".." || id.contains(['/', '\\']) {
+            return Vec::new();
+        }
         let own = |dir: &&PathBuf| {
             dir.file_name() == Some("tool-results".as_ref())
                 && dir.parent().and_then(Path::file_name) == Some(id.as_ref())
@@ -3146,24 +3150,80 @@ impl<E: Effects> Actions<E> {
     /// names the path asked for. For a Read, Grep or Glob call, `own` holds the running Session's
     /// folders of saved tool results ([`Actions::own_results`]): a read in one is not asked about
     /// for lying outside the working directories, judged the same way, so that a link in it that
-    /// leads out of it asks. Any other judgement of a read passes none.
+    /// leads out of it asks. Any other judgement of a read passes none. Outside the working
+    /// directories a target that does not exist is judged by its nearest existing ancestor
+    /// ([`Actions::reached`]); inside one it is left to the read, as before.
     fn read_decision(&self, judged: &Judgement, path: &Path, own: &[PathBuf]) -> Decision {
         let decision = judged.policy.decide_own_read(path, &judged.places, own);
         if decision != Decision::Allow(Grant::Workspace) {
             return decision;
         }
-        let Some(resolved) = self.effects.resolved(path) else {
-            return decision;
+        let (resolved, exists) = match self.effects.resolved(path) {
+            Some(resolved) => (resolved, true),
+            None if judged.places.holding(path).is_some() => return decision,
+            None => match self.reached(path) {
+                Some(reached) => reached,
+                None => return judged.policy.decide_own_read(path, &judged.places, &[]),
+            },
         };
         let resolve = |dir: &PathBuf| self.effects.resolved(dir).unwrap_or_else(|| dir.clone());
         let places = Places {
             working: judged.places.working.iter().map(resolve).collect(),
             home: judged.places.home.clone(),
         };
-        let own: Vec<_> = own.iter().map(resolve).collect();
+        let own: Vec<_> = own
+            .iter()
+            .filter_map(|dir| self.own_place(dir, exists))
+            .collect();
         match judged.policy.decide_own_read(&resolved, &places, &own) {
             Decision::Ask(Ask::Read(_)) => Decision::Ask(Ask::Read(path.to_path_buf())),
             decision => decision,
+        }
+    }
+
+    /// Where an existing `path` leads, itself when through no link.
+    fn real(&self, path: &Path) -> Option<PathBuf> {
+        self.effects
+            .resolved(path)
+            .or_else(|| self.effects.exists(path).then(|| path.to_path_buf()))
+    }
+
+    /// Where `path` leads, and whether it exists: when it does not, where its nearest existing
+    /// ancestor leads with the missing names after it. None when an ancestor is there but cannot
+    /// be resolved (a dangling link) or the path cannot be taken apart.
+    fn reached(&self, path: &Path) -> Option<(PathBuf, bool)> {
+        let mut missing = Vec::new();
+        for ancestor in path.ancestors() {
+            if let Some(real) = self.real(ancestor) {
+                let exists = missing.is_empty();
+                return Some((
+                    missing.iter().rev().fold(real, |at, name| at.join(name)),
+                    exists,
+                ));
+            }
+            if !self.effects.missing_or_regular_file(ancestor) {
+                return None;
+            }
+            missing.push(ancestor.file_name()?);
+        }
+        None
+    }
+
+    /// The place an own folder `dir`, `projects/{projectKey}/{sessionId}/tool-results`, holds
+    /// for a read: the resolved `projects` folder joined with the same three names, when the
+    /// folder resolves there, through no link or junction below `projects`. None when it
+    /// resolves elsewhere, or cannot be resolved while the target `exists`.
+    fn own_place(&self, dir: &Path, exists: bool) -> Option<PathBuf> {
+        let session = dir.parent()?;
+        let key = session.parent()?;
+        let expected = self
+            .real(key.parent()?)?
+            .join(key.file_name()?)
+            .join(session.file_name()?)
+            .join(dir.file_name()?);
+        match self.real(dir) {
+            Some(real) => permission::same_path(&real, &expected).then_some(expected),
+            None => (!exists).then_some(expected),
         }
     }
 
@@ -6865,7 +6925,8 @@ mod tests {
         assert!(text.ends_with("| .source' # All code sources"), "{text}");
     }
 
-    /// Effects in memory: files, folders, links (a path and where it leads), a shell whose
+    /// Effects in memory: files, folders, links (a path and where it leads), paths missing
+    /// behind a link, a shell whose
     /// commands print nothing, and background commands, each of which ends, with exit code 0,
     /// while the next command runs.
     #[derive(Default)]
@@ -6880,6 +6941,7 @@ mod tests {
         folders: Vec<PathBuf>,
         commands: Vec<String>,
         links: Vec<(PathBuf, PathBuf)>,
+        missing: Vec<PathBuf>,
         running: Vec<String>,
         ended: std::collections::VecDeque<String>,
         page: Option<web_fetch::Page>,
@@ -6991,8 +7053,12 @@ mod tests {
             self.folders.iter().any(|folder| folder == path)
         }
 
-        /// The path under a link, with the link's part replaced by where it leads.
+        /// The path under a link, with the link's part replaced by where it leads, unless it is
+        /// one of the missing paths.
         fn resolved(&self, path: &Path) -> Option<PathBuf> {
+            if self.missing.iter().any(|gone| gone == path) {
+                return None;
+            }
             self.links.iter().find_map(|(link, target)| {
                 let rest = path.strip_prefix(link).ok()?;
                 Some(target.join(rest))
@@ -10273,7 +10339,7 @@ mod tests {
                 (saved.clone(), b"saved\n".to_vec()),
                 (other.clone(), b"other\n".to_vec()),
             ]),
-            folders: vec![own.clone()],
+            folders: own_levels(&own),
             links: vec![(own.join("out"), PathBuf::from(r"D:\q\secret"))],
             ..Memory::default()
         };
@@ -10433,6 +10499,135 @@ mod tests {
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         actions.set_session("s2", own.clone());
         assert!(matches!(actions.check(&read(&saved)), Check::Ask(_)));
+    }
+
+    /// `own` and the three folders above it, up to `projects`.
+    fn own_levels(own: &Path) -> Vec<PathBuf> {
+        own.ancestors().take(4).map(Path::to_path_buf).collect()
+    }
+
+    /// The own folder holds only where it resolves to the resolved `projects` folder joined with
+    /// the same three names: a junction at `tool-results`, at `{sessionId}` or at the project key
+    /// grants nothing. A missing target is judged by its nearest existing ancestor, so one behind
+    /// a link that leads out asks, while a missing file in the folder, or in a folder not made
+    /// yet, does not. Grep and Glob given a place above the folder ask, and a Session identifier
+    /// with `..` or a separator has no own folder.
+    #[test]
+    #[cfg(windows)]
+    fn a_link_at_or_above_the_own_folder_grants_nothing() {
+        let project = PathBuf::from(r"D:\prof\projects\key");
+        let session = project.join("s1");
+        let own = session.join("tool-results");
+        let saved = own.join("b1.txt");
+        let secret = PathBuf::from(r"D:\q\secret");
+        let memory = |folders: Vec<PathBuf>, links: Vec<(PathBuf, PathBuf)>, missing| Memory {
+            files: HashMap::from([(saved.clone(), b"saved\n".to_vec())]),
+            folders,
+            links,
+            missing,
+            ..Memory::default()
+        };
+        let linked = |link: &Path| {
+            memory(
+                own_levels(&own),
+                vec![(link.into(), secret.clone())],
+                vec![],
+            )
+        };
+        let quoted = |path: &Path| serde_json::to_string(&path.to_string_lossy()).unwrap();
+        let read = |path: &Path| {
+            let input = format!(r#"{{"file_path": {}}}"#, quoted(path));
+            call("r", "Read", &input)
+        };
+        let search = |tool: &str, path: &Path| {
+            let input = format!(r#"{{"pattern": "s", "path": {}}}"#, quoted(path));
+            call("s", tool, &input)
+        };
+        let check = |mut memory: Memory, id: &str, folder: &Path, mode: Mode, call: &ToolUse| {
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            actions.set_session(id, folder.to_path_buf());
+            actions.set_mode(mode);
+            actions.check(call)
+        };
+        let asks = |check: Check, mode: Mode, call: &ToolUse| match (mode, check) {
+            (Mode::DontAsk, Check::ModeDenied(_)) => {}
+            (Mode::Default, Check::Ask(question)) => {
+                match (&question.ask, call.text("file_path")) {
+                    (Ask::Read(asked), Some(path)) => assert_eq!(asked, Path::new(path)),
+                    (Ask::Read(_), None) => {}
+                    (ask, _) => panic!("{call:?}: {ask:?}"),
+                }
+            }
+            (mode, check) => panic!("{mode:?} {call:?}: {check:?}"),
+        };
+        let glob_above = call(
+            "g",
+            "Glob",
+            &serde_json::json!({"pattern": format!(r"{}\**\*.txt", session.display())}).to_string(),
+        );
+        for mode in [Mode::Default, Mode::DontAsk] {
+            let base = || memory(own_levels(&own), vec![], vec![]);
+            // The plain folder holds, an existing file and a missing one alike.
+            for call in [
+                read(&saved),
+                read(&own.join("gone.txt")),
+                search("Grep", &own),
+            ] {
+                let ran = check(base(), "s1", &own, mode, &call);
+                assert_eq!(ran, Check::Run(Grant::Workspace), "{mode:?} {call:?}");
+            }
+            // A junction at each level below `projects`.
+            for link in [&own, &session, &project] {
+                for call in [read(&saved), search("Grep", &own), search("Glob", &own)] {
+                    asks(check(linked(link), "s1", &own, mode, &call), mode, &call);
+                }
+            }
+            // A missing target behind a link inside the folder.
+            let out = own.join("out");
+            let gone = out.join("missing.txt");
+            let behind = || {
+                memory(
+                    own_levels(&own),
+                    vec![(out.clone(), secret.clone())],
+                    vec![gone.clone()],
+                )
+            };
+            let call = read(&gone);
+            asks(check(behind(), "s1", &own, mode, &call), mode, &call);
+            // The own folder not made yet: a file in it is missing, unless `{sessionId}` leads out.
+            let fresh = own.join("new.txt");
+            let levels = own_levels(&own)[1..].to_vec();
+            let call = read(&fresh);
+            let ran = check(
+                memory(levels.clone(), vec![], vec![]),
+                "s1",
+                &own,
+                mode,
+                &call,
+            );
+            assert_eq!(ran, Check::Run(Grant::Workspace), "{mode:?}");
+            let away = memory(
+                levels,
+                vec![(session.clone(), secret.clone())],
+                vec![fresh.clone(), own.clone()],
+            );
+            asks(check(away, "s1", &own, mode, &call), mode, &call);
+            // A place above the folder: the target itself must be inside it.
+            for call in [
+                search("Grep", &session),
+                search("Glob", &session),
+                search("Grep", &project),
+                glob_above.clone(),
+            ] {
+                asks(check(base(), "s1", &own, mode, &call), mode, &call);
+            }
+            // An identifier with `..` or a separator.
+            let dotted = project.join(r"..\tool-results");
+            for (id, folder) in [("..", &dotted), (r"key\s1", &own), ("..", &own)] {
+                let call = read(&saved);
+                asks(check(base(), id, folder, mode, &call), mode, &call);
+            }
+        }
     }
 
     /// grep-glob-default-mode-120x40.json, remember. Either search offers the same Read
