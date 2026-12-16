@@ -624,21 +624,22 @@ impl Change {
         let after = match call.name.as_str() {
             "Write" => call.text("content")?.as_bytes().to_vec(),
             "Edit" => {
-                let old = call.text("old_string")?.as_bytes();
-                let new = call.text("new_string")?.as_bytes();
+                let old = call.text("old_string")?;
+                let new = call.text("new_string")?;
                 let bytes = before.as_deref().unwrap_or_default();
+                let text = EditText::of(bytes);
                 if old.is_empty() {
                     if !String::from_utf8_lossy(bytes).trim().is_empty() {
                         return None;
                     }
-                    new.to_vec()
+                    text.saved(new.as_bytes().to_vec())
                 } else {
                     let all = call.input.get("replace_all").and_then(Value::as_bool) == Some(true);
-                    let count = occurrences(bytes, old);
+                    let count = text.occurrences(old);
                     if count == 0 || (count > 1 && !all) {
                         return None;
                     }
-                    replace_bytes(bytes, old, new)
+                    text.replaced(old, new)
                 }
             }
             _ => return None,
@@ -2026,9 +2027,13 @@ impl<E: Effects> Actions<E> {
         let Ok(bytes) = self.effects.read(path) else {
             return Ok(None);
         };
+        let text = EditText::of(&bytes);
         if old.is_empty() {
             return match String::from_utf8_lossy(&bytes).trim().is_empty() {
-                true => Ok(Some(change(Some(bytes), new.as_bytes().to_vec()))),
+                true => Ok(Some(change(
+                    Some(bytes),
+                    text.saved(new.as_bytes().to_vec()),
+                ))),
                 false => Err("Cannot create new file - file already exists.".into()),
             };
         }
@@ -2040,7 +2045,7 @@ impl<E: Effects> Actions<E> {
             .get("replace_all")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let count = occurrences(&bytes, old.as_bytes());
+        let count = text.occurrences(old);
         // Recovery requires an unambiguous match (or replace_all) and permission to read
         // without asking (static reading of the comparator's bundle, chunk-apeq4vjx.js).
         let applies = count == 1 || (all && count > 1);
@@ -2053,8 +2058,7 @@ impl<E: Effects> Actions<E> {
                 many => many_matches(many, old),
             });
         }
-        let edited = replace_bytes(&bytes, old.as_bytes(), new.as_bytes());
-        Ok(Some(change(Some(bytes), edited)))
+        Ok(Some(change(Some(bytes), text.replaced(old, new))))
     }
 
     /// What running the Write or Edit `call` makes of the file at `path`: the change its check
@@ -2132,9 +2136,10 @@ impl<E: Effects> Actions<E> {
         let old = call.text("old_string").unwrap_or_default();
         let new = call.text("new_string").unwrap_or_default();
         let all = call.input.get("replace_all").and_then(Value::as_bool) == Some(true);
-        match occurrences(&now, old.as_bytes()) {
+        let text = EditText::of(&now);
+        match text.occurrences(old) {
             count if count == 1 || (count > 1 && all) => {
-                let after = replace_bytes(&now, old.as_bytes(), new.as_bytes());
+                let after = text.replaced(old, new);
                 let change = Change {
                     path: path.to_path_buf(),
                     before: Some(now),
@@ -3641,6 +3646,68 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
                 "Ryuzi requested permissions to use {tool}, but you haven't granted it yet.",
                 tool = permission_tool(tool)
             )
+        }
+    }
+}
+
+/// A file as an Edit matches in it and saves it. The comparator reads the file with every CRLF
+/// as LF, which is also what Read shows, and saves the edited text with CRLF line ends
+/// throughout when CRLF line ends outnumber bare LF ones in the file's first 4096 UTF-16 units;
+/// otherwise it saves the text as it stands, a CRLF in new_string included (static reading of
+/// its bundle: chunk-z95m62s3.js `lineEndings`, chunk-h8q3eefp.js `!=="CRLF"`; not measured). A
+/// Write saves its content as sent (chunk-apeq4vjx.js `savesTextAsSent`). A file that starts
+/// with the UTF-16 byte-order mark keeps its bytes as they are.
+struct EditText {
+    text: Vec<u8>,
+    crlf: bool,
+}
+
+impl EditText {
+    fn of(bytes: &[u8]) -> Self {
+        if bytes.starts_with(&[0xFF, 0xFE]) {
+            return Self {
+                text: bytes.to_vec(),
+                crlf: false,
+            };
+        }
+        let (mut units, mut crlf, mut lf) = (0, 0, 0);
+        for (at, &byte) in bytes.iter().enumerate() {
+            // A continuation byte belongs to the units counted at its first byte.
+            if byte & 0xC0 == 0x80 {
+                continue;
+            }
+            if units >= 4096 {
+                break;
+            }
+            units += if byte >= 0xF0 { 2 } else { 1 };
+            if byte == b'\n' {
+                match at > 0 && bytes[at - 1] == b'\r' {
+                    true => crlf += 1,
+                    false => lf += 1,
+                }
+            }
+        }
+        Self {
+            text: replace_bytes(bytes, b"\r\n", b"\n"),
+            crlf: crlf > lf,
+        }
+    }
+
+    /// How many times `old` occurs in the text.
+    fn occurrences(&self, old: &str) -> usize {
+        occurrences(&self.text, old.as_bytes())
+    }
+
+    /// The bytes to save for the text with every `old` replaced by `new`.
+    fn replaced(&self, old: &str, new: &str) -> Vec<u8> {
+        self.saved(replace_bytes(&self.text, old.as_bytes(), new.as_bytes()))
+    }
+
+    /// The bytes to save for `text` in place of the file's own.
+    fn saved(&self, text: Vec<u8>) -> Vec<u8> {
+        match self.crlf {
+            true => replace_bytes(&replace_bytes(&text, b"\r\n", b"\n"), b"\n", b"\r\n"),
+            false => text,
         }
     }
 }
@@ -8405,6 +8472,95 @@ mod tests {
             r"The file D:\p\ws\a.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
         );
         assert_eq!(memory.files[&file], b"gamma\n");
+    }
+
+    /// An Edit matches in the file's text with every CRLF read as LF, as Read shows it, and
+    /// saves CRLF line ends where they outnumber bare LF ones; a Write saves its content as sent
+    /// (static reading of the comparator's bundle, chunk-apeq4vjx.js `savesTextAsSent`,
+    /// chunk-z95m62s3.js `lineEndings`, chunk-h8q3eefp.js `!=="CRLF"`; not measured).
+    #[test]
+    #[cfg(windows)]
+    fn an_edit_keeps_a_files_line_ends_and_a_write_saves_as_sent() {
+        let mut memory = Memory::default();
+        let at = |name: &str| PathBuf::from(format!(r"D:\p\ws\{name}"));
+        for (name, bytes) in [
+            ("crlf.txt", "one\r\ntwo\r\nthree\r\n"),
+            ("lf.txt", "one\ntwo\nthree\n"),
+            ("mostly-lf.txt", "one\ntwo\r\nthree\nfour\n"),
+            ("blank.txt", "\r\n\r\n"),
+            ("over.txt", "old\r\ntext\r\n"),
+        ] {
+            memory.files.insert(at(name), bytes.into());
+        }
+        let launch = Launch {
+            mode: Some(Mode::AcceptEdits),
+            ..Launch::default()
+        };
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let edit = |name: &str, old: &str, new: &str| {
+            let input = serde_json::json!({
+                "file_path": at(name), "old_string": old, "new_string": new
+            });
+            call(name, "Edit", &input.to_string())
+        };
+        let read = call("r", "Read", r#"{"file_path": "D:\\p\\ws\\crlf.txt"}"#);
+        let (result, _) = actions.run(&read, Grant::Workspace, &Cancel::default());
+        assert_eq!(result.content, "1\tone\n2\ttwo\n3\tthree\n4\t");
+        let crlf = edit("crlf.txt", "one\ntwo\n", "1\n2\r\nmore\n");
+        let (result, _) = actions.run(&crlf, Grant::Mode, &Cancel::default());
+        assert_eq!(
+            result.content,
+            r"The file D:\p\ws\crlf.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        );
+        let recorded = Change::recorded(
+            &crlf,
+            at("crlf.txt"),
+            Some(b"one\r\ntwo\r\nthree\r\n".to_vec()),
+        );
+        assert_eq!(
+            recorded.map(|change| change.after),
+            Some(b"1\r\n2\r\nmore\r\nthree\r\n".to_vec())
+        );
+        for (name, old, new) in [
+            ("lf.txt", "one\ntwo\n", "1\n2\n"),
+            ("mostly-lf.txt", "two\nthree\n", "2\n3\r\n"),
+            ("blank.txt", "", "a\nb\n"),
+            ("made.txt", "", "a\nb\n"),
+        ] {
+            let (result, _) = actions.run(&edit(name, old, new), Grant::Mode, &Cancel::default());
+            assert!(result.content.contains("has been updated"), "{name}");
+        }
+        let read = call("r2", "Read", r#"{"file_path": "D:\\p\\ws\\over.txt"}"#);
+        actions.run(&read, Grant::Workspace, &Cancel::default());
+        let input = serde_json::json!({ "file_path": at("over.txt"), "content": "new\ntext\n" });
+        let write = call("w", "Write", &input.to_string());
+        let (result, _) = actions.run(&write, Grant::Mode, &Cancel::default());
+        assert!(result.content.contains("has been updated"), "{result:?}");
+        for (name, bytes) in [
+            ("crlf.txt", "1\r\n2\r\nmore\r\nthree\r\n"),
+            ("lf.txt", "1\n2\nthree\n"),
+            ("mostly-lf.txt", "one\n2\n3\r\nfour\n"),
+            ("blank.txt", "a\r\nb\r\n"),
+            ("made.txt", "a\nb\n"),
+            ("over.txt", "new\ntext\n"),
+        ] {
+            let saved = String::from_utf8_lossy(&memory.files[&at(name)]).into_owned();
+            assert_eq!(saved, bytes, "{name}");
+        }
+    }
+
+    /// CRLF line ends are saved when they outnumber bare LF ones in the first 4096 UTF-16 units
+    /// of the file; a tie, or a file with no line end there, saves as it stands.
+    #[test]
+    fn edit_text_counts_line_ends_in_the_first_4096_units() {
+        assert!(EditText::of(b"a\r\nb\r\nc\n").crlf);
+        assert!(!EditText::of(b"a\r\nb\n").crlf);
+        assert!(!EditText::of(b"no line end").crlf);
+        let within = format!("{}{}\n", "\u{e9}".repeat(4090), "\r\n".repeat(3));
+        assert!(EditText::of(within.as_bytes()).crlf);
+        let past = format!("{}{}", "\u{e9}".repeat(4095), "\r\n".repeat(3));
+        assert!(!EditText::of(past.as_bytes()).crlf);
+        assert_eq!(EditText::of(b"a\r\nb\rc\n").text, b"a\nb\rc\n");
     }
 
     /// A Write of a new file outside the working directories asks with its change and offers

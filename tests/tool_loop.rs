@@ -6798,6 +6798,84 @@ fn print_edit_keeps_no_rewind_backups_or_records() {
         .contains("file-history-"));
 }
 
+/// A Read shows a CRLF file's lines with LF (fixtures/context/read-tool-results-more-print.json,
+/// rx2), and an Edit matches in that text: an old_string with LF line ends is found in a CRLF
+/// file, which is saved with CRLF line ends throughout, a CRLF in new_string included. An LF file
+/// stays LF and a file the Edit makes holds its new_string as sent (static reading of the
+/// comparator's bundle, chunk-z95m62s3.js `lineEndings` and chunk-h8q3eefp.js `!=="CRLF"`; not
+/// measured).
+#[test]
+#[cfg(windows)]
+fn print_edit_keeps_the_line_ends_of_its_file() {
+    let setup = Setup {
+        files: vec![
+            ("ws/crlf.txt", "one\r\ntwo\r\nthree\r\n"),
+            ("ws/lf.txt", "one\ntwo\nthree\n"),
+        ],
+        ..Setup::default()
+    };
+    let argv = [
+        "-p",
+        "Edit the files.",
+        "--output-format",
+        "json",
+        "--allowedTools",
+        "Read,Edit",
+    ];
+    let run = ToolRun::new(&argv, &setup, |ws| {
+        queued(
+            &[
+                ("toolu_crlf_1", "Read", r#"{"file_path":"{ws}\\crlf.txt"}"#),
+                (
+                    "toolu_crlf_2",
+                    "Edit",
+                    r#"{"file_path":"{ws}\\crlf.txt","old_string":"one\ntwo\n","new_string":"1\n2\r\nmore\n"}"#,
+                ),
+                (
+                    "toolu_crlf_3",
+                    "Edit",
+                    r#"{"file_path":"{ws}\\lf.txt","old_string":"one\ntwo\n","new_string":"1\n2\n"}"#,
+                ),
+                (
+                    "toolu_crlf_4",
+                    "Edit",
+                    r#"{"file_path":"{ws}\\made.txt","old_string":"","new_string":"a\nb\n"}"#,
+                ),
+            ],
+            ws,
+        )
+    });
+    assert!(run.output.status.success(), "{}", run.stderr());
+    assert_eq!(run.requests.len(), 5);
+    let ws = &run.dirs.workspace;
+    assert_eq!(
+        run.tool_results(1)[0]["content"].str(),
+        "1\tone\n2\ttwo\n3\tthree\n4\t"
+    );
+    let current = " (file state is current in your context — no need to Read it back)";
+    for (index, file, note) in [
+        (2, "crlf.txt", current),
+        (3, "lf.txt", ""),
+        (4, "made.txt", current),
+    ] {
+        assert_eq!(
+            run.tool_results(index)[0]["content"].str(),
+            format!(
+                "The file {} has been updated successfully.{note}",
+                ws.join(file).display()
+            ),
+            "{file}"
+        );
+    }
+    for (file, bytes) in [
+        ("crlf.txt", "1\r\n2\r\nmore\r\nthree\r\n"),
+        ("lf.txt", "1\n2\nthree\n"),
+        ("made.txt", "a\nb\n"),
+    ] {
+        assert_eq!(fs::read_to_string(ws.join(file)).unwrap(), bytes, "{file}");
+    }
+}
+
 /// authorization/write-over-and-edit-failures-print.json: Edit's input checks come before the
 /// permission check. A missing old_string and a non-unique one without replace_all fail alike in
 /// both modes, unlisted and changing nothing; the calls that pass them are denied in the default
