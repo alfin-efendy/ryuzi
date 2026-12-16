@@ -3,8 +3,10 @@ use super::{keys::Key, wrap};
 
 pub(super) const MAX_WARNING: &str = "May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.";
 
+#[derive(Clone, Default)]
 pub(super) struct Model {
-    pub selector: String,
+    pub heading: String,
+    pub selector: Option<String>,
     pub label: String,
     pub description: String,
     pub levels: Vec<String>,
@@ -14,7 +16,13 @@ pub(super) struct Model {
 
 pub(super) enum Decision {
     Cancel,
-    Choose(String, Option<String>),
+    Reload,
+    Stop,
+    Choose {
+        selector: String,
+        effort: Option<String>,
+        save: bool,
+    },
 }
 
 pub(super) struct Picker {
@@ -23,20 +31,83 @@ pub(super) struct Picker {
     focus: usize,
     adjusted: Option<String>,
     expanded: bool,
+    filter: Option<String>,
+    pub loading: bool,
+    pub message: Option<String>,
 }
 
 impl Picker {
-    pub fn new(models: Vec<Model>, active: Option<usize>) -> Self {
-        let focus = active.unwrap_or(0);
+    pub fn new(mut models: Vec<Model>, combos: Vec<Model>, active: Option<usize>) -> Self {
+        models.extend(combos);
         let mut picker = Self {
             models,
             active,
-            focus,
+            focus: active.unwrap_or(0),
             adjusted: None,
             expanded: false,
+            filter: None,
+            loading: false,
+            message: None,
         };
-        picker.expanded = picker.level() == Some("max");
+        picker.refocus();
         picker
+    }
+
+    fn matches(&self, model: &Model) -> bool {
+        self.filter.as_ref().is_none_or(|filter| {
+            let query = filter.to_lowercase();
+            model.label.to_lowercase().contains(&query)
+                || model.heading.to_lowercase().contains(&query)
+                || model
+                    .selector
+                    .as_ref()
+                    .is_some_and(|s| s.to_lowercase().contains(&query))
+        })
+    }
+
+    fn choices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.models
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| (m.selector.is_some() && self.matches(m)).then_some(i))
+    }
+
+    fn refocus(&mut self) {
+        if !self.choices().any(|i| i == self.focus) {
+            let first = self.choices().next();
+            self.focus = first.unwrap_or(self.models.len());
+        }
+        self.expanded |= self.level() == Some("max");
+    }
+
+    pub fn focus_provider(&mut self, provider: &str) {
+        let prefix = format!("{provider}::");
+        if let Some(i) = self
+            .models
+            .iter()
+            .position(|m| m.selector.as_ref().is_some_and(|s| s.starts_with(&prefix)))
+        {
+            self.focus = i;
+            self.refocus();
+        }
+    }
+
+    pub fn restore(&mut self, old: Self) {
+        if let Some(row) = old.models.get(old.focus) {
+            if let Some(i) = self.models.iter().position(|m| m.selector == row.selector) {
+                self.focus = i;
+            }
+        }
+        self.adjusted = old.adjusted;
+        self.expanded |= old.expanded;
+        self.refocus();
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        if let Some(filter) = &mut self.filter {
+            filter.extend(text.chars().filter(|c| !c.is_control()));
+            self.refocus();
+        }
     }
 
     fn adjustment(&self) -> Option<&String> {
@@ -54,14 +125,48 @@ impl Picker {
     }
 
     pub fn key(&mut self, key: Key) -> Option<Decision> {
-        if key == Key::Esc {
-            return Some(Decision::Cancel);
+        if self.loading {
+            return (key == Key::Esc).then_some(Decision::Stop);
         }
-        let model = self.models.get(self.focus)?;
-        let count = self.models.len();
+        self.message = None;
+        if let Some(filter) = &mut self.filter {
+            match key {
+                Key::Esc => self.filter = None,
+                Key::Backspace => {
+                    filter.pop();
+                }
+                Key::Char(c) if !c.is_control() => filter.push(c),
+                Key::Up | Key::Down | Key::Enter | Key::Left | Key::Right => {
+                    return self.navigate(key)
+                }
+                _ => return None,
+            }
+            self.refocus();
+            return None;
+        }
         match key {
-            Key::Up => self.focus = (self.focus + count - 1) % count,
-            Key::Down => self.focus = (self.focus + 1) % count,
+            Key::Esc => return Some(Decision::Cancel),
+            Key::Char('/') => self.filter = Some(String::new()),
+            Key::Char('r') => return Some(Decision::Reload),
+            Key::Char(c @ '1'..='9') => {
+                let index = self.choices().nth(c as usize - '1' as usize)?;
+                self.focus = index;
+                return self.navigate(Key::Enter);
+            }
+            _ => return self.navigate(key),
+        }
+        None
+    }
+
+    fn navigate(&mut self, key: Key) -> Option<Decision> {
+        let model = self.models.get(self.focus)?;
+        match key {
+            Key::Up | Key::Down => {
+                let choices: Vec<_> = self.choices().collect();
+                let i = choices.iter().position(|&i| i == self.focus)?;
+                let offset = if key == Key::Up { choices.len() - 1 } else { 1 };
+                self.focus = choices[(i + offset) % choices.len()];
+            }
             Key::Left | Key::Right => {
                 let index = self
                     .level()
@@ -75,11 +180,12 @@ impl Picker {
                     self.adjusted = Some(model.levels.get(next)?.clone());
                 }
             }
-            Key::Enter => {
-                return Some(Decision::Choose(
-                    model.selector.clone(),
-                    self.adjustment().cloned(),
-                ))
+            Key::Enter | Key::Char('s') => {
+                return Some(Decision::Choose {
+                    selector: model.selector.clone()?,
+                    effort: self.adjustment().cloned(),
+                    save: key == Key::Enter,
+                })
             }
             _ => return None,
         }
@@ -119,38 +225,65 @@ impl Picker {
                 }
                 footer.push(String::new());
             }
-            footer.push("  ↑/↓ to navigate · Enter to save · Esc to cancel".into());
-        } else {
-            rows.push("  No models listed.".into());
-            footer.push("  Esc to cancel".into());
         }
-
-        let labels: Vec<_> = self
+        if self.loading {
+            footer.push("  Reloading catalogs… · Esc to stop".into());
+        } else if let Some(query) = &self.filter {
+            rows[3] = format!("  Filter  {query}▏");
+            footer.push("  ↑/↓ to navigate · Enter to save · Esc to clear filter".into());
+        } else {
+            if let Some(message) = &self.message {
+                footer.push(format!("  {message}"));
+            }
+            let max = if self.level() == Some("max") {
+                " · Max is for this session only"
+            } else {
+                ""
+            };
+            footer.push(format!("  / to filter · r to reload catalogs{max}"));
+            footer.push(
+                "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+                    .into(),
+            );
+        }
+        let mut heading = "";
+        let mut number = 0;
+        let mut entries = Vec::new();
+        let mut focus = 0;
+        for (i, model) in self
             .models
             .iter()
             .enumerate()
-            .map(|(i, model)| {
-                let mark = if self.focus == i { "❯" } else { " " };
-                let tick = if self.active == Some(i) { " ✔" } else { "" };
-                format!("  {mark} {}. {}{tick}", i + 1, model.label)
-            })
-            .collect();
-        let column = labels.iter().map(|s| wrap::cells(s)).max().unwrap_or(0) + 2;
-        let mut entries = Vec::new();
-        let mut focus = 0;
-        for (i, (mut label, model)) in labels.into_iter().zip(&self.models).enumerate() {
+            .filter(|(_, m)| self.matches(m))
+        {
+            if heading != model.heading {
+                heading = &model.heading;
+                entries.push(format!("  {heading}"));
+            }
+            if model.selector.is_none() {
+                entries.push(format!("    {}", model.label));
+                continue;
+            }
             if i == self.focus {
                 focus = entries.len();
             }
+            number += 1;
+            let mark = if self.focus == i { "❯" } else { " " };
+            let tick = if self.active == Some(i) { " ✔" } else { "" };
+            let label = format!("  {mark} {number}. {}{tick}", model.label);
+            let column = wrap::cells(&label) + 2;
             if column >= width || model.description.is_empty() {
-                entries.push(label);
-                continue;
+                entries.extend(wrap::graphemes(&label, width.max(1)));
+            } else {
+                let mut prefix = format!("{label}  ");
+                for part in wrap::words(&model.description, width - column) {
+                    entries.push(format!("{prefix}{part}"));
+                    prefix = " ".repeat(column);
+                }
             }
-            label.push_str(&" ".repeat(column - wrap::cells(&label)));
-            for part in wrap::words(&model.description, width - column) {
-                entries.push(format!("{label}{part}"));
-                label = " ".repeat(column);
-            }
+        }
+        if entries.is_empty() {
+            entries.push("  No matches.".into());
         }
         let room = height.saturating_sub(rows.len() + footer.len() + 1).max(1);
         let first = focus

@@ -380,8 +380,10 @@ type Saved = Arc<Mutex<Vec<String>>>;
 fn saving(failure: Option<&'static str>) -> (Save, Saved) {
     let saved = Saved::default();
     let record = saved.clone();
-    let save: Save = Box::new(move |model: &str| {
-        record.lock().unwrap().push(model.to_owned());
+    let save: Save = Box::new(move |edit| {
+        if let Some(model) = edit.model {
+            record.lock().unwrap().push(model.to_owned());
+        }
         failure.map_or(Ok(()), |why| Err(why.to_owned()))
     });
     (save, saved)
@@ -575,7 +577,7 @@ fn effort_without_model_or_capabilities_stays_local() {
 }
 
 #[test]
-fn effort_picker_cancel_override_and_auto_are_session_only() {
+fn effort_picker_cancel_override_and_auto_leave_the_model_setting_alone() {
     let provider = anthropic().shared();
     let mut boot = Boot::default();
     let (conversation, settings) = talk(chat(std::slice::from_ref(&provider)));
@@ -645,7 +647,7 @@ fn effort_is_revalidated_on_model_switch_and_dropped_on_provider_switch() {
     shell.enter("/model openai::openai-default");
     assert!(!shell.screen()[2].contains("effort"));
     shell.enter("/model anthropic::anthropic-default");
-    assert!(!shell.screen()[2].contains("effort"));
+    assert!(shell.screen()[2].contains("with xhigh effort"));
 }
 
 #[test]

@@ -703,11 +703,10 @@ fn session<P: Profile>(
     let agents = agent::merged(user_agents, agents::project(&workspace));
     let paths = WorkspaceFiles(workspace.clone());
     let shown = view::shown_workspace(&workspace, home.as_deref());
-    let save: Save = Box::new(move |model: &str| {
-        settings::set_user_model(model).map_err(|error| {
-            let file = settings::user_settings_file();
-            unsaved(&error, file.as_deref(), home.as_deref())
-        })
+    let save: Save = Box::new(move |edit| {
+        let file = settings::user_settings_file().ok_or("No user settings folder.")?;
+        edit.save(&file)
+            .map_err(|error| unsaved(&error, Some(&file), home.as_deref()))
     });
     // The instruction files and the rest of the context are read once the Workspace is open and
     // trusted, and go with every prompt's request (ADR 0026, ADR 0044). The environment names the
@@ -849,6 +848,8 @@ fn launched(
     route: Option<&str>,
     save: Save,
 ) -> Conversation {
+    let mut sources = sources;
+    Conversation::resolve_saved_alias(&chat, &mut sources);
     let mut picked = sources.pick_for(route);
     while let Some((id, origin)) = &picked {
         if id.starts_with("opencode-free::") {
@@ -1731,6 +1732,9 @@ impl Shell<'_> {
     fn sync_effort_levels(&mut self) {
         let levels = self.conversation.effort_levels();
         self.composer.set_effort_levels(levels);
+        if let Some(notice) = self.conversation.take_effort_notice() {
+            self.composer.post_effort(Some(notice));
+        }
     }
 
     fn checking_skills(&self) -> bool {

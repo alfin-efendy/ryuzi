@@ -37,8 +37,7 @@ fn fixture(name: &str) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
-// The first ID has the recorded widest label's width. The Provider fits on one
-// line, so the heading is one row lower and the effort and footer stay put.
+// The recorded frame surrounds provider groups and the final builder row.
 fn check(shell: &Shell, active: usize, focus: usize, level: usize, expanded: bool) {
     let empty = &fixture("empty")["steps"][1]["rows"];
     let effort = &fixture("effort")["effortLevels"][level];
@@ -51,26 +50,29 @@ fn check(shell: &Shell, active: usize, focus: usize, level: usize, expanded: boo
         empty["28"].as_str().unwrap().into(),
         String::new(),
     ];
-    let column = if active == 1 { 32 } else { 30 };
+    rows.push("  Anthropic · Default".into());
     for (i, id) in IDS.iter().enumerate() {
         let n = i + 1;
         let mark = if focus == n { "❯" } else { " " };
         let tick = if active == n { " ✔" } else { "" };
         let label = format!("  {mark} {n}. {id}{tick}");
-        rows.push(format!("{label:column$}Anthropic"));
+        rows.push(label);
     }
     rows.push(String::new());
+    rows.insert(rows.len() - 1, "  Combos".into());
+    rows.insert(rows.len() - 1, "    6. New combo…".into());
     rows.push(effort["row"].as_str().unwrap().into());
     if expanded {
         rows.push(effort["extraRow"].as_str().unwrap_or_default().into());
     }
     rows.push(String::new());
-    rows.push(
-        empty["39"]
-            .as_str()
-            .unwrap()
-            .replace("s to use this session only · ", ""),
-    );
+    let max = if level == 4 {
+        " · Max is for this session only"
+    } else {
+        ""
+    };
+    rows.push(format!("  / to filter · r to reload catalogs{max}"));
+    rows.push(empty["39"].as_str().unwrap().into());
     assert_eq!(shell.rows(HEIGHT - rows.len(), HEIGHT - 1), rows);
 }
 
@@ -96,8 +98,6 @@ fn esc_returns_to_composer_after_help_model_and_effort() {
 }
 
 pub(super) fn check_panel_footers(shell: &mut Shell, composer_footer: &str) {
-    // effort-command-120x40.json shows the level on the slider. Only Max has
-    // the session-only Enter hint used for all levels here.
     let effort: Value = serde_json::from_str(include_str!(
         "../../../../../fixtures/selection/effort-command-120x40.json"
     ))
@@ -107,12 +107,12 @@ pub(super) fn check_panel_footers(shell: &mut Shell, composer_footer: &str) {
         (
             "/model",
             "Select model",
-            "  ↑/↓ to navigate · Enter to save · Esc to cancel",
+            "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel",
         ),
         (
             "/effort",
             effort["panel"]["rows"]["32"].as_str().unwrap(),
-            effort["panel"]["atMax"]["39"].as_str().unwrap(),
+            effort["panel"]["rows"]["39"].as_str().unwrap(),
         ),
     ] {
         shell.enter(command);
@@ -134,9 +134,13 @@ fn empty_catalog_and_unlisted_effort_have_no_invented_values() {
     let (conversation, saves) = talk(chat(&[anthropic().shared()]));
     let mut shell = shell(&mut boot, conversation);
     open(&mut shell);
-    assert!(shell.screen().contains(&"  No models listed.".into()));
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|s| s.contains("Sign in through /connect")));
     shell.key(Key::Enter);
-    assert!(shell.conversation.modal());
+    assert!(shell.screen().iter().any(|s| s.contains("Combo builder")));
+    open(&mut shell);
     shell.key(Key::Esc);
     assert_eq!(
         shell.transcript.last(),
@@ -192,6 +196,271 @@ fn arrows(shell: &mut Shell, step: &Value) {
 }
 
 #[test]
+fn equal_ids_filter_session_and_digit() {
+    let first = Recording::new("anthropic", "Anthropic", &["shared"], Some("shared")).shared();
+    let second = Recording::new("openai", "OpenAI", &["shared"], Some("shared")).shared();
+    let mut chat = chat(&[first.clone(), second.clone()]);
+    chat.login("anthropic").unwrap();
+    chat.login("openai").unwrap();
+    let (conversation, saves) = talk(chat);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    open(&mut shell);
+    assert_eq!(
+        shell
+            .screen()
+            .iter()
+            .filter(|r| r.contains(". shared"))
+            .count(),
+        2
+    );
+    for c in "/openai".chars() {
+        shell.key(Key::Char(c));
+    }
+    assert_eq!(
+        shell
+            .screen()
+            .iter()
+            .filter(|r| r.contains(". shared"))
+            .count(),
+        1
+    );
+    shell.key(Key::Esc);
+    assert!(shell.conversation.modal());
+    shell.key(Key::Char('s'));
+    assert!(!shell.conversation.modal());
+    assert!(saved(&saves).is_empty());
+    open(&mut shell);
+    assert!(shell.screen().contains(&"  ❯ 2. shared ✔".into()));
+    shell.key(Key::Char('1'));
+    assert_eq!(saved(&saves), ["anthropic::shared"]);
+    open(&mut shell);
+    shell.key(Key::Char('2'));
+    assert_eq!(saved(&saves)[1], "openai::shared");
+    shell.prompt("Hello");
+    assert_eq!(second.requests().len(), 1);
+    assert!(first.requests().is_empty());
+}
+
+#[test]
+fn partial_reload_and_cancel_preserve_last_good_rows() {
+    let mut boot = Boot::default();
+    let first = anthropic().shared();
+    let second = openai().shared();
+    let mut chat = chat(&[first.clone(), second.clone()]);
+    chat.login("anthropic").unwrap();
+    chat.login("openai").unwrap();
+    let (mut conversation, saves) = talk(chat);
+    conversation.script_catalogs(|p, _| (p == "openai").then(|| vec!["openai::fresh".into()]));
+    let mut shell = shell(&mut boot, conversation);
+    open(&mut shell);
+    shell.key(Key::Char('r'));
+    shell.wait(|s| s.screen().iter().any(|r| r.contains(". fresh")));
+    let before = shell.screen();
+    assert_eq!(
+        before
+            .iter()
+            .filter(|r| r.contains("Catalog unavailable"))
+            .count(),
+        1
+    );
+    shell.conversation.script_catalogs(|_, stop| {
+        while !stop.is_set() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        Some(vec!["openai::late".into()])
+    });
+    shell.key(Key::Char('r'));
+    assert!(shell.screen().iter().any(|r| r.contains("Reloading")));
+    shell.key(Key::Esc);
+    shell.tick(Instant::now());
+    assert_eq!(shell.screen(), before);
+    shell.conversation.script_catalogs(|_, _| None);
+    shell.key(Key::Char('r'));
+    shell.wait(|s| {
+        s.screen()
+            .iter()
+            .filter(|r| r.contains("Catalog unavailable"))
+            .count()
+            == 2
+    });
+    shell.key(Key::Char('/'));
+    shell.conversation.paste("fresh");
+    shell.key(Key::Enter);
+    assert_eq!(saved(&saves), ["openai::fresh"]);
+    assert!(first.requests().is_empty() && second.requests().is_empty());
+}
+
+fn with_file<'a>(boot: &'a mut Boot, path: &std::path::Path, ids: &[&str]) -> Shell<'a> {
+    let provider = Recording::new("anthropic", "Anthropic", ids, Some(ids[0])).shared();
+    let mut chat = chat(&[provider]);
+    chat.login("anthropic").unwrap();
+    let data: Value = std::fs::read(path)
+        .ok()
+        .and_then(|v| serde_json::from_slice(&v).ok())
+        .unwrap_or_default();
+    let sources = ModelSources {
+        option: None,
+        environment: None,
+        settings: [None, None, data["model"].as_str().map(str::to_owned)],
+    };
+    let path = path.to_owned();
+    let save: Save = Box::new(move |edit| edit.save(&path).map_err(|e| e.to_string()));
+    shell(
+        boot,
+        launched(chat, sources, None, None, save).with_effort(Effort::from_settings(&data)),
+    )
+}
+
+#[test]
+fn file_scope_and_relaunch_for_picker_and_slider() {
+    let scratch = Scratch::new("model-effort-save");
+    let file = scratch.0.join("settings.json");
+    let mut boot = Boot::default();
+    let initial = json!({"theme":"auto","modelSettings":{"anthropic::two":{
+        "effortLevels":["low","medium","high","max"],"defaultEffort":"medium"
+    }}});
+    std::fs::write(&file, initial.to_string()).unwrap();
+    let read = || serde_json::from_slice::<Value>(&std::fs::read(&file).unwrap()).unwrap();
+    for end in [Key::Char('s'), Key::Enter] {
+        let mut shell = with_file(&mut boot, &file, &IDS);
+        assert!(shell.screen()[2].contains(IDS[0]));
+        open(&mut shell);
+        for key in [Key::Down, Key::Right, end] {
+            shell.key(key);
+        }
+        assert!(shell.screen()[2].contains("two with high effort"));
+        if end == Key::Char('s') {
+            assert_eq!(read(), initial);
+        }
+    }
+    let mut expected = initial;
+    expected["model"] = json!("anthropic::two");
+    expected["modelSettings"]["anthropic::two"]["effortLevel"] = json!("high");
+    assert_eq!(read(), expected);
+    for end in [Key::Char('s'), Key::Enter] {
+        let mut shell = with_file(&mut boot, &file, &IDS);
+        assert!(shell.screen()[2].contains("two with high effort"));
+        shell.enter("/effort");
+        shell.key(Key::Left);
+        shell.key(end);
+        assert!(shell.screen()[2].contains("two with medium effort"));
+        if end == Key::Char('s') {
+            assert_eq!(read(), expected);
+        }
+    }
+    expected["modelSettings"]["anthropic::two"]["effortLevel"] = json!("medium");
+    assert_eq!(read(), expected);
+    let mut shell = with_file(&mut boot, &file, &IDS);
+    assert!(shell.screen()[2].contains("two with medium effort"));
+    shell.enter("/effort max");
+    assert!(shell.screen()[2].contains("with max effort"));
+    assert_eq!(read(), expected);
+    shell.enter("/effort auto");
+    assert!(read()["modelSettings"]["anthropic::two"]
+        .get("effortLevel")
+        .is_none());
+    assert!(!shell.screen()[2].contains("with medium"));
+    shell.enter("/effort low");
+    assert_eq!(
+        read()["modelSettings"]["anthropic::two"]["effortLevel"],
+        "low"
+    );
+    open(&mut shell);
+    for key in [Key::Right, Key::Right, Key::Right, Key::Enter] {
+        shell.key(key);
+    }
+    assert!(shell.screen()[2].contains("with max effort"));
+    assert_eq!(
+        read()["modelSettings"]["anthropic::two"]["effortLevel"],
+        "low"
+    );
+}
+
+#[test]
+fn digit_recording_saves_alias_or_removes_default_and_relaunches_resolved() {
+    let scratch = Scratch::new("model-digit");
+    let file = scratch.0.join("settings.json");
+    let ids = [
+        "claude-opus-5-5",
+        "claude-fable-5-2",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+    ];
+    let mut boot = Boot::default();
+    for case in fixture("digit-choices")["cases"].as_array().unwrap() {
+        std::fs::write(&file, r#"{"model":"sonnet"}"#).unwrap();
+        let digit = case["digit"].as_str().unwrap().chars().next().unwrap();
+        let mut shell = with_file(&mut boot, &file, &ids);
+        open(&mut shell);
+        shell.key(Key::Char(digit));
+        let expected: Value =
+            serde_json::from_str(case["settingsAfter"].as_str().unwrap()).unwrap();
+        let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(saved.get("model"), expected.get("model"));
+        let id = ids[(digit.to_digit(10).unwrap() as usize).saturating_sub(2)];
+        assert!(shell.screen()[2].contains(id));
+        drop(shell);
+        let fresh = with_file(&mut boot, &file, &ids);
+        assert!(fresh.screen()[2].contains(id));
+    }
+}
+
+#[test]
+fn compatibility_save_preserves_capabilities_and_resolves_effort_on_relaunch() {
+    let scratch = Scratch::new("model-alias-effort");
+    let file = scratch.0.join("settings.json");
+    let ids = ["claude-opus-5-5", "claude-sonnet-5-5"];
+    let initial = json!({"modelSettings":{"anthropic::claude-sonnet-5-5":{
+        "effortLevels":["medium","high","xhigh"],"defaultEffort":"medium"
+    }}});
+    std::fs::write(&file, initial.to_string()).unwrap();
+    let mut boot = Boot::default();
+    let mut shell = with_file(&mut boot, &file, &ids);
+    open(&mut shell);
+    for key in [Key::Down, Key::Down, Key::Right, Key::Right, Key::Enter] {
+        shell.key(key);
+    }
+    let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["model"], "sonnet");
+    assert_eq!(saved["modelSettings"][ids[1]]["effortLevel"], "xhigh");
+    drop(shell);
+    let mut fresh = with_file(&mut boot, &file, &ids);
+    assert!(fresh.screen()[2].contains("claude-sonnet-5-5 with xhigh effort"));
+    open(&mut fresh);
+    assert!(fresh
+        .screen()
+        .contains(&"  ◉ xHigh effort ←/→ to adjust".into()));
+    fresh.key(Key::Esc);
+    fresh.enter("/effort auto");
+    open(&mut fresh);
+    assert!(fresh
+        .screen()
+        .contains(&"  ◐ Medium effort (default) ←/→ to adjust".into()));
+}
+
+#[test]
+fn failed_combined_write_reports_once_and_still_applies() {
+    let scratch = Scratch::new("model-effort-failure");
+    let file = scratch.0.join("settings.json");
+    std::fs::write(&file,json!({"modelSettings":{"anthropic::two":{"effortLevels":["low","high"],"defaultEffort":"low"}}}).to_string()).unwrap();
+    let mut boot = Boot::default();
+    let mut shell = with_file(&mut boot, &file, &IDS);
+    open(&mut shell);
+    std::fs::write(&file, "invalid").unwrap();
+    for key in [Key::Down, Key::Right, Key::Enter] {
+        shell.key(key);
+    }
+    assert!(shell.screen()[2].contains("two with high effort"));
+    let [Entry::Submitted { result, .. }] = shell.transcript.as_slice() else {
+        panic!()
+    };
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].matches("couldn't save").count(), 1);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "invalid");
+}
+
+#[test]
 fn empty_wrap_cancel_choose_and_reopen() {
     let mut boot = Boot::default();
     let (mut shell, provider, saves) = picker(&mut boot);
@@ -203,15 +472,17 @@ fn empty_wrap_cancel_choose_and_reopen() {
         .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
     open(&mut shell);
     check(&shell, 1, 1, 1, false);
-    // The continuation in model-picker-empty, row 35, starts under the description.
-    // Give our shorter description five cells to exercise the same break.
-    let narrow = shell.screen_at(37, HEIGHT);
-    assert!(narrow.windows(2).any(|pair| {
-        pair[0] == "  ❯ 1. example-model-primary ✔  Anthr"
-            && pair[1] == format!("{}opic", " ".repeat(32))
-    }));
+    let narrow = shell.screen_at(24, HEIGHT);
+    assert!(narrow
+        .windows(2)
+        .any(|pair| pair.concat() == "  ❯ 1. example-model-primary ✔"));
     for step in &fixture("empty")["steps"].as_array().unwrap()[2..8] {
         arrows(&mut shell, step);
+        // Wrap includes the extra New combo row.
+        if step["focus"] == 5 {
+            assert!(shell.screen().contains(&"  ❯ 6. New combo…".into()));
+            continue;
+        }
         check(
             &shell,
             1,
@@ -228,13 +499,7 @@ fn empty_wrap_cancel_choose_and_reopen() {
     open(&mut shell);
     arrows(&mut shell, &fixture("session-only")["steps"][1]);
     check(&shell, 1, 4, 1, false);
-    for key in [
-        Key::Char('s'),
-        Key::Char('2'),
-        Key::CtrlC,
-        Key::Tab,
-        Key::Home,
-    ] {
+    for key in [Key::Char('9'), Key::CtrlC, Key::Tab, Key::Home] {
         shell.key(key);
         check(&shell, 1, 4, 1, false);
     }
@@ -255,6 +520,38 @@ fn empty_wrap_cancel_choose_and_reopen() {
         })
     );
     assert!(journal::history(&records).is_empty());
+}
+
+#[test]
+fn switch_control_keys_cancel_then_confirm_session_only() {
+    let mut boot = Boot::default();
+    let (mut shell, _, saves) = picker_with_output(&mut boot, 5);
+    shell.prompt("Hello");
+    open(&mut shell);
+    for (key, hint) in [
+        (Key::CtrlC, "  Press Ctrl-C again to cancel"),
+        (Key::CtrlD, "  Press Ctrl-D again to cancel"),
+    ] {
+        switch_question(&mut shell);
+        shell.key(Key::CtrlN);
+        assert_eq!(shell.screen()[37], "  ❯ 2. No, go back");
+        shell.key(Key::CtrlP);
+        assert!(shell.screen()[36].contains("❯ 1."));
+        shell.key(key);
+        assert_eq!(shell.screen()[39], hint);
+        shell.tick(Instant::now() + Duration::from_secs(1));
+        assert_eq!(shell.screen()[39], "  Enter to confirm · Esc to cancel");
+        shell.key(key);
+        shell.key(key);
+        check(&shell, 1, 1, 1, false);
+    }
+    for key in [Key::Down, Key::Right, Key::Char('s')] {
+        shell.key(key);
+    }
+    assert!(shell.screen().contains(&"  Switch model?".into()));
+    shell.key(Key::Char('1'));
+    assert!(shell.screen()[2].contains("two with high effort"));
+    assert!(saved(&saves).is_empty());
 }
 
 #[test]
@@ -346,9 +643,10 @@ fn switch_digits_answer_provider_consent_without_sending() {
             shell.key(Key::Down);
         }
         shell.key(Key::Char(digit));
-        assert!(!shell.conversation.modal());
+        assert_eq!(shell.conversation.modal(), digit == '2');
         assert!(second.requests().is_empty());
         if digit == '2' {
+            shell.key(Key::Esc);
             assert_eq!(
                 shell.transcript.last(),
                 Some(&result("/model", "Kept model as anthropic-default"))
@@ -417,10 +715,16 @@ fn effort_clamps_discards_and_applies() {
     arrows(&mut shell, &fixture("session-only-effort")["steps"][5]);
     check(&shell, 1, 4, 3, false);
     shell.key(Key::Char('s'));
-    check(&shell, 1, 4, 3, false);
-    shell.key(Key::Esc);
+    assert!(!shell.conversation.modal());
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/model",
+            "Set model to four for this session only with xhigh effort"
+        ))
+    );
     assert_eq!(saved(&saves), ["anthropic::example-model-primary"]);
-    assert!(shell.screen()[2].contains("with high effort"));
+    assert!(shell.screen()[2].contains("four with xhigh effort"));
 }
 
 #[test]
@@ -521,6 +825,8 @@ fn consent_no_keeps_model_and_effort() {
         shell.key(Key::Enter);
         assert!(second.requests().is_empty());
         if !answer {
+            assert!(shell.conversation.modal());
+            shell.key(Key::Esc);
             assert_eq!(
                 shell.transcript.last(),
                 Some(&result("/model", "Kept model as anthropic-default"))

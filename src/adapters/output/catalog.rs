@@ -29,6 +29,7 @@ pub struct Levels {
     pub max_output_tokens: Option<u64>,
     pub betas: Option<String>,
     default: Option<String>,
+    saved: Option<String>,
     caps: BTreeMap<String, String>,
 }
 
@@ -59,14 +60,9 @@ impl Levels {
                     .map(str::to_owned),
             );
         }
-        let default = first(&[
-            "effortLevel",
-            "defaultEffort",
-            "default_effort",
-            "default_reasoning_level",
-        ])
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+        let default = first(&["defaultEffort", "default_effort", "default_reasoning_level"])
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let caps = first(&["effortCaps", "effort_caps"])
             .and_then(Value::as_object)
             .into_iter()
@@ -95,6 +91,10 @@ impl Levels {
             betas,
             choices,
             default,
+            saved: row["effortLevel"]
+                .as_str()
+                .filter(|s| valid(s))
+                .map(str::to_owned),
             caps,
         }
     }
@@ -117,7 +117,7 @@ impl Levels {
     }
 }
 
-/// Shared only by one invocation's input and output adapters. No setting is written.
+/// Shared by one invocation's input and output adapters.
 #[derive(Clone, Default)]
 pub struct Effort(Arc<Mutex<EffortState>>);
 
@@ -138,13 +138,26 @@ impl Effort {
     }
 
     pub fn from_settings(settings: &Value) -> Self {
-        let settings = settings["modelSettings"]
-            .as_object()
-            .into_iter()
-            .flatten()
+        let entries = || settings["modelSettings"].as_object().into_iter().flatten();
+        let mut settings: BTreeMap<_, _> = entries()
             .filter(|(key, _)| key.contains("::"))
             .map(|(key, row)| (key.clone(), Levels::parse(row)))
             .collect();
+        // A compatibility write may supply just the level, alongside
+        // Provider-qualified capabilities for the same ID.
+        for (id, row) in
+            entries().filter(|(key, _)| key.starts_with("claude-") && !key.contains("::"))
+        {
+            let level = Levels::parse(row);
+            settings
+                .entry(format!("anthropic::{id}"))
+                .and_modify(|known| {
+                    if known.saved.is_none() {
+                        known.saved.clone_from(&level.saved);
+                    }
+                })
+                .or_insert(level);
+        }
         Self(Arc::new(Mutex::new(EffortState {
             settings,
             ..Default::default()
@@ -174,11 +187,31 @@ impl Effort {
             }
             settings.max_output_tokens = listed.max_output_tokens.or(settings.max_output_tokens);
         }
+        // Between launches a saved level may be the only known capability
+        // until the next successful listing.
+        if settings.choices.is_empty() && matches!(provider, "anthropic" | "openai") {
+            settings.choices.extend(settings.saved.clone());
+        }
         if provider == "antigravity" {
             // No effort field is supported, even if a user lists choices.
             settings.choices.clear();
         }
         settings
+    }
+
+    pub fn remember(&self, model: &ModelRef, level: Option<String>) {
+        self.0
+            .lock()
+            .unwrap()
+            .settings
+            .entry(model.qualified())
+            .or_default()
+            .saved = level;
+    }
+
+    pub fn saved(&self, provider: &str, model: &str) -> Option<String> {
+        let levels = self.levels(provider, model);
+        levels.resolve(levels.saved.as_deref()?)
     }
 
     pub fn select(&self, provider: &str, model: &str, requested: &str) -> Result<String, String> {
@@ -229,6 +262,7 @@ impl Effort {
         let levels = self.levels(provider, model);
         self.selected(provider, model)
             .as_ref()
+            .or(levels.saved.as_ref().filter(|_| !levels.choices.is_empty()))
             .or(levels.default.as_ref())
             .map(|level| {
                 levels

@@ -126,6 +126,10 @@ impl Chat {
         Ok(model)
     }
 
+    pub fn combo_name(&self) -> Option<&str> {
+        Some(&self.combo.as_ref()?.combo.name)
+    }
+
     pub fn initial_combo_provider(&self) -> Option<&str> {
         Some(self.combo.as_ref()?.destinations.first()?.provider.id())
     }

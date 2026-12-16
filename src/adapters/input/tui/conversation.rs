@@ -30,6 +30,7 @@ use super::wrap;
 use crate::adapters::input::{accounts, combos, failure, selection};
 use crate::adapters::output::catalog::{Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
+use crate::adapters::output::settings::ModelEdit;
 use crate::adapters::output::{mcp, plan, process};
 use crate::application::chat::{
     replacement, BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
@@ -100,7 +101,8 @@ pub struct Pin {
 
 /// Saves a selection as the `model` user setting, the default for new sessions, or says why it
 /// was not saved.
-pub type Save = Box<dyn FnMut(&str) -> Result<(), String>>;
+pub type Save =
+    Box<dyn FnMut(crate::adapters::output::settings::ModelEdit<'_>) -> Result<(), String>>;
 /// Reads what a prompt's mentions attach.
 pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 
@@ -2850,6 +2852,7 @@ enum SwitchReason {
 struct Switch {
     drawn: PromptFrame,
     reason: SwitchReason,
+    cancel: Option<(Key, Instant)>,
     target: ModelRef,
     line: String,
     selector: String,
@@ -4222,9 +4225,9 @@ impl Conversation {
                             result: vec!["Cancelled".into()],
                         });
                     }
-                    Some(effort_panel::Decision::Apply(level, notice)) => {
+                    Some(effort_panel::Decision::Apply(level, notice, save)) => {
                         self.panel = None;
-                        self.effort(&level, "/effort".into(), transcript);
+                        self.apply_effort(&level, "/effort".into(), transcript, save);
                         composer.post_effort(notice);
                     }
                     None => {}
@@ -4400,8 +4403,8 @@ impl Conversation {
                 }
                 _ => {}
             },
-            Some(Panel::Switch(switch)) => match key {
-                Key::Up | Key::Down => switch.focus = 1 - switch.focus,
+            Some(Panel::Switch(switch)) => match switch.key(key) {
+                Key::Up | Key::Down | Key::CtrlN | Key::CtrlP => switch.focus = 1 - switch.focus,
                 Key::Char('1') => self.accept(transcript),
                 Key::Enter if switch.focus == 0 => self.accept(transcript),
                 Key::Char('2') | Key::Enter | Key::Esc => self.refuse(transcript),
@@ -4599,6 +4602,7 @@ impl Conversation {
     /// input take it without line breaks; the others ignore it.
     pub fn paste(&mut self, text: &str) {
         match &mut self.panel {
+            Some(Panel::ModelPicker(picker)) => picker.paste(text),
             Some(Panel::Rewind(picker)) => picker.paste(text),
             Some(Panel::Collect(dialog)) => dialog.paste(text),
             Some(Panel::Key { secret, .. }) => {
@@ -4837,6 +4841,10 @@ impl Conversation {
             return;
         }
         self.chat.cancel();
+        if self.picker.pending.is_some() {
+            self.open_model_picker();
+            return;
+        }
         transcript.push(Entry::Submitted {
             line: panel.line,
             result: vec![self.kept()],
@@ -5046,6 +5054,19 @@ impl Conversation {
     }
 
     pub fn effort(&mut self, level: &str, line: String, transcript: &mut Vec<Entry>) {
+        let previous = self.effort_notice();
+        self.apply_effort(level, line, transcript, true);
+        let notice = self.effort_notice();
+        if previous != notice {
+            self.picker.post = notice;
+        }
+    }
+
+    pub(super) fn take_effort_notice(&mut self) -> Option<String> {
+        self.picker.post.take()
+    }
+
+    fn apply_effort(&mut self, level: &str, line: String, transcript: &mut Vec<Entry>, save: bool) {
         let message = match self.chat.active() {
             _ if self.chat.is_combo() => "Effort not supported for a Combo".into(),
             None => "Choose a model with /model before setting effort.".into(),
@@ -5063,16 +5084,45 @@ impl Conversation {
                         effective.as_deref(),
                     )));
                     return;
-                } else if level == "auto" {
-                    self.effort.clear();
-                    match self.effort.level(provider, id) {
-                        Ok(_) => "Using the model's default effort (this session only)".into(),
-                        Err(message) => message,
-                    }
+                } else if matches!(level, "ultracode" | "ultracode on" | "ultracode off") {
+                    effort_panel::UNAVAILABLE.into()
                 } else {
-                    match self.effort.select(provider, id, level) {
-                        Ok(level) => format!("Set effort level to {level} (this session only)"),
-                        Err(message) => message,
+                    let applied = if level == "auto" {
+                        self.effort.clear();
+                        self.effort.remember(model, None);
+                        Ok("auto".to_owned())
+                    } else {
+                        self.effort.select(provider, id, level)
+                    };
+                    match applied {
+                        Err(_) => format!(
+                            "Unknown option: {level}. Options: {}, auto, ultracode [on|off]",
+                            choices.join(", ")
+                        ),
+                        Ok(level) if level == "max" || !save => {
+                            effort_panel::receipt(&level, false)
+                        }
+                        Ok(level) => {
+                            let key = self.effort_key(model);
+                            let saved = (self.save)(ModelEdit {
+                                model: None,
+                                effort: Some((&key, &level)),
+                            });
+                            let mut result = if level == "auto" {
+                                "Effort level set to auto".to_owned()
+                            } else {
+                                if saved.is_ok() {
+                                    self.effort.remember(model, Some(level.clone()));
+                                }
+                                effort_panel::receipt(&level, saved.is_ok())
+                            };
+                            if let Err(why) = saved {
+                                result.push_str(&format!(
+                                    " · couldn't save it as your default: {why}"
+                                ));
+                            }
+                            result
+                        }
                     }
                 }
             }
@@ -5102,9 +5152,30 @@ impl Conversation {
                     self.effort.clear();
                     self.settle();
                     let billing = self.chat.billing().map(view::billing).unwrap_or_default();
-                    format!("Using {selector} for this Session · {billing}. Quota strategies use recent rate-limit headers when available.")
+                    let scope = if self.picker.pending.is_some() && self.picker.save() {
+                        match (self.save)(ModelEdit {
+                            model: Some(selector),
+                            effort: None,
+                        }) {
+                            Ok(()) => "and saved as your default for new sessions".into(),
+                            Err(why) => format!(
+                                "for this session only · couldn't save it as your default: {why}"
+                            ),
+                        }
+                    } else {
+                        "for this Session".into()
+                    };
+                    self.panel = None;
+                    format!("Using {selector} {scope} · {billing}. Quota strategies use recent rate-limit headers when available.")
                 }
-                Err(e) => e,
+                Err(e) => {
+                    if let Some(Panel::ModelPicker(panel)) = &mut self.panel {
+                        panel.message = Some(self.chat.credential_mask().redact(&e));
+                        self.picker.pending = None;
+                        return;
+                    }
+                    e
+                }
             };
             transcript.push(Entry::Submitted {
                 line,
@@ -5118,6 +5189,7 @@ impl Conversation {
                 let name = self.chat.name(&consent.target.provider).unwrap_or_default();
                 self.panel = Some(Panel::Switch(Switch {
                     drawn: PromptFrame::Pending,
+                    cancel: None,
                     reason: SwitchReason::Transfer {
                         name: name.to_owned(),
                         messages: consent.messages,
@@ -5144,18 +5216,44 @@ impl Conversation {
     /// reading): the setting the local or project file pins is named when it differs, whether or
     /// not the save succeeded. The notice under the header goes with the Model it named.
     fn set(&mut self, model: &ModelRef, selector: &str) -> Vec<String> {
-        let saved = (self.save)(selector);
         self.settle();
-        let mut rows = vec![match saved {
-            Ok(()) => format!(
-                "Set model to {} and saved as your default for new sessions",
-                model.id
-            ),
-            Err(why) => format!(
-                "Set model to {} for this session only · couldn't save it as your default: {why}",
-                model.id
-            ),
-        }];
+        let effort = self
+            .picker
+            .adjustment()
+            .and_then(|level| self.effort.select(&model.provider, &model.id, level).ok());
+        self.picker.post = effort.as_deref().map(super::model_picker::notice);
+        let key = self.effort_key(model);
+        let choice = self.model_setting(selector);
+        self.picker.picked_default = Some(choice.is_empty());
+        let saved = self.picker.save().then(|| {
+            (self.save)(ModelEdit {
+                model: Some(&choice),
+                effort: effort
+                    .as_deref()
+                    .filter(|level| *level != "max")
+                    .map(|level| (key.as_str(), level)),
+            })
+        });
+        let scope = match saved {
+            Some(Ok(())) => {
+                if let Some(level) = effort.as_ref().filter(|s| *s != "max") {
+                    self.effort.remember(model, Some(level.clone()));
+                }
+                "and saved as your default for new sessions".to_owned()
+            }
+            Some(Err(why)) => {
+                format!("for this session only · couldn't save it as your default: {why}")
+            }
+            None => "for this session only".to_owned(),
+        };
+        let mut row = format!("Set model to {} {scope}", model.id);
+        if let Some(level) = effort {
+            row.push_str(&format!(" with {level} effort"));
+            if level == "max" && self.picker.save() {
+                row.push_str(" (this session only)");
+            }
+        }
+        let mut rows = vec![row];
         if let Some(pin) = self.pin.as_ref().filter(|pin| pin.model != selector) {
             rows.push(format!(
                 "     {} pins {} — that applies on restart",
@@ -5793,7 +5891,13 @@ impl Conversation {
         self.poll_operation(transcript);
         self.show_waiting_prompt();
         self.refresh_background(now);
-        let mut took = false;
+        let mut took = self.poll_catalogs();
+        if let Some(Panel::Switch(switch)) = &mut self.panel {
+            if switch.cancel.is_some_and(|(_, until)| until <= now) {
+                switch.cancel = None;
+                took = true;
+            }
+        }
         if let Some(Panel::Usage {
             drawn: true,
             plans,
@@ -6197,7 +6301,11 @@ impl Conversation {
                 return Some(until.min(now + POLL));
             }
         }
-        if self.mcp_startup.is_some() || self.background_count() != Some(0) {
+        if matches!(&self.panel, Some(Panel::Switch(s)) if s.cancel.is_some())
+            || self.picker.reloading()
+            || self.mcp_startup.is_some()
+            || self.background_count() != Some(0)
+        {
             return Some(now + POLL);
         }
         if self.busy()
@@ -6223,6 +6331,9 @@ impl Conversation {
     /// chosen (the session choice, the saved level or the listing default), else its current
     /// level.
     pub(super) fn effort_notice(&self) -> Option<String> {
+        if self.chat.is_combo() {
+            return None;
+        }
         let model = self.chat.active()?;
         if self
             .effort
@@ -6243,7 +6354,12 @@ impl Conversation {
         if let Some(level) = self
             .chat
             .active()
-            .and_then(|model| self.effort.selected(&model.provider, id))
+            .filter(|_| !self.chat.is_combo())
+            .and_then(|model| {
+                self.effort
+                    .selected(&model.provider, id)
+                    .or_else(|| self.effort.saved(&model.provider, id))
+            })
         {
             return Some(view::model_label(
                 &format!("{id} with {level} effort"),
@@ -7992,7 +8108,14 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
     rows.push(format!("  {} 1. Yes, switch to {}", marker(0), target.id));
     rows.push(format!("  {} 2. No, go back", marker(1)));
     rows.push(String::new());
-    rows.push("  Enter to confirm · Esc to cancel".to_owned());
+    rows.push(
+        match panel.cancel {
+            Some((Key::CtrlC, _)) => "  Press Ctrl-C again to cancel",
+            Some(_) => "  Press Ctrl-D again to cancel",
+            None => "  Enter to confirm · Esc to cancel",
+        }
+        .to_owned(),
+    );
     rows
 }
 

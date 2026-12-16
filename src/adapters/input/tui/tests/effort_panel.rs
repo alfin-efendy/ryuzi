@@ -22,35 +22,27 @@ fn fixture(name: &str) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
-// The command case without an Ultracode column starts the slider at column
-// 39 and has one fewer blank row. Enter always has the Max session scope.
 fn check(shell: &Shell, level: &str) {
     let panel = &fixture("command")["panel"];
-    let rows = &fixture("save-unsupported-level")["cases"][1]["steps"][2]["rows"];
-    let centered = |row: &Value| row.as_str().unwrap().replace("{pad39}", &" ".repeat(39));
-    let slider = panel["sliderRows"][level]
-        .as_str()
-        .unwrap()
-        .split_whitespace()
-        .next()
-        .unwrap();
-    let mut expected = vec![
-        panel["rows"]["31"]
-            .as_str()
-            .unwrap()
-            .replace("{overlineFullWidth}", &"▔".repeat(WIDTH)),
-        rows["33"].as_str().unwrap().into(),
-        String::new(),
-        centered(&rows["35"]),
-        format!("{:39}{slider}", ""),
-        centered(&rows["37"]),
-    ];
-    if level == "max" {
-        expected.push(panel["atMax"]["37"].as_str().unwrap().into());
+    let (rows, first, marker) = if level == "max" {
+        (&panel["atMax"], 30, 34)
+    } else {
+        (&panel["rows"], 31, 35)
+    };
+    let screen = shell.screen();
+    for i in first..40 {
+        let row = if i == marker {
+            &panel["sliderRows"][level]
+        } else {
+            &rows[i.to_string()]
+        };
+        assert_eq!(
+            screen[i],
+            row.as_str()
+                .unwrap()
+                .replace("{overlineFullWidth}", &"▔".repeat(WIDTH))
+        );
     }
-    expected.push(String::new());
-    expected.push(panel["atMax"]["39"].as_str().unwrap().into());
-    assert_eq!(shell.rows(HEIGHT - expected.len(), HEIGHT - 1), expected);
 }
 
 fn keys(shell: &mut Shell, step: &Value) {
@@ -121,7 +113,7 @@ fn enter_applies_high_and_auto_restores_the_default() {
         shell.transcript.last(),
         Some(&result(
             "/effort",
-            "Set effort level to high (this session only)"
+            "Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive testing and documentation"
         ))
     );
     assert_eq!(shell.screen()[35], format!("{:>118}", "● high · /effort"));
@@ -130,8 +122,11 @@ fn enter_applies_high_and_auto_restores_the_default() {
         check(&shell, level);
     }
     keys(&mut shell, &steps[18]);
-    check(&shell, "low");
-    shell.key(Key::Esc);
+    assert!(!shell.conversation.modal());
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|s| s.contains("low (this session only)")));
     for i in 19..=22 {
         keys(&mut shell, &steps[i]);
     }
@@ -141,7 +136,7 @@ fn enter_applies_high_and_auto_restores_the_default() {
 }
 
 #[test]
-fn max_reopens_with_warning_and_tab_does_nothing() {
+fn max_reopens_with_warning_and_tab_explains_workflow_availability() {
     let mut boot = Boot::default();
     let mut shell = panel(&mut boot, &LEVELS, "medium");
     let steps = &fixture("command")["cases"][1]["steps"];
@@ -152,20 +147,34 @@ fn max_reopens_with_warning_and_tab_does_nothing() {
     assert_eq!(shell.screen()[35], format!("{:>118}", "◈ max · /effort"));
     for i in 3..=5 {
         keys(&mut shell, &steps[i]);
-        check(&shell, "max");
+        if i == 4 {
+            assert!(shell
+                .screen()
+                .iter()
+                .any(|s| s.contains("dynamic workflows")));
+        } else {
+            check(&shell, "max");
+        }
     }
     keys(&mut shell, &steps[6]);
     cancelled(&shell, &steps[6]["rows"], 14);
 }
 
 #[test]
-fn only_horizontal_arrows_enter_and_escape_act() {
+fn ultracode_is_unavailable_and_s_accepts_max() {
     let mut boot = Boot::default();
     let mut shell = panel(&mut boot, &LEVELS, "medium");
     let steps = &fixture("levels-and-ultracode")["cases"][1]["steps"];
     for i in 0..=2 {
         keys(&mut shell, &steps[i]);
-        check(&shell, "medium");
+        if i == 1 {
+            assert!(shell
+                .screen()
+                .iter()
+                .any(|s| s.contains("dynamic workflows")));
+        } else {
+            check(&shell, "medium");
+        }
     }
     for key in [Key::Up, Key::Down, Key::Char('a')] {
         shell.key(key);
@@ -175,10 +184,14 @@ fn only_horizontal_arrows_enter_and_escape_act() {
     cancelled(&shell, &steps[3]["rows"], 10);
     keys(&mut shell, &steps[4]);
     check(&shell, "max");
-    for i in [5, 8, 9] {
-        keys(&mut shell, &steps[i]);
-        check(&shell, "max");
-    }
+    keys(&mut shell, &steps[5]);
+    assert!(!shell.conversation.modal());
+    assert!(shell.screen()[2].contains("with max effort"));
+    shell.enter("/effort ultracode on");
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|s| s.contains("dynamic workflows")));
 }
 
 #[test]

@@ -58,21 +58,87 @@ fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
     })
 }
 
-/// Sets `model` in the user settings file, as /model saves the default for new sessions, and
-/// keeps every other key in its place.
-pub fn set_user_model(model: &str) -> io::Result<()> {
-    match user_settings_file() {
-        Some(file) => set_model_in(&file, model),
-        None => Ok(()),
+/// A single user settings edit. An empty selector restores the catalog default.
+/// The effort key is independent of the selector (which may be an alias).
+#[derive(Default)]
+pub struct ModelEdit<'a> {
+    pub model: Option<&'a str>,
+    pub effort: Option<(&'a str, &'a str)>,
+}
+
+impl ModelEdit<'_> {
+    pub fn save(&self, file: &Path) -> io::Result<()> {
+        change(file, |settings| {
+            let mut changed = false;
+            match self.model {
+                Some("") => changed = settings.remove("model").is_some(),
+                Some(id) => {
+                    settings.insert("model".into(), id.into());
+                    changed = true;
+                }
+                None => {}
+            }
+            if let Some((id, level)) = self.effort {
+                let invalid =
+                    || io::Error::new(io::ErrorKind::InvalidData, "Invalid model settings");
+                if level == "auto" && !settings.contains_key("modelSettings") {
+                    return Ok(changed);
+                }
+                let models = settings
+                    .entry("modelSettings")
+                    .or_insert_with(|| Value::Object(Map::new()))
+                    .as_object_mut()
+                    .ok_or_else(invalid)?;
+                // A single-Provider profile can later become multi-Provider
+                // and vice versa. Remove the old spelling's override only.
+                let other = if id.starts_with("claude-") && !id.contains("::") {
+                    Some(format!("anthropic::{id}"))
+                } else {
+                    id.strip_prefix("anthropic::")
+                        .filter(|s| s.starts_with("claude-") && !s.contains("::"))
+                        .map(str::to_owned)
+                };
+                if let Some(other) = other {
+                    if let Some(row) = models.get_mut(&other).and_then(Value::as_object_mut) {
+                        changed |= row.remove("effortLevel").is_some();
+                        if row.is_empty() {
+                            models.remove(&other);
+                        }
+                    }
+                }
+                if level == "auto" && !models.contains_key(id) {
+                    return Ok(changed);
+                }
+                let row = models
+                    .entry(id)
+                    .or_insert_with(|| Value::Object(Map::new()))
+                    .as_object_mut()
+                    .ok_or_else(invalid)?;
+                if level == "auto" {
+                    changed |= row.remove("effortLevel").is_some();
+                    if row.is_empty() {
+                        models.remove(id);
+                    }
+                    if models.is_empty() {
+                        settings.remove("modelSettings");
+                    }
+                } else {
+                    row.insert("effortLevel".into(), level.into());
+                    changed = true;
+                }
+            }
+            Ok(changed)
+        })
     }
 }
 
-/// As `set_user_model`, in the settings file `file`.
+#[cfg(test)]
 fn set_model_in(file: &Path, model: &str) -> io::Result<()> {
-    change(file, |settings| {
-        settings.insert("model".into(), model.into());
-        Ok(true)
-    })
+    ModelEdit {
+        model: Some(model),
+        effort: None,
+    }
+    .save(file)
 }
 
 /// Adds `rule` to the allow rules of `workspace`'s local settings file,

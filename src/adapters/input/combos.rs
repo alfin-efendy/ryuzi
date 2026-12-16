@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, fs, io, path::PathBuf};
 fn path() -> Result<PathBuf, String> {
     settings::user_settings_file().ok_or("No user settings folder.".into())
 }
-fn read() -> Result<BTreeMap<String, Combo>, String> {
+pub(super) fn read() -> Result<BTreeMap<String, Combo>, String> {
     let settings = match fs::read(path()?) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => json!({}),

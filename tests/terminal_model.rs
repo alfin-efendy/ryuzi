@@ -120,7 +120,10 @@ fn effort_panel_applies_on_enter_and_keeps_the_previous_level_on_escape() {
         raw("open", "/effort\r"),
         wait_for("panel", "Effort"),
         keys("apply", &["Right", "Enter"]),
-        wait_for("chosen", "Set effort level to high (this session only)"),
+        wait_for(
+            "chosen",
+            "Set effort level to high (saved as your default for new sessions)",
+        ),
         raw("first", "First prompt.\r"),
         wait_for("answered", "First reply."),
         raw("reopen", "/effort\r"),
@@ -146,7 +149,7 @@ fn effort_panel_applies_on_enter_and_keeps_the_previous_level_on_escape() {
         assert_eq!(body["output_config"]["effort"].str(), "high");
     }
     for label in ["panel", "again"] {
-        assert_rows(capture.screen(label), &[(33, "  Effort".into())], label);
+        assert_rows(capture.screen(label), &[(32, "  Effort".into())], label);
     }
 }
 
