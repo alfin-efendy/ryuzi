@@ -158,6 +158,8 @@ For quota strategies use fresh eligible accounts first. Unknown or stale snapsho
 
 After bounded retries, move on only for a pre-stream 429 or 5xx response. Stop on authentication errors and explicit service restrictions. Each target gets one bounded attempt sequence per Turn. Keep the first responding target for tool follow-ups. Count all attempts against the same budget. On exhaustion report attempted labels and final error without secrets.
 
+> Exception, 2026-12-17 ([ADR 0062](../../docs/adr/0062-pass-over-a-refused-account-and-remember-a-confirmed-limit-in-a-combo.md)): in a Combo that carries `continueTurn`, a tool follow-up that fails before content with a 429 or 5xx, or a proven refusal of the account, moves to the Combo's next target. The approved snapshot above and its example remain unchanged; [ticket 01](issues/01-terminal-accounts-and-combos.md) records the member.
+
 ## Behaviour, edge cases and errors
 
 Bind consent to Provider, endpoint and credential revision. Replace or recreate an account with a fresh revision. Preserve revision on same-identity refresh. A Combo or environment-only selection cannot identify a saved logout target. Require an explicit account before removing saved access in those cases.
