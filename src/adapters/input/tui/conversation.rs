@@ -6573,12 +6573,10 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
                 call.text("description")
                     .map(|description| format!(" {description}")),
             );
-            rows.extend([
-                String::new(),
-                "╌".repeat(width),
-                format!(" {}", text("command")),
-                "╌".repeat(width),
-            ]);
+            rows.push(String::new());
+            rows.push("╌".repeat(width));
+            rows.extend(command_rows(text("command"), width));
+            rows.push("╌".repeat(width));
             let reason = match &prompt.question.ask {
                 Ask::UnclearArithmetic => Some(format!(
                     "{} Read the command, and don't go ahead if you can't tell what it does.",
@@ -6675,6 +6673,33 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
         return view::fitted(rows, height).0;
     }
     rows
+}
+
+/// The Bash prompt's command rows on a screen `width` columns wide. A one-line command of at
+/// most 80 cells is drawn after one space; a longer or multiline command is drawn after the
+/// gutter ' │ ' on every row, each of its lines wrapped at words in `width - 4` cells
+/// (fixtures/authorization/command-gutter-120x40.json: 12 and 50 cells have no gutter, 89, 94 and
+/// 96 cells have one, and a 131-cell command and two lines have it on every row; 80x24 records
+/// 50 cells without and a 106-cell wrapped command with it). The exact single-line threshold
+/// between 50 and 89 cells and other widths are not measured; 80 cells fits every recorded case.
+fn command_rows(command: &str, width: usize) -> Vec<String> {
+    let lines: Vec<&str> = command.split('\n').collect();
+    let wide = lines.len() > 1
+        || lines
+            .iter()
+            .map(|line| wrap::cells(line))
+            .max()
+            .unwrap_or(0)
+            > 80;
+    if !wide {
+        return vec![format!(" {command}")];
+    }
+    let room = width.saturating_sub(4).max(1);
+    lines
+        .into_iter()
+        .flat_map(|line| wrap::hard(line, room))
+        .map(|row| format!(" │ {row}"))
+        .collect()
 }
 
 fn rule_source(source: permission::Source) -> &'static str {
@@ -7700,6 +7725,29 @@ mod tests {
                 format!("   {label}"),
                 format!("      {ws} from this project")
             ]
+        );
+    }
+
+    #[test]
+    fn bash_command_rows_follow_the_recorded_gutter() {
+        assert_eq!(command_rows("mkdir marker", 120), [" mkdir marker"]);
+        let ascii50 = format!("mkdir {}", "x".repeat(44));
+        assert_eq!(command_rows(&ascii50, 120), [format!(" {ascii50}")]);
+        let ascii89 = format!("mkdir {}", "x".repeat(83));
+        assert_eq!(command_rows(&ascii89, 120), [format!(" │ {ascii89}")]);
+        let wide50 = format!("mkdir {}", "界".repeat(44));
+        assert_eq!(command_rows(&wide50, 120), [format!(" │ {wide50}")]);
+        let ascii131 = format!("mkdir {}", "x".repeat(125));
+        assert_eq!(
+            command_rows(&ascii131, 120),
+            [
+                format!(" │ mkdir {}", "x".repeat(110)),
+                format!(" │ {}", "x".repeat(15))
+            ]
+        );
+        assert_eq!(
+            command_rows("mkdir marker\nmkdir other", 120),
+            [" │ mkdir marker", " │ mkdir other"]
         );
     }
 }

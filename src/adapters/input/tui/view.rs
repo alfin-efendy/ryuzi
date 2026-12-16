@@ -96,7 +96,11 @@ pub fn trust_dialog(
 /// fixtures/authorization/read-outside-prompt-120x40.json, cases[1]). `focus` is 0 for 'No, start
 /// without it' and 1 for 'Yes, add it'.
 pub fn add_directory_dialog(width: usize, folder: &Path, focus: usize, armed: bool) -> Vec<String> {
-    let text = width.saturating_sub(2);
+    // The dialog's text column leaves three cells at each side, as the panel's trust question
+    // does (`permissions::indented(_, width, 3)`); at 120 columns the recorded rows wrap at 114
+    // cells (fixtures/settings/additional-directories-settings-120x40.json, startupQuestion rows
+    // 7 to 9). Other widths are not measured.
+    let text = width.saturating_sub(6);
     let indent = |rows: Vec<String>| rows.into_iter().map(|row| format!(" {row}"));
     let mut rows = vec![
         String::new(),
@@ -669,7 +673,10 @@ impl Entry {
             Entry::Row(row) => vec![row.clone()],
             Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
             Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
-            Entry::Rows(rows) => rows.clone(),
+            Entry::Rows(rows) => rows
+                .iter()
+                .flat_map(|row| expand_result_row(row.as_str(), width))
+                .collect(),
             Entry::ApprovedPlan { text, path } => {
                 super::plan::approved_rows(text, path.as_deref(), width)
             }
@@ -708,6 +715,28 @@ impl Entry {
                 .collect(),
         }
     }
+}
+
+/// A stored command target row wrapped as the comparator draws it: after '⎿', a space and a
+/// no-break space (or two plain spaces while the prompt is open) on its first row and five cells
+/// in on the others, in a column that starts [`RESULT_INDENT`] cells in and ends at the right
+/// edge. Every other row is returned as it is.
+fn expand_result_row(row: &str, width: usize) -> Vec<String> {
+    let (prefix, rest) = if let Some(rest) = row.strip_prefix("  ⎿ \u{a0}$ ") {
+        ("  ⎿ \u{a0}", rest)
+    } else if let Some(rest) = row.strip_prefix("  ⎿  $ ") {
+        ("  ⎿  ", rest)
+    } else {
+        return vec![row.to_owned()];
+    };
+    wrap::hard(&format!("$ {rest}"), width.saturating_sub(RESULT_INDENT))
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| match index {
+            0 => format!("{prefix}{row}"),
+            _ => format!("     {row}"),
+        })
+        .collect()
 }
 
 /// The rows of a `result` under the row it belongs to, the first after '⎿', a space and a

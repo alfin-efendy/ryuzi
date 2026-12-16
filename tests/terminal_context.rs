@@ -14,10 +14,10 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
 use common::json::{quote, Json};
-use common::mock::{tool_use_script, MockProvider};
+use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    assert_screen, exit_by_ctrl_c_twice, forward, keys, row, sleep, text, wait_exit, wait_for,
-    Probe, PRODUCT, VERSION,
+    assert_screen, composer_header, exit_by_ctrl_c_twice, fixture_rows, forward, keys, row, sleep,
+    text, wait_exit, wait_for, Probe, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -821,5 +821,297 @@ fn the_imports_dialog_is_not_shown_without_a_project_import_to_approve() {
     ];
     for case in &cases {
         run_imports_case(case);
+    }
+}
+
+/// fixtures/settings/additional-directories-settings-120x40.json: settings files add
+/// `additionalDirectories` without a dialog, `--add-dir` opens the start-up trust question, Yes
+/// adds the folder for the session, and No starts without it with the notice while a settings
+/// entry still lets the Read run. The 48-character probe root's wrapping is left out because the
+/// probe helper cannot make a path shorter than its own test root.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn additional_directories_settings() {
+    let fixture = common::fixture("settings/additional-directories-settings-120x40.json");
+    let screens_fixture = &fixture["screens"];
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        if name == "adddir-no-48" {
+            // The 48-character root's wrapping is left out because the probe helper cannot make a path shorter than its own test root.
+            continue;
+        }
+        let source = match case.get("source") {
+            Some(Json::String(source)) => Some(source.as_str()),
+            _ => None,
+        };
+        let add_dir = case["addDir"].bool();
+        let answer = case.get("answer").map(Json::str).unwrap_or("");
+        let screens = if let Some(list) = case.get("screens") {
+            list.strings()
+        } else {
+            let target = case["sameAs"].str();
+            fixture["cases"]
+                .array()
+                .iter()
+                .find(|other| other["name"].str() == target)
+                .unwrap()["screens"]
+                .strings()
+        };
+        let root_length = case
+            .get("rootLength")
+            .map(|length| length.integer() as usize)
+            .unwrap_or(61);
+        let mut probe = Probe::new();
+        probe.home = probe.dir_of_length(root_length);
+        probe.profile = probe.home.join("profile");
+        probe.temp = probe.home.join("temp");
+        fs::create_dir(&probe.profile).unwrap();
+        fs::create_dir(&probe.temp).unwrap();
+        let ws = probe.home.join("ws");
+        fs::create_dir(&ws).unwrap();
+        let extra = probe.home.join("extraA");
+        fs::create_dir(&extra).unwrap();
+        fs::write(extra.join("a.txt"), "extra line 1\n").unwrap();
+        probe.seed_profile(&[&ws]);
+        let extra_text = quote(&extra.display().to_string());
+        let user_settings = if source == Some("user") {
+            format!(
+                "{{\"theme\": \"auto\", \"permissions\": {{\"additionalDirectories\": [{extra_text}]}}}}"
+            )
+        } else {
+            "{\"theme\": \"auto\"}".to_owned()
+        };
+        probe.write_settings(&user_settings);
+        let project = ws.join(r".ryuzi\settings.json");
+        let local = ws.join(r".ryuzi\settings.local.json");
+        let permission_settings =
+            format!("{{\"permissions\": {{\"additionalDirectories\": [{extra_text}]}}}}");
+        if source == Some("project") {
+            fs::create_dir(ws.join(".ryuzi")).unwrap();
+            fs::write(&project, &permission_settings).unwrap();
+        }
+        if source == Some("local") {
+            fs::create_dir(ws.join(".ryuzi")).unwrap();
+            fs::write(&local, &permission_settings).unwrap();
+        }
+        let settings_files = [
+            probe.profile.join("settings.json"),
+            project.clone(),
+            local.clone(),
+        ];
+        let before: Vec<Option<Vec<u8>>> = settings_files
+            .iter()
+            .map(|path| fs::read(path).ok())
+            .collect();
+
+        let root = probe.dir("mock");
+        let read_input = serde_json::json!({"file_path": extra.join("a.txt")}).to_string();
+        let first = root.join("read.sse");
+        let second = root.join("done.sse");
+        fs::write(
+            &first,
+            tool_use_script("msg_adddir_read", "toolu_adddir_read", "Read", &read_input),
+        )
+        .unwrap();
+        fs::write(&second, text_script("msg_adddir_done", "Done.")).unwrap();
+        let mock_args = [
+            "--reply".to_owned(),
+            "ok".to_owned(),
+            "--target-model".to_owned(),
+            "claude-opus-5-5".to_owned(),
+            "--queue-events".to_owned(),
+            first.display().to_string(),
+            "--queue-events".to_owned(),
+            second.display().to_string(),
+        ];
+        let mock_args_ref: Vec<&str> = mock_args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(&root, &mock_args_ref);
+        let settings_add = source.is_some();
+        let accepted = add_dir && answer == "Yes, add it";
+        let read_runs = settings_add || accepted;
+        let mut steps: Vec<common::shell::Step> = Vec::new();
+        if add_dir {
+            steps.push(wait_for("startupQuestion", "Adding a new directory:"));
+            steps.push(sleep("startup-settled", 300));
+            if accepted {
+                steps.push(keys("dialogDown", &["Down"]));
+                steps.push(sleep("down-settled", 300));
+                steps.push(keys("dialog-yes", &["Enter"]));
+            } else {
+                steps.push(keys("dialog-no", &["Enter"]));
+                steps.push(wait_for("notice", "Started without --add-dir"));
+            }
+            steps.push(wait_for(
+                "composer-visible",
+                &format!("{PRODUCT} v{VERSION}"),
+            ));
+            steps.push(sleep("composer-settled", 1000));
+        } else {
+            steps.push(wait_for(
+                "composer-visible",
+                &format!("{PRODUCT} v{VERSION}"),
+            ));
+            steps.push(sleep("composer-settled", 1500));
+        }
+        steps.push(text("prompt", "Read the note."));
+        steps.push(sleep("typed", 500));
+        steps.push(keys("prompt-enter", &["Enter"]));
+        if read_runs {
+            steps.push(wait_for("outcome", "Done."));
+            steps.push(sleep("outcome-settled", 1000));
+        } else {
+            steps.push(wait_for("outcome", "Do you want to proceed?"));
+            steps.push(sleep("outcome-settled", 1000));
+            steps.push(keys("esc", &["Escape"]));
+            steps.push(wait_for(
+                "esc",
+                "Interrupted · What should Ryuzi do instead?",
+            ));
+            steps.push(sleep("esc-settled", 1500));
+        }
+        steps.extend(exit_by_ctrl_c_twice());
+        let mut argv = fixture["argv"].strings();
+        if add_dir {
+            argv.push("--add-dir".into());
+            argv.push(extra.display().to_string());
+        }
+        let capture = probe.launch_with(
+            &argv.iter().map(String::as_str).collect::<Vec<_>>(),
+            &ws,
+            SIZE,
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ],
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+        let home_text = probe.home.display().to_string();
+        let forward_home = forward(&probe.home);
+        let posix = format!(
+            "/{}{}",
+            forward_home[..1].to_lowercase(),
+            &forward_home[2..]
+        );
+        let mut banner = composer_header(1, SIZE.0, r"~\ws");
+        banner[1].1 = format!(
+            "{} claude-opus-5-5 · API Usage Billing",
+            common::shell::LOGO[1]
+        );
+        let check_screen = |screen_name: &str, label: &str| {
+            let screen = capture.screen(label);
+            let rows = fixture_rows(&screens_fixture[screen_name]["rows"], SIZE.0, "");
+            for (at, raw) in rows {
+                if raw == "{effortNotice}" || raw.contains("{spinner}") {
+                    continue;
+                }
+                if (1..=3).contains(&at)
+                    && (raw.contains("Claude Code")
+                        || raw.contains("API Usage Billing")
+                        || raw.contains("~\\ws"))
+                {
+                    assert_eq!(
+                        row(screen, at),
+                        banner[at - 1].1.as_str(),
+                        "{name} {screen_name} row {at}"
+                    );
+                    continue;
+                }
+                let suffix = raw.contains("{agentsSuffix}");
+                let mut want = raw
+                    .replace("{boxRule}", &"─".repeat(SIZE.0))
+                    .replace("{dashedRule}", &"╌".repeat(SIZE.0))
+                    .replace("{home}", &home_text)
+                    .replace("{homePosix}", &posix)
+                    .replace("{agentsSuffix}", "")
+                    .replace("Claude Code", PRODUCT)
+                    .replace("Claude", PRODUCT);
+                let actual = row(screen, at);
+                if let Some(tail) = want.strip_prefix("{blinkDot}") {
+                    let tail = tail.to_owned();
+                    assert!(
+                        actual == format!("●{tail}") || actual == format!(" {tail}"),
+                        "{name} {screen_name} row {at}: {actual:?}"
+                    );
+                } else if suffix {
+                    want = want.trim_end().to_owned();
+                    assert_eq!(
+                        actual.trim_end_matches(" · ← for agents"),
+                        want,
+                        "{name} {screen_name} row {at}"
+                    );
+                } else {
+                    assert_eq!(actual, want, "{name} {screen_name} row {at}");
+                }
+            }
+        };
+        for screen in &screens {
+            let label = match screen.as_str() {
+                "startupQuestion" => "startupQuestion",
+                "startupQuestionYesFocused" => "dialogDown",
+                "addedComposer"
+                | "declinedNoticeAtRoot61"
+                | "declinedNoticeAtRoot48"
+                | "declinedNoticeAtRoot70"
+                | "settingsOnlyComposer" => "composer-settled",
+                "addedRead"
+                | "settingsOnlyRead"
+                | "settingsAndDeclinedRead"
+                | "declinedReadPromptAtRoot61"
+                | "declinedReadPromptAtRoot48"
+                | "declinedReadPromptAtRoot70"
+                | "noDirsReadPrompt" => "outcome-settled",
+                "declinedEsc" => "esc-settled",
+                other => panic!("{name}: screen {other}"),
+            };
+            check_screen(screen, label);
+        }
+        let after: Vec<Option<Vec<u8>>> = settings_files
+            .iter()
+            .map(|path| fs::read(path).ok())
+            .collect();
+        assert_eq!(after, before, "{name}: settings files changed");
+        let excludes = probe.home.join(r".config\git\ignore");
+        if source == Some("local") {
+            assert_eq!(
+                fs::read_to_string(&excludes).unwrap(),
+                "**/.ryuzi/settings.local.json\n",
+                "{name}: excludes file"
+            );
+        } else {
+            assert!(!excludes.exists(), "{name}: excludes file written");
+        }
+        assert!(
+            !probe.global_state().to_text().contains("extraA"),
+            "{name}: global state names the added folder"
+        );
+        let bodies: Vec<Json> = mock
+            .finish()
+            .iter()
+            .map(|record| Json::parse(record["bodyUtf8"].str()))
+            .filter(|body| body["model"].str() == "claude-opus-5-5")
+            .collect();
+        assert_eq!(bodies.len(), if read_runs { 2 } else { 1 }, "{name}");
+        if read_runs {
+            let messages = bodies[1]["messages"].array();
+            let last = messages.last().unwrap();
+            let content = last["content"].array();
+            assert_eq!(content.len(), 1, "{name}");
+            let block = &content[0];
+            let Json::Object(members) = block else {
+                panic!("{name}: read result is not an object")
+            };
+            let names: Vec<&str> = members.iter().map(|(key, _)| key.as_str()).collect();
+            assert_eq!(
+                names,
+                vec!["tool_use_id", "type", "content", "cache_control"],
+                "{name}: read result member order"
+            );
+            assert_eq!(block["tool_use_id"].str(), "toolu_adddir_read", "{name}");
+            assert_eq!(block["type"].str(), "tool_result", "{name}");
+            assert_eq!(block["content"].str(), "1\textra line 1\n2\t", "{name}");
+            assert_eq!(block["cache_control"]["type"].str(), "ephemeral", "{name}");
+            assert!(block.get("is_error").is_none(), "{name}");
+        }
     }
 }
