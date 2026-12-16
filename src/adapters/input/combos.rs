@@ -151,7 +151,22 @@ pub(super) fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
 }
 
-pub(super) fn save(combo: &Combo, original: Option<&str>) -> Result<(), String> {
+pub(super) enum Stale {
+    Gone,
+    Changed,
+}
+
+impl Stale {
+    pub fn check(original: &Combo, saved: &BTreeMap<String, Combo>) -> Option<Self> {
+        match saved.get(&original.name) {
+            None => Some(Self::Gone),
+            Some(current) if current != original => Some(Self::Changed),
+            _ => None,
+        }
+    }
+}
+
+pub(super) fn save(combo: &Combo, original: Option<&Combo>) -> Result<Option<Stale>, String> {
     let targets: Vec<_> = combo
         .targets
         .iter()
@@ -167,16 +182,16 @@ pub(super) fn save(combo: &Combo, original: Option<&str>) -> Result<(), String> 
     write(&combo.name, Some(value), Mode::Draft(original))
 }
 
-pub(super) fn delete(name: &str) -> Result<(), String> {
-    write(name, None, Mode::Upsert)
+pub(super) fn delete(original: &Combo) -> Result<Option<Stale>, String> {
+    write(&original.name, None, Mode::Draft(Some(original)))
 }
 
 enum Mode<'a> {
     Upsert,
-    Draft(Option<&'a str>),
+    Draft(Option<&'a Combo>),
 }
 
-fn write(name: &str, value: Option<Value>, mode: Mode<'_>) -> Result<(), String> {
+fn write(name: &str, value: Option<Value>, mode: Mode<'_>) -> Result<Option<Stale>, String> {
     if !valid_name(name) {
         return Err("Invalid Combo name.".into());
     }
@@ -184,9 +199,22 @@ fn write(name: &str, value: Option<Value>, mode: Mode<'_>) -> Result<(), String>
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let mut result = Ok(());
+    let mut result = Ok(None);
     profile::update_object(&file, |saved| {
         let mut choices = saved.get("combos").cloned().unwrap_or(json!({}));
+        if let Mode::Draft(Some(original)) = mode {
+            let current = match parse_combos(&json!({"combos":choices})) {
+                Ok(current) => current,
+                Err(e) => {
+                    result = Err(e.to_string());
+                    return;
+                }
+            };
+            if let Some(stale) = Stale::check(original, &current) {
+                result = Ok(Some(stale));
+                return;
+            }
+        }
         let Some(rows) = choices.as_object_mut() else {
             result = Err("Invalid combos in user settings.".to_string());
             return;
@@ -194,12 +222,11 @@ fn write(name: &str, value: Option<Value>, mode: Mode<'_>) -> Result<(), String>
         match value {
             Some(v) => {
                 if let Mode::Draft(original) = mode {
-                    if original != Some(name) && rows.contains_key(name) {
-                        result = Err("Name already taken.".into());
-                        return;
+                    if let Some(old) = original {
+                        rows.remove(&old.name);
                     }
-                    if original.is_some_and(|old| rows.remove(old).is_none()) {
-                        result = Err("Combo no longer exists.".into());
+                    if rows.contains_key(name) {
+                        result = Err("Name already taken.".into());
                         return;
                     }
                 }

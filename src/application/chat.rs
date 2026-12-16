@@ -281,6 +281,14 @@ pub trait CredentialStore: Send {
     /// Removes the credential saved for `provider`, and says whether there was one; the others
     /// stay.
     fn remove(&mut self, provider: &str) -> Result<bool, StoreError>;
+    /// Remove only the saved revision selected in this Session.
+    fn remove_selected(&mut self, provider: &str, key: &Credential) -> Result<(), StoreError> {
+        if self.load(provider)?.as_ref() == Some(key) && self.remove(provider)? {
+            Ok(())
+        } else {
+            Err(StoreError("Saved account changed or was removed.".into()))
+        }
+    }
 }
 
 /// Why a credential store failed, in words the user can act on.
@@ -916,16 +924,17 @@ impl Chat {
     /// no longer used in this process, and its access goes, with an Active Model there; the
     /// history stays. A saved credential that cannot be removed changes nothing.
     pub fn logout(&mut self, provider: &str) -> Result<(), LogoutError> {
-        let changed = self.defaults.iter().any(|(p, old)| {
+        let selected = self
+            .selected_accounts
+            .iter()
+            .find(|(p, _, _)| p == provider);
+        let changed = selected.is_none() && self.defaults.iter().any(|(p, old)| {
             p == provider && !matches!(
                 self.store.load(provider),
                 Ok(Some(current)) if current.account_id == old.account_id && current.revision == old.revision
             )
         });
-        if changed
-            || self.combo.is_some()
-            || self.selected_accounts.iter().any(|(p, _, _)| p == provider)
-        {
+        if changed || self.combo.is_some() {
             return Err(LogoutError::NotRemoved {
                 name: provider.to_owned(),
                 reason: "Specify the saved account with /logout PROVIDER LABEL.".into(),
@@ -935,12 +944,16 @@ impl Chat {
             .name(provider)
             .ok_or_else(|| LogoutError::UnknownProvider(provider.to_owned()))?
             .to_owned();
-        self.store
-            .remove(provider)
-            .map_err(|error| LogoutError::NotRemoved {
-                name,
-                reason: error.0,
-            })?;
+        match selected {
+            Some((_, _, key)) => self.store.remove_selected(provider, key),
+            None => self.store.remove(provider).map(|_| ()),
+        }
+        .map_err(|error| LogoutError::NotRemoved {
+            name,
+            reason: error.0,
+        })?;
+        self.selected_accounts.retain(|(p, _, _)| p != provider);
+        self.subscriptions.retain(|(p, _)| p != provider);
         self.environment.retain(|(id, _, _)| id != provider);
         self.defaults.retain(|(p, _)| p != provider);
         self.access.retain(|(id, _)| id != provider);
@@ -954,6 +967,13 @@ impl Chat {
             .iter()
             .find(|(p, _, _)| p == provider)
             .map(|(_, variable, _)| variable.as_str())
+    }
+
+    pub(crate) fn environment_credential(&self, provider: &str) -> Option<&Credential> {
+        self.environment
+            .iter()
+            .find(|(p, _, _)| p == provider)
+            .map(|(_, _, key)| key)
     }
 
     pub fn account_renamed(&mut self, provider: &str, id: &str, label: &str) {
@@ -1016,10 +1036,27 @@ impl Chat {
         label: &str,
         key: Credential,
     ) -> Result<LoggedIn, LoginError> {
+        self.switch_account(provider, Some((label, key)))
+    }
+
+    pub(crate) fn select_environment(&mut self, provider: &str) -> Result<LoggedIn, LoginError> {
+        if self.environment_credential(provider).is_none() {
+            return Err(LoginError::NoCredential(provider.into()));
+        }
+        self.switch_account(provider, None)
+    }
+
+    fn switch_account(
+        &mut self,
+        provider: &str,
+        saved: Option<(&str, Credential)>,
+    ) -> Result<LoggedIn, LoginError> {
         let prior = self.selected_accounts.clone();
         self.selected_accounts.retain(|(p, _, _)| p != provider);
-        self.selected_accounts
-            .push((provider.into(), label.into(), key));
+        if let Some((label, key)) = saved {
+            self.selected_accounts
+                .push((provider.into(), label.into(), key));
+        }
         let result = self.login(provider);
         if result.is_err() {
             self.selected_accounts = prior;
@@ -1120,7 +1157,7 @@ impl Chat {
             .collect()
     }
 
-    fn has_access(&self, provider: &str) -> bool {
+    pub(crate) fn has_access(&self, provider: &str) -> bool {
         self.access.iter().any(|(id, _)| id == provider)
     }
 

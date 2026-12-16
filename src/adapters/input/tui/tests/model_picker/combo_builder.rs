@@ -243,6 +243,61 @@ fn missing_model_and_removed_account_block_selection_until_repaired() {
 }
 
 #[test]
+fn removed_combo_disappears_on_choose_edit_or_remove() {
+    let mut boot = Boot::default();
+    let scratch = Scratch::new("combo-gone");
+    let mut s = setup(&mut boot, &scratch, false);
+    for action in [Enter, Char('s'), Char('e'), Char('d')] {
+        cli("daily", "priority", &["one", "two"]);
+        s.enter("/model");
+        keys(&mut s, &[Up, Up]);
+        shown(&s, "❯ 4. daily");
+        combos::run(&["delete".into(), "daily".into()]).unwrap();
+        s.key(action);
+        shown(&s, "Combo no longer exists.");
+        shown(&s, "4. New combo…");
+        assert!(!s.screen().join("\n").contains("daily"));
+        s.key(Esc);
+    }
+}
+
+#[test]
+fn combo_removed_while_confirming_an_edit_or_removal_stays_gone() {
+    let mut boot = Boot::default();
+    let scratch = Scratch::new("combo-gone-confirm");
+    let mut s = setup(&mut boot, &scratch, false);
+    for steps in [&[Char('d'), Down][..], &[Char('e'), Up, Enter]] {
+        cli("daily", "priority", &["one", "two"]);
+        s.enter("/model");
+        keys(&mut s, &[Up, Up]);
+        keys(&mut s, steps);
+        combos::run(&["delete".into(), "daily".into()]).unwrap();
+        s.key(Enter);
+        shown(&s, "4. New combo…");
+        shown(&s, "Combo no longer exists.");
+        assert!(combos::read().unwrap().is_empty());
+        s.key(Esc);
+    }
+}
+
+#[test]
+fn changed_combo_cannot_be_overwritten_from_an_open_builder() {
+    let mut boot = Boot::default();
+    let scratch = Scratch::new("combo-concurrent");
+    let mut s = setup(&mut boot, &scratch, false);
+    cli("daily", "priority", &["one", "two"]);
+    s.enter("/model");
+    keys(&mut s, &[Up, Up, Char('e'), Char('x'), Up, Enter]);
+    shown(&s, "Public access");
+    cli("daily", "round-robin", &["two", "three"]);
+    let before = data(&scratch);
+    s.key(Enter);
+    assert_eq!(data(&scratch), before);
+    shown(&s, "Combo changed in another session. Open it again.");
+    shown(&s, "daily  2 members · Round robin");
+}
+
+#[test]
 fn history_blocks_combo_on_its_row() {
     let mut boot = Boot::default();
     let scratch = Scratch::new("combo-history");

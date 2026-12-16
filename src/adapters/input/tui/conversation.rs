@@ -2361,10 +2361,11 @@ mod sign_in {
         }
 
         fn connect(&self, key: &Credential) -> Result<Catalog, String> {
-            self.connections
-                .lock()
-                .unwrap()
-                .push(key.account_id.clone().unwrap());
+            self.connections.lock().unwrap().push(
+                key.account_id
+                    .clone()
+                    .unwrap_or_else(|| "environment".into()),
+            );
             if key.secret().starts_with("refused") {
                 return Err(format!("Access denied for {}", key.secret()));
             }
@@ -2637,6 +2638,103 @@ mod sign_in {
         }
 
         #[test]
+        fn logout_after_panel_sign_in_removes_only_the_selected_account() {
+            for (provider, line) in [("", "/logout"), ("openai", "/logout openai")] {
+                let (_scratch, script, mut view) = session("panel-logout");
+                let home = previous(&mut view);
+                open(&mut view);
+                keys(&mut view, &[Key::Up, Key::Enter, Key::Down, Key::Enter]);
+                view.paste("work");
+                keys(&mut view, &[Key::Enter]);
+                view.paste("synthetic");
+                let mut log = vec![];
+                press(&mut view, Key::Enter, &mut log);
+                assert_eq!(receipt(&log), SAVED);
+                keys(&mut view, &[Key::Esc]);
+                view.chat.restore(vec![Message::User("Earlier".into())]);
+                log.clear();
+                view.logout(provider, line.into(), &mut log);
+                assert_eq!(
+                    receipt(&log),
+                    "Successfully logged out from your OpenAI account."
+                );
+                let store = view.sign_in_store();
+                assert_eq!(store.accounts("openai").unwrap().len(), 1);
+                assert_eq!(
+                    store.load("openai").unwrap().unwrap().account_id,
+                    Some(home)
+                );
+                assert!(view.chat.selected_label("openai").is_none());
+                assert!(view.chat.active().is_none());
+                assert!(view.chat.catalogs().is_empty());
+                assert!(!view.chat.history().is_empty());
+                assert!(view.chat.submit("Next").is_err());
+                assert_eq!(script.connections.lock().unwrap().len(), 2);
+                open(&mut view);
+                assert!(!rows(&view).contains("✔"));
+            }
+        }
+
+        #[test]
+        fn logout_preserves_access_when_the_selected_revision_was_replaced() {
+            let (_scratch, _, mut view) = session("panel-logout-replaced");
+            assert_eq!(receipt(&key_login(&mut view, "synthetic")), SAVED);
+            let mut store = view.sign_in_store();
+            store
+                .change(
+                    "openai",
+                    Change::Add("work", &Credential::api_key("other"), true),
+                )
+                .unwrap();
+            let mut log = vec![];
+            view.logout("", "/logout".into(), &mut log);
+            assert!(receipt(&log).contains("Couldn't log out"));
+            assert_eq!(view.chat.selected_label("openai"), Some("work"));
+            assert!(view.chat.active().is_some());
+            assert_eq!(store.accounts("openai").unwrap().len(), 1);
+        }
+
+        #[test]
+        fn environment_only_row_connects_after_consent_without_inference() {
+            for choice in [Key::Enter, Key::Char('s')] {
+                let (_scratch, provider, mut view) = session("environment-only");
+                view.chat.use_environment(
+                    "openai",
+                    "TEST_SOURCE",
+                    Credential::api_key("synthetic"),
+                );
+                view.open_connect("/connect".into());
+                keys(&mut view, &[Key::Enter]);
+                let list = rows(&view);
+                assert!(list.contains("❯ 1. Environment key · TEST_SOURCE"));
+                assert!(list.contains("2. Add account"));
+                assert!(list.contains("Enter to use this Session"));
+                assert!(
+                    !list.contains("synthetic")
+                        && !list.contains("rename")
+                        && !list.contains("remove")
+                );
+                keys(&mut view, &[Key::Char('n'), Key::Char('d')]);
+                assert_eq!(rows(&view), list);
+                if choice == Key::Char('s') {
+                    view.chat.restore(vec![Message::User("Earlier".into())]);
+                    keys(&mut view, &[choice]);
+                    assert!(rows(&view).contains("❯ No"));
+                    keys(&mut view, &[Key::Enter]);
+                    assert_eq!(rows(&view), list);
+                    assert!(provider.connections.lock().unwrap().is_empty());
+                    keys(&mut view, &[choice, Key::Down]);
+                }
+                keys(&mut view, &[Key::Enter]);
+                assert_eq!(*provider.connections.lock().unwrap(), ["environment"]);
+                assert!(provider.requests.lock().unwrap().is_empty());
+                assert!(view.sign_in_store().accounts("openai").unwrap().is_empty());
+                open(&mut view);
+                assert!(rows(&view).contains("TEST_SOURCE · ✔ In use here"));
+            }
+        }
+
+        #[test]
         fn saved_and_environment_rows_wrap_over_actions_only() {
             let (_scratch, _, mut view) = pair("account-list");
             view.chat.use_environment(
@@ -2653,9 +2751,30 @@ mod sign_in {
             assert!(list.contains("Environment key · OPENAI_API_KEY"));
             assert!(!list.contains("synthetic"));
             keys(&mut view, &[Key::Up]);
-            assert!(rows(&view).contains("❯ 3. Add account"));
+            assert!(rows(&view).contains("❯ 4. Add account"));
             keys(&mut view, &[Key::Down]);
             assert!(rows(&view).contains("❯ 1. home"));
+            keys(&mut view, &[Key::Up, Key::Up]);
+            let Some(Panel::Accounts(panel)) = &mut view.panel else {
+                unreachable!()
+            };
+            let script = Arc::new(Script::default());
+            panel.script = Some(script.clone());
+            keys(&mut view, &[Key::Char('c')]);
+            let until = Instant::now() + Duration::from_secs(5);
+            while rows(&view).contains("Checking") {
+                assert!(Instant::now() < until);
+                view.poll(Instant::now(), &mut vec![], &mut Default::default(), false);
+                thread::yield_now();
+            }
+            assert!(rows(&view).contains("Environment key · connection OK"));
+            assert_eq!(*script.connections.lock().unwrap(), ["environment"]);
+            assert_eq!(view.chat.selected_label("openai"), Some("work"));
+            keys(&mut view, &[Key::Char('s')]);
+            assert!(view.chat.selected_label("openai").is_none());
+            assert!(view.sign_in_store().accounts("openai").unwrap()[0].default);
+            open(&mut view);
+            assert!(rows(&view).contains("OPENAI_API_KEY · ✔ In use here"));
         }
 
         #[test]
@@ -2765,6 +2884,8 @@ mod sign_in {
             assert!(view.chat.submit("Next").is_err());
             assert_eq!(provider.connections.lock().unwrap().len(), 2);
             assert!(provider.requests.lock().unwrap().is_empty());
+            keys(&mut view, &[Key::Esc]);
+            assert!(rows(&view).contains("❯ 1. OpenAI · Not in use here · 1 saved"));
         }
 
         #[test]
@@ -3404,8 +3525,10 @@ impl Conversation {
         key: Credential,
         choice: Option<account_panel::Choice>,
     ) -> String {
-        let save = choice.is_some_and(|choice| choice.save);
+        let scope = choice.map(|choice| choice.scope);
+        let environment = scope == Some(account_panel::Scope::Environment);
         if choice.is_some()
+            && !environment
             && !self.sign_in_store().named(p, label).is_ok_and(|current| {
                 current.account_id == key.account_id && current.revision == key.revision
             })
@@ -3413,14 +3536,22 @@ impl Conversation {
             return "Saved accounts changed. Choose an account again.".into();
         }
         let id = key.account_id.clone();
-        match self.chat.select_account(p, label, key) {
+        let login = if environment {
+            self.chat.select_environment(p)
+        } else {
+            self.chat.select_account(p, label, key)
+        };
+        match login {
             Ok(_) => {
                 self.effort.refresh(p, Default::default());
                 if choice.is_none() || self.chat.active().is_some_and(|model| model.provider == p) {
                     self.effort.clear();
                 }
                 self.settle();
-                if save {
+                if environment {
+                    return format!("Using the {p} environment key for this Session.");
+                }
+                if scope == Some(account_panel::Scope::Default) {
                     let mut store = self.sign_in_store();
                     if store.named(p, label).is_ok_and(|key| key.account_id == id)
                         && store.change(p, Change::Use(label)).is_ok()
@@ -3433,6 +3564,7 @@ impl Conversation {
                 }
                 format!("Using {p} account {label} for this Session.")
             }
+            Err(_) if environment => format!("Could not use the {p} environment key."),
             Err(_) if choice.is_some() => format!("Could not use {p} account {label}."),
             Err(e) => login_failed(e),
         }
@@ -3473,7 +3605,7 @@ impl Conversation {
         key: Credential,
         choice: Option<account_panel::Choice>,
     ) -> Option<String> {
-        let same = choice.is_some()
+        let same = choice.is_some_and(|c| c.scope != account_panel::Scope::Environment)
             && !self.chat.is_combo()
             && self.chat.active().is_some_and(|m| m.provider == provider)
             && self
@@ -4722,7 +4854,7 @@ impl Conversation {
                     connect::State::Public
                 } else {
                     match self.chat.credential(&id) {
-                        Ok(Some((credential, source))) => {
+                        Ok(Some((credential, source))) if self.chat.has_access(&id) => {
                             let label = match source {
                                 Source::Environment(_) => "Environment key".into(),
                                 Source::Saved | Source::OAuth(..) => self
@@ -4741,6 +4873,8 @@ impl Conversation {
                             let kind = status_account_kind(&id, &credential);
                             connect::State::Account { label, kind }
                         }
+                        Ok(Some(_)) => connect::State::NotInUse,
+                        _ if !accounts.is_empty() => connect::State::NotInUse,
                         _ => connect::State::NotSignedIn,
                     }
                 };
@@ -5301,9 +5435,14 @@ impl Conversation {
                 .register_public(Arc::new(crate::adapters::output::opencode::OpenCode));
         }
         if let Some(name) = selector.strip_prefix("combo::") {
-            let result = match combos::resolve(name)
-                .and_then(|(combo, keys)| self.chat.select_combo(combo, keys))
-            {
+            let route = match &self.panel {
+                Some(Panel::ModelPicker(panel)) => panel
+                    .combo(name)
+                    .ok_or_else(|| "Combo no longer exists.".to_owned())
+                    .and_then(|combo| combos::credentials(combo).map(|keys| (combo.clone(), keys))),
+                _ => combos::resolve(name),
+            };
+            let result = match route.and_then(|(combo, keys)| self.chat.select_combo(combo, keys)) {
                 Ok(_) => {
                     self.effort.clear();
                     self.settle();
@@ -6882,10 +7021,10 @@ impl Conversation {
             Source::Saved | Source::OAuth(..) => credential
                 .account_id
                 .as_deref()
-                .and_then(|id| {
+                .map(|id| {
                     self.chat
                         .saved_account_label(provider, id)
-                        .or_else(|| Some(id.to_owned()))
+                        .unwrap_or_else(|| "Saved account".into())
                 })
                 .unwrap_or_else(|| "default".into()),
         }

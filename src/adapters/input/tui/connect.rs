@@ -10,6 +10,7 @@ pub(super) const LABEL_TAKEN: &str = "Account already exists. Choose another lab
 
 pub(super) enum State {
     NotSignedIn,
+    NotInUse,
     Account { label: String, kind: &'static str },
     Public,
 }
@@ -26,6 +27,7 @@ impl Provider {
     fn state_text(&self) -> String {
         let state = match &self.state {
             State::NotSignedIn => "Not signed in".into(),
+            State::NotInUse => "Not in use here".into(),
             State::Account { label, kind } => format!("{label} · {kind}"),
             State::Public => "Public catalog".into(),
         };
@@ -190,7 +192,7 @@ impl Panel {
                     if matches!(p.state, State::Public) {
                         return Action::Public;
                     }
-                    if !p.saved_labels.is_empty() || matches!(p.state, State::Account { .. }) {
+                    if !matches!(p.state, State::NotSignedIn) || !p.saved_labels.is_empty() {
                         return Action::OpenAccounts {
                             provider: p.id.clone(),
                         };

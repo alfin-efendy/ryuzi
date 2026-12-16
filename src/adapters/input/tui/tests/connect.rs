@@ -116,7 +116,9 @@ fn provider_list_shows_each_state_and_count_without_secrets() {
     let (file, store) = scratch_store(&scratch);
     add_account(&file, "anthropic", "work", KEY_ONE);
     let mut boot = Boot::default();
-    let (mut conversation, _) = talk(chat_over(&[anthropic.clone(), openai.clone()], store));
+    let mut chat = chat_over(&[anthropic.clone(), openai.clone()], store);
+    chat.login("anthropic").unwrap();
+    let (mut conversation, _) = talk(chat);
     conversation.use_sign_in_file(file);
     let mut shell = super::shell(&mut boot, conversation);
     shell.enter("/login");
@@ -139,7 +141,9 @@ fn provider_list_shows_each_state_and_count_without_secrets() {
     add_account(&file, "anthropic", "work", KEY_ONE);
     add_account(&file, "anthropic", "personal", KEY_TWO);
     let mut boot = Boot::default();
-    let (mut conversation, _) = talk(chat_over(&[anthropic.clone(), openai.clone()], store));
+    let mut chat = chat_over(&[anthropic.clone(), openai.clone()], store);
+    chat.login("anthropic").unwrap();
+    let (mut conversation, _) = talk(chat);
     conversation.use_sign_in_file(file);
     let mut shell = super::shell(&mut boot, conversation);
     shell.enter("/login");

@@ -616,7 +616,7 @@ fn result_of(screen: &Json, echo: &str) -> String {
 }
 
 /// ADR 0035 (fixtures/access/status-and-logout-interactive-120x40.json for the line): with a key
-/// saved at `/login` and loaded as the default on relaunch, bare `/logout` disconnects the
+/// selected at `/login` or loaded as the default on relaunch, bare `/logout` disconnects the
 /// active Provider and shows the comparator's line as its result. The transcript
 /// stays, header row 2 loses the Model, the shell goes on and the next prompt sends nothing.
 /// `/logout anthropic` gives the same line; afterwards `auth status` finds no key, and bare `auth
@@ -633,36 +633,40 @@ fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_session() {
         ("ANTHROPIC_API_KEY", String::new()),
         ("ANTHROPIC_BASE_URL", mock.base_url()),
     ];
-    let steps = [
-        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        text("login", "/login anthropic"),
-        sleep("typed", 300),
-        keys("login-enter", &["Enter"]),
-        wait_for("methods", "Sign in to Anthropic"),
-        text("choose-key", "2"),
-        wait_for("label", "Name this account"),
-        text("account", "default"),
-        keys("label-enter", &["Enter"]),
-        wait_for("asked", "Anthropic key for default"),
-        paste("key", KEY),
-        sleep("pasted", 300),
-        keys("save", &["Enter"]),
-        wait_for("saved", "Select model"),
-        keys("close-picker", &["Esc"]),
-        // An explicitly selected account requires named removal in this Session.
-        text("logout", "/logout"),
-        keys("logout-enter", &["Enter"]),
-        wait_for(
-            "needs-label",
-            "Specify the saved account with /logout PROVIDER LABEL.",
-        ),
-        keys("exit-1", &["Ctrl+C"]),
-        keys("exit-2", &["Ctrl+C"]),
-        wait_exit("exit"),
-    ];
-    let signed_in = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
-    assert_eq!(signed_in.exit_code(), 0);
-    assert_no_key_on_screen(&signed_in, KEY);
+    for logout in [true, false] {
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("login", "/login anthropic"),
+            sleep("typed", 300),
+            keys("login-enter", &["Enter"]),
+            wait_for("methods", "Sign in to Anthropic"),
+            text("choose-key", "2"),
+            wait_for("label", "Name this account"),
+            text("account", "default"),
+            keys("label-enter", &["Enter"]),
+            wait_for("asked", "Anthropic key for default"),
+            paste("key", KEY),
+            sleep("pasted", 300),
+            keys("save", &["Enter"]),
+            wait_for("saved", "Select model"),
+            keys("close-picker", &["Esc"]),
+        ];
+        if logout {
+            steps.extend([
+                text("logout", "/logout"),
+                keys("logout-enter", &["Enter"]),
+                wait_for("logged-out", LINE),
+            ]);
+        }
+        steps.extend([
+            keys("exit-1", &["Ctrl+C"]),
+            keys("exit-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ]);
+        let signed_in = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        assert_eq!(signed_in.exit_code(), 0);
+        assert_no_key_on_screen(&signed_in, KEY);
+    }
     let steps = [
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
         text("model", &format!("/model {MODEL}")),

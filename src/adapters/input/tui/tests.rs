@@ -174,6 +174,19 @@ fn chat(providers: &[Arc<Recording>]) -> Chat {
 }
 
 #[test]
+fn logout_refuses_to_guess_an_account_for_a_combo() {
+    let (chat, _, _) = round_robin_chat();
+    let (conversation, _) = talk(chat);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/logout");
+    assert!(shell
+        .screen()
+        .join("\n")
+        .contains("Specify the saved account with /logout PROVIDER LABEL."));
+}
+
+#[test]
 fn combo_rejects_effort_before_the_first_turn() {
     use crate::adapters::output::catalog::Effort;
     use crate::application::combo::parse_combos;

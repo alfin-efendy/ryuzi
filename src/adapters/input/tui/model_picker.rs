@@ -4,6 +4,8 @@ use super::{
     keys::Key,
     wrap,
 };
+use crate::adapters::input::combos::{self, Stale};
+use crate::application::combo::Combo;
 
 pub(super) const MAX_WARNING: &str = "May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.";
 
@@ -103,6 +105,12 @@ impl Picker {
 
     pub fn combo_changed(&mut self, action: Action, active: Option<&str>) {
         match action {
+            Action::Stale(reason) => {
+                self.message = Some(match reason {
+                    Stale::Gone => "Combo no longer exists.".into(),
+                    Stale::Changed => "Combo changed in another session. Open it again.".into(),
+                });
+            }
             Action::Saved(name) => {
                 let selector = format!("combo::{name}");
                 if let Some(index) = self
@@ -199,9 +207,23 @@ impl Picker {
         None
     }
 
+    // Use the definition checked by navigate, even if settings change during selection.
+    pub fn combo(&self, name: &str) -> Option<&Combo> {
+        self.combos.get(name)
+    }
+
     fn navigate(&mut self, key: Key) -> Option<Decision> {
         let model = self.models.get(self.focus)?;
         if let Some(name) = model.selector.as_deref()?.strip_prefix("combo::") {
+            if !name.is_empty() && matches!(key, Key::Enter | Key::Char('s' | 'e' | 'd')) {
+                let Ok(saved) = combos::read() else {
+                    self.message = Some("Could not read Combos. Check user settings.".into());
+                    return None;
+                };
+                if let Some(reason) = Stale::check(self.combo(name)?, &saved) {
+                    return Some(Decision::Changed(Action::Stale(reason)));
+                }
+            }
             match key {
                 Key::Enter if name.is_empty() => {
                     self.builder = Some(Box::new(self.combos.open(name, false)))

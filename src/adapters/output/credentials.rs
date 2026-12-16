@@ -170,6 +170,7 @@ pub enum Change<'a> {
     Add(&'a str, &'a Credential, bool),
     Use(&'a str),
     Delete(&'a str),
+    DeleteSelected(&'a str, &'a str),
     Rename(&'a str, &'a str),
     Move(&'a str, bool),
     #[cfg(test)]
@@ -721,9 +722,15 @@ impl<P: Protect> Protected<P> {
                 };
                 rows.swap(i, j);
             }
-            Change::Delete(_) | Change::Remove => {
+            Change::Delete(_) | Change::DeleteSelected(..) | Change::Remove => {
                 let i = match change {
                     Change::Delete(label) => find(label)?,
+                    Change::DeleteSelected(id, revision) => rows
+                        .iter()
+                        .position(|row| row["id"] == id && row["revision"] == revision)
+                        .ok_or_else(|| {
+                            StoreError("Saved account changed or was removed.".into())
+                        })?,
                     _ => match active {
                         Some(i) => i,
                         None if rows.is_empty() => return Ok(false),
@@ -786,6 +793,12 @@ impl<P: Protect> CredentialStore for Protected<P> {
     #[cfg(test)]
     fn save(&mut self, provider: &str, credential: &Credential) -> Result<(), StoreError> {
         self.change(provider, Change::Save(credential)).map(|_| ())
+    }
+    fn remove_selected(&mut self, provider: &str, key: &Credential) -> Result<(), StoreError> {
+        let id = key.account_id.as_deref().ok_or_else(invalid)?;
+        let revision = key.revision.as_deref().ok_or_else(invalid)?;
+        self.change(provider, Change::DeleteSelected(id, revision))
+            .map(|_| ())
     }
     fn remove(&mut self, provider: &str) -> Result<bool, StoreError> {
         if self.file.is_none() {

@@ -269,6 +269,19 @@ fn status_panel_traversal_back_and_escape_from_every_tab() {
 }
 
 #[test]
+fn status_hides_an_unlabelled_saved_account_id() {
+    let mut boot = Boot::default();
+    let mut key = Credential::api_key(ANTHROPIC_KEY);
+    key.account_id = Some("internal-id".into());
+    let store = Box::new(Memory::default().with("anthropic", key));
+    let (mut shell, _) = open_with(&mut boot, status_provider(), store, false);
+    shell.enter("/status");
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains("Anthropic / Saved account · API key"));
+    assert!(!screen.contains("internal-id"));
+}
+
+#[test]
 fn status_panel_environment_key_row_present_and_absent() {
     let mut boot = Boot::default();
     let (mut shell, provider) = open_with(

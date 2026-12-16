@@ -220,6 +220,10 @@ impl Choices {
         rows
     }
 
+    pub fn get(&self, name: &str) -> Option<&Combo> {
+        self.saved.get(name)
+    }
+
     pub fn open(&self, name: &str, remove: bool) -> Builder {
         let original = self.saved.get(name);
         let draft = original.cloned().unwrap_or_else(|| Combo {
@@ -239,7 +243,7 @@ impl Choices {
             }
         }
         Builder {
-            original: original.map(|c| c.name.clone()),
+            original: original.cloned(),
             draft,
             members,
             step: if remove {
@@ -260,6 +264,7 @@ pub(super) enum Action {
     Back,
     Saved(String),
     Removed(String),
+    Stale(combos::Stale),
 }
 
 enum Step {
@@ -278,7 +283,7 @@ enum Step {
 }
 
 pub(super) struct Builder {
-    original: Option<String>,
+    original: Option<Combo>,
     draft: Combo,
     members: Vec<Member>,
     names: Vec<String>,
@@ -295,7 +300,8 @@ impl Builder {
             Some("Enter a name.")
         } else if !combos::valid_name(name) || self.mask.redact(name) != *name {
             Some("Choose another name.")
-        } else if self.original.as_ref() != Some(name) && self.names.contains(name) {
+        } else if self.original.as_ref().map(|c| &c.name) != Some(name) && self.names.contains(name)
+        {
             Some("Name already taken.")
         } else {
             None
@@ -356,10 +362,12 @@ impl Builder {
     fn save(&mut self) -> Action {
         if combos::credentials(&self.draft).is_err() {
             self.error = Some("Member account unavailable.");
-        } else if combos::save(&self.draft, self.original.as_deref()).is_ok() {
-            return Action::Saved(self.draft.name.clone());
         } else {
-            self.error = Some("Could not save. Check the name and user settings.");
+            match combos::save(&self.draft, self.original.as_ref()) {
+                Ok(None) => return Action::Saved(self.draft.name.clone()),
+                Ok(Some(reason)) => return Action::Stale(reason),
+                Err(_) => self.error = Some("Could not save. Check the name and user settings."),
+            }
         }
         Action::Stay
     }
@@ -371,12 +379,11 @@ impl Builder {
                 Key::Up | Key::Down => *remove = !*remove,
                 Key::Esc => return Action::Back,
                 Key::Enter if !*remove => return Action::Back,
-                Key::Enter => {
-                    if combos::delete(&self.draft.name).is_ok() {
-                        return Action::Removed(self.draft.name.clone());
-                    }
-                    self.error = Some("Could not remove Combo. Check user settings.");
-                }
+                Key::Enter => match combos::delete(&self.draft) {
+                    Ok(None) => return Action::Removed(self.draft.name.clone()),
+                    Ok(Some(reason)) => return Action::Stale(reason),
+                    Err(_) => self.error = Some("Could not remove Combo. Check user settings."),
+                },
                 _ => {}
             },
             Step::Review { scroll, .. } => match key {

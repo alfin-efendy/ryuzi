@@ -1,4 +1,4 @@
-//! Saved accounts for one Provider. Only saved rows and Add take focus.
+//! Saved accounts and approved environment access for one Provider.
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
@@ -33,7 +33,14 @@ enum Mode {
 #[derive(Clone, Copy)]
 pub struct Choice {
     pub focus: usize,
-    pub save: bool,
+    pub scope: Scope,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Default,
+    Session,
+    Environment,
 }
 
 pub enum Action {
@@ -50,8 +57,8 @@ impl Panel {
         let notice = accounts
             .is_err()
             .then(|| "Could not read saved accounts.".into());
-        let connected = chat.catalogs().iter().any(|(p, _)| p == provider);
-        let active = connected
+        let active = chat
+            .has_access(provider)
             .then(|| chat.credential(provider).ok().flatten())
             .flatten();
         let using_environment = matches!(active, Some((_, Source::Environment(_))));
@@ -74,12 +81,16 @@ impl Panel {
         }
     }
 
+    fn add_index(&self) -> usize {
+        self.saved.len() + usize::from(self.environment.is_some())
+    }
+
     pub fn focus_add(&mut self) {
-        self.focus = self.saved.len();
+        self.focus = self.add_index();
     }
 
     pub fn restore_focus(&mut self, focus: usize) {
-        self.focus = focus.min(self.saved.len());
+        self.focus = focus.min(self.add_index());
     }
 
     pub fn paste(&mut self, text: &str) {
@@ -122,7 +133,8 @@ impl Panel {
             self.notice = Some("Saved accounts changed. Choose an account again.".into());
             return Action::Stay;
         }
-        let count = self.saved.len() + 1;
+        let add = self.add_index();
+        let count = add + 1;
         match &mut self.mode {
             Mode::Checking(stop, _) => {
                 if key == Key::Esc {
@@ -187,8 +199,31 @@ impl Panel {
                     self.focus = (self.focus + if key == Key::Up { count - 1 } else { 1 }) % count;
                     self.notice = None;
                 }
-                Key::Enter if self.focus == self.saved.len() => return Action::Add,
-                _ if self.focus == self.saved.len() => {}
+                Key::Enter if self.focus == add => return Action::Add,
+                _ if self.focus == add => {}
+                _ if self.focus == self.saved.len() => {
+                    let Some(credential) = chat.environment_credential(&self.provider) else {
+                        self.notice = Some("Environment key unavailable.".into());
+                        return Action::Stay;
+                    };
+                    match key {
+                        Key::Char('c') => {
+                            self.notice = None;
+                            self.check(credential.clone());
+                        }
+                        Key::Enter | Key::Char('s') => {
+                            return Action::Use(
+                                "Environment key".into(),
+                                credential.clone(),
+                                Choice {
+                                    focus: self.focus,
+                                    scope: Scope::Environment,
+                                },
+                            )
+                        }
+                        _ => {}
+                    }
+                }
                 Key::Char('n') => {
                     self.notice = None;
                     self.mode = Mode::Rename(String::new());
@@ -209,7 +244,11 @@ impl Panel {
                                 credential,
                                 Choice {
                                     focus: self.focus,
-                                    save: key == Key::Enter,
+                                    scope: if key == Key::Enter {
+                                        Scope::Default
+                                    } else {
+                                        Scope::Session
+                                    },
                                 },
                             )
                         }
@@ -267,7 +306,11 @@ impl Panel {
             Ok(true) => "connection OK.",
             _ => "connection failed.",
         };
-        self.notice = Some(format!("{} · {status}", self.saved[self.focus].label));
+        let label = self
+            .saved
+            .get(self.focus)
+            .map_or("Environment key", |a| &a.label);
+        self.notice = Some(format!("{label} · {status}"));
         self.mode = Mode::List;
         true
     }
@@ -323,21 +366,27 @@ impl Panel {
                     items.extend(wrap::graphemes(&self.numbered(i, &label), width));
                 }
                 if let Some(variable) = &self.environment {
+                    if self.focus == self.saved.len() {
+                        focused = items.len();
+                    }
                     let mark = if self.using_environment {
                         " · ✔ In use here"
                     } else {
                         ""
                     };
                     items.extend(wrap::graphemes(
-                        &format!("    Environment key · {variable}{mark}"),
+                        &self.numbered(
+                            self.saved.len(),
+                            &format!("Environment key · {variable}{mark}"),
+                        ),
                         width,
                     ));
                 }
-                if self.focus == self.saved.len() {
+                if self.focus == self.add_index() {
                     focused = items.len();
                 }
                 items.extend(wrap::graphemes(
-                    &self.numbered(self.saved.len(), "Add account"),
+                    &self.numbered(self.add_index(), "Add account"),
                     width,
                 ));
                 let hints = if self.checking() {
@@ -345,8 +394,13 @@ impl Panel {
                         format!("  Checking {}…", self.name),
                         "  Esc to go back".into(),
                     ]
-                } else if self.focus == self.saved.len() {
+                } else if self.focus == self.add_index() {
                     vec!["  ↑/↓ to move · Enter to add · Esc to go back".into()]
+                } else if self.focus == self.saved.len() {
+                    vec![
+                        "  ↑/↓ to move · Enter to use this Session".into(),
+                        "  c to check connection · Esc to go back".into(),
+                    ]
                 } else {
                     vec![
                         "  ↑/↓ to move · Enter to use and set default · s to use this Session only"
