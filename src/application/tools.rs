@@ -4138,6 +4138,8 @@ pub fn run_with_hooks<E: Effects>(
             let mut duration = Duration::ZERO;
             let child = matches!(snapshot.agents, agent::Scope::Child(_));
             let mut meta = Meta::Ordinary;
+            // A call that ended before its check was read leaves no mark for the next one.
+            actions.dangerous_removal = false;
             let mut initial = verdict.as_ref().map(|verdict| {
                 let (decision, details) =
                     hooks::decide(call, Some(verdict), child, |call, allow| {

@@ -2504,7 +2504,13 @@ fn mark_home(part: &str) -> Option<String> {
 /// keep their ordinary answer.
 fn dangerous_removal(command: &str, places: &Places) -> Option<PathBuf> {
     let root = places.root()?;
-    let unread = |c: char| "$`*?[{~<>#;&|()".contains(c) || c.is_control() && c != '\t';
+    // The word splitter takes every Unicode space for a separator and the shell does not, so a
+    // command with one keeps its ordinary answer.
+    let unread = |c: char| {
+        "$`*?[{~<>#;&|()".contains(c)
+            || c.is_control() && c != '\t'
+            || c.is_whitespace() && !matches!(c, ' ' | '\t')
+    };
     if command.contains(unread) || !lex(command).1 {
         return None;
     }
@@ -2540,7 +2546,14 @@ fn dangerous_removal(command: &str, places: &Places) -> Option<PathBuf> {
     }
     // An empty word and a network path name no folder of the project root's.
     operands.into_iter().find_map(|word| {
-        if word.is_empty() || word.starts_with("//") || word.starts_with(r"\\") {
+        // A drive letter with no separator after it (`D:..`) is relative to that drive's own
+        // current folder, which is not known here.
+        let bytes = word.as_bytes();
+        let drive_relative = bytes.len() >= 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && !matches!(bytes.get(2), Some(b'/' | b'\\'));
+        if word.is_empty() || word.starts_with("//") || word.starts_with(r"\\") || drive_relative {
             return None;
         }
         let path = if word.starts_with('/') && cfg!(windows) {
@@ -7094,6 +7107,12 @@ mod tests {
             "rm -rf 'open",
             "rm -rf .\r./victim",
             "rm -rf \\\n..",
+            // A space the shell does not split at, and a path relative to a drive's own folder.
+            "rm -rf .\u{a0}tmp",
+            "rm -rf .\u{2003}..",
+            "rm -rf D:..",
+            "rm -rf D:",
+            "rm -rf D:ws",
             // Not a folder of the working directory's drive, or no folder at all.
             "rm -rf /",
             "rm -rf //server/share",
