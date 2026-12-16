@@ -5,18 +5,19 @@ use crate::common::mock::tool_use_script;
 #[path = "../common/mcp_peer.rs"]
 mod mcp_peer;
 
-const ID: &str = "toolu_c10_000001";
-const ALLOWED: &[&str] = &["--allowedTools", "Bash(mkdir marker)"];
+pub(super) const ID: &str = "toolu_c10_000001";
+pub(super) const ALLOWED: &[&str] = &["--allowedTools", "Bash(mkdir marker)"];
 const SUCCESS: &str = "(Bash completed with no output)";
 const BOUNDS: &str =
     include_str!("../../fixtures/extensions/pretooluse-hook-bounds-and-json-print.json");
-const USER_HOOKS: &str =
+pub(super) const USER_HOOKS: &str =
     include_str!("../../fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json");
 const RULES: &str =
     include_str!("../../fixtures/extensions/pretooluse-decision-vs-deny-and-ask-rules-print.json");
-const TOOL_HOOKS: &str = include_str!("../../fixtures/extensions/tool-use-hooks-print.json");
+pub(super) const TOOL_HOOKS: &str =
+    include_str!("../../fixtures/extensions/tool-use-hooks-print.json");
 
-fn mkdir() -> Value {
+pub(super) fn mkdir() -> Value {
     json!({"command":"mkdir marker","description":"Create a marker directory"})
 }
 
@@ -27,19 +28,19 @@ fn hook_json(action: &str) -> String {
     line.as_str().unwrap().to_owned()
 }
 
-fn answer(action: &str) -> String {
+pub(super) fn answer(action: &str) -> String {
     if action == "quiet" {
         return String::new();
     }
     format!("echo '{}'", hook_json(action))
 }
 
-fn config(dirs: &FreshDirs, body: &str) -> Value {
+pub(super) fn config(dirs: &FreshDirs, body: &str) -> Value {
     let handler = script(dirs, "pre", &format!("cat >> inputs\n{body}\n"));
     json!({"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[handler]}]}})
 }
 
-fn keys(value: &Value) -> Vec<&str> {
+pub(super) fn keys(value: &Value) -> Vec<&str> {
     value
         .as_object()
         .unwrap()
@@ -61,7 +62,7 @@ fn stable(value: &Value) -> Value {
     Value::Object(filtered)
 }
 
-fn result_keys(stream: bool) -> Vec<String> {
+pub(super) fn result_keys(stream: bool) -> Vec<String> {
     let fixture: Value = serde_json::from_str(if stream {
         include_str!("../../fixtures/print/stream-json-two-deltas.json")
     } else {
@@ -129,20 +130,20 @@ fn hash16(text: &str) -> String {
         .collect()
 }
 
-struct Replay {
-    records: Vec<Value>,
-    bodies: Vec<Value>,
-    stderr: String,
+pub(super) struct Replay {
+    pub(super) records: Vec<Value>,
+    pub(super) bodies: Vec<Value>,
+    pub(super) stderr: String,
     reply: String,
     stream: bool,
 }
 
 impl Replay {
-    fn result(&self) -> &Value {
+    pub(super) fn result(&self) -> &Value {
         self.records.last().unwrap()
     }
 
-    fn tool(&self) -> &Value {
+    pub(super) fn tool(&self) -> &Value {
         &self.bodies[1]["messages"][3]["content"][0]
     }
 
@@ -153,7 +154,7 @@ impl Replay {
             .expect(kind)
     }
 
-    fn check(&self, input: &Value, id: &str, error: bool) {
+    pub(super) fn check(&self, input: &Value, id: &str, error: bool) {
         assert_eq!(self.stderr, "");
         assert_eq!(self.bodies.len(), 2);
         let result = self.result();
@@ -268,13 +269,13 @@ impl Replay {
     }
 }
 
-struct Options<'a> {
-    prompt: &'a str,
-    model: Option<&'a str>,
-    reply: &'a str,
+pub(super) struct Options<'a> {
+    pub(super) prompt: &'a str,
+    pub(super) model: Option<&'a str>,
+    pub(super) reply: &'a str,
 }
 
-fn execute(
+pub(super) fn execute(
     dirs: &FreshDirs,
     settings: &Value,
     calls: &[(&str, &str, Value)],
@@ -297,7 +298,7 @@ fn execute(
     )
 }
 
-fn execute_with(
+pub(super) fn execute_with(
     dirs: &FreshDirs,
     settings: &Value,
     calls: &[(&str, &str, Value)],
@@ -305,11 +306,6 @@ fn execute_with(
     format: &str,
     options: Options<'_>,
 ) -> Replay {
-    let Options {
-        prompt,
-        model,
-        reply,
-    } = options;
     user(dirs, settings);
     let paths: Vec<_> = calls
         .iter()
@@ -324,8 +320,23 @@ fn execute_with(
             path
         })
         .collect();
+    execute_scripts(dirs, &paths, flags, format, options)
+}
+
+pub(super) fn execute_scripts(
+    dirs: &FreshDirs,
+    paths: &[std::path::PathBuf],
+    flags: &[&str],
+    format: &str,
+    options: Options<'_>,
+) -> Replay {
+    let Options {
+        prompt,
+        model,
+        reply,
+    } = options;
     let mut queue = Vec::new();
-    for path in &paths {
+    for path in paths {
         queue.extend(["--queue-events", path.to_str().unwrap()]);
     }
     queue.extend(["--reply", reply]);
@@ -368,7 +379,7 @@ fn execute_with(
     }
 }
 
-fn run(dirs: &FreshDirs, settings: &Value, flags: &[&str]) -> Replay {
+pub(super) fn run(dirs: &FreshDirs, settings: &Value, flags: &[&str]) -> Replay {
     execute(dirs, settings, &[("Bash", ID, mkdir())], flags, "include")
 }
 
@@ -514,6 +525,13 @@ fn hk_matcher() {
     hk(6)
 }
 
+fn with_post(mut settings: Value) -> Value {
+    settings["hooks"]["PostToolUse"] = json!([{"matcher":"Bash","hooks":[{
+        "type":"command","command":"cat > post-input; echo 'c10 PostToolUse stdout line'; echo 'c10 PostToolUse stderr line' >&2"
+    }]}]);
+    settings
+}
+
 fn exit(code: i32, format: &str) {
     let dirs = FreshDirs::new();
     let (out, err) = match code {
@@ -531,7 +549,9 @@ fn exit(code: i32, format: &str) {
         &dirs,
         &format!("echo '{out}'\necho '{err}' >&2\nexit {code}"),
     );
+    let settings = with_post(settings);
     let replay = execute(&dirs, &settings, &[("Bash", ID, mkdir())], ALLOWED, format);
+    assert_eq!(dirs.workspace.join("post-input").exists(), code != 2);
     stdin(&dirs, &replay, ID, &mkdir());
     replay.check(&mkdir(), ID, code == 2);
     assert_eq!(dirs.workspace.join("marker").exists(), code != 2);
@@ -639,29 +659,11 @@ fn exit(code: i32, format: &str) {
                 }
             })
             .collect();
-        // Known difference: the recording also has a PostToolUse command hook, whose
-        // hook_started and hook_response records follow the PreToolUse pair for exit 0 and
-        // exit 1. Ryuzi does not run PostToolUse hooks yet.
-        assert_eq!(kinds, without_post_pair(&expected_kinds));
+        assert_eq!(kinds, expected_kinds);
     } else {
         // No fixture records stream-json without --include-hook-events here.
         assert_eq!(replay.records.len(), 5);
     }
-}
-
-/// The recorded record kinds without the PostToolUse hook's pair, which follows the
-/// PreToolUse pair. Ryuzi does not run PostToolUse hooks yet; when it does, the callers
-/// compare the recorded kinds as they are.
-fn without_post_pair<'a>(recorded: &[&'a str]) -> Vec<&'a str> {
-    let pair = ["hook_started", "hook_response"];
-    let mut kinds = recorded.to_vec();
-    if let Some(at) = kinds
-        .windows(4)
-        .position(|w| w[..2] == pair && w[2..] == pair)
-    {
-        kinds.drain(at + 2..at + 4);
-    }
-    kinds
 }
 
 #[test]
@@ -877,15 +879,15 @@ fn no_hooks_no_allow_rule() {
     assert!(!dirs.workspace.join("marker").exists());
 }
 
-const PROJECT: &str = ".ryuzi/settings.json";
-const LOCAL: &str = ".ryuzi/settings.local.json";
+pub(super) const PROJECT: &str = ".ryuzi/settings.json";
+pub(super) const LOCAL: &str = ".ryuzi/settings.local.json";
 
-fn workspace_settings(dirs: &FreshDirs, file: &str, settings: &Value) {
+pub(super) fn workspace_settings(dirs: &FreshDirs, file: &str, settings: &Value) {
     fs::create_dir_all(dirs.workspace.join(".ryuzi")).unwrap();
     fs::write(dirs.workspace.join(file), settings.to_string()).unwrap();
 }
 
-fn notice(dirs: &FreshDirs, count: usize, file: &str) -> String {
+pub(super) fn notice(dirs: &FreshDirs, count: usize, file: &str) -> String {
     let noun = if count == 1 { "hook" } else { "hooks" };
     format!(
         "Ignoring {count} {noun} from {file}: this workspace has not been trusted. Run Ryuzi \
@@ -1033,15 +1035,16 @@ fn untrusted_files_cannot_reenable_hooks() {
 
 #[test]
 fn trusted_project_pre_tool() {
-    // tool-use-hooks-print.json case 0, with only the supported event.
+    // tool-use-hooks-print.json case 0.
     let dirs = FreshDirs::new();
     fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
     let settings = config(
         &dirs,
         "echo 'c10 PreToolUse stdout line'\necho 'c10 PreToolUse stderr line' >&2",
     );
-    workspace_settings(&dirs, PROJECT, &settings);
+    workspace_settings(&dirs, PROJECT, &with_post(settings));
     let replay = execute(&dirs, &json!({}), &[("Bash", ID, mkdir())], ALLOWED, "json");
+    assert!(dirs.workspace.join("post-input").exists());
     stdin(&dirs, &replay, ID, &mkdir());
     replay.check(&mkdir(), ID, false);
     let fixture: Value = serde_json::from_str(TOOL_HOOKS).unwrap();
@@ -1097,7 +1100,7 @@ fn typed_case(action: &str) {
     let ok = matches!(action, "allow" | "update");
     let replay = run(
         &dirs,
-        &config(&dirs, &answer(action)),
+        &with_post(config(&dirs, &answer(action))),
         if ok { &[] } else { ALLOWED },
     );
     stdin(&dirs, &replay, ID, &mkdir());
@@ -1217,10 +1220,10 @@ fn typed_case(action: &str) {
             }
         })
         .collect();
-    // Known difference: for allow and update the recording also has the PostToolUse hook's
-    // hook_started and hook_response records after the PreToolUse pair. Ryuzi does not run
-    // PostToolUse hooks yet.
-    assert_eq!(kinds, without_post_pair(&expected_kinds));
+    assert_eq!(kinds, expected_kinds);
+    if ok {
+        successful_pair(&replay.records[4..], "PostToolUse", "");
+    }
 }
 #[test]
 fn deny_with_system_message() {

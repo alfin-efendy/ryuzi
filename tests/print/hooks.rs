@@ -3,6 +3,8 @@ use super::{feed, forward, state_file, trust_record, FreshDirs, MockProvider, DU
 use serde_json::{json, Value};
 use std::fs;
 
+#[path = "post_tool.rs"]
+mod post_tool;
 #[path = "pre_tool.rs"]
 mod pre_tool;
 
@@ -533,6 +535,8 @@ fn pair(records: &[Value], event: &str, stdout: &str, stderr: &str, code: i32, o
     // session-start-and-prompt-submit-hooks-print.json, cases[2].expect.records.
     let name = if event == "SessionStart" {
         "SessionStart:startup"
+    } else if event == "PostToolUse" {
+        "PostToolUse:Bash"
     } else if event == "PreToolUse" {
         "PreToolUse:Bash"
     } else {

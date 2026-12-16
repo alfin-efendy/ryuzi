@@ -419,10 +419,15 @@ impl<P: FnOnce()> Configured<P> {
                     hook,
                 };
                 let mut report = records::hook(ctx.output, ctx.include, &ctx.session, hook);
-                self.hooks
+                let mut hooks = self
+                    .hooks
                     .run(&input, &self.interrupt, &mut report)
                     .ok()?
-                    .verdict
+                    .verdict?;
+                if hooks.after.is_some() {
+                    hooks.post_progress = Some(Box::new(records::post_tool(ctx, call)));
+                }
+                Some(hooks)
             },
         );
         if let Some(model) = self.chat.combo_model() {

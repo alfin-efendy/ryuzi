@@ -3717,7 +3717,7 @@ pub fn run_turn<E: Effects>(
     )
 }
 
-type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode) -> Option<Verdict> + 'a;
+type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode) -> Option<hooks::ToolHooks> + 'a;
 
 #[allow(clippy::too_many_arguments)]
 pub fn run_with_hooks<E: Effects>(
@@ -3848,6 +3848,7 @@ pub fn run_with_hooks<E: Effects>(
         total = Some(turn);
         wire.extend(blocks);
         let mut results = Vec::new();
+        let mut post_notes = Vec::new();
         let mut skills = Vec::new();
         let mut announcements = Vec::new();
         let mut reminders = Vec::new();
@@ -3871,15 +3872,22 @@ pub fn run_with_hooks<E: Effects>(
             let mut committing = None;
             let snapshot = actions.judged().clone();
             let hook_revision = snapshot.mode_revision;
-            let verdict = if cancel.stopped() {
+            let mode = snapshot.shell_mode();
+            let hooks::ToolHooks {
+                before: verdict,
+                after,
+                post_progress,
+            } = if cancel.stopped() {
                 None
             } else {
-                let mode = snapshot.shell_mode();
-                // A hook allow can settle a call before dontAsk refuses it. Plan
-                // keeps the ordinary approval question (ha-dontask and ha-plan,
-                // measurement n98, evidence 70aa0bac).
-                before(call, mode).filter(|v| mode != Mode::Plan || !matches!(v, Verdict::Allow(_)))
-            };
+                before(call, mode)
+            }
+            .unwrap_or_default();
+            // A hook allow can settle a call before dontAsk refuses it. Plan
+            // keeps the ordinary approval question (ha-dontask and ha-plan,
+            // measurement n98, evidence 70aa0bac).
+            let verdict = verdict.filter(|v| mode != Mode::Plan || !matches!(v, Verdict::Allow(_)));
+            let mut duration = Duration::ZERO;
             let child = matches!(snapshot.agents, agent::Scope::Child(_));
             let mut meta = Meta::Ordinary;
             let mut initial = verdict.as_ref().map(|verdict| {
@@ -4075,6 +4083,7 @@ pub fn run_with_hooks<E: Effects>(
                 // their result. Replacement can close an in-flight call, but
                 // cannot separate a returned result from its append and Answered.
                 let mut protect_result = || committing = Some(cancel.begin_result());
+                let started = after.as_ref().map(|_| Instant::now());
                 let outcome = if call.name == "ToolSearch" && cancel.is_cancelled() {
                     (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                 } else if call.name == "ToolSearch" {
@@ -4108,6 +4117,9 @@ pub fn run_with_hooks<E: Effects>(
                 } else {
                     actions.run_with_plan(call, grant, cancel, &plan, protect_result)
                 };
+                if let Some(started) = started {
+                    duration = started.elapsed();
+                }
                 #[cfg(test)]
                 cancel.pause_file(true);
                 break outcome;
@@ -4163,6 +4175,18 @@ pub fn run_with_hooks<E: Effects>(
             }
             #[cfg(test)]
             cancel.pause_step(ToolStep::Recorded);
+            // Only completed foreground Bash successes have a recorded tool_response.
+            if let (
+                Some(after),
+                Report::Ran {
+                    shell: Some(run), ..
+                },
+                crate::domain::action::Outcome::Ran(Some(false)),
+            ) = (after, &report, answered.outcome)
+            {
+                let progress = post_progress.unwrap_or_else(|| Box::new(|_| {}));
+                post_notes.extend(after(call, run, duration, progress));
+            }
             observe(Step::Answered(call, &answered, &report), meta);
             drop(committing);
             results.push(Content::ToolResult(answered));
@@ -4220,6 +4244,10 @@ pub fn run_with_hooks<E: Effects>(
         // The shell can take Escape before it takes the prompt handoff.
         stopped |= cancel.stopped();
         let mut messages = vec![Message::UserBlocks(results)];
+        for note in post_notes {
+            record(&note, None)?;
+            messages.push(note);
+        }
         // Like the initial listing, these go to the Provider without a journal or screen event.
         messages.extend(announcements);
         if let Some((plan_path, mode)) = exited_plan {
@@ -4315,7 +4343,12 @@ mod tests {
             },
             &Cancel::default(),
             &mut |_, _| Ok(()),
-            &mut |_, _| verdict.take(),
+            &mut |_, _| {
+                Some(hooks::ToolHooks {
+                    before: verdict.take(),
+                    ..Default::default()
+                })
+            },
         )
         .unwrap();
         let (call, report, meta) = answered.unwrap();
@@ -5016,7 +5049,10 @@ mod tests {
             &mut |_, mode| {
                 assert_eq!(mode, Mode::Default);
                 judged(&shared).cycle_to(Mode::Plan);
-                Some(Verdict::Allow(None))
+                Some(hooks::ToolHooks {
+                    before: Some(Verdict::Allow(None)),
+                    ..Default::default()
+                })
             },
         )
         .unwrap();

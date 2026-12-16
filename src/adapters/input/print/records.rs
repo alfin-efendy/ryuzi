@@ -813,12 +813,35 @@ pub(super) fn hook<'a>(
             call.id.as_str(),
         ),
     };
+    hook_writer(output, include, session, name, event, tool_id)
+}
+
+pub(super) fn post_tool(ctx: &super::ToolContext, call: &ToolUse) -> impl FnMut(Progress<'_>) {
+    hook_writer(
+        ctx.output,
+        ctx.include,
+        ctx.session.clone(),
+        format!("PostToolUse:{}", call.name),
+        "PostToolUse",
+        "",
+    )
+}
+
+fn hook_writer<'a>(
+    output: cli::OutputFormat,
+    include: bool,
+    session: impl AsRef<str> + 'a,
+    name: String,
+    event: &'static str,
+    tool_id: &'a str,
+) -> impl FnMut(Progress<'_>) + 'a {
     let mut id = String::new();
     move |progress| {
+        let session = session.as_ref();
         let subtype = match progress {
-            Progress::InvalidMatcher(matcher) => {
+            Progress::InvalidMatcher(event, matcher) => {
                 return cli::report(format_args!(
-                    "A PreToolUse hook was not run: its matcher \"{matcher}\" is not a tool name or a list of tool names."
+                    "A {event} hook was not run: its matcher \"{matcher}\" is not a tool name or a list of tool names."
                 ));
             }
             Progress::NoShell => return cli::report("Hooks were not run: Git Bash was not found."),

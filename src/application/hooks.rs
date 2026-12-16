@@ -1,8 +1,9 @@
 //! The user's print hooks and their part in a Turn's permission decisions.
 use std::path::Path;
+use std::time::Duration;
 
 use super::retry::Interrupt;
-use super::tools::{conform, Check, Report, TOOLS};
+use super::tools::{conform, Check, Report, ShellRun, TOOLS};
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::permission::{Ask, Mode};
 use crate::domain::session::Message;
@@ -151,7 +152,7 @@ pub enum Outcome {
 
 pub enum Progress<'a> {
     NoShell,
-    InvalidMatcher(&'a str),
+    InvalidMatcher(&'static str, &'a str),
     Notice(&'a str),
     TimedOut,
     Output {
@@ -182,8 +183,21 @@ pub struct Blocked {
 #[derive(Default)]
 pub struct Responses {
     pub contexts: Vec<Context>,
-    pub verdict: Option<Verdict>,
+    pub verdict: Option<ToolHooks>,
 }
+
+/// Prepare both phases with the same prompt, mode and settings. A post-only
+/// match must leave the ordinary permission path untouched.
+#[derive(Default)]
+pub struct ToolHooks {
+    pub before: Option<Verdict>,
+    pub after: Option<AfterTool>,
+    pub post_progress: Option<PostProgress>,
+}
+
+pub type PostProgress = Box<dyn FnMut(Progress<'_>) + Send>;
+pub type AfterTool =
+    Box<dyn FnOnce(&ToolUse, &ShellRun, Duration, PostProgress) -> Vec<Message> + Send>;
 
 pub trait PromptHooks {
     fn run(

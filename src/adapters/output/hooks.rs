@@ -15,11 +15,13 @@ use super::{
     settings, tools,
 };
 use crate::application::hooks::{
-    Blocked, Context, Hook, Input, Outcome, Progress, PromptHooks, Responses, Verdict,
+    AfterTool, Blocked, Context, Hook, Input, Outcome, Progress, PromptHooks, Responses, Verdict,
 };
 use crate::application::retry::Interrupt;
 use crate::application::tools::bash;
+use crate::domain::session::Message;
 
+#[derive(Clone)]
 struct Handler {
     matcher: String,
     command: String,
@@ -31,7 +33,8 @@ pub struct Commands {
     startup: Vec<Handler>,
     prompt: Vec<Handler>,
     pre: Vec<Handler>,
-    invalid: Vec<String>,
+    post: Vec<Handler>,
+    invalid: Vec<(&'static str, String)>,
     bash: Option<std::path::PathBuf>,
 }
 
@@ -75,12 +78,17 @@ impl Commands {
             };
             if !may_run_hooks(source, trusted) {
                 if let Source::Workspace(file) = source {
-                    let count = ["SessionStart", "UserPromptSubmit", "PreToolUse"]
-                        .into_iter()
-                        .filter_map(|event| settings["hooks"][event].as_array())
-                        .flatten()
-                        .flat_map(command_handlers)
-                        .count();
+                    let count = [
+                        "SessionStart",
+                        "UserPromptSubmit",
+                        "PreToolUse",
+                        "PostToolUse",
+                    ]
+                    .into_iter()
+                    .filter_map(|event| settings["hooks"][event].as_array())
+                    .flatten()
+                    .flat_map(command_handlers)
+                    .count();
                     if count > 0 {
                         withheld.push((file, count));
                     }
@@ -108,39 +116,103 @@ impl Commands {
             &settings["hooks"]["UserPromptSubmit"],
             false,
         );
-        for group in settings["hooks"]["PreToolUse"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            let matcher = match group.get("matcher") {
-                None => "",
-                Some(Value::String(text)) => text,
-                Some(other) => {
-                    self.invalid.push(other.to_string());
+        for (event, handlers) in [
+            ("PreToolUse", &mut self.pre),
+            ("PostToolUse", &mut self.post),
+        ] {
+            for group in settings["hooks"][event].as_array().into_iter().flatten() {
+                let matcher = match group.get("matcher") {
+                    None => "",
+                    Some(Value::String(text)) => text,
+                    Some(other) => {
+                        self.invalid.push((event, other.to_string()));
+                        continue;
+                    }
+                };
+                if !matches!(matcher, "" | "*")
+                    && !matcher.split('|').all(|name| {
+                        !name.is_empty()
+                            && name
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                    })
+                {
+                    self.invalid.push((event, matcher.to_owned()));
                     continue;
                 }
-            };
-            if !matches!(matcher, "" | "*")
-                && !matcher.split('|').all(|name| {
-                    !name.is_empty()
-                        && name
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-                })
-            {
-                self.invalid.push(matcher.to_owned());
-                continue;
+                add_handlers(handlers, group, matcher);
             }
-            add_handlers(&mut self.pre, group, matcher);
         }
+        // All three recordings cover only Bash for PostToolUse.
+        self.post.retain(|handler| handler.matches("Bash"));
+    }
+
+    fn after(&self, bash: &Path, cwd: &Path, mut input: Value, interrupt: Interrupt) -> AfterTool {
+        let handlers = self.post.clone();
+        let bash = bash.to_owned();
+        let cwd = cwd.to_owned();
+        Box::new(move |call, run, elapsed, mut report| {
+            input["hook_event_name"] = json!("PostToolUse");
+            input["tool_input"] = json!(call.input);
+            // Ryuzi joins shell output, so stderr stays empty. noOutputExpected is true exactly when output is empty.
+            // Only true without output (tool-use-hooks-print) and false with output (posttooluse-additional-context-print, user-tool-hook-inputs-and-matchers-print) are recorded.
+            input["tool_response"] = json!({
+                "stdout":run.output.trim_end_matches(['\n','\r']), "stderr":"",
+                "interrupted":run.interrupted, "isImage":false,
+                "noOutputExpected":run.output.trim().is_empty()
+            });
+            input["tool_use_id"] = json!(call.id);
+            input["duration_ms"] = json!(elapsed.as_millis());
+            let stdin = format!("{input}\n");
+            let mut notes = Vec::new();
+            for handler in handlers {
+                if interrupt.is_set() {
+                    break;
+                }
+                let command = handler.command(&bash, &cwd, input["effort"]["level"].as_str());
+                // tool-use-hooks-print.json and posttooluse-additional-context-print.json
+                // leave failures, timeouts, other exits and unrecognized output uncovered.
+                // Run, ignore and continue, except for exit 2 recorded in
+                // user-tool-hook-inputs-and-matchers-print.json (hk-post-block).
+                if let Some(output) = handler.run(command, &stdin, &interrupt, false, &mut report) {
+                    notes.extend(post_note(&handler.command, &output));
+                }
+            }
+            notes
+        })
     }
 
     fn resolve_shell(&mut self) {
-        if !(self.startup.is_empty() && self.prompt.is_empty() && self.pre.is_empty()) {
+        if !(self.startup.is_empty()
+            && self.prompt.is_empty()
+            && self.pre.is_empty()
+            && self.post.is_empty())
+        {
             self.bash = tools::find_bash(|key| env::var(key).ok());
         }
     }
+}
+
+fn post_note(command: &str, output: &Output) -> Option<Message> {
+    let text = match output.status.code()? {
+        0 if !output.stdout_cut => {
+            let json: Value = serde_json::from_slice(&output.stdout).ok()?;
+            let specific = &json["hookSpecificOutput"];
+            if specific["hookEventName"] != "PostToolUse" {
+                return None;
+            }
+            let context = specific["additionalContext"]
+                .as_str()
+                .filter(|s| !s.is_empty())?;
+            format!("PostToolUse:Bash hook additional context: {context}")
+        }
+        2 if output.discarded == 0 && !output.stderr.is_empty() => {
+            let stderr = std::str::from_utf8(&output.stderr).ok()?;
+            format!("PostToolUse:Bash hook blocking error from command: \"{command}\": [{command}]: {stderr}")
+        }
+        _ => return None,
+    };
+    Some(Message::System(text))
 }
 
 fn add_groups(commands: &mut Vec<Handler>, groups: &Value, startup: bool) {
@@ -179,6 +251,84 @@ fn add_handlers(commands: &mut Vec<Handler>, group: &Value, matcher: &str) {
     }
 }
 
+impl Handler {
+    fn matches(&self, tool: &str) -> bool {
+        matches!(self.matcher.as_str(), "" | "*")
+            || self.matcher.split('|').any(|name| name == tool)
+    }
+
+    fn command(&self, bash: &Path, cwd: &Path, effort: Option<&str>) -> std::process::Command {
+        let mut command = tools::child_command(bash, None);
+        command
+            .args(["-c", &self.command])
+            .current_dir(cwd)
+            .env("RYUZI", "1")
+            .env("RYUZI_ENTRYPOINT", Entrypoint::Print.name())
+            .env(
+                "RYUZI_PROJECT_DIR",
+                cwd.to_string_lossy().replace('\\', "/"),
+            )
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(effort) = effort {
+            command.env("RYUZI_EFFORT", effort);
+        }
+        command
+    }
+
+    fn run(
+        &self,
+        command: std::process::Command,
+        stdin: &str,
+        interrupt: &Interrupt,
+        pre_tool: bool,
+        report: &mut dyn FnMut(Progress<'_>),
+    ) -> Option<Output> {
+        report(Progress::Started);
+        let output = match invoke(
+            command,
+            stdin.as_bytes(),
+            self.timeout,
+            interrupt,
+            pre_tool.then_some(&mut *report as &mut dyn FnMut(Progress<'_>)),
+        ) {
+            Ok(output) => output,
+            Err(error) => {
+                let timed_out = error.kind() == io::ErrorKind::TimedOut;
+                let outcome = if timed_out || error.kind() == io::ErrorKind::Interrupted {
+                    Outcome::Cancelled
+                } else {
+                    Outcome::Error
+                };
+                report(Progress::Finished {
+                    stdout: "",
+                    stderr: "",
+                    exit_code: 1,
+                    outcome,
+                });
+                if timed_out && pre_tool {
+                    report(Progress::TimedOut);
+                }
+                return None;
+            }
+        };
+        let exit_code = output.status.code().unwrap_or(1);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        report(Progress::Finished {
+            stdout: &String::from_utf8_lossy(&output.stdout),
+            stderr: &stderr,
+            exit_code,
+            outcome: if exit_code == 0 {
+                Outcome::Success
+            } else {
+                Outcome::Error
+            },
+        });
+        Some(output)
+    }
+}
+
 impl PromptHooks for Commands {
     fn run(
         &mut self,
@@ -186,8 +336,8 @@ impl PromptHooks for Commands {
         interrupt: &Interrupt,
         report: &mut dyn FnMut(Progress<'_>),
     ) -> Result<Responses, Blocked> {
-        for matcher in self.invalid.drain(..) {
-            report(Progress::InvalidMatcher(&matcher));
+        for (event, matcher) in self.invalid.drain(..) {
+            report(Progress::InvalidMatcher(event, &matcher));
         }
         let mut responses = Responses::default();
         let startup = matches!(input.hook, Hook::SessionStart);
@@ -196,7 +346,8 @@ impl PromptHooks for Commands {
             Hook::UserPromptSubmit { .. } => (&self.prompt, None),
             Hook::PreToolUse { call, .. } => (&self.pre, Some(call)),
         };
-        if handlers.is_empty() || interrupt.is_set() {
+        let post = tool.is_some_and(|call| call.name == "Bash" && !self.post.is_empty());
+        if (handlers.is_empty() && !post) || interrupt.is_set() {
             return Ok(responses);
         }
         let Some(bash) = &self.bash else {
@@ -204,6 +355,7 @@ impl PromptHooks for Commands {
             self.startup.clear();
             self.prompt.clear();
             self.pre.clear();
+            self.post.clear();
             report(Progress::NoShell);
             return Ok(responses);
         };
@@ -242,83 +394,44 @@ impl PromptHooks for Commands {
                 stdin["effort"] = json!({"level":effort});
                 stdin["hook_event_name"] = json!("PreToolUse");
                 stdin["tool_name"] = json!(call.name);
+                if post {
+                    responses.verdict.get_or_insert_default().after =
+                        Some(self.after(bash, input.cwd, stdin.clone(), interrupt.clone()));
+                }
                 stdin["tool_input"] = json!(call.input);
                 stdin["tool_use_id"] = json!(call.id);
                 None
             }
         };
+        let effort = stdin["effort"]["level"].as_str();
         let stdin = format!("{stdin}\n");
         for (index, handler) in handlers.iter().enumerate() {
             if let Some(call) = tool {
-                if !matches!(handler.matcher.as_str(), "" | "*")
-                    && !handler.matcher.split('|').any(|name| name == call.name)
-                {
+                if !handler.matches(&call.name) {
                     continue;
                 }
-                responses.verdict.get_or_insert(Verdict::Pass);
+                responses
+                    .verdict
+                    .get_or_insert_default()
+                    .before
+                    .get_or_insert(Verdict::Pass);
             }
             if interrupt.is_set() {
                 break;
             }
-            let mut command = tools::child_command(bash, None);
-            command
-                .args(["-c", &handler.command])
-                .current_dir(input.cwd)
-                .env("RYUZI", "1")
-                .env("RYUZI_ENTRYPOINT", Entrypoint::Print.name())
-                .env(
-                    "RYUZI_PROJECT_DIR",
-                    input.cwd.to_string_lossy().replace('\\', "/"),
-                )
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
+            let mut command = handler.command(bash, input.cwd, effort);
             if let Some(dir) = &env_dir {
                 command.env(
                     "RYUZI_ENV_FILE",
                     dir.join(format!("sessionstart-hook-{index}.sh")),
                 );
             }
-            report(Progress::Started);
-            let output = match invoke(
-                command,
-                stdin.as_bytes(),
-                handler.timeout,
-                interrupt,
-                tool.map(|_| &mut *report as &mut dyn FnMut(Progress<'_>)),
-            ) {
-                Ok(output) => output,
-                Err(error) => {
-                    let timed_out = error.kind() == io::ErrorKind::TimedOut;
-                    let outcome = if timed_out || error.kind() == io::ErrorKind::Interrupted {
-                        Outcome::Cancelled
-                    } else {
-                        Outcome::Error
-                    };
-                    report(Progress::Finished {
-                        stdout: "",
-                        stderr: "",
-                        exit_code: 1,
-                        outcome,
-                    });
-                    if timed_out && tool.is_some() {
-                        report(Progress::TimedOut);
-                    }
-                    continue;
-                }
+            let Some(output) = handler.run(command, &stdin, interrupt, tool.is_some(), report)
+            else {
+                continue;
             };
             let exit_code = output.status.code().unwrap_or(1);
             let stderr = String::from_utf8_lossy(&output.stderr);
-            report(Progress::Finished {
-                stdout: &String::from_utf8_lossy(&output.stdout),
-                stderr: &stderr,
-                exit_code,
-                outcome: if exit_code == 0 {
-                    Outcome::Success
-                } else {
-                    Outcome::Error
-                },
-            });
             if let Some(call) = tool {
                 let verdict = match exit_code {
                     2 => Verdict::Block(blocking_error(
@@ -337,15 +450,16 @@ impl PromptHooks for Commands {
                 // > pass and stopping only on block follow a reading of the comparator's
                 // code. Ryuzi runs hooks in sequence. The hooks started together in
                 // fixtures/extensions/pretooluse-two-hooks-and-timeout-print.json.
-                match (&responses.verdict, verdict) {
+                let before = &mut responses.verdict.get_or_insert_default().before;
+                match (&*before, verdict) {
                     (_, block @ Verdict::Block(_)) => {
-                        responses.verdict = Some(block);
+                        *before = Some(block);
                         break;
                     }
                     (Some(Verdict::Ask(_)), _)
                     | (Some(Verdict::Allow(Some(_))), Verdict::Allow(None))
                     | (_, Verdict::Pass) => {}
-                    (_, answer) => responses.verdict = Some(answer),
+                    (_, answer) => *before = Some(answer),
                 }
                 continue;
             }
@@ -810,7 +924,7 @@ mod tests {
                     }
                 })
                 .unwrap();
-            let actual = match &responses.verdict {
+            let actual = match &responses.verdict.as_ref().unwrap().before {
                 Some(Verdict::Block(reason)) if reason == "deny" => "deny",
                 Some(Verdict::Ask(reason)) if reason == "ask" => "ask",
                 Some(Verdict::Allow(None)) => "allow",
