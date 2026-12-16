@@ -22,6 +22,59 @@ fn root_help_in_a_fresh_pipe() {
     assert_text(&output.stdout, &ryuzi_help(&fixture));
 }
 
+/// `install`, `update` and `upgrade` are replaced by hand in this build: one line on stderr,
+/// nothing on stdout, exit 1, and the empty workspace and profile stay empty.
+#[test]
+fn install_update_and_upgrade_say_the_build_is_replaced_by_hand() {
+    const INSTALL: &str =
+        "ryuzi: this build has no installer. Fetch the executable by hand and put \
+                           it where you run it from.\n";
+    const UPDATE: &str = "ryuzi: this build has no updater. Fetch the new executable by hand and \
+                          put it in place of this one.\n";
+    let cases: [(&[&str], &str); 6] = [
+        (&["install"], INSTALL),
+        (&["install", "stable"], INSTALL),
+        (&["update"], UPDATE),
+        (&["update", "--foo"], UPDATE),
+        (&["upgrade"], UPDATE),
+        (&["upgrade", "--foo"], UPDATE),
+    ];
+
+    for (argv, stderr) in cases {
+        let dirs = common::FreshDirs::new();
+        let output = dirs
+            .command(argv)
+            .stdin(Stdio::piped())
+            .output()
+            .expect("launch the packaged binary with piped EOF");
+        assert_eq!(output.status.code(), Some(1), "{argv:?}");
+        assert_text(&output.stderr, stderr);
+        assert_text(&output.stdout, "");
+        assert_eq!(dirs.entries("workspace"), Vec::<String>::new(), "{argv:?}");
+        assert_eq!(dirs.entries("config"), Vec::<String>::new(), "{argv:?}");
+        dirs.assert_untouched();
+    }
+}
+
+/// `--help` and `-h` after `install`, `update` or `upgrade` keep the comparator's unsupported
+/// answer.
+#[test]
+fn install_update_and_upgrade_help_stays_unsupported_in_a_fresh_pipe() {
+    for argv in [
+        &["install", "--help"][..],
+        &["install", "-h"],
+        &["update", "--help"],
+        &["update", "-h"],
+        &["upgrade", "--help"],
+        &["upgrade", "-h"],
+    ] {
+        let output = common::run_in_fresh_pipe(argv);
+        assert_eq!(output.status.code(), Some(1), "{argv:?}");
+        assert_text(&output.stderr, "ryuzi: unsupported invocation\n");
+        assert_text(&output.stdout, "");
+    }
+}
+
 #[test]
 fn short_aliases_in_a_fresh_pipe() {
     let short_help = fixture("short-help.json");

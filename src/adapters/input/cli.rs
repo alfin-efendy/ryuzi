@@ -94,6 +94,10 @@ pub enum Invocation {
         plugin: String,
         scope: Scope,
     },
+    /// `install`: this build is fetched and replaced by hand, with no installer.
+    Install,
+    /// `update` or `upgrade`: this build is fetched and replaced by hand, with no updater.
+    Update,
     /// Not implemented yet; it must not report success.
     Unsupported,
 }
@@ -327,6 +331,12 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--version", "--help"] | ["--help", "--version"]) => version(false),
         Some(["--version", operand]) if !operand.starts_with('-') => version(false),
         Some(["--help" | "-h"]) => Ok(Invocation::Help),
+        Some(["install", rest @ ..]) if !matches!(rest, ["--help" | "-h"]) => {
+            Ok(Invocation::Install)
+        }
+        Some(["update" | "upgrade", rest @ ..]) if !matches!(rest, ["--help" | "-h"]) => {
+            Ok(Invocation::Update)
+        }
         Some(["combo", rest @ ..]) => Ok(Invocation::Combo(
             rest.iter().map(|arg| arg.to_string()).collect(),
         )),

@@ -505,6 +505,14 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Ok(Invocation::Install) => cli::refuse(
+            "ryuzi: this build has no installer. Fetch the executable by hand and put it where you run it from.",
+            1,
+        ),
+        Ok(Invocation::Update) => cli::refuse(
+            "ryuzi: this build has no updater. Fetch the new executable by hand and put it in place of this one.",
+            1,
+        ),
         Ok(Invocation::AuthStatus { text }) => {
             let chat = access_chat();
             let config = profile::data_dir();
