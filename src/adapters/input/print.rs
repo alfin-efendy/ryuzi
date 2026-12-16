@@ -117,6 +117,7 @@ pub struct ToolContext {
     effort: String,
     output: OutputFormat,
     include: bool,
+    mask: crate::application::chat::CredentialMask,
 }
 
 impl<P: FnOnce()> Configured<P> {
@@ -178,6 +179,7 @@ impl<P: FnOnce()> Configured<P> {
                     .unwrap_or_else(|| "medium".into()),
                 output,
                 include: options.include_hook_events,
+                mask: self.chat.credential_mask().clone(),
             });
         }
         if self.interrupt.is_set() {
@@ -404,13 +406,14 @@ impl<P: FnOnce()> Configured<P> {
                 Some(RecordDetail::Exit(path, mode)) => recorder.exited_plan(message, path, mode),
                 _ => recorder.message(message),
             },
-            &mut |call, mode| {
+            &mut |call, mode, child| {
                 let ctx = self.tool_context.as_ref()?;
                 let hook = Hook::PreToolUse {
                     call,
                     mode,
                     prompt_id: &ctx.prompt_id,
                     effort: &ctx.effort,
+                    child,
                 };
                 let input = Input {
                     session_id: &ctx.session,

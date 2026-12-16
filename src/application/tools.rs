@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::hooks::{self, Meta, Verdict};
+use super::hooks::{self, Completion, Meta, Verdict};
 use serde_json::{Map, Value};
 
 use crate::domain::action::{Content, ToolResult, ToolUse};
@@ -2890,7 +2890,7 @@ impl<E: Effects> Actions<E> {
     #[cfg(test)]
     fn run(&mut self, call: &ToolUse, grant: Grant, cancel: &Cancel) -> (ToolResult, Report) {
         let plan = self.judged().plan.clone();
-        self.run_with_plan(call, grant, cancel, &plan, || {})
+        self.run_with_plan(call, grant, cancel, &plan, || {}, None)
     }
 
     /// Runs `call`, which was allowed under `grant`, until it ends or `cancel` is set.
@@ -2901,6 +2901,7 @@ impl<E: Effects> Actions<E> {
         cancel: &Cancel,
         plan: &plan::Plan,
         protect_result: impl FnOnce(),
+        capture: Capture<'_>,
     ) -> (ToolResult, Report) {
         let ran =
             |content: String, is_error: Option<bool>| ToolResult::ran(&call.id, content, is_error);
@@ -3003,9 +3004,9 @@ impl<E: Effects> Actions<E> {
                     Err(error) => failed(error.to_string()),
                 }
             }
-            ("Read", Some(path)) => self.run_read(call, &path, grant),
-            ("Glob", _) => self.run_glob(call, grant),
-            ("Grep", _) => self.run_grep(call, grant),
+            ("Read", Some(path)) => self.run_read(call, &path, grant, capture),
+            ("Glob", _) => self.run_glob(call, grant, capture),
+            ("Grep", _) => self.run_grep(call, grant, capture),
             // An Edit of a file the Session never read runs as any other, its result without the
             // note that the file's state is current; replace_all says it replaced every occurrence
             // (fixtures/authorization/edit-write-remaining-print.json,
@@ -3301,7 +3302,13 @@ impl<E: Effects> Actions<E> {
     /// Runs a Read of the file at `path`: its lines from `offset` for `limit`, or the picture it
     /// holds. Failed Reads leave the Session's earlier file state alone
     /// (fixtures/context/read-tool-results-print.json and read-tool-results-more-print.json).
-    fn run_read(&mut self, call: &ToolUse, path: &Path, grant: Grant) -> (ToolResult, Report) {
+    fn run_read(
+        &mut self,
+        call: &ToolUse,
+        path: &Path,
+        grant: Grant,
+        capture: Capture<'_>,
+    ) -> (ToolResult, Report) {
         let failed = |text: String| (ToolResult::not_run(&call.id, text), Report::Refused);
         if let Some(text) = read::binary_error(path) {
             return failed(text);
@@ -3349,9 +3356,17 @@ impl<E: Effects> Actions<E> {
         // counts as a Read (fixtures/authorization/notebook-edit-more-print.json, expected.read,
         // readErrors and readLarge).
         let reading = if is_notebook {
-            match notebook::read(&bytes) {
-                Ok(text) if text.is_empty() => Reading::Text(NO_CELLS.to_owned()),
-                Ok(text) => Reading::Text(text),
+            match notebook::read_with_cells(&bytes) {
+                Ok((text, cells)) => {
+                    if let Some(slot) = capture {
+                        *slot = Some(Completion::Notebook(cells));
+                    }
+                    Reading::Text(if text.is_empty() {
+                        NO_CELLS.to_owned()
+                    } else {
+                        text
+                    })
+                }
                 Err(Unreadable::Invalid(text)) => return failed(text),
                 Err(Unreadable::TooLarge(size)) => {
                     return failed(format!(
@@ -3367,7 +3382,27 @@ impl<E: Effects> Actions<E> {
                 }
             }
         } else {
-            read::read(path, &bytes, offset, limit)
+            let mut text = None;
+            let wanted = capture.is_some();
+            let reading =
+                read::read_selected(path, &bytes, offset, limit, |lines, start, total| {
+                    text = wanted.then(|| Completion::Text {
+                        content: lines.join("\n"),
+                        start,
+                        count: lines.len(),
+                        total,
+                    });
+                });
+            if let Some(slot) = capture {
+                *slot = match &reading {
+                    Reading::Image(image) => Some(Completion::Image {
+                        media_type: image.media_type.clone(),
+                        size: bytes.len(),
+                    }),
+                    Reading::Text(_) => text,
+                };
+            }
+            reading
         };
         // Read showed the cells, so a subsequent text Edit cannot claim the whole JSON
         // is in context (authorization/notebook-edit-write-tools-print.json, UPPER.IPYNB).
@@ -3392,7 +3427,12 @@ impl<E: Effects> Actions<E> {
     /// Runs a Glob listing: the files its pattern matches, least recently modified first, at most
     /// 100 (fixtures/context/glob-tool-results-print.json). A folder given that is missing or not
     /// a folder is refused with the comparator's texts (static reading, chunk-apeq4vjx.js).
-    fn run_glob(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+    fn run_glob(
+        &mut self,
+        call: &ToolUse,
+        grant: Grant,
+        capture: Capture<'_>,
+    ) -> (ToolResult, Report) {
         let failed = |text: String| (ToolResult::not_run(&call.id, text), Report::Refused);
         let (target, pattern, at_target) = self.glob_target(call);
         let cwd = self.cwd();
@@ -3426,7 +3466,12 @@ impl<E: Effects> Actions<E> {
         match self.effects.find_files(&query) {
             Ok(mut found) => {
                 found.retain(|file| !self.read_denied(&file.path));
-                let text = search::glob_text(found, &cwd);
+                let total = found.len();
+                let mut names = Vec::new();
+                let text = search::glob_listing(found, &cwd, capture.as_ref().map(|_| &mut names));
+                if let Some(slot) = capture {
+                    *slot = Some(Completion::Files { names, total });
+                }
                 (
                     ToolResult::ran(&call.id, text, None),
                     Report::Ran {
@@ -3443,7 +3488,12 @@ impl<E: Effects> Actions<E> {
     /// Runs a Grep search and shapes its result for its mode
     /// (fixtures/context/grep-tool-results-print.json). A path given that is missing is refused
     /// with the comparator's text (static reading, chunk-apeq4vjx.js).
-    fn run_grep(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+    fn run_grep(
+        &mut self,
+        call: &ToolUse,
+        grant: Grant,
+        capture: Capture<'_>,
+    ) -> (ToolResult, Report) {
         let (call, note) = read_aliases(call);
         let call = &call;
         let failed = |text: String| (ToolResult::not_run(&call.id, text), Report::Refused);
@@ -3515,7 +3565,30 @@ impl<E: Effects> Actions<E> {
                     context: before > 0 || after > 0,
                     cwd: &cwd,
                 };
-                let text = search::grep_text(mode, &hits, paging, printing);
+                let text = match (mode, capture) {
+                    (search::Mode::Files, Some(slot)) => {
+                        let mut names = Vec::new();
+                        let text = search::files_text(&hits, paging, &cwd, Some(&mut names));
+                        *slot = Some(Completion::Files {
+                            names,
+                            total: hits.len(),
+                        });
+                        text
+                    }
+                    (_, capture) => {
+                        if let Some(slot) = capture {
+                            *slot = Some(Completion::Matches {
+                                mode: if mode == search::Mode::Content {
+                                    "content"
+                                } else {
+                                    "count"
+                                },
+                                names: search::matched_names(mode, &hits, &cwd),
+                            });
+                        }
+                        search::grep_text(mode, &hits, paging, printing)
+                    }
+                };
                 let text = match note {
                     Some(note) => format!("{text}\n\n{note}"),
                     None => text,
@@ -3960,11 +4033,13 @@ pub fn run_turn<E: Effects>(
         &mut |step, _| observe(step),
         cancel,
         record,
-        &mut |_, _| None,
+        &mut |_, _, _| None,
     )
 }
 
-type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode) -> Option<hooks::ToolHooks> + 'a;
+type Capture<'a> = Option<&'a mut Option<Completion<'static>>>;
+/// The hooks of a call, given its mode and whether a sub-agent made it.
+type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode, bool) -> Option<hooks::ToolHooks> + 'a;
 
 #[allow(clippy::too_many_arguments)]
 pub fn run_with_hooks<E: Effects>(
@@ -4121,6 +4196,7 @@ pub fn run_with_hooks<E: Effects>(
             let snapshot = actions.judged().clone();
             let hook_revision = snapshot.mode_revision;
             let mode = snapshot.shell_mode();
+            let child = matches!(snapshot.agents, agent::Scope::Child(_));
             let hooks::ToolHooks {
                 before: verdict,
                 after,
@@ -4128,7 +4204,7 @@ pub fn run_with_hooks<E: Effects>(
             } = if cancel.stopped() {
                 None
             } else {
-                before(call, mode)
+                before(call, mode, child)
             }
             .unwrap_or_default();
             // A hook allow can settle a call before dontAsk refuses it. Plan
@@ -4136,7 +4212,7 @@ pub fn run_with_hooks<E: Effects>(
             // measurement n98, evidence 70aa0bac).
             let verdict = verdict.filter(|v| mode != Mode::Plan || !matches!(v, Verdict::Allow(_)));
             let mut duration = Duration::ZERO;
-            let child = matches!(snapshot.agents, agent::Scope::Child(_));
+            let mut selection = None;
             let mut meta = Meta::Ordinary;
             // A call that ended before its check was read leaves no mark for the next one.
             actions.dangerous_removal = false;
@@ -4393,7 +4469,8 @@ pub fn run_with_hooks<E: Effects>(
                         send(TurnRequest::WebFetch(prompt))
                     })
                 } else {
-                    actions.run_with_plan(call, grant, cancel, &plan, protect_result)
+                    let capture = after.as_ref().filter(|_| !child).map(|_| &mut selection);
+                    actions.run_with_plan(call, grant, cancel, &plan, protect_result, capture)
                 };
                 if let Some(started) = started {
                     duration = started.elapsed();
@@ -4460,17 +4537,23 @@ pub fn run_with_hooks<E: Effects>(
             }
             #[cfg(test)]
             cancel.pause_step(ToolStep::Recorded);
-            // Only completed foreground Bash successes have a recorded tool_response.
-            if let (
-                Some(after),
-                Report::Ran {
-                    shell: Some(run), ..
-                },
-                crate::domain::action::Outcome::Ran(Some(false)),
-            ) = (after, &report, answered.outcome)
-            {
-                let progress = post_progress.unwrap_or_else(|| Box::new(|_| {}));
-                post_notes.extend(after(call, run, duration, progress));
+            if let (Some(after), Report::Ran { shell, change, .. }) = (after, &report) {
+                use crate::domain::action::Outcome::Ran;
+                let completion = match (shell, change, answered.outcome) {
+                    (Some(run), _, Ran(Some(false))) => Some(Completion::Bash(run)),
+                    (Some(run), _, Ran(Some(true)))
+                        if !child && !run.timed_out && run.code.is_some() =>
+                    {
+                        Some(Completion::Failure(&answered.content))
+                    }
+                    (_, Some(change), Ran(None)) if !child => Some(Completion::Change(change)),
+                    (_, _, Ran(None)) => selection,
+                    _ => None,
+                };
+                if let Some(completion) = completion {
+                    let progress = post_progress.unwrap_or_else(|| Box::new(|_, _| {}));
+                    post_notes.extend(after(call, completion, duration, progress));
+                }
             }
             observe(Step::Answered(call, &answered, &report), meta);
             drop(committing);
@@ -4628,7 +4711,7 @@ mod tests {
             },
             &Cancel::default(),
             &mut |_, _| Ok(()),
-            &mut |_, _| {
+            &mut |_, _, _| {
                 Some(hooks::ToolHooks {
                     before: verdict.take(),
                     ..Default::default()
@@ -5375,7 +5458,7 @@ mod tests {
             &mut |step, _| assert!(!matches!(step, Step::Running(_))),
             &Cancel::default(),
             &mut |_, _| Ok(()),
-            &mut |_, mode| {
+            &mut |_, mode, _| {
                 assert_eq!(mode, Mode::Default);
                 judged(&shared).cycle_to(Mode::Plan);
                 Some(hooks::ToolHooks {
@@ -5550,7 +5633,7 @@ mod tests {
             },
             &Cancel::default(),
             &mut Vec::new(),
-            &mut |_, _| None,
+            &mut |_, _, _| None,
         )
         .unwrap();
         assert_eq!(
@@ -5642,7 +5725,7 @@ mod tests {
             &mut |_, _| {},
             &Cancel::default(),
             &mut |_, _| Ok(()),
-            &mut |_, _| {
+            &mut |_, _, _| {
                 Some(hooks::ToolHooks {
                     before: Some(Verdict::Allow(Some(serde_json::json!("bad")))),
                     ..Default::default()

@@ -14,11 +14,7 @@ fn logged(dirs: &FreshDirs) -> Vec<Value> {
         .collect()
 }
 
-fn compare_inputs(dirs: &FreshDirs, replay: &Replay, expected: &[Value]) {
-    let actual = logged(dirs);
-    assert_eq!(actual.len(), expected.len());
-    let prompt = &actual[0]["prompt_id"];
-    assert_eq!(prompt.as_str().unwrap().len(), 36);
+fn transcript(dirs: &FreshDirs, replay: &Replay) -> std::path::PathBuf {
     let session = &replay.result()["session_id"];
     let path = dirs.dir("config").join(
         dirs.entries("config")
@@ -26,7 +22,23 @@ fn compare_inputs(dirs: &FreshDirs, replay: &Replay, expected: &[Value]) {
             .find(|p| p.ends_with(&format!("{}.jsonl", session.as_str().unwrap())))
             .unwrap(),
     );
-    let path: std::path::PathBuf = path.components().collect();
+    path.components().collect()
+}
+
+fn journal_results(journal: &[Value]) -> Vec<&str> {
+    journal
+        .iter()
+        .filter_map(|row| row["message"]["content"][0]["tool_use_id"].as_str())
+        .collect()
+}
+
+fn compare_inputs(dirs: &FreshDirs, replay: &Replay, expected: &[Value]) {
+    let actual = logged(dirs);
+    assert_eq!(actual.len(), expected.len());
+    let prompt = &actual[0]["prompt_id"];
+    assert_eq!(prompt.as_str().unwrap().len(), 36);
+    let session = &replay.result()["session_id"];
+    let path = transcript(dirs, replay);
     for (input, mut expected) in actual.iter().zip(expected.iter().cloned()) {
         expected["prompt_id"] = prompt.clone();
         expected["session_id"] = session.clone();
@@ -492,6 +504,11 @@ fn two_calls_in_one_reply() {
         .filter(|r| r["type"] == "user" || r["hook_event"] == "PostToolUse")
         .collect();
     assert_eq!(events.len(), 6);
+    let journal = lines(&fs::read_to_string(transcript(&dirs, &replay)).unwrap());
+    assert_eq!(journal_results(&journal), ["first", "second"]);
+    assert!(journal
+        .iter()
+        .all(|row| row["attachment"]["hookName"].is_null()));
     for (i, (id, text)) in [("first", "one"), ("second", "two")]
         .into_iter()
         .enumerate()
@@ -506,4 +523,412 @@ fn two_calls_in_one_reply() {
         assert_eq!(group[0]["hook_id"], group[1]["hook_id"]);
         assert_eq!(group[2]["message"]["content"][0]["tool_use_id"], id);
     }
+}
+
+const SINGLE: &str = include_str!("../../fixtures/extensions/posttooluse-other-tools-print.json");
+const DOUBLE: &str =
+    include_str!("../../fixtures/extensions/posttooluse-two-tool-calls-print.json");
+
+fn recorded(source: &str, name: &str) {
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    let fixture: Value = serde_json::from_str(source).unwrap();
+    let local = &fixture["contributions"]["workspace"][".claude/settings.local.json"];
+    let local = serde_json::from_str(local.as_str().unwrap()).unwrap();
+    workspace_settings(&dirs, LOCAL, &local);
+    let case = fixture["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap();
+    let workspace = &case["contributions"]["workspace"];
+    for (file, source) in workspace.as_object().unwrap() {
+        fs::write(dirs.workspace.join(file), source.as_str().unwrap()).unwrap();
+    }
+    let root = json!(dirs.workspace).to_string();
+    let expect: Value = serde_json::from_str(
+        &case["expect"]
+            .to_string()
+            .replace(r"{ws}\\", if cfg!(windows) { r"{ws}\\" } else { "{ws}/" })
+            .replace("{ws}", &root[1..root.len() - 1]),
+    )
+    .unwrap();
+    let profile = &case["contributions"]["profile"]["settings.json"];
+    let mut settings: Value = serde_json::from_str(profile.as_str().unwrap()).unwrap();
+    for (event, groups) in settings["hooks"].as_object_mut().unwrap() {
+        let mut body = String::from("cat >> logged\n");
+        if name == "pt-context" {
+            let output = expect["hookRuns"][0]["stdout"].as_str().unwrap();
+            body.push_str(&format!("printf '%s\\r\\n' '{}'\n", output.trim_end()));
+        }
+        groups[0]["hooks"][0] = script(&dirs, event, &body);
+    }
+    let mut inputs: Vec<_> = expect["hookRuns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|run| run["stdinJson"].clone())
+        .collect();
+    let mut calls = Vec::new();
+    if name == "pt-fail-edit" {
+        calls.push((
+            "Edit",
+            "tu_pt_fe_1",
+            json!({"file_path":dirs.workspace.join("missing.txt"),"old_string":"a","new_string":"b"}),
+        ));
+    } else if name == "pt-matcher-miss" {
+        calls.push(("Bash", "tu_pt_mm_1", json!({"command":"true"})));
+    }
+    for input in &inputs {
+        let mut args = input["tool_input"].clone();
+        args.as_object_mut().unwrap().remove("replace_all");
+        calls.push((
+            input["tool_name"].as_str().unwrap(),
+            input["tool_use_id"].as_str().unwrap(),
+            args,
+        ));
+    }
+    let replay = execute_with(
+        &dirs,
+        &settings,
+        &calls,
+        &[],
+        "include",
+        Options {
+            prompt: case["argv"][1].as_str().unwrap(),
+            model: Some("claude-opus-5-5"),
+            reply: "Done.",
+        },
+    );
+    assert_eq!(replay.stderr, "");
+    assert_eq!(expect["providerRequests"], replay.bodies.len());
+    let journal = lines(&fs::read_to_string(transcript(&dirs, &replay)).unwrap());
+    let ids: Vec<_> = calls.iter().map(|(_, id, _)| *id).collect();
+    assert_eq!(journal_results(&journal), ids);
+    if inputs.is_empty() {
+        assert!(!dirs.workspace.join("logged").exists());
+    } else {
+        if name == "pt-glob" {
+            let ms = &logged(&dirs)[0]["tool_response"]["durationMs"];
+            assert!(ms.is_u64());
+            inputs[0]["tool_response"]["durationMs"] = ms.clone();
+        }
+        if name == "pt-notebook" {
+            inputs[1]["tool_response"]["original_file"] = workspace["nb.ipynb"].clone();
+        }
+        compare_inputs(&dirs, &replay, &inputs);
+    }
+    check_stream(&replay, &expect);
+    check_results(&replay, &expect, name);
+    check_journal(&replay, &expect, &journal);
+}
+
+fn check_stream(replay: &Replay, expect: &Value) {
+    let sequence: Vec<_> = replay
+        .records
+        .iter()
+        .map(|row| match row["type"].as_str().unwrap() {
+            kind @ ("system" | "result") => format!("{kind}/{}", row["subtype"].as_str().unwrap()),
+            kind => kind.to_owned(),
+        })
+        .collect();
+    assert_eq!(json!(sequence), expect["stdoutSequence"]);
+    for pair in expect["stdoutHookRecords"].as_array().unwrap() {
+        let at = pair["indexes"][0].as_u64().unwrap() as usize - 1;
+        let start = &replay.records[at];
+        let response = &replay.records[at + 1];
+        let head = ["type", "subtype", "hook_id", "hook_name", "hook_event"];
+        let tail = ["uuid", "session_id", "written_at"];
+        let output = ["output", "stdout", "stderr", "exit_code", "outcome"];
+        assert_eq!(keys(start), [&head[..], &tail].concat());
+        assert_eq!(keys(response), [&head[..], &output, &tail].concat());
+        assert!(start["hook_id"].is_string());
+        assert_eq!(start["hook_id"], response["hook_id"]);
+        for key in ["hook_name", "hook_event"] {
+            assert_eq!(start[key], pair[key]);
+        }
+        for (key, value) in pair.as_object().unwrap() {
+            if key != "indexes" {
+                assert_eq!(&response[key], value);
+            }
+        }
+    }
+    for (key, value) in expect["resultRecord"].as_object().unwrap() {
+        assert_eq!(&replay.result()[key], value);
+    }
+}
+
+fn check_results(replay: &Replay, expect: &Value, name: &str) {
+    for (i, request) in expect["toolResults"].as_array().unwrap().iter().enumerate() {
+        let messages = &replay.bodies[i + 1]["messages"];
+        for (j, result) in request["results"].as_array().unwrap().iter().enumerate() {
+            let actual = &messages[3 + 2 * j]["content"][0];
+            if result.is_string() {
+                assert_eq!(actual["is_error"], false);
+                assert_eq!(actual["content"], "(Bash completed with no output)");
+            } else {
+                assert_eq!(actual["tool_use_id"], result["tool_use_id"]);
+                if result["is_error"] == true {
+                    assert_eq!(actual["is_error"], true);
+                } else {
+                    assert!(actual.get("is_error").is_none());
+                }
+                // Keep Ryuzi's existing tool results, including the file-state
+                // suffix and the single text result for a notebook Read.
+                let expected = match (name, j) {
+                    ("pt-notebook", 0) => json!("<cell id=\"cell-1\">x = 1</cell id=\"cell-1\">"),
+                    ("pt-notebook", _) => json!("Updated cell cell-1 with x = 2"),
+                    ("pt-write" | "pt-context", _) | ("pt-edit" | "pt-matcher-miss", 1) => {
+                        let text = result["content"].as_str().unwrap();
+                        json!(format!("{text} (file state is current in your context — no need to Read it back)"))
+                    }
+                    _ => result["content"].clone(),
+                };
+                assert_eq!(actual["content"], expected);
+            }
+        }
+    }
+}
+
+// The recorded context case keeps two attachment records. Ryuzi keeps its one
+// system message record for every tool; that difference is left open.
+fn check_journal(replay: &Replay, expect: &Value, journal: &[Value]) {
+    assert!(journal
+        .iter()
+        .all(|row| row["attachment"]["hookName"].is_null()));
+    let notes: Vec<_> = journal
+        .iter()
+        .filter(|row| row["type"] == "system" && row["subtype"] == "message")
+        .filter(|row| {
+            row["content"]
+                .as_str()
+                .is_some_and(|text| text.contains(" hook additional context: "))
+        })
+        .collect();
+    if expect.get("contextHit").is_none() {
+        assert!(notes.is_empty());
+        return;
+    }
+    let messages = &replay.bodies[1]["messages"];
+    assert_eq!(messages[4]["role"], "system");
+    assert_eq!(
+        messages[4]["content"][0]["text"],
+        expect["contextHit"]["text"]
+    );
+    assert_eq!(
+        messages[4]["content"][0]["cache_control"]["type"],
+        "ephemeral"
+    );
+    assert!(messages[3]["content"][0].get("cache_control").is_none());
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0]["content"], expect["contextHit"]["text"]);
+    let result = journal
+        .iter()
+        .find(|row| row["message"]["content"][0]["tool_use_id"] == "tu_pt_ctx_1")
+        .unwrap();
+    assert_eq!(notes[0]["parentUuid"], result["uuid"]);
+}
+
+// Every trusted source runs PostToolUse and PostToolUseFailure as PreToolUse runs.
+#[test]
+fn project_and_plugin_hooks_after_write_and_a_failed_bash() {
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    let log = |name: &str| script(&dirs, name, &format!("cat >> {name}\n"));
+    let allow = json!({"permissions":{"allow":["Write","Bash"]}});
+    workspace_settings(&dirs, LOCAL, &allow);
+    let project = json!({"hooks":{
+        "PostToolUse":[{"matcher":"Write","hooks":[log("project")]}],
+        "PostToolUseFailure":[{"matcher":"Bash","hooks":[log("failure")]}]
+    }});
+    workspace_settings(&dirs, PROJECT, &project);
+    let root = dirs.workspace.join("plugin folder");
+    crate::common::plugin::write_plugin(&root, "valid");
+    let body = dirs.harness().join("plugin.sh");
+    fs::write(&body, "cat >> plugin\n").unwrap();
+    let handler = json!({"type":"command","command":exec_bash(),"args":[forward(&body)]});
+    let hooks = json!({"hooks":{"PostToolUse":[{"matcher":"Write","hooks":[handler]}]}});
+    fs::write(root.join("hooks/hooks.json"), hooks.to_string()).unwrap();
+    let file = dirs.workspace.join("new.txt");
+    let replay = execute_with(
+        &dirs,
+        &json!({}),
+        &[
+            (
+                "Write",
+                "tu_write",
+                json!({"file_path":file,"content":"x\n"}),
+            ),
+            ("Bash", "tu_false", json!({"command":"false"})),
+        ],
+        &["--plugin-dir", "./plugin folder"],
+        "include",
+        Options {
+            prompt: "Write, then fail.",
+            model: Some("claude-opus-5-5"),
+            reply: "Done.",
+        },
+    );
+    assert_eq!(replay.stderr, "");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "x\n");
+    let read = |name: &str| lines(&fs::read_to_string(dirs.workspace.join(name)).unwrap());
+    for name in ["project", "plugin"] {
+        let inputs = read(name);
+        assert_eq!(inputs.len(), 1, "{name}");
+        assert_eq!(inputs[0]["hook_event_name"], "PostToolUse");
+        assert_eq!(inputs[0]["tool_use_id"], "tu_write");
+        assert_eq!(inputs[0]["tool_response"]["type"], "create");
+    }
+    let failures = read("failure");
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0]["hook_event_name"], "PostToolUseFailure");
+    assert_eq!(failures[0]["tool_use_id"], "tu_false");
+    assert_eq!(failures[0]["is_interrupt"], false);
+}
+
+#[test]
+fn untrusted_project_post_hooks_withheld() {
+    let dirs = FreshDirs::new();
+    let handler = json!({"type":"command","command":"echo ran >> project"});
+    let project = json!({"hooks":{
+        "PostToolUse":[{"matcher":"Write","hooks":[handler]}],
+        "PostToolUseFailure":[{"hooks":[handler]}]
+    }});
+    workspace_settings(&dirs, PROJECT, &project);
+    let file = dirs.workspace.join("new.txt");
+    let replay = execute(
+        &dirs,
+        &json!({}),
+        &[(
+            "Write",
+            "tu_write",
+            json!({"file_path":file,"content":"x\n"}),
+        )],
+        &["--allowedTools", "Write"],
+        "include",
+    );
+    assert_eq!(replay.stderr, notice(&dirs, 2, PROJECT));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "x\n");
+    assert!(!dirs.workspace.join("project").exists());
+    assert!(!replay
+        .records
+        .iter()
+        .any(|record| record["subtype"] == "hook_started"));
+}
+
+// Unrecorded forms: the recorded Grep members for content and count mode, and an
+// image's type, path and size without its bytes.
+#[test]
+fn grep_modes_and_an_image_read_run_the_hook_once_each() {
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDATx\x9cc\0\x01\0\0\x05\0\x01\r\n-\xb4\0\0\0\0IEND\xaeB`\x82";
+    let dirs = FreshDirs::new();
+    fs::create_dir(dirs.workspace.join("sub")).unwrap();
+    fs::write(dirs.workspace.join("sub/a.txt"), "needle\n").unwrap();
+    let image = dirs.workspace.join("dot.png");
+    fs::write(&image, PNG).unwrap();
+    let hook = script(&dirs, "post", "cat >> logged\n");
+    let settings = json!({"hooks":{"PostToolUse":[{"matcher":"Grep|Read","hooks":[hook]}]}});
+    let grep = |mode: &str| json!({"pattern":"needle","path":"sub","output_mode":mode});
+    let replay = execute_with(
+        &dirs,
+        &settings,
+        &[
+            ("Grep", "tu_content", grep("content")),
+            ("Grep", "tu_count", grep("count")),
+            ("Read", "tu_image", json!({"file_path":image})),
+        ],
+        &[],
+        "include",
+        Options {
+            prompt: "Search, then look.",
+            model: Some("claude-opus-5-5"),
+            reply: "Done.",
+        },
+    );
+    assert_eq!(replay.stderr, "");
+    let inputs = logged(&dirs);
+    let ids: Vec<_> = inputs
+        .iter()
+        .map(|input| input["tool_use_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["tu_content", "tu_count", "tu_image"]);
+    for (input, mode) in inputs.iter().zip(["content", "count"]) {
+        let response = &input["tool_response"];
+        assert_eq!(
+            keys(response),
+            ["mode", "filenames", "numFiles", "totalFiles"]
+        );
+        assert_eq!(response["mode"], mode);
+        assert_eq!(response["numFiles"], 1);
+        assert_eq!(response["totalFiles"], 1);
+        let name = response["filenames"][0].as_str().unwrap();
+        assert!(name.ends_with("a.txt"), "{name}");
+    }
+    assert_eq!(
+        inputs[2]["tool_response"],
+        json!({"type":"image","file":{"type":"image/png","filePath":image,"originalSize":PNG.len()}})
+    );
+    let text = fs::read_to_string(dirs.workspace.join("logged")).unwrap();
+    assert!(!text.contains("iVBOR"));
+}
+
+#[test]
+fn pt_write() {
+    recorded(SINGLE, "pt-write");
+}
+
+#[test]
+fn pt_read() {
+    recorded(SINGLE, "pt-read");
+}
+
+#[test]
+fn pt_glob() {
+    recorded(SINGLE, "pt-glob");
+}
+
+#[test]
+fn pt_grep() {
+    recorded(SINGLE, "pt-grep");
+}
+
+#[test]
+fn pt_bash_true() {
+    recorded(SINGLE, "pt-bash-true");
+}
+
+#[test]
+fn pt_bash_mkdir() {
+    recorded(SINGLE, "pt-bash-mkdir");
+}
+
+#[test]
+fn pt_fail_edit() {
+    recorded(SINGLE, "pt-fail-edit");
+}
+
+#[test]
+fn pt_fail_bash() {
+    recorded(SINGLE, "pt-fail-bash");
+}
+
+#[test]
+fn pt_context() {
+    recorded(SINGLE, "pt-context");
+}
+
+#[test]
+fn pt_edit() {
+    recorded(DOUBLE, "pt-edit");
+}
+
+#[test]
+fn pt_notebook() {
+    recorded(DOUBLE, "pt-notebook");
+}
+
+#[test]
+fn pt_matcher_miss() {
+    recorded(DOUBLE, "pt-matcher-miss");
 }

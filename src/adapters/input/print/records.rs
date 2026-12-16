@@ -350,7 +350,13 @@ impl Records {
                         ("stderr", string("")),
                         ("interrupted", run.interrupted.to_string()),
                         ("isImage", "false".to_owned()),
-                        ("noOutputExpected", run.output.trim().is_empty().to_string()),
+                        (
+                            "noOutputExpected",
+                            tools::bash::no_output_expected(
+                                call.text("command").unwrap_or_default(),
+                            )
+                            .to_string(),
+                        ),
                     ]),
                     None => string(&result.content),
                 };
@@ -836,15 +842,44 @@ pub(super) fn hook<'a>(
     hook_writer(output, include, session, name, event, tool_id)
 }
 
-pub(super) fn post_tool(ctx: &super::ToolContext, call: &ToolUse) -> impl FnMut(Progress<'_>) {
-    hook_writer(
-        ctx.output,
-        ctx.include,
-        ctx.session.clone(),
-        format!("PostToolUse:{}", call.name),
-        "PostToolUse",
-        "",
-    )
+pub(super) fn post_tool(
+    ctx: &super::ToolContext,
+    call: &ToolUse,
+) -> impl FnMut(&'static str, Progress<'_>) {
+    let writer = |event| {
+        hook_writer(
+            ctx.output,
+            ctx.include,
+            ctx.session.clone(),
+            format!("{event}:{}", call.name),
+            event,
+            "",
+        )
+    };
+    let mut success = writer("PostToolUse");
+    let mut failure = writer("PostToolUseFailure");
+    let mask = ctx.mask.clone();
+    move |event, progress| {
+        let report = if event == "PostToolUseFailure" {
+            &mut failure
+        } else {
+            &mut success
+        };
+        match progress {
+            Progress::Finished {
+                stdout,
+                stderr,
+                exit_code,
+                outcome,
+            } => report(Progress::Finished {
+                stdout: &mask.redact(stdout),
+                stderr: &mask.redact(stderr),
+                exit_code,
+                outcome,
+            }),
+            _ => report(progress),
+        }
+    }
 }
 
 fn hook_writer<'a>(

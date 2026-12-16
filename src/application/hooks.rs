@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::retry::Interrupt;
-use super::tools::{conform, Check, Report, ShellRun, TOOLS};
+use super::tools::{conform, Change, Check, Report, ShellRun, TOOLS};
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::permission::{Ask, Mode};
 use crate::domain::session::Message;
@@ -133,6 +133,8 @@ pub enum Hook<'a> {
         mode: Mode,
         effort: &'a str,
         call: &'a ToolUse,
+        /// A sub-agent's call, whose PostToolUse covers a completed Bash call only.
+        child: bool,
     },
 }
 
@@ -195,9 +197,38 @@ pub struct ToolHooks {
     pub post_progress: Option<PostProgress>,
 }
 
-pub type PostProgress = Box<dyn FnMut(Progress<'_>) + Send>;
+/// A completed call. Read and search keep their selected data before it is
+/// formatted for the Model. Changes and shell runs already live in the report.
+pub enum Completion<'a> {
+    Bash(&'a ShellRun),
+    Failure(&'a str),
+    Change(&'a Change),
+    Text {
+        content: String,
+        start: usize,
+        count: usize,
+        total: usize,
+    },
+    Notebook(Value),
+    /// A picture: its media type and size in bytes, never the bytes themselves.
+    Image {
+        media_type: String,
+        size: usize,
+    },
+    Files {
+        names: Vec<String>,
+        total: usize,
+    },
+    /// Grep in content or count mode: the files with a match.
+    Matches {
+        mode: &'static str,
+        names: Vec<String>,
+    },
+}
+
+pub type PostProgress = Box<dyn FnMut(&'static str, Progress<'_>) + Send>;
 pub type AfterTool =
-    Box<dyn FnOnce(&ToolUse, &ShellRun, Duration, PostProgress) -> Vec<Message> + Send>;
+    Box<dyn FnOnce(&ToolUse, Completion<'_>, Duration, PostProgress) -> Vec<Message> + Send>;
 
 pub trait PromptHooks {
     fn run(

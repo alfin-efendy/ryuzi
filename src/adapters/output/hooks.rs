@@ -15,10 +15,12 @@ use super::{
     plugins, profile, settings, tools,
 };
 use crate::application::hooks::{
-    AfterTool, Blocked, Context, Hook, Input, Outcome, Progress, PromptHooks, Responses, Verdict,
+    AfterTool, Blocked, Completion, Context, Hook, Input, Outcome, Progress, PromptHooks,
+    Responses, Verdict,
 };
 use crate::application::retry::Interrupt;
-use crate::application::tools::bash;
+use crate::application::tools::{bash, Change};
+use crate::domain::action::ToolUse;
 use crate::domain::plugin::{name, Inventory};
 use crate::domain::session::Message;
 
@@ -43,6 +45,7 @@ pub struct Commands {
     prompt: Vec<Handler>,
     pre: Vec<Handler>,
     post: Vec<Handler>,
+    failure: Vec<Handler>,
     invalid: Vec<(&'static str, String)>,
     bash: Option<std::path::PathBuf>,
 }
@@ -96,6 +99,7 @@ impl Commands {
                         "UserPromptSubmit",
                         "PreToolUse",
                         "PostToolUse",
+                        "PostToolUseFailure",
                     ]
                     .into_iter()
                     .filter_map(|event| settings["hooks"][event].as_array())
@@ -143,6 +147,7 @@ impl Commands {
             ("UserPromptSubmit", &mut self.prompt),
             ("PreToolUse", &mut self.pre),
             ("PostToolUse", &mut self.post),
+            ("PostToolUseFailure", &mut self.failure),
         ] {
             for group in settings["hooks"][event].as_array().into_iter().flatten() {
                 // Inline shell hooks are registered only for SessionStart.
@@ -179,26 +184,32 @@ impl Commands {
                 }
             }
         }
-        // All three recordings cover only Bash for PostToolUse.
-        self.post.retain(|handler| handler.matches("Bash"));
     }
 
-    fn after(&self, cwd: &Path, mut input: Value, interrupt: Interrupt) -> AfterTool {
-        let handlers = self.post.clone();
+    fn after(&self, cwd: &Path, input: Value, interrupt: Interrupt) -> AfterTool {
+        let Some(tool) = input["tool_name"].as_str() else {
+            return Box::new(|_, _, _, _| Vec::new());
+        };
+        let matching = |handlers: &[Handler]| {
+            handlers
+                .iter()
+                .filter(|h| h.matches(tool))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let success = matching(&self.post);
+        let failure = matching(&self.failure);
         let bash = self.bash.clone();
         let cwd = cwd.to_owned();
-        Box::new(move |call, run, elapsed, mut report| {
-            input["hook_event_name"] = json!("PostToolUse");
-            input["tool_input"] = json!(call.input);
-            // Ryuzi joins shell output, so stderr stays empty. noOutputExpected is true exactly when output is empty.
-            // Only true without output (tool-use-hooks-print) and false with output (posttooluse-additional-context-print, user-tool-hook-inputs-and-matchers-print) are recorded.
-            input["tool_response"] = json!({
-                "stdout":run.output.trim_end_matches(['\n','\r']), "stderr":"",
-                "interrupted":run.interrupted, "isImage":false,
-                "noOutputExpected":run.output.trim().is_empty()
-            });
-            input["tool_use_id"] = json!(call.id);
-            input["duration_ms"] = json!(elapsed.as_millis());
+        Box::new(move |call, result, elapsed, mut report| {
+            let (event, handlers) = match result {
+                Completion::Failure(_) => ("PostToolUseFailure", failure),
+                _ => ("PostToolUse", success),
+            };
+            if handlers.is_empty() {
+                return Vec::new();
+            }
+            let input = post_input(input, call, result, elapsed);
             let stdin = format!("{input}\n");
             let mut notes = Vec::new();
             for handler in handlers {
@@ -207,12 +218,11 @@ impl Commands {
                 }
                 let command =
                     handler.command(bash.as_deref(), &cwd, input["effort"]["level"].as_str());
-                // tool-use-hooks-print.json and posttooluse-additional-context-print.json
-                // leave failures, timeouts, other exits and unrecognized output uncovered.
-                // Run, ignore and continue, except for exit 2 recorded in
-                // user-tool-hook-inputs-and-matchers-print.json (hk-post-block).
-                if let Some(output) = handler.run(command, &stdin, &interrupt, false, &mut report) {
-                    notes.extend(post_note(&handler.command, &output));
+                let output = handler.run(command, &stdin, &interrupt, false, &mut |progress| {
+                    report(event, progress)
+                });
+                if let Some(output) = output.filter(|_| event == "PostToolUse") {
+                    notes.extend(post_note(call, &handler.command, &output));
                 }
             }
             notes
@@ -228,17 +238,150 @@ impl Commands {
     }
 
     fn resolve_shell(&mut self) {
-        if [&self.startup, &self.prompt, &self.pre, &self.post]
-            .into_iter()
-            .flatten()
-            .any(|h| h.args.is_none())
+        if [
+            &self.startup,
+            &self.prompt,
+            &self.pre,
+            &self.post,
+            &self.failure,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|h| h.args.is_none())
         {
             self.bash = tools::find_bash(|key| env::var(key).ok());
         }
     }
 }
 
-fn post_note(command: &str, output: &Output) -> Option<Message> {
+// posttooluse-other-tools-print.json and posttooluse-two-tool-calls-print.json.
+// Replacing the event in place keeps it ahead of tool_name, as in PreToolUse.
+fn post_input(
+    mut input: Value,
+    call: &ToolUse,
+    result: Completion<'_>,
+    elapsed: Duration,
+) -> Value {
+    input["tool_input"] = json!(call.input);
+    if let Completion::Failure(error) = result {
+        input["hook_event_name"] = json!("PostToolUseFailure");
+        input["tool_use_id"] = json!(call.id);
+        input["error"] = json!(error);
+        input["is_interrupt"] = json!(false);
+    } else {
+        input["hook_event_name"] = json!("PostToolUse");
+        input["tool_response"] = match result {
+            Completion::Bash(run) => json!({
+                "stdout":run.output.trim_end_matches(['\n','\r']), "stderr":"",
+                "interrupted":run.interrupted, "isImage":false,
+                "noOutputExpected":bash::no_output_expected(call.text("command").unwrap_or_default())
+            }),
+            Completion::Text {
+                content,
+                start,
+                count,
+                total,
+            } => json!({
+                "type":"text","file":{"filePath":call.file_path(),"content":content,
+                "numLines":count,"startLine":start,"totalLines":total}
+            }),
+            Completion::Notebook(cells) => json!({
+                "type":"notebook","file":{"filePath":call.file_path(),"cells":cells}
+            }),
+            // Unrecorded. Only the type, path and size, never the picture's bytes.
+            Completion::Image { media_type, size } => json!({
+                "type":"image","file":{"type":media_type,"filePath":call.file_path(),"originalSize":size}
+            }),
+            Completion::Files { names, total } if call.name == "Glob" => json!({
+                "filenames":names,"durationMs":elapsed.as_millis(),"numFiles":names.len(),
+                "truncated":names.len()<total,"totalMatches":total,"countIsComplete":true
+            }),
+            Completion::Files { names, total } => json!({
+                "mode":"files_with_matches","filenames":names,"numFiles":names.len(),"totalFiles":total
+            }),
+            // Unrecorded. The recorded Grep members, for the files with a match.
+            Completion::Matches { mode, names } => json!({
+                "mode":mode,"filenames":names,"numFiles":names.len(),"totalFiles":names.len()
+            }),
+            Completion::Change(change) => change_response(call, change),
+            Completion::Failure(_) => unreachable!(),
+        };
+        input["tool_use_id"] = json!(call.id);
+    }
+    input["duration_ms"] = json!(elapsed.as_millis());
+    input
+}
+
+fn change_response(call: &ToolUse, change: &Change) -> Value {
+    let before = change.before.as_deref().map(String::from_utf8_lossy);
+    let after = String::from_utf8_lossy(&change.after);
+    if let Some(cell) = &change.cell {
+        let original = before.unwrap_or_default();
+        let notebook: Value =
+            serde_json::from_str(original.trim_start_matches('\u{feff}')).unwrap_or_default();
+        let kind = cell.old_cell_type.as_deref();
+        let language = notebook
+            .pointer("/metadata/language_info/name")
+            .and_then(Value::as_str);
+        return json!({
+            "new_source":cell.new_source,"old_source":cell.old_source,
+            "old_cell_type":kind,"cell_type":call.text("cell_type").or(kind),
+            "language":language.unwrap_or("python"),"edit_mode":call.text("edit_mode").unwrap_or("replace"),
+            "cell_id":cell.id,"error":"","notebook_path":call.file_path(),
+            "original_file":original,"updated_file":after
+        });
+    }
+    let patch = before
+        .as_deref()
+        .map_or_else(Vec::new, |original| patch(original, &after));
+    if call.name == "Write" {
+        let kind = if before.is_some() { "update" } else { "create" };
+        json!({
+            "type":kind,"filePath":call.file_path(),"content":after,
+            "structuredPatch":patch,"originalFile":before,"userModified":false
+        })
+    } else {
+        json!({
+            "filePath":call.file_path(),"oldString":call.text("old_string"),
+            "newString":call.text("new_string"),"originalFile":before,"structuredPatch":patch,
+            "userModified":false,"replaceAll":call.input["replace_all"]
+        })
+    }
+}
+
+fn patch(before: &str, after: &str) -> Vec<Value> {
+    use crate::domain::patch::{hunks, Kind};
+
+    let mut added = 0;
+    let mut removed = 0;
+    let mut patch = Vec::new();
+    for hunk in hunks(before, after) {
+        let new_start = hunk.old_start + added - removed;
+        let mut old_lines = 0;
+        let mut new_lines = 0;
+        let mut lines = Vec::new();
+        for line in hunk.lines {
+            old_lines += usize::from(line.kind != Kind::Added);
+            new_lines += usize::from(line.kind != Kind::Removed);
+            let prefix = match line.kind {
+                Kind::Added => '+',
+                Kind::Removed => '-',
+                Kind::Context => ' ',
+            };
+            lines.push(format!("{prefix}{}", line.text));
+        }
+        patch.push(json!({
+            "oldStart":hunk.old_start,"oldLines":old_lines,
+            "newStart":new_start,"newLines":new_lines,"lines":lines
+        }));
+        added += new_lines;
+        removed += old_lines;
+    }
+    patch
+}
+
+fn post_note(call: &ToolUse, command: &str, output: &Output) -> Option<Message> {
+    let name = format!("PostToolUse:{}", call.name);
     let text = match output.status.code()? {
         0 if !output.stdout_cut => {
             let json: Value = serde_json::from_slice(&output.stdout).ok()?;
@@ -249,11 +392,11 @@ fn post_note(command: &str, output: &Output) -> Option<Message> {
             let context = specific["additionalContext"]
                 .as_str()
                 .filter(|s| !s.is_empty())?;
-            format!("PostToolUse:Bash hook additional context: {context}")
+            format!("{name} hook additional context: {context}")
         }
-        2 if output.discarded == 0 && !output.stderr.is_empty() => {
+        2 if call.name == "Bash" && output.discarded == 0 && !output.stderr.is_empty() => {
             let stderr = std::str::from_utf8(&output.stderr).ok()?;
-            format!("PostToolUse:Bash hook blocking error from command: \"{command}\": [{command}]: {stderr}")
+            format!("{name} hook blocking error from command: \"{command}\": [{command}]: {stderr}")
         }
         _ => return None,
     };
@@ -437,30 +580,46 @@ impl PromptHooks for Commands {
         }
         let mut responses = Responses::default();
         let startup = matches!(input.hook, Hook::SessionStart);
-        let tool = match input.hook {
-            Hook::PreToolUse { call, .. } => Some(call),
-            _ => None,
+        let (tool, child) = match input.hook {
+            Hook::PreToolUse { call, child, .. } => (Some(call), child),
+            _ => (None, false),
         };
         if interrupt.is_set() {
             return Ok(responses);
         }
-        let bash_tool = tool.is_some_and(|call| call.name == "Bash");
+        // A sub-agent's rounds run PostToolUse after a completed Bash call only.
+        let post_tool = tool.map(|call| call.name.as_str()).filter(|name| {
+            *name == "Bash"
+                || !child
+                    && matches!(
+                        *name,
+                        "Write" | "Edit" | "Read" | "Glob" | "Grep" | "NotebookEdit"
+                    )
+        });
+        let post_matches = |commands: &Self, shell_only: bool| {
+            post_tool.is_some_and(|name| {
+                let matches = |h: &Handler| h.matches(name) && (!shell_only || h.args.is_none());
+                commands.post.iter().any(matches)
+                    || !child && name == "Bash" && commands.failure.iter().any(matches)
+            })
+        };
         if self.bash.is_none()
             && (self.handlers(input.hook).iter().any(|h| h.args.is_none())
-                || bash_tool && self.post.iter().any(|h| h.args.is_none()))
+                || post_matches(self, true))
         {
             for handlers in [
                 &mut self.startup,
                 &mut self.prompt,
                 &mut self.pre,
                 &mut self.post,
+                &mut self.failure,
             ] {
                 handlers.retain(|h| h.args.is_some());
             }
             report(Progress::NoShell);
         }
         let handlers = self.handlers(input.hook);
-        let post = bash_tool && !self.post.is_empty();
+        let post = post_matches(self, false);
         if handlers.is_empty() && !post {
             return Ok(responses);
         }
@@ -493,6 +652,7 @@ impl PromptHooks for Commands {
                 mode,
                 effort,
                 call,
+                ..
             } => {
                 stdin["prompt_id"] = json!(prompt_id);
                 stdin["permission_mode"] = json!(mode.name());
@@ -927,6 +1087,266 @@ mod tests {
         }
     }
 
+    // Check order as well as values. These are the fields the adapter
+    // appends to the common session and prompt fields.
+    fn stdin(name: &str, args: Value, completion: Completion<'_>) -> Value {
+        let call = ToolUse {
+            name: name.into(),
+            id: "id".into(),
+            input: args.as_object().unwrap().clone(),
+        };
+        let base = json!({"hook_event_name":"PreToolUse","tool_name":name});
+        post_input(base, &call, completion, Duration::from_millis(7))
+    }
+
+    #[test]
+    fn post_bash_success_and_failure() {
+        let run = crate::application::tools::ShellRun::default();
+        let args = json!({"command":"true"});
+        let success = stdin("Bash", args, Completion::Bash(&run));
+        assert_eq!(success.to_string(), json!({
+            "hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"true"},
+            "tool_response":{"stdout":"","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false},
+            "tool_use_id":"id","duration_ms":7
+        }).to_string());
+        let failure = stdin(
+            "Bash",
+            json!({"command":"false"}),
+            Completion::Failure("exit"),
+        );
+        assert_eq!(failure.to_string(), json!({
+            "hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_input":{"command":"false"},
+            "tool_use_id":"id","error":"exit","is_interrupt":false,"duration_ms":7
+        }).to_string());
+        // By the command alone, whatever it printed.
+        for (command, output, expected) in [
+            ("mkdir a", "", true),
+            ("mkdir a && touch b", "made\n", true),
+            ("mkdir a && echo b", "b\n", false),
+            ("echo", "\n", false),
+        ] {
+            let run = crate::application::tools::ShellRun {
+                output: output.into(),
+                ..Default::default()
+            };
+            let input = stdin("Bash", json!({"command":command}), Completion::Bash(&run));
+            assert_eq!(
+                input["tool_response"]["noOutputExpected"], expected,
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn post_read_and_search() {
+        let args = json!({"file_path":"notes"});
+        let text = Completion::Text {
+            content: "one\n".into(),
+            start: 1,
+            count: 2,
+            total: 2,
+        };
+        let read = stdin("Read", args.clone(), text);
+        assert_eq!(read["tool_response"].to_string(), json!({
+            "type":"text","file":{"filePath":"notes","content":"one\n","numLines":2,"startLine":1,"totalLines":2}
+        }).to_string());
+        let cells = json!([{"cellType":"code","source":"1","cell_id":"a","language":"python"}]);
+        let notebook = stdin("Read", args, Completion::Notebook(cells.clone()));
+        assert_eq!(
+            notebook["tool_response"].to_string(),
+            json!({
+                "type":"notebook","file":{"filePath":"notes","cells":cells}
+            })
+            .to_string()
+        );
+        let files = || Completion::Files {
+            names: vec!["a".into()],
+            total: 1,
+        };
+        let glob = stdin("Glob", json!({"pattern":"*"}), files());
+        assert_eq!(glob["tool_response"].to_string(), json!({
+            "filenames":["a"],"durationMs":7,"numFiles":1,"truncated":false,"totalMatches":1,"countIsComplete":true
+        }).to_string());
+        let grep = stdin("Grep", json!({"pattern":"x"}), files());
+        assert_eq!(
+            grep["tool_response"].to_string(),
+            json!({
+                "mode":"files_with_matches","filenames":["a"],"numFiles":1,"totalFiles":1
+            })
+            .to_string()
+        );
+        for mode in ["content", "count"] {
+            let matches = Completion::Matches {
+                mode,
+                names: vec!["a".into(), "b".into()],
+            };
+            let grep = stdin("Grep", json!({"pattern":"x","output_mode":mode}), matches);
+            assert_eq!(
+                grep["tool_response"].to_string(),
+                json!({"mode":mode,"filenames":["a","b"],"numFiles":2,"totalFiles":2}).to_string()
+            );
+        }
+        let image = Completion::Image {
+            media_type: "image/png".into(),
+            size: 67,
+        };
+        let read = stdin("Read", json!({"file_path":"dot.png"}), image);
+        assert_eq!(
+            read["tool_response"].to_string(),
+            json!({"type":"image","file":{"type":"image/png","filePath":"dot.png","originalSize":67}})
+                .to_string()
+        );
+    }
+
+    #[test]
+    fn post_file_changes() {
+        let mut change = Change {
+            path: "file".into(),
+            before: None,
+            after: b"uno\ntwo\n".to_vec(),
+            cell: None,
+        };
+        let write = stdin(
+            "Write",
+            json!({"file_path":"file","content":"uno\ntwo\n"}),
+            Completion::Change(&change),
+        );
+        assert_eq!(
+            write["tool_response"].to_string(),
+            json!({
+                "type":"create","filePath":"file","content":"uno\ntwo\n","structuredPatch":[],
+                "originalFile":null,"userModified":false
+            })
+            .to_string()
+        );
+        change.before = Some(b"one\ntwo\n".to_vec());
+        let args =
+            json!({"file_path":"file","old_string":"one","new_string":"uno","replace_all":false});
+        let edit = stdin("Edit", args, Completion::Change(&change));
+        assert_eq!(edit["tool_response"].to_string(), json!({
+            "filePath":"file","oldString":"one","newString":"uno","originalFile":"one\ntwo\n",
+            "structuredPatch":[{"oldStart":1,"oldLines":2,"newStart":1,"newLines":2,"lines":["-one","+uno"," two"]}],
+            "userModified":false,"replaceAll":false
+        }).to_string());
+    }
+
+    #[test]
+    fn post_notebook_edit() {
+        use crate::domain::notebook::{self, Edit, Operation};
+        let original = r#"{"cells":[{"id":"a","source":"x","cell_type":"code"}]}"#;
+        let edit = Edit {
+            operation: Operation::Replace,
+            cell_id: "a",
+            cell_type: Some("code"),
+            new_source: "y",
+        };
+        let (after, cell) = notebook::edit(original.as_bytes(), &edit, "").unwrap();
+        let change = Change {
+            path: "a.ipynb".into(),
+            before: Some(original.as_bytes().to_vec()),
+            after,
+            cell: Some(Box::new(cell)),
+        };
+        let args = json!({"notebook_path":"a.ipynb","cell_id":"a","new_source":"y","cell_type":"code","edit_mode":"replace"});
+        let input = stdin("NotebookEdit", args, Completion::Change(&change));
+        assert_eq!(input["tool_response"].to_string(), json!({
+            "new_source":"y","old_source":"x","old_cell_type":"code","cell_type":"code",
+            "language":"python","edit_mode":"replace","cell_id":"a","error":"","notebook_path":"a.ipynb",
+            "original_file":original,"updated_file":String::from_utf8(change.after).unwrap()
+        }).to_string());
+    }
+
+    #[test]
+    fn post_notebook_edit_by_position() {
+        use crate::domain::notebook::{self, Edit, Operation};
+        // Cells without IDs are named by position, as the edit finds them.
+        let original = r##"{"cells":[{"source":"x","cell_type":"code"},{"source":"# t","cell_type":"markdown"}]}"##;
+        let edit = Edit {
+            operation: Operation::Replace,
+            cell_id: "cell-1",
+            cell_type: None,
+            new_source: "# u",
+        };
+        let (after, cell) = notebook::edit(original.as_bytes(), &edit, "").unwrap();
+        let change = Change {
+            path: "a.ipynb".into(),
+            before: Some(original.as_bytes().to_vec()),
+            after,
+            cell: Some(Box::new(cell)),
+        };
+        let args = json!({"notebook_path":"a.ipynb","cell_id":"cell-1","new_source":"# u"});
+        let input = stdin("NotebookEdit", args, Completion::Change(&change));
+        let response = &input["tool_response"];
+        assert_eq!(response["old_cell_type"], "markdown");
+        assert_eq!(response["cell_type"], "markdown");
+        assert_eq!(response["old_source"], "# t");
+        assert_eq!(response["cell_id"], "cell-1");
+    }
+
+    #[test]
+    fn post_no_shell_warning_only_for_hooks_that_would_run() {
+        let scratch = Scratch::new("hook-post-no-shell");
+        let write = ToolUse {
+            id: "id".into(),
+            name: "Write".into(),
+            input: Default::default(),
+        };
+        let mut notices = Vec::new();
+        for child in [true, false] {
+            let mut commands = Commands::from_settings(&json!({"hooks":{"PostToolUse":[
+                {"matcher":"Write","hooks":[{"type":"command","command":"unused"}]}
+            ]}}));
+            commands.bash = None;
+            let input = Input {
+                session_id: "s",
+                transcript_path: &scratch.0.join("s.jsonl"),
+                cwd: &scratch.0,
+                profile: &scratch.0,
+                hook: Hook::PreToolUse {
+                    prompt_id: "p",
+                    mode: Mode::Default,
+                    effort: "medium",
+                    call: &write,
+                    child,
+                },
+            };
+            let mut shown = 0;
+            let responses = commands
+                .run(&input, &Interrupt::default(), &mut |progress| {
+                    assert!(matches!(progress, Progress::NoShell));
+                    shown += 1;
+                })
+                .unwrap();
+            assert!(responses.verdict.is_none());
+            // A sub-agent's Write runs no hook, so it keeps the handler.
+            notices.push((shown, commands.post.len()));
+        }
+        assert_eq!(notices, [(0, 1), (1, 0)]);
+    }
+
+    #[test]
+    fn post_without_a_tool_name_runs_no_hook() {
+        let scratch = Scratch::new("hook-post-no-name");
+        let commands = Commands::from_settings(&json!({"hooks":{"PostToolUse":[
+            {"hooks":[{"type":"command","command":"echo ran > ran"}]}
+        ]}}));
+        let after = commands.after(&scratch.0, json!({}), Interrupt::default());
+        let call = ToolUse {
+            id: "id".into(),
+            name: "Bash".into(),
+            input: Default::default(),
+        };
+        let run = crate::application::tools::ShellRun::default();
+        let notes = after(
+            &call,
+            Completion::Bash(&run),
+            Duration::ZERO,
+            Box::new(|_, _| {}),
+        );
+        assert!(notes.is_empty());
+        assert!(!scratch.0.join("ran").exists());
+    }
+
     #[test]
     fn hook_source_trust() {
         use crate::adapters::output::profile::project_key;
@@ -999,6 +1419,7 @@ mod tests {
                     name: "Bash".into(),
                     input: Default::default(),
                 },
+                child: false,
             },
         };
         let handler = |answer: &str| {

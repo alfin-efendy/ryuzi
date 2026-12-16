@@ -115,11 +115,27 @@ pub enum Reading {
 
 /// The Read of the file at `path` whose bytes are `bytes`, from line `offset` (1 when absent)
 /// for `limit` lines (all when absent).
+#[cfg(test)]
 pub fn read(path: &Path, bytes: &[u8], offset: Option<u64>, limit: Option<u64>) -> Reading {
+    read_selected(path, bytes, offset, limit, |_, _, _| {})
+}
+
+pub(super) fn read_selected(
+    path: &Path,
+    bytes: &[u8],
+    offset: Option<u64>,
+    limit: Option<u64>,
+    capture: impl FnOnce(&[&str], usize, usize),
+) -> Reading {
     if let Some(image) = image(path, bytes) {
         return Reading::Image(image);
     }
-    Reading::Text(lines(&String::from_utf8_lossy(bytes), offset, limit))
+    Reading::Text(selected(
+        &String::from_utf8_lossy(bytes),
+        offset,
+        limit,
+        capture,
+    ))
 }
 
 /// Sizes in the Read error start at 256KB. Sn in chunk-6nn04yv7.js rounds half up
@@ -141,8 +157,18 @@ fn text_size(bytes: u64) -> String {
 /// An offset past the last line gives the comparator's reminder (static reading of its bundle,
 /// chunk-apeq4vjx.js; not measured).
 pub fn lines(text: &str, offset: Option<u64>, limit: Option<u64>) -> String {
+    selected(text, offset, limit, |_, _, _| {})
+}
+
+fn selected(
+    text: &str,
+    offset: Option<u64>,
+    limit: Option<u64>,
+    capture: impl FnOnce(&[&str], usize, usize),
+) -> String {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     if text.is_empty() {
+        capture(&[], 1, 0);
         return EMPTY.to_owned();
     }
     let text = text.replace("\r\n", "\n");
@@ -152,6 +178,7 @@ pub fn lines(text: &str, offset: Option<u64>, limit: Option<u64>) -> String {
         .unwrap_or(usize::MAX)
         .max(1);
     if start > total {
+        capture(&[], start, total);
         return past_the_end(start, total);
     }
     let end = match limit {
@@ -161,6 +188,7 @@ pub fn lines(text: &str, offset: Option<u64>, limit: Option<u64>) -> String {
             .min(total),
         None => total,
     };
+    capture(&lines[start - 1..end], start, total);
     lines[start - 1..end]
         .iter()
         .enumerate()

@@ -226,14 +226,19 @@ pub struct Printing<'a> {
 /// measure: paging, -o and the empty content and count results).
 pub fn grep_text(mode: Mode, hits: &[FileHits], paging: Paging, printing: Printing<'_>) -> String {
     match mode {
-        Mode::Files => files_text(hits, paging, printing.cwd),
+        Mode::Files => files_text(hits, paging, printing.cwd, None),
         Mode::Content => content_text(hits, paging, printing),
         Mode::Count => count_text(hits, paging, printing.cwd),
     }
 }
 
 /// The files with a match, most recently modified first, then by name.
-fn files_text(hits: &[FileHits], paging: Paging, cwd: &Path) -> String {
+pub(super) fn files_text(
+    hits: &[FileHits],
+    paging: Paging,
+    cwd: &Path,
+    names: Option<&mut Vec<String>>,
+) -> String {
     let mut files: Vec<&FileHits> = hits.iter().collect();
     files.sort_by(|one, other| {
         other
@@ -257,9 +262,14 @@ fn files_text(hits: &[FileHits], paging: Paging, cwd: &Path) -> String {
         false => format!(" {named}"),
     };
     let mut text = format!("Found {} {noun}{named}", page.len());
+    let mut names = names;
     for file in page {
         text.push('\n');
-        text.push_str(&shown(&file.path, cwd));
+        let name = shown(&file.path, cwd);
+        text.push_str(&name);
+        if let Some(names) = &mut names {
+            names.push(name);
+        }
     }
     text
 }
@@ -326,6 +336,19 @@ fn content_text(hits: &[FileHits], paging: Paging, printing: Printing<'_>) -> St
     }
 }
 
+/// The files that content or count mode lists, in its path order, before paging.
+pub(super) fn matched_names(mode: Mode, hits: &[FileHits], cwd: &Path) -> Vec<String> {
+    let mut files: Vec<&FileHits> = hits
+        .iter()
+        .filter(|file| match mode {
+            Mode::Count => file.count > 0,
+            _ => !file.lines.is_empty(),
+        })
+        .collect();
+    files.sort_by(|one, other| by_path(&one.path, &other.path));
+    files.iter().map(|file| shown(&file.path, cwd)).collect()
+}
+
 /// The per-file counts in path order, a blank line and the summary over every file.
 fn count_text(hits: &[FileHits], paging: Paging, cwd: &Path) -> String {
     let mut files: Vec<&FileHits> = hits.iter().filter(|file| file.count > 0).collect();
@@ -360,7 +383,16 @@ fn count_text(hits: &[FileHits], paging: Paging, cwd: &Path) -> String {
 
 /// Glob's result text: the files found, least recently modified first in the order found, at
 /// most [`GLOB_LIMIT`] of them, then the notice that counts the rest.
-pub fn glob_text(mut found: Vec<Found>, cwd: &Path) -> String {
+#[cfg(test)]
+fn glob_text(found: Vec<Found>, cwd: &Path) -> String {
+    glob_listing(found, cwd, None)
+}
+
+pub(super) fn glob_listing(
+    mut found: Vec<Found>,
+    cwd: &Path,
+    names: Option<&mut Vec<String>>,
+) -> String {
     if found.is_empty() {
         return "No files found".to_owned();
     }
@@ -377,6 +409,9 @@ pub fn glob_text(mut found: Vec<Found>, cwd: &Path) -> String {
         .take(GLOB_LIMIT)
         .map(|file| shown(&file.path, cwd))
         .collect();
+    if let Some(names) = names {
+        names.clone_from(&lines);
+    }
     if total > GLOB_LIMIT {
         lines.push(format!(
             "(Showing {GLOB_LIMIT} of {total} matching files; {} more are not listed. Narrow \

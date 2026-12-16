@@ -48,13 +48,15 @@ pub struct Edit<'a> {
 }
 
 /// The cell the change writes or removes. `id` is the cell as the call named it, or an inserted
-/// cell's new ID, which is empty in a notebook of a format before 4.5.
+/// cell's new ID, which is empty in a notebook of a format before 4.5. `old_cell_type` is the
+/// type the replaced or deleted cell had before the edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CellChange {
     pub operation: Operation,
     pub id: String,
     pub old_source: String,
     pub new_source: String,
+    pub old_cell_type: Option<String>,
 }
 
 impl CellChange {
@@ -361,7 +363,12 @@ fn output(value: &Value) -> Option<Output> {
 /// outputs as an image block between the texts; Ryuzi's result is one text, so the picture is
 /// left out, though it counts towards the outputs' limit as it does there. Nothing for a
 /// notebook with no cells.
+#[cfg(test)]
 pub fn read(bytes: &[u8]) -> Result<String, Unreadable> {
+    read_with_cells(bytes).map(|(text, _)| text)
+}
+
+pub fn read_with_cells(bytes: &[u8]) -> Result<(String, Value), Unreadable> {
     let text = text(bytes);
     let notebook: Value = serde_json::from_str(&text.content)
         .map_err(|error| Unreadable::Invalid(format!("{NOT_JSON}{error}")))?;
@@ -452,11 +459,12 @@ pub fn read(bytes: &[u8]) -> Result<String, Unreadable> {
         listed.push(Value::Object(entry));
     }
     let mut measured = String::new();
-    stringify(&Value::Array(listed), false, 0, &mut measured);
+    let listed = Value::Array(listed);
+    stringify(&listed, false, 0, &mut measured);
     if measured.len() > READ_LIMIT {
         return Err(Unreadable::TooLarge(measured.len()));
     }
-    Ok(blocks.join("\n"))
+    Ok((blocks.join("\n"), listed))
 }
 
 /// Where `edit` applies among `cells`: the cell with that ID, else the cell at position n for
@@ -517,7 +525,11 @@ pub fn edit(bytes: &[u8], edit: &Edit, new_id: &str) -> Result<(Vec<u8>, CellCha
         id: edit.cell_id.to_owned(),
         old_source: String::new(),
         new_source: edit.new_source.to_owned(),
+        old_cell_type: None,
     };
+    if edit.operation != Operation::Insert {
+        change.old_cell_type = cells[at]["cell_type"].as_str().map(str::to_owned);
+    }
     let new_source = Value::from(edit.new_source);
     match edit.operation {
         Operation::Delete => {

@@ -183,6 +183,24 @@ pub fn is_error(command: &str, code: i32) -> bool {
     !(quiet && code == 1)
 }
 
+/// Whether `command` is one the comparator expects to print nothing, its Bash result's
+/// `noOutputExpected`: it has a part, and every part's first word names a file, folder or
+/// shell-state command. The output plays no part (static reading of the comparator's code;
+/// fixtures/extensions/posttooluse-other-tools-print.json, pt-bash-true and pt-bash-mkdir).
+pub fn no_output_expected(command: &str) -> bool {
+    const QUIET: [&str; 14] = [
+        "mv", "cp", "rm", "mkdir", "rmdir", "chmod", "chown", "chgrp", "touch", "ln", "cd",
+        "export", "unset", "wait",
+    ];
+    let parts = split_command(command);
+    !parts.is_empty()
+        && parts.iter().all(|part| {
+            part.split_whitespace()
+                .next()
+                .is_some_and(|word| QUIET.contains(&word))
+        })
+}
+
 /// Whether `word` assigns a variable: a name, then `=`.
 fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
@@ -428,6 +446,39 @@ mod tests {
         }
         assert_eq!(exit_code(257), 1);
         assert_eq!(exit_code(-1), 255);
+    }
+
+    #[test]
+    fn no_output_is_expected_only_when_every_part_is_a_quiet_command() {
+        for name in [
+            "mv", "cp", "rm", "mkdir", "rmdir", "chmod", "chown", "chgrp", "touch", "ln", "cd",
+            "export", "unset", "wait",
+        ] {
+            assert!(no_output_expected(&format!("{name} a")), "{name}");
+            assert!(no_output_expected(name), "{name}");
+        }
+        for command in [
+            "mkdir a && touch b",
+            "cd x || rm y",
+            "mkdir a\ntouch b",
+            "cp a b | mv c d",
+        ] {
+            assert!(no_output_expected(command), "{command}");
+        }
+        for command in [
+            "true",
+            ":",
+            "echo x",
+            "mkdir a && echo b",
+            "cd x; ls",
+            "",
+            "  ",
+            "/bin/mkdir a",
+            "MKDIR a",
+            "mkdirs a",
+        ] {
+            assert!(!no_output_expected(command), "{command:?}");
+        }
     }
 
     #[test]

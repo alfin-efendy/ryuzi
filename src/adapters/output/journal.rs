@@ -2485,6 +2485,26 @@ mod tests {
     }
 
     #[test]
+    fn resume_mode_kept_after_a_hook_context() {
+        // A PostToolUse hook's added context is one system message record, one line.
+        let scratch = Scratch::new("mode-hook-context");
+        let store = mode_store(&scratch);
+        let saved = save_accept(&store, "parent");
+        let before = fs::read_to_string(&saved.location).unwrap().lines().count();
+        let context = Record::Message(Message::System(
+            "PostToolUse:Write hook additional context: CONTEXT".into(),
+        ));
+        let (mut writer, _) = store.open(&saved).unwrap();
+        writer.append(&context).unwrap();
+        drop(writer);
+        let text = fs::read_to_string(&saved.location).unwrap();
+        assert_eq!(text.lines().count(), before + 1);
+        let reopened = store.open(&saved).unwrap().1;
+        assert_eq!(reopened.saved_mode, Some(PromptOrKey(Mode::AcceptEdits)));
+        assert_eq!(reopened.records.last(), Some(&context));
+    }
+
+    #[test]
     fn resume_mode_duplicate_check_follows_rewind() {
         let scratch = Scratch::new("mode-rewind");
         let store = mode_store(&scratch);
