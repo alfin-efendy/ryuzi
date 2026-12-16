@@ -12,7 +12,7 @@ What stays compared with the comparator:
 - the query language, the ranking, the text of a miss and the input errors, in the 14 measured cases ([queries](../../fixtures/context/tool-search-queries-print.json)) and 44 further inputs ([inputs](../../fixtures/context/tool-search-inputs-print.json)), each compared as far as Ryuzi's own tools go: the comparator's runs also held tools Ryuzi does not have;
 - a loaded tool staying loaded in later Turns and in a reopened Session;
 - the question an ask rule on ToolSearch opens ([interactive](../../fixtures/context/tool-search-120x40.json));
-- the switches: a deny rule on ToolSearch, or `ENABLE_TOOL_SEARCH=false`, sends the deferred tools in full with no announcement ([switches](../../fixtures/context/tool-search-switches-print.json)).
+- the switches: a deny rule on ToolSearch, `--disallowedTools ToolSearch`, or `ENABLE_TOOL_SEARCH=false`, sends the deferred tools in full with no announcement, and every enabled tool server's tools after the built-in tools, grouped by server in configuration order ([switches](../../fixtures/context/tool-search-switches-print.json)). A request to a Model that has no tool search carries the same list, whatever the switches say; the Model is told from its name.
 
 A tool that is already offered is found by its exact name or by `select:` and returned as a definition, as measured; the request's tool list does not change. A search loads definitions and grants nothing. A call of a loaded tool passes the checks it passed before, and a tool that a deny rule or a setting disables is neither announced nor found. A reopened Session restores loaded names only from the results of its own ToolSearch calls that ran, and only the names of deferred built-in tools.
 

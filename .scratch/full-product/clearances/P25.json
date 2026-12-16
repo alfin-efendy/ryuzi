@@ -27,7 +27,7 @@
     "controlledEndpoint": "The executable tests issue a fresh loopback TLS certificate and use an isolated CA file, mock Provider, workspace and profile.",
     "domainCheck": "ADR 0042 omits the hosted check. The fixture cases with skipWebFetchPreflight enabled give the relevant comparison.",
     "summary": "Only the active Model's Provider receives the helper request. The two Anthropic variables stay provider-owned. Without an override, the active Model summarizes.",
-    "advertising": "WebFetch is announced as deferred under ADR 0058 and offered after a ToolSearch hit. A ToolSearch deny or ENABLE_TOOL_SEARCH=false offers eligible deferred tools directly. A WebFetch call still needs its own grant."
+    "advertising": "With tool search on, WebFetch is announced as deferred under ADR 0058 and offered after a ToolSearch hit. When ENABLE_TOOL_SEARCH=false, --disallowedTools ToolSearch or a user deny rule on ToolSearch turns it off, or when the request's Model lacks tool search, eligible deferred tools are offered directly and enabled server tools follow the built-ins in server configuration order. A Model lacks tool search when its lower-cased name contains any of six fixed substrings. A WebFetch call still needs its own grant."
   },
   "localChecks": [
     "tests/tool_loop.rs::print_denies_webfetch_without_a_matching_rule",
