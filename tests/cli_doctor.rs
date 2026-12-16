@@ -195,7 +195,7 @@ fn root_help_is_unchanged() {
     );
     assert_eq!(text(&output.stderr), fixture.find("stderrUtf8").str());
     let expected: String =
-        common::help::with_ryuzi_identity(&fixture.find("stdoutUtf8Lines").strings(), 80)
+        common::help::with_own_section(&fixture.find("stdoutUtf8Lines").strings(), 80)
             .into_iter()
             .map(|line| line + "\n")
             .collect();
