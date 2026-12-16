@@ -2130,34 +2130,107 @@ fn carrying(
     targets: &[(&str, &str, &str)],
     carry: bool,
 ) -> Chat {
-    use crate::application::combo::parse_combos;
     let providers = providers
         .iter()
         .map(|p| p.clone() as Arc<dyn Provider>)
         .collect();
     let mut chat = Chat::new(providers, store);
+    let secrets: Vec<&str> = targets.iter().map(|(_, account, _)| *account).collect();
+    chat.select_combo(
+        team("priority", targets, carry),
+        team_keys(targets, &secrets),
+    )
+    .unwrap();
+    chat
+}
+
+/// The Combo named team over `targets` (Provider, account, Model) with `strategy`, and with
+/// `continueTurn` when `carry`.
+fn team(
+    strategy: &str,
+    targets: &[(&str, &str, &str)],
+    carry: bool,
+) -> crate::application::combo::Combo {
+    use crate::application::combo::parse_combos;
     let rows: Vec<_> = targets
         .iter()
         .map(|(p, a, m)| serde_json::json!({"provider":p,"account":a,"model":m}))
         .collect();
-    let mut team = serde_json::json!({"strategy":"priority","targets":rows});
+    let mut team = serde_json::json!({"strategy":strategy,"targets":rows});
     if carry {
         team["continueTurn"] = serde_json::json!(true);
     }
     let settings = serde_json::json!({"combos":{"team":team}});
     let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
     assert_eq!(combo.continue_turn, carry);
-    let keys = targets
+    combo
+}
+
+/// The API keys `secrets` of `targets`, each naming its account and a revision.
+fn team_keys(targets: &[(&str, &str, &str)], secrets: &[&str]) -> Vec<Credential> {
+    targets
         .iter()
-        .map(|(_, account, _)| {
-            let mut key = Credential::api_key(*account);
+        .zip(secrets)
+        .map(|((_, account, _), secret)| {
+            let mut key = Credential::api_key(*secret);
             key.account_id = Some((*account).into());
             key.revision = Some("1".into());
             key
         })
-        .collect();
-    chat.select_combo(combo, keys).unwrap();
-    chat
+        .collect()
+}
+
+/// A Provider that records each request on `inner` and fails the requests numbered in
+/// `failing`, from 1, with their error before any content; `inner` answers the others.
+struct Failing {
+    inner: Arc<Recording>,
+    failing: Vec<(usize, TurnError)>,
+}
+
+impl Provider for Failing {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn connect(&self, credential: &Credential) -> Result<Catalog, String> {
+        self.inner.connect(credential)
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(crate::domain::turn::Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let number = self.inner.requests().len() + 1;
+        match self.failing.iter().find(|(n, _)| *n == number) {
+            Some((_, error)) => {
+                let _ = self
+                    .inner
+                    .stream(request, credential, &mut |_| {}, &mut |_| {}, interrupt);
+                Err(error.clone())
+            }
+            None => self
+                .inner
+                .stream(request, credential, delta, event, interrupt),
+        }
+    }
+}
+
+/// An error status `status` before any content, saying `message`.
+fn answer_of(status: u16, refused: bool, message: &str) -> TurnError {
+    TurnError::Answered(Box::new(crate::domain::turn::Answer {
+        status,
+        account_refused: refused,
+        message: message.into(),
+        ..Default::default()
+    }))
 }
 
 fn call(id: &str) -> Content {
@@ -2576,6 +2649,373 @@ fn continue_turn_does_not_move_after_content_an_interrupt_or_other_failures() {
         assert_eq!(first.keys(), ["a", "a"]);
         assert!(second.keys().is_empty());
     }
+}
+
+#[test]
+fn both_notice_lines_mask_every_key_the_session_knows() {
+    // API keys, which carry no mask of their own, and the key of the Session's login.
+    const FIRST: &str = "sk-proj-first-secret-0123456789";
+    const SECOND: &str = "sk-ant-api03-secret-1234567890";
+    let message = format!(
+        "Key {FIRST}\r\nof {SECOND},\tsession {OPENAI_KEY}. {}",
+        "x".repeat(600)
+    );
+    // Masked, control characters replaced by spaces, cut at 512 characters.
+    let shown: String = "Key <token>  of <token>, session <token>. "
+        .chars()
+        .chain(std::iter::repeat('x'))
+        .take(512)
+        .collect();
+    let targets = [("openai", "a", "one"), ("anthropic", "b", "two")];
+    for continuing in [false, true] {
+        let first = if continuing {
+            answering(
+                "openai",
+                "OpenAI",
+                "one",
+                vec![vec![call("c")]],
+                vec![],
+                limited(&message),
+            )
+        } else {
+            answering(
+                "openai",
+                "OpenAI",
+                "one",
+                vec![],
+                vec![],
+                answer_of(401, true, &message),
+            )
+        };
+        let second = Recording::new("anthropic", "Anthropic", &["two"], Some("two")).shared();
+        let store = Memory::default().with("openai", Credential::api_key(OPENAI_KEY));
+        let mut chat = Chat::new(
+            vec![first.clone() as Arc<dyn Provider>, second.clone()],
+            Box::new(store),
+        );
+        chat.login("openai").unwrap();
+        chat.select_combo(
+            team("priority", &targets, true),
+            team_keys(&targets, &[FIRST, SECOND]),
+        )
+        .unwrap();
+        let outgoing = chat.submit("prompt").unwrap();
+        let messages = if continuing {
+            first_round(&outgoing)
+        } else {
+            outgoing.messages().to_vec()
+        };
+        let (result, notices) = tool_round(&outgoing, &messages, &Interrupt::default());
+        result.unwrap();
+        let line = if continuing {
+            format!("Continuing on Anthropic account b: {shown}")
+        } else {
+            format!("OpenAI account a refused: {shown}")
+        };
+        assert_eq!(notices, [line]);
+        assert_eq!(second.keys(), [SECOND]);
+    }
+}
+
+#[test]
+fn a_failed_change_over_leaves_the_recipient_with_the_target_that_answered() {
+    use crate::domain::turn::Connection;
+    let targets = [("openai", "a", "one"), ("anthropic", "b", "two")];
+    let failures = || {
+        vec![
+            TurnError::Unreachable(Connection::Refused),
+            TurnError::Invalid("Missing configuration.".into()),
+            TurnError::Interrupted,
+            answer_of(401, true, "Second refused."),
+            answer_of(429, false, "Second quota."),
+            answer_of(500, false, "Second failed."),
+        ]
+    };
+    // The first target is limited: the next Turn starts at the second, which receives the
+    // history only with consent. /compact goes to the target that answered.
+    for failure in failures() {
+        let first = answering(
+            "openai",
+            "OpenAI",
+            "one",
+            vec![vec![call("c")]],
+            vec![],
+            limited("No quota."),
+        );
+        let second = answering("anthropic", "Anthropic", "two", vec![], vec![], failure);
+        let mut chat = carrying(
+            &[first.clone(), second.clone()],
+            Box::new(Memory::default()),
+            &targets,
+            true,
+        );
+        let outgoing = chat.submit("prompt").unwrap();
+        let messages = first_round(&outgoing);
+        let (result, notices) = tool_round(&outgoing, &messages, &Interrupt::default());
+        assert!(result.is_err());
+        assert_eq!(notices, ["Continuing on Anthropic account b: No quota."]);
+        chat.retain_failed_turn(messages[1..].to_vec());
+        assert_eq!(chat.active().unwrap().provider, "openai");
+        assert_eq!(
+            chat.submit("next").unwrap_err(),
+            Denied::OtherProvider {
+                recipient: "anthropic".into(),
+                active: "openai".into(),
+            }
+        );
+        let compaction = chat.compaction("").unwrap().unwrap();
+        assert_eq!(compaction.recipient(), "openai");
+        run(&compaction);
+        assert_eq!(first.keys(), ["a", "a", "a"]);
+        assert_eq!(second.keys(), ["b"]);
+    }
+    // A 500 saves no limit: the next Turn goes back to the first target without a question.
+    for failure in failures() {
+        let first = answering(
+            "openai",
+            "OpenAI",
+            "one",
+            vec![vec![call("c")]],
+            vec![],
+            answer_of(500, false, "Server error."),
+        );
+        let second = answering("anthropic", "Anthropic", "two", vec![], vec![], failure);
+        let mut chat = carrying(
+            &[first.clone(), second.clone()],
+            Box::new(Memory::default()),
+            &targets,
+            true,
+        );
+        let outgoing = chat.submit("prompt").unwrap();
+        let messages = first_round(&outgoing);
+        let (result, notices) = tool_round(&outgoing, &messages, &Interrupt::default());
+        assert!(result.is_err());
+        assert_eq!(
+            notices,
+            ["Continuing on Anthropic account b: Server error."]
+        );
+        chat.retain_failed_turn(messages[1..].to_vec());
+        run(&chat.submit("next").unwrap());
+        assert_eq!(first.keys(), ["a", "a", "a"]);
+        assert_eq!(first.requests()[2].messages[1..3], messages[1..]);
+        assert_eq!(second.keys(), ["b"]);
+    }
+}
+
+#[test]
+fn a_failed_first_request_records_its_target_with_the_setting_and_without() {
+    use crate::domain::turn::Connection;
+    let targets = [("openai", "a", "one"), ("anthropic", "b", "two")];
+    for carry in [false, true] {
+        let first = answering(
+            "openai",
+            "OpenAI",
+            "one",
+            vec![],
+            vec![],
+            answer_of(500, false, "Server error."),
+        );
+        let second = answering(
+            "anthropic",
+            "Anthropic",
+            "two",
+            vec![],
+            vec![],
+            TurnError::Unreachable(Connection::Refused),
+        );
+        let mut chat = carrying(
+            &[first, second],
+            Box::new(Memory::default()),
+            &targets,
+            carry,
+        );
+        let outgoing = chat.submit("prompt").unwrap();
+        assert!(outgoing.run(&mut |_| {}, &Interrupt::default()).is_err());
+        chat.retain_failed_turn(Vec::new());
+        // The recipient is the target the failed first request ended on, as before, with the
+        // setting and without it.
+        assert_eq!(
+            chat.submit("again").unwrap_err(),
+            Denied::OtherProvider {
+                recipient: "openai".into(),
+                active: "anthropic".into(),
+            }
+        );
+    }
+}
+
+#[test]
+fn a_second_call_after_a_failed_first_request_stays_with_the_first_routes() {
+    let overloaded = TurnError::Overloaded(Box::new(crate::domain::turn::Answer {
+        status: 529,
+        message: "Overloaded.".into(),
+        ..Default::default()
+    }));
+    let targets = [("openai", "a", "one"), ("anthropic", "b", "two")];
+    let first = Arc::new(Failing {
+        inner: Recording::new("openai", "OpenAI", &["one"], Some("one")).shared(),
+        failing: vec![(2, overloaded.clone()), (3, overloaded)],
+    });
+    let second = Recording::new("anthropic", "Anthropic", &["two"], Some("two")).shared();
+    let mut chat = Chat::new(
+        vec![first.clone() as Arc<dyn Provider>, second.clone()],
+        Box::new(Memory::default()),
+    );
+    chat.select_combo(
+        team("priority", &targets, true),
+        team_keys(&targets, &["a", "b"]),
+    )
+    .unwrap();
+    exchange(&mut chat, "first").unwrap();
+    // As print mode's fallback sends again after an overload.
+    let outgoing = chat.submit("second").unwrap();
+    for _ in 0..2 {
+        let (result, notices) = tool_round(&outgoing, outgoing.messages(), &Interrupt::default());
+        assert!(matches!(result, Err(TurnError::Overloaded(_))));
+        assert!(notices.is_empty());
+    }
+    assert_eq!(first.inner.keys(), ["a", "a", "a"]);
+    assert!(second.keys().is_empty());
+}
+
+#[test]
+fn continue_turn_carries_a_follow_up_that_failed_with_a_5xx_or_an_overload() {
+    let overloaded = TurnError::Overloaded(Box::new(crate::domain::turn::Answer {
+        status: 529,
+        message: "Busy.".into(),
+        ..Default::default()
+    }));
+    for failure in [
+        answer_of(500, false, "Busy."),
+        answer_of(503, false, "Busy."),
+        overloaded,
+    ] {
+        let first = answering(
+            "openai",
+            "OpenAI",
+            "one",
+            vec![vec![call("c")]],
+            vec![],
+            failure,
+        );
+        let second = Recording::new("anthropic", "Anthropic", &["two"], Some("two")).shared();
+        let mut chat = carrying(
+            &[first.clone(), second.clone()],
+            Box::new(Memory::default()),
+            &[("openai", "a", "one"), ("anthropic", "b", "two")],
+            true,
+        );
+        let outgoing = chat.submit("prompt").unwrap();
+        let messages = first_round(&outgoing);
+        let (result, notices) = tool_round(&outgoing, &messages, &Interrupt::default());
+        assert_eq!(result.unwrap().model, "two");
+        assert_eq!(notices, ["Continuing on Anthropic account b: Busy."]);
+        assert_eq!(first.keys(), ["a", "a"]);
+        assert_eq!(second.keys(), ["b"]);
+        assert_eq!(second.requests()[0].messages, messages);
+    }
+}
+
+#[test]
+fn a_change_over_follows_the_turns_attempt_order_of_round_robin() {
+    // Turn 1 takes the first target, so round robin orders Turn 2 two, three, one.
+    let targets = [
+        ("openai", "a", "one"),
+        ("openai", "a", "two"),
+        ("openai", "a", "three"),
+    ];
+    let provider = Arc::new(Failing {
+        inner: Recording::new("openai", "OpenAI", &["one", "two", "three"], Some("one"))
+            .turns(vec![vec![Content::Text("First.".into())], vec![call("c")]])
+            .shared(),
+        failing: vec![
+            (3, answer_of(429, false, "Two quota.")),
+            (4, answer_of(500, false, "Three failed.")),
+        ],
+    });
+    let mut chat = Chat::new(
+        vec![provider.clone() as Arc<dyn Provider>],
+        Box::new(Memory::default()),
+    );
+    chat.select_combo(
+        team("round-robin", &targets, true),
+        team_keys(&targets, &["a", "a", "a"]),
+    )
+    .unwrap();
+    exchange(&mut chat, "first").unwrap();
+    let outgoing = chat.submit("second").unwrap();
+    let messages = first_round(&outgoing);
+    let (result, notices) = tool_round(&outgoing, &messages, &Interrupt::default());
+    assert_eq!(result.unwrap().model, "one");
+    assert_eq!(
+        notices,
+        [
+            "Continuing on OpenAI account a: Two quota.",
+            "Continuing on OpenAI account a: Three failed."
+        ]
+    );
+    let models: Vec<_> = provider
+        .inner
+        .requests()
+        .iter()
+        .map(|request| request.model.clone())
+        .collect();
+    assert_eq!(models, ["one", "two", "two", "three", "one"]);
+}
+
+#[test]
+fn a_change_over_after_the_first_requests_consent_needs_no_other_question() {
+    // Round robin starts Turn 2 at the second target, which takes the history with consent.
+    let targets = [
+        ("openai", "a", "one"),
+        ("anthropic", "b", "two"),
+        ("antigravity", "c", "three"),
+    ];
+    let first = Recording::new("openai", "OpenAI", &["one"], Some("one")).shared();
+    let second = answering(
+        "anthropic",
+        "Anthropic",
+        "two",
+        vec![vec![call("c")]],
+        vec![],
+        limited("No quota."),
+    );
+    let third = Recording::new("antigravity", "Antigravity", &["three"], Some("three")).shared();
+    let mut chat = Chat::new(
+        vec![
+            first.clone() as Arc<dyn Provider>,
+            second.clone(),
+            third.clone(),
+        ],
+        Box::new(Memory::default()),
+    );
+    chat.select_combo(
+        team("round-robin", &targets, true),
+        team_keys(&targets, &["a", "b", "c"]),
+    )
+    .unwrap();
+    exchange(&mut chat, "first").unwrap();
+    assert_eq!(
+        chat.submit("second").unwrap_err(),
+        Denied::OtherProvider {
+            recipient: "anthropic".into(),
+            active: "openai".into(),
+        }
+    );
+    chat.answer_combo(true);
+    let outgoing = chat.submit("second").unwrap();
+    let mut messages = first_round(&outgoing);
+    let (result, notices) = tool_round(&outgoing, &messages, &Interrupt::default());
+    let reply = result.unwrap();
+    assert_eq!(notices, ["Continuing on Antigravity account c: No quota."]);
+    assert_eq!(first.keys(), ["a"]);
+    assert_eq!(second.keys(), ["b", "b"]);
+    assert_eq!(third.keys(), ["c"]);
+    assert_eq!(third.requests()[0].messages, messages);
+    assert_eq!(messages[1], assistant("OpenAI reply 1."));
+    messages.push(Message::AssistantBlocks(reply.content));
+    chat.finish_with(messages[3..].to_vec());
+    assert_eq!(chat.active().unwrap().provider, "antigravity");
 }
 
 #[test]

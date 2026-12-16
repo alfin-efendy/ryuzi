@@ -4,7 +4,7 @@ use super::*;
 use crate::application::combo::{Combo, SelectionState, Strategy, TargetStatus};
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher, RandomState};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
@@ -35,38 +35,37 @@ impl Destination {
             .unwrap_or("public")
     }
 
-    /// `message` masked, its control characters replaced by spaces, cut at 512 characters.
-    fn reason(&self, message: &str, mask: Option<&CredentialMask>) -> String {
-        let reason = mask
-            .or(self.key.mask.as_ref())
-            .map_or_else(|| message.to_owned(), |mask| mask.redact(message));
-        let reason: String = reason
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .take(512)
-            .collect();
-        reason.trim().to_owned()
-    }
-
-    fn refusal_notice(&self, message: &str) -> Delta {
+    fn refusal_notice(&self, message: &str, mask: &CredentialMask) -> Delta {
         Delta::AccountRefused(format!(
             "{} account {} refused: {}",
             self.provider.name(),
             self.label(),
-            self.reason(message, None)
+            reason(message, mask)
         ))
     }
 
     /// The line a change-over inside a Turn shows: this destination takes the Turn over after
-    /// `from` failed with `message`.
-    fn continuing_notice(&self, from: &Destination, message: &str) -> Delta {
+    /// the previous one failed with `message`.
+    fn continuing_notice(&self, message: &str, mask: &CredentialMask) -> Delta {
         Delta::AccountRefused(format!(
             "Continuing on {} account {}: {}",
             self.provider.name(),
             self.label(),
-            self.reason(message, from.key.mask.as_ref())
+            reason(message, mask)
         ))
     }
+}
+
+/// `message` masked with `mask`, its control characters replaced by spaces, cut at 512
+/// characters.
+fn reason(message: &str, mask: &CredentialMask) -> String {
+    let reason: String = mask
+        .redact(message)
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(512)
+        .collect();
+    reason.trim().to_owned()
 }
 
 pub(super) struct ComboRun {
@@ -76,6 +75,9 @@ pub(super) struct ComboRun {
     pending: Option<Attempts>,
     approved: Option<Attempts>,
     last: Arc<AtomicUsize>,
+    /// A clone of the Chat's `credential_mask`, in which `select_combo` registered the keys of
+    /// all the targets; it also holds the Session's.
+    mask: CredentialMask,
 }
 
 pub(super) struct Attempts {
@@ -89,7 +91,14 @@ pub(super) struct Attempts {
     first_routes: usize,
     /// [`ComboRun::change_over_consented`] for this Turn.
     change_over: bool,
+    /// The mask both notice lines take their reason through: [`ComboRun::mask`].
+    mask: CredentialMask,
+    /// The slot plus one of the target the last request went to while no request of this Turn
+    /// returned a reply, then of the last target that returned one.
     current: AtomicUsize,
+    /// A request of this Turn returned a reply. Only then may a request change over.
+    answered: AtomicBool,
+    /// The target that last returned a reply: the Session's recipient.
     last: Arc<AtomicUsize>,
 }
 
@@ -173,7 +182,11 @@ impl Chat {
         self.access.retain(|(p, _)| *p != model.provider);
         self.access.push((model.provider.clone(), catalog));
         self.session.choose(model.clone());
-        self.combo = Some(ComboRun::new(combo, destinations));
+        self.combo = Some(ComboRun::new(
+            combo,
+            destinations,
+            self.credential_mask.clone(),
+        ));
         Ok(model)
     }
 
@@ -194,7 +207,7 @@ impl Chat {
                 provider: first.provider.id().to_owned(),
                 id: first.model.clone(),
             });
-            self.combo = Some(ComboRun::new(run.combo, run.destinations));
+            self.combo = Some(ComboRun::new(run.combo, run.destinations, run.mask));
         }
     }
 
@@ -242,7 +255,7 @@ fn combined_billing(mut kinds: impl Iterator<Item = Billing>) -> Billing {
 }
 
 impl ComboRun {
-    fn new(combo: Combo, destinations: Vec<Destination>) -> Self {
+    fn new(combo: Combo, destinations: Vec<Destination>, mask: CredentialMask) -> Self {
         Self {
             combo,
             destinations,
@@ -250,6 +263,7 @@ impl ComboRun {
             pending: None,
             approved: None,
             last: Arc::new(AtomicUsize::new(usize::MAX)),
+            mask,
         }
     }
 
@@ -341,7 +355,9 @@ impl ComboRun {
                 .take_while(|&&i| empty || self.same_account(first, i))
                 .count(),
             change_over: self.change_over_consented(),
+            mask: self.mask.clone(),
             current: AtomicUsize::new(0),
+            answered: AtomicBool::new(false),
             last: self.last.clone(),
             runtime: self.runtime.clone(),
             next: Mutex::new(Some(next)),
@@ -417,9 +433,10 @@ impl Attempts {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        // 0 for the Turn's first request, otherwise the responder's slot plus one.
-        let pinned = self.current.load(Ordering::Acquire);
-        let mut slot = pinned.saturating_sub(1);
+        // Until a request of this Turn returned a reply, every request is a first request, a
+        // second call after a failed one too, and stays inside `first_routes`.
+        let answered = self.answered.load(Ordering::Acquire);
+        let mut slot = self.current.load(Ordering::Acquire).saturating_sub(1);
         while let Some((index, d)) = self.routes.get(slot) {
             if interrupt.is_set() {
                 return Err(TurnError::Interrupted);
@@ -479,25 +496,35 @@ impl Attempts {
                     && (a.account_refused || matches!(a.status, 429 | 500..=599))
                     && !content.get()
                     && !interrupt.is_set();
-                if moves_on && pinned == 0 && slot + 1 < self.first_routes {
+                if moves_on && !answered && slot + 1 < self.first_routes {
                     if a.account_refused {
-                        delta(d.refusal_notice(&a.message));
+                        delta(d.refusal_notice(&a.message, &self.mask));
                     }
                     slot += 1;
                     continue;
                 }
-                if moves_on && pinned != 0 && self.change_over {
-                    // Every slot before this one was attempted in this Turn, so the next one
-                    // is the first of the attempt order that was not.
+                if moves_on && answered && self.change_over {
+                    // The change-over follows the Turn's attempt order from the last target
+                    // that answered.
                     if let Some((_, next)) = self.routes.get(slot + 1) {
-                        delta(next.continuing_notice(d, &a.message));
+                        delta(next.continuing_notice(&a.message, &self.mask));
                         slot += 1;
                         continue;
                     }
                 }
             }
-            self.current.store(slot + 1, Ordering::Release);
-            self.last.store(*index, Ordering::Release);
+            if result.is_ok() {
+                self.answered.store(true, Ordering::Release);
+                self.current.store(slot + 1, Ordering::Release);
+                self.last.store(*index, Ordering::Release);
+            } else if !answered {
+                // A failed first request records the target it ended on, as before, with the
+                // setting or without: that target is one the first request may use. A failed
+                // tool follow-up records nothing, so that a change-over's target that did not
+                // answer is no recipient.
+                self.current.store(slot + 1, Ordering::Release);
+                self.last.store(*index, Ordering::Release);
+            }
             return result;
         }
         Err(TurnError::Invalid("No eligible Combo destination.".into()))

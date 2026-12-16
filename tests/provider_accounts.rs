@@ -551,22 +551,46 @@ fn print_tool_round(
     replies: &[(&str, &str, u16, &str)],
     success: bool,
 ) -> (String, String, Vec<serde_json::Value>) {
+    let replies: Vec<Round> = replies
+        .iter()
+        .enumerate()
+        .map(|(i, &(account, model, status, headers))| {
+            let body = if i == 0 && status == 200 { TOOL } else { "" };
+            (account, model, status, headers, body)
+        })
+        .collect();
+    let args = ["--output-format", "json", "synthetic-prompt"];
+    print_rounds(dirs, &args, &replies, success)
+}
+
+/// One answer of the loopback server: the account whose key the request must carry, the Model
+/// it must name, the status, more headers, and the body: [`TOOL`] for a Read call, empty for the
+/// status's usual body.
+type Round<'a> = (&'a str, &'a str, u16, &'a str, &'a str);
+
+/// The body of a 200 that calls Read, in the format of the Provider asked.
+const TOOL: &str = "tool";
+
+/// A print run of combo::team with `args` against one loopback server for OpenAI and Anthropic
+/// that answers each request as `replies` say, in order. Returns stdout, stderr and the request
+/// bodies.
+fn print_rounds(
+    dirs: &FreshDirs,
+    args: &[&str],
+    replies: &[Round],
+    success: bool,
+) -> (String, String, Vec<serde_json::Value>) {
     use std::io::{BufRead, BufReader, Read};
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/v1", server.local_addr().unwrap());
-    let args = [
-        "-p",
-        "--model",
-        "combo::team",
-        "--output-format",
-        "json",
-        "synthetic-prompt",
-    ];
+    let base = format!("http://{}", server.local_addr().unwrap());
+    let mut all = vec!["-p", "--model", "combo::team"];
+    all.extend(args);
     let mut child = dirs
-        .command(&args)
+        .command(&all)
         .stdin(Stdio::null())
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
-        .env("OPENAI_BASE_URL", url)
+        .env("OPENAI_BASE_URL", format!("{base}/v1"))
+        .env("ANTHROPIC_BASE_URL", &base)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -583,20 +607,24 @@ fn print_tool_round(
             Err(error) => panic!("{error}"),
         };
         socket.set_nonblocking(false).unwrap();
-        let (account, model, status, headers) = replies[requests.len()];
+        assert!(requests.len() < replies.len(), "unexpected request");
+        let (account, model, status, headers, body) = replies[requests.len()];
         let mut reader = BufReader::new(&socket);
         let mut length = 0;
         let mut matched = false;
+        let mut anthropic = false;
         loop {
             let mut line = String::new();
             assert!(reader.read_line(&mut line).unwrap() > 0);
             if line == "\r\n" {
                 break;
             }
+            anthropic |= line.starts_with("POST /v1/messages");
             if let Some(len) = line.to_lowercase().strip_prefix("content-length: ") {
                 length = len.trim().parse().unwrap();
             }
-            matched |= line.contains(&format!("Bearer dummy-provider-{account}"));
+            matched |= line.contains(&format!("Bearer dummy-provider-{account}"))
+                || line.trim_end() == format!("x-api-key: dummy-provider-{account}");
         }
         let mut bytes = vec![0; length];
         reader.read_exact(&mut bytes).unwrap();
@@ -607,11 +635,20 @@ fn print_tool_round(
             requests.len() + 1
         );
         assert_eq!(request["model"], model);
-        let body = match status {
-            200 if requests.is_empty() => "data: {\"id\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_carried\",\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"file_path\\\":\\\"absent.txt\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n",
-            200 => "data: {\"id\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
-            401 => r#"{"error":{"code":"token_revoked","message":"Sign-in revoked by owner."}}"#,
-            _ => r#"{"error":{"message":"No quota."}}"#,
+        let body = match (status, body, anthropic) {
+            (200, TOOL, false) => "data: {\"id\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_carried\",\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"file_path\\\":\\\"absent.txt\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n",
+            (200, TOOL, true) => concat!(
+                "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_carried\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"alpha\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n",
+                "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_carried\",\"name\":\"Read\",\"input\":{}}}\n\n",
+                "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"file_path\\\":\\\"absent.txt\\\"}\"}}\n\n",
+                "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+                "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}\n\n",
+                "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+            ),
+            (200, "", false) => "data: {\"id\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+            (401, "", _) => r#"{"error":{"code":"token_revoked","message":"Sign-in revoked by owner."}}"#,
+            (_, "", _) => r#"{"error":{"message":"No quota."}}"#,
+            (_, body, _) => body,
         };
         let retry = if status == 401 {
             ""
@@ -680,6 +717,117 @@ fn combo_print_continues_a_turn_after_a_tool_round_only_with_the_setting() {
         assert_eq!(result["is_error"], false);
         assert_eq!(result["result"], "hello");
     }
+}
+
+/// combo::team with `continueTurn` over `targets`, each PROVIDER:LABEL:MODEL signed in with
+/// the API key dummy-provider-LABEL.
+fn carrying_team(dirs: &FreshDirs, targets: &[&str]) {
+    for target in targets {
+        let mut parts = target.split(':');
+        let (provider, label) = (parts.next().unwrap(), parts.next().unwrap());
+        configure_combo(
+            dirs,
+            &["auth", "login", provider, "--account", label],
+            &format!("dummy-provider-{label}\n"),
+        );
+    }
+    let mut args = vec!["combo", "set", "team", "priority", "--continue-turn"];
+    args.extend(targets);
+    configure_combo(dirs, &args, "");
+}
+
+#[test]
+fn combo_print_notices_mask_the_keys_of_api_key_targets() {
+    // The Anthropic adapter leaves an API key in an error's message; the body also echoes the
+    // other target's key.
+    let echo = format!(
+        "Rejected dummy-provider-first\nfor dummy-provider-second. {}",
+        "x".repeat(600)
+    );
+    let shown: String = "Rejected <token> for <token>. "
+        .chars()
+        .chain(std::iter::repeat('x'))
+        .take(512)
+        .collect();
+    let error = |kind: &str| {
+        serde_json::json!({"type":"error","error":{"type":kind,"message":echo}}).to_string()
+    };
+    let (refused, limited) = (error("authentication_error"), error("rate_limit_error"));
+    for continuing in [false, true] {
+        let dirs = FreshDirs::new();
+        carrying_team(&dirs, &["anthropic:first:alpha", "openai:second:beta"]);
+        let second = ("second", "beta", 200, "", "");
+        let replies: Vec<Round> = if continuing {
+            vec![
+                ("first", "alpha", 200, "", TOOL),
+                (
+                    "first",
+                    "alpha",
+                    429,
+                    "Retry-After: 300\r\n",
+                    limited.as_str(),
+                ),
+                second,
+            ]
+        } else {
+            vec![("first", "alpha", 401, "", refused.as_str()), second]
+        };
+        let args = ["--output-format", "json", "synthetic-prompt"];
+        let (stdout, stderr, _) = print_rounds(&dirs, &args, &replies, true);
+        let line = if continuing {
+            format!("Continuing on OpenAI account second: {shown}")
+        } else {
+            format!("Anthropic account first refused: {shown}")
+        };
+        assert_eq!(stderr.lines().filter(|l| *l == line).count(), 1, "{stderr}");
+        assert!(!stderr.contains("dummy-provider"), "{stderr}");
+        assert!(!stdout.contains("dummy-provider"), "{stdout}");
+    }
+}
+
+#[test]
+fn combo_print_stream_json_keeps_the_change_over_notice_on_stderr() {
+    let dirs = FreshDirs::new();
+    carrying_team(&dirs, &["openai:first:alpha", "openai:second:beta"]);
+    let replies = [
+        ("first", "alpha", 200, "", TOOL),
+        ("first", "alpha", 429, "Retry-After: 300\r\n", ""),
+        ("second", "beta", 200, "", ""),
+    ];
+    let args = [
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "synthetic-prompt",
+    ];
+    let (stdout, stderr, requests) = print_rounds(&dirs, &args, &replies, true);
+    let notice = "Continuing on OpenAI account second: No quota.";
+    assert_eq!(
+        stderr.lines().filter(|l| *l == notice).count(),
+        1,
+        "{stderr}"
+    );
+    // No record holds the notice: the records are the tool round and the new target's answer.
+    assert!(!stdout.contains("Continuing on"), "{stdout}");
+    let records: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let assistants: Vec<_> = records
+        .iter()
+        .filter(|record| record["type"] == "assistant")
+        .collect();
+    let first = &assistants[0]["message"];
+    assert_eq!(first["content"][0]["type"], "tool_use", "{stdout}");
+    assert_eq!(first["model"], "alpha", "{stdout}");
+    let last = &assistants[assistants.len() - 1]["message"];
+    assert_eq!(last["content"][0]["text"], "hello", "{stdout}");
+    assert_eq!(last["model"], "beta", "{stdout}");
+    let result = &records[records.len() - 1];
+    assert_eq!(result["type"], "result");
+    assert_eq!(result["is_error"], false);
+    assert_eq!(result["result"], "hello");
+    assert_eq!(requests[2]["messages"], requests[1]["messages"]);
 }
 
 #[test]

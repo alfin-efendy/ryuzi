@@ -27,6 +27,7 @@ use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
 mod argument_rows;
 mod background_footer;
+mod combo_carry;
 #[path = "tests/connect.rs"]
 mod connect_tests;
 mod default_footer;
