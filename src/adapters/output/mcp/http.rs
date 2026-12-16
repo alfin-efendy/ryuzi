@@ -128,6 +128,8 @@ impl Config {
 pub enum Fault {
     InvalidCharacter(&'static str),
     NeedsAuth,
+    Forbidden(String),
+    InsufficientScope(String),
     Status(u16),
     ServerError(String),
     SessionExpired,
@@ -152,6 +154,7 @@ pub(super) struct Session {
     endpoint: Endpoint,
     target: String,
     first_request: bool,
+    retrying_init: bool,
     post: Option<Persistent>,
     stream: Option<Persistent>,
     version: Option<String>,
@@ -177,6 +180,7 @@ fn session_for(name: String, config: Config) -> Result<Session, Error> {
         endpoint,
         target,
         first_request: true,
+        retrying_init: false,
         post: None,
         stream: None,
         version: None,
@@ -186,16 +190,26 @@ fn session_for(name: String, config: Config) -> Result<Session, Error> {
     })
 }
 
-pub(super) fn connect(name: String, config: Config) -> Connection {
+pub(super) fn connect(
+    name: String,
+    config: Config,
+    refused: &mut BTreeMap<String, Protocol<Session>>,
+) -> Connection {
     let io = session_for(name, config)?;
     let mut protocol = Protocol {
         io,
         next_id: 0,
         meta: None,
     };
-    let (info, tools) = protocol
-        .handshake(Instant::now() + START_LIMIT)
-        .map_err(|error| protocol.io.mask(error))?;
+    let (info, tools) = match protocol.handshake(Instant::now() + START_LIMIT) {
+        Ok(connected) => connected,
+        Err(Error::Http(fault @ (Fault::Forbidden(_) | Fault::InsufficientScope(_)))) => {
+            // Keep the POST socket until a call names this server.
+            refused.insert(protocol.io.name.clone(), protocol);
+            return Err(Error::Http(fault));
+        }
+        Err(error) => return Err(protocol.io.mask(error)),
+    };
     Ok((
         Peer {
             info,
@@ -231,10 +245,10 @@ fn bearer_params(challenge: &str) -> Option<&str> {
     scheme.eq_ignore_ascii_case("Bearer").then_some(params)
 }
 
-// Only follow an unambiguous quoted resource_metadata parameter. A broken
+// Only follow an unambiguous quoted parameter. A broken
 // parameter list does not undo the Bearer challenge.
-fn resource_metadata(mut params: &str) -> Option<&str> {
-    let mut resource = None;
+fn bearer_param<'a>(mut params: &'a str, key: &str) -> Option<&'a str> {
+    let mut found = None;
     loop {
         let (name, value) = params.trim_start().split_once('=')?;
         HeaderName::from_bytes(name.trim_end().as_bytes()).ok()?;
@@ -242,15 +256,12 @@ fn resource_metadata(mut params: &str) -> Option<&str> {
         if value.contains('\\') {
             return None;
         }
-        if name.trim_end().eq_ignore_ascii_case("resource_metadata") {
-            if resource.is_some() {
-                return None;
-            }
-            resource = Some(value);
+        if name.trim_end().eq_ignore_ascii_case(key) && found.replace(value).is_some() {
+            return None;
         }
         let rest = rest.trim_start();
         if rest.is_empty() {
-            return resource;
+            return found;
         }
         params = rest.strip_prefix(',')?;
     }
@@ -313,7 +324,12 @@ impl Session {
         Ok(body)
     }
 
-    fn metadata(&mut self, target: &str, resource: bool, deadline: Instant) -> Option<Value> {
+    fn metadata(
+        &mut self,
+        target: &str,
+        resource: bool,
+        deadline: Instant,
+    ) -> Option<(u16, Vec<u8>)> {
         // These GETs have their own headers, independent of the configured MCP headers.
         let (first, last) = if resource {
             ("", "Accept: */*\r\n")
@@ -332,10 +348,31 @@ impl Session {
         };
         let (status, headers) = connection.request(request.as_bytes(), deadline).ok()?;
         let bytes = self.discovery_body(connection, &headers).ok()?;
-        if status != 200 {
-            return None;
+        Some((status, bytes))
+    }
+
+    // Only the all-404 fallback is recorded. Stop on metadata, redirects or
+    // transport errors. Registration is not available in this client.
+    fn discover_scope(&mut self, deadline: Instant) {
+        let path = self.target.split('?').next().unwrap().trim_end_matches('/');
+        let resource = "/.well-known/oauth-protected-resource";
+        if !path.is_empty()
+            && !matches!(
+                self.metadata(&format!("{resource}{path}"), true, deadline),
+                Some((404, _))
+            )
+        {
+            return;
         }
-        serde_json::from_slice(&bytes).ok()
+        for (target, resource) in [
+            (resource, true),
+            ("/.well-known/oauth-authorization-server", false),
+            ("/.well-known/openid-configuration", false),
+        ] {
+            if !matches!(self.metadata(target, resource, deadline), Some((404, _))) {
+                break;
+            }
+        }
     }
 
     fn discover_auth(
@@ -345,9 +382,12 @@ impl Session {
         headers: &[(String, String)],
         deadline: Instant,
     ) -> Option<Value> {
-        let target = self.metadata_target(resource_metadata(params)?)?;
+        let target = self.metadata_target(bearer_param(params, "resource_metadata")?)?;
         self.discovery_body(connection, headers).ok()?;
-        let resource = self.metadata(&target, true, deadline)?;
+        let (200, bytes) = self.metadata(&target, true, deadline)? else {
+            return None;
+        };
+        let resource: Value = serde_json::from_slice(&bytes).ok()?;
         let issuer = resource["authorization_servers"]
             .as_array()?
             .first()?
@@ -360,7 +400,10 @@ impl Session {
             "/.well-known/oauth-authorization-server{}",
             path.trim_end_matches('/')
         );
-        self.metadata(&target, false, deadline)
+        let (200, bytes) = self.metadata(&target, false, deadline)? else {
+            return None;
+        };
+        serde_json::from_slice(&bytes).ok()
     }
 
     fn request(&self, message: Option<&Value>) -> Result<String, Fault> {
@@ -447,6 +490,35 @@ impl Session {
                 let _ = self.discover_auth(params, connection, &headers, deadline);
                 return Err(Fault::NeedsAuth);
             }
+        }
+        if status == 403 && probe {
+            let _ = self.discovery_body(connection, &headers);
+            return Ok(Value::Null);
+        }
+        if status == 403
+            && message.is_some_and(|m| {
+                m["method"] == "initialize"
+                    || (m["method"] == "tools/call" && self.version.is_some())
+            })
+        {
+            let bytes = self.discovery_body(connection, &headers)?;
+            if let Some(params) = header("www-authenticate")
+                .and_then(bearer_params)
+                .filter(|params| bearer_param(params, "error") == Some("insufficient_scope"))
+            {
+                if !self.retrying_init {
+                    self.discover_scope(deadline);
+                }
+                let message = match bearer_param(params, "scope") {
+                    Some(scope) => format!("Insufficient scope: required {scope}"),
+                    None => "Insufficient scope".into(),
+                };
+                return Err(Fault::InsufficientScope(
+                    self.clean(&message).chars().take(2000).collect(),
+                ));
+            }
+            let body = self.clean(&String::from_utf8_lossy(&bytes));
+            return Err(Fault::Forbidden(body.chars().take(2000).collect()));
         }
         if matches!(status, 401 | 403) {
             self.failed = true;
@@ -646,6 +718,26 @@ impl Exchange for Session {
 }
 
 impl Protocol<Session> {
+    pub(super) fn retry_initialize(&mut self) -> Option<String> {
+        self.io.retrying_init = true;
+        let deadline = Instant::now() + START_LIMIT;
+        let mut result = self.initialize(Some(deadline));
+        if matches!(result, Err(Error::Http(Fault::Forbidden(_)))) {
+            result = self.initialize(Some(deadline));
+        }
+        let server = &self.io.name;
+        match result {
+            Err(Error::Http(Fault::Forbidden(_))) => Some(format!(
+                "Ryuzi connected to MCP server {server:?} again, and it asks for a sign-in. \
+                 The user needs to sign in. Continue without this server, and tell them if the task depends on it."
+            )),
+            Err(_) => Some(format!(
+                "Ryuzi tried to connect to MCP server {server:?} again and could not. It can be tried again in 10 s."
+            )),
+            Ok(_) => None,
+        }
+    }
+
     fn reconnect(&mut self) {
         self.io.close();
         self.next_id = 0;
@@ -675,6 +767,12 @@ impl Protocol<Session> {
                 result = self.call_tool(name, &arguments, tool_use_id, None);
             }
         }
+        let plain_error = matches!(
+            result,
+            Err(Error::Http(
+                Fault::Forbidden(_) | Fault::InsufficientScope(_)
+            ))
+        );
         let problem = match result {
             Ok(mut result) => {
                 if expired {
@@ -700,7 +798,8 @@ impl Protocol<Session> {
             }
             Err(Error::Http(Fault::Dropped)) =>
                 "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()".into(),
-            Err(Error::Http(Fault::ServerError(body))) => format!("Error POSTing to endpoint: {body}"),
+            Err(Error::Http(Fault::ServerError(body) | Fault::Forbidden(body))) => format!("Error POSTing to endpoint: {body}"),
+            Err(Error::Http(Fault::InsufficientScope(message))) => message,
             Err(Error::Http(Fault::Status(status))) => {
                 return Err(Error::Failed(format!("MCP server {server:?} failed with HTTP {status}")));
             }
@@ -717,6 +816,7 @@ impl Protocol<Session> {
         Ok(CallResult {
             content: vec![json!({"type":"text","text":problem})],
             is_error: true,
+            plain_error,
             reconnected_server: (self.io.relist && !self.io.failed).then_some(server),
         })
     }
@@ -740,6 +840,7 @@ mod tests {
             endpoint: Endpoint::parse(url).unwrap(),
             target: "/mcp".into(),
             first_request: true,
+            retrying_init: false,
             post: Some(Persistent::with_response(response.into_bytes())),
             stream: None,
             version: None,
@@ -971,7 +1072,7 @@ mod tests {
             "resource_metadata=\"http://localhost/unclosed",
             "resource_metadata=\"http://localhost/a\", resource_metadata=\"http://localhost/b\"",
         ] {
-            assert_eq!(resource_metadata(params), None);
+            assert_eq!(bearer_param(params, "resource_metadata"), None);
             let reply = format!(
                 "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: bearer {params}\r\nContent-Length: 0\r\n\r\n"
             );
@@ -1111,12 +1212,31 @@ mod tests {
     }
 
     #[test]
+    fn modern_forbidden_call_still_fails_the_peer() {
+        let mut io = session("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".into());
+        let call = json!({"method":"tools/call", "id":1, "params":{"_meta":{
+            "io.modelcontextprotocol/protocolVersion":super::super::MODERN
+        }}});
+        assert_eq!(
+            io.send(Some(&call), Instant::now() + START_LIMIT),
+            Err(Fault::Status(403))
+        );
+        assert!(io.failed);
+    }
+
+    #[test]
     fn status_body_is_bounded_and_does_not_echo_headers() {
-        for body in ["é".repeat(2001), "echo secret".into()] {
+        for (status, body) in [
+            (500, "é".repeat(2001)),
+            (500, "echo secret".into()),
+            (403, "é".repeat(2001)),
+            (403, "echo secret".into()),
+        ] {
             let mut io = session(format!(
-                "HTTP/1.1 500 Error\r\nContent-Length: {}\r\n\r\n{body}",
+                "HTTP/1.1 {status} Error\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
             ));
+            io.version = Some("2025-11-25".into());
             io.config.headers.insert("x-test".into(), "secret".into());
             let mut protocol = Protocol {
                 io,

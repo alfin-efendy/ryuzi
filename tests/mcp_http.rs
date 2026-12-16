@@ -16,6 +16,7 @@ const LIFECYCLE: &str = include_str!("../fixtures/protocols/mcp-http-client-life
 const HEADERS: &str = include_str!("../fixtures/protocols/mcp-http-headers-and-helper-print.json");
 const FAULTS: &str = include_str!("../fixtures/protocols/mcp-http-faults-print.json");
 const AUTH: &str = include_str!("../fixtures/protocols/mcp-http-auth-discovery-print.json");
+const FORBIDDEN: &str = include_str!("../fixtures/protocols/mcp-http-server-403-print.json");
 const SIGN_IN: &str = "These MCP servers need a sign-in before their tools can be used:\npeer\n\n\
     This Session is not interactive, so the sign-in cannot run here. If the user's request depends \
     on one of these servers, or they ask about it, tell them that the server needs a sign-in and \
@@ -264,13 +265,10 @@ impl Run {
         assert!(!first["tools"].to_string().contains(NAME));
     }
 
-    fn lifecycle(&self, stateless: bool, extra: &[Value]) {
-        self.connected();
+    fn lifecycle_requests(&self, requests: &[Value], stateless: bool, extra: &[Value]) {
         let fixture: Value = serde_json::from_str(LIFECYCLE).unwrap();
         let wire = fixture["wire"]["exchanges"].as_array().unwrap();
-        let denied = self.records[2]["subtype"] == "permission_denied";
-        assert_eq!(self.requests.len(), if denied { 5 } else { 6 });
-        for (r, expected) in self.requests.iter().zip(wire) {
+        for (r, expected) in requests.iter().zip(&wire[..requests.len()]) {
             assert_eq!(
                 r["conn"],
                 if stateless {
@@ -315,6 +313,14 @@ impl Run {
                 r["seq"]
             );
         }
+    }
+
+    fn lifecycle(&self, stateless: bool, extra: &[Value]) {
+        self.connected();
+        let fixture: Value = serde_json::from_str(LIFECYCLE).unwrap();
+        let denied = self.records[2]["subtype"] == "permission_denied";
+        assert_eq!(self.requests.len(), if denied { 5 } else { 6 });
+        self.lifecycle_requests(&self.requests, stateless, extra);
         if denied {
             assert_eq!(self.records[2]["tool_name"], NAME);
             assert_eq!(self.records[2]["tool_use_id"], "toolu_c11_000001");
@@ -778,53 +784,208 @@ fn discovery_stops_at_foreign_origins_and_invalid_metadata() {
     }
 }
 
-#[test]
-fn access_denied_fails_without_discovery() {
-    for (args, count) in [
-        (json!(["--method-status", "server/discover=401"]), 1),
-        (json!(["--method-status", "initialize=403"]), 2),
-    ] {
-        let run = launch(
-            &json!({"peerArgs":args,"config":{"mcpServers":{"peer":{
-                "type":"http","url":"http://127.0.0.1:{peerPort}/mcp","headers":{"X-Test":"failure-marker"}
-            }}}}),
-            true,
-        );
-        assert_eq!(
-            run.records[0]["mcp_servers"],
-            json!([{"name":"peer","status":"failed","source":"dynamic"}])
-        );
-        run.requests_through(count);
-        assert_eq!(run.result(1)["is_error"], true);
-        assert_eq!(
-            run.result(1)["content"],
-            format!("<tool_use_error>Error: No such tool available: {NAME}</tool_use_error>")
-        );
+fn forbidden(name: &str) -> (Run, Value) {
+    let fixture: Value = serde_json::from_str(FORBIDDEN).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    let find = |name: &str| cases.iter().find(|c| c["name"] == name).unwrap();
+    let mut case = find(name).clone();
+    let mut expected = case["expect"].clone();
+    if expected["toolResult"] == "as in '403 on initialize'" {
+        expected["toolResult"] = find("403 on initialize")["expect"]["toolResult"].clone();
+    }
+    if expected["init"].is_null() {
+        expected["init"] = find("403 on the call")["expect"]["init"].clone();
+    }
+    // No helper runner yet. Replay the requests up to the refusal with its recorded output.
+    if case["config"]["mcpServers"]["peer"]["headersHelper"].is_string() {
+        let output = case["preconditions"]
+            .as_str()
+            .unwrap()
+            .split_once("prints ")
+            .unwrap()
+            .1;
+        let headers: Value = serde_json::from_str(output).unwrap();
+        let peer = &mut case["config"]["mcpServers"]["peer"];
+        peer.as_object_mut().unwrap().remove("headersHelper");
+        peer["headers"] = headers;
+    }
+    let run = launch(&case, true);
+    assert_eq!(
+        run.records[0]["mcp_servers"],
+        expected["init"]["mcp_servers"]
+    );
+    for (key, value) in expected["result"].as_object().unwrap() {
+        assert_eq!(&run.records.last().unwrap()[key], value, "{key}");
+    }
+    (run, expected)
+}
+
+fn forbidden_start(name: &str, attempts: usize) {
+    let (run, expected) = forbidden(name);
+    assert!(!run.records[0]["tools"].to_string().contains(NAME));
+    let mut requests = run.requests.as_slice();
+    for attempt in 0..attempts {
+        run.lifecycle_requests(&requests[..2], false, &[]);
+        requests = &requests[2..];
+        if attempt == 0 && expected["init"]["mcp_servers"][0]["status"] == "failed" {
+            scope_discovery(&requests[..4], 1);
+            requests = &requests[4..];
+        }
+    }
+    assert!(requests.is_empty());
+    let mut result = expected["toolResult"].clone();
+    result["content"] = json!(result["content"]
+        .as_str()
+        .unwrap()
+        .replace("Claude Code", "Ryuzi"));
+    assert_eq!(run.records[2]["message"]["content"][0], result);
+    assert_eq!(run.result(1)["content"], result["content"]);
+}
+
+fn scope_discovery(requests: &[Value], conn: u64) {
+    // Both challenges refer to the same GET sequence. Registration is not implemented.
+    let fixture: Value = serde_json::from_str(FORBIDDEN).unwrap();
+    let peer = fixture["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "403 on initialize with insufficient_scope")
+        .unwrap()["expect"]["peer"]
+        .as_array()
+        .unwrap();
+    let paths: Vec<_> = peer
+        .iter()
+        .flat_map(|line| line.as_str().unwrap().split_whitespace())
+        .filter(|word| word.starts_with("/.well-known/"))
+        .map(|word| word.trim_end_matches(','))
+        .collect();
+    assert_eq!(paths.len(), requests.len());
+    for (request, path) in requests.iter().zip(paths) {
+        assert_eq!(request["method"], "GET");
+        assert_eq!(request["target"], path);
+        assert_eq!(request["conn"], conn);
+        assert!(!request["headers"].to_string().contains("mcp-session-id"));
     }
 }
 
 #[test]
-fn access_denied_during_call_marks_peer_failed() {
-    for status in [401, 403] {
-        let run = launch(
-            &json!({"peerArgs":["--fault",format!("1=status:{status}")],"toolUses":2,
-            "config":{"mcpServers":{"peer":{"type":"http","url":"http://127.0.0.1:{peerPort}/mcp",
-                "headers":{"X-Test":"failure-marker"}}}}}),
-            true,
-        );
-        run.connected();
-        run.requests_through(6);
+fn forbidden_initialize() {
+    forbidden_start("403 on initialize", 3);
+}
+
+#[test]
+fn forbidden_probe() {
+    forbidden_start("403 on server/discover and initialize", 3);
+}
+
+#[test]
+fn forbidden_initialize_scope() {
+    forbidden_start("403 on initialize with insufficient_scope", 2);
+}
+
+fn forbidden_calls(name: &str) {
+    let (run, expected) = forbidden(name);
+    run.connected();
+    let extra = if expected["helper"].is_string() {
+        vec![json!("x-helper: helper-1")]
+    } else {
+        vec![]
+    };
+    run.lifecycle_requests(&run.requests[..6], false, &extra);
+    let (second, between) = run.requests[6..].split_last().unwrap();
+    let results = &expected["toolResults"];
+    if name.ends_with("insufficient_scope") {
+        scope_discovery(between, 2);
         assert_eq!(run.result(1)["is_error"], true);
         assert_eq!(
             run.result(1)["content"],
-            format!(
-                "<tool_use_error>MCP server \"peer\" failed with HTTP {status}</tool_use_error>"
-            )
+            "Insufficient scope: required mcp:write"
         );
-        assert_eq!(run.result(2)["is_error"], true);
+    } else if expected["helper"].is_string() {
+        assert!(between.is_empty());
+        assert_eq!(run.result(1)["is_error"], true);
+    } else {
+        assert!(between.is_empty());
+        assert_eq!(run.records[2]["message"]["content"][0], results[0]);
         assert_eq!(
-            run.result(2)["content"],
-            "<tool_use_error>MCP server \"peer\" failed</tool_use_error>"
+            run.records[2]["tool_use_result"],
+            expected["tool_use_result"]
         );
+        assert_eq!(run.result(1)["content"], results[0]["content"]);
     }
+    assert_eq!(second["conn"], 2);
+    assert_eq!(second["method"], "POST");
+    assert_eq!(second["target"], "/mcp");
+    assert_eq!(second["headers"], run.requests[5]["headers"]);
+    let mut call = run.requests[5]["msg"].clone();
+    call["id"] = json!(3);
+    call["params"]["_meta"]["progressToken"] = json!(3);
+    call["params"]["_meta"]["ryuzi/toolUseId"] =
+        run.records[3]["message"]["content"][0]["id"].clone();
+    call["params"]["arguments"]["text"] = json!("hello 2");
+    assert_eq!(second["msg"], call);
+    assert_eq!(
+        run.records[4]["message"]["content"][0]["content"],
+        results[1]
+    );
+    assert_eq!(run.result(2)["content"], results[1][0]["text"]);
+}
+
+#[test]
+fn forbidden_call() {
+    forbidden_calls("403 on the call");
+}
+
+#[test]
+fn forbidden_call_scope() {
+    forbidden_calls("403 on the call with insufficient_scope");
+}
+
+#[test]
+fn forbidden_call_helper_prefix() {
+    forbidden_calls("403 on the call with a headersHelper");
+}
+
+#[test]
+fn access_denied_fails_without_discovery() {
+    let args = json!(["--method-status", "server/discover=401"]);
+    let run = launch(
+        &json!({"peerArgs":args,"config":{"mcpServers":{"peer":{
+            "type":"http","url":"http://127.0.0.1:{peerPort}/mcp","headers":{"X-Test":"failure-marker"}
+        }}}}),
+        true,
+    );
+    assert_eq!(
+        run.records[0]["mcp_servers"],
+        json!([{"name":"peer","status":"failed","source":"dynamic"}])
+    );
+    run.requests_through(1);
+    assert_eq!(run.result(1)["is_error"], true);
+    assert_eq!(
+        run.result(1)["content"],
+        format!("<tool_use_error>Error: No such tool available: {NAME}</tool_use_error>")
+    );
+}
+
+#[test]
+fn access_denied_during_call_marks_peer_failed() {
+    let status = 401;
+    let run = launch(
+        &json!({"peerArgs":["--fault",format!("1=status:{status}")],"toolUses":2,
+            "config":{"mcpServers":{"peer":{"type":"http","url":"http://127.0.0.1:{peerPort}/mcp",
+                "headers":{"X-Test":"failure-marker"}}}}}),
+        true,
+    );
+    run.connected();
+    run.requests_through(6);
+    assert_eq!(run.result(1)["is_error"], true);
+    assert_eq!(
+        run.result(1)["content"],
+        format!("<tool_use_error>MCP server \"peer\" failed with HTTP {status}</tool_use_error>")
+    );
+    assert_eq!(run.result(2)["is_error"], true);
+    assert_eq!(
+        run.result(2)["content"],
+        "<tool_use_error>MCP server \"peer\" failed</tool_use_error>"
+    );
 }

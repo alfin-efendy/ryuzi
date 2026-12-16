@@ -1124,7 +1124,9 @@ mod tests {
                 (
                     name.to_string(),
                     "dynamic",
-                    Some(move || Peer::connect(&server("offer:echo"), workspace, None)),
+                    Some(move |_: &mut super::super::Refused| {
+                        Peer::connect(&server("offer:echo"), workspace, None)
+                    }),
                 )
             });
             let client = Client::assemble(entries, "cli", &mut notices);

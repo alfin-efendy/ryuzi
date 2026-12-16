@@ -550,6 +550,7 @@ pub enum Report {
     Mcp {
         grant: Grant,
         blocks: Option<Vec<Value>>,
+        plain_error: bool,
     },
     /// WebFetch received a page and reported its response metadata.
     Fetched {
@@ -4073,7 +4074,21 @@ pub fn run_with_hooks<E: Effects>(
                         break (result, Report::Refused);
                     }
                     Check::Run(grant) => grant,
-                    Check::Refuse(result, report) => break (result, report),
+                    Check::Refuse(mut result, report) => {
+                        if !child && report == Report::Refused && call.name.starts_with("mcp__") {
+                            if let Some(reason) = actions
+                                .mcp
+                                .as_mut()
+                                .and_then(|client| client.retry_unavailable(&call.name))
+                            {
+                                result.content = format!(
+                                    "<tool_use_error>Error: No such tool available: {}. {reason}</tool_use_error>",
+                                    call.name
+                                );
+                            }
+                        }
+                        break (result, report);
+                    }
                     Check::ModeDenied(result) => break (result, Report::Denied),
                     Check::Collect(item) => {
                         let answer = ask(call, Inquiry::Collect(&item));
@@ -4292,7 +4307,7 @@ pub fn run_with_hooks<E: Effects>(
                 };
                 if call.name.starts_with("mcp__") {
                     tool_record = match &report {
-                        Report::Mcp { grant, blocks } => Some(ToolRecord::Mcp(
+                        Report::Mcp { grant, blocks, .. } => Some(ToolRecord::Mcp(
                             Some(*grant),
                             blocks.clone().map(Value::Array),
                         )),
@@ -5449,6 +5464,7 @@ mod tests {
                 assert_eq!((server, tool), ("peer", "echo"));
                 assert_eq!(call.input["extra"], json!([42]));
                 Ok(mcp::CallResult {
+                    plain_error: false,
                     reconnected_server: None,
                     content: if call.id == "a" {
                         vec![json!({"type":"image"})]

@@ -193,7 +193,10 @@ pub struct Client {
     servers: Vec<Server>,
     needs_auth: Vec<String>,
     peers: BTreeMap<String, Peer>,
+    refused: Refused,
 }
+
+type Refused = BTreeMap<String, Protocol<http::Session>>;
 
 const START_LIMIT: Duration = Duration::from_secs(30);
 // The three-second wait is a local choice, not measured against the comparator.
@@ -429,7 +432,7 @@ impl Startup {
                  slot,
                  worker,
              }| {
-                let connect = move || {
+                let connect = move |_: &mut Refused| {
                     let worker = worker?;
                     if let Some(error) = slot
                         .lock()
@@ -501,8 +504,8 @@ impl Client {
                 .map(|(name, source, config, plugin)| {
                     let server = name.clone();
                     let connect = config.map(|config| {
-                        move || match config {
-                            Config::Http(config) => http::connect(server, config),
+                        move |refused: &mut Refused| match config {
+                            Config::Http(config) => http::connect(server, config, refused),
                             Config::InvalidHttp(field) => {
                                 Err(Error::Http(http::Fault::InvalidCharacter(field)))
                             }
@@ -517,12 +520,13 @@ impl Client {
         Self::assemble(entries, entrypoint, notices)
     }
 
-    fn assemble<F: FnOnce() -> Connection>(
+    fn assemble<F: FnOnce(&mut Refused) -> Connection>(
         entries: impl Iterator<Item = (String, &'static str, Option<F>)>,
         entrypoint: &str,
         notices: &mut Vec<String>,
     ) -> Self {
         let mut peers = BTreeMap::new();
+        let mut refused = BTreeMap::new();
         let mut servers = Vec::new();
         let mut needs_auth = Vec::new();
         let mut prefixes = BTreeMap::new();
@@ -566,7 +570,7 @@ impl Client {
                 continue;
             }
             if let Some(connect) = connect {
-                match connect() {
+                match connect(&mut refused) {
                     Ok((mut peer, tools)) => {
                         if peer.info.name.is_empty() {
                             peer.info.name.clone_from(name);
@@ -601,7 +605,9 @@ impl Client {
                         }
                         peers.insert(server.name.clone(), peer);
                     }
-                    Err(Error::Http(http::Fault::NeedsAuth)) => needs_auth.push(name.clone()),
+                    Err(Error::Http(http::Fault::NeedsAuth | http::Fault::Forbidden(_))) => {
+                        needs_auth.push(name.clone())
+                    }
                     Err(Error::Http(http::Fault::InvalidCharacter(field))) => notices.push(
                         format!("MCP server {name:?} failed: invalid character in {field}."),
                     ),
@@ -628,6 +634,7 @@ impl Client {
             servers,
             needs_auth,
             peers,
+            refused,
         }
     }
 
@@ -660,6 +667,19 @@ impl Mcp for Client {
 
     fn needs_auth(&self) -> &[String] {
         &self.needs_auth
+    }
+
+    fn retry_unavailable(&mut self, name: &str) -> Option<String> {
+        // A server or tool name may itself contain "__". Never guess between peers.
+        let mut candidates = self.servers.iter().filter(|server| {
+            name.strip_prefix(&server.tool_prefix())
+                .is_some_and(plain_name)
+        });
+        let server = candidates.next()?;
+        if candidates.next().is_some() {
+            return None;
+        }
+        self.refused.get_mut(&server.name)?.retry_initialize()
     }
 
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String> {
@@ -1142,6 +1162,7 @@ impl<T: Exchange> Protocol<T> {
         Ok(CallResult {
             content,
             is_error: result["isError"] == true,
+            plain_error: false,
             reconnected_server: None,
         })
     }

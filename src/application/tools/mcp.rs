@@ -8,6 +8,10 @@ pub trait Mcp: Send {
     fn needs_auth(&self) -> &[String] {
         &[]
     }
+    /// Retry the connection for an unlisted tool, without executing it.
+    fn retry_unavailable(&mut self, _name: &str) -> Option<String> {
+        None
+    }
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String>;
 }
 
@@ -31,6 +35,8 @@ pub struct Tool {
 pub struct CallResult {
     pub content: Vec<Value>,
     pub is_error: bool,
+    /// The failure is plain text rather than a tool's content blocks.
+    pub plain_error: bool,
     pub reconnected_server: Option<String>,
 }
 
@@ -138,6 +144,7 @@ impl<E: Effects> Actions<E> {
         let reply = self
             .call_mcp(call)
             .and_then(|reply| Ok((text(&reply.content)?, reply)));
+        let plain_error = reply.as_ref().is_ok_and(|(_, reply)| reply.plain_error);
         let (text, error, blocks) = match reply {
             Ok((text, reply)) => {
                 if let Some(server) = reply.reconnected_server {
@@ -150,7 +157,11 @@ impl<E: Effects> Actions<E> {
                          report a capability as unavailable without first searching."
                     )));
                 }
-                (text, reply.is_error.then_some(true), Some(reply.content))
+                (
+                    text,
+                    reply.is_error.then_some(true),
+                    (!plain_error).then_some(reply.content),
+                )
             }
             Err(message) => (
                 format!("<tool_use_error>{message}</tool_use_error>"),
@@ -160,7 +171,11 @@ impl<E: Effects> Actions<E> {
         };
         (
             ToolResult::ran(&call.id, text, error),
-            Report::Mcp { grant, blocks },
+            Report::Mcp {
+                grant,
+                blocks,
+                plain_error,
+            },
         )
     }
 }

@@ -302,11 +302,16 @@ impl Records {
             format!("[{}]", object(&[("id", string(&call.id)), member]))
         };
         let (used, meta) = match report {
-            Report::Mcp { grant, blocks } => (
-                blocks.as_ref().map_or_else(
-                    || string(&result.content),
-                    |blocks| json!(blocks).to_string(),
-                ),
+            Report::Mcp {
+                grant,
+                blocks,
+                plain_error,
+            } => (
+                match blocks {
+                    Some(blocks) => json!(blocks).to_string(),
+                    None if *plain_error => string(&format!("Error: {}", result.content)),
+                    None => string(&result.content),
+                },
                 entry((
                     "permission_decision",
                     mcp::decision(Some(*grant)).to_string(),
