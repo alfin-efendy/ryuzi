@@ -16,7 +16,10 @@ const LIFECYCLE: &str = include_str!("../fixtures/protocols/mcp-http-client-life
 const HEADERS: &str = include_str!("../fixtures/protocols/mcp-http-headers-and-helper-print.json");
 const FAULTS: &str = include_str!("../fixtures/protocols/mcp-http-faults-print.json");
 const AUTH: &str = include_str!("../fixtures/protocols/mcp-http-auth-discovery-print.json");
-const FORBIDDEN: &str = include_str!("../fixtures/protocols/mcp-http-server-403-print.json");
+const FORBIDDEN: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/fixtures/protocols/mcp-http-server-403-print.json"
+);
 const SIGN_IN: &str = "These MCP servers need a sign-in before their tools can be used:\npeer\n\n\
     This Session is not interactive, so the sign-in cannot run here. If the user's request depends \
     on one of these servers, or they ask about it, tell them that the server needs a sign-in and \
@@ -784,19 +787,98 @@ fn discovery_stops_at_foreign_origins_and_invalid_metadata() {
     }
 }
 
-fn forbidden(name: &str) -> (Run, Value) {
-    let fixture: Value = serde_json::from_str(FORBIDDEN).unwrap();
+const SCOPE_START: &str = "403 on initialize with insufficient_scope";
+
+fn forbidden_case(name: &str) -> Value {
+    let fixture: Value = serde_json::from_slice(&fs::read(FORBIDDEN).unwrap()).unwrap();
     let cases = fixture["cases"].as_array().unwrap();
     let find = |name: &str| cases.iter().find(|c| c["name"] == name).unwrap();
     let mut case = find(name).clone();
-    let mut expected = case["expect"].clone();
-    if expected["toolResult"] == "as in '403 on initialize'" {
-        expected["toolResult"] = find("403 on initialize")["expect"]["toolResult"].clone();
+    let expected = &mut case["expect"];
+    for key in ["toolResult", "firstRequest"] {
+        if expected[key] == "as in '403 on initialize'" {
+            expected[key] = find("403 on initialize")["expect"][key].clone();
+        }
     }
     if expected["init"].is_null() {
         expected["init"] = find("403 on the call")["expect"]["init"].clone();
     }
-    // No helper runner yet. Replay the requests up to the refusal with its recorded output.
+    if expected["toolResult"].is_object() {
+        assert!(fixture["identity"]["undecided"]["messages"]
+            .as_str()
+            .unwrap()
+            .contains("tool_use_error"));
+        expected["toolResult"]["content"] = json!(expected["toolResult"]["content"]
+            .as_str()
+            .unwrap()
+            .replace("Claude Code", "Ryuzi"));
+    }
+    case
+}
+
+// The recording gives counts in prose. Fail if its description changes.
+fn recorded_count(word: &str) -> usize {
+    match word.to_ascii_lowercase().as_str() {
+        "one" => 1,
+        "three" => 3,
+        "four" => 4,
+        "six" => 6,
+        "nine" => 9,
+        _ => panic!("unknown count {word}"),
+    }
+}
+
+fn forbidden_messages(run: &Run, expected: &Value) {
+    let mut announcement = common::ANNOUNCEMENT.to_owned();
+    if let Some(summary) = expected["providerRequests"].as_str() {
+        let count = summary
+            .strip_suffix(", with no added MCP system-role message")
+            .unwrap();
+        assert_eq!(run.bodies.len(), recorded_count(count));
+        announcement.push_str(&format!("\n{NAME}"));
+    } else {
+        let first = expected["firstRequest"].as_str().unwrap();
+        assert!(first.starts_with("the system-role message after the deferred-tool list adds "));
+        if let Some(second) = expected["secondRequest"].as_str() {
+            // Open: the initial failed-server announcement and its repetition
+            // with a second diagnostic after the result depend on registration.
+            assert!(first.contains("failed to connect"));
+            assert!(second.contains("adds after the tool_result a system-role message"));
+        } else {
+            // Ryuzi has its own non-interactive sign-in wording. The final
+            // 403-specific advice to reconnect by name or ToolSearch is open.
+            let (intro, instructions) = first.split_once("' and '").unwrap();
+            let server = intro.split_once("\\n").unwrap().1;
+            assert!(intro.contains("require authentication before their tools can be used"));
+            assert!(instructions.ends_with("'; the second request repeats it"));
+            let (common, open) = instructions
+                .split_once("Otherwise ")
+                .unwrap()
+                .1
+                .split_once(". Do not ask")
+                .unwrap();
+            assert!(open.contains("ToolSearch"));
+            let sign_in = SIGN_IN.replace("\npeer\n", &format!("\n{server}\n"));
+            assert!(sign_in.contains(&format!("Otherwise {common}.")));
+            announcement.push_str(&format!("\n\n{sign_in}"));
+        }
+    }
+    for body in &run.bodies {
+        let messages = body["messages"].as_array().unwrap();
+        assert_eq!(messages.iter().filter(|m| m["role"] == "system").count(), 1);
+        assert_eq!(messages[1]["role"], "system");
+        let content = &messages[1]["content"];
+        let text = content
+            .as_str()
+            .or_else(|| content[0]["text"].as_str())
+            .unwrap();
+        assert!(text.ends_with(&announcement));
+    }
+}
+
+fn forbidden(name: &str) -> (Run, Value) {
+    let mut case = forbidden_case(name);
+    // Open: execution and re-run of headersHelper. Use its recorded output.
     if case["config"]["mcpServers"]["peer"]["headersHelper"].is_string() {
         let output = case["preconditions"]
             .as_str()
@@ -804,12 +886,25 @@ fn forbidden(name: &str) -> (Run, Value) {
             .split_once("prints ")
             .unwrap()
             .1;
-        let headers: Value = serde_json::from_str(output).unwrap();
+        let headers = serde_json::from_str(output).unwrap();
         let peer = &mut case["config"]["mcpServers"]["peer"];
         peer.as_object_mut().unwrap().remove("headersHelper");
         peer["headers"] = headers;
     }
     let run = launch(&case, true);
+    let expected = &case["expect"];
+    let shapes: Vec<_> = run
+        .records
+        .iter()
+        .map(|record| {
+            let kind = record["type"].as_str().unwrap();
+            match record["subtype"].as_str() {
+                Some(subtype) => format!("{kind}/{subtype}"),
+                None => kind.to_owned(),
+            }
+        })
+        .collect();
+    assert_eq!(json!(shapes), expected["records"]);
     assert_eq!(
         run.records[0]["mcp_servers"],
         expected["init"]["mcp_servers"]
@@ -817,118 +912,220 @@ fn forbidden(name: &str) -> (Run, Value) {
     for (key, value) in expected["result"].as_object().unwrap() {
         assert_eq!(&run.records.last().unwrap()[key], value, "{key}");
     }
-    (run, expected)
+    forbidden_messages(&run, expected);
+    (run, case["expect"].take())
 }
 
-fn forbidden_start(name: &str, attempts: usize) {
-    let (run, expected) = forbidden(name);
-    assert!(!run.records[0]["tools"].to_string().contains(NAME));
-    let mut requests = run.requests.as_slice();
-    for attempt in 0..attempts {
-        run.lifecycle_requests(&requests[..2], false, &[]);
-        requests = &requests[2..];
-        if attempt == 0 && expected["init"]["mcp_servers"][0]["status"] == "failed" {
-            scope_discovery(&requests[..4], 1);
-            requests = &requests[4..];
+fn forbidden_error(run: &Run, expected: &Value) {
+    assert_eq!(&run.records[2]["message"]["content"][0], expected);
+    let mut result = run.result(1).clone();
+    result.as_object_mut().unwrap().remove("cache_control");
+    assert_eq!(&result, expected);
+}
+
+fn scope_discovery(run: &Run, requests: &[Value], conn: &Value) {
+    let case = forbidden_case(SCOPE_START);
+    let peer = case["expect"]["peer"].as_array().unwrap();
+    let mut requests = requests.iter();
+    for line in peer {
+        let Some((paths, headers)) = line.as_str().unwrap().split_once(", each with headers ")
+        else {
+            continue;
+        };
+        let headers: Vec<_> = headers
+            .split(", ")
+            .map(|line| {
+                let (key, value) = line.split_once(": ").unwrap();
+                let value = if key == "User-Agent" {
+                    format!("ryuzi/{}", env!("CARGO_PKG_VERSION"))
+                } else {
+                    value.replace("{peerPort}", &run.port)
+                };
+                (key, value)
+            })
+            .collect();
+        for get in paths.split("GET ").skip(1) {
+            let path = get.split_whitespace().next().unwrap();
+            let request = requests.next().unwrap();
+            assert_eq!(request["method"], "GET");
+            assert_eq!(request["target"], path);
+            assert_eq!(&request["conn"], conn);
+            assert_eq!(request["headers"], json!(headers));
+            assert_eq!(request["bodyUtf8"], "");
         }
     }
-    assert!(requests.is_empty());
-    let mut result = expected["toolResult"].clone();
-    result["content"] = json!(result["content"]
-        .as_str()
-        .unwrap()
-        .replace("Claude Code", "Ryuzi"));
-    assert_eq!(run.records[2]["message"]["content"][0], result);
-    assert_eq!(run.result(1)["content"], result["content"]);
+    // Open in both insufficient_scope cases: POST /register and its 404.
+    assert!(requests.next().is_none());
 }
 
-fn scope_discovery(requests: &[Value], conn: u64) {
-    // Both challenges refer to the same GET sequence. Registration is not implemented.
-    let fixture: Value = serde_json::from_str(FORBIDDEN).unwrap();
-    let peer = fixture["cases"]
+fn forbidden_start(name: &str) {
+    let (run, expected) = forbidden(name);
+    assert!(!run.records[0]["tools"].to_string().contains(NAME));
+    let peer = &expected["peer"];
+    let summary = peer
+        .as_str()
+        .unwrap_or_else(|| peer.as_array().unwrap().last().unwrap().as_str().unwrap());
+    let (before, after) = summary.split_once(" requests in all, on ").unwrap();
+    let total = recorded_count(before.split_whitespace().last().unwrap());
+    assert_eq!(recorded_count(after.split_whitespace().next().unwrap()), 1);
+    let registration = peer.as_array().and_then(|lines| {
+        lines
+            .iter()
+            .position(|line| line.as_str().unwrap().starts_with("POST /register"))
+    });
+    assert_eq!(
+        run.requests.len() + usize::from(registration.is_some()),
+        total
+    );
+
+    let lifecycle: Value = serde_json::from_str(LIFECYCLE).unwrap();
+    let wire = lifecycle["wire"]["exchanges"].as_array().unwrap();
+    let handshake = wire
+        .iter()
+        .position(|step| recorded_body(step).contains("\"method\":\"initialize\""))
+        .unwrap()
+        + 1;
+    let (start, rest) = run.requests.split_at(handshake);
+    run.lifecycle_requests(start, false, &[]);
+    let retries = if registration.is_some() {
+        assert!(summary.contains("one more server/discover and initialize"));
+        let (gets, retry) = rest.split_at(rest.len() - handshake);
+        scope_discovery(&run, gets, &start[0]["conn"]);
+        retry
+    } else {
+        rest
+    };
+    for attempt in retries.chunks(handshake) {
+        assert_eq!(attempt.len(), handshake);
+        run.lifecycle_requests(attempt, false, &[]);
+    }
+    forbidden_error(&run, &expected["toolResult"]);
+}
+
+#[test]
+fn forbidden_retry_wait_suppresses_an_immediate_second_call() {
+    for name in [SCOPE_START, "403 on initialize"] {
+        let mut case = forbidden_case(name);
+        let first = launch(&case, true);
+        case["toolUses"] = json!(2);
+        let run = launch(&case, true);
+        assert_eq!(
+            run.result(2)["content"],
+            case["expect"]["toolResult"]["content"]
+        );
+        assert_eq!(run.requests.len(), first.requests.len());
+    }
+}
+
+#[test]
+fn forbidden_probe_keeps_configured_headers_on_initialize() {
+    let mut case = refused_headers();
+    case["peerArgs"] = json!(["--method-status", "server/discover=403"]);
+    let run = launch(&case, true);
+    run.connected();
+    assert_eq!(run.requests[1]["msg"]["method"], "initialize");
+    assert!(run.requests[1]["headers"]
         .as_array()
         .unwrap()
-        .iter()
-        .find(|c| c["name"] == "403 on initialize with insufficient_scope")
-        .unwrap()["expect"]["peer"]
-        .as_array()
-        .unwrap();
-    let paths: Vec<_> = peer
-        .iter()
-        .flat_map(|line| line.as_str().unwrap().split_whitespace())
-        .filter(|word| word.starts_with("/.well-known/"))
-        .map(|word| word.trim_end_matches(','))
-        .collect();
-    assert_eq!(paths.len(), requests.len());
-    for (request, path) in requests.iter().zip(paths) {
-        assert_eq!(request["method"], "GET");
-        assert_eq!(request["target"], path);
-        assert_eq!(request["conn"], conn);
-        assert!(!request["headers"].to_string().contains("mcp-session-id"));
-    }
+        .contains(&json!(["Authorization", "Bearer failure-marker"])));
 }
 
 #[test]
 fn forbidden_initialize() {
-    forbidden_start("403 on initialize", 3);
+    forbidden_start("403 on initialize");
 }
 
 #[test]
 fn forbidden_probe() {
-    forbidden_start("403 on server/discover and initialize", 3);
+    forbidden_start("403 on server/discover and initialize");
 }
 
 #[test]
 fn forbidden_initialize_scope() {
-    forbidden_start("403 on initialize with insufficient_scope", 2);
+    forbidden_start(SCOPE_START);
 }
 
 fn forbidden_calls(name: &str) {
     let (run, expected) = forbidden(name);
-    run.connected();
-    let extra = if expected["helper"].is_string() {
-        vec![json!("x-helper: helper-1")]
+    let plain = forbidden_case("403 on the call");
+    let plain = &plain["expect"];
+    let mut extra = Vec::new();
+    let mut error = expected["toolResults"][0].clone();
+    let mut detail = expected["tool_use_result"].clone();
+    let peer = if let Some(lines) = expected["peer"].as_array() {
+        // Open: the helper's session-2 reconnect and successful retry. With
+        // static output the first call instead follows the plain 403 case.
+        let header = lines
+            .iter()
+            .find_map(|line| {
+                line.as_str()
+                    .unwrap()
+                    .strip_prefix("every request carries ")
+            })
+            .unwrap()
+            .split_once(',')
+            .unwrap()
+            .0;
+        extra.push(json!(header));
+        error = plain["toolResults"][0].clone();
+        detail = plain["tool_use_result"].clone();
+        plain["peer"].as_str().unwrap()
     } else {
-        vec![]
+        expected["peer"].as_str().unwrap()
     };
-    run.lifecycle_requests(&run.requests[..6], false, &extra);
-    let (second, between) = run.requests[6..].split_last().unwrap();
-    let results = &expected["toolResults"];
-    if name.ends_with("insufficient_scope") {
-        scope_discovery(between, 2);
-        assert_eq!(run.result(1)["is_error"], true);
+    let lifecycle: Value = serde_json::from_str(LIFECYCLE).unwrap();
+    let wire = lifecycle["wire"]["exchanges"].as_array().unwrap();
+    let (start, rest) = run.requests.split_at(wire.len());
+    run.lifecycle_requests(start, false, &extra);
+    let first = start.last().unwrap();
+    let (second, between) = rest.split_last().unwrap();
+    if let Some((prefix, _)) = peer.split_once(" well-known GETs and POST /register") {
         assert_eq!(
-            run.result(1)["content"],
-            "Insufficient scope: required mcp:write"
+            between.len(),
+            recorded_count(prefix.split_whitespace().last().unwrap())
         );
-    } else if expected["helper"].is_string() {
-        assert!(between.is_empty());
-        assert_eq!(run.result(1)["is_error"], true);
+        scope_discovery(&run, between, &first["conn"]);
+        // Open: registration's 404 would replace this scope diagnostic,
+        // which the start-up case records in the second provider request.
+        let scope = forbidden_case(SCOPE_START);
+        let diagnostic = scope["expect"]["secondRequest"]
+            .as_str()
+            .unwrap()
+            .split_once("peer: \"")
+            .unwrap()
+            .1
+            .split_once('"')
+            .unwrap()
+            .0;
+        error["content"] = json!(diagnostic);
+        detail = json!(format!("Error: {diagnostic}"));
     } else {
         assert!(between.is_empty());
-        assert_eq!(run.records[2]["message"]["content"][0], results[0]);
-        assert_eq!(
-            run.records[2]["tool_use_result"],
-            expected["tool_use_result"]
-        );
-        assert_eq!(run.result(1)["content"], results[0]["content"]);
     }
-    assert_eq!(second["conn"], 2);
-    assert_eq!(second["method"], "POST");
-    assert_eq!(second["target"], "/mcp");
-    assert_eq!(second["headers"], run.requests[5]["headers"]);
-    let mut call = run.requests[5]["msg"].clone();
-    call["id"] = json!(3);
-    call["params"]["_meta"]["progressToken"] = json!(3);
+    forbidden_error(&run, &error);
+    assert_eq!(run.records[2]["tool_use_result"], detail);
+
+    let (id, text) = peer
+        .rsplit_once("tools/call id ")
+        .unwrap()
+        .1
+        .split_once(" (")
+        .unwrap();
+    let id = id.parse::<u64>().unwrap();
+    let text = text.split_once(')').unwrap().0;
+    for field in ["conn", "method", "target", "headers"] {
+        assert_eq!(second[field], first[field], "{field}");
+    }
+    let mut call = first["msg"].clone();
+    call["id"] = json!(id);
+    call["params"]["_meta"]["progressToken"] = json!(id);
     call["params"]["_meta"]["ryuzi/toolUseId"] =
         run.records[3]["message"]["content"][0]["id"].clone();
-    call["params"]["arguments"]["text"] = json!("hello 2");
+    call["params"]["arguments"]["text"] = json!(text);
     assert_eq!(second["msg"], call);
-    assert_eq!(
-        run.records[4]["message"]["content"][0]["content"],
-        results[1]
-    );
-    assert_eq!(run.result(2)["content"], results[1][0]["text"]);
+    let result = &expected["toolResults"][1];
+    assert_eq!(&run.records[4]["message"]["content"][0]["content"], result);
+    assert_eq!(run.result(2)["content"], result[0]["text"]);
 }
 
 #[test]

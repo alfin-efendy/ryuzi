@@ -1,6 +1,6 @@
 //! MCP servers selected for a launch. The tool loop sees their inventory,
 //! sign-in requirements and calls, never the underlying transport.
-use super::{Actions, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse};
+use super::{Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse};
 use serde_json::Value;
 
 pub trait Mcp: Send {
@@ -8,8 +8,12 @@ pub trait Mcp: Send {
     fn needs_auth(&self) -> &[String] {
         &[]
     }
+    /// The unambiguous server whose sign-in failure allows a retry.
+    fn refused_server(&self, _tool: &str) -> Option<String> {
+        None
+    }
     /// Retry the connection for an unlisted tool, without executing it.
-    fn retry_unavailable(&mut self, _name: &str) -> Option<String> {
+    fn retry_unavailable(&mut self, _server: &str, _cancel: &Cancel) -> Option<String> {
         None
     }
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String>;

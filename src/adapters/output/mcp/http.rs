@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 use super::{
     CallResult, Connection, Error, Exchange, Peer, Protocol, Transport, BODY_LIMIT, START_LIMIT,
 };
-use crate::adapters::output::http::{Endpoint, Persistent};
+use crate::adapters::output::http::{Endpoint, PageClock, Persistent};
+use crate::application::tools::Cancel;
 
 const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
 
@@ -154,7 +155,8 @@ pub(super) struct Session {
     endpoint: Endpoint,
     target: String,
     first_request: bool,
-    retrying_init: bool,
+    retry: Option<PageClock>,
+    retry_after: Option<(Instant, String)>,
     post: Option<Persistent>,
     stream: Option<Persistent>,
     version: Option<String>,
@@ -180,7 +182,8 @@ fn session_for(name: String, config: Config) -> Result<Session, Error> {
         endpoint,
         target,
         first_request: true,
-        retrying_init: false,
+        retry: None,
+        retry_after: None,
         post: None,
         stream: None,
         version: None,
@@ -268,6 +271,16 @@ fn bearer_param<'a>(mut params: &'a str, key: &str) -> Option<&'a str> {
 }
 
 impl Session {
+    fn clock(&self, deadline: Instant) -> PageClock {
+        self.retry.clone().unwrap_or_else(|| {
+            PageClock::new(
+                deadline,
+                deadline.saturating_duration_since(Instant::now()),
+                Cancel::default(),
+            )
+        })
+    }
+
     pub(super) fn clean(&self, text: &str) -> String {
         let values = self.config.headers.values().flat_map(|value| {
             let token = value.split_once(' ').and_then(|(scheme, token)| {
@@ -342,11 +355,12 @@ impl Session {
              Connection: keep-alive\r\n{last}Host: {}\r\n\r\n",
             self.endpoint.host_header()
         );
+        let clock = self.clock(deadline);
         let mut connection = match self.post.take() {
             Some(c) => c,
-            None => Persistent::connect(&self.endpoint, deadline).ok()?,
+            None => Persistent::connect(&self.endpoint, &clock).ok()?,
         };
-        let (status, headers) = connection.request(request.as_bytes(), deadline).ok()?;
+        let (status, headers) = connection.request(request.as_bytes(), clock).ok()?;
         let bytes = self.discovery_body(connection, &headers).ok()?;
         Some((status, bytes))
     }
@@ -466,12 +480,13 @@ impl Session {
 
     fn send(&mut self, message: Option<&Value>, deadline: Instant) -> Result<Value, Fault> {
         let first = std::mem::take(&mut self.first_request);
+        let clock = self.clock(deadline);
         let mut connection = match self.post.take() {
             Some(c) => c,
-            None => Persistent::connect(&self.endpoint, deadline)?,
+            None => Persistent::connect(&self.endpoint, &clock)?,
         };
         let (status, headers) = connection
-            .request(self.request(message)?.as_bytes(), deadline)
+            .request(self.request(message)?.as_bytes(), clock)
             .map_err(|error| {
                 // The shared head reader reports EOF both at the byte limit and
                 // at a real disconnect. Only the former has more input.
@@ -492,6 +507,8 @@ impl Session {
             }
         }
         if status == 403 && probe {
+            // Static headers with a start-up 403 are still to be measured.
+            // Keep them configured: a peer may refuse only the probe.
             let _ = self.discovery_body(connection, &headers);
             return Ok(Value::Null);
         }
@@ -506,7 +523,7 @@ impl Session {
                 .and_then(bearer_params)
                 .filter(|params| bearer_param(params, "error") == Some("insufficient_scope"))
             {
-                if !self.retrying_init {
+                if self.retry.is_none() {
                     self.discover_scope(deadline);
                 }
                 let message = match bearer_param(params, "scope") {
@@ -718,24 +735,47 @@ impl Exchange for Session {
 }
 
 impl Protocol<Session> {
-    pub(super) fn retry_initialize(&mut self) -> Option<String> {
-        self.io.retrying_init = true;
+    pub(super) fn retry_initialize(&mut self, cancel: &Cancel) -> Option<String> {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        if let Some((until, reason)) = &self.io.retry_after {
+            if Instant::now() < *until {
+                return Some(reason.clone());
+            }
+        }
         let deadline = Instant::now() + START_LIMIT;
+        self.io.retry = Some(PageClock::new(deadline, START_LIMIT, cancel.clone()));
         let mut result = self.initialize(Some(deadline));
-        if matches!(result, Err(Error::Http(Fault::Forbidden(_)))) {
+        if matches!(result, Err(Error::Http(Fault::Forbidden(_))))
+            && !cancel.is_cancelled()
+            && Instant::now() < deadline
+        {
             result = self.initialize(Some(deadline));
         }
+        // A successful retry is unrecorded. This inventory cannot use it.
+        // The print lifecycle closes the sockets (including GET) without DELETE.
+        self.io.close();
+        self.io.retry = None;
+        self.meta = None;
+        self.next_id = 0;
+        if cancel.is_cancelled() {
+            return None;
+        }
         let server = &self.io.name;
-        match result {
-            Err(Error::Http(Fault::Forbidden(_))) => Some(format!(
+        let reason = match result {
+            Ok(_) | Err(Error::Http(Fault::Forbidden(_))) => format!(
                 "Ryuzi connected to MCP server {server:?} again, and it asks for a sign-in. \
                  The user needs to sign in. Continue without this server, and tell them if the task depends on it."
-            )),
-            Err(_) => Some(format!(
+            ),
+            Err(_) => format!(
                 "Ryuzi tried to connect to MCP server {server:?} again and could not. It can be tried again in 10 s."
-            )),
-            Ok(_) => None,
-        }
+            ),
+        };
+        // Only insufficient_scope names a wait (10 s). Use the same bound
+        // for repeated sign-in failures, whose timing was not recorded.
+        self.io.retry_after = Some((Instant::now() + Duration::from_secs(10), reason.clone()));
+        Some(reason)
     }
 
     fn reconnect(&mut self) {
@@ -840,7 +880,8 @@ mod tests {
             endpoint: Endpoint::parse(url).unwrap(),
             target: "/mcp".into(),
             first_request: true,
-            retrying_init: false,
+            retry: None,
+            retry_after: None,
             post: Some(Persistent::with_response(response.into_bytes())),
             stream: None,
             version: None,
@@ -909,6 +950,106 @@ mod tests {
         let mut bytes = vec![0; len];
         socket.read_exact(&mut bytes).unwrap();
         (headers, bytes)
+    }
+
+    #[test]
+    fn retry_wait_expires_ten_seconds_after_failure() {
+        let mut protocol = Protocol {
+            io: session("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n\
+                HTTP/1.1 403 Forbidden\r\nWWW-Authenticate: Bearer error=\"insufficient_scope\"\r\nContent-Length: 0\r\n\r\n".into()),
+            next_id: 0,
+            meta: None,
+        };
+        let cancel = Cancel::default();
+        let before = Instant::now();
+        let reason = protocol.retry_initialize(&cancel).unwrap();
+        let (until, cached) = protocol.io.retry_after.as_mut().unwrap();
+        let wait = Duration::from_secs(10);
+        assert!((before + wait..=Instant::now() + wait).contains(until));
+        assert_eq!(*cached, reason);
+        *until = Instant::now();
+        protocol.io.post = Some(Persistent::with_response(
+            b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n".to_vec(),
+        ));
+        assert_eq!(protocol.retry_initialize(&cancel), Some(reason));
+        assert!(protocol.io.post.is_none());
+    }
+
+    #[test]
+    fn interrupted_retry_closes_a_stalled_connection() {
+        let (listener, mut protocol) = loopback();
+        let cancel = Cancel::default();
+        let turn = cancel.clone();
+        let peer = thread::spawn(move || {
+            let mut socket = accept(&listener);
+            assert_eq!(read_post(&mut socket).1["method"], "server/discover");
+            write!(
+                socket.get_mut(),
+                "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
+            )
+            .unwrap();
+            assert_eq!(read_post(&mut socket).1["method"], "initialize");
+            // Interrupt during a read on the reused socket, before the second attempt.
+            turn.cancel();
+            socket
+                .get_mut()
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+            listener
+        });
+        assert_eq!(protocol.retry_initialize(&cancel), None);
+        assert!(protocol.io.retry_after.is_none());
+        assert_eq!(protocol.retry_initialize(&cancel), None);
+        assert_eq!(
+            peer.join().unwrap().accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn successful_retry_closes_the_unused_session() {
+        let (listener, mut protocol) = loopback();
+        let peer = thread::spawn(move || {
+            let mut socket = accept(&listener);
+            assert_eq!(read_post(&mut socket).1["method"], "server/discover");
+            write!(
+                socket.get_mut(),
+                "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
+            )
+            .unwrap();
+            assert_eq!(read_post(&mut socket).1["method"], "initialize");
+            let body = json!({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25",
+                "serverInfo":{"name":"peer","version":"1"},"capabilities":{}}})
+            .to_string();
+            write!(socket.get_mut(), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: new\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            let (headers, message) = read_post(&mut socket);
+            assert_eq!(message["method"], "notifications/initialized");
+            assert!(headers.contains("mcp-session-id: new"));
+            write!(
+                socket.get_mut(),
+                "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n"
+            )
+            .unwrap();
+            let mut headers = String::new();
+            while !headers.ends_with("\r\n\r\n") {
+                assert_ne!(socket.read_line(&mut headers).unwrap(), 0);
+            }
+            assert!(headers.starts_with("GET /mcp "));
+            write!(
+                socket.get_mut(),
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
+            )
+            .unwrap();
+            assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+        });
+        let reason = protocol.retry_initialize(&Cancel::default()).unwrap();
+        assert!(reason.contains("asks for a sign-in"));
+        assert!(protocol.io.stream.is_none() && protocol.io.post.is_none());
+        assert!(protocol.io.version.is_none() && protocol.io.id.is_none());
+        assert!(protocol.meta.is_none());
+        assert_eq!(protocol.next_id, 0);
+        peer.join().unwrap();
     }
 
     #[test]

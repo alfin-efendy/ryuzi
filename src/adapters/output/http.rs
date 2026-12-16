@@ -215,31 +215,40 @@ impl<T: Read + Write + Send + Sync> Wire for T {}
 /// Keep the deadline below TLS so it also bounds a handshake and partial reads.
 struct TimedSocket {
     socket: TcpStream,
-    deadline: Arc<std::sync::Mutex<Instant>>,
+    clock: Arc<std::sync::Mutex<PageClock>>,
 }
 
 impl TimedSocket {
-    fn remaining(&self) -> io::Result<Duration> {
-        self.deadline
-            .lock()
-            .unwrap()
-            .checked_duration_since(Instant::now())
-            .filter(|d| !d.is_zero())
-            .ok_or_else(|| io::ErrorKind::TimedOut.into())
+    fn io<T>(
+        &mut self,
+        mut operation: impl FnMut(&mut TcpStream, Duration) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let clock = self.clock.lock().unwrap();
+        clock.io(|| {
+            let remaining = clock.deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            operation(&mut self.socket, remaining.min(PAGE_POLL))
+        })
     }
 }
 
 impl Read for TimedSocket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.socket.set_read_timeout(Some(self.remaining()?))?;
-        self.socket.read(buf)
+        self.io(|socket, timeout| {
+            socket.set_read_timeout(Some(timeout))?;
+            socket.read(buf)
+        })
     }
 }
 
 impl Write for TimedSocket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.socket.set_write_timeout(Some(self.remaining()?))?;
-        self.socket.write(buf)
+        self.io(|socket, timeout| {
+            socket.set_write_timeout(Some(timeout))?;
+            socket.write(buf)
+        })
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -249,7 +258,7 @@ impl Write for TimedSocket {
 
 pub(super) struct Persistent {
     reader: BufReader<Box<dyn Wire>>,
-    deadline: Arc<std::sync::Mutex<Instant>>,
+    clock: Arc<std::sync::Mutex<PageClock>>,
 }
 
 impl Persistent {
@@ -276,9 +285,11 @@ impl Persistent {
             if !body.done && body.left == 0 {
                 // The peer often writes the terminating chunk separately.
                 // Allow a short wait for it without holding up an open stream.
-                let mut deadline = self.deadline.lock().unwrap();
-                *deadline = (*deadline).min(Instant::now() + Duration::from_millis(20));
-                drop(deadline);
+                let mut clock = self.clock.lock().unwrap();
+                clock.deadline = clock
+                    .deadline
+                    .min(Instant::now() + Duration::from_millis(20));
+                drop(clock);
                 let _ = body.read(&mut [0]);
             }
             (result, body.done)
@@ -307,39 +318,34 @@ impl Persistent {
         }
         Self {
             reader: BufReader::new(Box::new(Reply(io::Cursor::new(response)))),
-            deadline: Arc::new(std::sync::Mutex::new(Instant::now())),
+            clock: Arc::new(std::sync::Mutex::new(PageClock::new(
+                Instant::now(),
+                Duration::ZERO,
+                Cancel::default(),
+            ))),
         }
     }
 
-    pub(super) fn connect(endpoint: &Endpoint, deadline: Instant) -> io::Result<Self> {
-        let clock = PageClock::new(
-            deadline,
-            deadline.saturating_duration_since(Instant::now()),
-            Cancel::default(),
-        );
+    pub(super) fn connect(endpoint: &Endpoint, clock: &PageClock) -> io::Result<Self> {
         let socket = clock.connect(endpoint)?;
         socket.set_nodelay(true)?;
-        let deadline = Arc::new(std::sync::Mutex::new(deadline));
+        let clock = Arc::new(std::sync::Mutex::new(clock.clone()));
         let mut wire: Box<dyn Wire> = Box::new(TimedSocket {
             socket,
-            deadline: deadline.clone(),
+            clock: clock.clone(),
         });
         if endpoint.scheme == Scheme::Https {
             wire = tls(endpoint, wire)?;
         }
         Ok(Self {
             reader: BufReader::new(wire),
-            deadline,
+            clock,
         })
     }
 
     /// The caller owns the request head, including header order and framing.
-    pub(super) fn request(
-        &mut self,
-        bytes: &[u8],
-        deadline: Instant,
-    ) -> io::Result<(u16, Headers)> {
-        *self.deadline.lock().unwrap() = deadline;
+    pub(super) fn request(&mut self, bytes: &[u8], clock: PageClock) -> io::Result<(u16, Headers)> {
+        *self.clock.lock().unwrap() = clock;
         self.reader.get_mut().write_all(bytes)?;
         self.reader.get_mut().flush()?;
         response_head(&mut self.reader, true)

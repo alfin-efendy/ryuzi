@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::application::tools::mcp::{CallResult, Mcp, Server, Tool};
+use crate::application::tools::Cancel;
 use crate::domain::action::ToolUse;
 use crate::domain::permission::Grant;
 use crate::domain::plugin::Plugin;
@@ -669,7 +670,7 @@ impl Mcp for Client {
         &self.needs_auth
     }
 
-    fn retry_unavailable(&mut self, name: &str) -> Option<String> {
+    fn refused_server(&self, name: &str) -> Option<String> {
         // A server or tool name may itself contain "__". Never guess between peers.
         let mut candidates = self.servers.iter().filter(|server| {
             name.strip_prefix(&server.tool_prefix())
@@ -679,7 +680,15 @@ impl Mcp for Client {
         if candidates.next().is_some() {
             return None;
         }
-        self.refused.get_mut(&server.name)?.retry_initialize()
+        // Only the two start-up 403 sign-in failures enter refused. The
+        // insufficient_scope case is reported as failed but also retries.
+        self.refused
+            .contains_key(&server.name)
+            .then(|| server.name.clone())
+    }
+
+    fn retry_unavailable(&mut self, server: &str, cancel: &Cancel) -> Option<String> {
+        self.refused.get_mut(server)?.retry_initialize(cancel)
     }
 
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String> {

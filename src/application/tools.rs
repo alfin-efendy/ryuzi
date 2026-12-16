@@ -4075,16 +4075,24 @@ pub fn run_with_hooks<E: Effects>(
                     }
                     Check::Run(grant) => grant,
                     Check::Refuse(mut result, report) => {
-                        if !child && report == Report::Refused && call.name.starts_with("mcp__") {
-                            if let Some(reason) = actions
-                                .mcp
-                                .as_mut()
-                                .and_then(|client| client.retry_unavailable(&call.name))
-                            {
+                        let name = &call.name;
+                        if !child
+                            && report == Report::Refused
+                            && name.starts_with("mcp__")
+                            && result.content == format!(
+                                "<tool_use_error>Error: No such tool available: {name}</tool_use_error>"
+                            )
+                        {
+                            if let Some(reason) = actions.mcp.as_mut().and_then(|client| {
+                                let server = client.refused_server(name)?;
+                                client.retry_unavailable(&server, cancel)
+                            }) {
                                 result.content = format!(
-                                    "<tool_use_error>Error: No such tool available: {}. {reason}</tool_use_error>",
-                                    call.name
+                                    "<tool_use_error>Error: No such tool available: {name}. {reason}</tool_use_error>"
                                 );
+                            }
+                            if cancel.is_cancelled() {
+                                break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                             }
                         }
                         break (result, report);
@@ -5445,6 +5453,58 @@ mod tests {
                 if result.content.contains("InputValidationError"))
             );
         }
+    }
+
+    #[test]
+    fn mcp_invalid_hook_input_does_not_retry_an_unavailable_tool() {
+        struct Refused;
+        impl mcp::Mcp for Refused {
+            fn servers(&self) -> &[mcp::Server] {
+                &[]
+            }
+            fn refused_server(&self, tool: &str) -> Option<String> {
+                (tool == "mcp__peer__echo").then(|| "peer".into())
+            }
+            fn retry_unavailable(&mut self, _: &str, _: &Cancel) -> Option<String> {
+                panic!("unexpected retry")
+            }
+            fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<mcp::CallResult, String> {
+                panic!("unexpected call")
+            }
+        }
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).with_mcp(Refused);
+        let tool = call("a", "mcp__peer__echo", "{}");
+        let mut replies = [
+            reply(vec![Content::ToolUse(tool)], "tool_use"),
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+        ]
+        .into_iter();
+        let turn = run_with_hooks(
+            &mut actions,
+            &[],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, _| panic!(),
+            &mut |_, _| {},
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+            &mut |_, _| {
+                Some(hooks::ToolHooks {
+                    before: Some(Verdict::Allow(Some(serde_json::json!("bad")))),
+                    ..Default::default()
+                })
+            },
+        )
+        .unwrap();
+        let Message::UserBlocks(blocks) = &turn.messages[1] else {
+            panic!()
+        };
+        let Content::ToolResult(result) = &blocks[0] else {
+            panic!()
+        };
+        assert!(result
+            .content
+            .contains("InputValidationError: mcp__peer__echo"));
     }
 
     #[test]
