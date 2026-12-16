@@ -422,7 +422,7 @@ fn cancellation_stops_during_retry_wait_and_during_the_follow_up() {
 }
 
 #[test]
-fn keeps_terminal_error_metadata_and_redacts_an_echoed_key() {
+fn api_key_401_is_final_and_redacts_an_echoed_key() {
     const DENIED: &str = r#"{"error":{"message":"Rejected example-key-for-loopback","type":"invalid_request_error"}}"#;
     let (adapter, server) = mock(vec![(
         "401 Unauthorized",
@@ -433,8 +433,8 @@ fn keeps_terminal_error_metadata_and_redacts_an_echoed_key() {
         .stream(
             &request(),
             &Credential::api_key(KEY),
-            &mut |_| {},
-            &mut |_| {},
+            &mut |part| assert!(!matches!(part, Delta::Resent)),
+            &mut |event| assert!(!matches!(event, Event::Retry(_))),
             &Interrupt::default(),
         )
         .unwrap_err();

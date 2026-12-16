@@ -238,12 +238,13 @@ impl<P: FnOnce()> Configured<P> {
                     && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
                 let (wire, denials) = match request {
                     TurnRequest::Conversation(wire, denials) => (wire, denials),
-                    TurnRequest::Isolated(request) => {
+                    TurnRequest::Isolated(request, agent) => {
                         if let Some(error) = &helper_error {
                             return Err(TurnError::Invalid(error.clone()));
                         }
                         let reply = outgoing.isolated(
                             request,
+                            agent,
                             &mut |part| {
                                 if metered && matches!(part, Event::FollowUp(_)) {
                                     helper_error = Some(UNMETERED_FOLLOW_UP.into());
@@ -669,6 +670,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     let Some(mut run) = set_up(configured, notices) else {
         return ExitCode::FAILURE;
     };
+    run.chat.set_session_id(&session.id);
     let reopened = &session.reopened;
     actions.enable_agents(&context, run.max_turns);
     actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());

@@ -21,10 +21,11 @@ fn fake(provider: &str, replies: Vec<Value>) -> (Client, thread::JoinHandle<Vec<
     let mut client = Client::new(provider, &key(), root).unwrap();
     client.endpoint =
         Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    // The usage requests present the same client as the Model requests do.
     let user_agent = if provider == "openai" {
-        "codex_cli_rs/0.177.4 (Windows; x64)"
+        crate::adapters::output::openai::codex_user_agent()
     } else {
-        "claude-cli/2.1.337 (external, cli)"
+        "claude-cli/2.1.337 (external, cli)".to_owned()
     };
     let server = thread::spawn(move || {
         let mut calls = Vec::new();

@@ -3733,6 +3733,10 @@ impl Conversation {
         )
     }
 
+    pub(super) fn set_session_id(&mut self, id: &str) {
+        self.chat.set_session_id(id);
+    }
+
     pub(super) fn credential_mask(&self) -> &crate::application::chat::CredentialMask {
         self.chat.credential_mask()
     }
@@ -8479,7 +8483,7 @@ fn start(
                                     log.completed.push(ReplyUsage::from(reply));
                                 }
                             }),
-                        TurnRequest::Isolated(_) => unreachable!("print only"),
+                        TurnRequest::Isolated(..) => unreachable!("print only"),
                         TurnRequest::WebFetch(prompt) => outgoing
                             .helper(prompt)
                             .ok_or_else(|| {

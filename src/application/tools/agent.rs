@@ -7,7 +7,7 @@ use super::{
     judged, run_with_hooks, Actions, Answer, Cancel, Effects, Grant, Message, Reply, Report, Step,
     ToolResult, ToolSpec, ToolUse, TurnError, TurnRequest,
 };
-use crate::application::chat::Request;
+use crate::application::chat::{AgentTurn, Request};
 use crate::domain::context::Context;
 use crate::domain::turn::Usage;
 
@@ -119,7 +119,7 @@ pub(super) fn run<E: Effects>(
         None => actions.agents.stats.unset += 1,
     }
     let started = Instant::now();
-    let id = format!("a{:016x}", RandomState::new().hash_one(started));
+    let agent = AgentTurn::new(format!("a{:016x}", RandomState::new().hash_one(started)));
     let prompt = call.text("prompt").expect("validated Agent prompt");
     let limit = actions.agents.max_turns;
     let mut context = actions.agents.context.clone();
@@ -145,7 +145,7 @@ pub(super) fn run<E: Effects>(
         actions,
         &[Message::User(prompt.to_owned())],
         &mut |request| {
-            let (messages, tools, context) = match request {
+            let (messages, tools, context, turn) = match request {
                 TurnRequest::Conversation(wire, _) => {
                     if limit == Some(rounds) {
                         return Err(TurnError::Invalid(format!(
@@ -156,21 +156,25 @@ pub(super) fn run<E: Effects>(
                     let mut inventory = judged(&child);
                     let tools = inventory.offered(shell);
                     inventory.agents = Scope::Child(tools.iter().map(|t| t.name).collect());
-                    (wire.to_vec(), tools, context.clone())
+                    (wire.to_vec(), tools, context.clone(), Some(&agent))
                 }
                 TurnRequest::WebFetch(prompt) => (
                     vec![Message::User(prompt.into())],
                     Vec::new(),
                     Arc::default(),
+                    None,
                 ),
-                TurnRequest::Isolated(_) => unreachable!("Agent is absent in a child"),
+                TurnRequest::Isolated(..) => unreachable!("Agent is absent in a child"),
             };
-            let reply = send(TurnRequest::Isolated(Request {
-                model: String::new(),
-                messages,
-                tools,
-                context,
-            }))?;
+            let reply = send(TurnRequest::Isolated(
+                Request {
+                    model: String::new(),
+                    messages,
+                    tools,
+                    context,
+                },
+                turn,
+            ))?;
             last = reply.usage.clone();
             Ok(reply)
         },
@@ -202,7 +206,7 @@ pub(super) fn run<E: Effects>(
             actions.agents.stats.completed += 1;
             ToolResult::ran(
                 &call.id,
-                hand_back(&turn.reply.text, &id, &last, calls, started),
+                hand_back(&turn.reply.text, &agent.id, &last, calls, started),
                 None,
             )
         }

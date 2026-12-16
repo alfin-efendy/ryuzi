@@ -3796,7 +3796,7 @@ pub enum TurnRequest<'a> {
     Conversation(&'a [Message], &'a [ToolUse]),
     WebFetch(&'a str),
     /// A separate conversation pinned to this Turn's actual responder.
-    Isolated(super::chat::Request),
+    Isolated(super::chat::Request, Option<&'a super::chat::AgentTurn>),
 }
 
 pub enum RecordDetail<'a> {
@@ -5355,7 +5355,7 @@ mod tests {
             &call("a", "Agent", r#"{"description":"Write","prompt":"Write"}"#),
             Grant::Mode,
             &mut |request| {
-                let TurnRequest::Isolated(request) = request else {
+                let TurnRequest::Isolated(request, Some(_)) = request else {
                     panic!()
                 };
                 answered = request.messages;

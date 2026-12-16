@@ -72,7 +72,56 @@ fn random() -> f64 {
 /// The user's interrupt of a running Turn, shared by whoever waits or reads for it: once set, it
 /// stays set, wakes every wait and closes the connection being read.
 #[derive(Clone, Default)]
-pub struct Interrupt(Arc<Shared>);
+pub struct Interrupt(Arc<Shared>, Option<Arc<RequestTurn>>);
+
+/// Shared by retries and tool continuations of one submission. The interrupt
+/// itself can outlive the submission (for example, in record input mode).
+pub struct RequestTurn {
+    pub session_id: String,
+    pub started: std::time::SystemTime,
+    account: Mutex<Option<AccountTurn>>,
+}
+
+struct AccountTurn {
+    owner: String,
+    id: String,
+    state: Option<String>,
+}
+
+impl RequestTurn {
+    pub fn new(session_id: String) -> Self {
+        Self {
+            session_id,
+            started: std::time::SystemTime::now(),
+            account: Mutex::default(),
+        }
+    }
+
+    /// A Combo change-over starts a fresh turn at the new destination.
+    pub fn for_account(
+        &self,
+        owner: String,
+        new_id: impl FnOnce() -> String,
+    ) -> (String, Option<String>) {
+        let mut account = self.account.lock().unwrap();
+        if account.as_ref().is_some_and(|a| a.owner != owner) {
+            *account = None;
+        }
+        let turn = account.get_or_insert_with(|| AccountTurn {
+            owner,
+            id: new_id(),
+            state: None,
+        });
+        (turn.id.clone(), turn.state.clone())
+    }
+
+    pub fn remember_state(&self, id: &str, state: &str) {
+        let mut account = self.account.lock().unwrap();
+        if let Some(turn) = account.as_mut().filter(|a| a.id == id) {
+            turn.state = Some(state.to_owned());
+        }
+    }
+}
 
 #[derive(Default)]
 struct Shared {
@@ -88,6 +137,14 @@ struct State {
 }
 
 impl Interrupt {
+    pub fn for_turn(&self, turn: Option<Arc<RequestTurn>>) -> Self {
+        Self(self.0.clone(), turn)
+    }
+
+    pub fn turn(&self) -> Option<&RequestTurn> {
+        self.1.as_deref()
+    }
+
     /// Interrupts the Turn: wakes its wait and closes its connection.
     pub fn set(&self) {
         let close = {

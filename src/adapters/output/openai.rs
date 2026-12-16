@@ -74,12 +74,62 @@ fn codex_arch_name(arch: &str) -> &str {
     }
 }
 
-/// The User-Agent a Codex client sends: originator and version, then the
-/// host platform and architecture in parentheses, as the real client does.
+fn os_version() -> String {
+    #[cfg(windows)]
+    {
+        #[link(name = "ntdll")]
+        extern "system" {
+            fn RtlGetVersion(info: *mut [u32; 69]) -> i32;
+        }
+        // RTL_OSVERSIONINFOW has five DWORDs followed by 128 WCHARs.
+        let mut info = [0; 69];
+        info[0] = std::mem::size_of_val(&info) as u32;
+        if unsafe { RtlGetVersion(&mut info) } == 0 {
+            return format!("{}.{}.{}", info[1], info[2], info[3]);
+        }
+    }
+    #[cfg(unix)]
+    {
+        let mut info = std::mem::MaybeUninit::uninit();
+        // On macOS this is the kernel release. The macOS product version is unmeasured.
+        // uname initializes the structure and null terminates its release field.
+        if unsafe { libc::uname(info.as_mut_ptr()) } == 0 {
+            let info = unsafe { info.assume_init() };
+            return unsafe { std::ffi::CStr::from_ptr(info.release.as_ptr()) }
+                .to_string_lossy()
+                .into_owned();
+        }
+    }
+    "unknown".into()
+}
+
+fn terminal_agent(var: impl Fn(&str) -> Option<String>) -> String {
+    let value = |name| var(name).filter(|s| !s.is_empty());
+    let token = if let Some(program) = value("TERM_PROGRAM") {
+        match value("TERM_PROGRAM_VERSION") {
+            Some(version) => format!("{program}/{version}"),
+            None => program,
+        }
+    } else if value("WT_SESSION").is_some() {
+        "WindowsTerminal".into()
+    } else {
+        value("TERM").unwrap_or_else(|| "unknown".into())
+    };
+    token.replace(
+        |c: char| !c.is_ascii_alphanumeric() && !"-_./".contains(c),
+        "_",
+    )
+}
+
 pub(super) fn codex_user_agent() -> String {
     let os = codex_os_name(std::env::consts::OS);
     let arch = codex_arch_name(std::env::consts::ARCH);
-    format!("codex_cli_rs/{} ({os}; {arch})", codex_version())
+    let terminal = terminal_agent(|name| std::env::var(name).ok());
+    format!(
+        "codex_cli_rs/{} ({os} {}; {arch}) {terminal}",
+        codex_version(),
+        os_version()
+    )
 }
 
 /// The Chat Completions endpoint of one OpenAI-compatible server, or why this build cannot reach
@@ -390,12 +440,20 @@ impl Provider for OpenAi {
             let key = store
                 .plan_key(Self::PROVIDER, credential, interrupt)
                 .map_err(TurnError::Invalid)?;
-            return responses::send(
-                responses::Access::Codex(&key, effort.as_deref()),
+            return responses::send_codex(
+                &key,
+                effort.as_deref(),
                 request,
                 delta,
                 event,
                 interrupt,
+                || {
+                    let fresh = recover_codex(&store, &key, interrupt, |grant| {
+                        super::enrollment::refresh(Self::PROVIDER, grant)
+                    })?;
+                    credential.note_rotation(Self::PROVIDER, &fresh);
+                    Ok(fresh)
+                },
             );
         }
         if credential.authorization.is_some() {
@@ -419,6 +477,68 @@ impl Provider for OpenAi {
             interrupt,
         )
     }
+}
+
+/// A 401 can precede the saved expiry. Compare the failed grant under the
+/// store's refresh lock so a concurrent rotation wins without a second exchange.
+fn recover_codex(
+    store: &super::credentials::Protected,
+    key: &Credential,
+    interrupt: &Interrupt,
+    refresh: impl FnOnce(&Value) -> Result<Value, String>,
+) -> Result<Credential, TurnError> {
+    let changed = || TurnError::Invalid("The Codex account changed. Select it again.".into());
+    let id = key.account_id.as_deref().ok_or_else(changed)?;
+    let previous = key.authorization.as_deref().ok_or_else(changed)?;
+    let same_account = |grant: &Value| {
+        ["plan_provider", "client_id", "chatgpt_account_id"]
+            .iter()
+            .all(|field| grant[*field] == previous[*field])
+    };
+    let reload = || {
+        let saved = store.by_id(OpenAi::PROVIDER, id).map_err(|_| changed())?;
+        if key.revision.is_none()
+            || saved.revision != key.revision
+            || !saved.authorization.as_deref().is_some_and(same_account)
+        {
+            return Err(changed());
+        }
+        Ok(saved)
+    };
+    if interrupt.is_set() {
+        return Err(TurnError::Interrupted);
+    }
+    let mut saved = reload()?;
+    if saved.authorization == key.authorization {
+        let mut result = Ok(());
+        let commit = store.update_authorization(OpenAi::PROVIDER, key, |data| {
+            result = (|| {
+                if interrupt.is_set() {
+                    return Err(TurnError::Interrupted);
+                }
+                let grant = refresh(previous).map_err(TurnError::Invalid)?;
+                if !same_account(&grant) {
+                    return Err(changed());
+                }
+                *data = grant.as_object().ok_or_else(changed)?.clone();
+                Ok(())
+            })();
+        });
+        result?;
+        saved = reload()?;
+        if let Err(error) = commit {
+            if saved.authorization == key.authorization {
+                return Err(TurnError::Invalid(error.0));
+            }
+        }
+    }
+    let grant = saved.authorization.as_deref().ok_or_else(changed)?;
+    super::enrollment::validate(OpenAi::PROVIDER, grant).map_err(TurnError::Invalid)?;
+    let token = grant["access_token"]
+        .as_str()
+        .ok_or_else(changed)?
+        .to_owned();
+    Ok(saved.with_access_token(token))
 }
 
 fn failed(reason: String) -> TurnError {

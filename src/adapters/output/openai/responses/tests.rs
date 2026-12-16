@@ -18,12 +18,16 @@ use crate::domain::{
 const TIMEOUT: Duration = Duration::from_secs(5);
 const TOKEN: &str = "fixture-chatgpt-token";
 
-struct RequestRecord {
+pub(super) struct RequestRecord {
     head: String,
     json: Value,
 }
 
-fn mock(replies: Vec<(&'static str, String)>) -> (Endpoint, JoinHandle<Vec<RequestRecord>>) {
+pub(super) fn mock(replies: Vec<(&str, String)>) -> (Endpoint, JoinHandle<Vec<RequestRecord>>) {
+    let replies: Vec<_> = replies
+        .into_iter()
+        .map(|(head, body)| (head.to_owned(), body))
+        .collect();
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let endpoint =
         Endpoint::parse(&format!("http://{}/v1", listener.local_addr().unwrap())).unwrap();
@@ -41,7 +45,7 @@ fn mock(replies: Vec<(&'static str, String)>) -> (Endpoint, JoinHandle<Vec<Reque
                 .unwrap().parse().unwrap();
             let mut incoming = vec![0; length];
             reader.read_exact(&mut incoming).unwrap();
-            let content_type = if status == "200 OK" { "text/event-stream" } else { "application/json" };
+            let content_type = if status.starts_with("200 OK") { "text/event-stream" } else { "application/json" };
             write!(reader.get_mut(),
                 "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nX-Request-Id: fixture-id\r\nX-Should-Retry: true\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
@@ -342,9 +346,22 @@ fn registered_codex_stream_uses_native_tools_and_codex_identity() {
         .contains("Authorization: Bearer synthetic-plan\r\n"));
     assert!(req.head.contains("User-Agent: codex_cli_rs/0.177.4 ("));
     assert!(req.head.contains("originator: codex_cli_rs\r\n"));
+    assert!(!req.head.contains("OpenAI-Beta:"));
+    assert!(req
+        .head
+        .contains("x-codex-exclude: tools,usage.attribution\r\n"));
+    assert!(req.head.contains("x-codex-exclude-stream-fields: delta.sequence_number,reasoning.added.encrypted_content\r\n"));
+    let ua = req
+        .head
+        .lines()
+        .find(|s| s.starts_with("User-Agent: "))
+        .unwrap();
+    assert!(ua.contains(&format!(" {}; ", super::super::os_version())));
+    assert!(!ua.split_once(") ").unwrap().1.is_empty());
     assert!(req.head.contains("version: 0.177.4\r\n"));
     assert!(req.head.contains("chatgpt-account-id: acct-9\r\n"));
-    assert!(req.head.contains("session_id: "));
+    assert!(!req.head.contains("session_id: "));
+    assert!(req.head.contains("session-id: "));
     assert!(req.head.contains("thread-id: "));
     assert!(req.head.contains("x-client-request-id: "));
     assert!(req.head.contains("x-codex-installation-id: "));
@@ -419,7 +436,7 @@ fn codex_lite_moves_tools_and_instructions_into_the_input_prefix() {
     key.account_id = Some("local-only".into());
     let mut request = request();
     request.model = "gpt-6.2-sol".into();
-    let identity = CodexIdentity::for_request(&key, &request);
+    let identity = CodexIdentity::for_request(&request, &RequestTurn::new("one".into()), &key);
     assert!(identity.lite);
     let body: Value = serde_json::from_str(
         &input::body(
@@ -483,9 +500,7 @@ fn codex_lite_sends_the_lite_header_and_identity_headers() {
     assert!(req
         .head
         .contains("x-openai-internal-codex-responses-lite: true\r\n"));
-    assert!(req
-        .head
-        .contains("OpenAI-Beta: responses_websockets=2026-02-06\r\n"));
+    assert!(!req.head.contains("OpenAI-Beta:"));
     assert!(req.head.contains("session-id: "));
     assert!(req.head.contains("x-codex-installation-id: "));
     assert!(req.head.contains("thread-id: "));
@@ -495,22 +510,30 @@ fn codex_lite_sends_the_lite_header_and_identity_headers() {
 }
 
 #[test]
-fn codex_identity_is_stable_per_conversation_and_turn_ids_rotate() {
-    let mut key = Credential::api_key("synthetic-plan");
-    key.account_id = Some("local-only".into());
-    let request = request();
-    let first = CodexIdentity::for_request(&key, &request);
-    let second = CodexIdentity::for_request(&key, &request);
-    assert_eq!(first.installation_id, second.installation_id);
-    assert_eq!(first.session_id, second.session_id);
-    assert_eq!(first.thread_id, second.thread_id);
-    assert_ne!(first.turn_id, second.turn_id);
+fn codex_installation_scope() {
+    use crate::adapters::output::profile::tests::Scratch;
+    let root = Scratch::new("codex-installation");
+    let other = Scratch::new("codex-other-installation");
+    let profile = root.0.join("new-profile");
+    let id = stored_installation_id(profile.clone()).unwrap();
+    assert_eq!(stored_installation_id(profile).unwrap(), id);
+    assert_ne!(stored_installation_id(other.0.clone()).unwrap(), id);
+}
 
-    let mut other = request.clone();
-    other.messages = vec![Message::User("Another conversation.".into())];
-    let next = CodexIdentity::for_request(&key, &other);
-    assert_eq!(first.installation_id, next.installation_id);
-    assert_ne!(first.session_id, next.session_id);
+#[test]
+fn codex_session_and_turn_scope() {
+    let key = Credential::api_key(TOKEN);
+    let mut request = request();
+    let turn = RequestTurn::new("one".into());
+    let first = CodexIdentity::for_request(&request, &turn, &key);
+    let second = CodexIdentity::for_request(&request, &RequestTurn::new("two".into()), &key);
+    assert_eq!(first.installation_id, second.installation_id);
+    assert_ne!(first.session_id, second.session_id);
+    request.messages = vec![Message::Summary("Condensed".into())];
+    let resumed = CodexIdentity::for_request(&request, &RequestTurn::new("one".into()), &key);
+    assert_eq!(first.session_id, resumed.session_id);
+    assert_eq!(first.thread_id, resumed.thread_id);
+    assert_ne!(first.turn_id, resumed.turn_id);
 }
 
 #[test]
@@ -569,7 +592,8 @@ fn codex_transient_sse_error_retries_before_output() {
     .unwrap();
     assert_eq!(reply.text, "OK");
     assert_eq!(retries, 1);
-    assert_eq!(worker.join().unwrap().len(), 2);
+    let records = worker.join().unwrap();
+    assert_eq!(records[0].json, records[1].json);
 }
 
 #[test]
@@ -583,13 +607,347 @@ fn codex_version_override_is_a_safe_dotted_triple() {
 }
 
 #[test]
-fn codex_turn_state_round_trips_per_thread() {
-    remember_turn_state("thread-turn-state-test", "opaque-state");
-    assert_eq!(
-        cached_turn_state("thread-turn-state-test").as_deref(),
-        Some("opaque-state")
+fn codex_helpers_get_fresh_sessions() {
+    let key = Credential::api_key(TOKEN);
+    let (endpoint, worker) = mock(vec![sse(&[final_text("ok")]), sse(&[final_text("ok")])]);
+    let interrupt = Interrupt::default();
+    for _ in 0..2 {
+        send_to(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(&key, None),
+            },
+            &request(),
+            &mut |_| {},
+            &mut |_| {},
+            &interrupt,
+        )
+        .unwrap();
+    }
+    let records = worker.join().unwrap();
+    assert_ne!(
+        records[0].json["prompt_cache_key"],
+        records[1].json["prompt_cache_key"]
     );
-    assert!(cached_turn_state("thread-turn-state-other").is_none());
+}
+
+#[test]
+fn codex_ordinary_429_retries() {
+    let (endpoint, worker) = mock(vec![
+        (
+            "429 Too Many Requests",
+            json!({"error":{"type":"rate_limit_error"}}).to_string(),
+        ),
+        sse(&[final_text("ok")]),
+    ]);
+    let key = Credential::api_key(TOKEN);
+    let reply = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        &mut |_| {},
+        &mut |_| {},
+        &Interrupt::default(),
+    )
+    .unwrap();
+    assert_eq!(reply.text, "ok");
+    let records = worker.join().unwrap();
+    assert_eq!(records[0].json, records[1].json);
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_401_recovery() {
+    use crate::adapters::output::{
+        credentials::{Change, Dpapi, Protected},
+        profile::tests::Scratch,
+    };
+    let scratch = Scratch::new("codex-recovery");
+    let mut store = Protected::at(Some(scratch.0.join("synthetic.json")), Dpapi);
+    let grant = json!({
+        "plan_provider":"openai","chatgpt_account_id":"acct-1",
+        "client_id":"app_EMoamEEZ73f0CkXaXp7hrann","scope":"openid profile email offline_access",
+        "access_token":TOKEN,"refresh_token":"synthetic-refresh","expires_at":u64::MAX
+    });
+    let original = Credential::oauth(grant, None).unwrap();
+    store
+        .change("openai", Change::Add("one", &original, false))
+        .unwrap();
+    let stop = Interrupt::default();
+    let saved = store.named("openai", "one").unwrap();
+    let key = store.plan_key("openai", &saved, &stop).unwrap();
+    let unauthorized = ("401 Unauthorized", "{}".to_owned());
+    let (endpoint, worker) = mock(vec![unauthorized.clone()]);
+    let refused = send_with_recovery(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        Sinks {
+            delta: &mut |_| panic!("unexpected resend"),
+            event: &mut |_| {},
+        },
+        &stop,
+        Some(Box::new(|| {
+            super::super::recover_codex(&store, &key, &stop, |_| Err("invalid_grant".into()))
+        })),
+    );
+    assert!(matches!(refused, Err(TurnError::Invalid(reason)) if reason == "invalid_grant"));
+    assert_eq!(worker.join().unwrap().len(), 1);
+    // First recover by refresh. Then race another process using the original key.
+    for rotated in [false, true] {
+        let second = if rotated {
+            unauthorized.clone()
+        } else {
+            sse(&[final_text("OK")])
+        };
+        let (endpoint, worker) = mock(vec![unauthorized.clone(), second]);
+        let recover = || {
+            super::super::recover_codex(&store, &key, &stop, |grant| {
+                assert!(!rotated, "must reuse the saved rotation");
+                let mut fresh = grant.clone();
+                fresh["access_token"] = json!("synthetic-renewed");
+                Ok(fresh)
+            })
+        };
+        let mut resends = 0;
+        let result = send_with_recovery(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(&key, None),
+            },
+            &request(),
+            Sinks {
+                delta: &mut |part| resends += usize::from(matches!(part, Delta::Resent)),
+                event: &mut |_| {},
+            },
+            &stop,
+            Some(Box::new(recover)),
+        );
+        assert_eq!(resends, 1);
+        if rotated {
+            assert!(matches!(result, Err(TurnError::Answered(answer)) if answer.status == 401));
+        } else {
+            assert_eq!(result.unwrap().text, "OK");
+        }
+        let records = worker.join().unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].json, records[1].json);
+        assert!(records[0]
+            .head
+            .contains(&format!("Authorization: Bearer {TOKEN}\r\n")));
+        assert!(records[1]
+            .head
+            .contains("Authorization: Bearer synthetic-renewed\r\n"));
+    }
+    let saved = store.named("openai", "one").unwrap();
+    store
+        .update_authorization("openai", &saved, |grant| {
+            grant.insert("chatgpt_account_id".into(), json!("acct-2"));
+        })
+        .unwrap();
+    assert!(
+        super::super::recover_codex(&store, &key, &stop, |_| panic!("switched account")).is_err()
+    );
+}
+
+#[test]
+fn codex_usage_limit_stops() {
+    let reset = time::OffsetDateTime::now_utc().unix_timestamp() as u64 + 3600;
+    let body = json!({"error":{"type":"usage_limit_reached","code":"other",
+        "plan_type":"plus","resets_at":reset,"limit_window_minutes":300}});
+    let (endpoint, worker) = mock(vec![("429 Too Many Requests", body.to_string())]);
+    let key = Credential::api_key(TOKEN);
+    let result = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        &mut |_| {},
+        &mut |event| assert!(!matches!(event, Event::Retry(_))),
+        &Interrupt::default(),
+    );
+    let Err(TurnError::Answered(answer)) = result else {
+        panic!("{result:?}")
+    };
+    assert_eq!(answer.kind.as_deref(), Some("usage_limit_reached"));
+    assert_eq!(answer.limit.unwrap().reset, Some(reset));
+    assert!((1..=3600).contains(&answer.retry_after.unwrap().parse::<u64>().unwrap()));
+    assert!(answer.message.contains("300"));
+    assert!(answer.message.contains("local"));
+    assert_eq!(worker.join().unwrap().len(), 1);
+}
+
+#[test]
+fn codex_state_only_within_turn() {
+    let mut key = Credential::api_key(TOKEN);
+    key.account_id = Some("first".into());
+    let ok = sse(&[final_text("OK")]);
+    let (endpoint, worker) = mock(vec![
+        ("200 OK\r\nx-codex-turn-state: s1", ok.1.clone()),
+        ("200 OK\r\nx-codex-turn-state: s2", ok.1.clone()),
+        ok.clone(),
+        ("200 OK\r\nx-codex-turn-state: s3", ok.1.clone()),
+        ok.clone(),
+        ok.clone(),
+        ok,
+    ]);
+    let turn = Interrupt::default().for_turn(Some(Arc::new(RequestTurn::new("one".into()))));
+    let next = turn.for_turn(Some(Arc::new(RequestTurn::new("one".into()))));
+    let mut other = key.clone();
+    other.account_id = Some("other".into());
+    for (interrupt, account) in [
+        (&turn, &key),
+        (&turn, &key),
+        (&turn, &key),
+        (&turn, &other),
+        (&turn, &other),
+        (&next, &key),
+        (&next, &other),
+    ] {
+        send_to(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(account, None),
+            },
+            &request(),
+            &mut |_| {},
+            &mut |_| {},
+            interrupt,
+        )
+        .unwrap();
+    }
+    let records = worker.join().unwrap();
+    for (index, record) in records.iter().enumerate() {
+        let state = [None, Some("s1"), Some("s2"), None, Some("s3"), None, None];
+        assert_eq!(record.state(), state[index]);
+        let account = if matches!(index, 3 | 4 | 6) { 3 } else { 0 };
+        assert_eq!(record.session(), records[account].session());
+    }
+    assert_ne!(records[0].session(), records[3].session());
+    let turn_id = |i: usize| &records[i].json["client_metadata"]["turn_id"];
+    assert_eq!(turn_id(0), turn_id(2));
+    assert_ne!(turn_id(0), turn_id(3));
+    assert_ne!(turn_id(0), turn_id(5));
+}
+
+impl RequestRecord {
+    fn state(&self) -> Option<&str> {
+        self.head
+            .lines()
+            .find_map(|line| line.strip_prefix("x-codex-turn-state: "))
+    }
+
+    fn session(&self) -> &str {
+        let id = self.json["prompt_cache_key"].as_str().unwrap();
+        for header in ["session-id", "thread-id", "x-client-request-id"] {
+            assert!(self.head.contains(&format!("{header}: {id}\r\n")));
+        }
+        assert!(self
+            .head
+            .contains(&format!("x-codex-window-id: {id}:0\r\n")));
+        id
+    }
+}
+
+#[test]
+fn codex_combo_changeover_and_three_agent_rounds() {
+    use crate::adapters::output::credentials::Memory;
+    use crate::application::{
+        chat::{AgentTurn, Catalog, Chat, Provider},
+        combo::parse_combos,
+    };
+
+    struct Loopback(Endpoint);
+    impl Provider for Loopback {
+        fn id(&self) -> &str {
+            "openai"
+        }
+        fn name(&self) -> &str {
+            "OpenAI"
+        }
+        fn connect(&self, _: &Credential) -> Result<Catalog, String> {
+            Ok(Catalog::default())
+        }
+        fn stream(
+            &self,
+            request: &Request,
+            key: &Credential,
+            delta: &mut dyn FnMut(Delta),
+            event: &mut dyn FnMut(Event),
+            interrupt: &Interrupt,
+        ) -> Result<Reply, TurnError> {
+            send_to(
+                Target {
+                    endpoint: &self.0,
+                    access: Access::Codex(key, None),
+                },
+                request,
+                delta,
+                event,
+                interrupt,
+            )
+        }
+    }
+
+    let ok = sse(&[final_text("OK")]);
+    let (endpoint, worker) = mock(vec![
+        (
+            "429 Too Many Requests",
+            json!({"error":{"type":"usage_limit_reached"}}).to_string(),
+        ),
+        ("200 OK\r\nx-codex-turn-state: parent", ok.1.clone()),
+        ("200 OK\r\nx-codex-turn-state: child", ok.1.clone()),
+        ok.clone(),
+        ok.clone(),
+        ok.clone(),
+        ok,
+    ]);
+    let mut chat = Chat::new(vec![Arc::new(Loopback(endpoint))], Box::<Memory>::default());
+    chat.set_session_id("parent");
+    let combo = parse_combos(&json!({"combos":{"team":{"strategy":"priority","targets":[
+        {"provider":"openai","model":"fixture-model","account":"one"},
+        {"provider":"openai","model":"fixture-model","account":"two"}
+    ]}}}))
+    .unwrap()
+    .remove("team")
+    .unwrap();
+    let keys = ["one", "two"].map(|id| {
+        let mut key = Credential::api_key(TOKEN);
+        key.account_id = Some(id.into());
+        key
+    });
+    chat.select_combo(combo, keys.into()).unwrap();
+    let outgoing = chat.submit("prompt").unwrap();
+    let stop = Interrupt::default();
+    outgoing.run(&mut |_| {}, &stop).unwrap();
+    let child = AgentTurn::new("first".into());
+    let sibling = AgentTurn::new("second".into());
+    for agent in [&child, &child, &child, &sibling] {
+        outgoing
+            .isolated(request(), Some(agent), &mut |_| {}, &stop)
+            .unwrap();
+    }
+    outgoing.run(&mut |_| {}, &stop).unwrap();
+    let records = worker.join().unwrap();
+    let turn = |i: usize| &records[i].json["client_metadata"]["turn_id"];
+    assert_ne!(records[0].session(), records[1].session());
+    assert_ne!(turn(0), turn(1));
+    assert_eq!(records[1].state(), None);
+    assert_ne!(records[1].session(), records[2].session());
+    assert_eq!(records[2].state(), None);
+    for i in [3, 4] {
+        assert_eq!(records[i].session(), records[2].session());
+        assert_eq!(turn(i), turn(2));
+        assert_eq!(records[i].state(), Some("child"));
+    }
+    assert_ne!(records[5].session(), records[2].session());
+    assert_eq!(records[5].state(), None);
+    assert_eq!(records[6].state(), Some("parent"));
 }
 
 #[test]

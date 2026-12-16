@@ -11,9 +11,9 @@ mod routing;
 use routing::{Attempts, ComboRun};
 use std::fmt;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use super::retry::{Interrupt, Retrying};
+use super::retry::{Interrupt, RequestTurn, Retrying};
 use super::tools::{self, web_search::Search, ToolSpec};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{self, Context, Mentioned};
@@ -394,9 +394,25 @@ impl Inventory {
     }
 }
 
+/// The agent owns its turn across tool rounds. Its parent supplies the Session on first send.
+pub struct AgentTurn {
+    pub id: String,
+    turn: OnceLock<Arc<RequestTurn>>,
+}
+
+impl AgentTurn {
+    pub fn new(id: String) -> Self {
+        Self {
+            id,
+            turn: OnceLock::new(),
+        }
+    }
+}
+
 /// A request that passed the check, ready to be sent on any thread: a submitted prompt's, or a
 /// helper's.
 pub struct Outgoing {
+    turn: Option<Arc<RequestTurn>>,
     inventory: Option<Inventory>,
     attempts: Option<Attempts>,
     provider: Arc<dyn Provider>,
@@ -422,12 +438,31 @@ impl Outgoing {
     pub fn isolated(
         &self,
         mut request: Request,
+        agent: Option<&AgentTurn>,
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let (provider, credential, model) = self.responder().ok_or(TurnError::Cut)?;
         model.clone_into(&mut request.model);
-        provider.stream(&request, credential, &mut |_| {}, event, interrupt)
+        let turn = agent.map(|agent| {
+            agent
+                .turn
+                .get_or_init(|| {
+                    let parent = self
+                        .turn
+                        .as_ref()
+                        .map_or("", |turn| turn.session_id.as_str());
+                    Arc::new(RequestTurn::new(format!("{parent}:agent:{}", agent.id)))
+                })
+                .clone()
+        });
+        provider.stream(
+            &request,
+            credential,
+            &mut |_| {},
+            event,
+            &interrupt.for_turn(turn),
+        )
     }
 
     /// An approved helper request stays with the Provider already handling the Turn.
@@ -503,6 +538,7 @@ impl Outgoing {
                 plan.push_str(&environment);
             }
         }
+        let interrupt = &interrupt.for_turn(self.turn.clone());
         if let Some(attempts) = &self.attempts {
             return attempts.send(request, delta, event, interrupt);
         }
@@ -566,6 +602,7 @@ pub struct Chat {
     environment: Vec<(String, String, Credential)>,
     access: Vec<(String, Catalog)>,
     session: Session,
+    session_id: Option<String>,
     inventory: Option<Inventory>,
     /// The context a submitted prompt's request carries.
     context: Arc<Context>,
@@ -586,6 +623,7 @@ impl Chat {
             environment: Vec::new(),
             access: Vec::new(),
             session: Session::default(),
+            session_id: None,
             inventory: None,
             context: Arc::default(),
         }
@@ -599,6 +637,10 @@ impl Chat {
 
     pub fn credential_mask(&self) -> &CredentialMask {
         &self.credential_mask
+    }
+
+    pub fn set_session_id(&mut self, id: &str) {
+        self.session_id = Some(id.to_owned());
     }
 
     /// Follow the Session's available tools as policy and loaded definitions change.
@@ -1309,6 +1351,7 @@ impl Chat {
         }
         let tools = self.offered_for(&model);
         Ok(Outgoing {
+            turn: self.session_id.clone().map(RequestTurn::new).map(Arc::new),
             inventory: self.inventory.clone(),
             attempts,
             provider,
@@ -1330,6 +1373,7 @@ impl Chat {
             None => self.route(recipient)?,
         };
         Ok(Outgoing {
+            turn: self.session_id.clone().map(RequestTurn::new).map(Arc::new),
             inventory: None,
             attempts: None,
             provider,

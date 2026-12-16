@@ -740,6 +740,7 @@ fn session<P: Profile>(
         &additional,
         offers_bash,
     );
+    chat.set_session_id(&opened.id);
     chat.set_context(context);
     if let (Ok(mut shared), Some(attachments)) = (actions.lock(), attachments) {
         shared.attach_with(Box::new(attachments));
@@ -1959,6 +1960,7 @@ impl Shell<'_> {
         }
         self.clear_discovered_skills();
         self.session = opened.id;
+        self.conversation.set_session_id(&self.session);
         self.transcript = self
             .conversation
             .open_journal(opened.recorder, &opened.reopened);
@@ -1993,6 +1995,7 @@ impl Shell<'_> {
                     .session_kept()
                     .then(|| self.session.clone());
                 self.session = opened.id;
+                self.conversation.set_session_id(&self.session);
                 self.conversation.clear(opened.recorder);
                 self.clear_discovered_skills();
                 self.conversation.previous = previous;
