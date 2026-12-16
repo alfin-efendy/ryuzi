@@ -27,6 +27,10 @@ fn scope(provider: &str, key: &Credential) -> Option<String> {
 }
 
 const MAX_WAIT: u64 = 8 * 86400;
+/// `combo-limits.json` larger than this is ignored and replaced at the next save.
+const MAX_BYTES: u64 = 1 << 20;
+/// The saved limits kept at most: those resetting soonest.
+const MAX_ENTRIES: usize = 1000;
 type Entries = serde_json::Map<String, Value>;
 
 #[derive(Debug, Default, Clone)]
@@ -37,7 +41,10 @@ pub(super) struct Deadlines {
 
 pub(super) fn combo_limits(dir: std::path::PathBuf) -> Option<Box<dyn ComboLimits>> {
     let path = dir.join("combo-limits.json");
-    let entries = profile::read_object(&path, true).unwrap_or_default();
+    let entries = profile::read_cache(&path, MAX_BYTES)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     Some(Box::new(Deadlines {
         path: Some(path),
         entries: std::sync::Mutex::new(entries).into(),
@@ -82,10 +89,22 @@ impl ComboLimits for Deadlines {
                 let reset = reset.min(at + MAX_WAIT);
                 entries.insert(name, json!({"at":at,"reset":reset}));
             }
+            if entries.len() > MAX_ENTRIES {
+                let mut order: Vec<(u64, String)> = entries
+                    .iter()
+                    .map(|(name, value)| {
+                        (value["reset"].as_u64().unwrap_or(u64::MAX), name.clone())
+                    })
+                    .collect();
+                order.sort_unstable();
+                for (_, name) in order.into_iter().skip(MAX_ENTRIES) {
+                    entries.remove(&name);
+                }
+            }
         };
         let mut entries = self.entries.lock().unwrap();
         if let Some(path) = &self.path {
-            if let Ok(saved) = profile::update_cache(path, update) {
+            if let Ok(saved) = profile::update_cache(path, MAX_BYTES, update) {
                 *entries = saved;
             }
         } else {
@@ -346,6 +365,45 @@ mod tests {
         let sooner = now() + 60;
         cache.remember("openai", &key, None, sooner);
         assert_eq!(read()["reset"], sooner);
+    }
+
+    #[test]
+    fn combo_limits_ignore_an_oversized_or_foreign_file_and_keep_the_soonest_thousand() {
+        let dir = profile::tests::Scratch::new("combo-bounded");
+        let path = dir.0.join("combo-limits.json");
+        let mut key = Credential::api_key("unused");
+        key.account_id = Some("work".into());
+        key.revision = Some("first".into());
+        let at = now();
+        let name = deadline_key("openai", &key, None).unwrap();
+        let blocking = json!({ name.clone(): {"at":at,"reset":at + 300} });
+        let mut oversized = blocking.clone();
+        oversized["padding"] = json!("x".repeat(MAX_BYTES as usize));
+        for contents in [oversized.to_string(), json!([blocking]).to_string()] {
+            std::fs::write(&path, contents).unwrap();
+            let cache = combo_limits(dir.0.clone()).unwrap();
+            assert!(!cache.blocked("openai", &key, "one"));
+            cache.remember("anthropic", &key, None, now() + 60);
+            let saved = profile::read_object(&path, false).unwrap();
+            assert_eq!(saved.len(), 1);
+            assert!(!saved.contains_key(&name));
+        }
+        // Expired entries go first, then those resetting latest lose their place.
+        let mut many = Entries::new();
+        many.insert("expired".into(), json!({"at":at - 600,"reset":at - 300}));
+        for n in 0..MAX_ENTRIES as u64 {
+            many.insert(format!("late {n}"), json!({"at":at,"reset":at + 1000 + n}));
+        }
+        std::fs::write(&path, Value::Object(many).to_string()).unwrap();
+        let cache = combo_limits(dir.0.clone()).unwrap();
+        cache.remember("openai", &key, None, now() + 60);
+        let saved = profile::read_object(&path, false).unwrap();
+        assert_eq!(saved.len(), MAX_ENTRIES);
+        assert!(saved.contains_key(&name));
+        assert!(!saved.contains_key("expired"));
+        assert!(saved.contains_key("late 998"));
+        assert!(!saved.contains_key(&format!("late {}", MAX_ENTRIES - 1)));
+        assert!(cache.blocked("openai", &key, "one"));
     }
 
     #[test]

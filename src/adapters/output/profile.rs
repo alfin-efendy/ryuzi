@@ -4,7 +4,7 @@
 
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -102,18 +102,39 @@ pub(super) fn update_project_peers(
     })
 }
 
-/// Only disposable caches may replace an unreadable JSON document.
+/// Only disposable caches may replace an unreadable JSON document. One larger than `limit` bytes,
+/// or not a JSON object, is read as empty and replaced.
 pub(super) fn update_cache(
     path: &Path,
+    limit: u64,
     change: impl FnOnce(&mut Map<String, Value>),
 ) -> io::Result<Map<String, Value>> {
-    update(path, ObjectFile::Cache, change, |lock| {
+    update(path, ObjectFile::Cache(limit), change, |lock| {
         File::create_new(lock)
     })
 }
 
+/// A disposable cache at `path`, never read past `limit` bytes: empty when missing, and `None`
+/// when it is larger or not a JSON object.
+pub(super) fn read_cache(path: &Path, limit: u64) -> io::Result<Option<Map<String, Value>>> {
+    let file = match File::open(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Some(Map::new())),
+        file => file?,
+    };
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Ok(None);
+    }
+    Ok(match serde_json::from_slice(&bytes) {
+        Ok(Value::Object(state)) => Some(state),
+        _ => None,
+    })
+}
+
+#[derive(Clone, Copy)]
 enum ObjectFile {
-    Cache,
+    Cache(u64),
     Existing,
     Create,
     ProjectPeers,
@@ -147,17 +168,19 @@ fn update(
     let named =
         |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
     let _lock = Lock::take(path, create_lock).map_err(named)?;
-    let mut state = match read_object(path, !matches!(kind, ObjectFile::Existing)) {
-        Err(error)
-            if matches!(kind, ObjectFile::Cache) && error.kind() == io::ErrorKind::InvalidData =>
-        {
-            Map::new()
-        }
-        result => result?,
+    let (mut state, ignored) = match kind {
+        ObjectFile::Cache(limit) => match read_cache(path, limit).map_err(named)? {
+            Some(state) => (state, false),
+            None => (Map::new(), true),
+        },
+        _ => (
+            read_object(path, !matches!(kind, ObjectFile::Existing))?,
+            false,
+        ),
     };
     let before = state.clone();
     change(&mut state);
-    if state != before {
+    if ignored || state != before {
         let mut text = serde_json::to_string_pretty(&state)?;
         if !matches!(kind, ObjectFile::ProjectPeers) {
             text.push('\n');

@@ -657,6 +657,60 @@ fn codex_ordinary_429_retries() {
     assert_eq!(records[0].json, records[1].json);
 }
 
+/// The body's tags only give the reason: a 401 that remains after the one refresh refuses the
+/// account, and the retry loop never resends a 401 (the mock says X-Should-Retry: true).
+#[test]
+fn a_codex_401_after_its_refresh_refuses_the_account_whatever_the_body() {
+    for body in [
+        json!({"error":"invalid_token"}),
+        json!({"detail":"Unauthorized"}),
+    ] {
+        let unauthorized = ("401 Unauthorized", body.to_string());
+        let key = Credential::api_key(TOKEN);
+        let stop = Interrupt::default();
+        let mut retries = 0;
+        let mut send = |endpoint: &Endpoint, recover: bool| {
+            type Recover = Box<dyn FnOnce() -> Result<Credential, TurnError>>;
+            let renewed = || Ok(Credential::api_key("synthetic-renewed"));
+            send_with_recovery(
+                Target {
+                    endpoint,
+                    access: Access::Codex(&key, None),
+                },
+                &request(),
+                Sinks {
+                    delta: &mut |part| {
+                        if matches!(part, Delta::Retry(_)) {
+                            retries += 1;
+                            stop.set();
+                        }
+                    },
+                    event: &mut |_| {},
+                },
+                &stop,
+                recover.then(|| Box::new(renewed) as Recover),
+            )
+        };
+        let (endpoint, worker) = mock(vec![unauthorized.clone()]);
+        let first = send(&endpoint, false);
+        assert!(
+            matches!(first, Err(TurnError::Answered(a)) if a.status == 401 && !a.account_refused)
+        );
+        assert_eq!(worker.join().unwrap().len(), 1);
+        let (endpoint, worker) = mock(vec![unauthorized.clone(), unauthorized]);
+        let second = send(&endpoint, true);
+        assert!(
+            matches!(second, Err(TurnError::Answered(a)) if a.status == 401 && a.account_refused && a.should_retry.as_deref() == Some("false"))
+        );
+        let records = worker.join().unwrap();
+        assert_eq!(records.len(), 2);
+        assert!(records[1]
+            .head
+            .contains("Authorization: Bearer synthetic-renewed\r\n"));
+        assert_eq!(retries, 0);
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn codex_401_recovery() {

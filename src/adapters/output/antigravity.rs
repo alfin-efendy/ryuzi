@@ -361,12 +361,13 @@ fn account_challenge(json: &Value) -> Option<Challenge> {
     };
     let banned = has_reason("TOS_VIOLATION")
         || lowered.contains("this service has been disabled in this account for violation");
+    let structured = has_reason("VALIDATION_REQUIRED");
     let verify = !banned
-        && (has_reason("VALIDATION_REQUIRED")
+        && (structured
             || (matches!(error["status"].as_str(), None | Some("PERMISSION_DENIED"))
                 && lowered.contains("verify your account to continue")));
     if verify {
-        Some(Challenge::Verify)
+        Some(Challenge::Verify { structured })
     } else if banned {
         Some(Challenge::Disabled)
     } else {
@@ -375,7 +376,10 @@ fn account_challenge(json: &Value) -> Option<Challenge> {
 }
 
 enum Challenge {
-    Verify,
+    /// Only the structured reason refuses the account; the message text alone gives the notice.
+    Verify {
+        structured: bool,
+    },
     Disabled,
 }
 
@@ -470,7 +474,11 @@ pub(super) fn answered(
     let _ = response.body().take(64 * 1024).read_to_string(&mut text);
     let json: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     let account_refused = (status == 401 && json["error"]["status"] == "UNAUTHENTICATED")
-        || (status == 403 && matches!(account_challenge(&json), Some(Challenge::Verify)));
+        || (status == 403
+            && matches!(
+                account_challenge(&json),
+                Some(Challenge::Verify { structured: true })
+            ));
     let message = if status == 403 {
         account_refusal(&json)
     } else {
@@ -2361,19 +2369,85 @@ mod tests {
     }
 
     #[test]
-    fn combo_verification_is_distinct_from_a_generic_403() {
-        for (words, refused, expected) in [
+    fn a_401_after_the_refresh_refuses_the_account_whatever_the_body() {
+        let unauthorized = || {
             (
-                "Verify your account to continue.",
+                "401 Unauthorized",
+                "application/json",
+                json!({"error":{"message":"Unauthorized"}}).to_string(),
+            )
+        };
+        let (endpoint, worker) =
+            super::super::catalog::tests::serve(vec![unauthorized(), unauthorized()]);
+        let stop = Interrupt::default();
+        let request = request(vec![Message::User("prompt".into())], Vec::new());
+        let result = super::super::credentials::send_authorized(
+            false,
+            |rejected| {
+                let token = if rejected.is_some() { "fresh" } else { "old" };
+                Ok((Credential::api_key(token), rejected.is_some()))
+            },
+            |key, delta, event| {
+                send(
+                    &Call {
+                        endpoint: &endpoint,
+                        token: key.secret(),
+                        project: "proj-1",
+                        seed: "account",
+                        request: &request,
+                    },
+                    delta,
+                    event,
+                    &stop,
+                )
+            },
+            &mut |part| assert!(!matches!(part, Delta::Retry(_))),
+            &mut |_| {},
+            &stop,
+        );
+        assert!(
+            matches!(result, Err(TurnError::Answered(a)) if a.status == 401 && a.account_refused && a.message == "Unauthorized")
+        );
+        let calls = worker.join().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert!(calls[1].head.contains("Bearer fresh"));
+    }
+
+    #[test]
+    fn combo_verification_is_distinct_from_a_generic_403() {
+        let notice =
+            "Google requires this Antigravity account to be verified before it can be used.";
+        let details = json!([{
+            "domain":"cloudcode-pa.googleapis.com","reason":"VALIDATION_REQUIRED"
+        }]);
+        for (body, refused, expected) in [
+            (
+                json!({"error":{"message":"Verify your account to continue.","details":details}}),
                 true,
-                "Google requires this Antigravity account to be verified before it can be used.",
+                notice,
             ),
-            ("Permission denied", false, "Permission denied"),
+            // The message text alone gives the notice but does not refuse the account.
+            (
+                json!({"error":{"message":"Verify your account to continue."}}),
+                false,
+                notice,
+            ),
+            (
+                json!({"error":{"status":"PERMISSION_DENIED",
+                    "message":"Policy denied text: verify your account to continue"}}),
+                false,
+                notice,
+            ),
+            (
+                json!({"error":{"message":"Permission denied"}}),
+                false,
+                "Permission denied",
+            ),
         ] {
             let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
                 "403 Forbidden",
                 "application/json",
-                json!({"error":{"message":words}}).to_string(),
+                body.to_string(),
             )]);
             let error = send(
                 &Call {

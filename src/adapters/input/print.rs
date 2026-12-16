@@ -502,7 +502,11 @@ fn dispatch(
     let result = outgoing.continue_with(
         messages,
         &mut |delta| {
-            if !matches!(delta, Delta::Retry(_) | Delta::Resent) {
+            // A refusal notice names an account the Combo passed over, not arrived content.
+            if !matches!(
+                delta,
+                Delta::Retry(_) | Delta::Resent | Delta::AccountRefused(_)
+            ) {
                 started.set(true);
             }
             notice(delta);
@@ -1159,9 +1163,13 @@ fn record_prompt(
     outgoing: &Outgoing,
 ) -> Result<(), ExitCode> {
     let prompt = Message::User(prompt.to_owned());
-    let recorded = session
-        .recorder
-        .prompt_message(attached, &prompt, &outgoing.model(), None);
+    let recorded = session.recorder.prompt_message(
+        attached,
+        &prompt,
+        &outgoing.model(),
+        None,
+        outgoing.reasoning_binding(),
+    );
     recorded.map_err(record_failure)
 }
 
@@ -1857,6 +1865,58 @@ mod tests {
             status,
             ..Answer::default()
         }))
+    }
+
+    /// A refusal notice is not arrived content: an overload of the next target still falls back.
+    #[test]
+    fn an_account_refusal_does_not_count_as_arrived_content() {
+        use crate::adapters::output::{credentials::Memory, recording::Recording};
+        use crate::application::chat::Credential;
+        let refused = TurnError::Answered(Box::new(Answer {
+            status: 403,
+            account_refused: true,
+            message: "Sign-in has been revoked.".into(),
+            ..Answer::default()
+        }));
+        let overloaded = TurnError::Overloaded(Box::new(Answer {
+            status: 529,
+            ..Answer::default()
+        }));
+        let (first, gate) = Recording::new("openai", "OpenAI", &["one"], Some("one"))
+            .scripted(vec![], Some(refused));
+        drop(gate);
+        let (second, gate) = Recording::new("anthropic", "Anthropic", &["two"], Some("two"))
+            .scripted(vec![], Some(overloaded));
+        drop(gate);
+        let second = second.shared();
+        let mut chat = Chat::new(
+            vec![first.shared(), second.clone()],
+            Box::new(Memory::default()),
+        );
+        let settings = serde_json::json!({"combos":{"team":{"strategy":"priority","targets":[
+            {"provider":"openai","account":"a","model":"one"},
+            {"provider":"anthropic","account":"b","model":"two"}
+        ]}}});
+        let combo = crate::application::combo::parse_combos(&settings)
+            .unwrap()
+            .remove("team")
+            .unwrap();
+        chat.select_combo(
+            combo,
+            vec![Credential::api_key("a"), Credential::api_key("b")],
+        )
+        .unwrap();
+        let mut outgoing = chat.submit("prompt").unwrap();
+        let messages = outgoing.messages().to_vec();
+        let reply = dispatch(
+            &mut outgoing,
+            &messages,
+            Some("fallback"),
+            &mut |_| {},
+            &Interrupt::default(),
+        );
+        assert!(reply.is_ok(), "{reply:?}");
+        assert_eq!(second.keys(), ["b", "b"]);
     }
 
     /// The notices for waits announced at `at_ms` since the Turn started, with their delay and

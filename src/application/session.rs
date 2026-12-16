@@ -474,18 +474,23 @@ impl Recorder {
     /// Model it goes to, in its Provider-qualified form.
     #[cfg(test)]
     pub fn prompt(&mut self, prompt: &str, model: &ModelRef) -> Result<(), String> {
-        self.prompt_message(&[], &Message::User(prompt.to_owned()), model, None)
+        self.prompt_message(&[], &Message::User(prompt.to_owned()), model, None, None)
     }
     /// A submitted prompt as [`Recorder::prompt`] writes it, with the files its mentions
-    /// `attached`, if any, just before it.
+    /// `attached`, if any, just before it, and before them the origin a transfer bound the
+    /// history's reasoning to, which a reopened Session binds the same way.
     pub fn prompt_message(
         &mut self,
         attached: &[Attachment],
         prompt: &Message,
         model: &ModelRef,
         mode: Option<Mode>,
+        reasoning: Option<&[String; 2]>,
     ) -> Result<(), String> {
         self.flush_owed(true)?;
+        if let Some(origin) = reasoning {
+            self.append(Record::ReasoningBound(origin.clone()))?;
+        }
         if !attached.is_empty() {
             self.message(&Message::Attached(attached.to_vec()))?;
         }
@@ -708,7 +713,7 @@ impl Recorder {
 fn protect_record(record: &mut Record, mask: &CredentialMask) {
     let redact = |s: &mut String| *s = mask.redact(s);
     let message = match record {
-        Record::PermissionMode { .. } => return,
+        Record::PermissionMode { .. } | Record::ReasoningBound(_) => return,
         Record::TurnError { text, kind, .. } => {
             redact(text);
             if let Some(kind) = kind {
@@ -872,6 +877,7 @@ mod tests {
                 &Message::User("Third prompt.".into()),
                 &m(),
                 None,
+                Some(&["anthropic".into(), "work".into()]),
             )
             .unwrap();
         assert_eq!(
@@ -879,6 +885,7 @@ mod tests {
             [
                 Record::NoResponse,
                 prompt("Second prompt."),
+                Record::ReasoningBound(["anthropic".into(), "work".into()]),
                 Record::Message(Message::Attached(attached)),
                 prompt("Third prompt."),
             ]

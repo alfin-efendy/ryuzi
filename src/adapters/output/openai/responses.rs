@@ -262,17 +262,23 @@ fn send_with_recovery(
             (Access::Codex(_, effort), Some(key)) => Access::Codex(key, effort),
             (access, _) => access,
         };
-        let result = attempts(
+        let mut result = attempts(
             Target { access, ..target },
             request,
             follow_up,
             sinks,
             interrupt,
         );
-        if !matches!(&result, Err(TurnError::Answered(a)) if a.status == 401) {
+        let Err(TurnError::Answered(answer)) = &mut result else {
+            return result;
+        };
+        if answer.status != 401 {
             return result;
         }
         let Some(recover) = recover.take() else {
+            if renewed.is_some() && !answer.is_service_restriction() {
+                super::super::credentials::refuse_refreshed(answer);
+            }
             return result;
         };
         renewed = Some(recover()?);

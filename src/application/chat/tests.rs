@@ -1739,11 +1739,397 @@ fn legacy_reasoning_is_kept_on_resume_and_omitted_on_a_consented_transfer() {
                 receiver.requests()[0].messages[1],
                 Message::AssistantBlocks(vec![text.clone()])
             );
+            // The transfer bound it, in the history, to no destination this process knows.
+            assert_eq!(
+                f.chat.history()[1],
+                Message::AssistantBlocks(vec![
+                    Content::Thinking {
+                        thinking: "private".into(),
+                        signature: "signed".into(),
+                        origin: Some(["".into(), "".into()]),
+                    },
+                    text.clone()
+                ])
+            );
         } else {
             assert_eq!(f.anthropic.requests()[0].messages[1], original);
+            assert_eq!(f.chat.history()[1], original);
         }
-        assert_eq!(f.chat.history()[1], original);
     }
+}
+
+fn thinks(messages: &[Message]) -> bool {
+    messages.iter().any(|message| {
+        matches!(message, Message::AssistantBlocks(blocks)
+            if blocks.iter().any(|block| matches!(block, Content::Thinking { .. })))
+    })
+}
+
+fn failing_once(id: &'static str, name: &'static str, model: &str) -> Arc<Recording> {
+    let (provider, gate) = Recording::new(id, name, &[model], Some(model))
+        .scripted(vec![], Some(TurnError::Failed("synthetic failure".into())));
+    drop(gate);
+    provider.shared()
+}
+
+fn with_account(id: &str) -> Credential {
+    let mut key = Credential::api_key(id);
+    key.account_id = Some(id.into());
+    key
+}
+
+/// After a consented transfer, reasoning without an origin is neither sent to nor counted for
+/// the new destination: not by a failed first Turn, its retry, a later Turn, /compact or
+/// /context, nor after the journal is reopened, which binds it again from its record.
+#[test]
+fn a_transfer_binds_reasoning_without_an_origin_for_every_later_request_and_resume() {
+    use crate::domain::journal::{reopen, Record, UNKNOWN_ORIGIN};
+    let legacy = Content::Thinking {
+        thinking: "private ".repeat(64),
+        signature: "signed".into(),
+        origin: None,
+    };
+    let text = Content::Text("visible".into());
+    let visible = Message::AssistantBlocks(vec![text.clone()]);
+    let mut records = vec![
+        Record::Prompt {
+            message: user("earlier"),
+            model: "anthropic::anthropic-default".into(),
+        },
+        Record::Message(Message::AssistantBlocks(vec![legacy, text.clone()])),
+    ];
+    let marker = UNKNOWN_ORIGIN.map(str::to_owned);
+    for destination in ["home", "openai"] {
+        let anthropic = failing_once("anthropic", "Anthropic", "anthropic-default");
+        let openai = failing_once("openai", "OpenAI", "openai-default");
+        let store = Memory::default().with("openai", Credential::api_key(OPENAI_KEY));
+        let mut chat = Chat::new(vec![anthropic.clone(), openai.clone()], Box::new(store));
+        chat.select_account("anthropic", "work", with_account("work"))
+            .unwrap();
+        chat.login("openai").unwrap();
+        chat.restore_journal(&reopen(records.clone()));
+        if destination == "openai" {
+            assert!(matches!(
+                chat.choose("openai::openai-default"),
+                Ok(Choice::Confirm(_))
+            ));
+            chat.confirm().unwrap();
+        } else {
+            chat.select_account("anthropic", "home", with_account("home"))
+                .unwrap();
+        }
+        assert!(
+            matches!(&chat.history()[1], Message::AssistantBlocks(blocks)
+            if matches!(&blocks[0], Content::Thinking { origin: Some(origin), .. } if *origin == marker))
+        );
+        let first = chat.submit("first").unwrap();
+        assert_eq!(first.reasoning_binding(), Some(&marker));
+        assert!(first.run(&mut |_| {}, &Interrupt::default()).is_err());
+        chat.retain_failed_turn(Vec::new());
+        let retried = chat.submit("again").unwrap();
+        assert_eq!(retried.reasoning_binding(), None);
+        let reply = run(&retried);
+        chat.finish(&reply);
+        exchange(&mut chat, "second").unwrap();
+        run(&chat.compaction("").unwrap().unwrap());
+        let receiver = if destination == "openai" {
+            &openai
+        } else {
+            &anthropic
+        };
+        let requests = receiver.requests();
+        assert_eq!(requests.len(), 4);
+        for request in &requests {
+            assert!(!thinks(&request.messages));
+            assert_eq!(request.messages[1], visible);
+        }
+        let count = |chat: &Chat| {
+            chat.inspection()
+                .unwrap()
+                .count(Vec::new(), &Interrupt::default())
+                .unwrap()
+                .messages
+        };
+        let counted = count(&chat);
+        let mut shown = chat.history().to_vec();
+        shown[1] = visible.clone();
+        chat.restore_history(shown, false);
+        assert_eq!(counted, count(&chat));
+    }
+    // The journal keeps the binding before the transfer's first prompt; a reopened Session that
+    // sends to the same destination, with no transfer of its own, binds the block again.
+    records.push(Record::ReasoningBound(marker.clone()));
+    records.push(Record::Prompt {
+        message: user("first"),
+        model: "openai::openai-default".into(),
+    });
+    records.push(Record::Message(assistant("reply")));
+    let reopened = reopen(records);
+    assert!(
+        matches!(&reopened.history[1], Message::AssistantBlocks(blocks)
+        if matches!(&blocks[0], Content::Thinking { origin: Some(origin), .. } if *origin == marker))
+    );
+    let f = fixture();
+    let mut chat = f.chat;
+    chat.login("openai").unwrap();
+    chat.restore_journal(&reopened);
+    exchange(&mut chat, "after resume").unwrap();
+    assert_eq!(f.openai.requests()[0].messages[1], visible);
+}
+
+/// A transfer back to the first destination sends the reasoning again only when the transfer
+/// bound it there: after a Turn this process sent there, not straight after a reopen.
+#[test]
+fn a_transfer_back_sends_reasoning_only_to_the_destination_it_was_bound_to() {
+    use crate::domain::journal::{reopen, Record};
+    let original = Message::AssistantBlocks(vec![legacy_thinking(), Content::Text("seen".into())]);
+    let reopened = reopen(vec![
+        Record::Prompt {
+            message: user("earlier"),
+            model: "anthropic::anthropic-default".into(),
+        },
+        Record::Message(original.clone()),
+    ]);
+    for warm in [true, false] {
+        let mut f = fixture();
+        f.chat
+            .select_account("anthropic", "work", with_account("work"))
+            .unwrap();
+        f.chat.login("openai").unwrap();
+        f.chat.restore_journal(&reopened);
+        if warm {
+            exchange(&mut f.chat, "before").unwrap();
+            assert_eq!(f.anthropic.requests()[0].messages[1], original);
+        }
+        for selected in ["openai::openai-default", "anthropic::anthropic-default"] {
+            assert!(matches!(f.chat.choose(selected), Ok(Choice::Confirm(_))));
+            f.chat.confirm().unwrap();
+            exchange(&mut f.chat, selected).unwrap();
+        }
+        assert!(!thinks(&f.openai.requests()[0].messages));
+        let back = f.anthropic.requests().pop().unwrap();
+        assert_eq!(thinks(&back.messages), warm);
+    }
+}
+
+/// A Session reopened from a journal, at `scratch`, whose one Turn left reasoning without an
+/// origin: the journal's path, the Session read back as a launch reads it, and the recorder of
+/// the writer that reopened it. The writer that wrote the Turn is gone, as at a launch.
+fn legacy_journal(
+    scratch: &Scratch,
+) -> (
+    std::path::PathBuf,
+    crate::domain::journal::Reopened,
+    crate::application::session::Recorder,
+) {
+    use crate::adapters::output::journal::{path, Entrypoint, Writer};
+    let path = path(&scratch.0, &scratch.0, "s1");
+    let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
+    let mut journal = crate::application::session::Recorder::new(Box::new(writer));
+    journal
+        .prompt("earlier", &model("anthropic", "anthropic-default"))
+        .unwrap();
+    journal.message(&legacy_reply()).unwrap();
+    drop(journal);
+    let (writer, records) = Writer::open(path.clone(), &scratch.0, Entrypoint::Shell).unwrap();
+    let reopened = crate::domain::journal::reopen(records);
+    let journal = crate::application::session::Recorder::new(Box::new(writer));
+    (path, reopened, journal)
+}
+
+fn legacy_reply() -> Message {
+    Message::AssistantBlocks(vec![legacy_thinking(), Content::Text("seen".into())])
+}
+
+/// The Session the journal at `path` keeps, read back as a launch reads it.
+fn read_back(path: &std::path::Path, scratch: &Scratch) -> crate::domain::journal::Reopened {
+    use crate::adapters::output::journal::{Entrypoint, Writer};
+    let (_, records) = Writer::open(path.to_owned(), &scratch.0, Entrypoint::Shell).unwrap();
+    crate::domain::journal::reopen(records)
+}
+
+/// A Turn as the shell runs it against its journal: the prompt, after any binding its request
+/// owes, then the reply. The request its Provider received, after the dispatch left out the
+/// reasoning that is not this destination's.
+fn journaled(
+    f: &mut Fixture,
+    journal: &mut crate::application::session::Recorder,
+    prompt: &str,
+) -> Request {
+    let outgoing = f.chat.submit(prompt).unwrap();
+    let binding = outgoing.reasoning_binding();
+    journal
+        .prompt_message(&[], &user(prompt), &outgoing.model(), None, binding)
+        .unwrap();
+    let reply = Message::AssistantBlocks(vec![Content::Text(run(&outgoing))]);
+    journal.message(&reply).unwrap();
+    let recipient = match outgoing.recipient() {
+        "anthropic" => &f.anthropic,
+        _ => &f.openai,
+    };
+    let sent = recipient.requests().pop().unwrap();
+    f.chat.finish_with(vec![reply]);
+    sent
+}
+
+fn bindings(records: &[crate::domain::journal::Record]) -> usize {
+    use crate::domain::journal::Record;
+    records
+        .iter()
+        .filter(|record| matches!(record, Record::ReasoningBound(_)))
+        .count()
+}
+
+/// The legacy Session after one Turn at Anthropic's `work` account, a consented transfer to
+/// OpenAI and one Turn there.
+fn transferred(f: &mut Fixture, journal: &mut crate::application::session::Recorder) {
+    assert!(thinks(&journaled(f, journal, "before").messages));
+    assert!(matches!(
+        f.chat.choose("openai::openai-default"),
+        Ok(Choice::Confirm(_))
+    ));
+    f.chat.confirm().unwrap();
+    assert!(!thinks(&journaled(f, journal, "transfer").messages));
+}
+
+/// A rewind to before the transfer's prompt cuts the journal's binding record. Whether the
+/// history is cut live or rebuilt from the journal's branch, its reasoning is bound again before
+/// the next prompt, which records the binding again: the journal reads back the same history.
+#[test]
+fn a_rewind_before_a_transfer_binds_its_reasoning_again_and_records_it() {
+    for cut in [false, true] {
+        let scratch = Scratch::new(if cut { "rebind-cut" } else { "rebind-branch" });
+        let (path, legacy, mut journal) = legacy_journal(&scratch);
+        let mut f = fixture();
+        f.chat
+            .select_account("anthropic", "work", with_account("work"))
+            .unwrap();
+        f.chat.login("openai").unwrap();
+        f.chat.restore_journal(&legacy);
+        transferred(&mut f, &mut journal);
+        let branch = journal.rewind(1).unwrap();
+        assert_eq!(bindings(&branch.records), 0);
+        if cut {
+            let kept = crate::domain::rewind::cut(f.chat.history(), 2);
+            f.chat.restore_history(kept, branch.summarized_prefix);
+        } else {
+            f.chat.restore_journal(&branch);
+        }
+        assert!(!thinks(&journaled(&mut f, &mut journal, "after").messages));
+        assert_eq!(f.openai.requests().len(), 2);
+        drop(journal);
+        let reopened = read_back(&path, &scratch);
+        assert_eq!(bindings(&reopened.records), 1);
+        assert_eq!(reopened.history, f.chat.history());
+    }
+}
+
+/// A Session closed after the rewind and before the next prompt reopens on the branch the
+/// journal last wrote, and remembers the origin of its last binding record: a rewind there binds
+/// the reasoning again, as in the live Session, and the next prompt records it.
+#[test]
+fn a_resumed_session_remembers_its_last_binding_through_a_rewind() {
+    use crate::adapters::output::journal::{Entrypoint, Writer};
+    let scratch = Scratch::new("rebind-resume");
+    let (path, legacy, mut journal) = legacy_journal(&scratch);
+    let mut f = fixture();
+    f.chat
+        .select_account("anthropic", "work", with_account("work"))
+        .unwrap();
+    f.chat.login("openai").unwrap();
+    f.chat.restore_journal(&legacy);
+    transferred(&mut f, &mut journal);
+    f.chat.restore_journal(&journal.rewind(1).unwrap());
+    drop(journal);
+    // The rewind is written with the next prompt: the reopened Session holds the whole branch.
+    let (writer, records) = Writer::open(path.clone(), &scratch.0, Entrypoint::Shell).unwrap();
+    let reopened = crate::domain::journal::reopen(records);
+    assert_eq!(reopened.history.len(), 6);
+    let mut journal = crate::application::session::Recorder::new(Box::new(writer));
+    let mut g = fixture();
+    g.chat.login("openai").unwrap();
+    g.chat.restore_journal(&reopened);
+    let branch = journal.rewind(1).unwrap();
+    assert_eq!(bindings(&branch.records), 0);
+    g.chat.restore_journal(&branch);
+    assert!(!thinks(&journaled(&mut g, &mut journal, "after").messages));
+    drop(journal);
+    let reopened = read_back(&path, &scratch);
+    assert_eq!(bindings(&reopened.records), 1);
+    assert_eq!(reopened.history, g.chat.history());
+}
+
+/// A Session that never transferred rewinds as before: its reasoning without an origin goes to
+/// the Provider it came from, unbound, and the journal gets no binding record.
+#[test]
+fn a_rewind_without_a_transfer_sends_and_records_as_before() {
+    for cut in [false, true] {
+        let scratch = Scratch::new(if cut { "unbound-cut" } else { "unbound-branch" });
+        let (path, legacy, mut journal) = legacy_journal(&scratch);
+        let mut f = fixture();
+        f.chat
+            .select_account("anthropic", "work", with_account("work"))
+            .unwrap();
+        f.chat.restore_journal(&legacy);
+        journaled(&mut f, &mut journal, "before");
+        journaled(&mut f, &mut journal, "next");
+        let branch = journal.rewind(1).unwrap();
+        if cut {
+            let kept = crate::domain::rewind::cut(f.chat.history(), 2);
+            f.chat.restore_history(kept, branch.summarized_prefix);
+        } else {
+            f.chat.restore_journal(&branch);
+        }
+        let after = journaled(&mut f, &mut journal, "after");
+        assert_eq!(
+            after.messages[..3],
+            [user("earlier"), legacy_reply(), user("after")]
+        );
+        drop(journal);
+        let reopened = read_back(&path, &scratch);
+        assert_eq!(bindings(&reopened.records), 0);
+        assert_eq!(reopened.history, f.chat.history());
+    }
+}
+
+/// A message that held only reasoning another destination gave is left out of the request,
+/// and the tool use and result messages keep their order.
+#[test]
+fn a_message_left_without_blocks_by_removed_reasoning_is_left_out() {
+    use crate::domain::action::ToolResult;
+    let mut f = fixture();
+    f.chat.login("anthropic").unwrap();
+    let foreign = Content::Thinking {
+        thinking: "private".into(),
+        signature: "opaque".into(),
+        origin: Some(["openai".into(), "work".into()]),
+    };
+    let call = Content::ToolUse(ToolUse {
+        id: "call".into(),
+        name: "Read".into(),
+        input: Default::default(),
+    });
+    let result = Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
+        "call", "data", None,
+    ))]);
+    f.chat.restore(vec![
+        user("earlier"),
+        Message::AssistantBlocks(vec![foreign.clone()]),
+        Message::AssistantBlocks(vec![foreign, call.clone()]),
+        result.clone(),
+        assistant("done"),
+    ]);
+    exchange(&mut f.chat, "next").unwrap();
+    assert_eq!(
+        f.anthropic.requests()[0].messages,
+        [
+            user("earlier"),
+            Message::AssistantBlocks(vec![call]),
+            result,
+            assistant("done"),
+            user("next"),
+        ]
+    );
 }
 
 #[test]
@@ -2147,8 +2533,9 @@ fn agent_rounds_keep_one_identity_and_their_reasoning_origin() {
     assert_eq!(seen.len(), 2);
     assert_eq!(seen[0].0.as_deref(), Some("parent:agent:child"));
     assert_eq!(seen[1].0, seen[0].0);
-    // The foreign block is left out; the agent's own reasoning goes back.
-    assert_eq!(seen[0].1, [user("task"), Message::AssistantBlocks(vec![])]);
+    // The foreign block, and the message it alone filled, is left out; the agent's own
+    // reasoning goes back.
+    assert_eq!(seen[0].1, [user("task")]);
     assert!(matches!(
         &seen[1].1[1],
         Message::AssistantBlocks(blocks) if matches!(

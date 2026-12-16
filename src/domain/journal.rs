@@ -222,6 +222,53 @@ pub enum Record {
         elapsed_ms: u64,
         clock: String,
     },
+    /// A transfer bound every earlier reasoning block without an origin to this Provider and
+    /// account, where the history went before; written with the transfer's first prompt.
+    ReasoningBound([String; 2]),
+}
+
+/// The origin of reasoning whose destination before a transfer is not known: no Provider has an
+/// empty ID, so it equals no real origin and the reasoning goes nowhere.
+pub const UNKNOWN_ORIGIN: [&str; 2] = ["", ""];
+
+/// Binds every reasoning block of `history` without an origin to `origin`. Whether any was bound.
+pub fn bind_reasoning(history: &mut [Message], origin: &[String; 2]) -> bool {
+    let mut bound = false;
+    for message in history {
+        if let Message::AssistantBlocks(blocks) | Message::UserBlocks(blocks) = message {
+            for block in blocks {
+                if let Content::Thinking {
+                    origin: source @ None,
+                    ..
+                } = block
+                {
+                    *source = Some(origin.clone());
+                    bound = true;
+                }
+            }
+        }
+    }
+    bound
+}
+
+/// Whether `history` holds a reasoning block of `origin`.
+pub fn holds_reasoning_of(history: &[Message], origin: &[String; 2]) -> bool {
+    history.iter().any(|message| {
+        let (Message::AssistantBlocks(blocks) | Message::UserBlocks(blocks)) = message else {
+            return false;
+        };
+        blocks.iter().any(|block| {
+            matches!(block, Content::Thinking { origin: Some(source), .. } if source == origin)
+        })
+    })
+}
+
+/// The origin of the last binding `records` keep: the latest transfer's.
+pub fn last_binding(records: &[Record]) -> Option<&[String; 2]> {
+    records.iter().rev().find_map(|record| match record {
+        Record::ReasoningBound(origin) => Some(origin),
+        _ => None,
+    })
 }
 
 /// A Session read back from its journal.
@@ -277,6 +324,7 @@ pub fn reopen(records: Vec<Record>) -> Reopened {
                 | Record::Title(_)
                 | Record::TurnEnded { .. }
                 | Record::PermissionMode { .. }
+                | Record::ReasoningBound(_)
         ) && !matches!(r, Record::RewindSummary(b) if b.before && b.cut.is_some())
     });
     let repairs = if matches!(
@@ -364,6 +412,11 @@ fn project(records: &[Record]) -> (Vec<Message>, Starts, bool, RestoredSkills) {
                 message.clone()
             }
             Record::PermissionMode { .. } | Record::TurnError { .. } => continue,
+            // The same binding the live Session made at the transfer.
+            Record::ReasoningBound(origin) => {
+                bind_reasoning(&mut history, origin);
+                continue;
+            }
             Record::PlanWrite(message, _)
             | Record::PlanInterruption(message)
             | Record::PlanExit { message, .. }

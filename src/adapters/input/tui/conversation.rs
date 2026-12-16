@@ -2021,7 +2021,8 @@ fn transcript(
             | Record::NoResponse
             | Record::InvalidResultFlags { .. }
             | Record::Prompt { .. }
-            | Record::Title(_) => {}
+            | Record::Title(_)
+            | Record::ReasoningBound(_) => {}
             Record::TurnError { text, status, .. } => {
                 show_error(&mut entries, *status, text.clone())
             }
@@ -8396,7 +8397,13 @@ fn start(
             journal
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .prompt_message(&attached, &recorded, &outgoing.model(), Some(mode))
+                .prompt_message(
+                    &attached,
+                    &recorded,
+                    &outgoing.model(),
+                    Some(mode),
+                    outgoing.reasoning_binding(),
+                )
         });
         let _ = ready.send(first.clone());
         if let Err(why) = first {

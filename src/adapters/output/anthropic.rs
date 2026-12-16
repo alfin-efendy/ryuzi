@@ -2978,6 +2978,65 @@ mod tests {
         assert_eq!(worker.join().unwrap().len(), 1);
     }
 
+    /// A subscription 401 is never retried by the retry loop, with or without a Combo: one
+    /// refresh, one resend, and the second 401 refuses the account whatever its body says.
+    #[test]
+    fn a_subscription_401_is_sent_twice_and_then_refuses_the_account() {
+        for combo in [false, true] {
+            let unauthorized =
+                |body: Value| ("401 Unauthorized", "application/json", body.to_string());
+            let (endpoint, worker) = super::super::catalog::tests::serve(vec![
+                unauthorized(json!({"error":{"type":"authentication_error","message":"Expired"}})),
+                unauthorized(json!({"error":{"message":"Still unauthorized"}})),
+            ]);
+            let mut client = Anthropic::new(|_| None).subscription();
+            client.bootstrap_account_uuid = Some("00000000-0000-4000-8000-000000000001".into());
+            client.endpoint = Ok(endpoint);
+            let stop = Interrupt::default();
+            let mut retries = 0;
+            let result = super::super::credentials::send_authorized(
+                combo,
+                |rejected| {
+                    let mut key = Credential::api_key(if rejected.is_some() {
+                        "renewed"
+                    } else {
+                        "stale"
+                    });
+                    key.combo = combo;
+                    Ok((key, rejected.is_some()))
+                },
+                |key, delta, event| {
+                    client.send(
+                        &outbound("fixture", &[Message::User("hello".into())]),
+                        key,
+                        delta,
+                        event,
+                        &stop,
+                    )
+                },
+                &mut |part| {
+                    if matches!(part, Delta::Retry(_)) {
+                        retries += 1;
+                        stop.set();
+                    }
+                },
+                &mut |_| {},
+                &stop,
+            );
+            assert_eq!(retries, 0);
+            let TurnError::Answered(answer) = result.unwrap_err() else {
+                panic!("expected the second 401")
+            };
+            assert_eq!(answer.status, 401);
+            assert!(answer.account_refused);
+            assert_eq!(answer.message, "Still unauthorized");
+            let requests = worker.join().unwrap();
+            assert_eq!(requests.len(), 2);
+            assert!(requests[0].head.contains("Bearer stale\r\n"));
+            assert!(requests[1].head.contains("Bearer renewed\r\n"));
+        }
+    }
+
     #[test]
     fn xxh64_matches_the_reference_vectors() {
         assert_eq!(xxh64(b"", 0), 0xEF46DB3751D8E999);

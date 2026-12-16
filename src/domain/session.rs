@@ -503,6 +503,12 @@ impl Session {
         self.gate == PromptGate::Transfer
     }
 
+    /// A transfer: the history's reasoning without an origin stays with `origin`, where the
+    /// history went before. Whether any was bound.
+    pub fn bind_reasoning(&mut self, origin: &[String; 2]) -> bool {
+        super::journal::bind_reasoning(&mut self.history, origin)
+    }
+
     /// The Session is reopened with `history`, read back from its journal: no Turn runs, and the
     /// wait for a submitted prompt stays. The Active Model is the launch's. The shell's launch
     /// keeps its own selection whatever route the journal recorded, as choosing the Model at

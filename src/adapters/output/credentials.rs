@@ -143,6 +143,13 @@ pub(super) fn grant_failure(combo: bool, error: GrantError) -> TurnError {
     }
 }
 
+/// A subscription's 401 that remains after its token was refreshed refuses the account, whatever
+/// the body's tags, which only give the reason shown; it is final.
+pub(super) fn refuse_refreshed(answer: &mut Answer) {
+    answer.account_refused = true;
+    answer.should_retry = Some("false".into());
+}
+
 /// Refresh at most once, and never replay a request after output or a follow-up.
 pub(super) fn send_authorized<T>(
     combo: bool,
@@ -163,7 +170,7 @@ pub(super) fn send_authorized<T>(
             return Err(TurnError::Interrupted);
         }
         let started = std::cell::Cell::new(false);
-        let result = send(
+        let mut result = send(
             &key,
             &mut |part| {
                 if !matches!(part, Delta::Retry(_) | Delta::Resent) {
@@ -178,17 +185,16 @@ pub(super) fn send_authorized<T>(
                 event(part)
             },
         );
-        if let Err(TurnError::Answered(answer)) = &result {
-            if answer.status == 401
-                && !refreshed
-                && !answer.is_service_restriction()
-                && !started.get()
-                && !stop.is_set()
-            {
-                (key, _) = load(Some(&key)).map_err(failure)?;
-                refreshed = true;
-                delta(Delta::Resent);
-                continue;
+        if let Err(TurnError::Answered(answer)) = &mut result {
+            if answer.status == 401 && !answer.is_service_restriction() {
+                if refreshed {
+                    refuse_refreshed(answer);
+                } else if !started.get() && !stop.is_set() {
+                    (key, _) = load(Some(&key)).map_err(failure)?;
+                    refreshed = true;
+                    delta(Delta::Resent);
+                    continue;
+                }
             }
         }
         return result;
