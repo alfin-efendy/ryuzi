@@ -696,6 +696,62 @@ fn claude_replies_keep_the_claude_row_and_its_labels() {
     assert!(!read_snapshot(&path).unwrap().exhausted);
 }
 
+/// An answer carrying a full window is served from extra usage: the window is saved as one the
+/// answer did not carry, so the account stays assessable. A refusal's full window exhausts it
+/// until that window's reset. The same for a Claude and a ChatGPT row.
+#[test]
+fn an_answer_at_the_limit_is_not_an_exhaustion() {
+    let root = Scratch::new("plan-answer-full");
+    let reset = now() + 3600;
+    let week = now() + 86400;
+    let window = |used: f64, reset: u64| json!({"used": used, "reset": reset});
+    for provider in ["anthropic", "openai"] {
+        let path = root.0.join(format!("{provider}.json"));
+        observe_at(
+            &path,
+            provider,
+            true,
+            Some(window(0.0, reset)),
+            Some(window(100.0, week)),
+        );
+        let row = usage::load(&path).unwrap();
+        assert_eq!(row["codex"], provider == "openai");
+        assert!(row["weekly"].is_null(), "{provider}");
+        let answered = read_snapshot(&path).unwrap();
+        assert!(
+            !answered.exhausted && answered.weekly.is_none(),
+            "{provider}"
+        );
+        assert_eq!(answered.session.unwrap().remaining, Some(1.0));
+        observe_at(&path, provider, false, None, Some(window(100.0, week)));
+        let refused = read_snapshot(&path).unwrap();
+        assert!(refused.exhausted, "{provider}");
+        assert_eq!(
+            refused.overall.reset_at,
+            Some(UNIX_EPOCH + Duration::from_secs(week))
+        );
+        // A window just below the limit is kept as carried, and is not an exhaustion.
+        observe_at(&path, provider, true, None, Some(window(99.99, week)));
+        assert_eq!(usage::load(&path).unwrap()["weekly"], window(99.99, week));
+        let below = read_snapshot(&path).unwrap();
+        assert!(!below.exhausted && below.weekly.unwrap().remaining > Some(0.0));
+    }
+    let text = usage::windows(&usage::load(&root.0.join("anthropic.json")).unwrap());
+    assert!(text.starts_with("Claude 5 hour · 0% used"), "{text}");
+
+    // An answer without windows leaves a Claude row a redemption marked as it is, and writes no
+    // row for an account that has none.
+    let path = root.0.join("marked.json");
+    let marked = json!({"at": 1, "codex": false, "stale": true, "redeeming": true,
+        "session": {"used": 100.0, "reset": reset}, "weekly": null});
+    fs::write(&path, marked.to_string()).unwrap();
+    observe_at(&path, "anthropic", true, None, None);
+    assert_eq!(fs::read_to_string(&path).unwrap(), marked.to_string());
+    let missing = root.0.join("missing.json");
+    observe_at(&missing, "anthropic", true, None, None);
+    assert!(!missing.exists());
+}
+
 #[test]
 fn an_offer_expires_by_its_own_time_and_a_burned_offer_stays_burned() {
     let reading = json!({"used": 50.0, "minutes": 300, "reset": now() + 3600});

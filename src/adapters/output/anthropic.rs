@@ -588,8 +588,10 @@ impl Anthropic {
                 if self.subscription {
                     request_id = request_id.map(|id| id.replace(credential.secret(), "[redacted]"));
                     let now = unix_now();
-                    if let Some((session, weekly)) = plan_levels(|name| response.header(name), now)
-                    {
+                    // An answer without levels still clears a claimed exhaustion, as on ChatGPT.
+                    let levels = plan_levels(|name| response.header(name), now)
+                        .or((response.status == 200).then_some((None, None)));
+                    if let Some((session, weekly)) = levels {
                         super::plan::observe(
                             Self::PROVIDER,
                             credential,
@@ -786,8 +788,15 @@ fn plan_levels<'a>(
         };
         let used = field("utilization").filter(|fraction| (0.0..=1.0).contains(fraction))?;
         let reset = plan_reset(field("reset")?, now)?;
-        // Hundredths of a percent, so that 0.07 is saved as 7, not 7.000000000000001.
-        Some(json!({"used": (used * 10_000.0).round() / 100.0, "reset": reset}))
+        // Hundredths of a percent, so that 0.07 is saved as 7, not 7.000000000000001; -0 as 0,
+        // and a fraction below 1 below 100, for only a full window is at the limit.
+        let percent = (used.abs() * 10_000.0).round() / 100.0;
+        let percent = if used < 1.0 {
+            percent.min(99.99)
+        } else {
+            percent
+        };
+        Some(json!({"used": percent, "reset": reset}))
     };
     Some((window("5h"), window("7d")))
 }
@@ -4613,6 +4622,54 @@ mod tests {
                 "{utilization} {reset:?}"
             );
         }
+        // Only a fraction of 1 is at the limit, and -0 is 0.
+        for (utilization, expected) in [
+            ("0.999996", 99.99),
+            ("0.99995", 99.99),
+            ("0.99994", 99.99),
+            ("1", 100.0),
+            ("-0", 0.0),
+            ("0", 0.0),
+        ] {
+            let headers = [
+                status,
+                ("anthropic-ratelimit-unified-5h-utilization", utilization),
+                ("anthropic-ratelimit-unified-5h-reset", "1800003600"),
+            ];
+            let (session, _) = levels(&headers).unwrap();
+            let used = session.unwrap()["used"].as_f64().unwrap();
+            assert_eq!(used, expected, "{utilization}");
+            assert!(used.is_sign_positive(), "{utilization}");
+            assert_eq!(format!("{used}% used"), format!("{expected}% used"));
+        }
+    }
+
+    /// Whether a child test process's output says that exactly one test ran and passed.
+    fn one_test_passed(stdout: &str) -> bool {
+        let lines: Vec<_> = stdout.lines().map(str::trim_end).collect();
+        lines.contains(&"running 1 test")
+            && lines
+                .iter()
+                .any(|line| line.starts_with("test result: ok. 1 passed; 0 failed;"))
+    }
+
+    /// A child that ran no test, as one given a name that matches none does, fails the check.
+    #[test]
+    fn a_child_that_ran_no_test_fails_the_check() {
+        let ran = "\nrunning 1 test\ntest adapters::output::anthropic::tests::x ... ok\n\n\
+                   test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; \
+                   finished in 0.01s\n\n";
+        assert!(one_test_passed(ran));
+        assert!(one_test_passed(&ran.replace('\n', "\r\n")));
+        let none = "\nrunning 0 tests\n\n\
+                    test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; \
+                    finished in 0.00s\n\n";
+        assert!(!one_test_passed(none));
+        assert!(!one_test_passed(""));
+        let failed = "\nrunning 1 test\ntest x ... FAILED\n\n\
+                      test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered \
+                      out; finished in 0.01s\n\n";
+        assert!(!one_test_passed(failed));
     }
 
     /// Claude subscription replies store the account's levels, by account and revision, where a
@@ -4628,23 +4685,24 @@ mod tests {
 
         // Isolate the profile without changing the environment of other tests.
         const CHILD: &str = "RYUZI_TEST_CLAUDE_QUOTA";
+        // The test's own name: a thread's name is `main` when tests run on one thread.
+        const NAME: &str =
+            "adapters::output::anthropic::tests::claude_subscription_replies_feed_account_quota_and_combo";
         if std::env::var_os(CHILD).is_none() {
             let root = Scratch::new("claude-quota");
             let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", std::thread::current().name().unwrap()])
+                .args(["--exact", NAME])
                 .env("RYUZI_CONFIG_DIR", &root.0)
                 .env(CHILD, "1")
                 .output()
                 .unwrap();
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stdout)
-            );
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{stdout}");
+            assert!(one_test_passed(&stdout), "{stdout}");
             return;
         }
 
-        let [one, two, three] = ["one", "two", "three"].map(|id| {
+        let [one, two, three, four] = ["one", "two", "three", "four"].map(|id| {
             let mut key = Credential::api_key("synthetic-plan");
             key.account_id = Some(id.into());
             key.revision = Some("same-revision".into());
@@ -4669,8 +4727,20 @@ mod tests {
                 FREE_SSE.to_owned(),
             )
         };
+        let refusal = |claim: &str, reset: u64, windows: String| {
+            (
+                leak(format!(
+                    "429 Too Many Requests{status}rejected\
+                     \r\nanthropic-ratelimit-unified-representative-claim: {claim}\
+                     \r\nanthropic-ratelimit-unified-reset: {reset}{windows}"
+                )),
+                "application/json",
+                limited(),
+            )
+        };
         let (endpoint, worker) = super::super::catalog::tests::serve(vec![
-            // Without the status header the limiter did not run: nothing is read.
+            // Without the status header the limiter did not run: no level is read, and an
+            // account without a row gets none.
             ok(window("5h", "0.25", reset)),
             ok(format!(
                 "{status}allowed{}{}",
@@ -4681,18 +4751,30 @@ mod tests {
                 "{status}allowed_warning{}",
                 window("5h", "0.3", reset)
             )),
-            (
-                leak(format!(
-                    "429 Too Many Requests{status}rejected\
-                     \r\nanthropic-ratelimit-unified-representative-claim: five_hour\
-                     \r\nanthropic-ratelimit-unified-reset: {reset}{}{}",
-                    window("5h", "1", reset),
-                    window("7d", "0.4", week)
-                )),
-                "application/json",
-                limited(),
+            refusal(
+                "five_hour",
+                reset,
+                window("5h", "1", reset) + &window("7d", "0.4", week),
             ),
             ok(format!("{status}allowed{}", window("5h", "0.1", reset))),
+            // An answer at the seven-day limit, served from extra usage, then a refusal at it.
+            ok(format!(
+                "{status}allowed{}{}",
+                window("5h", "0.2", reset),
+                window("7d", "1", week)
+            )),
+            refusal(
+                "seven_day",
+                week,
+                window("5h", "0.2", reset) + &window("7d", "1", week),
+            ),
+            ok(String::new()),
+            ok(String::new()),
+            ok(format!(
+                "{status}allowed{}{}",
+                window("5h", "-0", reset),
+                window("7d", "0.999996", week)
+            )),
         ]);
         let base = format!("http://{}/api", endpoint.host_header());
         let plan = plan_client(endpoint);
@@ -4771,33 +4853,91 @@ mod tests {
         assert!(quota(&three).is_none());
         assert_eq!(rows().len(), 2);
 
-        let combo = parse_combos(
-            &json!({"combos":{"team":{"strategy":"reset-aware","targets":[
-                {"provider":"anthropic","model":"fixture","account":"two"},
-                {"provider":"anthropic","model":"fixture","account":"one"}
-            ]}}}),
-        )
-        .unwrap()
-        .remove("team")
-        .unwrap();
-        let selected = SelectionState::default().select(
-            &combo,
-            SystemTime::now(),
-            |target| {
-                let key = if target.account == one.account_id {
-                    &one
-                } else {
-                    &two
-                };
-                Some(TargetStatus {
-                    quota: quota(key),
-                    in_flight: 0,
+        // The targets a reset-aware Combo of `accounts` tries at `at`, and whether it lacked
+        // every reading.
+        let keys = [&one, &two, &four];
+        let pick = |accounts: &[&str], at: SystemTime| {
+            let targets: Vec<_> = accounts
+                .iter()
+                .map(|account| {
+                    json!({"provider": "anthropic", "model": "fixture", "account": account})
                 })
-            },
-            || unreachable!(),
+                .collect();
+            let combo = parse_combos(
+                &json!({"combos": {"team": {"strategy": "reset-aware", "targets": targets}}}),
+            )
+            .unwrap()
+            .remove("team")
+            .unwrap();
+            let selected = SelectionState::default().select(
+                &combo,
+                at,
+                |target| {
+                    let key = keys
+                        .into_iter()
+                        .find(|key| key.account_id == target.account)?;
+                    Some(TargetStatus {
+                        quota: quota(key),
+                        in_flight: 0,
+                    })
+                },
+                || unreachable!(),
+            );
+            (selected.order, selected.quota_unknown)
+        };
+        assert_eq!(pick(&["two", "one"], SystemTime::now()), (vec![1], false));
+
+        // An answer with a full window is served from extra usage: the account is not exhausted,
+        // and the window is not kept as current.
+        send(&plan, &four).unwrap();
+        let extra = quota(&four).unwrap();
+        assert!(!extra.exhausted && !extra.stale && extra.weekly.is_none());
+        assert_eq!(extra.session.unwrap().remaining, Some(0.8));
+        assert_eq!(pick(&["four"], SystemTime::now()), (vec![0], false));
+        // A refusal with the same window exhausts the account until that window's reset.
+        let Err(TurnError::Answered(answer)) = send(&plan, &four) else {
+            panic!("expected the limit")
+        };
+        assert_eq!(
+            answer.limit,
+            Some(Limit {
+                claim: "seven_day".into(),
+                reset: Some(week)
+            })
         );
-        assert_eq!(selected.order, [1]);
-        assert_eq!(worker.join().unwrap().len(), 5);
+        let refused = quota(&four).unwrap();
+        assert!(refused.exhausted);
+        assert_eq!(refused.weekly.unwrap().remaining, Some(0.0));
+        let until = UNIX_EPOCH + Duration::from_secs(week);
+        assert_eq!(refused.overall.reset_at, Some(until));
+        assert_eq!(pick(&["four"], SystemTime::now()), (vec![], false));
+        assert_eq!(pick(&["four"], until + Duration::from_secs(1)).0, [0]);
+
+        // An answer without the status header clears a claimed exhaustion.
+        send(&plan, &two).unwrap();
+        let answered = quota(&two).unwrap();
+        assert!(!answered.exhausted && answered.session.is_none());
+        assert_eq!(answered.weekly.unwrap().remaining, Some(0.6));
+        send(&plan, &four).unwrap();
+        let answered = quota(&four).unwrap();
+        assert!(!answered.exhausted && answered.weekly.is_none());
+        assert_eq!(answered.session.unwrap().remaining, Some(0.8));
+        let mut order = pick(&["two", "one", "four"], SystemTime::now()).0;
+        order.sort_unstable();
+        assert_eq!(order, [0, 1, 2]);
+        assert_eq!(rows().len(), 3);
+
+        // A fraction just below 1 stays below the limit, and -0 is 0.
+        send(&plan, &one).unwrap();
+        let row: Value = serde_json::from_str(&std::fs::read_to_string(saved).unwrap()).unwrap();
+        assert_eq!(row["weekly"], json!({"used": 99.99, "reset": week}));
+        assert_eq!(row["session"], json!({"used": 0.0, "reset": reset}));
+        assert!(row["session"]["used"].as_f64().unwrap().is_sign_positive());
+        let edge = quota(&one).unwrap();
+        assert!(!edge.exhausted);
+        assert_eq!(edge.session.unwrap().remaining, Some(1.0));
+        assert!(edge.weekly.unwrap().remaining > Some(0.0));
+        assert_eq!(worker.join().unwrap().len(), 10);
     }
 
     /// An error answer names the body's message and type, or the whole body when it is not an

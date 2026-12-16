@@ -113,16 +113,18 @@ fn observe_at(
         }
         row.insert("at".into(), json!(at));
         row.insert("codex".into(), Value::Bool(codex));
-        // A window the reply did not carry stays as saved.
         for (k, window) in [("session", session), ("weekly", weekly)] {
+            // Once the account answered, a window that claims the limit, carried or saved, is
+            // not current: an answer at the limit is served from extra usage.
+            if answered && window.as_ref().or(row.get(k)).is_some_and(full) {
+                row.insert(k.into(), Value::Null);
+                continue;
+            }
             match window {
                 Some(window) => {
                     row.insert(k.into(), window);
                 }
-                // Nor does an uncarried window that claims the limit, once the account answered.
-                None if answered && row.get(k).is_some_and(full) => {
-                    row.insert(k.into(), Value::Null);
-                }
+                // A window the reply did not carry stays as saved.
                 None => {
                     row.entry(k).or_insert(Value::Null);
                 }

@@ -898,18 +898,26 @@ fn codex_replies_feed_account_quota_and_combo() {
     use std::time::SystemTime;
 
     const CHILD: &str = "RYUZI_TEST_CODEX_QUOTA";
+    // The test's own name: a thread's name is `main` when tests run on one thread.
+    const NAME: &str =
+        "adapters::output::openai::responses::tests::codex_replies_feed_account_quota_and_combo";
     if std::env::var_os(CHILD).is_none() {
         let root = Scratch::new("codex-quota");
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", thread::current().name().unwrap()])
+            .args(["--exact", NAME])
             .env("RYUZI_CONFIG_DIR", &root.0)
             .env(CHILD, "1")
             .output()
             .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{stdout}");
+        // A child that ran no test passes nothing.
         assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stdout)
+            stdout
+                .lines()
+                .any(|line| line.trim_end() == "running 1 test")
+                && stdout.contains("test result: ok. 1 passed; 0 failed;"),
+            "{stdout}"
         );
         return;
     }
