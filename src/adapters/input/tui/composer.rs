@@ -1329,7 +1329,7 @@ impl Composer {
             }
             ("mcp", "") if self.mcp_configured => {
                 effects.clear(); // Browsing MCP servers leaves no history file.
-                self.picker_effort = None;
+                self.effort_notice = None;
                 Effect::Mcp
             }
             ("skills", "") => {
