@@ -245,7 +245,8 @@ pub(super) fn send_codex(
 }
 
 /// A 401 is answered by one `recover` and one resend, unless the key was already `refreshed`
-/// for this request: a 401 after a refresh refuses the account.
+/// for this request: a 401 after a refresh refuses the account. A 401 that is a service
+/// restriction is final either way.
 fn send_with_recovery(
     target: Target<'_>,
     request: &Request,
@@ -285,10 +286,10 @@ fn send_with_recovery(
         let Err(TurnError::Answered(answer)) = &mut result else {
             return result;
         };
-        if answer.status != 401 {
+        if answer.status != 401 || answer.is_service_restriction() {
             return result;
         }
-        if refreshed && !answer.is_service_restriction() {
+        if refreshed {
             super::super::credentials::refuse_refreshed(answer);
             return result;
         }

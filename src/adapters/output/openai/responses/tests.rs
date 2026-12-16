@@ -726,6 +726,49 @@ fn a_codex_401_after_its_refresh_refuses_the_account_whatever_the_body() {
     }
 }
 
+/// A 401 that is a service restriction is final after one request, with no refresh and no
+/// resend, and it does not refuse the account, whether or not the key was just refreshed.
+#[test]
+fn a_codex_401_service_restriction_gets_no_recovery() {
+    let restricted = (
+        "401 Unauthorized",
+        json!({"error":{"code":"FreeUsageLimitError","message":"limit"}}).to_string(),
+    );
+    let key = Credential::api_key(TOKEN);
+    for refreshed in [false, true] {
+        let recovered = std::cell::Cell::new(0);
+        let mut resends = 0;
+        let (endpoint, worker) = mock(vec![restricted.clone()]);
+        let result = send_with_recovery(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(&key, None),
+            },
+            &request(),
+            Sinks {
+                delta: &mut |part| resends += usize::from(matches!(part, Delta::Resent)),
+                event: &mut |_| {},
+            },
+            &Interrupt::default(),
+            refreshed,
+            Some(Box::new(|| {
+                recovered.set(recovered.get() + 1);
+                Ok(Credential::api_key("synthetic-renewed"))
+            })),
+        );
+        let Err(TurnError::Answered(answer)) = result else {
+            panic!("{result:?}")
+        };
+        assert_eq!(answer.status, 401);
+        assert_eq!(answer.kind.as_deref(), Some("FreeUsageLimitError"));
+        assert!(answer.is_service_restriction());
+        assert!(!answer.account_refused);
+        assert_eq!(recovered.get(), 0);
+        assert_eq!(resends, 0);
+        assert_eq!(worker.join().unwrap().len(), 1);
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn codex_401_recovery() {
