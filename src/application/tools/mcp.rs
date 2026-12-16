@@ -14,8 +14,9 @@ pub trait Mcp: Send {
 pub struct Server {
     pub name: String,
     pub source: &'static str,
-    /// The name returned by initialize, absent on a failed connection.
+    /// The connected peer's name, absent on a failed connection.
     pub display_name: Option<String>,
+    pub instructions: Option<String>,
     pub tools: Vec<Tool>,
 }
 
@@ -76,7 +77,18 @@ impl<E: Effects> Actions<E> {
         // ToolSpec borrows static strings. A launch has a single,
         // fixed inventory. Intern its definitions once, never per request.
         let mut specs = Vec::new();
+        let mut instructions = Vec::new();
         for server in client.servers() {
+            if let Some(text) = server
+                .instructions
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+            {
+                instructions.push(format!(
+                    "MCP server {} provides this tool guidance\n{text}",
+                    server.name
+                ));
+            }
             for tool in &server.tools {
                 specs.push(ToolSpec {
                     name: server.full_name(tool).leak(),
@@ -85,7 +97,11 @@ impl<E: Effects> Actions<E> {
                 });
             }
         }
-        self.judged().mcp_tools = specs;
+        {
+            let mut judged = self.judged();
+            judged.mcp_tools = specs;
+            judged.mcp_instructions = instructions.join("\n\n");
+        }
         self.mcp = Some(Box::new(client));
     }
 

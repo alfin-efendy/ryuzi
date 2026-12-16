@@ -2,17 +2,23 @@
 //! supplies a request's answer. The independent GET stays open until shutdown.
 use std::collections::BTreeMap;
 use std::io::{self, Read};
+use std::sync::mpsc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use ::http::{HeaderName, HeaderValue, Uri};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
-use super::{CallResult, Connection, Error, Exchange, Peer, Protocol, Transport, START_LIMIT};
+use super::{
+    CallResult, Connection, Error, Exchange, Peer, Protocol, Transport, BODY_LIMIT, PROBE_LIMIT,
+    START_LIMIT,
+};
 use crate::adapters::output::http::{Endpoint, Persistent};
 
-const BODY_LIMIT: u64 = 16 * 1024 * 1024;
 const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
 
+#[derive(Clone)]
 pub struct Config {
     url: String,
     headers: BTreeMap<String, String>,
@@ -95,6 +101,7 @@ impl Config {
                     | "proxy-authorization"
                     | "mcp-session-id"
                     | "mcp-protocol-version"
+                    | "mcp-name"
                     | "mcp-method" => return Err(invalid()),
                     other => other,
                 };
@@ -156,7 +163,7 @@ pub(super) struct Session {
     failed: bool,
 }
 
-pub(super) fn connect(name: String, config: Config) -> Connection {
+fn session_for(name: String, config: Config) -> Result<Session, Error> {
     let invalid = || Error::Failed("Invalid MCP URL".into());
     let url = &config.url;
     if url.contains(['#', '\\']) || url.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
@@ -167,7 +174,7 @@ pub(super) fn connect(name: String, config: Config) -> Connection {
     let (_, rest) = base.split_once("://").ok_or_else(invalid)?;
     let path = rest.find('/').map_or("/", |start| &rest[start..]);
     let target = format!("{path}{query}");
-    let io = Session {
+    Ok(Session {
         name,
         config,
         endpoint,
@@ -179,9 +186,19 @@ pub(super) fn connect(name: String, config: Config) -> Connection {
         id: None,
         relist: false,
         failed: false,
+    })
+}
+
+pub(super) fn connect(name: String, config: Config) -> Connection {
+    let io = session_for(name, config)?;
+    let mut protocol = Protocol {
+        io,
+        next_id: 0,
+        meta: None,
     };
-    let mut protocol = Protocol { io, next_id: 0 };
-    let (info, tools) = protocol.handshake(Instant::now() + START_LIMIT)?;
+    let (info, tools) = protocol
+        .handshake(Instant::now() + START_LIMIT)
+        .map_err(|error| protocol.io.mask(error))?;
     Ok((
         Peer {
             info,
@@ -243,6 +260,19 @@ fn resource_metadata(mut params: &str) -> Option<&str> {
 }
 
 impl Session {
+    pub(super) fn clean(&self, text: &str) -> String {
+        super::stdio::clean(text, self.config.headers.values())
+    }
+
+    pub(super) fn mask(&self, error: Error) -> Error {
+        match error {
+            Error::Failed(_) | Error::Rpc(_) => {
+                Error::Failed(self.clean(&super::stdio::reason(&error)))
+            }
+            other => other,
+        }
+    }
+
     // Keep the configured socket destination and take only the checked request target.
     fn metadata_target(&self, url: &str) -> Option<String> {
         let uri = url.parse::<Uri>().ok()?;
@@ -295,22 +325,15 @@ impl Session {
             None => Persistent::connect(&self.endpoint, deadline).ok()?,
         };
         let (status, headers) = connection.request(request.as_bytes(), deadline).ok()?;
+        let bytes = self.discovery_body(connection, &headers).ok()?;
         if status != 200 {
             return None;
         }
-        let bytes = self.discovery_body(connection, &headers).ok()?;
         serde_json::from_slice(&bytes).ok()
     }
 
-    fn discover_auth(
-        &mut self,
-        params: &str,
-        connection: Persistent,
-        headers: &[(String, String)],
-        deadline: Instant,
-    ) -> Option<Value> {
+    fn discover_auth(&mut self, params: &str, deadline: Instant) -> Option<Value> {
         let target = self.metadata_target(resource_metadata(params)?)?;
-        self.discovery_body(connection, headers).ok()?;
         let resource = self.metadata(&target, true, deadline)?;
         let issuer = resource["authorization_servers"]
             .as_array()?
@@ -327,15 +350,32 @@ impl Session {
         self.metadata(&target, false, deadline)
     }
 
-    fn request(&self, message: Option<&Value>) -> String {
+    fn request(&self, message: Option<&Value>) -> Result<String, Fault> {
         let mut headers =
             BTreeMap::from([("Accept-Encoding", "identity"), ("User-Agent", USER_AGENT)]);
+        let encoded;
         let method = if let Some(message) = message {
             headers.insert("Accept", "application/json, text/event-stream");
             headers.insert("Content-Type", "application/json");
-            if message["method"] == "server/discover" {
-                headers.insert("mcp-method", "server/discover");
-                headers.insert("mcp-protocol-version", "2026-07-28");
+            if message["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"]
+                == super::MODERN
+            {
+                headers.insert("mcp-method", message["method"].as_str().unwrap());
+                headers.insert("mcp-protocol-version", super::MODERN);
+                if let Some(name) = message["params"]["name"].as_str() {
+                    let plain = name.trim() == name
+                        && name.bytes().all(|b| (32..=126).contains(&b))
+                        && !(name.starts_with("=?base64?") && name.ends_with("?="));
+                    headers.insert(
+                        "mcp-name",
+                        if plain {
+                            name
+                        } else {
+                            encoded = format!("=?base64?{}?=", STANDARD.encode(name));
+                            &encoded
+                        },
+                    );
+                }
             }
             "POST"
         } else {
@@ -349,7 +389,7 @@ impl Session {
             headers.insert("mcp-session-id", id);
         }
         for (key, value) in &self.config.headers {
-            headers.insert(key, value);
+            headers.entry(key).or_insert(value);
         }
         let mut request = format!("{method} {} HTTP/1.1\r\n", self.target);
         for (name, value) in headers {
@@ -365,7 +405,7 @@ impl Session {
         } else {
             request.push_str("\r\n");
         }
-        request
+        Ok(request)
     }
 
     fn send(&mut self, message: Option<&Value>, deadline: Instant) -> Result<Value, Fault> {
@@ -375,7 +415,7 @@ impl Session {
             None => Persistent::connect(&self.endpoint, deadline)?,
         };
         let (status, headers) = connection
-            .request(self.request(message).as_bytes(), deadline)
+            .request(self.request(message)?.as_bytes(), deadline)
             .map_err(|error| {
                 // The shared head reader reports EOF both at the byte limit and
                 // at a real disconnect. Only the former has more input.
@@ -386,15 +426,10 @@ impl Session {
                 }
             })?;
         let header = |name: &str| header(&headers, name);
-        if first && status == 401 && message.is_some_and(|m| m["method"] == "server/discover") {
-            if let Some(params) = header("www-authenticate").and_then(bearer_params) {
-                // The challenge determines the status even if discovery fails.
-                let _ = self.discover_auth(params, connection, &headers, deadline);
-                return Err(Fault::NeedsAuth);
-            }
-        }
+        let probe =
+            message.is_some_and(|m| m["method"] == "server/discover" && m.get("id").is_some());
         let length = content_length(&headers)?;
-        if matches!(status, 401 | 403) {
+        if !probe && matches!(status, 401 | 403) {
             self.failed = true;
             self.stream = None;
             return Err(Fault::Status(status));
@@ -418,7 +453,8 @@ impl Session {
         let bytes = if empty {
             Vec::new()
         } else if let Some(request) = request.filter(|_| {
-            (200..300).contains(&status) && media.eq_ignore_ascii_case("text/event-stream")
+            (probe || (200..300).contains(&status))
+                && media.eq_ignore_ascii_case("text/event-stream")
         }) {
             let (reply, complete) = connection.read_stream(length, chunked, |reader| {
                 event_answer(reader, &request["id"])
@@ -435,6 +471,21 @@ impl Session {
         if message.is_none() && status == 405 {
             return Ok(Value::Null);
         }
+        if probe {
+            let answer = event
+                .or_else(|| matching_reply(&bytes, &json!(super::PROBE_ID)))
+                .filter(|reply| super::advertised_versions(reply).is_some());
+            if let Some(answer) = answer {
+                return Ok(answer);
+            }
+            if first && status == 401 {
+                if let Some(params) = header("www-authenticate").and_then(bearer_params) {
+                    let _ = self.discover_auth(params, deadline);
+                    return Err(Fault::NeedsAuth);
+                }
+            }
+            return Ok(Value::Null);
+        }
         if status == 404
             && self.id.is_some()
             && message.is_some_and(|m| m["method"] == "tools/call")
@@ -447,15 +498,7 @@ impl Session {
             let body = String::from_utf8_lossy(&bytes);
             // The recording quotes the whole small body. Larger sizes are
             // unmeasured, so quote at most the first 2,000 characters.
-            let mut quote: String = body.chars().take(2000).collect();
-            if self
-                .config
-                .headers
-                .values()
-                .any(|v| !v.is_empty() && body.contains(v))
-            {
-                quote = "[REDACTED]".into();
-            }
+            let quote = self.clean(&body).chars().take(2000).collect();
             return Err(Fault::ServerError(quote));
         }
         if !(200..300).contains(&status) {
@@ -565,6 +608,77 @@ fn event_answer(reader: impl Read, id: &Value) -> Result<Value, Fault> {
 }
 
 impl Exchange for Session {
+    // Keep the probe socket alive past the short wait. Only the winning
+    // exchange supplies the connection and session state for subsequent calls.
+    fn probe(
+        &mut self,
+        probe: &Value,
+        initialize: &Value,
+        deadline: Option<Instant>,
+    ) -> Result<Value, Error> {
+        let deadline = deadline.unwrap_or_else(|| Instant::now() + START_LIMIT);
+        let (tx, rx) = mpsc::channel();
+        let launch = |mut io: Session, message: Value| {
+            let tx = tx.clone();
+            thread::Builder::new().spawn(move || {
+                let probe = message["method"] == "server/discover";
+                let reply = io.send(Some(&message), deadline);
+                let _ = tx.send((probe, io, reply));
+            })
+        };
+        let fresh = session_for(self.name.clone(), self.config.clone())?;
+        launch(std::mem::replace(self, fresh), probe.clone())?;
+        let remaining = || deadline.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(PROBE_LIMIT.min(remaining())) {
+            Ok((_, io, reply)) => {
+                *self = io;
+                return match reply {
+                    Ok(answer) => Ok(answer),
+                    Err(Fault::NeedsAuth) => {
+                        // Try legacy initialization without resending refused credentials.
+                        let headers = std::mem::take(&mut self.config.headers);
+                        let result = self.send(Some(initialize), deadline);
+                        self.config.headers = headers;
+                        result.map_err(|_| Error::Http(Fault::NeedsAuth))
+                    }
+                    Err(Fault::Malformed | Fault::Dropped) => Ok(Value::Null),
+                    Err(error) => Err(Error::Http(error)),
+                };
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Http(Fault::Dropped)),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if remaining().is_zero() {
+            return Err(Error::Timeout);
+        }
+        let mut legacy = session_for(self.name.clone(), self.config.clone())?;
+        legacy.first_request = false;
+        launch(legacy, initialize.clone())?;
+        drop(tx);
+        let mut fallback = Err(Fault::Timeout);
+        for _ in 0..2 {
+            let Ok((is_probe, io, reply)) = rx.recv_timeout(remaining()) else {
+                break;
+            };
+            if is_probe {
+                if reply.as_ref().is_ok_and(super::supports_modern) {
+                    *self = io;
+                    return reply.map_err(Error::Http);
+                }
+            } else {
+                *self = io;
+                if reply
+                    .as_ref()
+                    .is_ok_and(|r| r["result"]["protocolVersion"].is_string())
+                {
+                    return reply.map_err(Error::Http);
+                }
+                fallback = reply;
+            }
+        }
+        fallback.map_err(Error::Http)
+    }
+
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
         let deadline = deadline.unwrap_or_else(|| Instant::now() + self.config.timeout);
         let result = self.send(Some(message), deadline).map_err(Error::Http)?;
@@ -610,16 +724,19 @@ impl Protocol<Session> {
                 if expired {
                     result.reconnected_server = Some(server);
                 } else if relist {
-                    let _ = self.list_tools(None);
+                    let _ = self.list_tools(Instant::now() + START_LIMIT);
                 }
                 return Ok(result);
             }
             Err(Error::Http(Fault::Timeout)) => {
-                let _ = self.io.exchange(
-                    &json!({"jsonrpc":"2.0","method":"notifications/cancelled",
-                    "params":{"requestId":id,"reason":"SdkError: Request timed out"}}),
-                    None,
-                );
+                // A timed-out send already dropped its SSE response socket.
+                if self.meta.is_none() {
+                    let _ = self.io.exchange(
+                        &json!({"jsonrpc":"2.0","method":"notifications/cancelled",
+                            "params":{"requestId":id,"reason":"SdkError: Request timed out"}}),
+                        None,
+                    );
+                }
                 format!(
                     "MCP server {server:?} tool {name:?} timed out after {}s",
                     self.io.config.timeout.as_secs_f64()
@@ -676,6 +793,193 @@ mod tests {
         }
     }
 
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::{TcpListener, TcpStream};
+
+    fn loopback() -> (TcpListener, Protocol<Session>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut config = session(String::new()).config;
+        config.url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let io = session_for("peer".into(), config).unwrap();
+        (
+            listener,
+            Protocol {
+                io,
+                next_id: 0,
+                meta: None,
+            },
+        )
+    }
+
+    fn accept(listener: &TcpListener) -> BufReader<TcpStream> {
+        let end = Instant::now() + Duration::from_secs(8);
+        loop {
+            match listener.accept() {
+                Ok((socket, _)) => {
+                    socket.set_nonblocking(false).unwrap();
+                    socket
+                        .set_read_timeout(Some(Duration::from_secs(6)))
+                        .unwrap();
+                    return BufReader::new(socket);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < end => {
+                    thread::sleep(Duration::from_millis(5))
+                }
+                Err(e) => panic!("{e}"),
+            }
+        }
+    }
+
+    fn read_post(socket: &mut BufReader<TcpStream>) -> (String, Value) {
+        let mut headers = String::new();
+        while !headers.ends_with("\r\n\r\n") {
+            assert_ne!(socket.read_line(&mut headers).unwrap(), 0);
+        }
+        assert!(headers.starts_with("POST /mcp HTTP/1.1\r\n"));
+        let len: usize = headers
+            .lines()
+            .find_map(|line| line.strip_prefix("Content-Length: "))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let mut bytes = vec![0; len];
+        socket.read_exact(&mut bytes).unwrap();
+        (headers, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    #[test]
+    fn late_http_discovery_wins_during_initialize() {
+        let (listener, mut protocol) = loopback();
+        let peer = thread::spawn(move || {
+            let mut probe = accept(&listener);
+            let (_, request) = read_post(&mut probe);
+            let start = Instant::now();
+            let mut init = accept(&listener);
+            assert_eq!(read_post(&mut init).1["method"], "initialize");
+            assert!(start.elapsed() >= Duration::from_millis(2700));
+            let body = json!({"jsonrpc":"2.0","id":request["id"],"result":{"supportedVersions":["2026-07-28"],"capabilities":{}}}).to_string();
+            write!(probe.get_mut(),"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+            drop(init);
+        });
+        let (info, tools) = protocol
+            .handshake(Instant::now() + Duration::from_secs(10))
+            .unwrap();
+        peer.join().unwrap();
+        assert_eq!(info.protocol_version, "2026-07-28");
+        assert_eq!(protocol.next_id, 0);
+        assert!(tools.is_empty());
+    }
+
+    #[test]
+    fn modern_timeout_only_closes_the_stream() {
+        let (listener, mut protocol) = loopback();
+        protocol.meta = Some(json!({"io.modelcontextprotocol/protocolVersion":"2026-07-28"}));
+        protocol.io.config.timeout = Duration::from_millis(300);
+        let peer = thread::spawn(move || {
+            let mut socket = accept(&listener);
+            assert_eq!(read_post(&mut socket).1["method"], "tools/call");
+            socket
+                .get_mut()
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n: waiting\n\n",
+                )
+                .unwrap();
+            assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+            listener
+        });
+        let result = protocol.call_http("echo", json!({}), "test").unwrap();
+        assert!(
+            result.is_error
+                && result.content[0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("timed out")
+        );
+        assert_eq!(
+            peer.join().unwrap().accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn modern_http_uses_metadata_without_a_session() {
+        fn response(status: &str, reply: Value) -> String {
+            let body = reply.to_string();
+            format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+        }
+        for (status, reply) in [
+            (
+                "200 OK",
+                json!({"result":{"supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}}),
+            ),
+            (
+                "400 Bad Request",
+                json!({"error":{"code":-32022,"message":"Unsupported version",
+                "data":{"supported":["2026-07-28"]}}}),
+            ),
+        ] {
+            let mut probe = reply;
+            probe["jsonrpc"] = json!("2.0");
+            probe["id"] = json!("server-discover-probe-1");
+            let (listener, mut protocol) = loopback();
+            let peer = thread::spawn(move || {
+                let mut socket = accept(&listener);
+                let mut posts = Vec::new();
+                for reply in [
+                    response(status, probe),
+                    response(
+                        "200 OK",
+                        json!({"jsonrpc":"2.0","id":0,"result":{"tools":[{"name":"résumé","inputSchema":{}}]}}),
+                    ),
+                    response(
+                        "200 OK",
+                        json!({"jsonrpc":"2.0","id":1,"result":{"content":[]}}),
+                    ),
+                ] {
+                    posts.push(read_post(&mut socket));
+                    socket.get_mut().write_all(reply.as_bytes()).unwrap();
+                }
+                posts
+            });
+            let (info, tools) = protocol.handshake(Instant::now() + START_LIMIT).unwrap();
+            assert_eq!(info.protocol_version, "2026-07-28");
+            assert_eq!(tools[0].name, "résumé");
+            assert!(
+                !protocol
+                    .call_http(&tools[0].name, json!({}), "test")
+                    .unwrap()
+                    .is_error
+            );
+            let posts = peer.join().unwrap();
+            for ((headers, body), method) in
+                posts
+                    .iter()
+                    .zip(["server/discover", "tools/list", "tools/call"])
+            {
+                assert_eq!(body["method"], method);
+                let meta = &body["params"]["_meta"];
+                assert_eq!(
+                    meta["io.modelcontextprotocol/protocolVersion"],
+                    "2026-07-28"
+                );
+                assert!(meta["io.modelcontextprotocol/clientCapabilities"].is_object());
+                assert_eq!(meta["io.modelcontextprotocol/clientInfo"]["name"], "ryuzi");
+                assert!(headers.contains(&format!("\r\nmcp-method: {method}\r\n")));
+                assert!(headers.contains("\r\nmcp-protocol-version: 2026-07-28\r\n"));
+                assert!(!headers.contains("mcp-session-id"));
+                if method == "tools/call" {
+                    assert!(headers.contains("\r\nmcp-name: =?base64?csOpc3Vtw6k=?=\r\n"));
+                    assert_eq!(body["params"]["name"], "résumé");
+                    assert_eq!(meta["progressToken"], 1);
+                    assert_eq!(meta["ryuzi/toolUseId"], "test");
+                } else {
+                    assert!(!headers.contains("mcp-name:"));
+                }
+            }
+        }
+    }
+
     #[test]
     fn metadata_requires_the_same_scheme_host_and_effective_port() {
         let io = session(String::new());
@@ -698,7 +1002,7 @@ mod tests {
 
     #[test]
     fn broken_bearer_challenges_still_require_sign_in_only_on_the_initial_probe() {
-        let probe = json!({"method":"server/discover"});
+        let probe = json!({"method":"server/discover","id":super::super::PROBE_ID});
         for params in [
             "",
             "error=\"invalid_token\"",
@@ -712,15 +1016,13 @@ mod tests {
             for first in [true, false] {
                 let mut io = session(reply.clone());
                 io.first_request = first;
-                let fault = io
-                    .send(Some(&probe), Instant::now() + START_LIMIT)
-                    .unwrap_err();
+                let reply = io.send(Some(&probe), Instant::now() + START_LIMIT);
                 assert_eq!(
-                    fault,
+                    reply,
                     if first {
-                        Fault::NeedsAuth
+                        Err(Fault::NeedsAuth)
                     } else {
-                        Fault::Status(401)
+                        Ok(Value::Null)
                     }
                 );
             }
@@ -854,7 +1156,11 @@ mod tests {
                 body.len()
             ));
             io.config.headers.insert("x-test".into(), "secret".into());
-            let mut protocol = Protocol { io, next_id: 2 };
+            let mut protocol = Protocol {
+                io,
+                next_id: 2,
+                meta: None,
+            };
             let result = protocol.call_http("echo", json!({}), "test").unwrap();
             assert!(result.is_error);
             let text = result.content[0]["text"].as_str().unwrap();
@@ -865,6 +1171,20 @@ mod tests {
                     format!("Error POSTing to endpoint: {}", "é".repeat(2000))
                 );
             }
+        }
+    }
+
+    #[test]
+    fn masks_http_rpc_failure_before_logging() {
+        let mut io = session(String::new());
+        io.config.headers.insert("x-test".into(), "private".into());
+        let error = io.mask(Error::Rpc(
+            json!({"message":"private https://u:pass@host/path?foo=bar"}),
+        ));
+        let reason = super::super::stdio::reason(&error);
+        assert!(reason.contains("host/path"));
+        for secret in ["private", "pass", "foo", "bar"] {
+            assert!(!reason.contains(secret));
         }
     }
 
@@ -928,5 +1248,63 @@ mod tests {
             json!({})
         );
         assert_eq!(event_answer(&data[..], &json!(1)), Err(Fault::Malformed));
+    }
+    #[test]
+    fn probe_falls_back_for_any_non_discovery_response() {
+        for (status, body) in [
+            (202, ""),
+            (204, ""),
+            (400, "bad"),
+            (404, "missing"),
+            (405, ""),
+            (500, "oops"),
+            (501, "no"),
+            (
+                200,
+                r#"{"jsonrpc":"2.0","id":null,"result":{"supportedVersions":["2026-07-28"]}}"#,
+            ),
+            (
+                400,
+                r#"{"jsonrpc":"2.0","id":"wrong","error":{"code":-32022}}"#,
+            ),
+            (401, ""),
+            (403, ""),
+        ] {
+            let init = r#"{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"ok","version":"1"}}}"#;
+            let media = if body.starts_with('{') {
+                "application/json"
+            } else {
+                "text/plain"
+            };
+            let io = session(format!("HTTP/1.1 {status} Test\r\nContent-Type: {media}\r\nContent-Length: {}\r\n\r\n{body}HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{init}HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\nHTTP/1.1 405 No\r\nContent-Length: 0\r\n\r\n",body.len(),init.len()));
+            let mut protocol = Protocol {
+                io,
+                next_id: 0,
+                meta: None,
+            };
+            let (info, _) = protocol
+                .handshake(Instant::now() + START_LIMIT)
+                .unwrap_or_else(|e| panic!("{status}: {e:?}"));
+            assert_eq!(info.name, "ok");
+        }
+    }
+
+    #[test]
+    fn reserved_headers_and_encoded_names() {
+        for key in ["Mcp-Name", "MCP-Method", "mcp-protocol-version"] {
+            assert!(Config::parse(
+                "peer",
+                &json!({"type":"http","url":"http://localhost","headers":{(key):"x"}})
+            )
+            .is_err());
+        }
+        let io = session(String::new());
+        for name in ["a\nb", " x", "x ", "=?base64?abc?=", "résumé"] {
+            let request = io
+                .request(Some(&json!({"method":"tools/call","params":{"name":name,
+                "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}})))
+                .unwrap();
+            assert!(request.contains("\r\nmcp-name: =?base64?"));
+        }
     }
 }

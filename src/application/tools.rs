@@ -1035,6 +1035,7 @@ pub struct Judgement {
     launch_model: Option<String>,
     task_list: tasks::List,
     mcp_tools: Vec<ToolSpec>,
+    pub(super) mcp_instructions: String,
     skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
     interactive: bool,
@@ -1533,6 +1534,7 @@ impl<E: Effects> Actions<E> {
                 launch_model: None,
                 task_list: Default::default(),
                 mcp_tools: Vec::new(),
+                mcp_instructions: String::new(),
                 skills: None,
                 interactive: false,
                 policy,
@@ -5456,6 +5458,7 @@ mod tests {
             name: "peer".into(),
             source: "dynamic",
             display_name: Some("display".into()),
+            instructions: Some("Echo text.".into()),
             tools: vec![mcp::Tool {
                 title: None,
                 name: "echo".into(),
@@ -5468,6 +5471,10 @@ mod tests {
         policy.allow(Rule::parse("mcp__peer__echo").unwrap(), Source::CliArg);
         let mut actions = Actions::new(policy, places(), &mut memory).with_mcp(fake);
         assert_eq!(actions.servers().len(), 1);
+        assert_eq!(
+            actions.judged().mcp_instructions,
+            "MCP server peer provides this tool guidance\nEcho text."
+        );
         let calls =
             ["a", "b"].map(|id| Content::ToolUse(call(id, "mcp__peer__echo", r#"{"extra":[42]}"#)));
         let mut replies = [

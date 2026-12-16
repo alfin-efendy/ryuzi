@@ -595,7 +595,9 @@ fn sign_in_discovery() {
     let expected = &fixture["expected"];
     let wire = expected["peerExchange"].as_array().unwrap();
     let lifecycle: Value = serde_json::from_str(LIFECYCLE).unwrap();
-    assert_eq!(run.requests.len(), wire.len());
+    // Even a challenged probe gets one attempt at legacy initialization.
+    assert_eq!(run.requests.len(), wire.len() + 1);
+    assert_eq!(run.requests[wire.len()]["msg"]["method"], "initialize");
     for (request, exchange) in run.requests.iter().zip(wire) {
         assert_eq!(request["conn"], 1);
         let (method, path) = exchange["request"]
@@ -678,7 +680,8 @@ fn refused_headers() -> Value {
 fn refused_headers_are_only_sent_on_the_probe() {
     let run = launch(&refused_headers(), true);
     assert_eq!(run.records[0]["mcp_servers"][0]["status"], "needs-auth");
-    assert_eq!(run.requests.len(), 3);
+    assert_eq!(run.requests.len(), 4);
+    assert_eq!(run.requests[3]["msg"]["method"], "initialize");
     assert!(run.requests[0]["headers"]
         .to_string()
         .contains("failure-marker"));
@@ -702,7 +705,7 @@ fn sign_in_lists_only_challenged_names_in_configuration_order() {
         .or_else(|| content[0]["text"].as_str())
         .unwrap();
     assert!(text.ends_with(&SIGN_IN.replace("\npeer\n", "\npeer\nanother\n")));
-    assert_eq!(run.requests.len(), 6);
+    assert_eq!(run.requests.len(), 8);
 }
 
 #[test]
@@ -740,12 +743,13 @@ fn discovery_stops_at_foreign_origins_and_invalid_metadata() {
                  resource_metadata=\"{url}\"\r\nContent-Length: 0\r\n\r\n"
             )];
             responses.extend(metadata);
+            responses.push("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n".into());
             for (index, response) in responses.iter().enumerate() {
                 let mut lines = reader.by_ref().lines().map(Result::unwrap);
                 let request = lines.next().unwrap();
                 assert_eq!(
                     request,
-                    if index == 0 {
+                    if index == 0 || index + 1 == responses.len() {
                         "POST /mcp HTTP/1.1"
                     } else {
                         "GET /resource HTTP/1.1"
@@ -758,7 +762,14 @@ fn discovery_stops_at_foreign_origins_and_invalid_metadata() {
                         length = size.parse().unwrap();
                     }
                 }
-                reader.read_exact(&mut vec![0; length]).unwrap();
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                if index + 1 == responses.len() {
+                    assert_eq!(
+                        serde_json::from_slice::<Value>(&body).unwrap()["method"],
+                        "initialize"
+                    );
+                }
                 reader.get_mut().write_all(response.as_bytes()).unwrap();
             }
             assert_eq!(reader.read(&mut [0]).unwrap(), 0);
@@ -779,10 +790,10 @@ fn discovery_stops_at_foreign_origins_and_invalid_metadata() {
 }
 
 #[test]
-fn access_denied_fails_without_discovery() {
-    for (args, count) in [
-        (json!(["--method-status", "server/discover=401"]), 1),
-        (json!(["--method-status", "initialize=403"]), 2),
+fn only_access_denied_during_initialize_fails_startup() {
+    for (args, connected) in [
+        (json!(["--method-status", "server/discover=401"]), true),
+        (json!(["--method-status", "initialize=403"]), false),
     ] {
         let run = launch(
             &json!({"peerArgs":args,"config":{"mcpServers":{"peer":{
@@ -790,11 +801,16 @@ fn access_denied_fails_without_discovery() {
             }}}}),
             true,
         );
+        if connected {
+            run.connected();
+            run.requests_through(6);
+            continue;
+        }
         assert_eq!(
             run.records[0]["mcp_servers"],
             json!([{"name":"peer","status":"failed","source":"dynamic"}])
         );
-        run.requests_through(count);
+        run.requests_through(2);
         assert_eq!(run.result(1)["is_error"], true);
         assert_eq!(
             run.result(1)["content"],

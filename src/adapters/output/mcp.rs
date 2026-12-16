@@ -1,9 +1,9 @@
 //! The MCP client and the peers of a launch.
 
-use std::collections::BTreeMap;
-use std::io::{self, BufRead, BufReader, Write};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdin, ChildStdout};
+use std::process::ChildStdin;
 use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -84,6 +84,7 @@ pub struct ServerInfo {
     #[cfg_attr(not(test), allow(dead_code))]
     pub version: String,
     pub capabilities: Value,
+    pub instructions: Option<String>,
     #[cfg_attr(not(test), allow(dead_code))]
     pub protocol_version: String,
 }
@@ -195,6 +196,19 @@ pub struct Client {
 }
 
 const START_LIMIT: Duration = Duration::from_secs(30);
+// The three-second wait is a local choice, not measured against the comparator.
+const PROBE_LIMIT: Duration = Duration::from_secs(3);
+const BODY_LIMIT: u64 = 16 * 1024 * 1024;
+const LEGACY: [&str; 5] = [
+    "2025-11-25",
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+    "2024-10-07",
+];
+const MODERN: &str = "2026-07-28";
+const PROBE_ID: &str = "server-discover-probe-1";
+const UNSUPPORTED_VERSION: i64 = -32022;
 type Connection = Result<(Peer, Vec<Tool>), Error>;
 
 #[derive(Default)]
@@ -202,6 +216,8 @@ struct ProcessSlot {
     process: Weak<stdio::Process>,
     closed: bool,
     ready: bool,
+    retry_deadline: Option<Instant>,
+    timeout: Option<Error>,
 }
 
 type Slot = Arc<Mutex<ProcessSlot>>;
@@ -239,12 +255,15 @@ fn stop(slot: &Slot) {
     slot.lock().unwrap_or_else(|e| e.into_inner()).close();
 }
 
-fn expire(slot: &Slot) -> bool {
+fn expire(slot: &Slot, deadline: Instant) -> bool {
     let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-    if !slot.ready {
+    if !slot.ready && !slot.closed && Instant::now() >= slot.retry_deadline.unwrap_or(deadline) {
+        if let Some(process) = slot.process.upgrade() {
+            slot.timeout = Some(process.failure(Error::Timeout, Instant::now()));
+        }
         slot.close();
     }
-    !slot.ready
+    slot.closed
 }
 
 /// Leave ordinary EOF shutdown to Client. End any trees still held by a
@@ -356,30 +375,7 @@ impl Startup {
             let worker = thread::Builder::new().spawn(move || {
                 let _until_finished = sender;
                 session_names(&mut config.env, &workspace, "cli");
-                let (process, (reader, writer)) = start_in_slot(&process_slot, deadline, || {
-                    let (process, reader, writer) = stdio::start(&config, &workspace, None)?;
-                    Ok((process, (reader, writer)))
-                })?;
-                let mut protocol = Protocol::new(reader, writer, &workspace);
-                let result = protocol.handshake(deadline);
-                // Commit success under the same lock used by both deadline checks.
-                let mut slot = process_slot.lock().unwrap_or_else(|e| e.into_inner());
-                if slot.closed || Instant::now() >= deadline {
-                    slot.close();
-                    return Err(Error::Timeout);
-                }
-                let (info, tools) = result?;
-                slot.ready = true;
-                Ok((
-                    Peer {
-                        info,
-                        transport: Transport::Stdio {
-                            protocol,
-                            _process: process,
-                        },
-                    },
-                    tools,
-                ))
+                Peer::connect_in_slot(&config, &workspace, None, deadline, &process_slot)
             });
             pending.push(Pending {
                 name,
@@ -391,23 +387,39 @@ impl Startup {
         let slots = shutdown.slots.clone();
         // If the timer cannot start, poll still expires unfinished connections.
         let _ = timer_thread.spawn(move || {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if timer.recv_timeout(remaining) == Err(mpsc::RecvTimeoutError::Timeout) {
-                for slot in slots {
-                    expire(&slot);
+            let mut next = deadline;
+            while timer.recv_timeout(next.saturating_duration_since(Instant::now()))
+                == Err(mpsc::RecvTimeoutError::Timeout)
+            {
+                for slot in &slots {
+                    expire(slot, deadline);
                 }
+                let Some(later) = slots
+                    .iter()
+                    .filter_map(|slot| {
+                        let slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+                        slot.retry_deadline.filter(|_| !slot.closed && !slot.ready)
+                    })
+                    .min()
+                else {
+                    break;
+                };
+                next = later;
             }
         });
         (Self { deadline, pending }, shutdown)
     }
 
     pub fn poll(&mut self) -> Option<(Client, Vec<String>)> {
-        if Instant::now() < self.deadline
-            && self
-                .pending
-                .iter()
-                .any(|p| p.worker.as_ref().is_ok_and(|w| !w.is_finished()))
-        {
+        let mut waiting = false;
+        for pending in &self.pending {
+            if pending.worker.as_ref().is_ok_and(|w| !w.is_finished())
+                && (Instant::now() < self.deadline || !expire(&pending.slot, self.deadline))
+            {
+                waiting = true;
+            }
+        }
+        if waiting {
             return None;
         }
         let entries = self.pending.drain(..).map(
@@ -419,8 +431,13 @@ impl Startup {
              }| {
                 let connect = move || {
                     let worker = worker?;
-                    if !worker.is_finished() && expire(&slot) {
-                        return Err(Error::Timeout);
+                    if let Some(error) = slot
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .timeout
+                        .take()
+                    {
+                        return Err(error);
                     }
                     worker
                         .join()
@@ -518,6 +535,7 @@ impl Client {
                 name,
                 source,
                 display_name: None,
+                instructions: None,
                 tools: Vec::new(),
             };
             // A failed connection still reserves the names its permission rules refer to.
@@ -549,8 +567,12 @@ impl Client {
             }
             if let Some(connect) = connect {
                 match connect() {
-                    Ok((peer, tools)) => {
+                    Ok((mut peer, tools)) => {
+                        if peer.info.name.is_empty() {
+                            peer.info.name.clone_from(name);
+                        }
                         server.display_name = Some(peer.info.name.clone());
+                        server.instructions = peer.info.instructions.take();
                         let count = tools.iter().filter(|tool| tool.name.is_empty()).count();
                         if count > 0 {
                             let noun = if count == 1 { "tool" } else { "tools" };
@@ -583,14 +605,21 @@ impl Client {
                     Err(Error::Http(http::Fault::InvalidCharacter(field))) => notices.push(
                         format!("MCP server {name:?} failed: invalid character in {field}."),
                     ),
-                    Err(Error::Timeout) => notices.push(format!(
-                        "MCP server {:?} failed: connection timed out after 30000ms.",
-                        server.name
-                    )),
-                    Err(_) if entrypoint == "cli" => {
-                        notices.push(format!("MCP server {:?} failed to start.", server.name))
+                    Err(error) => {
+                        if !matches!(error, Error::Http(_)) {
+                            stdio::record(name, &error);
+                        }
+                        if entrypoint == "cli"
+                            || matches!(error, Error::Timeout | Error::StdioTimeout(_))
+                        {
+                            let reason = stdio::reason(&error);
+                            notices.push(if reason.is_empty() {
+                                format!("MCP server {name:?} failed to start.")
+                            } else {
+                                format!("MCP server {name:?} failed: {reason}.")
+                            });
+                        }
                     }
-                    Err(_) => {}
                 }
             }
             servers.push(server);
@@ -648,7 +677,7 @@ impl Mcp for Client {
             .call_tool(tool, Value::Object(call.input.clone()), &call.id)
             .map_err(|error| match error {
                 Error::Failed(text) => text,
-                Error::Timeout => "MCP request timed out".into(),
+                Error::Timeout | Error::StdioTimeout(_) => "MCP request timed out".into(),
                 Error::Http(_) => format!("MCP server {server:?} request failed"),
                 Error::Rpc(error) => error["message"]
                     .as_str()
@@ -669,6 +698,7 @@ impl Drop for Client {
 #[derive(Debug, PartialEq)]
 pub enum Error {
     Timeout,
+    StdioTimeout(String),
     Failed(String),
     Rpc(Value),
     Http(http::Fault),
@@ -688,8 +718,8 @@ pub struct Peer {
 enum Transport {
     // Fields drop in order. Close stdin before waiting for the server to exit.
     Stdio {
-        protocol: Protocol<Pipes<BufReader<ChildStdout>, ChildStdin>>,
-        _process: Arc<stdio::Process>,
+        protocol: Protocol<Pipes<PipeWriter>>,
+        process: Arc<stdio::Process>,
     },
     Http(Box<Protocol<http::Session>>),
 }
@@ -700,40 +730,78 @@ impl Peer {
         workspace: &Path,
         plugin: Option<&Plugin>,
     ) -> Result<(Self, Vec<Tool>), Error> {
-        let deadline = Instant::now() + START_LIMIT;
-        let (process, reader, writer) = stdio::start(config, workspace, plugin)?;
-        let mut protocol = Protocol::new(reader, writer, workspace);
-        // A deadline checked between lines cannot interrupt a blocked pipe. Keep the
-        // process here while the worker owns the pipes for the entire handshake.
-        let (send, receive) = mpsc::channel();
-        std::thread::Builder::new().spawn(move || {
-            let result = protocol
-                .handshake(deadline)
-                .map(|(info, tools)| (info, protocol, tools));
-            let _ = send.send(result);
-        })?;
-        match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-            Ok(Ok((info, protocol, tools))) => Ok((
+        Self::connect_until(config, workspace, plugin, Instant::now() + START_LIMIT)
+    }
+
+    fn connect_until(
+        config: &StdioConfig,
+        workspace: &Path,
+        plugin: Option<&Plugin>,
+        deadline: Instant,
+    ) -> Connection {
+        Self::connect_in_slot(config, workspace, plugin, deadline, &Slot::default())
+    }
+
+    fn connect_in_slot(
+        config: &StdioConfig,
+        workspace: &Path,
+        plugin: Option<&Plugin>,
+        mut deadline: Instant,
+        slot: &Slot,
+    ) -> Connection {
+        for retry in [false, true] {
+            if retry {
+                deadline = Instant::now() + START_LIMIT;
+                slot.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .retry_deadline = Some(deadline);
+            }
+            let (process, (reader, writer)) = start_in_slot(slot, deadline, || {
+                let (process, reader, writer) =
+                    stdio::start(config, workspace, plugin).map_err(|e| {
+                        Error::Failed(format!(
+                            "launch: {}",
+                            stdio::clean(&stdio::reason(&e), config.env.values())
+                        ))
+                    })?;
+                Ok((process, (reader, writer)))
+            })?;
+            let mut protocol = Protocol::new(
+                reader,
+                |errors| PipeWriter::start(writer, errors),
+                workspace,
+            )
+            .map_err(|e| process.failure(e.into(), deadline))?;
+            protocol.io.step = process.step.clone();
+            protocol.io.retry = retry;
+            let result = protocol.handshake(deadline);
+            if !retry && protocol.io.restart {
+                process.end_tree();
+                continue;
+            }
+            let mut state = slot.lock().unwrap_or_else(|e| e.into_inner());
+            if state.closed || Instant::now() >= deadline || matches!(result, Err(Error::Timeout)) {
+                let error = state
+                    .timeout
+                    .take()
+                    .unwrap_or_else(|| process.failure(Error::Timeout, deadline));
+                state.close();
+                drop(state);
+                // If creation fails the closure is dropped here, reaping synchronously.
+                process.reap(thread::Builder::new());
+                return Err(error);
+            }
+            let (info, tools) = result.map_err(|e| process.failure(e, deadline))?;
+            state.ready = true;
+            return Ok((
                 Self {
                     info,
-                    transport: Transport::Stdio {
-                        protocol,
-                        _process: Arc::new(process),
-                    },
+                    transport: Transport::Stdio { protocol, process },
                 },
                 tools,
-            )),
-            Err(mpsc::RecvTimeoutError::Timeout) | Ok(Err(Error::Timeout)) => {
-                process.end_tree();
-                // Reap outside the connection budget, without waiting for the EOF grace period.
-                std::thread::spawn(move || drop(process));
-                Err(Error::Timeout)
-            }
-            Ok(Err(error)) => Err(error),
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err(Error::Failed("MCP startup worker stopped".into()))
-            }
+            ));
         }
+        unreachable!()
     }
 
     pub fn call_tool(
@@ -742,12 +810,29 @@ impl Peer {
         arguments: Value,
         tool_use_id: &str,
     ) -> Result<CallResult, Error> {
-        match &mut self.transport {
-            Transport::Stdio { protocol, .. } => {
-                protocol.call_tool(name, &arguments, tool_use_id, None)
+        let mut result = match &mut self.transport {
+            Transport::Stdio { protocol, process } => {
+                let result = protocol.call_tool(name, &arguments, tool_use_id, None);
+                if protocol.io.closed {
+                    process.end_tree();
+                }
+                result.map_err(|error| process.mask(error))
             }
-            Transport::Http(protocol) => protocol.call_http(name, arguments, tool_use_id),
+            Transport::Http(protocol) => protocol
+                .call_http(name, arguments, tool_use_id)
+                .map_err(|error| protocol.io.mask(error)),
+        }?;
+        if result.is_error {
+            for block in &mut result.content {
+                if let Some(Value::String(text)) = block.get_mut("text") {
+                    *text = match &self.transport {
+                        Transport::Stdio { process, .. } => process.clean(text),
+                        Transport::Http(protocol) => protocol.io.clean(text),
+                    };
+                }
+            }
         }
+        Ok(result)
     }
 
     pub fn close(self) {
@@ -755,19 +840,66 @@ impl Peer {
     }
 }
 
-struct Pipes<R, W> {
+// The exchange loop continues reading while a complete line is being written.
+// Bound queued answers to peer requests too, failing a peer that never reads.
+type Frames = mpsc::SyncSender<io::Result<Value>>;
+struct PipeWriter(mpsc::SyncSender<Vec<u8>>);
+
+impl PipeWriter {
+    fn start(mut writer: ChildStdin, errors: Frames) -> io::Result<Self> {
+        let (send, lines) = mpsc::sync_channel::<Vec<u8>>(64);
+        thread::Builder::new().spawn(move || {
+            for line in lines {
+                if let Err(error) = writer.write_all(&line).and_then(|_| writer.flush()) {
+                    let _ = errors.send(Err(error));
+                    break;
+                }
+            }
+        })?;
+        Ok(Self(send))
+    }
+}
+
+impl Write for PipeWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0
+            .try_send(bytes.to_vec())
+            .map_err(|_| io::Error::other("MCP input closed or write queue full"))?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+struct Pipes<W> {
     writer: W,
-    reader: R,
+    frames: mpsc::Receiver<io::Result<Value>>,
+    list_page: usize,
+    retry: bool,
+    unanswered: bool,
+    restart: bool,
+    closed: bool,
     workspace: PathBuf,
+    step: Arc<Mutex<String>>,
 }
 
 trait Exchange {
+    fn probe(
+        &mut self,
+        probe: &Value,
+        _initialize: &Value,
+        deadline: Option<Instant>,
+    ) -> Result<Value, Error> {
+        self.exchange(probe, deadline)
+    }
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error>;
 }
 
 struct Protocol<T> {
     io: T,
     next_id: u64,
+    meta: Option<Value>,
 }
 
 fn string(object: &Value, key: &str) -> Result<String, Error> {
@@ -777,24 +909,83 @@ fn string(object: &Value, key: &str) -> Result<String, Error> {
         .ok_or_else(|| Error::Failed(format!("Missing {key} in MCP response")))
 }
 
-impl<R: BufRead, W: Write> Protocol<Pipes<R, W>> {
-    fn new(reader: R, writer: W, workspace: &Path) -> Self {
-        Self {
+impl<W: Write> Protocol<Pipes<W>> {
+    fn new(
+        mut reader: impl BufRead + Send + 'static,
+        writer: impl FnOnce(Frames) -> io::Result<W>,
+        workspace: &Path,
+    ) -> io::Result<Self> {
+        // One reader keeps partial frames intact across the discovery deadline.
+        // Bound the queue even when the server sends unsolicited messages.
+        let (send, frames) = mpsc::sync_channel(1);
+        let writer = writer(send.clone())?;
+        thread::Builder::new().spawn(move || loop {
+            let mut line = Vec::new();
+            let frame = match reader
+                .by_ref()
+                .take(BODY_LIMIT + 1)
+                .read_until(b'\n', &mut line)
+            {
+                Ok(0) => Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "MCP server closed its output",
+                )),
+                Err(error) => Err(error),
+                Ok(n) if n as u64 > BODY_LIMIT && !line.ends_with(b"\n") => Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "MCP stdio line exceeds 16 MiB",
+                )),
+                Ok(_) => match serde_json::from_slice::<Value>(&line) {
+                    Ok(message) if message.get("id").is_some() => Ok(message),
+                    _ => continue,
+                },
+            };
+            drop(line);
+            let failed = frame.is_err();
+            if send.send(frame).is_err() || failed {
+                break;
+            }
+        })?;
+        Ok(Self {
             io: Pipes {
                 writer,
-                reader,
+                frames,
+                list_page: 0,
+                retry: false,
+                unanswered: false,
+                restart: false,
+                closed: false,
                 workspace: workspace.to_owned(),
+                step: Arc::new(Mutex::new("launch".into())),
             },
             next_id: 0,
-        }
+            meta: None,
+        })
     }
+}
+
+fn advertised_versions(reply: &Value) -> Option<&Vec<Value>> {
+    match reply.get("error") {
+        Some(error) if error["code"] == UNSUPPORTED_VERSION => {
+            error["data"]["supported"].as_array()
+        }
+        Some(_) => None,
+        None => reply["result"]["supportedVersions"].as_array(),
+    }
+}
+
+fn supports_modern(reply: &Value) -> bool {
+    advertised_versions(reply).is_some_and(|versions| versions.iter().any(|v| v == MODERN))
 }
 
 impl<T: Exchange> Protocol<T> {
     fn handshake(&mut self, deadline: Instant) -> Result<(ServerInfo, Vec<Tool>), Error> {
         let info = self.initialize(Some(deadline))?;
-        let tools = if info.capabilities["tools"].is_object() {
-            self.list_tools(Some(deadline))?
+        // An unsupported-version reply advertises versions but no capabilities.
+        let tools = if info.capabilities["tools"].is_object()
+            || (self.meta.is_some() && info.capabilities.is_null())
+        {
+            self.list_tools(deadline)?
         } else {
             Vec::new()
         };
@@ -802,35 +993,66 @@ impl<T: Exchange> Protocol<T> {
     }
 
     fn initialize(&mut self, deadline: Option<Instant>) -> Result<ServerInfo, Error> {
-        const VERSION: &str = "2025-11-25";
         let client = json!({
             "name":"ryuzi", "title":"Ryuzi", "version":env!("CARGO_PKG_VERSION"),
             "description":"A coding agent that works in your terminal."
         });
         let capabilities =
             json!({"roots":{"listChanged":true}, "elicitation":{"form":{}, "url":{}}});
-        let probe = json!({
-            "jsonrpc":"2.0", "id":"server-discover-probe-1", "method":"server/discover",
+        self.meta = None;
+        let mut probe = json!({
+            "jsonrpc":"2.0", "id":PROBE_ID, "method":"server/discover",
             "params":{"_meta":{
-                "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                "io.modelcontextprotocol/protocolVersion":MODERN,
                 "io.modelcontextprotocol/clientInfo":client,
                 "io.modelcontextprotocol/clientCapabilities":capabilities
             }}
         });
-        // An RPC error (including method not found) still leads to initialize.
-        self.io.exchange(&probe, deadline)?;
-        let result = self.request(
-            "initialize",
-            Some(json!({
-                "protocolVersion":VERSION, "capabilities":capabilities, "clientInfo":client
-            })),
-            deadline,
-        )?;
+        let mut initialize = json!({"method":"initialize","params":{
+            "protocolVersion":LEGACY[0],"capabilities":capabilities,"clientInfo":client
+        },"jsonrpc":"2.0","id":0});
+        let mut reply = self.io.probe(&probe, &initialize, deadline)?;
+        if !supports_modern(&reply) {
+            if let Some(versions) = advertised_versions(&reply) {
+                let legacy = LEGACY
+                    .iter()
+                    .find(|&&v| versions.iter().any(|offered| offered == v));
+                match legacy {
+                    Some(version) if reply.get("error").is_some() => {
+                        initialize["params"]["protocolVersion"] = json!(version)
+                    }
+                    _ => {
+                        return Err(Error::Failed(format!(
+                            "No supported MCP revision in {versions:?}"
+                        )))
+                    }
+                }
+            }
+            // A late HTTP discovery can race the initialize request on a separate socket.
+            if reply["id"] != 0 {
+                reply = self.io.exchange(&initialize, deadline)?;
+            }
+        }
+        if supports_modern(&reply) {
+            self.next_id = 0;
+            self.meta = Some(probe["params"]["_meta"].take());
+            let result = &reply["result"];
+            let server = &result["_meta"]["io.modelcontextprotocol/serverInfo"];
+            return Ok(ServerInfo {
+                name: server["name"].as_str().unwrap_or_default().into(),
+                version: server["version"].as_str().unwrap_or_default().into(),
+                capabilities: result["capabilities"].clone(),
+                instructions: result["instructions"].as_str().map(str::to_owned),
+                protocol_version: MODERN.into(),
+            });
+        }
+        if let Some(error) = reply.get_mut("error") {
+            return Err(Error::Rpc(error.take()));
+        }
+        let result = reply["result"].take();
         let protocol_version = string(&result, "protocolVersion")?;
-        if !matches!(
-            protocol_version.as_str(),
-            VERSION | "2025-06-18" | "2025-03-26" | "2024-11-05" | "2024-10-07"
-        ) {
+        self.next_id = 1;
+        if !LEGACY.contains(&protocol_version.as_str()) {
             return Err(Error::Failed(format!(
                 "Server's protocol version is not supported: {protocol_version}"
             )));
@@ -839,6 +1061,7 @@ impl<T: Exchange> Protocol<T> {
             name: string(&result["serverInfo"], "name")?,
             version: string(&result["serverInfo"], "version")?,
             capabilities: result["capabilities"].clone(),
+            instructions: result["instructions"].as_str().map(str::to_owned),
             protocol_version,
         };
         self.io.exchange(
@@ -848,21 +1071,45 @@ impl<T: Exchange> Protocol<T> {
         Ok(info)
     }
 
-    fn list_tools(&mut self, deadline: Option<Instant>) -> Result<Vec<Tool>, Error> {
-        let result = self.request("tools/list", None, deadline)?;
-        result["tools"]
-            .as_array()
-            .ok_or_else(|| Error::Failed("Missing tools list".into()))?
-            .iter()
-            .map(|tool| {
-                Ok(Tool {
-                    name: string(tool, "name")?,
-                    title: tool["title"].as_str().map(str::to_owned),
-                    description: tool["description"].as_str().map(str::to_owned),
-                    input_schema: tool["inputSchema"].clone(),
-                })
-            })
-            .collect()
+    fn list_tools(&mut self, deadline: Instant) -> Result<Vec<Tool>, Error> {
+        const PAGES: usize = 1000;
+        const TOOLS: usize = 10000;
+        let mut tools = Vec::new();
+        let mut cursors = BTreeSet::new();
+        let mut params = None;
+        loop {
+            let result = self.request("tools/list", params, Some(deadline))?;
+            let page = result["tools"]
+                .as_array()
+                .ok_or_else(|| Error::Failed("Missing tools list".into()))?;
+            let remaining = TOOLS - tools.len();
+            tools.extend(page.iter().take(remaining).map(|tool| Tool {
+                // Client::assemble skips and reports nameless entries together.
+                name: tool["name"].as_str().unwrap_or_default().to_owned(),
+                title: tool["title"].as_str().map(str::to_owned),
+                description: tool["description"].as_str().map(str::to_owned),
+                input_schema: tool["inputSchema"].clone(),
+            }));
+            let next = result["nextCursor"].as_str();
+            let limit = if page.len() > remaining || (tools.len() == TOOLS && next.is_some()) {
+                Some("tools/list truncated at 10000 tools")
+            } else if cursors.len() + 1 == PAGES && next.is_some() {
+                Some("tools/list truncated at 1000 pages")
+            } else {
+                None
+            };
+            if let Some(reason) = limit {
+                stdio::log_truncation(reason);
+                return Ok(tools);
+            }
+            let Some(cursor) = next else {
+                return Ok(tools);
+            };
+            if !cursors.insert(cursor.to_owned()) {
+                return Err(Error::Failed("Repeated tools/list cursor".into()));
+            }
+            params = Some(json!({"cursor":cursor}));
+        }
     }
 
     fn call_tool(
@@ -898,6 +1145,11 @@ impl<T: Exchange> Protocol<T> {
         if let Some(params) = params {
             message["params"] = params;
         }
+        if let Some(meta) = &self.meta {
+            for (key, value) in meta.as_object().unwrap() {
+                message["params"]["_meta"][key] = value.clone();
+            }
+        }
         message["jsonrpc"] = json!("2.0");
         message["id"] = json!(self.next_id);
         self.next_id += 1;
@@ -909,40 +1161,115 @@ impl<T: Exchange> Protocol<T> {
     }
 }
 
-impl<R: BufRead, W: Write> Pipes<R, W> {
+impl<W: Write> Pipes<W> {
     fn send(&mut self, message: &Value) -> Result<(), Error> {
-        writeln!(self.writer, "{message}")?;
+        // Formatting a Value directly into ChildStdin writes even the opening
+        // brace separately. Submit the complete frame, including its delimiter.
+        self.writer.write_all(format!("{message}\n").as_bytes())?;
         self.writer.flush()?;
         Ok(())
     }
 }
 
-impl<R: BufRead, W: Write> Exchange for Pipes<R, W> {
-    /// Only one client request is outstanding. The server has its own request IDs.
+impl<W: Write> Exchange for Pipes<W> {
+    fn probe(
+        &mut self,
+        probe: &Value,
+        _initialize: &Value,
+        deadline: Option<Instant>,
+    ) -> Result<Value, Error> {
+        let limit = Instant::now() + if self.retry { START_LIMIT } else { PROBE_LIMIT };
+        match self.exchange(probe, Some(deadline.map_or(limit, |d| d.min(limit)))) {
+            Err(Error::Timeout) if !self.retry && deadline.is_none_or(|d| Instant::now() < d) => {
+                self.unanswered = true;
+                Ok(Value::Null)
+            }
+            Ok(reply) if self.retry && !supports_modern(&reply) => Err(Error::Failed(
+                "Expected modern MCP discovery after restart".into(),
+            )),
+            result => result,
+        }
+    }
+
+    /// The server has its own request IDs, which can coincide with ours.
     fn exchange(&mut self, request: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
-        self.send(request)?;
+        if deadline.is_some() {
+            let mut step = self.step.lock().unwrap_or_else(|e| e.into_inner());
+            *step = match request["method"].as_str() {
+                Some("server/discover") => "initialize (server/discover probe)".into(),
+                Some("initialize") => "initialize".into(),
+                Some("notifications/initialized") => "notifications/initialized".into(),
+                Some("tools/list") => {
+                    self.list_page += 1;
+                    format!("tools/list page {}", self.list_page)
+                }
+                _ => "request".into(),
+            };
+        }
+        if self.closed {
+            return Err(Error::Failed("MCP server closed its output".into()));
+        }
+        if let Err(error) = self.send(request) {
+            self.closed = true;
+            self.restart = self.unanswered && request["method"] == "initialize";
+            return Err(error);
+        }
         let Some(id) = request.get("id") else {
             return Ok(Value::Null);
         };
-        let mut line = Vec::new();
         loop {
-            if deadline.is_some_and(|end| Instant::now() >= end) {
-                return Err(Error::Timeout);
-            }
-            line.clear();
-            if self.reader.read_until(b'\n', &mut line)? == 0 {
-                return Err(Error::Failed("MCP server closed its output".into()));
-            }
-            let Ok(message) = serde_json::from_slice::<Value>(&line) else {
-                continue;
+            let frame = match deadline {
+                Some(end) => {
+                    let remaining = end
+                        .checked_duration_since(Instant::now())
+                        .ok_or(Error::Timeout)?;
+                    self.frames
+                        .recv_timeout(remaining)
+                        .map_err(|error| match error {
+                            mpsc::RecvTimeoutError::Timeout => Error::Timeout,
+                            mpsc::RecvTimeoutError::Disconnected => {
+                                Error::Failed("MCP reader stopped".into())
+                            }
+                        })?
+                }
+                None => self
+                    .frames
+                    .recv()
+                    .map_err(|_| Error::Failed("MCP reader stopped".into()))?,
             };
-            if message["method"] == "roots/list" {
-                let uri = url::Url::from_file_path(&self.workspace)
-                    .map_err(|_| Error::Failed("Invalid workspace path".into()))?;
-                self.send(&json!({
-                    "result":{"roots":[{"uri":uri.as_str()}]}, "jsonrpc":"2.0", "id":message["id"]
-                }))?;
-            } else if message.get("method").is_none() && message["id"] == *id {
+            let message = frame.map_err(|error| {
+                self.closed = true;
+                if self.unanswered
+                    && request["method"] == "initialize"
+                    && error.kind() != io::ErrorKind::InvalidData
+                {
+                    self.restart = true;
+                }
+                Error::from(error)
+            })?;
+            let Some(peer_id) = message.get("id") else {
+                continue; // notification
+            };
+            if let Some(method) = message.get("method") {
+                let reply = match method.as_str() {
+                    Some("roots/list") => {
+                        let uri = url::Url::from_file_path(&self.workspace)
+                            .map_err(|_| Error::Failed("Invalid workspace path".into()))?;
+                        json!({"result":{"roots":[{"uri":uri.as_str()}]},"jsonrpc":"2.0","id":peer_id})
+                    }
+                    Some("ping") => json!({"result":{},"jsonrpc":"2.0","id":peer_id}),
+                    _ => json!({"error":{"code":-32601,"message":"Method not found"},
+                        "jsonrpc":"2.0","id":peer_id}),
+                };
+                self.send(&reply)?;
+            } else if self.unanswered
+                && peer_id == PROBE_ID
+                && supports_modern(&message)
+                && deadline.is_some()
+            {
+                self.restart = true;
+                return Err(Error::Failed("Late MCP discovery".into()));
+            } else if peer_id == id {
                 return Ok(message);
             }
         }
@@ -989,17 +1316,21 @@ mod tests {
         }
     }
 
+    fn recorded<W: Write>(replies: &[u8], writer: W, workspace: &Path) -> Protocol<Pipes<W>> {
+        Protocol::new(io::Cursor::new(replies.to_vec()), |_| Ok(writer), workspace).unwrap()
+    }
+
     fn replay(version: &str) {
         let log = transcript();
         let replies = lines(&log, "out").replace("2025-11-25", version);
         let mut sent = Vec::new();
-        let mut protocol = Protocol::new(replies.as_bytes(), &mut sent, workspace());
+        let mut protocol = recorded(replies.as_bytes(), &mut sent, workspace());
         let info = protocol.initialize(None).unwrap();
         assert_eq!(info.name, "peer-server");
         assert_eq!(info.version, "0.1.0");
         assert_eq!(info.capabilities, json!({"tools":{"listChanged":false}}));
         assert_eq!(info.protocol_version, version);
-        let tools = protocol.list_tools(None).unwrap();
+        let tools = protocol.list_tools(Instant::now() + START_LIMIT).unwrap();
         assert_eq!(tools.len(), 1);
         assert_eq!(tools[0].name, "echo");
         assert_eq!(
@@ -1019,21 +1350,24 @@ mod tests {
             [json!({"type":"text","text":"echo: hello 1"})]
         );
         assert!(!answer.is_error);
+        assert_eq!(sent, legacy_requests().as_bytes());
+    }
+
+    pub(super) fn legacy_requests() -> String {
         // fixtures/protocols/mcp-client-lifecycle-print.json includes both identity fields.
         // Ryuzi has a description but no website URL.
-        let expected = lines(&log, "in")
+        lines(&transcript(), "in")
             .replace(r#""name":"claude-code","title":"Claude Code","version":"2.1.337","description":"{productDescription}","websiteUrl":"{productUrl}""#,
                 concat!(r#""name":"ryuzi","title":"Ryuzi","version":""#, env!("CARGO_PKG_VERSION"),
                     r#"","description":"A coding agent that works in your terminal.""#))
-            .replace("claudecode/toolUseId", "ryuzi/toolUseId");
-        assert_eq!(sent, expected.as_bytes());
+            .replace("claudecode/toolUseId", "ryuzi/toolUseId")
     }
 
     #[test]
     fn discovery_and_initialize_describe_ryuzi() {
         let replies = lines(&transcript(), "out");
         let mut sent = Vec::new();
-        Protocol::new(replies.as_bytes(), &mut sent, workspace())
+        recorded(replies.as_bytes(), &mut sent, workspace())
             .initialize(None)
             .unwrap();
         let requests: Vec<Value> = serde_json::Deserializer::from_slice(&sent)
@@ -1065,11 +1399,124 @@ mod tests {
     fn unsupported_version_stops_before_the_notification() {
         let replies = lines(&transcript(), "out").replace("2025-11-25", "1999-01-01");
         let mut sent = Vec::new();
-        let mut protocol = Protocol::new(replies.as_bytes(), &mut sent, workspace());
+        let mut protocol = recorded(replies.as_bytes(), &mut sent, workspace());
         assert!(
             matches!(protocol.initialize(None), Err(Error::Failed(s)) if s.contains("1999-01-01"))
         );
         assert_eq!(String::from_utf8(sent).unwrap().lines().count(), 2);
+    }
+
+    #[test]
+    fn handshake_submits_complete_lines_to_the_pipe() {
+        struct LineWriter;
+
+        impl Write for LineWriter {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                assert!(bytes.ends_with(b"\n"), "fragment: {bytes:?}");
+                serde_json::from_slice::<Value>(bytes).unwrap();
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let replies = lines(&transcript(), "out");
+        recorded(replies.as_bytes(), LineWriter, workspace())
+            .handshake(Instant::now() + START_LIMIT)
+            .unwrap();
+    }
+
+    #[test]
+    fn modern_peer_without_a_common_version_never_gets_initialize() {
+        for response in [
+            json!({"id":PROBE_ID,"result":{"supportedVersions":["2099-01-01"]}}),
+            json!({"id":PROBE_ID,"error":{"code":-32022,"data":{"supported":["2099-01-01"]}}}),
+        ] {
+            let mut sent = Vec::new();
+            let mut protocol = recorded(response.to_string().as_bytes(), &mut sent, workspace());
+            assert!(
+                matches!(protocol.initialize(None), Err(Error::Failed(s)) if s.contains("2099-01-01"))
+            );
+            assert_eq!(String::from_utf8(sent).unwrap().lines().count(), 1);
+        }
+    }
+
+    #[test]
+    fn unrelated_probe_error_still_uses_legacy_handshake() {
+        let error = json!({"id":PROBE_ID,"error":{"code":-32602,"data":{"supported":[MODERN]}}});
+        let replies = format!("{error}\n{}", lines(&transcript()[3..7], "out"));
+        let mut sent = Vec::new();
+        let mut protocol = recorded(replies.as_bytes(), &mut sent, workspace());
+        let (_, tools) = protocol.handshake(Instant::now() + START_LIMIT).unwrap();
+        assert_eq!(tools[0].name, "echo");
+        assert!(legacy_requests().starts_with(&String::from_utf8(sent).unwrap()));
+    }
+
+    #[test]
+    fn requests_during_initialize_use_the_servers_ids() {
+        let mut replies = lines(&transcript()[..2], "out");
+        replies.push_str(concat!(
+            "{\"method\":\"notifications/message\"}\n",
+            "{\"method\":\"ping\",\"id\":0}\n",
+            "{\"method\":\"other\",\"id\":\"s\"}\n",
+        ));
+        replies.push_str(&lines(&transcript()[3..4], "out"));
+        let mut sent = Vec::new();
+        recorded(replies.as_bytes(), &mut sent, workspace())
+            .initialize(None)
+            .unwrap();
+        let messages: Vec<Value> = serde_json::Deserializer::from_slice(&sent)
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(messages[2], json!({"jsonrpc":"2.0","id":0,"result":{}}));
+        assert_eq!(messages[3]["error"]["code"], -32601);
+        assert_eq!(messages[3]["id"], "s");
+        assert_eq!(messages[4]["method"], "notifications/initialized");
+    }
+
+    #[test]
+    fn large_inventory_follows_opaque_cursors_in_order() {
+        let mut replies = lines(&transcript()[..4], "out");
+        let schema = json!({"oneOf":[true,{"type":"object"}]});
+        for page in 0..3 {
+            let tools: Vec<_> = (0..100)
+                .map(|i| {
+                    json!({"name":format!("tool.{}",page * 100 + i),
+                    "description":"x".repeat(12000), "inputSchema":schema})
+                })
+                .collect();
+            let mut result = json!({"tools":tools,"extra":true});
+            if page < 2 {
+                result["nextCursor"] = json!(format!("page/{page}="));
+            }
+            replies.push_str(&format!("{}\n", json!({"id":page+1,"result":result})));
+        }
+        let mut sent = Vec::new();
+        let mut protocol = recorded(replies.as_bytes(), &mut sent, workspace());
+        let (_, tools) = protocol.handshake(Instant::now() + START_LIMIT).unwrap();
+        assert_eq!(tools.len(), 300);
+        assert_eq!(tools[299].name, "tool.299");
+        assert_eq!(tools[299].input_schema, schema);
+        let messages: Vec<Value> = serde_json::Deserializer::from_slice(&sent)
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(messages[3].get("params").is_none());
+        assert_eq!(messages[4]["params"], json!({"cursor":"page/0="}));
+        assert_eq!(messages[5]["params"], json!({"cursor":"page/1="}));
+    }
+
+    #[test]
+    fn repeated_cursor_stops_listing() {
+        let replies = b"{\"id\":0,\"result\":{\"tools\":[],\"nextCursor\":\"a\"}}\n\
+                        {\"id\":1,\"result\":{\"tools\":[],\"nextCursor\":\"a\"}}\n";
+        let mut protocol = recorded(&replies[..], Vec::new(), workspace());
+        assert!(
+            matches!(protocol.list_tools(Instant::now()+START_LIMIT), Err(Error::Failed(s)) if s.contains("cursor"))
+        );
     }
 
     #[test]
@@ -1083,9 +1530,15 @@ mod tests {
         replies.push_str(&lines(roots, "out"));
         replies.push_str(&lines(&transcript()[6..7], "out"));
         let mut sent = Vec::new();
-        let mut protocol = Protocol::new(replies.as_bytes(), &mut sent, workspace());
+        let mut protocol = recorded(replies.as_bytes(), &mut sent, workspace());
         protocol.initialize(None).unwrap();
-        assert_eq!(protocol.list_tools(None).unwrap().len(), 1);
+        assert_eq!(
+            protocol
+                .list_tools(Instant::now() + START_LIMIT)
+                .unwrap()
+                .len(),
+            1
+        );
         let path = if cfg!(windows) {
             "D:/some/ws"
         } else {
@@ -1103,9 +1556,9 @@ mod tests {
             "{\"id\":2,\"result\":{\"content\":[],\"isError\":true}}\n",
             "{\"id\":3,\"error\":{\"code\":-32602,\"message\":\"bad input\",\"data\":42}}\n"
         ));
-        let mut protocol = Protocol::new(replies.as_bytes(), Vec::new(), workspace());
+        let mut protocol = recorded(replies.as_bytes(), Vec::new(), workspace());
         protocol.initialize(None).unwrap();
-        protocol.list_tools(None).unwrap();
+        protocol.list_tools(Instant::now() + START_LIMIT).unwrap();
         let mut call = || protocol.call_tool("echo", &json!({}), "t", None);
         assert!(call().unwrap().is_error);
         assert_eq!(
@@ -1115,5 +1568,52 @@ mod tests {
             ))
         );
         assert!(matches!(call(), Err(Error::Failed(s)) if s.contains("output")));
+    }
+
+    #[test]
+    fn legacy_version_offer_uses_newest_common_revision() {
+        let error = json!({"id":PROBE_ID,"error":{"code":-32022,
+            "data":{"supported":["2024-10-07","2025-06-18","2025-03-26"]}}});
+        let replies = format!("{error}\n{}", lines(&transcript()[3..4], "out"));
+        let mut sent = Vec::new();
+        recorded(replies.as_bytes(), &mut sent, workspace())
+            .initialize(None)
+            .unwrap();
+        assert!(String::from_utf8(sent)
+            .unwrap()
+            .contains(r#""protocolVersion":"2025-06-18""#));
+    }
+
+    #[test]
+    fn listing_stops_at_both_limits() {
+        struct Endless(usize);
+        impl Exchange for Endless {
+            fn exchange(
+                &mut self,
+                request: &Value,
+                deadline: Option<Instant>,
+            ) -> Result<Value, Error> {
+                assert!(deadline.is_some_and(|d| d > Instant::now()));
+                let page = request["id"].as_u64().unwrap();
+                assert!(page < 1000);
+                Ok(json!({"result":{"tools":vec![json!({"name":"t"}); self.0],
+                    "nextCursor":page.to_string()}}))
+            }
+        }
+        for (size, count, pages) in [(1, 1000, 1000), (333, 10000, 31)] {
+            let mut protocol = Protocol {
+                io: Endless(size),
+                next_id: 0,
+                meta: None,
+            };
+            assert_eq!(
+                protocol
+                    .list_tools(Instant::now() + START_LIMIT)
+                    .unwrap()
+                    .len(),
+                count
+            );
+            assert_eq!(protocol.next_id, pages);
+        }
     }
 }

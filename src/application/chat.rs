@@ -682,6 +682,18 @@ impl Chat {
                 }
             }
         }
+        if let Some(judgement) = judgement
+            .as_ref()
+            .filter(|j| !j.mcp_instructions.is_empty())
+        {
+            let environment = Arc::make_mut(&mut context)
+                .environment
+                .get_or_insert_default();
+            if !environment.is_empty() {
+                environment.push_str("\n\n");
+            }
+            environment.push_str(&judgement.mcp_instructions);
+        }
         if let Some(inventory) = self
             .inventory
             .as_ref()

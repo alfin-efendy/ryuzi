@@ -1,17 +1,139 @@
 //! Starting a configured peer and keeping its process tree for the lifetime of its pipes.
 
 use std::env;
-use std::io::{self, BufReader};
+use std::fs;
+use std::io::{self, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::{Error, StdioConfig};
 use crate::adapters::output::{profile, tools};
 use crate::domain::plugin::Plugin;
+use crate::domain::secret;
 #[cfg(windows)]
 use tools::job;
+
+const STDERR_LIMIT: usize = 2_000;
+
+pub(super) fn reason(error: &Error) -> String {
+    match error {
+        Error::Timeout => format!(
+            "connection timed out after {}ms",
+            super::START_LIMIT.as_millis()
+        ),
+        Error::Failed(reason) | Error::StdioTimeout(reason) => reason.clone(),
+        Error::Rpc(error) => {
+            let message = error["message"].as_str().unwrap_or("missing message");
+            match error["code"].as_i64() {
+                Some(code) => format!("JSON-RPC error {code}: {message}"),
+                None => format!("JSON-RPC error: {message}"),
+            }
+        }
+        Error::Http(_) => String::new(),
+    }
+}
+
+pub(super) fn clean<'a>(text: &str, values: impl Iterator<Item = &'a String>) -> String {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static USER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)([a-z][a-z0-9+.-]*://)[^\s/?#]*@").unwrap());
+    static QUERY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"(?i)([a-z][a-z0-9+.-]*://[^\s?#]*)\?[^\s"']*"#).unwrap());
+    static HEADER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)(\bx-api-key["']?\s*[:=]\s*["']?|\b(?:basic|bearer|token)\s+)[^\s"'<>]+"#)
+            .unwrap()
+    });
+    let mut values: Vec<_> = values.filter(|v| v.chars().count() >= 4).collect();
+    values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    let mut text = text.to_owned();
+    for value in values {
+        text = text.replace(value, "<token>");
+    }
+    let text = USER.replace_all(&text, "$1<token>@");
+    let text = QUERY.replace_all(&text, "$1?<token>");
+    let text = HEADER.replace_all(&text, "$1<token>");
+    secret::masked(&secret::exported(&text).replace(char::is_control, " "))
+}
+
+pub(super) fn record(name: &str, error: &Error) {
+    with_log_directory(|dir| log_failure(dir, name, error));
+}
+
+pub(super) fn log_truncation(reason: &str) {
+    with_log_directory(|dir| write_log(dir, &format!("MCP {reason}")));
+}
+
+fn with_log_directory(write: impl FnOnce(&Path) -> io::Result<()>) {
+    #[cfg(test)]
+    let scratch = profile::tests::Scratch::new("mcp-diagnostics");
+    #[cfg(test)]
+    let dir = Some(scratch.0.clone());
+    #[cfg(not(test))]
+    let dir = crate::adapters::output::temporary::directory();
+    if let Some(dir) = dir {
+        let _ = write(&dir);
+    }
+}
+
+fn rotate(dir: &Path) -> io::Result<()> {
+    let mut logs = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name
+            .to_str()
+            .is_some_and(|n| n.starts_with("mcp-") && n.ends_with(".log"))
+            && entry.file_type()?.is_file()
+        {
+            logs.push((entry.metadata()?.modified()?, entry.path()));
+        }
+    }
+    logs.sort_unstable();
+    let excess = logs.len().saturating_sub(20);
+    for (_, path) in logs.into_iter().take(excess) {
+        if let Err(error) = fs::remove_file(path) {
+            if error.kind() != io::ErrorKind::NotFound {
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
+}
+
+// Keep print mode quiet. Never include the launch environment or RPC error data.
+pub(super) fn log_failure(dir: &Path, name: &str, error: &Error) -> io::Result<()> {
+    let reason = clean(&reason(error), std::iter::empty());
+    let name = clean(name, std::iter::empty());
+    write_log(dir, &format!("MCP server {name:?} failed: {reason:?}"))
+}
+
+fn write_log(dir: &Path, message: &str) -> io::Result<()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    fs::create_dir_all(dir)?;
+    if !dir.symlink_metadata()?.is_dir() {
+        return Err(io::Error::other("Invalid MCP log directory"));
+    }
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let path = dir.join(format!("mcp-{}-{stamp}.log", std::process::id()));
+    let mut options = fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.write(true).create_new(true).open(path)?;
+    writeln!(file, "{message}")?;
+    drop(file);
+    rotate(dir)
+}
 
 impl StdioConfig {
     fn launch_config(&self, plugin: Option<&Plugin>) -> Result<Self, Error> {
@@ -70,7 +192,11 @@ impl StdioConfig {
 }
 
 pub(super) struct Process {
-    child: Child,
+    child: Mutex<Child>,
+    pub(super) step: Arc<Mutex<String>>,
+    values: Vec<String>,
+    stderr: Arc<Mutex<Vec<u8>>>,
+    drain: Option<thread::JoinHandle<()>>,
     #[cfg(windows)]
     job: job::Job,
 }
@@ -85,7 +211,7 @@ pub(super) fn start(
         tools::child_command(Path::new(&config.command), env::var("HOME").ok().as_deref());
     command
         .args(config.args)
-        .envs(config.env)
+        .envs(&config.env)
         .current_dir(workspace)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -112,20 +238,124 @@ pub(super) fn start(
     let reader = BufReader::new(child.stdout.take().unwrap());
     let writer = child.stdin.take().unwrap();
     let mut stderr = child.stderr.take().unwrap();
-    let process = Process {
-        child,
+    let tail = Arc::new(Mutex::new(Vec::new()));
+    let mut process = Process {
+        child: Mutex::new(child),
+        step: Arc::new(Mutex::new("launch".into())),
+        values: config.env.into_values().collect(),
+        stderr: tail.clone(),
+        drain: None,
         #[cfg(windows)]
         job,
     };
-    thread::Builder::new().spawn(move || {
-        let _ = io::copy(&mut stderr, &mut io::sink());
-    })?;
+    // Keep context across pipe reads and the eventual tail boundary. Even a
+    // configured value spanning several reads must be complete before masking.
+    let capacity = STDERR_LIMIT + 8192 + process.values.iter().map(String::len).max().unwrap_or(0);
+    process.drain = Some(thread::Builder::new().spawn(move || {
+        let mut buf = [0; 8192];
+        let mut skipping_url = false;
+        loop {
+            let n = match stderr.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            let mut tail = tail.lock().unwrap_or_else(|e| e.into_inner());
+            let mut bytes = &buf[..n];
+            if skipping_url {
+                let Some(end) = bytes.iter().position(u8::is_ascii_whitespace) else {
+                    continue;
+                };
+                bytes = &bytes[end..];
+                skipping_url = false;
+            }
+            tail.extend_from_slice(bytes);
+            if tail.len() > 2 * capacity {
+                // A URL can itself exceed the entire buffer. Never retain a
+                // fragment whose scheme was discarded with the old output.
+                let mut cut = tail.len() - capacity;
+                let start = tail[..cut]
+                    .iter()
+                    .rposition(u8::is_ascii_whitespace)
+                    .map_or(0, |i| i + 1);
+                let end = tail[cut..]
+                    .iter()
+                    .position(u8::is_ascii_whitespace)
+                    .map(|i| i + cut);
+                if tail[start..end.unwrap_or(tail.len())]
+                    .windows(3)
+                    .any(|w| w == b"://")
+                {
+                    skipping_url = end.is_none();
+                    cut = end.unwrap_or(tail.len());
+                }
+                tail.drain(..cut);
+            }
+        }
+    })?);
     Ok((process, reader, writer))
 }
 
 impl Process {
-    fn wait_until(&mut self, deadline: Instant) {
-        while let Ok(None) = self.child.try_wait() {
+    pub(super) fn clean(&self, text: &str) -> String {
+        clean(text, self.values.iter())
+    }
+
+    pub(super) fn mask(&self, error: Error) -> Error {
+        match error {
+            Error::Rpc(error) => {
+                Error::Failed(self.clean(error["message"].as_str().unwrap_or("MCP request failed")))
+            }
+            Error::Failed(text) => Error::Failed(self.clean(&text)),
+            other => other,
+        }
+    }
+
+    fn child(&self) -> std::sync::MutexGuard<'_, Child> {
+        self.child.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    // stdout can close just before exit. Allow the status and last stderr write to
+    // arrive, but a descendant can keep stderr open indefinitely. Sample before
+    // closing stdin or terminating the job so our cleanup cannot supply the status.
+    pub(super) fn failure(&self, error: Error, deadline: Instant) -> Error {
+        let step = self.step.lock().unwrap_or_else(|e| e.into_inner());
+        let until = deadline.min(Instant::now() + Duration::from_millis(100));
+        self.wait_until(until);
+        while self.drain.as_ref().is_some_and(|d| !d.is_finished()) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(2));
+        }
+        let status = match self.child().try_wait() {
+            Ok(Some(status)) => match status.code() {
+                Some(code) => format!("exit code {code}"),
+                None => status.to_string(),
+            },
+            Ok(None) => "still running".into(),
+            Err(e) => format!("exit status unavailable: {e}"),
+        };
+        let tail = self
+            .stderr
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let stderr = clean(&String::from_utf8_lossy(&tail), self.values.iter());
+        let stderr =
+            &stderr[stderr.ceil_char_boundary(stderr.len().saturating_sub(STDERR_LIMIT))..];
+        let reason: String = clean(&reason(&error), self.values.iter())
+            .chars()
+            .take(512)
+            .collect();
+        let message = format!("{step}: {reason} ({status}), stderr: {stderr}");
+        if error == Error::Timeout {
+            Error::StdioTimeout(message)
+        } else {
+            Error::Failed(message)
+        }
+    }
+
+    fn wait_until(&self, deadline: Instant) {
+        while let Ok(None) = self.child().try_wait() {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 break;
@@ -134,13 +364,17 @@ impl Process {
         }
     }
 
+    pub(super) fn reap(self: Arc<Self>, builder: thread::Builder) {
+        let _ = builder.spawn(move || drop(self));
+    }
+
     pub(super) fn end_tree(&self) {
         #[cfg(windows)]
         self.job.end();
         #[cfg(unix)]
         // SAFETY: process_group(0) gave the peer its own group with its PID as group ID.
         unsafe {
-            libc::killpg(self.child.id() as libc::pid_t, libc::SIGKILL);
+            libc::killpg(self.child().id() as libc::pid_t, libc::SIGKILL);
         }
     }
 }
@@ -222,7 +456,9 @@ mod tests {
             .env
             .insert("TEST".into(), "${RYUZI_MCP_TEST_UNSET}".into());
         let result = Peer::connect(&config, &scratch.0, None);
-        assert!(matches!(result, Err(Error::Failed(s)) if s.contains("RYUZI_MCP_TEST_UNSET")));
+        assert!(
+            matches!(result, Err(Error::Failed(s)) if s.starts_with("launch:") && s.contains("RYUZI_MCP_TEST_UNSET"))
+        );
         assert!(!scratch.0.join("started").exists());
     }
 
@@ -249,14 +485,67 @@ mod tests {
             return;
         }
         fs::write("started", std::process::id().to_string()).unwrap();
+        if matches!(
+            mode.as_str(),
+            "slow-modern" | "exit-on-init" | "always-exit"
+        ) {
+            let mut attempts = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("attempts")
+                .unwrap();
+            writeln!(attempts, "start").unwrap();
+            if attempts.metadata().unwrap().len() > 6 {
+                if mode == "always-exit" {
+                    std::process::exit(19);
+                }
+                if mode == "slow-modern" {
+                    thread::sleep(Duration::from_millis(3200));
+                }
+                discovery_peer("modern");
+                return;
+            }
+            let mut requests = io::stdin().lines();
+            assert!(requests
+                .next()
+                .unwrap()
+                .unwrap()
+                .contains("server/discover"));
+            assert!(requests.next().unwrap().unwrap().contains("initialize"));
+            if mode == "slow-modern" {
+                println!(
+                    "{}",
+                    json!({"id":"server-discover-probe-1","result":{
+                    "supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}})
+                );
+                // Stay alive so only the late discovery can trigger the restart.
+                let _ = requests.next();
+            }
+            std::process::exit(18);
+        }
+        if matches!(
+            mode.as_str(),
+            "modern" | "version-error" | "legacy" | "silent" | "late"
+        ) {
+            discovery_peer(&mode);
+            return;
+        }
         io::stderr().write_all(&vec![b'x'; 256 * 1024]).unwrap();
         let mut descendant = None;
         for line in io::stdin().lines() {
             let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
             let id = &request["id"];
             let result = match request["method"].as_str().unwrap() {
+                "server/discover" if mode == "strict" => {
+                    eprintln!("expected initialize first");
+                    std::process::exit(17);
+                }
+                "server/discover" if matches!(mode.as_str(), "delay" | "stubborn") => continue,
                 "server/discover" => json!({}),
                 "initialize" => {
+                    if mode == "delay" {
+                        thread::sleep(Duration::from_millis(100));
+                    }
                     if mode == "stubborn" {
                         let config = server("descendant");
                         let mut cmd = Command::new(config.command);
@@ -280,7 +569,51 @@ mod tests {
                            "capabilities":{"tools":{}},"serverInfo":{"name":"test","version":"1"}})
                 }
                 "notifications/initialized" => continue,
+                "tools/list" if mode == "oversize" => {
+                    io::stdout()
+                        .write_all(&vec![b'x'; 16 * 1024 * 1024 + 1])
+                        .unwrap();
+                    return;
+                }
+                "tools/list" if mode == "long-url" => {
+                    eprintln!(
+                        "https://example.com/path?{}hidden-end last",
+                        "x".repeat(100_000)
+                    );
+                    std::process::exit(25);
+                }
+                "tools/list" if mode == "secrets" => {
+                    eprintln!(
+                        "{} https://bob:p4ss@host/path?token=xyz {}",
+                        env::var("HOME").unwrap(),
+                        "a".repeat(1940)
+                    );
+                    std::process::exit(24);
+                }
+                "tools/list" if mode == "flood" => {
+                    println!("{}", json!({"id":id,"result":{"tools":[]}}));
+                    for _ in 0..8192 {
+                        println!(
+                            "{}",
+                            json!({"method":"notifications/message","params":{"data":"noise"}})
+                        );
+                    }
+                    continue;
+                }
+                "tools/list" if mode == "large" => {
+                    json!({"tools":[{"name":"large","description":"x".repeat(500_000),"inputSchema":{}}]})
+                }
+                "tools/list" if mode == "crash" => {
+                    if request["params"]["cursor"] == "next" {
+                        eprintln!("fatal\x1b\tBearer abcdefgh12345678\nlast line");
+                        std::process::exit(23);
+                    }
+                    json!({"tools":[], "nextCursor":"next"})
+                }
                 "tools/list" if mode == "stall" => {
+                    io::stdout().write_all(&vec![b' '; 500_000]).unwrap();
+                    io::stdout().flush().unwrap();
+                    eprintln!("waiting for newline");
                     fs::write("stalled", std::process::id().to_string()).unwrap();
                     thread::sleep(Duration::from_secs(10));
                     return;
@@ -292,7 +625,13 @@ mod tests {
                 "tools/list" if mode.starts_with("offer:") => {
                     json!({"tools":[{"name":&mode[6..],"inputSchema":{}}]})
                 }
+                "tools/list" if mode == "mixed" => {
+                    json!({"tools":[{},{"name":42},{"name":"ok","inputSchema":true}]})
+                }
                 "tools/list" => json!({"tools":[]}),
+                "tools/call" if mode == "tool-error" => {
+                    json!({"isError":true,"content":[{"type":"text","text":"configured https://user:pass@host/path?private"}]})
+                }
                 "tools/call" => {
                     json!({"content":[env::var("HOME").unwrap(), env::var_os("RYUZI_TEST_ROOT"),
                     env::var("ANTHROPIC_API_KEY").unwrap() == "dummy"]})
@@ -305,6 +644,138 @@ mod tests {
         if let Some(mut child) = descendant {
             child.wait().unwrap();
         }
+    }
+
+    fn discovery_peer(mode: &str) {
+        let modern = matches!(mode, "modern" | "version-error");
+        let mut log = fs::File::create("requests").unwrap();
+        for line in io::stdin().lines() {
+            let line = line.unwrap();
+            writeln!(log, "{line}").unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let id = &request["id"];
+            let method = request["method"].as_str().unwrap();
+            if modern {
+                if method == "initialize" {
+                    std::process::exit(0);
+                }
+                let meta = &request["params"]["_meta"];
+                assert_eq!(
+                    meta["io.modelcontextprotocol/protocolVersion"],
+                    "2026-07-28"
+                );
+                assert!(meta["io.modelcontextprotocol/clientCapabilities"].is_object());
+                assert_eq!(meta["io.modelcontextprotocol/clientInfo"]["name"], "ryuzi");
+            }
+            let result = match method {
+                "server/discover" if matches!(mode, "silent" | "late") => continue,
+                "server/discover" if mode == "legacy" || mode == "version-error" => {
+                    let error = if modern {
+                        json!({"code":-32022,"message":"Unsupported version",
+                            "data":{"supported":["2099-01-01","2026-07-28"],"requested":"2026-07-28"}})
+                    } else {
+                        json!({"code":-32601,"message":"Method not found"})
+                    };
+                    println!("{}", json!({"jsonrpc":"2.0","id":id,"error":error}));
+                    continue;
+                }
+                "server/discover" => json!({
+                    "supportedVersions":["2099-01-01","2026-07-28"],"capabilities":{"tools":{}},
+                    "instructions":"Use echo for text.","resultType":"complete",
+                    "_meta":{"io.modelcontextprotocol/serverInfo":{"name":"Echo","version":"3"}}
+                }),
+                "initialize" => {
+                    if mode == "late" {
+                        println!(
+                            "{}",
+                            json!({"jsonrpc":"2.0","id":"server-discover-probe-1",
+                            "error":{"code":-32601,"message":"Method not found"}})
+                        );
+                    }
+                    json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},
+                        "serverInfo":{"name":"Echo","version":"1"}})
+                }
+                "notifications/initialized" => continue,
+                "tools/list" if modern && request["params"].get("cursor").is_none() => {
+                    json!({"tools":[],"nextCursor":"more"})
+                }
+                "tools/list" => json!({"tools":[{"name":"echo","inputSchema":{}}]}),
+                "tools/call" => json!({"content":[{"type":"text","text":"hello 1"}]}),
+                _ => panic!("{method}"),
+            };
+            println!("{}", json!({"jsonrpc":"2.0","id":id,"result":result}));
+        }
+    }
+
+    #[test]
+    fn discovery_can_go_unanswered() {
+        check_discovery("silent");
+        check_discovery("late");
+    }
+
+    #[test]
+    fn discovery_selects_the_wire_protocol() {
+        for mode in ["modern", "version-error", "legacy"] {
+            check_discovery(mode);
+        }
+    }
+
+    fn check_discovery(mode: &str) {
+        use crate::adapters::output::mcp::{tests::legacy_requests, Client};
+        use crate::application::tools::mcp::Mcp;
+        let scratch = Scratch::new(&format!("mcp-discovery-{mode}"));
+        let mut notices = Vec::new();
+        let mut client = Client::start(
+            Default::default(),
+            vec![("configured".into(), server(mode))],
+            vec![],
+            &scratch.0,
+            "cli",
+            &mut notices,
+        );
+        assert!(notices.is_empty(), "{mode}: {notices:?}");
+        assert_eq!(client.started_servers()[0].tools, ["echo"]);
+        let entry = &client.servers()[0];
+        let info = &client.peers["configured"].info;
+        if mode == "modern" {
+            assert_eq!(entry.display_name.as_deref(), Some("Echo"));
+            assert_eq!(entry.instructions.as_deref(), Some("Use echo for text."));
+            assert_eq!(info.version, "3");
+            assert_eq!(info.capabilities, json!({"tools":{}}));
+        } else if mode == "version-error" {
+            assert_eq!(entry.display_name.as_deref(), Some("configured"));
+            assert_eq!(info.protocol_version, "2026-07-28");
+        }
+        let call = crate::domain::action::ToolUse {
+            id: "toolu_c11_000001".into(),
+            name: "mcp__configured__echo".into(),
+            input: [("text".into(), json!("hello 1"))].into_iter().collect(),
+        };
+        let result = client.call("configured", "echo", &call).unwrap();
+        assert_eq!(result.content[0]["text"], "hello 1");
+        let actual = fs::read_to_string(scratch.0.join("requests")).unwrap();
+        let expected = legacy_requests();
+        if matches!(mode, "legacy" | "silent" | "late") {
+            assert_eq!(actual, expected);
+            return;
+        }
+        let probe: Value = serde_json::from_str(expected.lines().next().unwrap()).unwrap();
+        let meta = &probe["params"]["_meta"];
+        let mut call_meta = json!({"ryuzi/toolUseId":call.id,"progressToken":2});
+        call_meta
+            .as_object_mut()
+            .unwrap()
+            .extend(meta.as_object().unwrap().clone());
+        let frames = [
+            probe.clone(),
+            json!({"method":"tools/list","params":{"_meta":meta},"jsonrpc":"2.0","id":0}),
+            json!({"method":"tools/list","params":{"cursor":"more","_meta":meta},"jsonrpc":"2.0","id":1}),
+            json!({"method":"tools/call","params":{"name":"echo","arguments":call.input,"_meta":call_meta},"jsonrpc":"2.0","id":2}),
+        ];
+        assert_eq!(
+            actual,
+            frames.iter().map(|v| format!("{v}\n")).collect::<String>()
+        );
     }
 
     fn pid(scratch: &Scratch, file: &str) -> u32 {
@@ -343,7 +814,7 @@ mod tests {
     fn mcp_poll_without_timer() {
         use crate::adapters::output::mcp::Startup;
         let scratch = Scratch::new("mcp-no-timer");
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(10);
         // A stack larger than the user address space forces the timer spawn to fail.
         let (mut startup, _shutdown) = Startup::begin_until(
             vec![("slow".into(), server("stall"))],
@@ -353,16 +824,57 @@ mod tests {
         );
         let pid = stalled_peer(&scratch);
         assert!(startup.poll().is_none());
-        thread::sleep(
-            deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(200),
-        );
+        // The marker file and stderr travel independently. Trigger the deadline
+        // only after the drain has actually received the diagnostic.
+        wait_for_peer(|| {
+            let process = startup.pending[0]
+                .slot
+                .lock()
+                .unwrap()
+                .process
+                .upgrade()
+                .unwrap();
+            let ready = process
+                .stderr
+                .lock()
+                .unwrap()
+                .ends_with(b"waiting for newline\n");
+            ready
+        });
+        // Exercise poll before the worker's own receive deadline fires.
+        startup.deadline = Instant::now();
         assert!(!process::gone(pid));
         let (client, notices) = startup.poll().unwrap();
         assert!(client.peers.is_empty());
-        assert_eq!(
-            notices,
-            [r#"MCP server "slow" failed: connection timed out after 30000ms."#]
+        assert_eq!(notices.len(), 1);
+        assert!(
+            notices[0].contains("tools/list page 1: connection timed out after 30000ms"),
+            "{notices:?}"
         );
+        assert!(notices[0].contains("waiting for newline"));
+        wait_for_peer(|| process::gone(pid));
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn colliding_worker_expires_without_timer() {
+        use crate::adapters::output::mcp::Startup;
+        let scratch = Scratch::new("mcp-colliding-stall");
+        let (mut startup, _shutdown) = Startup::begin_until(
+            vec![
+                ("same".into(), server("ready")),
+                ("same".into(), server("stall")),
+            ],
+            &scratch.0,
+            Instant::now() + Duration::from_secs(10),
+            thread::Builder::new().stack_size(1 << 60),
+        );
+        let pid = stalled_peer(&scratch);
+        wait_for_peer(|| startup.pending[0].worker.as_ref().unwrap().is_finished());
+        startup.deadline = Instant::now();
+        let (client, notices) = startup.poll().unwrap();
+        assert!(client.peers.contains_key("same"));
+        assert!(notices[0].contains("already has that name"));
         wait_for_peer(|| process::gone(pid));
     }
 
@@ -379,7 +891,7 @@ mod tests {
         let start = thread::spawn(move || {
             start_in_slot(&worker, Instant::now() + Duration::from_secs(5), || {
                 let (process, reader, writer) = super::start(&server("normal"), &workspace, None)?;
-                entered.send(process.child.id()).unwrap();
+                entered.send(process.child().id()).unwrap();
                 resume.recv_timeout(Duration::from_secs(5)).unwrap();
                 Ok((process, (reader, writer)))
             })
@@ -397,8 +909,19 @@ mod tests {
         let (process, _pipes) = start.join().unwrap().unwrap();
         closer.join().unwrap();
         assert_eq!(early, Err(mpsc::RecvTimeoutError::Timeout));
-        let mut process = std::sync::Arc::try_unwrap(process).ok().unwrap();
-        wait_for_peer(|| process.child.try_wait().unwrap().is_some());
+        let process = std::sync::Arc::try_unwrap(process).ok().unwrap();
+        wait_for_peer(|| process.child().try_wait().unwrap().is_some());
+        assert!(process::gone(pid));
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn failed_reaper_spawn_still_reaps() {
+        let scratch = Scratch::new("mcp-reaper");
+        let (process, _reader, _writer) = start(&server("normal"), &scratch.0, None).unwrap();
+        let pid = process.child().id();
+        process.end_tree();
+        Arc::new(process).reap(thread::Builder::new().stack_size(1 << 60));
         assert!(process::gone(pid));
     }
 
@@ -433,10 +956,12 @@ mod tests {
         assert!(process::gone(pid(&scratch, "stalled")));
         assert!(!process::gone(pid(&scratch, "ready")));
         let (client, notices) = startup.poll().unwrap();
-        assert_eq!(
-            notices,
-            [r#"MCP server "slow" failed: connection timed out after 30000ms."#]
+        assert_eq!(notices.len(), 1);
+        assert!(
+            notices[0].contains("tools/list page 1: connection timed out after 30000ms"),
+            "{notices:?}"
         );
+        assert!(notices[0].contains("waiting for newline"));
         assert!(client.peers.contains_key("fast"));
     }
 
@@ -518,6 +1043,236 @@ mod tests {
         peer.close();
         assert!(scratch.0.join("eof").exists());
         assert!(process::gone(pid(&scratch, "started")));
+    }
+
+    #[test]
+    fn delayed_peer_receives_eof_only_after_close() {
+        let scratch = Scratch::new("mcp-delay");
+        let (peer, _) = Peer::connect(&server("delay"), &scratch.0, None).unwrap();
+        assert!(!scratch.0.join("eof").exists());
+        peer.close();
+        assert!(scratch.0.join("eof").exists());
+    }
+
+    #[test]
+    fn late_discovery_restarts_only_once() {
+        for mode in ["slow-modern", "exit-on-init", "always-exit"] {
+            let scratch = Scratch::new("mcp-late");
+            let result = Peer::connect(&server(mode), &scratch.0, None);
+            assert_eq!(
+                fs::read_to_string(scratch.0.join("attempts"))
+                    .unwrap()
+                    .lines()
+                    .count(),
+                2
+            );
+            if mode == "always-exit" {
+                assert!(result.is_err());
+            } else {
+                let (peer, tools) = result.unwrap();
+                assert_eq!(peer.info.protocol_version, "2026-07-28");
+                assert_eq!(tools[0].name, "echo");
+            }
+        }
+    }
+
+    #[test]
+    fn notification_flood_during_large_call() {
+        let scratch = Scratch::new("mcp-flood");
+        let (mut peer, _) = Peer::connect(&server("flood"), &scratch.0, None).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            let result = peer.call_tool("env", json!({"data":"a".repeat(500_000)}), "t");
+            let _ = tx.send(result);
+        });
+        rx.recv_timeout(Duration::from_secs(6)).unwrap().unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn tool_failure_text_masks_configured_values_and_urls() {
+        let scratch = Scratch::new("mcp-tool-error");
+        let (mut peer, _) = Peer::connect(&server("tool-error"), &scratch.0, None).unwrap();
+        let result = peer.call_tool("env", json!({}), "t").unwrap();
+        assert!(result.is_error);
+        assert_eq!(
+            result.content[0]["text"],
+            "<token> https://<token>@host/path?<token>"
+        );
+    }
+
+    #[test]
+    fn oversized_line_fails_peer() {
+        let scratch = Scratch::new("mcp-limit");
+        let error = Peer::connect(&server("oversize"), &scratch.0, None)
+            .err()
+            .unwrap();
+        assert!(reason(&error).contains("16 MiB"), "{error:?}");
+    }
+
+    #[test]
+    fn shell_reports_masked_failure() {
+        use crate::adapters::output::mcp::Startup;
+        let scratch = Scratch::new("mcp-shell-error");
+        let (mut startup, _shutdown) =
+            Startup::begin(vec![("peer".into(), server("secrets"))], &scratch.0);
+        let mut notices = Vec::new();
+        wait_for_peer(|| {
+            if let Some((_, messages)) = startup.poll() {
+                notices = messages;
+                return true;
+            }
+            false
+        });
+        let reason = &notices[0];
+        assert!(
+            reason.contains("tools/list page 1")
+                && reason.contains("exit code 24")
+                && reason.contains("host/path"),
+            "{reason}"
+        );
+        for private in ["configured", "bob", "p4ss", "xyz"] {
+            assert!(!reason.contains(private));
+        }
+    }
+
+    #[test]
+    fn long_query_does_not_escape_the_tail_buffer() {
+        let scratch = Scratch::new("mcp-long-query");
+        let error = Peer::connect(&server("long-url"), &scratch.0, None)
+            .err()
+            .unwrap();
+        assert!(!reason(&error).contains("hidden-end"));
+        assert!(reason(&error).contains("last"));
+    }
+
+    #[test]
+    fn masks_before_cutting_the_tail() {
+        let value = "env-private".to_string();
+        for private in [
+            "env-private",
+            "https://alice:passwd@host/path?query-secret",
+            "Bearer abcdefgh12345678",
+            "Basic YWJjZGVm",
+            "X-Api-Key: hidden",
+            "Authorization: Token hidden",
+            "xoxb-1234567890123456",
+        ] {
+            let line = format!("{private} {}", "a".repeat(STDERR_LIMIT - 7));
+            let masked = clean(&line, std::iter::once(&value));
+            for leaked in [
+                "private", "alice", "passwd", "secret", "123456", "YWJj", "hidden",
+            ] {
+                assert!(!masked.contains(leaked), "{private}");
+            }
+        }
+    }
+
+    #[test]
+    fn rotates_only_own_failure_logs() {
+        let scratch = Scratch::new("mcp-logs");
+        let dir = &scratch.0;
+        for name in [
+            "mcp-other.txt",
+            "other.log",
+            "mcp-1-2.log.bak",
+            "mcp-0-0.log",
+        ] {
+            fs::write(dir.join(name), "old").unwrap();
+        }
+        fs::create_dir(dir.join("mcp-3-4.log")).unwrap();
+        for _ in 0..23 {
+            log_failure(dir, "peer", &Error::Timeout).unwrap();
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert!(!dir.join("mcp-0-0.log").exists());
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 24);
+    }
+
+    #[test]
+    fn half_megabyte_tools_line_survives_the_pipe() {
+        let scratch = Scratch::new("mcp-large");
+        let (_peer, tools) = Peer::connect(&server("large"), &scratch.0, None).unwrap();
+        assert_eq!(tools[0].description.as_ref().unwrap().len(), 500_000);
+    }
+
+    #[test]
+    fn partial_tools_line_times_out_before_cleanup() {
+        let scratch = Scratch::new("mcp-partial");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let result = Peer::connect_until(&server("stall"), &scratch.0, None, deadline);
+        let Err(Error::StdioTimeout(reason)) = result else {
+            panic!("expected a stdio timeout");
+        };
+        assert!(reason.contains("tools/list page 1"));
+        assert!(reason.contains("still running"));
+        assert!(reason.contains("waiting for newline"));
+        wait_for_peer(|| process::gone(pid(&scratch, "stalled")));
+    }
+
+    #[test]
+    fn failure_log_keeps_the_step_exit_status_and_masked_stderr_tail() {
+        for (mode, step, status, last) in [
+            (
+                "strict",
+                "initialize",
+                "exit code 17",
+                "expected initialize first",
+            ),
+            ("crash", "tools/list page 2", "exit code 23", "last line"),
+        ] {
+            let scratch = Scratch::new("mcp-crash");
+            let error = Peer::connect(&server(mode), &scratch.0, None)
+                .err()
+                .unwrap();
+            let dir = scratch.0.join("logs");
+            log_failure(&dir, mode, &error).unwrap();
+            let path = fs::read_dir(dir).unwrap().next().unwrap().unwrap().path();
+            let log = fs::read_to_string(path).unwrap();
+            assert!(
+                log.contains(step) && log.contains(status) && log.contains(last),
+                "{log}"
+            );
+            assert_eq!(log.lines().count(), 1);
+            assert!(!log.contains("abcdefgh") && !log.contains("\\u{1b}"));
+            if mode == "crash" {
+                assert!(log.contains("fatal  Bearer <token> last line"));
+            }
+            assert!((1900..2000).contains(&log.matches('x').count()));
+        }
+    }
+
+    #[test]
+    fn failure_log_identifies_the_server_without_dumping_rpc_data() {
+        let scratch = Scratch::new("mcp-log");
+        let error = Error::Rpc(json!({"code":-32602,"message":"bad input","data":"private"}));
+        log_failure(&scratch.0, "peer", &error).unwrap();
+        let path = fs::read_dir(&scratch.0)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let text = fs::read_to_string(path).unwrap();
+        assert!(text.contains("peer") && text.contains("bad input"));
+        assert!(!text.contains("private"));
+    }
+
+    #[test]
+    fn invalid_names_do_not_hide_valid_tools() {
+        use crate::adapters::output::mcp::Client;
+        let scratch = Scratch::new("mcp-mixed");
+        let mut notices = Vec::new();
+        let client = Client::start(
+            Default::default(),
+            vec![("mixed".into(), server("mixed"))],
+            vec![],
+            &scratch.0,
+            "sdk-cli",
+            &mut notices,
+        );
+        assert_eq!(client.started_servers()[0].tools, ["ok"]);
+        assert!(notices[0].contains("skipped 2 tools without a name"));
     }
 
     #[test]

@@ -9108,6 +9108,7 @@ mod tests {
             name: format!("Srv{}END", "s".repeat(294)),
             source: "dynamic",
             display_name: None,
+            instructions: None,
             tools: ["ABC123", "DEF456", "GHI789"]
                 .map(|end| tools::mcp::Tool {
                     name: format!("{stem}{end}"),
@@ -9184,6 +9185,7 @@ mod tests {
             name: "Srv-long-END".into(),
             source: "dynamic",
             display_name: None,
+            instructions: None,
             tools: vec![tools::mcp::Tool {
                 name: "get.file-123".into(),
                 title: Some("Friendly".into()),

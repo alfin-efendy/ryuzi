@@ -1,5 +1,5 @@
 //! Ryuzi's own directory in the temporary directory, `ryuzi/`, the counterpart of the
-//! comparator's `claude/` (ADR 0019). It is left in place, empty, after exit.
+//! comparator's `claude/` (ADR 0019). Up to twenty MCP failure logs can remain after exit.
 
 use std::env;
 use std::ffi::OsString;
@@ -7,15 +7,14 @@ use std::fs;
 use std::path::PathBuf;
 
 /// Creates `ryuzi/` in the temporary directory if it is missing, with any missing parent. Without
-/// a temporary directory nothing is created. A failure is not reported: nothing is kept there yet.
+/// a temporary directory nothing is created. Creation is best effort.
 pub fn create_directory() {
     if let Some(root) = root(|name| env::var_os(name)) {
         let _ = fs::create_dir_all(root.join("ryuzi"));
     }
 }
 
-/// `ryuzi/` in the temporary directory, where files that live only during a launch are kept
-/// (ADR 0019); none without a temporary directory.
+/// The launch's `ryuzi/` directory (ADR 0019), if a temporary directory is available.
 pub fn directory() -> Option<PathBuf> {
     root(|name| env::var_os(name)).map(|root| root.join("ryuzi"))
 }
