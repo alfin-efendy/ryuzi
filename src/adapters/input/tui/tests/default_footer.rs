@@ -78,7 +78,7 @@ fn typed_resume_id_stays_in_the_draft() {
     let mut shell = shell(&mut boot, talk(chat(&[])).0);
     shell
         .composer
-        .after_picker(Some("◐ medium · /effort".into()));
+        .post_effort(Some("◐ medium · /effort".into()));
     let line = "/resume 3b9c2f4e-5619-4000-8000-123456789abc";
     // Only bare /resume dispatches the picker. With an ID the draft stays put.
     assert!(shell.enter(line).is_empty());

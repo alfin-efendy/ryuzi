@@ -1368,18 +1368,16 @@ fn previous_session_asks_before_sending_history_to_another_provider() {
     };
     question("question");
     assert_eq!(counts[0], 0);
-    // The declined transfer restores the whole composer, including the idle
-    // row from authorization/mode-cycle-no-auto-120x40.json.
-    assert_eq!(
-        row(capture.screen("current"), 39),
-        common::shell::DEFAULT_FOOTER
-    );
+    // The declined transfer restores the whole composer, including the idle row from
+    // authorization/mode-cycle-no-auto-120x40.json. `current` still shows the launch effort
+    // notice; the rewind panel replaces the composer and clears it, so `no` is compared with
+    // its row 35 as recorded (blank), not masked.
+    let current =
+        common::shell::without_effort_notice(capture.screen("current"), "◐ medium · /effort");
+    let no = capture.screen("no");
+    assert_eq!(row(&current, 39), common::shell::DEFAULT_FOOTER);
     for i in 0..SIZE.1 {
-        assert_eq!(
-            row(capture.screen("no"), i),
-            row(capture.screen("current"), i),
-            "row {i}"
-        );
+        assert_eq!(row(no, i), row(&current, i), "row {i}");
     }
     assert_eq!(counts[1], 0);
     question("question again");

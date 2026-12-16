@@ -1,6 +1,6 @@
 //! The /effort slider. Only Enter commits the provisional position.
 use super::keys::Key;
-use super::model_picker::{display, MAX_WARNING};
+use super::model_picker::{display, notice, MAX_WARNING};
 use super::wrap;
 
 pub(super) struct Panel {
@@ -32,11 +32,8 @@ impl Panel {
             Key::Esc => return Some(Decision::Cancel),
             Key::Enter => {
                 let level = &self.levels[self.position];
-                let notice = (self.initial != Some(self.position)).then(|| {
-                    let (icon, _) = display(level);
-                    format!("{icon}{level} · /effort")
-                });
-                return Some(Decision::Apply(level.clone(), notice));
+                let applied = (self.initial != Some(self.position)).then(|| notice(level));
+                return Some(Decision::Apply(level.clone(), applied));
             }
             _ => {}
         }

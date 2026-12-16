@@ -28,6 +28,7 @@ use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 mod argument_rows;
 mod background_footer;
 mod default_footer;
+mod effort_notice;
 mod effort_panel;
 mod escape;
 mod help;
@@ -394,6 +395,7 @@ fn saved(saved: &Saved) -> Vec<String> {
 
 fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
     Shell {
+        first_composer: true,
         session_data: None,
         plugin_failures: Arc::default(),
         plugin_hooks: Vec::new(),

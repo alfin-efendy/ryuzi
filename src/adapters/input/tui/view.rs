@@ -1308,6 +1308,11 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             let used = wrap::cells(left) + wrap::cells(notice);
             match width.saturating_sub(2).checked_sub(used) {
                 Some(pad) => format!("{left}{}{notice}", " ".repeat(pad)),
+                // composer-narrow-classic.json: keep the same end column below the footer.
+                None if notice.ends_with(" · /effort") && wrap::cells(notice) + 2 <= width => {
+                    rows.push(left_only());
+                    ending_at(notice, width - 2)
+                }
                 None => left_only(),
             }
         }

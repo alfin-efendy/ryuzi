@@ -2529,14 +2529,28 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
     let ids: Vec<_> = pids.lines().collect();
     assert_eq!(ids.len(), 2);
     assert_eq!(ids[0], ids[1]);
+    // fixtures/authorization/bash-process-control-120x40.json records its listed frames
+    // 23 s or more after the start, when the launch effort notice was gone; this test
+    // reads them within the notice's ten seconds. The notice is masked where the recording
+    // leaves row 35 out (`running`, `focus`) and where its blank row 35 is the notice having
+    // run out by then (`moved`). `detail` records its box row, and after `detail` clears the
+    // notice, `back` and `done` must show row 35 blank.
     for (step, label) in ["running", "moved", "focus", "detail", "back", "done"]
         .into_iter()
         .enumerate()
     {
-        let screen = capture.screen(label);
+        let screen = match label {
+            "running" | "moved" | "focus" => {
+                common::shell::without_effort_notice(capture.screen(label), "◐ medium · /effort")
+            }
+            _ => capture.screen(label).clone(),
+        };
         for (index, template) in fixture_rows(&steps[step]["rows"], SIZE.0, "") {
-            let actual = row(screen, index);
+            let actual = row(&screen, index);
             assert_bash_row(step, index, &template, &actual);
+        }
+        if matches!(label, "back" | "done") {
+            assert_eq!(row(&screen, 35), "", "{label}: row 35");
         }
     }
     assert_bash_row(

@@ -793,6 +793,7 @@ fn session<P: Profile>(
     composer.set_mcp_configured(has_mcp);
     composer.set_renderer(renderer);
     let mut shell = Shell {
+        first_composer: true,
         session_data: profile::data_dir(),
         plugin_hooks: plugins::hooks(&loaded),
         plugin_failures: loaded.failures.into(),
@@ -1363,6 +1364,8 @@ fn dialog_key(
 
 /// The composer, the conversation and what they need to act on their effects.
 struct Shell<'a> {
+    /// Only the first composer frame of the launch posts the startup notice.
+    first_composer: bool,
     session_data: Option<PathBuf>,
     plugin_failures: Arc<[crate::domain::plugin::Failure]>,
     plugin_hooks: Vec<settings::hooks::Hook>,
@@ -1662,7 +1665,9 @@ impl Shell<'_> {
                     self.refuse_busy(line)
                 }
                 Effect::Export { line, filename } => self.export(line, &filename),
-                Effect::Usage => self.conversation.show_usage(now),
+                Effect::Usage => self
+                    .conversation
+                    .show_usage(now, self.composer.has_effort_notice()),
                 Effect::Model { selector, line }
                     if self.queue.is_empty()
                         && !self.checking_skills()
@@ -2446,10 +2451,6 @@ impl Shell<'_> {
         mut initial_prompt: Option<String>,
     ) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
-        if picked && renderer == Renderer::Fullscreen {
-            self.composer
-                .after_picker(self.conversation.effort_notice());
-        }
         // On launch the restored entries have never been printed on the classic
         // screen. Switching renderers later keeps the current transcript position.
         drawing.printed = 0;
@@ -2501,7 +2502,7 @@ impl Shell<'_> {
                                 drawing.shown = None;
                                 first = picker || !switched;
                                 if picker && matches!(drawing.screen, Screen::Fullscreen(_)) {
-                                    self.composer.after_picker(None);
+                                    self.composer.post_effort(None);
                                 }
                                 if !switched {
                                     continue;
@@ -2799,6 +2800,13 @@ impl Shell<'_> {
             Screen::Fullscreen(_) => drawing.size()?,
             Screen::Classic(_) => size()?,
         };
+        // A panel replaces the composer. Launch dialogs don't spend its ten seconds.
+        if self.export.is_some() || self.conversation.modal() {
+            self.composer.post_effort(None);
+        } else if self.first_composer {
+            self.first_composer = false;
+            self.composer.post_effort(self.conversation.effort_notice());
+        }
         let (mut shown, frame) = self.frame(drawing.message, width, height);
         if drawing.shown.as_ref() == Some(&shown) {
             return Ok(false);

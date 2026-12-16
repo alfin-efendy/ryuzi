@@ -2236,6 +2236,7 @@ enum Panel {
     Usage {
         snapshot: Vec<String>,
         drawn: bool,
+        notify_on_close: bool,
     },
     Rewind(Picker),
     Memory(super::memory::Browser),
@@ -3380,10 +3381,16 @@ impl Conversation {
                     self.panel = None;
                 }
             }
-            Some(Panel::Usage { drawn, .. }) => {
+            Some(Panel::Usage {
+                drawn,
+                notify_on_close,
+                ..
+            }) => {
                 if *drawn && key == Key::Esc {
+                    if *notify_on_close {
+                        self.usage.dismissed_until = Some(Instant::now() + Duration::from_secs(3));
+                    }
                     self.panel = None;
-                    self.usage.dismissed_until = Some(Instant::now() + Duration::from_secs(3));
                 }
             }
             Some(Panel::Rewind(picker)) if picker.pending && key == Key::Esc => {
@@ -3665,7 +3672,7 @@ impl Conversation {
                 match panel.key(if key == Key::CtrlC { Key::Esc } else { key }) {
                     Some(effort_panel::Decision::Cancel) => {
                         self.panel = None;
-                        composer.after_picker(None);
+                        composer.post_effort(None);
                         transcript.push(Entry::Submitted {
                             line: "/effort".into(),
                             result: vec!["Cancelled".into()],
@@ -3674,7 +3681,7 @@ impl Conversation {
                     Some(effort_panel::Decision::Apply(level, notice)) => {
                         self.panel = None;
                         self.effort(&level, "/effort".into(), transcript);
-                        composer.after_picker(notice);
+                        composer.post_effort(notice);
                     }
                     None => {}
                 }
@@ -5495,15 +5502,21 @@ impl Conversation {
             .collect()
     }
 
-    /// Launch 5 shows the default medium notice without setting an effort on the request.
+    /// The effort notice for the Active Model: none when it has no effort levels or no level
+    /// chosen (the session choice, the saved level or the listing default), else its current
+    /// level.
     pub(super) fn effort_notice(&self) -> Option<String> {
         let model = self.chat.active()?;
-        let level = self.effort.level(&model.provider, &model.id).ok()?;
-        match level.as_deref() {
-            Some("medium") => Some("◐ medium · /effort".into()),
-            None if model.provider == "anthropic" => Some("◐ medium · /effort".into()),
-            _ => None,
+        if self
+            .effort
+            .levels(&model.provider, &model.id)
+            .choices
+            .is_empty()
+        {
+            return None;
         }
+        let level = self.effort.level(&model.provider, &model.id).ok()??;
+        Some(super::model_picker::notice(&level))
     }
 
     /// Header row 2's label for the Session's Model.
@@ -5768,10 +5781,13 @@ impl Conversation {
         self.panel = Some(Panel::Skills(panel));
     }
 
-    pub fn show_usage(&mut self, now: Instant) {
+    pub fn show_usage(&mut self, now: Instant, effort_notice: bool) {
         self.panel = Some(Panel::Usage {
             snapshot: self.usage.rows(now),
             drawn: false,
+            // Idle /usage leaves the launch row blank (slash-menu-120x40.json).
+            // During a Turn, /cost reports dismissal (waiting-prompts-120x40.json).
+            notify_on_close: self.turn_running() || !effort_notice,
         });
     }
 

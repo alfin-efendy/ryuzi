@@ -1184,7 +1184,13 @@ fn replay_summary(id: &str, fail: bool) {
         {
             assert!(done.iter().any(|r| r == line), "{line}: {done:?}");
         }
-        let reopened = rows(second.screen("resume"));
+        // fixtures/context/rewind-summarize-120x40.json normalizes screens to nonblank
+        // panel rows and selected transcript rows in order, NBSP as space, age and elapsed
+        // rows omitted; row 35's timed launch effort notice is not among them.
+        let reopened = rows(&common::shell::without_effort_notice(
+            second.screen("resume"),
+            "◐ medium · /effort",
+        ));
         // The fixture excludes the three header rows, completion times, the
         // wrapped saved-transcript path and the composer.
         let mut actual = Vec::new();

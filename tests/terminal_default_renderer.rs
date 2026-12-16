@@ -2397,9 +2397,12 @@ fn the_reply_frame_after_a_plain_draft_writes_its_blank_row_whole() {
         ("ANTHROPIC_MODEL", MODEL.to_owned()),
     ];
     let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
-    let screen = capture.screen("reply-w");
+    // fixtures/terminal/reply-frame-blank-rows-120x40.json, plain-draft: its normalizations
+    // exclude the footer row's timed suffix and row 35's timed effort notice.
+    let screen =
+        common::shell::without_effort_notice(capture.screen("reply-w"), "● high · /effort");
     let rows: Vec<String> = (0..SIZE.1)
-        .map(|index| row(screen, index).replace('\u{a0}', " "))
+        .map(|index| row(&screen, index).replace('\u{a0}', " "))
         .collect();
     let echo = rows
         .iter()

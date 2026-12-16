@@ -473,7 +473,7 @@ fn startup_notice_save_or_close() {
         let (mut shell, _, _) = picker(&mut boot);
         shell
             .composer
-            .after_picker(shell.conversation.effort_notice());
+            .post_effort(shell.conversation.effort_notice());
         assert!(shell.screen()[35].ends_with("◐ medium · /effort"));
         open(&mut shell);
         shell.key(Key::Right);

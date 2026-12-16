@@ -172,3 +172,9 @@ pub(super) fn display(level: &str) -> (&'static str, &str) {
         other => ("", other),
     }
 }
+
+/// The effort notice after `/effort`, after the model picker and at launch.
+pub(super) fn notice(level: &str) -> String {
+    let (icon, _) = display(level);
+    format!("{icon}{level} · /effort")
+}

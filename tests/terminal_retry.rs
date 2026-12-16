@@ -312,7 +312,11 @@ fn a_failure_not_to_retry_shows_its_notice_and_the_placeholder_it_calls_for() {
         let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &provider(&mock));
         let context = format!("{status} with x-should-retry: false");
         assert_eq!(capture.exit_code(), 0, "{context}");
-        let screen = capture.screen("settled");
+        // fixtures/terminal/x-should-retry-120x40.json types its first prompt 12.5 s after
+        // the composer's first frame, after the launch effort notice had expired; this test
+        // reads the settled screen inside those ten seconds.
+        let screen =
+            common::shell::without_effort_notice(capture.screen("settled"), "◐ medium · /effort");
         let notice = match status {
             500 => vec![
                 "∷ API Error: 500 Internal server error. This is a server-side issue, usually \
@@ -337,8 +341,8 @@ fn a_failure_not_to_retry_shows_its_notice_and_the_placeholder_it_calls_for() {
             (35, String::new()),
             (37, composer),
         ]);
-        assert_rows(screen, &rows, &context);
-        assert_drawn_cursor(screen, 37, 2, &context);
+        assert_rows(&screen, &rows, &context);
+        assert_drawn_cursor(&screen, 37, 2, &context);
         assert_eq!(mock.finish().len(), 1, "{context}");
         probe.assert_no_provider_request();
     }

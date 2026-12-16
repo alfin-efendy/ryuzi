@@ -37,6 +37,8 @@ pub const EXIT_WINDOW: Duration = Duration::from_millis(800);
 const ESC_WINDOW: Duration = Duration::from_millis(800);
 /// The editor hint shows this long after the draft gets its second line.
 const EDITOR_HINT: Duration = Duration::from_secs(5);
+/// The effort notice shows this long after its first frame or a picker posts it.
+const EFFORT_NOTICE: Duration = Duration::from_secs(10);
 /// The paste hint shows this long after a paste becomes a placeholder.
 const PASTE_HINT: Duration = Duration::from_secs(8);
 /// A paste longer than this many characters becomes a placeholder.
@@ -284,7 +286,7 @@ pub struct Composer {
     esc: Option<Instant>,
     empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
-    picker_effort: Option<(Instant, String)>,
+    effort_notice: Option<(Instant, String)>,
     /// The placeholder of the last long paste, and when it was pasted.
     paste_hint: Option<(String, Instant)>,
     pastes: usize,
@@ -654,10 +656,14 @@ impl Composer {
     }
 
     fn update_hints(&mut self, lines: usize, now: Instant) {
+        let editor = self.editor_hint;
         match self.draft.lines() {
             1 => self.editor_hint = None,
             _ if lines == 1 => self.editor_hint = Some(now),
             _ => {}
+        }
+        if self.editor_hint != editor {
+            self.restart_effort(now);
         }
         // The paste hint ends with its placeholder: cleared, deleted or edited.
         let text = self.draft.text();
@@ -711,9 +717,13 @@ impl Composer {
                 let text = draft.text();
                 draft.clear();
                 self.esc = None;
+                self.restart_effort(now);
                 return vec![Effect::History(text)];
             }
-            Key::Esc => self.esc = Some(now),
+            Key::Esc => {
+                self.esc = Some(now);
+                self.restart_effort(now);
+            }
             Key::Enter => return self.enter(),
             Key::Newline => draft.insert("\n"),
             Key::CtrlG => return vec![Effect::EditDraft],
@@ -1314,7 +1324,7 @@ impl Composer {
             ("plugin", "") => Effect::PluginPanel(line.clone()),
             ("hooks", "") => {
                 effects.clear(); // Browsing hooks leaves no history file.
-                self.picker_effort = None;
+                self.effort_notice = None;
                 Effect::Hooks
             }
             ("mcp", "") if self.mcp_configured => {
@@ -1516,11 +1526,11 @@ impl Composer {
         self.empty_esc = over(self.empty_esc, ESC_WINDOW);
         self.editor_hint = over(self.editor_hint, EDITOR_HINT);
         if self
-            .picker_effort
+            .effort_notice
             .as_ref()
             .is_some_and(|(end, _)| now >= *end)
         {
-            self.picker_effort = None;
+            self.effort_notice = None;
         }
         self.paste_hint = self
             .paste_hint
@@ -1540,7 +1550,7 @@ impl Composer {
             self.exit.map(|(_, since)| since + EXIT_WINDOW),
             self.esc.map(|since| since + ESC_WINDOW),
             self.editor_hint.map(|since| since + EDITOR_HINT),
-            self.picker_effort.as_ref().map(|(end, _)| *end),
+            self.effort_notice.as_ref().map(|(end, _)| *end),
             self.paste_hint
                 .as_ref()
                 .map(|(_, since)| *since + PASTE_HINT),
@@ -1551,9 +1561,23 @@ impl Composer {
         .min()
     }
 
-    /// A picker can post a timed effort notice or clear the previous one.
-    pub fn after_picker(&mut self, effort: Option<String>) {
-        self.picker_effort = effort.map(|text| (Instant::now() + Duration::from_secs(10), text));
+    /// The launch or a picker can post a timed effort notice; a panel clears it.
+    pub fn post_effort(&mut self, effort: Option<String>) {
+        self.effort_notice = effort.map(|text| (Instant::now() + EFFORT_NOTICE, text));
+    }
+
+    pub(super) fn has_effort_notice(&self) -> bool {
+        self.effort_notice.is_some()
+    }
+
+    /// Immediate hints give an unexpired notice a fresh timeout when the last hint
+    /// ends, including when a key dismisses it early (slash-menu-120x40.json).
+    fn restart_effort(&mut self, now: Instant) {
+        if let Some((end, _)) = &mut self.effort_notice {
+            let esc = self.esc.map(|since| since + ESC_WINDOW);
+            let editor = self.editor_hint.map(|since| since + EDITOR_HINT);
+            *end = esc.max(editor).unwrap_or(now) + EFFORT_NOTICE;
+        }
     }
 
     /// The hint on the left of the footer row.
@@ -1573,7 +1597,7 @@ impl Composer {
         }
         self.editor_hint
             .map(|_| format!("ctrl+g to edit in {}", editor_name()))
-            .or_else(|| self.picker_effort.as_ref().map(|(_, text)| text.clone()))
+            .or_else(|| self.effort_notice.as_ref().map(|(_, text)| text.clone()))
     }
 }
 

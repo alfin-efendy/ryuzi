@@ -199,6 +199,137 @@ pub fn exit_by_ctrl_c_twice_apart(gap_ms: u64) -> [Step; 4] {
     ]
 }
 
+/// The tests' mock model listing: each recorded Model and the effort its recording shows.
+/// Entries not in the list have no effort levels.
+fn mock_model_listing() -> serde_json::Value {
+    serde_json::json!({
+        // fixtures/discovery/slash-menu-120x40.json: Opus 5.5 defaults to medium.
+        "anthropic::claude-opus-5-5": {
+            "effortLevels": ["low", "medium", "high", "xhigh", "max"],
+            "defaultEffort": "medium"
+        },
+        // fixtures/selection/launch-model-flag-120x40.json, alias: Sonnet 5.5 defaults to medium.
+        "anthropic::claude-sonnet-5-5": {
+            "effortLevels": ["low", "medium", "high", "xhigh", "max"],
+            "defaultEffort": "medium"
+        },
+        // fixtures/selection/model-picker-effort-nondefault-120x40.json: Haiku 5.5 shows Medium (default).
+        "anthropic::claude-haiku-5-5": {
+            "effortLevels": ["low", "medium", "high", "xhigh", "max"],
+            "defaultEffort": "medium"
+        },
+        // fixtures/terminal/model-origin-display.json, project wins: Opus 4.6 defaults to high.
+        "anthropic::claude-opus-4-6": {
+            "effortLevels": ["low", "medium", "high", "max"],
+            "defaultEffort": "high"
+        },
+        // fixtures/selection/launch-model-flag-120x40.json, full ID: Sonnet 4.6 defaults to high.
+        "anthropic::claude-sonnet-4-6": {
+            "effortLevels": ["low", "medium", "high", "max"],
+            "defaultEffort": "high"
+        }
+        // fixtures/terminal/model-origin-display.json, local wins: Haiku 4.5 has no effort
+        // levels and is deliberately absent.
+    })
+}
+
+/// Profile settings with the mock model listing injected for one launch.
+struct MockListing {
+    path: PathBuf,
+    original: Option<Vec<u8>>,
+    written: Vec<u8>,
+    injected: Vec<(String, serde_json::Value)>,
+    had_model_settings: bool,
+}
+
+fn inject_mock_listing(profile: &Path) -> Option<MockListing> {
+    let path = profile.join("settings.json");
+    let original = fs::read(&path).ok();
+    let mut settings = match &original {
+        Some(bytes) => serde_json::from_slice::<serde_json::Value>(bytes).ok()?,
+
+        None => serde_json::json!({}),
+    };
+    let object = settings.as_object_mut()?;
+    let had_model_settings = object.contains_key("modelSettings");
+    if object
+        .get("modelSettings")
+        .is_some_and(|value| !value.is_object())
+    {
+        return None;
+    }
+    if !had_model_settings {
+        object.insert("modelSettings".into(), serde_json::json!({}));
+    }
+    let entries = mock_model_listing();
+    let entries = entries.as_object().unwrap();
+    let model_settings = object.get_mut("modelSettings")?.as_object_mut()?;
+    let mut injected = Vec::new();
+    for (key, value) in entries {
+        if !model_settings.contains_key(key) {
+            model_settings.insert(key.clone(), value.clone());
+            injected.push((key.clone(), value.clone()));
+        }
+    }
+    if injected.is_empty() {
+        return None;
+    }
+    let mut text = serde_json::to_string_pretty(&settings).unwrap();
+    text.push('\n');
+    fs::write(&path, &text).unwrap();
+    Some(MockListing {
+        path,
+        original,
+        written: text.into_bytes(),
+        injected,
+        had_model_settings,
+    })
+}
+
+fn restore_mock_listing(listing: MockListing) {
+    let current = fs::read(&listing.path).ok();
+    if current.as_deref() == Some(listing.written.as_slice()) {
+        match listing.original {
+            Some(bytes) => fs::write(&listing.path, bytes).unwrap(),
+            None => {
+                let _ = fs::remove_file(&listing.path);
+            }
+        }
+        return;
+    }
+    let Some(mut value) =
+        current.and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+    else {
+        match listing.original {
+            Some(bytes) => fs::write(&listing.path, bytes).unwrap(),
+            None => {
+                let _ = fs::remove_file(&listing.path);
+            }
+        }
+        return;
+    };
+    if let Some(object) = value.as_object_mut() {
+        let mut empty = false;
+        if let Some(model_settings) = object
+            .get_mut("modelSettings")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            for (key, value) in &listing.injected {
+                if model_settings.get(key) == Some(value) {
+                    model_settings.remove(key);
+                }
+            }
+            empty = model_settings.is_empty();
+        }
+        if empty && !listing.had_model_settings {
+            object.remove("modelSettings");
+        }
+    }
+    let mut text = serde_json::to_string_pretty(&value).unwrap();
+    text.push('\n');
+    fs::write(&listing.path, text).unwrap();
+}
+
 /// Fresh home, profile, temporary and workspace directories for a series of launches, and a
 /// loopback listener that stands in for the Provider and the proxy. Removed when dropped.
 pub struct Probe {
@@ -526,11 +657,15 @@ impl Probe {
         let scenario_path = harness.join("scenario.json");
         fs::write(&scenario_path, scenario).unwrap();
         let out = harness.join("capture");
+        let listing = inject_mock_listing(&self.profile);
         let status = Command::new(conpty_capture())
             .arg(&scenario_path)
             .arg(&out)
             .status()
             .expect("run conpty-capture");
+        if let Some(listing) = listing {
+            restore_mock_listing(listing);
+        }
         assert!(status.success(), "conpty-capture failed: {status}");
         let read = |name: &str| fs::read_to_string(out.join(name)).unwrap();
         let capture = Capture {
@@ -743,6 +878,29 @@ pub fn assert_screen(screen: &Json, expected: &[(usize, String)], context: &str)
             .map_or("", |(_, text)| text.trim_end_matches(' '));
         assert_eq!(row(screen, index), want, "{context}: row {index}");
     }
+}
+
+/// Blanks row 35 only when it is exactly `notice` right-aligned so that it ends at column
+/// `columns - 2` (the `{padTo118}` form of the recordings at 120 columns), leaving every other
+/// row and any other row 35 unchanged. A test whose screen was read inside the notice's ten
+/// seconds uses it when the recording's row 35 is left out or marked timed.
+pub fn without_effort_notice(screen: &Json, notice: &str) -> Json {
+    let mut screen = screen.clone();
+    let columns = screen["size"]["columns"].integer() as usize;
+    let expected = ending_at(notice, columns - 2);
+    let Json::Object(members) = &mut screen else {
+        return screen;
+    };
+    let Some((_, Json::Array(rows))) = members.iter_mut().find(|(name, _)| name == "rows") else {
+        return screen;
+    };
+    let Some(Json::String(text)) = rows.get_mut(35) else {
+        return screen;
+    };
+    if text.trim_end_matches(' ') == expected {
+        *text = String::new();
+    }
+    screen
 }
 
 /// Compares the listed rows only.

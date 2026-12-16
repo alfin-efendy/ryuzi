@@ -210,7 +210,13 @@ fn check(
     let shown = workspace.to_string_lossy().into_owned();
     let capture = probe.launch_with(args, &workspace, (COLUMNS, ROWS), &steps(), extra);
     let composer = composer(&shown, model, notice);
-    assert_screen(capture.screen("idle"), &composer, context);
+    // fixtures/terminal/model-origin-display.json, project wins: the launch shows the
+    // recorded high effort, and Ctrl+O ends it.
+    let mut idle = composer.clone();
+    if context == "project wins" {
+        idle.push((35, format!("{:>118}", "● high · /effort")));
+    }
+    assert_screen(capture.screen("idle"), &idle, context);
     assert_screen(
         capture.screen("expanded"),
         &detailed(&shown, model, notice),

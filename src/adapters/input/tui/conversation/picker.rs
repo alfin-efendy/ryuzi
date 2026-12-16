@@ -2,7 +2,7 @@
 //! reaches the journal, including when the existing switch question intervenes.
 use std::collections::{BTreeMap, HashSet};
 
-use super::super::model_picker::{display, Decision, Model, Picker};
+use super::super::model_picker::{notice, Decision, Model, Picker};
 use super::super::{Composer, ModelSources};
 use super::{Conversation, Entry, ModelRef, Panel, PromptFrame, Switch, SwitchReason};
 
@@ -147,7 +147,7 @@ impl Conversation {
         let Some(Entry::Submitted { line, result }) = transcript.last_mut() else {
             return;
         };
-        let mut notice = None;
+        let mut post = None;
         if let Decision::Choose(selector, Some(level)) = decision {
             if self
                 .chat
@@ -160,11 +160,10 @@ impl Conversation {
                 if let Some(Entry::Submitted { result: effort, .. }) = receipt.pop() {
                     result.extend(effort);
                 }
-                let (icon, _) = display(&level);
-                notice = Some(format!("{icon}{level} · /effort"));
+                post = Some(notice(&level));
             }
         }
-        composer.after_picker(notice);
+        composer.post_effort(post);
         self.command(line, result);
     }
 }
