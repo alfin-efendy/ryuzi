@@ -110,6 +110,8 @@ pub struct Conversation {
     effort: Effort,
     picker: picker::State,
     operation: Option<Operation>,
+    #[cfg(test)]
+    sign_in_file: Option<std::path::PathBuf>,
     redemption: Option<thread::JoinHandle<()>>,
     warned_billing: Vec<&'static str>,
     usage: SessionUsage,
@@ -2338,6 +2340,292 @@ impl Prompt {
     }
 }
 
+#[cfg(test)]
+mod sign_in {
+    use super::*;
+    use crate::adapters::output::credentials::{tests::Scrambling, FILE};
+    use crate::adapters::output::profile::tests::Scratch;
+    use crate::application::chat::{Catalog, CredentialStore, Provider, Request};
+    use crate::domain::turn::{Event, Reply};
+
+    #[derive(Default)]
+    struct Script {
+        connections: Mutex<Vec<String>>,
+        requests: Mutex<Vec<String>>,
+    }
+
+    impl Provider for Script {
+        fn id(&self) -> &str {
+            "openai"
+        }
+
+        fn name(&self) -> &str {
+            "OpenAI"
+        }
+
+        fn connect(&self, key: &Credential) -> Result<Catalog, String> {
+            self.connections
+                .lock()
+                .unwrap()
+                .push(key.account_id.clone().unwrap());
+            if key.secret().starts_with("refused") {
+                return Err(format!("Access denied for {}", key.secret()));
+            }
+            Ok(Catalog {
+                models: None,
+                default: Some("sample".into()),
+            })
+        }
+
+        fn stream(
+            &self,
+            _: &Request,
+            key: &Credential,
+            _: &mut dyn FnMut(Delta),
+            _: &mut dyn FnMut(Event),
+            _: &Interrupt,
+        ) -> Result<Reply, TurnError> {
+            self.requests
+                .lock()
+                .unwrap()
+                .push(key.account_id.clone().unwrap());
+            Err(TurnError::Cut)
+        }
+    }
+
+    fn session(name: &str) -> (Scratch, Arc<Script>, Conversation) {
+        let scratch = Scratch::new(name);
+        let file = scratch.0.join(FILE);
+        let provider = Arc::new(Script::default());
+        let store = Protected::at(Some(file.clone()), Scrambling);
+        let chat = Chat::new(vec![provider.clone()], Box::new(store));
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        view.sign_in_file = Some(file);
+        (scratch, provider, view)
+    }
+
+    fn press(view: &mut Conversation, key: Key, log: &mut Vec<Entry>) {
+        view.drawn();
+        view.key(
+            key,
+            (120, 40),
+            log,
+            &mut Default::default(),
+            &mut Default::default(),
+        );
+    }
+
+    fn key_login(view: &mut Conversation, input: &str) -> Vec<Entry> {
+        let mut log = Vec::new();
+        view.login("openai work", "/login openai work".into(), &mut log);
+        view.paste(input);
+        let rows = view.panel(120).unwrap();
+        assert_eq!(rows[5], format!("  ❯ {}", "•".repeat(input.len())));
+        assert!(!rows.join(" ").contains(input));
+        press(view, Key::Enter, &mut log);
+        log
+    }
+
+    fn browser(view: &mut Conversation) {
+        view.start_operation("/setup".into(), "Waiting".into(), |_| {
+            let grant = serde_json::json!({"plan_provider":"openai","access_token":"synthetic"});
+            Ok(OperationResult::Login(
+                "openai".into(),
+                "work".into(),
+                Credential::oauth(grant, None).unwrap(),
+            ))
+        });
+        view.queue_completed_operation();
+    }
+
+    fn receipt(log: &[Entry]) -> &str {
+        let [Entry::Submitted { result, .. }] = log else {
+            panic!("expected one result")
+        };
+        assert_eq!(result.len(), 1);
+        &result[0]
+    }
+
+    const SAVED: &str = "Saved openai account work. Using it for this Session.";
+
+    fn send(view: &mut Conversation) {
+        let outgoing = view.chat.submit("Next").unwrap();
+        assert!(matches!(
+            outgoing.run(&mut |_| {}, &Interrupt::default()),
+            Err(TurnError::Cut)
+        ));
+    }
+
+    fn check_activation(plan: bool) {
+        let (_scratch, provider, mut view) =
+            session(if plan { "browser-login" } else { "key-login" });
+        let log = if plan {
+            browser(&mut view);
+            let mut log = Vec::new();
+            view.poll_operation(&mut log);
+            view.poll_operation(&mut log);
+            log
+        } else {
+            key_login(&mut view, "synthetic")
+        };
+        assert_eq!(receipt(&log), SAVED);
+        let store = view.sign_in_store();
+        let accounts = store.accounts("openai").unwrap();
+        assert_eq!(accounts.len(), 1);
+        assert!(accounts[0].default);
+        assert_eq!(store.named("openai", "work").unwrap().is_plan(), plan);
+        let id = &accounts[0].id;
+        assert_eq!(
+            *provider.connections.lock().unwrap(),
+            std::slice::from_ref(id)
+        );
+        send(&mut view);
+        assert_eq!(*provider.requests.lock().unwrap(), std::slice::from_ref(id));
+    }
+
+    #[test]
+    fn masked_key_activates_once() {
+        check_activation(false);
+    }
+
+    #[test]
+    fn browser_activates_once() {
+        check_activation(true);
+    }
+
+    #[test]
+    fn cancelled_browser_discards_even_a_queued_success() {
+        let (_scratch, provider, mut view) = session("cancel-browser");
+        browser(&mut view);
+        let mut log = Vec::new();
+        view.withdraw(&mut log);
+        view.poll_operation(&mut log);
+        assert_eq!(receipt(&log), "Operation cancelled.");
+        assert!(view.sign_in_store().accounts("openai").unwrap().is_empty());
+        assert!(provider.connections.lock().unwrap().is_empty());
+        log.clear();
+        browser(&mut view);
+        view.poll_operation(&mut log);
+        assert_eq!(receipt(&log), SAVED);
+        assert_eq!(provider.connections.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn setup_keeps_a_usable_model_on_another_provider() {
+        use crate::adapters::output::recording::Recording;
+
+        let (_scratch, provider, mut view) = session("sign-in-other-model");
+        let other = Recording::new("opencode-free", "Public", &["other"], Some("other")).shared();
+        view.chat.register_public(other.clone());
+        let mut log = Vec::new();
+        view.login("openai work", "/setup".into(), &mut log);
+        view.paste("synthetic");
+        press(&mut view, Key::Enter, &mut log);
+        assert_eq!(receipt(&log), SAVED);
+        assert_eq!(provider.connections.lock().unwrap().len(), 1);
+        let outgoing = view.chat.submit("Next").unwrap();
+        assert_eq!(outgoing.recipient(), "opencode-free");
+        outgoing.run(&mut |_| {}, &Interrupt::default()).unwrap();
+        assert!(provider.requests.lock().unwrap().is_empty());
+        assert_eq!(other.requests().len(), 1);
+    }
+
+    fn previous(view: &mut Conversation) -> String {
+        let mut store = view.sign_in_store();
+        store
+            .change(
+                "openai",
+                Change::Add("home", &Credential::api_key("previous"), false),
+            )
+            .unwrap();
+        view.chat.login("openai").unwrap();
+        store.named("openai", "home").unwrap().account_id.unwrap()
+    }
+
+    #[test]
+    fn default_is_assigned_only_if_missing_on_reopen() {
+        for remove in [false, true] {
+            let (_scratch, provider, mut view) = session("sign-in-default");
+            let home = previous(&mut view);
+            if remove {
+                let mut store = view.sign_in_store();
+                store
+                    .change(
+                        "openai",
+                        Change::Add("other", &Credential::api_key("another"), false),
+                    )
+                    .unwrap();
+                store.change("openai", Change::Delete("home")).unwrap();
+            }
+            assert_eq!(receipt(&key_login(&mut view, "synthetic")), SAVED);
+            let store = view.sign_in_store();
+            let work = store.named("openai", "work").unwrap().account_id.unwrap();
+            send(&mut view);
+            assert_eq!(
+                *provider.requests.lock().unwrap(),
+                std::slice::from_ref(&work)
+            );
+            let default = store.load("openai").unwrap().unwrap();
+            assert_eq!(default.account_id, Some(if remove { work } else { home }));
+        }
+    }
+
+    #[test]
+    fn failed_activation_keeps_the_route_and_redacts_the_reason() {
+        let (_scratch, provider, mut view) = session("sign-in-failure");
+        let home = previous(&mut view);
+        let log = key_login(&mut view, "refused");
+        assert_eq!(receipt(&log), "Saved openai account work. Activation failed: Access denied for <token>. Account not in use.");
+        assert!(view.sign_in_store().named("openai", "work").is_ok());
+        send(&mut view);
+        assert_eq!(*provider.requests.lock().unwrap(), [home]);
+    }
+
+    #[test]
+    fn only_yes_changes_the_recipient_with_history() {
+        for (keys, yes) in [
+            (&[Key::Enter][..], false),
+            (&[Key::Up, Key::Esc], false),
+            (&[Key::Down, Key::Enter], true),
+        ] {
+            let (_scratch, provider, mut view) = session("sign-in-history");
+            let home = previous(&mut view);
+            view.chat.restore(vec![Message::User("Earlier".into())]);
+            let mut log = key_login(&mut view, "synthetic");
+            assert!(log.is_empty());
+            let work = view
+                .sign_in_store()
+                .named("openai", "work")
+                .unwrap()
+                .account_id
+                .unwrap();
+            assert_eq!(view.panel(120).unwrap()[3], " ❯ No");
+            for &key in keys {
+                assert_eq!(
+                    *provider.connections.lock().unwrap(),
+                    std::slice::from_ref(&home)
+                );
+                assert!(provider.requests.lock().unwrap().is_empty());
+                press(&mut view, key, &mut log);
+            }
+            assert_eq!(
+                receipt(&log),
+                if yes {
+                    SAVED
+                } else {
+                    "Saved openai account work. Account unchanged."
+                }
+            );
+            send(&mut view);
+            assert_eq!(
+                *provider.requests.lock().unwrap(),
+                [if yes { work } else { home }]
+            );
+            assert!(view.sign_in_store().named("openai", "work").is_ok());
+        }
+    }
+}
+
 #[test]
 fn setup_reuse_checks_billing_and_asks_before_sharing_history() {
     use crate::adapters::output::credentials::Memory;
@@ -2517,6 +2805,7 @@ enum Panel {
     },
     Account {
         drawn: PromptFrame,
+        just_saved: bool,
         line: String,
         provider: String,
         label: String,
@@ -2843,12 +3132,9 @@ impl Conversation {
                 }
             }
             Ok(OperationResult::Login(provider, label, key)) => {
-                match Protected::open().change(&provider, Change::Add(&label, &key, false)) {
-                    Ok(_) => format!(
-                        "Saved {provider} account {label}. Use /account {provider} {label} to select it."
-                    ),
-                    Err(e) => e.0,
-                }
+                let line = self.operation.take().unwrap().line;
+                self.complete_sign_in(&provider, &label, key, line, transcript);
+                return;
             }
         };
         let line = self.operation.take().unwrap().line;
@@ -2916,6 +3202,7 @@ impl Conversation {
         }
         self.panel = Some(Panel::Account {
             drawn: PromptFrame::Pending,
+            just_saved: false,
             line: line.into(),
             provider: provider.into(),
             label: label.into(),
@@ -3022,6 +3309,8 @@ impl Conversation {
             effort: Effort::default(),
             picker: Default::default(),
             operation: None,
+            #[cfg(test)]
+            sign_in_file: None,
             redemption: None,
             warned_billing: Vec::new(),
             usage: SessionUsage::new(),
@@ -4082,6 +4371,7 @@ impl Conversation {
                 Key::Enter | Key::Esc => {
                     let accepted = *confirm && key == Key::Enter;
                     if let Some(Panel::Account {
+                        just_saved,
                         line,
                         provider,
                         label,
@@ -4089,7 +4379,9 @@ impl Conversation {
                         ..
                     }) = self.panel.take()
                     {
-                        let result = if accepted {
+                        let result = if just_saved {
+                            self.finish_sign_in(&provider, &label, key, accepted)
+                        } else if accepted {
                             self.activate_account(&provider, &label, key)
                         } else {
                             "Account unchanged.".into()
@@ -4331,6 +4623,134 @@ impl Conversation {
         self.login(&provider, "/login".into(), transcript);
     }
 
+    #[cfg(test)]
+    fn sign_in_store(&self) -> Protected<crate::adapters::output::credentials::tests::Scrambling> {
+        Protected::at(
+            self.sign_in_file.clone(),
+            crate::adapters::output::credentials::tests::Scrambling,
+        )
+    }
+
+    #[cfg(not(test))]
+    fn sign_in_store(&self) -> Protected {
+        Protected::open()
+    }
+
+    fn save_sign_in(
+        &self,
+        provider: &str,
+        label: &str,
+        key: &Credential,
+    ) -> Result<Credential, String> {
+        let mut store = self.sign_in_store();
+        store
+            .change(provider, Change::Add(label, key, false))
+            .map_err(|e| e.0)?;
+        let failed = |why: &str| {
+            format!(
+                "Saved {provider} account {label}. Activation failed: {why}. Account not in use."
+            )
+        };
+        // Add assigns the first default. Removing a default can also leave
+        // a nonempty account list without one.
+        let accounts = store
+            .accounts(provider)
+            .map_err(|_| failed("Could not read saved accounts"))?;
+        if !accounts.iter().any(|a| a.default) {
+            store
+                .change(provider, Change::Use(label))
+                .map_err(|_| failed("Could not set the default account"))?;
+        }
+        // Use the stored ID and revision for dispatch and grant renewal.
+        store
+            .named(provider, label)
+            .map_err(|_| failed("Could not load the saved account"))
+    }
+
+    /// Only the UI commits a sign-in. Withdrawing a browser operation drops its result.
+    pub(super) fn complete_sign_in(
+        &mut self,
+        provider: &str,
+        label: &str,
+        key: Credential,
+        line: String,
+        transcript: &mut Vec<Entry>,
+    ) {
+        let result = match self.save_sign_in(provider, label, &key) {
+            Err(reason) => reason,
+            Ok(key) if self.chat.history().is_empty() => {
+                self.finish_sign_in(provider, label, key, true)
+            }
+            Ok(key) => {
+                self.panel = Some(Panel::Account {
+                    drawn: PromptFrame::Pending,
+                    just_saved: true,
+                    line,
+                    provider: provider.into(),
+                    label: label.into(),
+                    key,
+                    confirm: false,
+                });
+                return;
+            }
+        };
+        transcript.push(Entry::Submitted {
+            line,
+            result: vec![result],
+        });
+    }
+
+    fn finish_sign_in(
+        &mut self,
+        provider: &str,
+        label: &str,
+        key: Credential,
+        accepted: bool,
+    ) -> String {
+        let saved = format!("Saved {provider} account {label}.");
+        if !accepted {
+            return format!("{saved} Account unchanged.");
+        }
+        if let Err(error) = self.chat.select_account(provider, label, key.clone()) {
+            let mut reason = match error {
+                LoginError::Failed { reason, .. } => self.credential_mask().redact(&reason),
+                other => login_failed(other),
+            };
+            // The journal mask intentionally permits short words in ordinary prose.
+            // A connection failure can quote even a short input verbatim.
+            let grant = key.authorization.as_deref();
+            for secret in [
+                Some(key.secret()),
+                grant.and_then(|g| g["access_token"].as_str()),
+                grant.and_then(|g| g["refresh_token"].as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            {
+                reason = reason.replace(secret, "<token>");
+            }
+            if reason.contains('@') || reason.contains(char::is_control) {
+                reason = "The provider refused the connection".into();
+            }
+            let reason = reason.trim_end_matches('.');
+            return format!("{saved} Activation failed: {reason}. Account not in use.");
+        }
+        self.effort.refresh(provider, Default::default());
+        if self
+            .chat
+            .active()
+            .is_some_and(|model| model.provider == provider)
+        {
+            self.effort.clear();
+        }
+        self.settle();
+        self.after_sign_in(provider);
+        format!("{saved} Using it for this Session.")
+    }
+
+    pub(super) fn after_sign_in(&mut self, _provider: &str) {}
+
     /// Enter in the key panel: a key, trimmed, is saved and then logged in with. A key that
     /// cannot be saved changes nothing, and its row says so with no word of saving it (ADR 0002).
     fn save_key(&mut self, transcript: &mut Vec<Entry>) {
@@ -4356,18 +4776,13 @@ impl Conversation {
             return;
         }
         if let Some(label) = label {
-            let key = Credential::api_key(key);
-            let result = match Protected::open().change(&provider, Change::Add(&label, &key, false))
-            {
-                Ok(_) => format!(
-                    "Saved {name} account {label}. Use /account {provider} {label} to select it."
-                ),
-                Err(e) => e.0,
-            };
-            transcript.push(Entry::Submitted {
+            self.complete_sign_in(
+                &provider,
+                &label,
+                Credential::api_key(key),
                 line,
-                result: vec![result],
-            });
+                transcript,
+            );
             return;
         }
         let result = match self.chat.save_login(&provider, &Credential::api_key(key)) {
