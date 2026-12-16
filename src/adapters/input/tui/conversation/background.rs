@@ -18,16 +18,7 @@ impl Conversation {
 
     pub(super) fn shells_changed(&mut self, transcript: &mut [Entry]) {
         self.snapshot_shells();
-        self.shell_focus = false;
-        if self.footer_shells.is_empty() {
-            for entry in transcript.iter_mut().rev() {
-                if let Entry::Row(row) = entry {
-                    if row.starts_with("✻ Worked for ") && row.ends_with(STILL_RUNNING) {
-                        row.truncate(row.len() - STILL_RUNNING.len());
-                    }
-                }
-            }
-        }
+        shells_left(&self.footer_shells, &mut self.shell_focus, transcript);
     }
 
     pub(in super::super) fn ask_background_exit(&mut self) -> bool {
@@ -101,13 +92,53 @@ impl Conversation {
             background_panel::Action::Stay => self.refresh_background(Instant::now()),
             background_panel::Action::Close => self.panel = None,
             background_panel::Action::Stop(id) => {
-                if self.actions.as_ref().is_some_and(|(actions, _)| {
-                    actions
-                        .try_lock()
-                        .is_ok_and(|mut actions| actions.stop_shell(&id))
-                }) {
-                    self.panel = None;
-                    self.shells_changed(transcript);
+                let left = self.actions.as_ref().and_then(|(actions, _)| {
+                    let mut actions = actions.try_lock().ok()?;
+                    let ended = actions.stop_shell(&id);
+                    ended.then(|| actions.shells().cloned().collect())
+                });
+                if let Some(left) = left {
+                    stopped(
+                        &mut self.panel,
+                        &mut self.footer_shells,
+                        &mut self.shell_focus,
+                        left,
+                        transcript,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A background command was stopped, by the user in the background panel or by the Model's
+/// TaskStop during a Turn: the background panel closes, the footer counts the commands `left`,
+/// as the Actions list them, and with none left the completion rows lose their tail. A Turn
+/// holds the Actions, so the stop's own list stands for them.
+pub(super) fn stopped(
+    panel: &mut Option<Panel>,
+    footer: &mut Vec<tools::RunningShell>,
+    focus: &mut bool,
+    left: Vec<tools::RunningShell>,
+    transcript: &mut [Entry],
+) {
+    if matches!(panel, Some(Panel::Background(_))) {
+        *panel = None;
+    }
+    // two-shells-120x40.json opens A from the second row after starting A then B.
+    *footer = left.into_iter().rev().collect();
+    shells_left(footer, focus, transcript);
+}
+
+/// The footer's shells changed to `left`: its focus goes, and with none left the completion
+/// rows lose their tail.
+fn shells_left(left: &[tools::RunningShell], focus: &mut bool, transcript: &mut [Entry]) {
+    *focus = false;
+    if left.is_empty() {
+        for entry in transcript.iter_mut().rev() {
+            if let Entry::Row(row) = entry {
+                if row.starts_with("✻ Worked for ") && row.ends_with(STILL_RUNNING) {
+                    row.truncate(row.len() - STILL_RUNNING.len());
                 }
             }
         }

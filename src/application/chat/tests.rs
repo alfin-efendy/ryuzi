@@ -155,6 +155,67 @@ fn short_keys_are_masked_in_flags_fields_and_authorization_examples() {
     );
 }
 
+/// A TaskStop's journal record holds the stopped command masked in both places: in the object
+/// its toolUseResult keeps, and in its result content, that object's JSON text, where the
+/// secret's quotes are escaped.
+#[test]
+fn a_task_stop_record_is_masked_in_its_object_and_in_its_text() {
+    use crate::application::session::{Journal, Recorder, ToolRecord};
+    use crate::application::tools::bash;
+    use crate::domain::action::{Content, ToolResult};
+    use crate::domain::journal::Record;
+    use std::sync::Mutex;
+
+    type Kept = Arc<Mutex<Vec<(Record, Option<serde_json::Value>)>>>;
+    struct Keeping(Kept);
+    impl Journal for Keeping {
+        fn append(&mut self, record: &Record) -> Result<(), String> {
+            self.0.lock().unwrap().push((record.clone(), None));
+            Ok(())
+        }
+
+        fn append_tool(&mut self, record: &Record, detail: ToolRecord<'_>) -> Result<(), String> {
+            let used = match detail {
+                ToolRecord::Stop(value) => Some(value),
+                _ => None,
+            };
+            self.0.lock().unwrap().push((record.clone(), used));
+            Ok(())
+        }
+    }
+
+    let mask = CredentialMask::default();
+    mask.include("openai", &Credential::api_key("short12345"));
+    let kept = Kept::default();
+    let mut recorder = Recorder::new(Box::new(Keeping(kept.clone())));
+    recorder.protect(&mask);
+    let content = bash::stopped("b1", r#"API_KEY="short12345" ./serve.sh"#);
+    let result = ToolResult::ran("stop", content.clone(), None);
+    let used = bash::stop_record(&content, true).unwrap();
+    recorder
+        .tool(
+            &Message::UserBlocks(vec![Content::ToolResult(result)]),
+            ToolRecord::Stop(used),
+        )
+        .unwrap();
+
+    let kept = kept.lock().unwrap();
+    let [(Record::Message(Message::UserBlocks(blocks)), Some(used))] = kept.as_slice() else {
+        panic!("one stop record: {kept:?}");
+    };
+    let masked = r#"API_KEY="<token>" ./serve.sh"#;
+    assert_eq!(used["command"], masked);
+    assert_eq!(
+        used["message"],
+        format!("Successfully stopped task: b1 ({masked})")
+    );
+    let [Content::ToolResult(result)] = blocks.as_slice() else {
+        panic!("one result: {blocks:?}");
+    };
+    assert_eq!(result.content, used.to_string());
+    assert!(!result.content.contains("short12345"));
+}
+
 #[test]
 fn a_configured_key_is_known_even_before_the_provider_connects() {
     let mut f = fixture();

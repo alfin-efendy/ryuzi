@@ -1397,6 +1397,9 @@ pub struct Actions<E: Effects> {
     plan_profile: Option<PathBuf>,
     session: Option<(String, PathBuf)>,
     tasks: Vec<Started>,
+    /// The notifications of background commands whose ends were taken up before they could be
+    /// delivered ([`Actions::take_up_ends`]), in the order they ended.
+    taken: std::collections::VecDeque<Notification>,
 }
 
 #[cfg(test)]
@@ -1577,6 +1580,7 @@ impl<E: Effects> Actions<E> {
             plan_profile: None,
             session: None,
             tasks: Vec::new(),
+            taken: Default::default(),
         }
     }
 
@@ -1687,9 +1691,10 @@ impl<E: Effects> Actions<E> {
         }
     }
 
-    /// Whether a background command the Actions started is still running.
+    /// Whether a background command the Actions started is still running, or ended with its
+    /// notification still to deliver ([`Actions::take_up_ends`]).
     pub fn running(&self) -> bool {
-        !self.tasks.is_empty()
+        !self.tasks.is_empty() || !self.taken.is_empty()
     }
 
     pub fn shell_count(&self) -> usize {
@@ -1780,12 +1785,15 @@ impl<E: Effects> Actions<E> {
     /// The notification of a background command that ended: the prompt its end sends, and its
     /// summary. With `stop`, waits for one while any runs, until `stop` says the wait is over, as
     /// print mode's Ctrl+C does: then none is returned, and the commands still running end with
-    /// the Actions.
+    /// the Actions. The ends taken up already ([`Actions::take_up_ends`]) come first.
     pub fn notification(&mut self, stop: Option<&dyn Fn() -> bool>) -> Option<Notification> {
         let stopped = || stop.is_some_and(|stop| stop());
         loop {
             if stopped() {
                 return None;
+            }
+            if let Some(taken) = self.taken.pop_front() {
+                return Some(taken);
             }
             let wait = stop.filter(|_| self.running()).map(|_| WAIT_STEP);
             let Some((id, code)) = self.effects.ended_task(wait) else {
@@ -1833,6 +1841,16 @@ impl<E: Effects> Actions<E> {
         std::iter::from_fn(|| self.notification(None))
             .map(|notification| notification.notice)
             .collect()
+    }
+
+    /// Takes up the ends of the background commands that already ended, as the Turn does between
+    /// its steps ([`Actions::ended_within_turn`]), so that none is held as running any more. Their
+    /// notifications are kept, in order, for [`Actions::notification`] to deliver where it
+    /// delivers any: the Turn's next request, or the notification Turn once the Turn has ended.
+    fn take_up_ends(&mut self) {
+        let mut taken = std::mem::take(&mut self.taken);
+        taken.extend(std::iter::from_fn(|| self.notification(None)));
+        self.taken = taken;
     }
 
     /// The policy and places calls are judged against, shared with whoever shows or changes them
@@ -2546,13 +2564,15 @@ impl<E: Effects> Actions<E> {
         }
         // TaskStop checks its input and looks its task up before its permission decision, so an
         // ID that names no task is refused without a question and lists no denial
-        // (fixtures/background/bg-unknown-stop-print.json).
+        // (fixtures/background/bg-unknown-stop-print.json). A command that has ended is no task
+        // even before the Turn takes its end up (bk-stop-ended-print.json).
         if name == bash::STOP.name {
             let id = match bash::stop_target(&call.input) {
                 Ok(id) => id,
                 Err(Some(text)) => return refused(text.into()),
                 Err(None) => return invalid(),
             };
+            self.take_up_ends();
             if self.stoppable(id).is_none() {
                 return refused(bash::no_task(id));
             }
@@ -8452,7 +8472,7 @@ mod tests {
                 }
                 Ok(())
             },
-            &mut |_, _| None,
+            &mut |_, _, _| None,
         )
         .unwrap();
         assert_eq!(
@@ -8481,6 +8501,81 @@ mod tests {
         assert!(matches!(last.last(), Some(Message::UserBlocks(_))));
         assert!(!format!("{last:?}").contains("task-notification"));
         assert!(!actions.running());
+    }
+
+    /// A TaskStop for a command that has ended, its end not yet taken up by the Turn, finds no
+    /// task before its permission decision: under an ask rule naming TaskStop it gets the error
+    /// that no task has its ID, with no question and no denial
+    /// (fixtures/background/bk-stop-ended-print.json), and the command's notification still comes
+    /// with the Turn's next request, after the round's results.
+    #[test]
+    fn a_task_stop_for_an_ended_command_finds_no_task_and_its_notification_still_comes() {
+        use crate::domain::permission::Kind;
+        let launch = Launch {
+            allow: vec![Rule::parse("Bash").unwrap()],
+            ..Launch::default()
+        };
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        actions
+            .judged()
+            .policy
+            .add(Kind::Ask, Rule::parse("TaskStop").unwrap(), Source::Local);
+        let start = call(
+            "t1",
+            "Bash",
+            r#"{"command":"sleep 1","description":"BK_QUICK","run_in_background":true}"#,
+        );
+        // The background command ends while this one runs (Memory::bash), in the stop's round.
+        let quick = call("t2", "Bash", r#"{"command":"true"}"#);
+        let mut replies = [
+            reply(vec![Content::ToolUse(start)], "tool_use"),
+            reply(
+                vec![
+                    Content::ToolUse(quick),
+                    Content::ToolUse(task_stop(r#"{"task_id":"b1"}"#)),
+                ],
+                "tool_use",
+            ),
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+        ]
+        .into_iter()
+        .collect::<std::collections::VecDeque<_>>();
+        let mut sent = Vec::new();
+        let turn = run_with_hooks(
+            &mut actions,
+            &[Message::User("Start it, then stop it.".into())],
+            &mut |request| {
+                if let TurnRequest::Conversation(messages, _) = request {
+                    sent.push(messages.to_vec());
+                }
+                Ok(replies.pop_front().unwrap())
+            },
+            &mut |_, _| panic!("nothing is asked"),
+            &mut |_, _| {},
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+            &mut |_, _, _| None,
+        )
+        .unwrap();
+        assert!(turn.denials.is_empty());
+        assert!(actions.effects.stops.is_empty());
+        assert_eq!(sent.len(), 3);
+        let last = sent.last().unwrap();
+        let [.., Message::UserBlocks(results), Message::System(notice)] = last.as_slice() else {
+            panic!("the round's results, then the notification: {last:?}");
+        };
+        assert_eq!(
+            results.last(),
+            Some(&Content::ToolResult(ToolResult::not_run(
+                "stop",
+                "<tool_use_error>No task found with ID: b1</tool_use_error>"
+            )))
+        );
+        assert!(notice.contains("<task-id>b1</task-id>\n<tool-use-id>t1</tool-use-id>"));
+        assert!(notice.contains("Background command \"BK_QUICK\" completed (exit code 0)"));
+        assert!(!actions.running());
+        assert_eq!(actions.notification(None), None);
     }
 
     /// r-home-unset has a Windows profile but no explicit HOME for Bash.

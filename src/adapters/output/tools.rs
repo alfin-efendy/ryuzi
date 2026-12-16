@@ -42,6 +42,8 @@ pub struct Local {
     move_writer: Option<MoveWriter>,
     #[cfg(test)]
     on_plan_open: Option<fn(&Path)>,
+    #[cfg(test)]
+    after_settled: Option<AfterSettled>,
     bash: Option<PathBuf>,
     shell_home: Option<String>,
     pages: Pages,
@@ -68,14 +70,21 @@ pub type AfterOutput = Box<dyn FnOnce(&mut Child) + Send>;
 #[cfg(test)]
 type MoveWriter = Box<dyn FnOnce(&Task, fs::File) -> Box<dyn Write + Send> + Send>;
 
+/// Runs on a background command's thread once its end is settled, with whether the stop settled
+/// it, before the thread writes that end.
+#[cfg(test)]
+type AfterSettled = Box<dyn FnOnce(bool) + Send>;
+
 /// A background command's ID and exit code, once it ended.
 type Ended = (String, i32);
 
-/// A background command: its ID, its job, and the thread that waits for it and writes its end.
+/// A background command: its ID, its job, the thread that waits for it and writes its end, and
+/// whether its end is settled. The stop and the thread each set `settled` once and read what it
+/// held: the first to set it decides whether the command was stopped or ended by itself.
 struct Running {
     id: String,
     job: Arc<job::Job>,
-    stopped_by_user: Arc<AtomicBool>,
+    settled: Arc<AtomicBool>,
     thread: JoinHandle<()>,
 }
 
@@ -98,6 +107,8 @@ impl Local {
             move_writer: None,
             #[cfg(test)]
             on_plan_open: None,
+            #[cfg(test)]
+            after_settled: None,
             pages: Pages::new(var("SSL_CERT_FILE").map(PathBuf::from)),
             shell_home: var("HOME"),
             bash: find_bash(var),
@@ -149,12 +160,19 @@ impl Local {
         background::keep_job(job.handle());
         let ended = self.ends.clone();
         let (id, waiting) = (task.id.clone(), job.clone());
-        let stopped_by_user = Arc::new(AtomicBool::new(false));
-        let stopped = stopped_by_user.clone();
+        let settled = Arc::new(AtomicBool::new(false));
+        let stopped = settled.clone();
+        #[cfg(test)]
+        let after_settled = self.after_settled.take();
         let thread = thread::spawn(move || {
             let copy = thread::spawn(copy);
             let code = child.wait().ok().and_then(exit_code);
-            let killed = stopped.load(Ordering::Relaxed);
+            // Settled before by `stop_task`: the stop ended the command, and its end is not sent.
+            let killed = stopped.swap(true, Ordering::AcqRel);
+            #[cfg(test)]
+            if let Some(hook) = after_settled {
+                hook(killed);
+            }
             waiting.end();
             let code = code.unwrap_or(1);
             if let Ok(mut out) = copy.join() {
@@ -164,12 +182,14 @@ impl Local {
                     let _ = write!(out, "\n[exited with code {code}]\n");
                 }
             }
-            let _ = ended.send((id, code));
+            if !killed {
+                let _ = ended.send((id, code));
+            }
         });
         self.tasks.push(Running {
             id: task.id.clone(),
             job,
-            stopped_by_user,
+            settled,
             thread,
         });
     }
@@ -793,10 +813,10 @@ impl Effects for Local {
             return false;
         };
         let task = &self.tasks[at];
-        if task.job.handle() == 0 || task.thread.is_finished() {
+        // Settled before by its thread: the command ended by itself, and that end is sent.
+        if task.job.handle() == 0 || task.settled.swap(true, Ordering::AcqRel) {
             return false;
         }
-        task.stopped_by_user.store(true, Ordering::Relaxed);
         task.job.end();
         self.join_task(at);
         true
@@ -1317,6 +1337,71 @@ mod tests {
         assert!(local.stop_task(&stopped.id));
         // fixtures/background/shell-no-output-and-stop-120x40.json, pn-tasks expected.files
         assert_eq!(fs::read(stopped.file).unwrap(), b"\n[killed]\n");
+    }
+
+    /// Starts `command` in the background, `hook` running on its thread once its end is settled.
+    #[cfg(windows)]
+    fn settled_task(local: &mut Local, cwd: &Path, command: &str, hook: AfterSettled) -> Task {
+        local.after_settled = Some(hook);
+        let shell = ShellCommand {
+            command,
+            cwd,
+            timeout: Duration::from_secs(10),
+            interactive: None,
+        };
+        local.start_task(&shell, "session").unwrap()
+    }
+
+    /// A stop, the TaskStop's or the panel's, that settles a running command before its own end
+    /// does is what ends it: the stop reports it stopped, the file ends with the stop's mark, and
+    /// no end is sent, so no completion notification follows.
+    #[cfg(windows)]
+    #[test]
+    fn a_stop_settled_first_stops_the_command_and_sends_no_end() {
+        let scratch = Scratch::new("task-stop-first");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let (settled, by) = mpsc::channel();
+        let hook = Box::new(move |killed: bool| settled.send(killed).unwrap());
+        let task = settled_task(&mut local, &scratch.0, "sleep 10", hook);
+        assert!(local.stop_task(&task.id));
+        // The stop joined the thread, which found the end settled by the stop.
+        assert_eq!(by.try_recv(), Ok(true));
+        assert_eq!(fs::read(&task.file).unwrap(), b"\n[killed]\n");
+        assert!(local.tasks.is_empty());
+        assert_eq!(local.ended_task(None), None);
+        assert!(!local.stop_task(&task.id));
+    }
+
+    /// A command whose own end is settled first, its thread held before it writes that end, is
+    /// not stopped: the stop, the TaskStop's or the panel's, reports false and leaves it, and the
+    /// end is written and sent as any end is, which its completion notification comes from.
+    #[cfg(windows)]
+    #[test]
+    fn an_end_settled_first_is_not_stopped_and_its_end_is_sent() {
+        let scratch = Scratch::new("task-end-first");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let (settled, by) = mpsc::channel();
+        let (release, held) = mpsc::channel::<()>();
+        let hook = Box::new(move |killed: bool| {
+            settled.send(killed).unwrap();
+            let _ = held.recv_timeout(Duration::from_secs(10));
+        });
+        let task = settled_task(&mut local, &scratch.0, "printf last; exit 3", hook);
+        assert_eq!(by.recv_timeout(Duration::from_secs(10)), Ok(false));
+        assert!(!local.stop_task(&task.id));
+        assert_eq!(local.tasks.len(), 1);
+        release.send(()).unwrap();
+        assert!(!local.stop_task(&task.id));
+        assert_eq!(
+            local.ended_task(Some(Duration::from_secs(10))),
+            Some((task.id.clone(), 3))
+        );
+        assert_eq!(
+            fs::read(&task.file).unwrap(),
+            b"last\n[exited with code 3]\n"
+        );
+        assert!(local.tasks.is_empty());
+        assert_eq!(local.ended_task(None), None);
     }
 
     #[test]

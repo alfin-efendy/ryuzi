@@ -619,6 +619,17 @@ impl Recorder {
             }
             ToolRecord::Stop(mut value) => {
                 protect_input(None, &mut value, &self.mask);
+                // A stop's result is its object's JSON text, where a quoted secret is escaped
+                // out of the mask's reach: it is kept as the masked object's text instead.
+                if let (true, Record::Message(Message::UserBlocks(blocks))) =
+                    (value.is_object(), &mut record)
+                {
+                    for block in blocks {
+                        if let Content::ToolResult(result) = block {
+                            result.content = value.to_string();
+                        }
+                    }
+                }
                 ToolRecord::Stop(value)
             }
             ToolRecord::Loaded(skill, decision) => {

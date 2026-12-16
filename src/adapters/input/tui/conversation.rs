@@ -2119,6 +2119,8 @@ enum Event {
     },
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(String, Vec<String>),
+    /// A TaskStop call ended a background command; the background commands still running.
+    Stopped(Vec<tools::RunningShell>),
     TakePrompts(Sender<Result<Vec<Content>, String>>),
     /// The journal could not record the prompt, which was not sent; why.
     Unrecorded(String),
@@ -5917,6 +5919,16 @@ impl Conversation {
         // close_results guarantees that every committed result has already
         // queued its Answered event. Never wait for another worker event.
         while let Ok(event) = running.events.try_recv() {
+            if let Event::Stopped(left) = event {
+                background::stopped(
+                    &mut self.panel,
+                    &mut self.footer_shells,
+                    &mut self.shell_focus,
+                    left,
+                    transcript,
+                );
+                continue;
+            }
             running.tool_event(
                 event,
                 Instant::now(),
@@ -6421,6 +6433,13 @@ impl Conversation {
                     self.unrecorded(&why, transcript);
                     return true;
                 }
+                Event::Stopped(left) => background::stopped(
+                    &mut self.panel,
+                    &mut self.footer_shells,
+                    &mut self.shell_focus,
+                    left,
+                    transcript,
+                ),
                 Event::End {
                     result,
                     request_failed,
@@ -8531,8 +8550,7 @@ fn start(
                                 }
                             }
                             Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
-                            // The background panel reads the Session's commands as they are.
-                            Step::Stopped(_) => return,
+                            Step::Stopped(stopped) => Event::Stopped(stopped.running.clone()),
                             Step::TakePrompts(prompts) => {
                                 let (reply, waiting) = mpsc::channel();
                                 if steps.send(Event::TakePrompts(reply)).is_ok() {

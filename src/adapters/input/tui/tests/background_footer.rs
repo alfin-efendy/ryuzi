@@ -452,6 +452,60 @@ fn stop_task() {
     assert_eq!(record.provider.requests().len(), 2);
 }
 
+/// The Model's TaskStop in a later Turn, of the background command an earlier Turn started, is
+/// shown as the panel's stop is (stop_task above): while the Turn still runs, no shell is left in
+/// the footer nor to manage, and the earlier Turn's completion row loses its tail; the stopped
+/// command sends no notification.
+#[test]
+fn task_stop_in_a_later_turn() {
+    let mut boot = Boot::default();
+    let mut input = serde_json::Map::new();
+    input.insert("task_id".into(), TASK.into());
+    let stop = Content::ToolUse(ToolUse {
+        id: "stop".into(),
+        name: "TaskStop".into(),
+        input,
+    });
+    let replies = vec![background_calls(1), text("Started."), vec![stop]];
+    let (provider, release) = anthropic().turns(replies).gated(&["Stopped."]);
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        allow_bash(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    shell.prompt("Start background work.");
+    let tail = |shell: &Shell<'_>| {
+        shell.screen().iter().any(|row| {
+            row.starts_with("✻ Worked for ") && row.ends_with(" · 1 shell still running")
+        })
+    };
+    assert!(tail(&shell));
+    shell.enter("Stop it.");
+    shell.wait(|_| record.provider.requests().len() == 4);
+    shell.tick(Instant::now());
+    assert!(shell.conversation.turn_running());
+    assert!(!tail(&shell));
+    let none = footer(ONE, 1)
+        .replace(" · 1 shell", "")
+        .replace(" · ↓ to manage", "");
+    assert_eq!(shell.screen()[39], none);
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[39], none);
+    assert!(!shell.conversation.modal());
+    // The held reply's text, its block's end and its message's end follow.
+    drop(release);
+    shell.wait(|s| !s.conversation.busy());
+    let screen = shell.screen();
+    assert!(screen.iter().any(|row| row == "● Stopped."));
+    assert!(!screen.iter().any(|row| row.contains("still running")));
+    assert!(!screen[39].contains(" shell"));
+    assert_eq!(record.provider.requests().len(), 4);
+}
+
 #[test]
 fn focus_escape() {
     let mut boot = Boot::default();
