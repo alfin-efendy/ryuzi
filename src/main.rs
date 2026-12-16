@@ -45,6 +45,10 @@ fn main() -> ExitCode {
             Ok(message) => cli::answer(&message),
             Err(message) => cli::refuse(&message, 1),
         },
+        Ok(Invocation::Usage(words)) => match adapters::input::accounts::usage(&words) {
+            Ok((message, status)) => cli::answer_with(&message, status),
+            Err(message) => cli::refuse(&message, 1),
+        },
         Ok(Invocation::Accounts(words)) => match adapters::input::accounts::run(&words) {
             Ok(message) => cli::answer(&message),
             Err(message) => cli::refuse(&message, 1),

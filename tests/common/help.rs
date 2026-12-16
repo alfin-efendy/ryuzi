@@ -117,6 +117,22 @@ pub fn with_ryuzi_identity(lines: &[String], columns: usize) -> Vec<String> {
     }
     assert_eq!(replaced, spans.len(), "identity spans replaced");
     assert_eq!(decided, DECIDED.len(), "decided rows replaced");
+    // Usage is Ryuzi's own command, after update in the recorded list.
+    let mut description = wrap(
+        "Show the quota of the signed-in subscription accounts",
+        columns - column,
+    )
+    .into_iter();
+    if beside {
+        out.push(format!(
+            "  {:<TERM_WIDTH$}  {}",
+            "usage",
+            description.next().unwrap()
+        ));
+    } else {
+        out.push("  usage".to_owned());
+    }
+    out.extend(description.map(|line| format!("{continuation}{line}")));
     out
 }
 

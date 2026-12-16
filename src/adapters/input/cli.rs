@@ -31,6 +31,7 @@ const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
 pub enum Invocation {
     Mcp(mcp::Command),
     Accounts(Vec<String>),
+    Usage(Vec<String>),
     Combo(Vec<String>),
     /// The version line, followed with `verbose` by the build commit line.
     Version {
@@ -344,13 +345,17 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["combo", rest @ ..]) => Ok(Invocation::Combo(
             rest.iter().map(|arg| arg.to_string()).collect(),
         )),
+        // Ryuzi's own command for subscription usage and reset credits.
+        Some(["usage", rest @ ..]) => Ok(Invocation::Usage(
+            rest.iter().map(|arg| arg.to_string()).collect(),
+        )),
         Some(["auth", "status"] | ["auth", "status", "--json"]) => {
             Ok(Invocation::AuthStatus { text: false })
         }
         Some(["auth", "status", "--text"]) => Ok(Invocation::AuthStatus { text: true }),
         Some(
-            ["auth", words @ ("login" | "use" | "rename" | "move" | "accounts" | "setup" | "quota"
-            | "reset-credit" | "models" | "test"), rest @ ..],
+            ["auth", words
+            @ ("login" | "use" | "rename" | "move" | "accounts" | "setup" | "models" | "test"), rest @ ..],
         ) => Ok(Invocation::Accounts(
             std::iter::once(*words)
                 .chain(rest.iter().copied())

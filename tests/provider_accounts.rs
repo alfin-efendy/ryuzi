@@ -6,6 +6,95 @@ use std::io::Write;
 use std::process::Stdio;
 
 #[test]
+fn usage_replaces_both_auth_commands() {
+    let dirs = FreshDirs::new();
+    let run = |args: &[&str]| {
+        dirs.command(args)
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .output()
+            .unwrap()
+    };
+    for name in ["quota", "reset-credit", "unknown"] {
+        let out = run(&["auth", name, "openai", "--account", "work"]);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        assert_eq!(out.stderr, b"ryuzi: unsupported invocation\n");
+    }
+    for (args, expected) in [
+        (&["usage"][..], "No signed-in subscription accounts.\n"),
+        (&["usage", "--json"], "[]\n"),
+    ] {
+        let out = run(args);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(out.stdout, expected.as_bytes());
+        assert!(out.stderr.is_empty());
+    }
+    for (p, error) in [
+        ("missing", "Unknown provider: missing"),
+        ("openai", "Unknown account."),
+    ] {
+        let out = run(&["usage", p, "--account", "work"]);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), error);
+    }
+}
+
+#[test]
+fn usage_keeps_unreadable_accounts_in_provider_order_and_can_open_settings() {
+    use serde_json::json;
+    let dirs = FreshDirs::new();
+    let profile = dirs.dir("config");
+    // Only metadata is readable. No grant can be sent to a live service.
+    let account = |label: &str| {
+        json!({
+            "accounts": [{"id": "internal", "method": "plan", "label": label}],
+            "default": "internal"
+        })
+    };
+    let data = json!({
+        "antigravity": account("A"),
+        "openai": account("Work.B"),
+        "anthropic": account("Z")
+    });
+    std::fs::write(profile.join("credentials.json"), data.to_string()).unwrap();
+    let run = |args: &[&str], status| {
+        let out = dirs
+            .command(args)
+            .env("RYUZI_CONFIG_DIR", profile)
+            .env("RYUZI_NO_BROWSER", "1")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status));
+        assert!(out.stderr.is_empty());
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert_eq!(
+        run(&["usage"], 1),
+        "anthropic subscription · Z\nunavailable\n\nopenai subscription · Work.B\nunavailable\n\nantigravity subscription · A\nunavailable\n"
+    );
+    let text = run(&["usage", "openai", "--account", "Work.B", "--json"], 1);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&text).unwrap(),
+        json!([{"provider":"openai","label":"Work.B","active":true,"windows":[]}])
+    );
+    let opened = run(
+        &[
+            "usage",
+            "reset-credit",
+            "openai",
+            "--account",
+            "Work.B",
+            "--open",
+        ],
+        0,
+    );
+    assert!(opened.starts_with("https://chatgpt.com/settings/usage\n"));
+    assert!(opened.ends_with(
+        "for Work.B. Review and confirm any available reset there. Ryuzi did not spend a credit.\n"
+    ));
+}
+
+#[test]
 fn account_precedence_and_combo_identity_survive_relaunch() {
     let dirs = FreshDirs::new();
     let mock = MockProvider::start(dirs.harness(), "accepted");
@@ -74,7 +163,7 @@ fn account_precedence_and_combo_identity_survive_relaunch() {
     )
     .contains("label"));
     assert!(run(
-        &["auth", "reset-credit", "openai", "--account", "work"],
+        &["usage", "reset-credit", "openai", "--account", "work"],
         "",
         "",
         false
@@ -238,7 +327,7 @@ fn quota_is_scoped_to_saved_account_revision_and_model_and_drives_combo() {
         &["-p", "hi", "--model", "openai::alpha", "--account", "first"],
         "",
     );
-    let quota = ["auth", "quota", "openai", "--account", "first"];
+    let quota = ["usage", "openai", "--account", "first"];
     // A positive observation ages out, but confirmed exhaustion lasts until reset.
     let path = dirs.dir("config").join("rate-limits.json");
     let mut data: serde_json::Value =
@@ -265,7 +354,7 @@ fn quota_is_scoped_to_saved_account_revision_and_model_and_drives_combo() {
     );
     run(&["-p", "hi", "--model", "combo::smart"], "");
     worker.join().unwrap();
-    assert!(run(&["auth", "quota", "openai", "--account", "second"], "").contains("8/10 requests"));
+    assert!(run(&["usage", "openai", "--account", "second"], "").contains("8/10 requests"));
     run(
         &["auth", "login", "openai", "--account", "first", "--replace"],
         "dummy-provider-new\n",
@@ -438,7 +527,7 @@ fn subscription_login_opens_first_party_oauth_and_respects_denial() {
     }
     let out = dirs
         .command(&[
-            "auth",
+            "usage",
             "reset-credit",
             "openai",
             "--account",

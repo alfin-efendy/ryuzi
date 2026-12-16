@@ -1218,10 +1218,7 @@ impl Composer {
         if command
             .as_ref()
             .is_none_or(|command| command.file.is_none())
-            && matches!(
-                name,
-                "setup" | "account" | "quota" | "combo" | "models" | "test" | "reset-credit"
-            )
+            && matches!(name, "setup" | "account" | "combo" | "models" | "test")
         {
             let action = Effect::AccountCommand(text.to_owned());
             self.draft.clear();
@@ -2646,6 +2643,37 @@ mod tests {
                 effect, Effect::SubmitCommand(Invocation { command: selected, .. }) if selected == &command
             )),
             "{effects:?}"
+        );
+    }
+
+    #[test]
+    fn reset_credit_is_an_unknown_command() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/reset-credit", start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("/reset-credit".into()),
+                Effect::Transcript(Entry::Notice("Unknown command: /reset-credit".into()))
+            ]
+        );
+    }
+
+    #[test]
+    fn quota_is_an_unknown_command() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/quota openai x", start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("/quota openai x".into()),
+                Effect::Transcript(Entry::Notice(
+                    "Unknown command: /quota. Did you mean /quit?".into()
+                )),
+                Effect::Transcript(Entry::Notice("Args from unknown skill: openai x".into()))
+            ]
         );
     }
 

@@ -1,12 +1,16 @@
 //! Account management for the terminal. Secrets never come from arguments.
-use crate::adapters::output::credentials::{Change, Protected};
+use crate::adapters::output::credentials::{Account, Change, Protected};
+use crate::adapters::output::plan;
 use crate::application::chat::Credential;
+use crate::application::combo::QuotaSnapshot;
 use crate::application::retry::Interrupt;
 use crossterm::{
     event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
     terminal,
 };
+use serde_json::json;
 use std::io::{self, IsTerminal, Write};
+use time::OffsetDateTime;
 
 fn prompt(label: &str, secret: bool) -> Result<String, String> {
     let tty = io::stdin().is_terminal();
@@ -143,10 +147,7 @@ pub const ANTIGRAVITY_ACCESS: &str =
     "Antigravity sign-in uses the oauth method. Run ryuzi auth login antigravity --method oauth.";
 
 pub fn run(args: &[String]) -> Result<String, String> {
-    run_until(args, &Interrupt::default())
-}
-
-pub(super) fn run_until(args: &[String], stop: &Interrupt) -> Result<String, String> {
+    let stop = &Interrupt::default();
     let words: Vec<_> = args.iter().map(String::as_str).collect();
     if words == ["setup"] {
         let p = prompt(
@@ -210,11 +211,7 @@ pub(super) fn run_until(args: &[String], stop: &Interrupt) -> Result<String, Str
         args.extend_from_slice(rest);
         return crate::adapters::output::catalog::run(p, &args);
     }
-    match *p {
-        "anthropic" | "openai" | "antigravity" => {}
-        "opencode-free" => return Err("OpenCode Free does not use a saved account.".into()),
-        _ => return Err(format!("Unknown provider: {p}")),
-    }
+    check_provider(p)?;
     let mut store = Protected::open();
     let key;
     let change = match (*op, rest) {
@@ -304,62 +301,6 @@ pub(super) fn run_until(args: &[String], stop: &Interrupt) -> Result<String, Str
             };
             Change::Add(label, &key, replace)
         }
-        ("quota" | "reset-credit", ["--account", label, "--open"]) if *p == "openai" => {
-            let rows = store.accounts(p).map_err(|e| e.0)?;
-            let row = rows
-                .iter()
-                .find(|r| r.label == *label)
-                .ok_or("Unknown account.")?;
-            if row.method != "oauth" && row.method != "plan" {
-                return Err("Usage settings require a Codex subscription account.".into());
-            }
-            crate::adapters::output::loopback::browser("https://chatgpt.com/settings/usage")?;
-            return Ok(format!("Opened ChatGPT usage settings. Check the browser account and workspace for {label}. Review and confirm any available reset there. Ryuzi did not spend a credit.\n"));
-        }
-        ("reset-credit", ["--account", label, "--confirm", choice]) if *p == "openai" => {
-            let saved = store.named(p, label).map_err(|e| e.0)?;
-            if !saved.is_plan() {
-                return Err("A Codex subscription grant is required. No credit was spent.".into());
-            }
-            let key = store.plan_key(p, &saved, stop)?;
-            if stop.is_set() {
-                return Err("Cancelled.".into());
-            }
-            return crate::adapters::output::plan::redeem(&key, choice)
-                .map(|report| format!("Codex account {label}\n{report}"));
-        }
-        ("quota", ["--account", label]) | ("reset-credit", ["--account", label]) => {
-            let row = store
-                .accounts(p)
-                .map_err(|e| e.0)?
-                .into_iter()
-                .find(|a| a.label == *label)
-                .ok_or("Unknown account.")?;
-            if row.method == "plan" {
-                if *op == "reset-credit" && *p != "openai" {
-                    return Err("Reset credits require a Codex subscription.".into());
-                }
-                let saved = store.named(p, label).map_err(|e| e.0)?;
-                let key = store.plan_key(p, &saved, stop)?;
-                let report = crate::adapters::output::plan::quota(p, &key, stop)?;
-                let help = if *op == "reset-credit" {
-                    format!("\nNo credit was spent. To redeem one listed reset for {label}, append --confirm CHOICE to this command.\n")
-                } else {
-                    String::new()
-                };
-                return Ok(format!("{p} subscription · {label}\n{report}{help}"));
-            }
-            if *op == "quota" {
-                let key = store.named(p, label).map_err(|e| e.0)?;
-                return Ok(crate::adapters::output::quota::report(p, label, &key));
-            }
-            if row.method == "oauth" {
-                return Err(format!("Direct redemption is unavailable. No credit was spent. To review available resets for {label}, append --open or visit https://chatgpt.com/settings/usage and confirm the account and workspace."));
-            }
-            return Err(
-                "API key accounts do not expose subscription quota or reset credits.".into(),
-            );
-        }
         _ => {
             return Err(
                 "Invalid account command. Use ryuzi auth accounts PROVIDER to list accounts."
@@ -369,4 +310,297 @@ pub(super) fn run_until(args: &[String], stop: &Interrupt) -> Result<String, Str
     };
     store.change(p, change).map_err(|e| e.0)?;
     list(p)
+}
+
+fn check_provider(provider: &str) -> Result<(), String> {
+    match provider {
+        "anthropic" | "openai" | "antigravity" => Ok(()),
+        "opencode-free" => Err("OpenCode Free does not use a saved account.".into()),
+        _ => Err(format!("Unknown provider: {provider}")),
+    }
+}
+
+pub(super) fn subscriptions(mut accounts: Vec<Account>) -> Vec<Account> {
+    accounts.retain(|account| account.method == "plan");
+    accounts.sort_by(|a, b| a.label.cmp(&b.label));
+    accounts
+}
+
+pub(super) fn window_labels(provider: &str) -> [&'static str; 2] {
+    match provider {
+        "openai" => ["Codex primary", "Codex secondary"],
+        "antigravity" => ["Antigravity session", "Antigravity weekly"],
+        _ => ["Claude 5 hour", "Claude 7 day"],
+    }
+}
+
+fn json_windows(provider: &str, snapshot: QuotaSnapshot) -> Vec<serde_json::Value> {
+    window_labels(provider)
+        .into_iter()
+        .zip([snapshot.session, snapshot.weekly])
+        .filter_map(|(name, window)| {
+            let window = window?;
+            let left = window.remaining?;
+            let resets_at = window.reset_at.map(|at| {
+                let d = OffsetDateTime::from(at);
+                format!(
+                    "{}T{:02}:{:02}:{:02}Z",
+                    d.date(),
+                    d.hour(),
+                    d.minute(),
+                    d.second()
+                )
+            });
+            Some(json!({
+                "name": name,
+                "usedPercent": ((1. - left) * 10000.).round() / 100.,
+                "remainingPercent": (left * 10000.).round() / 100.,
+                "resetsAt": resets_at,
+            }))
+        })
+        .collect()
+}
+
+pub(super) fn codex_key(
+    store: &Protected,
+    label: &str,
+    stop: &Interrupt,
+) -> Result<Credential, String> {
+    let saved = store.named("openai", label).map_err(|e| e.0)?;
+    if !saved.is_plan() {
+        return Err("A Codex subscription grant is required. No credit was spent.".into());
+    }
+    let key = store.plan_key("openai", &saved, stop)?;
+    if stop.is_set() {
+        return Err("Cancelled.".into());
+    }
+    Ok(key)
+}
+
+// Ryuzi's own usage command. Keep provider diagnostics out of the account list.
+pub fn usage(args: &[String]) -> Result<(String, u8), String> {
+    usage_with(
+        args,
+        &Protected::open(),
+        plan::quota,
+        plan::snapshot,
+        plan::redeem,
+    )
+}
+
+fn usage_with(
+    args: &[String],
+    store: &Protected,
+    quota: impl Fn(&str, &Credential, &Interrupt) -> Result<String, String>,
+    snapshot: impl Fn(&str, &Credential) -> Option<QuotaSnapshot>,
+    redeem: impl Fn(&Credential, &str) -> Result<String, String>,
+) -> Result<(String, u8), String> {
+    let stop = &Interrupt::default();
+    let words: Vec<_> = args.iter().map(String::as_str).collect();
+    let words = words.as_slice();
+    if let ["reset-credit", p, "--account", label, rest @ ..] = words {
+        check_provider(p)?;
+        if let ["--confirm", choice] = rest {
+            if *p != "openai" {
+                return Err("Reset credits require a Codex subscription.".into());
+            }
+            let key = codex_key(store, label, stop)?;
+            let report = redeem(&key, choice)?;
+            return Ok((format!("Codex account {label}\n{report}"), 0));
+        }
+        let row = store
+            .accounts(p)
+            .map_err(|e| e.0)?
+            .into_iter()
+            .find(|r| r.label == *label)
+            .ok_or("Unknown account.")?;
+        if *p == "openai" && rest == ["--open"] {
+            if row.method != "oauth" && row.method != "plan" {
+                return Err("Usage settings require a Codex subscription account.".into());
+            }
+            crate::adapters::output::loopback::browser("https://chatgpt.com/settings/usage")?;
+            return Ok((format!("Opened ChatGPT usage settings. Check the browser account and workspace for {label}. Review and confirm any available reset there. Ryuzi did not spend a credit.\n"), 0));
+        }
+        if !rest.is_empty() {
+            return Err(
+                "Invalid account command. Use ryuzi auth accounts PROVIDER to list accounts."
+                    .into(),
+            );
+        }
+        if row.method == "oauth" {
+            return Err(format!("Direct redemption is unavailable. No credit was spent. To review available resets for {label}, append --open or visit https://chatgpt.com/settings/usage and confirm the account and workspace."));
+        }
+        if row.method != "plan" {
+            return Err(
+                "API key accounts do not expose subscription quota or reset credits.".into(),
+            );
+        }
+        if *p != "openai" {
+            return Err("Reset credits require a Codex subscription.".into());
+        }
+        let key = codex_key(store, label, stop)?;
+        let report = quota(p, &key, stop)?;
+        return Ok((format!("{p} subscription · {label}\n{report}\nNo credit was spent. To redeem one listed reset for {label}, append --confirm CHOICE to this command.\n"), 0));
+    }
+
+    let (words, json) = match words {
+        ["--json", rest @ ..] | [rest @ .., "--json"] => (rest, true),
+        _ => (words, false),
+    };
+    let mut selected = Vec::new();
+    match words {
+        [] => {
+            for provider in ["anthropic", "openai", "antigravity"] {
+                let rows = subscriptions(store.accounts(provider).map_err(|e| e.0)?);
+                selected.extend(rows.into_iter().map(|row| (provider, row)));
+            }
+        }
+        [p, "--account", label] => {
+            check_provider(p)?;
+            let account = store
+                .accounts(p)
+                .map_err(|e| e.0)?
+                .into_iter()
+                .find(|a| a.label == *label)
+                .ok_or("Unknown account.")?;
+            selected.push((*p, account));
+        }
+        _ => return Err("Usage: ryuzi usage [PROVIDER --account LABEL] [--json]".into()),
+    }
+    let mut reports = Vec::new();
+    let mut objects = Vec::new();
+    let mut success = false;
+    for (p, account) in selected {
+        let label = account.label;
+        let mut windows = Vec::new();
+        let report = store
+            .by_id(p, &account.id)
+            .map_err(|e| e.0)
+            .and_then(|saved| {
+                if account.method != "plan" {
+                    return Ok(crate::adapters::output::quota::report(p, &label, &saved));
+                }
+                let key = store.plan_key(p, &saved, stop)?;
+                let report = quota(p, &key, stop)?;
+                if json {
+                    windows = json_windows(p, snapshot(p, &key).unwrap_or_default());
+                }
+                Ok(format!("{p} subscription · {label}\n{report}"))
+            });
+        success |= report.is_ok();
+        if json {
+            objects.push(
+                json!({"provider":p,"label":label,"active":account.default,"windows":windows}),
+            );
+        } else {
+            reports.push(
+                report.unwrap_or_else(|_| format!("{p} subscription · {label}\nunavailable\n")),
+            );
+        }
+    }
+    let text = if json {
+        format!("{}\n", json!(objects))
+    } else if reports.is_empty() {
+        "No signed-in subscription accounts.\n".into()
+    } else {
+        reports.join("\n")
+    };
+    Ok((text, u8::from(!success)))
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn usage_reports_and_resets_only_the_selected_subscription() {
+    use crate::adapters::output::{credentials::Dpapi, profile::tests::Scratch};
+    use crate::application::combo::QuotaWindow;
+    use std::cell::Cell;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let scratch = Scratch::new("usage-accounts");
+    let mut store = Protected::at(Some(scratch.0.join("credentials.json")), Dpapi);
+    for label in ["Work.B", "Home"] {
+        let grant = Credential::oauth(
+            json!({
+                "plan_provider": "openai",
+                "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
+                "scope": "openid profile email offline_access",
+                "expires_at": u64::MAX,
+                "access_token": format!("synthetic-{label}"),
+                "refresh_token": "synthetic-refresh",
+            }),
+            None,
+        )
+        .unwrap();
+        store
+            .change("openai", Change::Add(label, &grant, false))
+            .unwrap();
+    }
+    let spent = Cell::new(0);
+    let failed = Cell::new(false);
+    let run = |args: &[&str]| {
+        let args: Vec<_> = args.iter().map(|s| s.to_string()).collect();
+        usage_with(&args, &store, |provider, key, stop| {
+            assert_eq!(provider, "openai");
+            assert!(!stop.is_set());
+            if key.secret() == "synthetic-Home" || failed.get() {
+                return Err("private error".into());
+            }
+            Ok("Codex primary · 25% used · 75% remaining · reset unknown\nchoice offer Codex rate limits (5 hour + weekly) · available · granted unknown · expires unknown\n".into())
+        }, |_, _| Some(QuotaSnapshot {
+            session: Some(QuotaWindow {remaining: Some(0.75), ..Default::default()}),
+            weekly: Some(QuotaWindow {remaining: Some(0.625), reset_at: Some(UNIX_EPOCH + Duration::from_secs(4102444800)), ..Default::default()}),
+            ..Default::default()
+        }), |key, choice| {
+            assert!(key.secret() == "synthetic-Work.B");
+            assert_eq!(choice, "offer");
+            spent.set(spent.get()+1);
+            Ok("Reset credit applied.\n".into())
+        }).unwrap()
+    };
+    let (single, status) = run(&["openai", "--account", "Work.B"]);
+    assert_eq!(status, 0);
+    assert!(single.starts_with("openai subscription · Work.B\nCodex primary"));
+    assert_eq!(
+        run(&[]),
+        (
+            format!("openai subscription · Home\nunavailable\n\n{single}"),
+            0
+        )
+    );
+    let expected = json!({"provider":"openai","label":"Work.B","active":true,"windows":[
+        {"name":"Codex primary","usedPercent":25.0,"remainingPercent":75.0,"resetsAt":null},
+        {"name":"Codex secondary","usedPercent":37.5,"remainingPercent":62.5,"resetsAt":"2100-01-01T00:00:00Z"}
+    ]});
+    let parse = |args: &[&str]| serde_json::from_str::<serde_json::Value>(&run(args).0).unwrap();
+    assert_eq!(
+        parse(&["--json"]),
+        json!([
+            {"provider":"openai","label":"Home","active":false,"windows":[]}, expected
+        ])
+    );
+    assert_eq!(
+        parse(&["openai", "--account", "Work.B", "--json"]),
+        json!([expected])
+    );
+    let list = run(&["reset-credit", "openai", "--account", "Work.B"]);
+    assert_eq!(list, (format!("{single}\nNo credit was spent. To redeem one listed reset for Work.B, append --confirm CHOICE to this command.\n"), 0));
+    assert_eq!(spent.get(), 0);
+    assert_eq!(
+        run(&[
+            "reset-credit",
+            "openai",
+            "--account",
+            "Work.B",
+            "--confirm",
+            "offer"
+        ]),
+        (
+            "Codex account Work.B\nReset credit applied.\n".to_owned(),
+            0
+        )
+    );
+    assert_eq!(spent.get(), 1);
+    failed.set(true);
+    assert_eq!(run(&[]).1, 1);
+    assert_eq!(run(&["--json"]).1, 1);
 }
