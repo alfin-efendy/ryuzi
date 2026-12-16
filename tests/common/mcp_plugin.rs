@@ -440,20 +440,19 @@ fn invalid_names_and_entries_fail_without_launching() {
     let run = stream(Setup::default(), |root| {
         plugin(root, "odd.name", json!({"peer":server(root,"odd",&[])}));
         let mut entries = json!({});
-        for name in ["bad.name", "http", "unknown", "unset", "legacy"] {
+        for name in ["bad.name", "http", "unknown", "unset"] {
             entries[name] = server(root, name, &[]);
         }
         entries["http"]["type"] = json!("http");
         entries["unknown"]["extra"] = json!(true);
         entries["unset"]["env"] = json!({"VALUE":"${RYUZI_MCP_TEST_UNSET}"});
-        entries["legacy"]["env"] = json!({"VALUE":"${CLAUDE_PLUGIN_ROOT}"});
         plugin(root, "valid", entries);
         ["--plugin-dir", "odd.name", "--plugin-dir", "valid"]
             .map(str::to_owned)
             .into()
     });
     assert_eq!(run.stderr(), "");
-    for name in ["odd", "bad.name", "http", "unknown", "unset", "legacy"] {
+    for name in ["odd", "bad.name", "http", "unknown", "unset"] {
         started(&run, name, false);
     }
     let expected: Vec<_> = [
@@ -462,12 +461,28 @@ fn invalid_names_and_entries_fail_without_launching() {
         "valid:http",
         "valid:unknown",
         "valid:unset",
-        "valid:legacy",
     ]
     .map(|name| json!({"name":format!("plugin:{name}"),"source":"plugin","status":"failed"}))
     .into();
     assert_eq!(lines(run.stdout())[0]["mcp_servers"], json!(expected));
     offered(&run, "");
+}
+
+/// The comparator's root variable is accepted after Ryuzi's own (ADR 0046, amended).
+#[test]
+fn comparator_root_variable_starts_the_server() {
+    let run = stream(Setup::default(), |root| {
+        let mut entry = server(root, "legacy", &[]);
+        entry["env"] = json!({"VALUE":"${CLAUDE_PLUGIN_ROOT}"});
+        plugin(root, "valid", json!({"legacy":entry}));
+        ["--plugin-dir", "valid"].map(str::to_owned).into()
+    });
+    assert_eq!(run.stderr(), "");
+    started(&run, "legacy", true);
+    assert_eq!(
+        lines(run.stdout())[0]["mcp_servers"],
+        json!([{"name":"plugin:valid:legacy","source":"plugin","status":"connected"}])
+    );
 }
 
 #[test]
