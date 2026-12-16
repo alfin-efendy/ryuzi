@@ -1,5 +1,9 @@
 //! The /model panel. All choices and effort values come from the caller.
-use super::{keys::Key, wrap};
+use super::{
+    combo_builder::{Action, Builder, Choices},
+    keys::Key,
+    wrap,
+};
 
 pub(super) const MAX_WARNING: &str = "May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.";
 
@@ -9,6 +13,7 @@ pub(super) struct Model {
     pub selector: Option<String>,
     pub label: String,
     pub description: String,
+    pub blocked: bool,
     pub levels: Vec<String>,
     pub current: Option<String>,
     pub default: Option<String>,
@@ -18,6 +23,7 @@ pub(super) enum Decision {
     Cancel,
     Reload,
     Stop,
+    Changed(Action),
     Choose {
         selector: String,
         effort: Option<String>,
@@ -26,6 +32,8 @@ pub(super) enum Decision {
 }
 
 pub(super) struct Picker {
+    combos: Box<Choices>,
+    builder: Option<Box<Builder>>,
     models: Vec<Model>,
     active: Option<usize>,
     focus: usize,
@@ -37,9 +45,10 @@ pub(super) struct Picker {
 }
 
 impl Picker {
-    pub fn new(mut models: Vec<Model>, combos: Vec<Model>, active: Option<usize>) -> Self {
-        models.extend(combos);
+    pub fn new(models: Vec<Model>, combos: Choices, active: Option<usize>) -> Self {
         let mut picker = Self {
+            combos: Box::new(combos),
+            builder: None,
             models,
             active,
             focus: active.unwrap_or(0),
@@ -92,6 +101,27 @@ impl Picker {
         }
     }
 
+    pub fn combo_changed(&mut self, action: Action, active: Option<&str>) {
+        match action {
+            Action::Saved(name) => {
+                let selector = format!("combo::{name}");
+                if let Some(index) = self
+                    .models
+                    .iter()
+                    .position(|m| m.selector.as_ref() == Some(&selector))
+                {
+                    self.focus = index;
+                }
+            }
+            Action::Removed(name) if active == Some(&name) => {
+                self.message = Some(format!(
+                    "Removed {name}. This Session keeps its route until you choose again."
+                ));
+            }
+            _ => {}
+        }
+    }
+
     pub fn restore(&mut self, old: Self) {
         if let Some(row) = old.models.get(old.focus) {
             if let Some(i) = self.models.iter().position(|m| m.selector == row.selector) {
@@ -104,6 +134,9 @@ impl Picker {
     }
 
     pub fn paste(&mut self, text: &str) {
+        if let Some(builder) = &mut self.builder {
+            return builder.paste(text);
+        }
         if let Some(filter) = &mut self.filter {
             filter.extend(text.chars().filter(|c| !c.is_control()));
             self.refocus();
@@ -125,6 +158,14 @@ impl Picker {
     }
 
     pub fn key(&mut self, key: Key) -> Option<Decision> {
+        if let Some(builder) = &mut self.builder {
+            match builder.key(key) {
+                Action::Stay => {}
+                Action::Back => self.builder = None,
+                action => return Some(Decision::Changed(action)),
+            }
+            return None;
+        }
         if self.loading {
             return (key == Key::Esc).then_some(Decision::Stop);
         }
@@ -160,6 +201,21 @@ impl Picker {
 
     fn navigate(&mut self, key: Key) -> Option<Decision> {
         let model = self.models.get(self.focus)?;
+        if let Some(name) = model.selector.as_deref()?.strip_prefix("combo::") {
+            match key {
+                Key::Enter if name.is_empty() => {
+                    self.builder = Some(Box::new(self.combos.open(name, false)))
+                }
+                Key::Char('e' | 'd') if !name.is_empty() => {
+                    self.builder = Some(Box::new(self.combos.open(name, key == Key::Char('d'))))
+                }
+                Key::Enter | Key::Char('s') if model.blocked || name.is_empty() => return None,
+                _ => {}
+            }
+            if self.builder.is_some() {
+                return None;
+            }
+        }
         match key {
             Key::Up | Key::Down => {
                 let choices: Vec<_> = self.choices().collect();
@@ -195,6 +251,9 @@ impl Picker {
     }
 
     pub fn rows(&self, width: usize, height: usize) -> Vec<String> {
+        if let Some(builder) = &self.builder {
+            return builder.rows(width, height);
+        }
         let mut rows = vec![
             "▔".repeat(width),
             "  Select model".into(),
@@ -240,7 +299,16 @@ impl Picker {
             } else {
                 ""
             };
-            footer.push(format!("  / to filter · r to reload catalogs{max}"));
+            let edit = if self
+                .models
+                .get(self.focus)
+                .is_some_and(|m| m.heading == "Combos" && !m.description.is_empty())
+            {
+                " · e to edit · d to remove"
+            } else {
+                ""
+            };
+            footer.push(format!("  / to filter · r to reload catalogs{max}{edit}"));
             footer.push(
                 "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
                     .into(),
@@ -274,6 +342,9 @@ impl Picker {
             let column = wrap::cells(&label) + 2;
             if column >= width || model.description.is_empty() {
                 entries.extend(wrap::graphemes(&label, width.max(1)));
+                if model.heading == "Combos" && !model.description.is_empty() {
+                    entries.extend(wrap::words(&model.description, width));
+                }
             } else {
                 let mut prefix = format!("{label}  ");
                 for part in wrap::words(&model.description, width - column) {

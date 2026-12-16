@@ -6,6 +6,7 @@
 
 mod background_exit;
 mod background_panel;
+mod combo_builder;
 mod composer;
 mod connect;
 mod conversation;

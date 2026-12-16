@@ -4,10 +4,19 @@ use crate::application::{
     chat::Credential,
     combo::{parse_combos, Combo},
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, io, path::PathBuf};
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TEST_FILE: std::cell::OnceCell<PathBuf> = const { std::cell::OnceCell::new() };
+}
+
 fn path() -> Result<PathBuf, String> {
+    #[cfg(test)]
+    if let Some(file) = TEST_FILE.with(|file| file.get().cloned()) {
+        return Ok(file);
+    }
     settings::user_settings_file().ok_or("No user settings folder.".into())
 }
 pub(super) fn read() -> Result<BTreeMap<String, Combo>, String> {
@@ -23,6 +32,11 @@ pub fn resolve(name: &str) -> Result<(Combo, Vec<Credential>), String> {
     let combo = read()?
         .remove(name)
         .ok_or_else(|| format!("Unknown Combo: {name}"))?;
+    let keys = credentials(&combo)?;
+    Ok((combo, keys))
+}
+
+pub(super) fn credentials(combo: &Combo) -> Result<Vec<Credential>, String> {
     let store = Protected::open();
     let mut keys = Vec::new();
     for t in &combo.targets {
@@ -39,7 +53,7 @@ pub fn resolve(name: &str) -> Result<(Combo, Vec<Credential>), String> {
             .ok_or("Choose a saved account for each target.")?;
         keys.push(store.by_id(&t.provider, id).map_err(|e| e.0)?);
     }
-    Ok((combo, keys))
+    Ok(keys)
 }
 
 fn list() -> Result<String, String> {
@@ -126,11 +140,44 @@ pub fn run(words: &[String]) -> Result<String, String> {
         }
         _ => return Err(USAGE.into()),
     };
-    if name.is_empty()
-        || !name
+    write(name, value, Mode::Upsert)?;
+    list()
+}
+
+pub(super) fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
-    {
+}
+
+pub(super) fn save(combo: &Combo, original: Option<&str>) -> Result<(), String> {
+    let targets: Vec<_> = combo
+        .targets
+        .iter()
+        .map(|t| {
+            let mut row = json!({"provider":t.provider,"model":t.model,"weight":t.weight});
+            if let Some(id) = &t.account {
+                row["account"] = json!(id);
+            }
+            row
+        })
+        .collect();
+    let value = json!({"strategy":combo.strategy.as_str(),"targets":targets});
+    write(&combo.name, Some(value), Mode::Draft(original))
+}
+
+pub(super) fn delete(name: &str) -> Result<(), String> {
+    write(name, None, Mode::Upsert)
+}
+
+enum Mode<'a> {
+    Upsert,
+    Draft(Option<&'a str>),
+}
+
+fn write(name: &str, value: Option<Value>, mode: Mode<'_>) -> Result<(), String> {
+    if !valid_name(name) {
         return Err("Invalid Combo name.".into());
     }
     let file = path()?;
@@ -146,6 +193,16 @@ pub fn run(words: &[String]) -> Result<String, String> {
         };
         match value {
             Some(v) => {
+                if let Mode::Draft(original) = mode {
+                    if original != Some(name) && rows.contains_key(name) {
+                        result = Err("Name already taken.".into());
+                        return;
+                    }
+                    if original.is_some_and(|old| rows.remove(old).is_none()) {
+                        result = Err("Combo no longer exists.".into());
+                        return;
+                    }
+                }
                 rows.insert(name.to_owned(), v);
             }
             None => {
@@ -162,6 +219,5 @@ pub fn run(words: &[String]) -> Result<String, String> {
         saved.insert("combos".into(), choices);
     })
     .map_err(|e| e.to_string())?;
-    result?;
-    list()
+    result
 }

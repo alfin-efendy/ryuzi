@@ -3,6 +3,8 @@ use super::*;
 use crate::adapters::output::catalog::Effort;
 use serde_json::{json, Value};
 
+mod combo_builder;
+
 const IDS: [&str; 5] = ["example-model-primary", "two", "three", "four", "five"];
 
 fn picker(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>, Saved) {
@@ -139,8 +141,9 @@ fn empty_catalog_and_unlisted_effort_have_no_invented_values() {
         .iter()
         .any(|s| s.contains("Sign in through /connect")));
     shell.key(Key::Enter);
-    assert!(shell.screen().iter().any(|s| s.contains("Combo builder")));
-    open(&mut shell);
+    assert!(shell.screen().contains(&"  New combo".into()));
+    shell.key(Key::Esc);
+    assert!(shell.screen().contains(&"  Select model".into()));
     shell.key(Key::Esc);
     assert_eq!(
         shell.transcript.last(),

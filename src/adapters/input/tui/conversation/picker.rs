@@ -2,11 +2,11 @@
 //! reaches the journal, including when the existing switch question intervenes.
 use std::collections::{BTreeMap, HashSet};
 
+use super::super::combo_builder::Choices;
 use super::super::model_picker::{Decision, Model, Picker};
 use super::super::{Composer, ModelSources, EXIT_WINDOW};
 use super::{
-    combos, Conversation, Entry, Interrupt, Levels, ModelRef, Panel, PromptFrame, Switch,
-    SwitchReason,
+    Conversation, Entry, Interrupt, Levels, ModelRef, Panel, PromptFrame, Switch, SwitchReason,
 };
 use super::{Instant, Key};
 use crate::adapters::output::{catalog, credentials::Protected};
@@ -105,36 +105,6 @@ fn account(chat: &Chat, provider: &str) -> String {
         }
         _ => "Unavailable".into(),
     }
-}
-
-fn combo_rows(chat: &Chat) -> Vec<Model> {
-    let mut rows = Vec::new();
-    for combo in combos::read().unwrap_or_default().into_values() {
-        if combo.name.contains('@')
-            || combo.name.chars().any(char::is_control)
-            || chat.credential_mask().redact(&combo.name) != combo.name
-        {
-            continue;
-        }
-        rows.push(Model {
-            heading: "Combos".into(),
-            selector: Some(format!("combo::{}", combo.name)),
-            label: combo.name,
-            description: format!(
-                "{} members · {}",
-                combo.targets.len(),
-                combo.strategy.as_str()
-            ),
-            ..Default::default()
-        });
-    }
-    rows.push(Model {
-        heading: "Combos".into(),
-        selector: Some("combo::".into()),
-        label: "New combo…".into(),
-        ..Default::default()
-    });
-    rows
 }
 
 // The compatibility profile supplies a default and a unique ID per family.
@@ -345,14 +315,21 @@ impl Conversation {
                 ..Default::default()
             });
         }
-        let combos = combo_rows(&self.chat);
+        let choices = Choices::new(
+            &self.chat,
+            &models,
+            &self.picker.listed,
+            self.running.is_some(),
+        );
+        let combos = choices.combo_rows();
         if let Some(name) = self.chat.combo_name() {
             active = combos
                 .iter()
                 .position(|m| m.label == name)
                 .map(|i| models.len() + i);
         }
-        let mut picker = Picker::new(models, combos, active);
+        models.extend(combos);
+        let mut picker = Picker::new(models, choices, active);
         if let Some(p) = provider {
             picker.focus_provider(p);
         }
@@ -463,6 +440,13 @@ impl Conversation {
 
     pub(super) fn pick_model(&mut self, decision: Decision, transcript: &mut Vec<Entry>) {
         match decision {
+            Decision::Changed(action) => {
+                self.open_model_picker();
+                if let Some(Panel::ModelPicker(panel)) = &mut self.panel {
+                    panel.combo_changed(action, self.chat.combo_name());
+                }
+                return;
+            }
             Decision::Reload => {
                 self.reload_catalogs();
                 return;
@@ -495,14 +479,6 @@ impl Conversation {
                 } else {
                     selector.clone()
                 };
-                if selector == "combo::" {
-                    self.panel = None;
-                    transcript.push(Entry::Submitted {
-                        line,
-                        result: vec!["The Combo builder is not in this build yet.".into()],
-                    });
-                    return;
-                }
                 if !selector.starts_with("combo::") {
                     self.panel = None;
                 }
