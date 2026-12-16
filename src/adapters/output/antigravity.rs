@@ -4,7 +4,7 @@
 //! with its own PKCE flow and stores tokens only in the DPAPI store; it never
 //! reads the desktop app's stored credentials.
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io::Read,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -1688,9 +1688,16 @@ pub(super) fn probe(
     }
 }
 
-/// The quota windows a report observed, for Combo snapshots: each is the
-/// most-constrained (fraction remaining, reset time) of its kind.
+/// The most constrained windows across all groups and each group's own limits.
+#[derive(Default)]
 pub(crate) struct AntigravityWindows {
+    pub session: Option<(f64, Option<String>)>,
+    pub weekly: Option<(f64, Option<String>)>,
+    pub groups: BTreeMap<String, GroupWindows>,
+}
+
+#[derive(Default)]
+pub(crate) struct GroupWindows {
     pub session: Option<(f64, Option<String>)>,
     pub weekly: Option<(f64, Option<String>)>,
 }
@@ -1701,8 +1708,7 @@ pub(crate) fn quota_report(
     stop: &Interrupt,
 ) -> Result<(String, AntigravityWindows), String> {
     let mut out = String::new();
-    let mut session: Option<(f64, Option<String>)> = None;
-    let mut weekly: Option<(f64, Option<String>)> = None;
+    let mut windows = AntigravityWindows::default();
     if let Ok((200, data)) = models_request(token, project, stop).and_then(read_json) {
         if let Some(models) = data["models"].as_object() {
             for (id, info) in models {
@@ -1742,65 +1748,70 @@ pub(crate) fn quota_report(
         Some(stop),
     ) {
         if let Ok((200, summary)) = read_json(response) {
-            let groups = summary["groups"]
-                .as_array()
-                .or_else(|| summary["quotaSummary"]["groups"].as_array());
-            if let Some(groups) = groups {
-                for group in groups {
-                    let name = group["id"]
-                        .as_str()
-                        .or_else(|| group["displayName"].as_str())
-                        .unwrap_or("quota");
-                    let Some(buckets) = group["buckets"].as_array() else {
-                        continue;
-                    };
-                    for bucket in buckets {
-                        let window = bucket["window"].as_str().unwrap_or("window");
-                        if bucket["enabled"].as_bool() == Some(false) {
-                            continue;
-                        }
-                        let fraction = bucket["remaining"]["remainingFraction"]
-                            .as_f64()
-                            .or_else(|| bucket["remainingFraction"].as_f64());
-                        let Some(fraction) = fraction.filter(|v| (0.0..=1.0).contains(v)) else {
-                            continue;
-                        };
-                        let percent = (fraction * 100.0).round() as i64;
-                        let reset_raw = bucket["resetTime"]
-                            .as_str()
-                            .or_else(|| bucket["remaining"]["resetTime"].as_str())
-                            .map(str::to_owned);
-                        let reset = reset_raw
-                            .as_deref()
-                            .map(|reset| format!(" · reset {reset}"))
-                            .unwrap_or_default();
-                        let lowered = window.to_ascii_lowercase();
-                        let candidate = (fraction, reset_raw);
-                        let target = if lowered.contains("weekly") {
-                            &mut weekly
-                        } else if lowered.contains("5h") || lowered.contains("session") {
-                            &mut session
-                        } else {
-                            &mut None::<(f64, Option<String>)>
-                        };
-                        match target {
-                            Some(slot) => {
-                                if candidate.0 < slot.0 {
-                                    *slot = candidate;
-                                }
-                            }
-                            None => *target = Some(candidate),
-                        }
-                        out.push_str(&format!("{name} {window} · {percent}% remaining{reset}\n"));
-                    }
-                }
-            }
+            windows = append_summary(&mut out, &summary);
         }
     }
     if out.is_empty() {
         return Err("Antigravity usage unavailable.".into());
     }
-    Ok((out, AntigravityWindows { session, weekly }))
+    Ok((out, windows))
+}
+
+pub(super) fn append_summary(out: &mut String, summary: &Value) -> AntigravityWindows {
+    let mut windows = AntigravityWindows::default();
+    let groups = summary["groups"]
+        .as_array()
+        .or_else(|| summary["quotaSummary"]["groups"].as_array());
+    if let Some(groups) = groups {
+        for group in groups {
+            let name = group["id"]
+                .as_str()
+                .or_else(|| group["displayName"].as_str())
+                .unwrap_or("quota");
+            let Some(buckets) = group["buckets"].as_array() else {
+                continue;
+            };
+            for bucket in buckets {
+                let window = bucket["window"].as_str().unwrap_or("window");
+                if bucket["enabled"].as_bool() == Some(false) {
+                    continue;
+                }
+                let fraction = bucket["remaining"]["remainingFraction"]
+                    .as_f64()
+                    .or_else(|| bucket["remainingFraction"].as_f64());
+                let Some(fraction) = fraction.filter(|v| (0.0..=1.0).contains(v)) else {
+                    continue;
+                };
+                let percent = (fraction * 100.0).round() as i64;
+                let reset_raw = bucket["resetTime"]
+                    .as_str()
+                    .or_else(|| bucket["remaining"]["resetTime"].as_str())
+                    .map(str::to_owned);
+                let reset = reset_raw
+                    .as_deref()
+                    .map(|reset| format!(" · reset {reset}"))
+                    .unwrap_or_default();
+                let lowered = window.to_ascii_lowercase();
+                out.push_str(&format!("{name} {window} · {percent}% remaining{reset}\n"));
+                let weekly = lowered.contains("weekly");
+                if !weekly && !lowered.contains("5h") && !lowered.contains("session") {
+                    continue;
+                }
+                let group = windows.groups.entry(name.to_owned()).or_default();
+                let (account, local) = if weekly {
+                    (&mut windows.weekly, &mut group.weekly)
+                } else {
+                    (&mut windows.session, &mut group.session)
+                };
+                for slot in [account, local] {
+                    if slot.as_ref().is_none_or(|(left, _)| fraction < *left) {
+                        *slot = Some((fraction, reset_raw.clone()));
+                    }
+                }
+            }
+        }
+    }
+    windows
 }
 
 #[cfg(test)]

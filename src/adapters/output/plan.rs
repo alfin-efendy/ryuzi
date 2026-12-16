@@ -57,6 +57,75 @@ pub fn snapshot(provider: &str, key: &Credential) -> Option<QuotaSnapshot> {
     read_snapshot(&profile::data_dir()?.join(scope(provider, key)?))
 }
 
+pub fn snapshot_for(provider: &str, key: &Credential, model: &str) -> Option<QuotaSnapshot> {
+    if provider != "antigravity" {
+        return snapshot(provider, key);
+    }
+    read_antigravity_snapshot(&profile::data_dir()?.join(scope(provider, key)?), model)
+}
+
+pub(crate) fn read_antigravity_snapshot(path: &Path, model: &str) -> Option<QuotaSnapshot> {
+    let row = usage::load(path)?;
+    let family = model.split('-').next()?.to_lowercase();
+    let group = row["groups"].as_object().and_then(|groups| {
+        let mut matches = groups.iter().filter(|(name, _)| {
+            !family.is_empty()
+                && name
+                    .to_lowercase()
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|word| word == family)
+        });
+        let (_, group) = matches.next()?;
+        matches.next().is_none().then_some(group)
+    });
+    let Some(group) = group else {
+        return read_snapshot(path);
+    };
+
+    let now = now();
+    let reading = |key: &str| {
+        let window = &group[key];
+        let used = window["used"]
+            .as_f64()
+            .filter(|p| (0.0..=100.0).contains(p))?;
+        let reset = timestamp(&window["reset"]);
+        if reset.is_some_and(|t| t <= now) {
+            return None;
+        }
+        Some(QuotaWindow {
+            remaining: Some((100.0 - used) / 100.0),
+            reset_at: reset.and_then(|t| UNIX_EPOCH.checked_add(Duration::from_secs(t))),
+            saturated: used >= 90.0,
+        })
+    };
+    let session = reading("session");
+    let weekly = reading("weekly");
+    let mut overall = [session, weekly]
+        .into_iter()
+        .flatten()
+        .min_by(|a, b| {
+            a.remaining
+                .partial_cmp(&b.remaining)
+                .unwrap()
+                .then_with(|| b.reset_at.cmp(&a.reset_at))
+        })
+        .unwrap_or_default();
+    // Both exhausted windows must reset before requests can resume.
+    if let (Some(a), Some(b)) = (session, weekly) {
+        if a.remaining == Some(0.0) && b.remaining == Some(0.0) {
+            overall.reset_at = a.reset_at.zip(b.reset_at).map(|(x, y)| x.max(y));
+        }
+    }
+    Some(QuotaSnapshot {
+        session,
+        weekly,
+        overall,
+        exhausted: overall.remaining == Some(0.0),
+        stale: !usage::fresh(&row),
+        ..Default::default()
+    })
+}
+
 pub fn quota(provider: &str, key: &Credential, stop: &Interrupt) -> Result<String, String> {
     let mut client = Client::new(provider, key, profile::data_dir().ok_or(CACHE_ERROR)?)?;
     client.interrupt = stop.clone();
@@ -69,13 +138,21 @@ pub fn quota(provider: &str, key: &Credential, stop: &Interrupt) -> Result<Strin
     if stop.is_set() {
         return Err("Cancelled.".into());
     }
-    let (mut report, windows) = match result {
+    let (report, windows) = match result {
         Ok(result) => result,
         Err(error) => return Err(client.stale(error)?),
     };
+    finish_antigravity_quota(&client, report, &windows)
+}
+
+fn finish_antigravity_quota(
+    client: &Client,
+    mut report: String,
+    windows: &super::antigravity::AntigravityWindows,
+) -> Result<String, String> {
     let previous = usage::load(&client.path);
-    let snapshot = antigravity_snapshot(previous.as_ref(), &windows);
-    if snapshot["stale"] == true {
+    let (snapshot, stale_summary) = antigravity_snapshot(previous.as_ref(), windows);
+    if stale_summary {
         report.push_str("Last usage (stale)\n");
         report.push_str(&usage::windows(&snapshot));
     }
@@ -86,35 +163,58 @@ pub fn quota(provider: &str, key: &Credential, stop: &Interrupt) -> Result<Strin
 fn antigravity_snapshot(
     previous: Option<&Value>,
     windows: &super::antigravity::AntigravityWindows,
-) -> Value {
-    let mut stale = false;
-    let mut window = |name: &str, found: &Option<(f64, Option<String>)>| match found {
-        Some((fraction, reset)) => json!({
+) -> (Value, bool) {
+    let reading = |(fraction, reset): &(f64, Option<String>)| {
+        json!({
             "used": (1.0 - fraction) * 100.0,
             "reset": reset.as_deref().and_then(|r| timestamp(&json!(r))),
-        }),
-        None => {
-            let last = previous
-                .map(|row| &row[name])
-                .filter(|w| w["used"].is_number());
-            stale |= last.is_some();
-            last.cloned().unwrap_or(Value::Null)
-        }
+        })
     };
-    let session = window("session", &windows.session);
-    let weekly = window("weekly", &windows.weekly);
+    let window = |found: &Option<_>, last: &Value, stale: &mut bool| match found {
+        Some(value) => reading(value),
+        None if last["used"].is_number() => {
+            *stale = true;
+            last.clone()
+        }
+        None => Value::Null,
+    };
+    let previous = previous.unwrap_or(&Value::Null);
+    // Only carried summary windows add the stale notice to the usage report.
+    let mut stale_summary = false;
+    let session = window(&windows.session, &previous["session"], &mut stale_summary);
+    let weekly = window(&windows.weekly, &previous["weekly"], &mut stale_summary);
+    let mut stale = stale_summary;
+    let mut groups = std::collections::BTreeMap::new();
+    for (name, group) in &windows.groups {
+        let last = &previous["groups"][name];
+        let value = json!({
+            "session": window(&group.session, &last["session"], &mut stale),
+            "weekly": window(&group.weekly, &last["weekly"], &mut stale),
+        });
+        groups.insert(name, value);
+    }
+    if let Some(last) = previous["groups"].as_object() {
+        for (name, value) in last {
+            if !groups.contains_key(name) && value.is_object() {
+                groups.insert(name, value.clone());
+                stale = true;
+            }
+        }
+    }
     let exhausted = [&session, &weekly]
         .iter()
         .any(|w| w["used"].as_f64().is_some_and(|used| used >= 100.0));
-    json!({
+    let snapshot = json!({
         "at": now(),
         "antigravity": true,
+        "groups": groups,
         "stale": stale,
         "codex": false,
         "session": session,
         "weekly": weekly,
         "exhausted": exhausted,
-    })
+    });
+    (snapshot, stale_summary)
 }
 
 pub fn redeem(key: &Credential, confirmation: &str) -> Result<String, String> {

@@ -41,7 +41,7 @@ impl CredentialStore for Memory {
         model: &str,
     ) -> Option<crate::application::combo::QuotaSnapshot> {
         if key.is_plan() {
-            super::plan::snapshot(provider, key)
+            super::plan::snapshot_for(provider, key, model)
         } else {
             super::quota::snapshot(provider, key, model)
         }
@@ -760,7 +760,7 @@ impl<P: Protect> CredentialStore for Protected<P> {
         model: &str,
     ) -> Option<crate::application::combo::QuotaSnapshot> {
         if key.is_plan() {
-            super::plan::snapshot(provider, key)
+            super::plan::snapshot_for(provider, key, model)
         } else {
             super::quota::snapshot(provider, key, model)
         }

@@ -736,6 +736,55 @@ mod tests {
     }
 
     #[test]
+    fn quota_strategies_skip_the_exhausted_antigravity_claude_group() {
+        use crate::adapters::output::{plan, profile::tests::Scratch};
+
+        let root = Scratch::new("combo-antigravity");
+        let mut combo = combo(Strategy::ResetAware);
+        combo.targets.truncate(2);
+        let windows = |used: u32| {
+            json!({
+                "session": {"used": used, "reset": 4102444800u64},
+                "weekly": {"used": used, "reset": 4102531200u64}
+            })
+        };
+        // Both accounts look exhausted at the account level.
+        for (target, (claude, gemini)) in combo.targets.iter_mut().zip([(100, 4), (25, 100)]) {
+            target.provider = "antigravity".into();
+            target.model = "claude-opus-5-5-medium".into();
+            let mut row = windows(100);
+            row["at"] = json!(SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs());
+            row["antigravity"] = json!(true);
+            row["exhausted"] = json!(true);
+            row["groups"] = json!({
+                "Claude and GPT models": windows(claude),
+                "Gemini Models": windows(gemini)
+            });
+            let path = root.0.join(target.account.as_ref().unwrap());
+            std::fs::write(path, row.to_string()).unwrap();
+        }
+        let status = |target: &Target| {
+            let path = root.0.join(target.account.as_ref()?);
+            Some(TargetStatus {
+                quota: plan::read_antigravity_snapshot(&path, &target.model),
+                in_flight: 0,
+            })
+        };
+        let state = SelectionState::default();
+        for strategy in [
+            Strategy::ResetAware,
+            Strategy::QuotaShare,
+            Strategy::QuotaWeighted,
+        ] {
+            combo.strategy = strategy;
+            assert_eq!(state.select(&combo, UNIX_EPOCH, status, no_draw).order, [1]);
+        }
+    }
+
+    #[test]
     fn reset_aware_rotates_only_the_leading_tie_band() {
         let combo = combo(Strategy::ResetAware);
         let mut state = SelectionState::default();

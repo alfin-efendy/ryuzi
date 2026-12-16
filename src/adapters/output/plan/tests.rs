@@ -1,4 +1,6 @@
+use super::super::antigravity::{append_summary, AntigravityWindows};
 use super::*;
+use crate::adapters::output::profile::tests::Scratch;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::thread;
@@ -85,24 +87,265 @@ fn second(report: &str) -> &str {
 
 #[test]
 fn missing_antigravity_summary_keeps_exhaustion_until_a_new_reading() {
-    use super::super::antigravity::AntigravityWindows;
     let mut windows = AntigravityWindows {
+        groups: Default::default(),
         session: Some((0.75, None)),
         weekly: Some((0.0, Some("2100-01-01T00:00:00Z".into()))),
     };
-    let row = antigravity_snapshot(None, &windows);
+    let (row, _) = antigravity_snapshot(None, &windows);
     assert!(usage::fresh(&row));
     assert_eq!(row["session"]["used"], 25.0);
     assert_eq!(row["weekly"]["reset"], 4102444800u64);
     windows.weekly = None;
-    let partial = antigravity_snapshot(Some(&row), &windows);
+    let (partial, stale_summary) = antigravity_snapshot(Some(&row), &windows);
+    assert!(stale_summary);
     assert!(!usage::fresh(&partial));
     assert_eq!(partial["exhausted"], true);
     assert!(usage::windows(&partial).contains("Antigravity weekly"));
     windows.weekly = Some((0.5, None));
-    let recovered = antigravity_snapshot(Some(&partial), &windows);
+    let (recovered, _) = antigravity_snapshot(Some(&partial), &windows);
     assert!(usage::fresh(&recovered));
     assert_eq!(recovered["exhausted"], false);
+}
+
+fn antigravity_summary() -> Value {
+    json!({"groups": [
+        {"displayName": "Gemini Models", "buckets": [
+            {"window": "weekly", "remainingFraction": 0.75, "resetTime": "2100-01-02T00:00:00Z"},
+            {"window": "5h", "remainingFraction": 0.96, "resetTime": "2100-01-01T00:00:00Z"}
+        ]},
+        {"id": "Claude and GPT models", "buckets": [
+            {"window": "weekly", "remaining": {"remainingFraction": 0.0, "resetTime": "2100-01-02T00:00:00Z"}},
+            {"window": "5h", "remaining": {"remainingFraction": 0.0, "resetTime": "2100-01-01T00:00:00Z"}}
+        ]}
+    ]})
+}
+
+#[test]
+fn antigravity_reads_both_windows_of_the_target_group() {
+    let root = Scratch::new("plan-groups");
+    let path = root.0.join("plan.json");
+    let mut report = String::new();
+    let windows = append_summary(&mut report, &antigravity_summary());
+    assert_eq!(
+        report,
+        concat!(
+            "Gemini Models weekly · 75% remaining · reset 2100-01-02T00:00:00Z\n",
+            "Gemini Models 5h · 96% remaining · reset 2100-01-01T00:00:00Z\n",
+            "Claude and GPT models weekly · 0% remaining · reset 2100-01-02T00:00:00Z\n",
+            "Claude and GPT models 5h · 0% remaining · reset 2100-01-01T00:00:00Z\n",
+        )
+    );
+    let (row, _) = antigravity_snapshot(None, &windows);
+    assert!(row.get("models").is_none());
+    fs::write(&path, row.to_string()).unwrap();
+    let session_reset = Some(UNIX_EPOCH + Duration::from_secs(4102444800));
+    let weekly_reset = Some(UNIX_EPOCH + Duration::from_secs(4102531200));
+    for model in ["claude-opus-5-5-medium", "gpt-5", "GPT-5"] {
+        let quota = read_antigravity_snapshot(&path, model).unwrap();
+        assert!(quota.exhausted && !quota.stale);
+        assert_eq!(quota.session.unwrap().remaining, Some(0.0));
+        assert_eq!(quota.session.unwrap().reset_at, session_reset);
+        assert_eq!(quota.weekly.unwrap().remaining, Some(0.0));
+        assert_eq!(quota.overall.reset_at, weekly_reset);
+    }
+    let gemini = read_antigravity_snapshot(&path, "gemini-pro").unwrap();
+    assert!(!gemini.exhausted && !gemini.stale);
+    assert_eq!(gemini.session.unwrap().remaining, Some(0.96));
+    assert_eq!(gemini.weekly.unwrap().remaining, Some(0.75));
+    assert_eq!(gemini.overall.remaining, Some(0.75));
+    assert_eq!(gemini.overall.reset_at, weekly_reset);
+
+    for model in ["unknown-model", "mini-1", "model-1", "", "-pro"] {
+        let other = read_antigravity_snapshot(&path, model).unwrap();
+        assert!(other.exhausted, "{model}");
+        assert_eq!(other.overall.reset_at, session_reset);
+    }
+}
+
+#[test]
+fn antigravity_ambiguous_family_uses_account_windows() {
+    let root = Scratch::new("plan-ambiguous");
+    let path = root.0.join("plan.json");
+    let summary = json!({"quotaSummary": {"groups": [
+        {"id": "Gemini Pro", "buckets": [{"window": "weekly", "remainingFraction": 0.0}]},
+        {"id": "Gemini-Flash", "buckets": [
+            {"window": "5h", "remainingFraction": 0.9},
+            {"window": "weekly", "enabled": false, "remainingFraction": 0.0},
+            {"window": "daily", "remainingFraction": 0.0}
+        ]}
+    ]}});
+    let windows = append_summary(&mut String::new(), &summary);
+    let (row, _) = antigravity_snapshot(None, &windows);
+    fs::write(&path, row.to_string()).unwrap();
+    let quota = read_antigravity_snapshot(&path, "gemini-pro").unwrap();
+    assert!(quota.exhausted);
+    assert_eq!(quota.session.unwrap().remaining, Some(0.9));
+    assert_eq!(quota.weekly.unwrap().remaining, Some(0.0));
+    let flash = read_antigravity_snapshot(&path, "flash-1").unwrap();
+    assert!(!flash.stale && !flash.exhausted && flash.weekly.is_none());
+    assert_eq!(flash.overall.remaining, Some(0.9));
+    assert_eq!(flash.overall.reset_at, None);
+    let names: Vec<_> = row["groups"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(names, ["Gemini Pro", "Gemini-Flash"]);
+}
+
+#[test]
+fn antigravity_exhaustion_needs_both_reset_times() {
+    let root = Scratch::new("plan-unknown-reset");
+    let path = root.0.join("plan.json");
+    for bucket in [0, 1] {
+        let mut summary = antigravity_summary();
+        summary["groups"][1]["buckets"][bucket]["remaining"]["resetTime"] = Value::Null;
+        let windows = append_summary(&mut String::new(), &summary);
+        let (row, _) = antigravity_snapshot(None, &windows);
+        fs::write(&path, row.to_string()).unwrap();
+        let quota = read_antigravity_snapshot(&path, "claude-opus").unwrap();
+        assert!(quota.exhausted);
+        assert_eq!(quota.overall.reset_at, None);
+    }
+}
+
+#[test]
+fn antigravity_missing_bucket_keeps_only_the_previous_weekly_window() {
+    let root = Scratch::new("plan-missing-bucket");
+    let path = root.0.join("plan.json");
+    let mut summary = antigravity_summary();
+    let windows = append_summary(&mut String::new(), &summary);
+    let (row, _) = antigravity_snapshot(None, &windows);
+    summary["groups"][1]["buckets"] = json!([
+        {"window": "5h", "remainingFraction": 0.9, "resetTime": "2100-01-01T02:00:00+02:00"}
+    ]);
+    let partial = append_summary(&mut String::new(), &summary);
+    let (cached, stale_summary) = antigravity_snapshot(Some(&row), &partial);
+    assert!(!stale_summary);
+    fs::write(&path, cached.to_string()).unwrap();
+    let quota = read_antigravity_snapshot(&path, "claude-opus").unwrap();
+    assert!(quota.stale && quota.exhausted);
+    let session = quota.session.unwrap();
+    assert_eq!(session.remaining, Some(0.9));
+    assert_eq!(
+        session.reset_at,
+        Some(UNIX_EPOCH + Duration::from_secs(4102444800))
+    );
+    assert_eq!(quota.weekly.unwrap().remaining, Some(0.0));
+    let (recovered, _) = antigravity_snapshot(Some(&cached), &windows);
+    assert!(usage::fresh(&recovered));
+}
+
+#[test]
+fn antigravity_discards_group_windows_after_their_reset() {
+    let root = Scratch::new("plan-resets");
+    let path = root.0.join("plan.json");
+    let windows = append_summary(&mut String::new(), &antigravity_summary());
+    let (mut row, _) = antigravity_snapshot(None, &windows);
+    row["groups"]["Claude and GPT models"]["session"]["reset"] = json!(1);
+    fs::write(&path, row.to_string()).unwrap();
+    let quota = read_antigravity_snapshot(&path, "claude-opus").unwrap();
+    assert!(quota.session.is_none() && quota.exhausted);
+    assert_eq!(quota.overall.reset_at, quota.weekly.unwrap().reset_at);
+
+    row["groups"]["Claude and GPT models"]["weekly"]["used"] = json!(25);
+    fs::write(&path, row.to_string()).unwrap();
+    let quota = read_antigravity_snapshot(&path, "claude-opus").unwrap();
+    assert!(quota.session.is_none() && !quota.exhausted);
+    assert_eq!(quota.overall.remaining, Some(0.75));
+
+    row["groups"]["Claude and GPT models"]["weekly"]["reset"] = json!(1);
+    fs::write(&path, row.to_string()).unwrap();
+    let quota = read_antigravity_snapshot(&path, "claude-opus").unwrap();
+    assert!(!quota.exhausted && quota.overall.remaining.is_none());
+}
+
+#[test]
+fn missing_antigravity_group_is_carried_over_without_changing_the_report() {
+    let root = Scratch::new("plan-missing-group");
+    let client = Client::new("antigravity", &key(), root.0.clone()).unwrap();
+    let report = |summary: &Value| {
+        let mut text = String::new();
+        let windows = append_summary(&mut text, summary);
+        finish_antigravity_quota(&client, text, &windows).unwrap()
+    };
+    let full = antigravity_summary();
+    let mut gemini_only = full.clone();
+    gemini_only["groups"].as_array_mut().unwrap().pop();
+    // The same answer is complete on first use, partial after seeing Claude.
+    let expected = report(&gemini_only);
+    report(&full);
+    let row = usage::load(&client.path).unwrap();
+    assert_eq!(report(&gemini_only), expected);
+    let partial = usage::load(&client.path).unwrap();
+    assert_eq!(partial["groups"], row["groups"]);
+    assert_eq!(partial["exhausted"], false);
+    let claude = read_antigravity_snapshot(&client.path, "claude-opus").unwrap();
+    assert!(claude.stale && claude.exhausted);
+    let gemini = read_antigravity_snapshot(&client.path, "gemini-pro").unwrap();
+    assert!(gemini.stale);
+    report(&full);
+    assert!(usage::fresh(&usage::load(&client.path).unwrap()));
+}
+
+#[test]
+fn only_antigravity_plan_stores_select_model_groups() {
+    use crate::adapters::output::credentials::{Memory, Protected};
+    use crate::application::chat::CredentialStore;
+
+    // Isolate the profile without changing the environment of other tests.
+    const CHILD: &str = "RYUZI_TEST_PLAN_DISPATCH";
+    if std::env::var_os(CHILD).is_none() {
+        let root = Scratch::new("plan-dispatch");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", thread::current().name().unwrap()])
+            .env("RYUZI_CONFIG_DIR", &root.0)
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        return;
+    }
+
+    let windows = append_summary(&mut String::new(), &antigravity_summary());
+    let (row, _) = antigravity_snapshot(None, &windows);
+    let memory = Memory::default();
+    let protected = Protected::open();
+    for (provider, expected) in [("antigravity", 0.75), ("openai", 0.0)] {
+        let mut key = key();
+        key.authorization = Some(json!({"plan_provider": provider}).into());
+        let path = profile::data_dir()
+            .unwrap()
+            .join(scope(provider, &key).unwrap());
+        fs::write(path, row.to_string()).unwrap();
+        for store in [&memory as &dyn CredentialStore, &protected] {
+            let quota = store.quota(provider, &key, "gemini-pro").unwrap();
+            assert_eq!(quota.overall.remaining, Some(expected));
+        }
+    }
+}
+
+#[test]
+fn older_antigravity_snapshot_keeps_both_summary_windows() {
+    let root = Scratch::new("plan-legacy");
+    let path = root.0.join("plan.json");
+    let row = json!({
+        "at": now(), "antigravity": true, "exhausted": true,
+        "session": {"used": 25}, "weekly": {"used": 100},
+        "models": {"claude-opus": {"used": 0}}
+    });
+    fs::write(&path, row.to_string()).unwrap();
+    let quota = read_antigravity_snapshot(&path, "claude-opus").unwrap();
+    assert_eq!(quota.session.unwrap().remaining, Some(0.75));
+    assert_eq!(quota.weekly.unwrap().remaining, Some(0.0));
+    assert_eq!(quota.overall.remaining, Some(0.0));
+    assert!(quota.exhausted && !quota.stale);
 }
 
 #[test]
