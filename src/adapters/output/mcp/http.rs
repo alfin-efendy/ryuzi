@@ -4,11 +4,14 @@ use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
-use ::http::{HeaderName, HeaderValue};
+use ::http::{HeaderName, HeaderValue, Uri};
 use serde_json::{json, Value};
 
 use super::{CallResult, Connection, Error, Exchange, Peer, Protocol, Transport, START_LIMIT};
 use crate::adapters::output::http::{Endpoint, Persistent};
+
+const BODY_LIMIT: u64 = 16 * 1024 * 1024;
+const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
 
 pub struct Config {
     url: String,
@@ -120,6 +123,7 @@ impl Config {
 #[derive(Debug, PartialEq)]
 pub enum Fault {
     InvalidCharacter(&'static str),
+    NeedsAuth,
     Status(u16),
     ServerError(String),
     SessionExpired,
@@ -143,6 +147,7 @@ pub(super) struct Session {
     config: Config,
     endpoint: Endpoint,
     target: String,
+    first_request: bool,
     post: Option<Persistent>,
     stream: Option<Persistent>,
     version: Option<String>,
@@ -167,6 +172,7 @@ pub(super) fn connect(name: String, config: Config) -> Connection {
         config,
         endpoint,
         target,
+        first_request: true,
         post: None,
         stream: None,
         version: None,
@@ -185,12 +191,145 @@ pub(super) fn connect(name: String, config: Config) -> Connection {
     ))
 }
 
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+fn content_length(headers: &[(String, String)]) -> Result<Option<u64>, Fault> {
+    let mut length = None;
+    for (_, value) in headers
+        .iter()
+        .filter(|(key, _)| key.eq_ignore_ascii_case("content-length"))
+    {
+        let size = value.parse::<u64>().map_err(|_| Fault::Malformed)?;
+        if length.replace(size).is_some_and(|old| old != size) {
+            return Err(Fault::Malformed);
+        }
+    }
+    Ok(length)
+}
+
+fn bearer_params(challenge: &str) -> Option<&str> {
+    let (scheme, params) = challenge.split_once([' ', '\t']).unwrap_or((challenge, ""));
+    scheme.eq_ignore_ascii_case("Bearer").then_some(params)
+}
+
+// Only follow an unambiguous quoted resource_metadata parameter. A broken
+// parameter list does not undo the Bearer challenge.
+fn resource_metadata(mut params: &str) -> Option<&str> {
+    let mut resource = None;
+    loop {
+        let (name, value) = params.trim_start().split_once('=')?;
+        HeaderName::from_bytes(name.trim_end().as_bytes()).ok()?;
+        let (value, rest) = value.trim_start().strip_prefix('"')?.split_once('"')?;
+        if value.contains('\\') {
+            return None;
+        }
+        if name.trim_end().eq_ignore_ascii_case("resource_metadata") {
+            if resource.is_some() {
+                return None;
+            }
+            resource = Some(value);
+        }
+        let rest = rest.trim_start();
+        if rest.is_empty() {
+            return resource;
+        }
+        params = rest.strip_prefix(',')?;
+    }
+}
+
 impl Session {
+    // Keep the configured socket destination and take only the checked request target.
+    fn metadata_target(&self, url: &str) -> Option<String> {
+        let uri = url.parse::<Uri>().ok()?;
+        let (scheme, _) = self.config.url.split_once("://")?;
+        if !uri.scheme_str()?.eq_ignore_ascii_case(scheme) || url.contains('#') {
+            return None;
+        }
+        let endpoint = Endpoint::parse(url.split('?').next()?)?;
+        if !endpoint
+            .host_header()
+            .eq_ignore_ascii_case(&self.endpoint.host_header())
+        {
+            return None;
+        }
+        Some(uri.path_and_query()?.to_string())
+    }
+
+    fn discovery_body(
+        &mut self,
+        mut connection: Persistent,
+        headers: &[(String, String)],
+    ) -> Result<Vec<u8>, Fault> {
+        let length = content_length(headers)?;
+        let chunked =
+            header(headers, "transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
+        let body = connection.finish(length, chunked, BODY_LIMIT)?;
+        if (length.is_some() || chunked)
+            && !header(headers, "connection").is_some_and(|v| v.eq_ignore_ascii_case("close"))
+        {
+            self.post = Some(connection);
+        }
+        Ok(body)
+    }
+
+    fn metadata(&mut self, target: &str, resource: bool, deadline: Instant) -> Option<Value> {
+        // These GETs have their own headers, independent of the configured MCP headers.
+        let (first, last) = if resource {
+            ("", "Accept: */*\r\n")
+        } else {
+            ("Accept: application/json\r\n", "")
+        };
+        let request = format!(
+            "GET {target} HTTP/1.1\r\n{first}Accept-Encoding: identity\r\n\
+             MCP-Protocol-Version: 2025-11-25\r\nUser-Agent: {USER_AGENT}\r\n\
+             Connection: keep-alive\r\n{last}Host: {}\r\n\r\n",
+            self.endpoint.host_header()
+        );
+        let mut connection = match self.post.take() {
+            Some(c) => c,
+            None => Persistent::connect(&self.endpoint, deadline).ok()?,
+        };
+        let (status, headers) = connection.request(request.as_bytes(), deadline).ok()?;
+        if status != 200 {
+            return None;
+        }
+        let bytes = self.discovery_body(connection, &headers).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    fn discover_auth(
+        &mut self,
+        params: &str,
+        connection: Persistent,
+        headers: &[(String, String)],
+        deadline: Instant,
+    ) -> Option<Value> {
+        let target = self.metadata_target(resource_metadata(params)?)?;
+        self.discovery_body(connection, headers).ok()?;
+        let resource = self.metadata(&target, true, deadline)?;
+        let issuer = resource["authorization_servers"]
+            .as_array()?
+            .first()?
+            .as_str()?;
+        let path = self.metadata_target(issuer)?;
+        if path.contains('?') {
+            return None;
+        }
+        let target = format!(
+            "/.well-known/oauth-authorization-server{}",
+            path.trim_end_matches('/')
+        );
+        self.metadata(&target, false, deadline)
+    }
+
     fn request(&self, message: Option<&Value>) -> String {
-        let mut headers = BTreeMap::from([
-            ("Accept-Encoding", "identity"),
-            ("User-Agent", concat!("ryuzi/", env!("CARGO_PKG_VERSION"))),
-        ]);
+        let mut headers =
+            BTreeMap::from([("Accept-Encoding", "identity"), ("User-Agent", USER_AGENT)]);
         let method = if let Some(message) = message {
             headers.insert("Accept", "application/json, text/event-stream");
             headers.insert("Content-Type", "application/json");
@@ -230,6 +369,7 @@ impl Session {
     }
 
     fn send(&mut self, message: Option<&Value>, deadline: Instant) -> Result<Value, Fault> {
+        let first = std::mem::take(&mut self.first_request);
         let mut connection = match self.post.take() {
             Some(c) => c,
             None => Persistent::connect(&self.endpoint, deadline)?,
@@ -245,22 +385,15 @@ impl Session {
                     Fault::from(error)
                 }
             })?;
-        let header = |name: &str| {
-            headers
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(name))
-                .map(|(_, v)| v.as_str())
-        };
-        let mut length = None;
-        for (_, value) in headers
-            .iter()
-            .filter(|(key, _)| key.eq_ignore_ascii_case("content-length"))
-        {
-            let size = value.parse::<u64>().map_err(|_| Fault::Malformed)?;
-            if length.replace(size).is_some_and(|old| old != size) {
-                return Err(Fault::Malformed);
+        let header = |name: &str| header(&headers, name);
+        if first && status == 401 && message.is_some_and(|m| m["method"] == "server/discover") {
+            if let Some(params) = header("www-authenticate").and_then(bearer_params) {
+                // The challenge determines the status even if discovery fails.
+                let _ = self.discover_auth(params, connection, &headers, deadline);
+                return Err(Fault::NeedsAuth);
             }
         }
+        let length = content_length(&headers)?;
         if matches!(status, 401 | 403) {
             self.failed = true;
             self.stream = None;
@@ -294,7 +427,7 @@ impl Session {
             event = Some(reply?);
             Vec::new()
         } else {
-            connection.finish(length, chunked, 16 * 1024 * 1024)?
+            connection.finish(length, chunked, BODY_LIMIT)?
         };
         if reusable && !header("connection").is_some_and(|v| v.eq_ignore_ascii_case("close")) {
             self.post = Some(connection);
@@ -533,12 +666,64 @@ mod tests {
             config,
             endpoint: Endpoint::parse(url).unwrap(),
             target: "/mcp".into(),
+            first_request: true,
             post: Some(Persistent::with_response(response.into_bytes())),
             stream: None,
             version: None,
             id: None,
             relist: false,
             failed: false,
+        }
+    }
+
+    #[test]
+    fn metadata_requires_the_same_scheme_host_and_effective_port() {
+        let io = session(String::new());
+        assert_eq!(
+            io.metadata_target("http://LOCALHOST:80/resource?x=1")
+                .as_deref(),
+            Some("/resource?x=1")
+        );
+        for url in [
+            "https://localhost:80/resource",
+            "http://localhost:81/resource",
+            "http://127.0.0.1/resource",
+            "http://user@localhost/resource",
+            "http://localhost/resource#fragment",
+            "/resource",
+        ] {
+            assert_eq!(io.metadata_target(url), None);
+        }
+    }
+
+    #[test]
+    fn broken_bearer_challenges_still_require_sign_in_only_on_the_initial_probe() {
+        let probe = json!({"method":"server/discover"});
+        for params in [
+            "",
+            "error=\"invalid_token\"",
+            "resource_metadata=\"http://localhost/unclosed",
+            "resource_metadata=\"http://localhost/a\", resource_metadata=\"http://localhost/b\"",
+        ] {
+            assert_eq!(resource_metadata(params), None);
+            let reply = format!(
+                "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: bearer {params}\r\nContent-Length: 0\r\n\r\n"
+            );
+            for first in [true, false] {
+                let mut io = session(reply.clone());
+                io.first_request = first;
+                let fault = io
+                    .send(Some(&probe), Instant::now() + START_LIMIT)
+                    .unwrap_err();
+                assert_eq!(
+                    fault,
+                    if first {
+                        Fault::NeedsAuth
+                    } else {
+                        Fault::Status(401)
+                    }
+                );
+            }
         }
     }
 

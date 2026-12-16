@@ -385,6 +385,7 @@ pub enum Refused {
 struct Inventory {
     judgement: tools::SharedJudgement,
     shell: bool,
+    mcp_needs_auth: Vec<String>,
 }
 
 impl Inventory {
@@ -605,6 +606,7 @@ impl Chat {
         self.inventory = Some(Inventory {
             judgement: actions.judgement(),
             shell: actions.has_shell(),
+            mcp_needs_auth: actions.mcp_needs_auth().to_vec(),
         });
     }
 
@@ -637,6 +639,27 @@ impl Chat {
                     judgement.append_listings(environment, announcement.as_deref());
                 }
             }
+        }
+        if let Some(inventory) = self
+            .inventory
+            .as_ref()
+            .filter(|i| !i.mcp_needs_auth.is_empty())
+        {
+            let environment = Arc::make_mut(&mut context)
+                .environment
+                .get_or_insert_default();
+            if !environment.is_empty() {
+                environment.push_str("\n\n");
+            }
+            environment.push_str(&format!(
+                "These MCP servers need a sign-in before their tools can be used:\n{}\n\n\
+                 This Session is not interactive, so the sign-in cannot run here. If the user's \
+                 request depends on one of these servers, or they ask about it, tell them that \
+                 the server needs a sign-in and that its tools are unavailable until then. \
+                 Otherwise carry on with the request and do not mention these servers. Never \
+                 ask the user for authorization codes, tokens or callback addresses.",
+                inventory.mcp_needs_auth.join("\n")
+            ));
         }
         context
     }

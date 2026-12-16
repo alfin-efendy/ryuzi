@@ -190,6 +190,7 @@ fn stdio_config(name: &str, entry: &Value) -> Result<StdioConfig, String> {
 
 pub struct Client {
     servers: Vec<Server>,
+    needs_auth: Vec<String>,
     peers: BTreeMap<String, Peer>,
 }
 
@@ -506,6 +507,7 @@ impl Client {
     ) -> Self {
         let mut peers = BTreeMap::new();
         let mut servers = Vec::new();
+        let mut needs_auth = Vec::new();
         let mut prefixes = BTreeMap::new();
         // Preferring unchanged names is Ryuzi's own choice, supported by neither
         // a recording nor a reading of the comparator's code. A saved rule names
@@ -577,6 +579,7 @@ impl Client {
                         }
                         peers.insert(server.name.clone(), peer);
                     }
+                    Err(Error::Http(http::Fault::NeedsAuth)) => needs_auth.push(name.clone()),
                     Err(Error::Http(http::Fault::InvalidCharacter(field))) => notices.push(
                         format!("MCP server {name:?} failed: invalid character in {field}."),
                     ),
@@ -592,7 +595,11 @@ impl Client {
             }
             servers.push(server);
         }
-        Self { servers, peers }
+        Self {
+            servers,
+            needs_auth,
+            peers,
+        }
     }
 
     /// The connected servers, in configuration order, with how they were configured and the
@@ -620,6 +627,10 @@ pub struct StartedServer {
 impl Mcp for Client {
     fn servers(&self) -> &[Server] {
         &self.servers
+    }
+
+    fn needs_auth(&self) -> &[String] {
+        &self.needs_auth
     }
 
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String> {

@@ -90,6 +90,8 @@ impl Records {
                         .push((name, display.clone(), tool.name.clone()));
                 }
                 "connected"
+            } else if actions.mcp_needs_auth().contains(&server.name) {
+                "needs-auth"
             } else {
                 "failed"
             };

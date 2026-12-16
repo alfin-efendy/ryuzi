@@ -1,10 +1,13 @@
-//! Stdio servers selected for a launch. The tool loop sees only their
-//! inventory and calls, never the child processes or their protocol.
+//! MCP servers selected for a launch. The tool loop sees their inventory,
+//! sign-in requirements and calls, never the underlying transport.
 use super::{Actions, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse};
 use serde_json::Value;
 
 pub trait Mcp: Send {
     fn servers(&self) -> &[Server];
+    fn needs_auth(&self) -> &[String] {
+        &[]
+    }
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String>;
 }
 
@@ -88,6 +91,10 @@ impl<E: Effects> Actions<E> {
 
     pub fn servers(&self) -> &[Server] {
         self.mcp.as_ref().map_or(&[], |mcp| mcp.servers())
+    }
+
+    pub fn mcp_needs_auth(&self) -> &[String] {
+        self.mcp.as_ref().map_or(&[], |mcp| mcp.needs_auth())
     }
 
     fn call_mcp(&mut self, call: &ToolUse) -> Result<CallResult, String> {

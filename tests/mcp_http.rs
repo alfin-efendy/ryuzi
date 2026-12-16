@@ -7,13 +7,20 @@ use common::mock::{tool_use_script, MockProvider};
 use common::FreshDirs;
 use serde_json::{json, Value};
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::process::{Child, Command, Stdio};
 
 const NAME: &str = "mcp__peer__echo";
 const LIFECYCLE: &str = include_str!("../fixtures/protocols/mcp-http-client-lifecycle-print.json");
 const HEADERS: &str = include_str!("../fixtures/protocols/mcp-http-headers-and-helper-print.json");
 const FAULTS: &str = include_str!("../fixtures/protocols/mcp-http-faults-print.json");
+const AUTH: &str = include_str!("../fixtures/protocols/mcp-http-auth-discovery-print.json");
+const SIGN_IN: &str = "These MCP servers need a sign-in before their tools can be used:\npeer\n\n\
+    This Session is not interactive, so the sign-in cannot run here. If the user's request depends \
+    on one of these servers, or they ask about it, tell them that the server needs a sign-in and \
+    that its tools are unavailable until then. Otherwise carry on with the request and do not \
+    mention these servers. Never ask the user for authorization codes, tokens or callback addresses.";
 
 struct Peer(Child);
 
@@ -65,6 +72,18 @@ fn launch(case: &Value, allowed: bool) -> Run {
         .strip_prefix("listening http://127.0.0.1:")
         .unwrap()
         .to_owned();
+    let mut run = print(&dirs, case, allowed, port);
+    drop(peer);
+    run.requests = lines(&fs::read_to_string(log).unwrap())
+        .into_iter()
+        .filter(|r| r["type"] == "request")
+        .collect();
+    assert!(!run.requests.iter().any(|r| r["method"] == "DELETE"));
+    run
+}
+
+fn print(dirs: &FreshDirs, case: &Value, allowed: bool, port: String) -> Run {
+    let root = dirs.harness();
     let config = case.get("config").cloned().unwrap_or_else(|| {
         json!({
             "mcpServers":{"peer":{"type":"http","url":"http://127.0.0.1:{peerPort}/mcp"}}
@@ -120,7 +139,6 @@ fn launch(case: &Value, allowed: bool) -> Run {
         .stdin(Stdio::piped())
         .output()
         .unwrap();
-    drop(peer);
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     for value in [
@@ -146,13 +164,11 @@ fn launch(case: &Value, allowed: bool) -> Run {
         .map(|r| serde_json::from_str(r["bodyUtf8"].str()).unwrap())
         .collect();
     assert_eq!(bodies.len(), calls as usize + 1);
-    let requests: Vec<_> = lines(&fs::read_to_string(log).unwrap())
-        .into_iter()
-        .filter(|r| r["type"] == "request")
-        .collect();
-    assert!(!requests.iter().any(|r| r["method"] == "DELETE"));
+    assert!(!bodies
+        .iter()
+        .any(|b| b.to_string().contains("failure-marker")));
     Run {
-        requests,
+        requests: Vec::new(),
         records,
         bodies,
         port,
@@ -230,6 +246,7 @@ impl Run {
     }
 
     fn connected(&self) {
+        assert!(!self.bodies[0].to_string().contains("need a sign-in"));
         let init = &self.records[0];
         assert_eq!(
             init["mcp_servers"],
@@ -572,9 +589,199 @@ fn timeout_cancels_in_the_same_session() {
 }
 
 #[test]
+fn sign_in_discovery() {
+    let run = launch(&json!({"peerArgs":["--auth"]}), true);
+    let fixture: Value = serde_json::from_str(AUTH).unwrap();
+    let expected = &fixture["expected"];
+    let wire = expected["peerExchange"].as_array().unwrap();
+    let lifecycle: Value = serde_json::from_str(LIFECYCLE).unwrap();
+    assert_eq!(run.requests.len(), wire.len());
+    for (request, exchange) in run.requests.iter().zip(wire) {
+        assert_eq!(request["conn"], 1);
+        let (method, path) = exchange["request"]
+            .as_str()
+            .unwrap()
+            .split_once(' ')
+            .unwrap();
+        assert_eq!(request["method"], method);
+        assert_eq!(request["target"], path);
+        let mut headers: Vec<_> = exchange["headers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| {
+                let (name, value) = line.as_str().unwrap().split_once(": ").unwrap();
+                let value = if name == "User-Agent" {
+                    format!("ryuzi/{}", env!("CARGO_PKG_VERSION"))
+                } else {
+                    value.replace("{peerPort}", &run.port)
+                };
+                (name, value)
+            })
+            .collect();
+        if method == "POST" {
+            let body = recorded_body(&lifecycle["wire"]["exchanges"][0]);
+            assert_eq!(request["bodyUtf8"], body);
+            headers.push(("Content-Length", body.len().to_string()));
+        } else {
+            assert_eq!(request["bodyUtf8"], "");
+        }
+        assert_eq!(request["headers"], json!(headers));
+    }
+    assert_eq!(
+        run.records[0]["mcp_servers"],
+        expected["init"]["mcp_servers"]
+    );
+    assert!(!run.records[0]["tools"].to_string().contains("mcp__peer__"));
+    for body in &run.bodies {
+        assert!(!body["tools"].to_string().contains("mcp__peer__"));
+        let system = &body["messages"][1];
+        assert_eq!(system["role"], "system");
+        let content = &system["content"];
+        let text = content
+            .as_str()
+            .or_else(|| content[0]["text"].as_str())
+            .unwrap();
+        assert!(text.ends_with(&format!("{}\n\n{SIGN_IN}", common::ANNOUNCEMENT)));
+        assert_eq!(text.matches(SIGN_IN).count(), 1);
+    }
+    let types: Vec<_> = run
+        .records
+        .iter()
+        .map(|r| r["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        ["system", "assistant", "user", "assistant", "result"]
+    );
+    assert_eq!(
+        run.records[2]["message"]["content"][0],
+        expected["toolResult"]
+    );
+    assert_eq!(run.records[2]["tool_use_result"], expected["toolUseResult"]);
+    let mut result = run.result(1).clone();
+    result.as_object_mut().unwrap().remove("cache_control");
+    assert_eq!(result, expected["toolResult"]);
+    for (key, value) in expected["result"].as_object().unwrap() {
+        assert_eq!(&run.records[4][key], value, "{key}");
+    }
+}
+
+fn refused_headers() -> Value {
+    json!({"peerArgs":["--auth"],"config":{"mcpServers":{"peer":{
+        "type":"http","url":"http://127.0.0.1:{peerPort}/mcp",
+        "headers":{"Authorization":"Bearer failure-marker","X-Test":"failure-marker"}
+    }}}})
+}
+
+#[test]
+fn refused_headers_are_only_sent_on_the_probe() {
+    let run = launch(&refused_headers(), true);
+    assert_eq!(run.records[0]["mcp_servers"][0]["status"], "needs-auth");
+    assert_eq!(run.requests.len(), 3);
+    assert!(run.requests[0]["headers"]
+        .to_string()
+        .contains("failure-marker"));
+    for request in &run.requests[1..] {
+        assert!(!request.to_string().contains("failure-marker"));
+    }
+}
+
+#[test]
+fn sign_in_lists_only_challenged_names_in_configuration_order() {
+    let entry = json!({"type":"http","url":"http://127.0.0.1:{peerPort}/mcp"});
+    let run = launch(
+        &json!({"peerArgs":["--auth"],"config":{"mcpServers":{
+            "peer":entry, "failed":{"type":"http","url":"invalid"}, "another":entry
+        }}}),
+        true,
+    );
+    let content = &run.bodies[0]["messages"][1]["content"];
+    let text = content
+        .as_str()
+        .or_else(|| content[0]["text"].as_str())
+        .unwrap();
+    assert!(text.ends_with(&SIGN_IN.replace("\npeer\n", "\npeer\nanother\n")));
+    assert_eq!(run.requests.len(), 6);
+}
+
+#[test]
+fn discovery_stops_at_foreign_origins_and_invalid_metadata() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    other.set_nonblocking(true).unwrap();
+    let foreign = format!("http://{}", other.local_addr().unwrap());
+    let ok = |body: &str| {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    };
+    for metadata in [
+        None,
+        Some(ok("not json")),
+        Some(ok("{}")),
+        Some(ok(&json!({"authorization_servers":[foreign]}).to_string())),
+        Some(format!(
+            "HTTP/1.1 302 Found\r\nLocation: {foreign}/other\r\nContent-Length: 0\r\n\r\n"
+        )),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let url = if metadata.is_some() {
+            format!("http://{address}/resource")
+        } else {
+            format!("{foreign}/resource")
+        };
+        let server = std::thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(socket);
+            let mut responses = vec![format!(
+                "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer error=\"invalid_token\", \
+                 resource_metadata=\"{url}\"\r\nContent-Length: 0\r\n\r\n"
+            )];
+            responses.extend(metadata);
+            for (index, response) in responses.iter().enumerate() {
+                let mut lines = reader.by_ref().lines().map(Result::unwrap);
+                let request = lines.next().unwrap();
+                assert_eq!(
+                    request,
+                    if index == 0 {
+                        "POST /mcp HTTP/1.1"
+                    } else {
+                        "GET /resource HTTP/1.1"
+                    }
+                );
+                let mut length = 0;
+                for line in lines.take_while(|s| !s.is_empty()) {
+                    assert!(index == 0 || !line.contains("failure-marker"));
+                    if let Some(size) = line.strip_prefix("Content-Length: ") {
+                        length = size.parse().unwrap();
+                    }
+                }
+                reader.read_exact(&mut vec![0; length]).unwrap();
+                reader.get_mut().write_all(response.as_bytes()).unwrap();
+            }
+            assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+        });
+        let run = print(
+            &FreshDirs::new(),
+            &refused_headers(),
+            true,
+            address.port().to_string(),
+        );
+        server.join().unwrap();
+        assert_eq!(run.records[0]["mcp_servers"][0]["status"], "needs-auth");
+        assert_eq!(
+            other.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}
+
+#[test]
 fn access_denied_fails_without_discovery() {
     for (args, count) in [
-        (json!(["--auth"]), 1),
+        (json!(["--method-status", "server/discover=401"]), 1),
         (json!(["--method-status", "initialize=403"]), 2),
     ] {
         let run = launch(
