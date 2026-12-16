@@ -325,7 +325,53 @@ fn a_key_that_cannot_be_saved_is_reported_whole() {
         let unspaced = |text: &str| text.split_whitespace().collect::<String>();
         assert_eq!(unspaced(&shown), unspaced(&expected), "{context}");
         let header = row(capture.screen("composer"), 2);
-        assert_rows(screen, &[(2, header)], &context);
+        assert_eq!(
+            header,
+            format!("{} {MODEL} · API Usage Billing", LOGO[1]),
+            "{context}"
+        );
+        if size == SIZE {
+            assert_rows(screen, &[(2, header)], &context);
+        } else {
+            // At 80x24 the launch's unreadable-key notices for the build's three Providers
+            // (Anthropic, OpenAI and Antigravity; the accounts design) fill the transcript, so
+            // the frame shows its end and scrolls the header away as the comparator does at
+            // 80x24; the workspace row of the header is what remains at the top.
+            assert_eq!(
+                row(screen, 0),
+                row(capture.screen("composer"), 3),
+                "{context}: last header row"
+            );
+            assert_rows(screen, &[(2, String::new())], &context);
+            let mut notices = Vec::new();
+            let mut at = 0;
+            while at < rows.len() {
+                if let Some(body) = rows[at].strip_prefix("∷ ") {
+                    let mut shown = body.to_owned();
+                    at += 1;
+                    while let Some(body) = rows.get(at).and_then(|text| text.strip_prefix("  ")) {
+                        shown.push_str(body);
+                        at += 1;
+                    }
+                    notices.push(shown);
+                } else {
+                    at += 1;
+                }
+            }
+            let expected_notices: Vec<String> = ["Anthropic", "OpenAI", "Antigravity"]
+                .iter()
+                .map(|name| {
+                    format!(
+                        "Couldn't read your saved {name} key: {}: {why}",
+                        file.display()
+                    )
+                })
+                .collect();
+            assert_eq!(notices.len(), expected_notices.len(), "{context}");
+            for (shown, expected) in notices.iter().zip(&expected_notices) {
+                assert_eq!(unspaced(shown), unspaced(expected), "{context}");
+            }
+        }
         assert_shows(
             capture.screen("refused"),
             "Not logged in · Please run /login",
@@ -695,26 +741,31 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
         wait_exit("exit"),
     ];
     let capture = probe.launch(&workspace, SIZE, &steps);
+    // The comparator's login menu (fixtures/access/login-menu-cancel-120x40.json) lists three
+    // account methods in a shorter panel from row 28; Ryuzi lists the build's three Providers
+    // (Anthropic, OpenAI and Antigravity, with its browser sign-in) in one row each, anchored at
+    // the same bottom row 39, so its panel starts at row 28.
     let menu = |focus: usize| {
-        let option = |index: usize, name: &str| {
+        let option = |index: usize, name: &str, access: &str| {
             let marker = if index == focus { '❯' } else { ' ' };
-            format!("  {marker} {}. {name} · API key", index + 1)
+            format!("  {marker} {}. {name} · {access}", index + 1)
         };
         vec![
-            (29, "▔".repeat(SIZE.0)),
-            (30, "  Login".into()),
-            (31, String::new()),
+            (28, "▔".repeat(SIZE.0)),
+            (29, "  Login".into()),
+            (30, String::new()),
             (
-                32,
+                31,
                 "  Ryuzi adds access to one provider at a time. A key you enter is saved for this \
                  Windows account only."
                     .into(),
             ),
-            (33, String::new()),
-            (34, "  Select a provider:".into()),
-            (35, String::new()),
-            (36, option(0, "Anthropic")),
-            (37, option(1, "OpenAI")),
+            (32, String::new()),
+            (33, "  Select a provider:".into()),
+            (34, String::new()),
+            (35, option(0, "Anthropic", "API key")),
+            (36, option(1, "OpenAI", "API key")),
+            (37, option(2, "Antigravity", "browser sign-in")),
             (38, String::new()),
             (39, "  Esc to cancel".into()),
         ]
