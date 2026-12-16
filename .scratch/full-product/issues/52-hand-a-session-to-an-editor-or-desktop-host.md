@@ -30,3 +30,8 @@ Contract tracks: [C13](13-characterize-host-handoff.md). A track being open or p
 Additional prerequisites: M3; authorized host, plus [P34](48-drive-a-turn-from-a-programmatic-client.md) when using its protocol.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: deferred past the first release: it depends on host services of the comparator's vendor that Ryuzi does not have. The state stays ready-for-human; no work starts without a new word from the owner.
+- 2026-12-16, owner ruling, later the same day: not dropped but placed on the [roadmap](../../../plans/roadmap.md): this slice is delivered through Ryuzi's own desktop app and editor extension, after the first release. Nothing is cleared for work until that host has its design.

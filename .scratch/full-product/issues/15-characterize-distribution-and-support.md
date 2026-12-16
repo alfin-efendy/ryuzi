@@ -28,3 +28,7 @@ Exercise one clean install, failed update and scoped data operation in a disposa
 - [ ] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: distribution and support are measured only as far as the minimal forms ruled on this date need: one Windows executable fetched by hand, no automatic updater, import of settings only, a small diagnosis command. The state stays ready-for-human.

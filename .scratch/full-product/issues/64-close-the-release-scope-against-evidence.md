@@ -39,3 +39,5 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 ## Comments
 
 - 2026-12-12, owner rulings under delegation: [ADR 0051](../../../docs/adr/0051-keep-absolute-rows-below-a-combining-header-on-conhost.md) (D56) keeps Ryuzi's absolute rows below a header of combining marks on conhost, a deliberate difference that this ticket decides again. The measurement in Windows Terminal is a Delivery item above.
+
+- 2026-12-16, owner ruling: closed last, after the slices ruled in on this date are delivered. The state stays ready-for-human.

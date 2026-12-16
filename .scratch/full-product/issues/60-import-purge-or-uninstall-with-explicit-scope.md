@@ -2,7 +2,7 @@
 
 ID: P46
 
-Status: ready-for-human
+Status: ready-for-agent
 
 Milestone: M7
 
@@ -30,3 +30,7 @@ Contract tracks: [C06](06-characterize-session-lifecycle.md), [C15](15-character
 Additional prerequisites: [P14](28-continue-a-named-session-or-keep-it-transient.md), [P44](58-install-the-independently-named-executable.md).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: this slice is in the first release for the import of settings from the comparator's profile only; purge and uninstall are deferred. State changed from ready-for-human to ready-for-agent; its contract tracks and prerequisites stand as written.

@@ -30,3 +30,8 @@ Contract tracks: [C13](13-characterize-host-handoff.md). A track being open or p
 Additional prerequisites: M3; consenting test device/application and any required service.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: out of the first release: it depends on hosted capabilities of the comparator's vendor. The state stays ready-for-human.
+- 2026-12-16, owner ruling, later the same day: not dropped but placed on the [roadmap](../../../plans/roadmap.md): this slice is delivered through Ryuzi's own self-hosted web app and mobile app, after the first release. Nothing is cleared for work until that host has its design.

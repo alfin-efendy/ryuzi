@@ -28,3 +28,8 @@ Separate offline/account-gated visibility from one authorized service operation.
 - [ ] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: out of the first release: it depends on hosted capabilities of the comparator's vendor. The state stays ready-for-human.
+- 2026-12-16, owner ruling, later the same day: not dropped but placed on the [roadmap](../../../plans/roadmap.md): the measurement of hosted capabilities serves Ryuzi's own self-hosted web app and mobile app, after the first release. Nothing is cleared for work until that host has its design.

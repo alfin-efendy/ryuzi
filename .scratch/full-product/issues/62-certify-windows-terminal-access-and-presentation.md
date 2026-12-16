@@ -2,7 +2,7 @@
 
 ID: P48
 
-Status: ready-for-human
+Status: ready-for-agent
 
 Milestone: M7
 
@@ -30,3 +30,7 @@ Contract tracks: [C02](02-characterize-terminal-input-and-restoration.md), [C03]
 Additional prerequisites: [P03](18-edit-a-draft-and-leave-the-terminal-clean.md), [P04](19-discover-and-dismiss-a-command-or-mention.md); completed features under test, real terminal.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: this slice is in the first release, whole. State changed from ready-for-human to ready-for-agent; its contract tracks and prerequisites stand as written.

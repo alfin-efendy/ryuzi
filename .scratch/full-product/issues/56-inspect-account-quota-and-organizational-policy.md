@@ -2,7 +2,7 @@
 
 ID: P42
 
-Status: ready-for-human
+Status: ready-for-agent
 
 Milestone: M6
 
@@ -30,3 +30,7 @@ Contract tracks: [C09](09-characterize-settings-and-policy.md), [C14](14-charact
 Additional prerequisites: M3; authorized service, scoped account and policy.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: this slice is in the first release for the quota of each Provider only; organizational policy is deferred. State changed from ready-for-human to ready-for-agent; its contract tracks and prerequisites stand as written.

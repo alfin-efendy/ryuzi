@@ -30,3 +30,8 @@ Contract tracks: [C12](12-characterize-background-task-ownership.md), [C14](14-c
 Additional prerequisites: [P36](50-detach-and-reattach-to-one-owner.md); authorized equivalent and test workspace.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: deferred past the first release: it depends on host services of the comparator's vendor that Ryuzi does not have. The state stays ready-for-human; no work starts without a new word from the owner.
+- 2026-12-16, owner ruling, later the same day: not dropped but placed on the [roadmap](../../../plans/roadmap.md): this slice is delivered through Ryuzi's own self-hosted web app, followed from the mobile app, after the first release. Nothing is cleared for work until that host has its design.

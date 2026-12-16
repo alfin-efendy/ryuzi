@@ -28,3 +28,8 @@ For each host entry, try a missing dependency and a consenting, controlled recei
 - [ ] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: deferred past the first release: it depends on host services of the comparator's vendor that Ryuzi does not have. The state stays ready-for-human; no work starts without a new word from the owner.
+- 2026-12-16, owner ruling, later the same day: not dropped but placed on the [roadmap](../../../plans/roadmap.md): the measurement of host handoff serves Ryuzi's own desktop app and editor extension, after the first release. Nothing is cleared for work until that host has its design.

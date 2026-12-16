@@ -2,7 +2,7 @@
 
 ID: P47
 
-Status: ready-for-human
+Status: ready-for-agent
 
 Milestone: M7
 
@@ -30,3 +30,7 @@ Contract tracks: [C09](09-characterize-settings-and-policy.md), [C15](15-charact
 Additional prerequisites: [P44](58-install-the-independently-named-executable.md).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: this slice is in the first release as a small diagnosis command that discloses no data. State changed from ready-for-human to ready-for-agent; its contract tracks and prerequisites stand as written.

@@ -30,3 +30,7 @@ Contract tracks: [C02](02-characterize-terminal-input-and-restoration.md), [C04]
 Additional prerequisites: [P44](58-install-the-independently-named-executable.md), [P45](59-update-or-keep-the-last-runnable-version.md), [P46](60-import-purge-or-uninstall-with-explicit-scope.md); actual OS, shell and protected store.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: deferred past the first release: further platforms follow the Windows certification, Linux first. The state stays ready-for-human; no work starts without a new word from the owner.

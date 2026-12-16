@@ -2,7 +2,7 @@
 
 ID: P44
 
-Status: ready-for-human
+Status: ready-for-agent
 
 Milestone: M7
 
@@ -30,3 +30,7 @@ Contract tracks: [C01](01-characterize-cli-arguments-and-pipes.md), [C15](15-cha
 Additional prerequisites: Prior applicable gates; disposable OS install target.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, owner ruling: this slice is in the first release in a minimal form: one Windows executable fetched by hand. State changed from ready-for-human to ready-for-agent; its contract tracks and prerequisites stand as written.
