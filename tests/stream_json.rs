@@ -385,12 +385,16 @@ fn assert_body(body: &Json, texts: &[(&str, &str)]) {
             "tools",
             "max_tokens",
             "thinking",
-            "stream"
+            "stream",
+            "output_config"
         ]
     );
     assert_eq!(body["model"].str(), MODEL);
     assert_eq!(body["thinking"]["type"].str(), "disabled");
     assert!(body["stream"].bool());
+    // The Model's default effort, as the comparator sends it with no --effort
+    // (print/effort-levels.json, the case with an empty argvSuffix).
+    assert_eq!(body["output_config"]["effort"].str(), "medium");
     let messages: Vec<(&str, &str)> = conversation(body)
         .into_iter()
         .map(|(role, texts)| (role, texts[0]))
