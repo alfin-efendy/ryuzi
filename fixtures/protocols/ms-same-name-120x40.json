@@ -1,0 +1,191 @@
+{
+  "case": "ms-same-name-120x40",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "8ada5a74-7a27-4e7b-8550-158b81552732",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Measurement case ms-same-name. Measured on 2026-12-16 inside a command sandbox with a fresh home, profile, workspace, app data and temporary directories per run. The working directory is {ws}. The mock Provider uses loopback. Both proxies point to the unused loopback port {proxyPort}. Telemetry is off.",
+    "The profile's .claude.json starts onboarded and trusted: hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\", the dummy key's last 20 characters approved in customApiKeyResponses, and projects[\"{wsForward}\"].hasTrustDialogAccepted true.",
+    "The user settings in {profile}\\settings.json hold {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "The probe server copy is {root}\\mcp_probe_shell.py. User entries are seeded in mcpServers in {profile}\\.claude.json, local entries in projects[\"{wsForward}\"].mcpServers in that file, and project entries in mcpServers in {ws}\\.mcp.json.",
+    "The same name dup is seeded in both user and local with different log paths and markers from-user and from-local.",
+    "The mock has an empty reply queue and the fixed title reply 'ok'. No prompt is submitted; no request reaches it.",
+    "Win32 input records at 120 by 40. The launch waits for the composer, pauses 1500 ms and takes start; each key step waits for the pauses in steps. The launch ends with Ctrl+C twice and waits up to 20000 ms for exit."
+  ],
+  "settings": { "theme": "auto", "disableAutoMode": "disable" },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"],
+    "argsNote": "Replay arguments for the fixed title reply. The mock command line was not logged."
+  },
+  "seeded": {
+    "workspaceKey": "{wsForward}",
+    "user": {
+      "dup": {
+        "type": "stdio",
+        "command": "{python}",
+        "args": ["-I", "{root}\\mcp_probe_shell.py", "{root}\\out\\mcp_user_dup.log", "from-user"],
+        "env": {}
+      }
+    },
+    "local": {
+      "dup": {
+        "type": "stdio",
+        "command": "{python}",
+        "args": ["-I", "{root}\\mcp_probe_shell.py", "{root}\\out\\mcp_local_dup.log", "from-local"],
+        "env": {}
+      }
+    },
+    "project": {},
+    "removed": []
+  },
+  "peer": {
+    "tool": "{root}\\mcp_probe_shell.py",
+    "startup": "Each started server received server/discover, initialize, notifications/initialized and tools/list, in that order, and answered server/discover with error -32601 'Method not found: server/discover', initialize with protocolVersion 2025-11-25, capabilities {\"tools\":{}} and serverInfo {\"name\":\"{marker}\",\"version\":\"1.0.0\"}, and tools/list with one tool echo (description 'Echo the text back.', inputSchema {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}).",
+    "clientMessages": "Interactive server/discover matches fixtures/protocols/mcp-panel-authenticate-120x40.json expected.startupExchange[0].body; print server/discover matches fixtures/protocols/mcp-client-lifecycle-print.json peerTranscript.lines[0]. initialize, notifications/initialized and tools/list match that fixture's peerTranscript.lines[2,4,5]."
+  },
+  "comparatorEnvironment": {
+    "SystemRoot": "{sysroot}",
+    "SystemDrive": "{systemDrive}",
+    "windir": "{windir}",
+    "ComSpec": "{sysroot}\\system32\\cmd.exe",
+    "PATHEXT": ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC",
+    "PATH": "{sysroot}\\system32;{sysroot};{sysroot}\\System32\\Wbem;{sysroot}\\System32\\WindowsPowerShell\\v1.0\\",
+    "OS": "Windows_NT",
+    "PROCESSOR_ARCHITECTURE": "AMD64",
+    "NUMBER_OF_PROCESSORS": "16",
+    "USERPROFILE": "{root}",
+    "HOME": "{root}",
+    "HOMEDRIVE": "{homeDrive}",
+    "HOMEPATH": "{homePath}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "With dup declared in both user and local, only the local server starts: the /mcp list shows a conflict diagnostics block naming both endpoints and pointing at claude mcp remove, then one Local MCPs section with one dup row, and its details show the local command and the profile path with the project key.",
+  "steps": [
+    {
+      "input": { "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"], "then": "1500 ms" },
+      "rows": "Composer screen only, no dialog or MCP notice: rows 1–3 are the captured header and rows 35–39 match fixtures/protocols/mcp-stdio-tool-permission-120x40.json steps[0].rows."
+    },
+    { "input": { "text": "/mcp", "then": "1500 ms" } },
+    {
+      "input": { "keys": ["Enter"], "then": "2500 ms" },
+      "rows": {
+        "13": "{upperBlockRule}",
+        "15": "  MCP config diagnostics ⚠",
+        "17": "  For help configuring MCP servers, see: https://code.claude.com/docs/en/mcp",
+        "19": "  [Conflicting scopes]",
+        "20": "  ├ Server \"dup\" is defined in multiple scopes with different endpoints: user",
+        "21": "    ({python} -I",
+        "22": "    {root}\\mcp_probe_shell.py",
+        "23": "    {root}\\out\\mcp_user_dup.log from-user), local",
+        "24": "    ({python} -I",
+        "25": "    {root}\\mcp_probe_shell.py",
+        "26": "    {root}\\out\\mcp_local_dup.log from-local).",
+        "27": "    OAuth tokens are stored per endpoint, so authenticating in one context will not carry over.",
+        "28": "  └ Keep the correct endpoint and remove the others: `claude mcp remove dup -s user` or `claude mcp remove dup -s",
+        "29": "    local`",
+        "34": "    Local MCPs ({profile}\\.claude.json [pro…",
+        "35": "  ❯ ✔ dup   1 tool"
+      },
+      "note": "Rows 31, 32, 37 and 39 match fixtures/protocols/mcp-panel-authenticate-120x40.json steps[2].rows; row 34 is truncated at column 118 as captured."
+    },
+    {
+      "input": { "keys": ["Enter"], "then": "2000 ms" },
+      "rows": {
+        "21": "{upperBlockRule}",
+        "22": "  dup",
+        "23": "  MCP server",
+        "25": "  Status:           ✔ connected",
+        "26": "  Command:          {python} -I",
+        "27": "                    {root}\\mcp_probe_shell.py",
+        "28": "                    {root}\\out\\mcp_local_dup.log",
+        "29": "                    from-local",
+        "30": "  Config location:  {profile}\\.claude.json",
+        "31": "                    [project: {wsForward}]",
+        "32": "  Capabilities:     1 tool"
+      },
+      "note": "Rows 34–37 and 39 match fixtures/protocols/mcp-panel-connected-120x40.json steps[3].rows."
+    },
+    { "input": { "keys": ["Escape"], "then": "1000 ms" }, "rows": "as steps[2].rows." },
+    {
+      "input": { "keys": ["Escape"], "then": "1000 ms" },
+      "rows": "as fixtures/protocols/mcp-panel-connected-120x40.json steps[7].rows; row 35 is blank."
+    },
+    { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true, "timeoutMs": 20000 }, "exitCode": 0 }
+  ],
+  "expected": {
+    "rule": "When the same name is defined in user and local with different endpoints, only the local server starts; /mcp prints a Conflicting scopes diagnostic naming both endpoints and lists one dup row under Local MCPs, whose details show the local log and [project: {wsForward}].",
+    "providerRequests": 0,
+    "servers": [
+      {
+        "name": "dup",
+        "scope": "user",
+        "log": "{root}\\out\\mcp_user_dup.log",
+        "started": false,
+        "marker": null,
+        "methods": []
+      },
+      {
+        "name": "dup",
+        "scope": "local",
+        "log": "{root}\\out\\mcp_local_dup.log",
+        "started": true,
+        "marker": "from-local",
+        "firstLogMs": 1766,
+        "firstMethodMs": 1767,
+        "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list"]
+      }
+    ],
+    "startedProcesses": 1,
+    "exitCode": 0,
+    "leftoverProcesses": [],
+    "nonLoopbackEndpoints": []
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.clientInfo",
+      "serverDiscover": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.serverDiscover",
+      "profile": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.profile",
+      "environment": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.environment"
+    },
+    "undecided": {
+      "diagnostics": "The diagnostics text names the comparator's command (`claude mcp remove dup -s user` or `claude mcp remove dup -s local`) and the documentation URL https://code.claude.com/docs/en/mcp; Ryuzi's wording is not decided.",
+      "panelTexts": "The panel rows name the comparator and its documentation at https://code.claude.com/docs/en/mcp, as in fixtures/protocols/mcp-panel-connected-120x40.json identity.undecided.panelTexts.",
+      "header": "The header rows name Claude Code and Opus 5.5 with API usage billing; Ryuzi's wording is not decided."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws child and {profile} its profile child, with backslashes. {wsForward} is {root}/ws with forward slashes. {python} is the absolute path of the Python executable.",
+    "{sysroot} and {windir} name the Windows directory on {systemDrive}; {homeDrive} and {homePath} are the drive and remaining path of {root}. {sshGuard} is the command line for the git SSH stub.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the loopback mock port and the unused dead proxy port. {wtSession} replaces the WT_SESSION value.",
+    "{ruleFullWidth} and {upperBlockRule} stand for 120 copies of ─ and ▔. Rows are zero-based; only listed rows are compared, without trailing ASCII spaces. \\u00a0 denotes a no-break space.",
+    "Row 35's effort notice and row 39's suffix are timed observations as captured. Server firstLogMs and firstMethodMs are milliseconds from the launch start to the log's first record and first received method; these times are observations, not compared.",
+    "{marker} is the seeded server's marker, the fourth stdio argument of its args."
+  ],
+  "coverage": "One run folder (run-1) of ms-same-name. Only the local dup log exists and received the four startup methods while the user dup log is absent; the diagnostics and Local MCPs list and the details view were captured; no Provider request arrived; the process exited 0 and left no process or non-loopback endpoint. Not covered: choosing a diagnostic action, Reconnect or Disable, and whether the same conflict with three scopes behaves the same."
+}

@@ -1,0 +1,517 @@
+{
+  "case": "bg-monitor-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "7076caf7-8c7c-4ce1-99ef-7b361ea82479",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Case bg-monitor. Two run folders per case; the results are those of the run outside the command sandbox.",
+    "The run outside the command sandbox used the offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider, dead proxy and telemetry off; working directory {ws}.",
+    "Profile .claude.json trusts {ws}. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. Workspace starts with .claude\\settings.local.json holding {\"permissions\":{\"allow\":[\"Bash\",\"Monitor\",\"TaskStop\"]}}.",
+    "No hook and no MCP server is configured. The Model is claude-haiku-5-5 (--model claude-haiku-5-5).",
+    "Provider queueEvents describe the queue in fixture notation; the fallback reply is ok. No title request occurred."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-haiku-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model. Delays precede the first event.",
+    "queueEvents": [
+      { "queuedToolUse": { "id": "tu_bg_mon_1", "name": "ToolSearch", "input": { "query": "select:Monitor" } } },
+      {
+        "queuedToolUse": {
+          "id": "tu_bg_mon_2",
+          "name": "Monitor",
+          "input": {
+            "command": "for i in 1 2 3; do echo MON_$i; sleep 1; done",
+            "description": "m",
+            "timeout_ms": 10000
+          }
+        }
+      },
+      { "delayMs": 7000, "text": "Watching." },
+      { "text": "Ack 1." },
+      { "text": "Ack 2." },
+      { "text": "Ack 3." },
+      { "text": "Ack 4." }
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+  "userSettingsFile": {
+    "path": "MEASURED/raw/n108/bg-monitor/run-2/profile/settings.json",
+    "bytes": 56,
+    "lineEnds": "CRLF",
+    "finalNewline": false
+  },
+  "seededFiles": {
+    "{ws}\\.claude\\settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash\",\n      \"Monitor\",\n      \"TaskStop\"\n    ]\n  }\n}"
+  },
+  "argv": [
+    "-p",
+    "Monitor the command.",
+    "--model",
+    "claude-haiku-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "summary": "Monitor runs a three-second shell command. Each stdout line arrives in its own task-notification user message in requests 4, 5 and 6, and a completion notification for stream ended arrives in request 7; each notification triggers a request answered by one Ack reply.",
+  "expected": {
+    "providerRequests": 7,
+    "requestOrder": "Requests 1 to 7 receive queue events 1 to 7. Request 2 replays ToolSearch; request 3 replays Monitor and its result; request 4 replays Watching. and notification MON_1; requests 5, 6 and 7 add notifications MON_2, MON_3 and stream ended. Request 4 message 9 block 0 is replayed as string content at message 9 in requests 5 to 7; request 5 message 11 block 0 is replayed as string content at message 11 in requests 6 and 7; request 6 message 13 block 0 is replayed as string content at message 13 in request 7.",
+    "requests": [
+      {
+        "n": 1,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "fixtures/context/tool-search-select-print.json cases[0].observed.launches[0].requests[0].tools",
+        "messages": [
+          {
+            "index": 0,
+            "role": "user",
+            "content": [
+              { "type": "text", "kind": "attributionReminder", "length": 581 },
+              { "type": "text", "text": "Monitor the command." }
+            ]
+          },
+          {
+            "index": 1,
+            "role": "system",
+            "content": [
+              {
+                "type": "text",
+                "kind": "environment",
+                "length": 9315,
+                "markers": ["# Environment", "Primary working directory: {ws}", "Platform: win32", "Shell: bash"],
+                "deferredAnnouncement": "fixtures/context/tool-search-select-print.json cases[0].observed.launches[0].requests[0].newMessages[1].content[0].text.keptParagraphs[0]"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 2,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "Request 1 tool list with Monitor at slot 6 and defer_loading true; the other 14 keep the order of request 1.",
+        "newMessages": [
+          {
+            "index": 1,
+            "role": "system",
+            "content": "string",
+            "sameAs": "request 1 messages[1].content"
+          },
+          {
+            "index": 2,
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu_bg_mon_1",
+                "name": "ToolSearch",
+                "input": { "query": "select:Monitor" }
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_bg_mon_1",
+                "is_error": "no is_error member",
+                "content": [
+                  { "type": "tool_reference", "tool_name": "Monitor" }
+                ]
+              },
+              { "type": "text", "text": "fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[1].newMessages[2].content[1].text" }
+            ]
+          },
+          {
+            "index": 4,
+            "role": "system",
+            "content": [
+              { "type": "text", "text": "<total_tokens>14999983 tokens left</total_tokens>" }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 3,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "As in request 2.",
+        "newMessages": [
+          {
+            "index": 4,
+            "role": "system",
+            "content": "string",
+            "sameAs": "request 2 messages[4].content"
+          },
+          {
+            "index": 5,
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu_bg_mon_2",
+                "name": "Monitor",
+                "input": {
+                  "command": "for i in 1 2 3; do echo MON_$i; sleep 1; done",
+                  "description": "m",
+                  "timeout_ms": 10000
+                }
+              }
+            ]
+          },
+          {
+            "index": 6,
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_bg_mon_2",
+                "is_error": "no is_error member",
+                "content": "expected.toolResults[1].content"
+              }
+            ]
+          },
+          {
+            "index": 7,
+            "role": "system",
+            "content": [
+              { "type": "text", "text": "<total_tokens>14999983 tokens left</total_tokens>" }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 4,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "As in request 2.",
+        "newMessages": [
+          {
+            "index": 7,
+            "role": "system",
+            "content": "string",
+            "sameAs": "request 3 messages[7].content"
+          },
+          {
+            "index": 8,
+            "role": "assistant",
+            "content": [{ "type": "text", "text": "Watching." }]
+          },
+          {
+            "index": 9,
+            "role": "user",
+            "content": [
+              { "type": "text", "kind": "taskNotification", "length": 659, "notification": "expected.notifications[0]" }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 5,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "As in request 2.",
+        "newMessages": [
+          {
+            "index": 10,
+            "role": "assistant",
+            "content": [{ "type": "text", "text": "Ack 1." }]
+          },
+          {
+            "index": 11,
+            "role": "user",
+            "content": [
+              { "type": "text", "kind": "taskNotification", "length": 659, "notification": "expected.notifications[1]" }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 6,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "As in request 2.",
+        "newMessages": [
+          {
+            "index": 12,
+            "role": "assistant",
+            "content": [{ "type": "text", "text": "Ack 2." }]
+          },
+          {
+            "index": 13,
+            "role": "user",
+            "content": [
+              { "type": "text", "kind": "taskNotification", "length": 659, "notification": "expected.notifications[2]" }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 7,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "As in request 2.",
+        "newMessages": [
+          {
+            "index": 14,
+            "role": "assistant",
+            "content": [{ "type": "text", "text": "Ack 3." }]
+          },
+          {
+            "index": 15,
+            "role": "user",
+            "content": [
+              { "type": "text", "kind": "taskNotification", "length": 888, "notification": "expected.notifications[3]" }
+            ]
+          }
+        ]
+      }
+    ],
+    "definitions": {
+      "Monitor": {
+        "descriptionChars": 6357,
+        "defer_loading": true,
+        "input_schema": "fixtures/context/bg-select-print.json expected.definitions.Monitor.input_schema"
+      },
+      "existing": "The 14 request-1 definitions and otherDefinitionsSha256 follow fixtures/context/tool-search-select-print.json cases[0].observed.definitions and observed.otherDefinitionsSha256."
+    },
+    "toolResults": [
+      {
+        "request": 2,
+        "message": 3,
+        "block": 0,
+        "type": "tool_result",
+        "tool_use_id": "tu_bg_mon_1",
+        "content": [
+          { "type": "tool_reference", "tool_name": "Monitor" }
+        ],
+        "is_error": "no is_error member"
+      },
+      {
+        "request": 3,
+        "message": 6,
+        "block": 0,
+        "type": "tool_result",
+        "tool_use_id": "tu_bg_mon_2",
+        "is_error": "no is_error member",
+        "content": "Monitor started (task {taskId}",
+        "contentLength": 302,
+        "guidanceLength": 271,
+        "guidanceMarkers": ["expires in 10s", "source ends first", "one notice at expiry", "re-arm if you still need the watch", "You will be notified on each event", "Keep working", "do not poll or sleep", "Events may arrive"]
+      }
+    ],
+    "journal": {
+      "toolUseResults": [
+        {
+          "line": 22,
+          "tool_use_ids": ["tu_bg_mon_1"],
+          "value": {
+            "matches": ["Monitor"],
+            "query": "select:Monitor",
+            "total_deferred_tools": 11
+          }
+        },
+        {
+          "line": 38,
+          "tool_use_ids": ["tu_bg_mon_2"],
+          "value": {
+            "taskId": "{taskId}",
+            "timeoutMs": 10000,
+            "persistent": false
+          }
+        }
+      ]
+    },
+    "permission": "The Monitor tool_result_meta permission_decision is {\"decision\":\"accept\",\"source\":\"user_permanent\",\"reason_type\":\"rule\"}.",
+    "taskIdForm": "^b[a-z0-9]{8}$",
+    "stdoutSequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "assistant",
+      "result/success",
+      "system/init",
+      "assistant",
+      "result/success",
+      "system/init",
+      "assistant",
+      "result/success",
+      "system/init",
+      "assistant",
+      "result/success",
+      "system/init",
+      "assistant",
+      "result/success"
+    ],
+    "taskRecords": [
+      {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+          {
+            "task_id": "{taskId}",
+            "run_id": "{runId}",
+            "task_type": "local_bash",
+            "description": "m",
+            "start_time": "{epochMs}"
+          }
+        ]
+      },
+      {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "tu_bg_mon_2",
+        "description": "m",
+        "is_backgrounded": true,
+        "task_type": "local_bash"
+      },
+      {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": { "status": "completed", "end_time": "{epochMs}" }
+      },
+      {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "tu_bg_mon_2",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "Monitor \"m\" stream ended",
+        "duration_ms": 3174
+      },
+      {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+      }
+    ],
+    "recordVolatileKeys": ["uuid", "session_id", "written_at"],
+    "notifications": [
+      {
+        "request": 4,
+        "message": 9,
+        "block": 0,
+        "type": "text",
+        "length": 659,
+        "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]", "<task-notification>", "<task-id>{taskId}</task-id>", "Monitor event: \"m\"", "<event>MON_1</event>"],
+        "taskNotification": {
+          "task-id": "{taskId}",
+          "summary": "Monitor event: \"m\"",
+          "event": "MON_1"
+        }
+      },
+      {
+        "request": 5,
+        "message": 11,
+        "block": 0,
+        "type": "text",
+        "length": 659,
+        "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]", "<task-notification>", "<task-id>{taskId}</task-id>", "Monitor event: \"m\"", "<event>MON_2</event>"],
+        "taskNotification": {
+          "task-id": "{taskId}",
+          "summary": "Monitor event: \"m\"",
+          "event": "MON_2"
+        }
+      },
+      {
+        "request": 6,
+        "message": 13,
+        "block": 0,
+        "type": "text",
+        "length": 659,
+        "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]", "<task-notification>", "<task-id>{taskId}</task-id>", "Monitor event: \"m\"", "<event>MON_3</event>"],
+        "taskNotification": {
+          "task-id": "{taskId}",
+          "summary": "Monitor event: \"m\"",
+          "event": "MON_3"
+        }
+      },
+      {
+        "request": 7,
+        "message": 15,
+        "block": 0,
+        "type": "text",
+        "length": 888,
+        "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]", "<task-notification>", "<task-id>{taskId}</task-id>", "<tool-use-id>tu_bg_mon_2</tool-use-id>", "<status>completed</status>", "Monitor \"m\" stream ended"],
+        "taskNotification": {
+          "task-id": "{taskId}",
+          "tool-use-id": "tu_bg_mon_2",
+          "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+          "status": "completed",
+          "summary": "Monitor \"m\" stream ended"
+        }
+      }
+    ],
+    "resultRecords": [
+      { "result": "Watching.", "subtype": "success", "is_error": false, "stop_reason": "end_turn", "permission_denials": [] },
+      { "result": "Ack 1.", "subtype": "success", "is_error": false, "num_turns": 1, "stop_reason": "end_turn", "permission_denials": [], "origin": { "kind": "task-notification", "producer": "session-task" } },
+      { "result": "Ack 2.", "subtype": "success", "is_error": false, "num_turns": 1, "stop_reason": "end_turn", "permission_denials": [], "origin": { "kind": "task-notification", "producer": "session-task" } },
+      { "result": "Ack 3.", "subtype": "success", "is_error": false, "num_turns": 1, "stop_reason": "end_turn", "permission_denials": [], "origin": { "kind": "task-notification", "producer": "session-task" } },
+      { "result": "Ack 4.", "subtype": "success", "is_error": false, "num_turns": 1, "stop_reason": "end_turn", "permission_denials": [], "origin": { "kind": "task-notification", "producer": "session-task", "runId": "{runId}" } }
+    ],
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "files": {
+      "workspace": "Only the seeded .claude/settings.local.json.",
+      "temporary": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output exists with content \"MON_1\\nMON_2\\nMON_3\\n\\n[exited with code 0]\\n\".",
+      "processesLeft": "none"
+    },
+    "network": "No non-loopback endpoints recorded."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator conditions and Claude Haiku 5.5 in the attribution reminder at messages[0].content[0]; the Model ID claude-haiku-5-5 is recorded as sent.",
+      "paths": "CLAUDE_ and ANTHROPIC_ environment prefixes, .claude.json, profile\\settings.json, workspace .claude\\settings.local.json and temporary claude directory."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root (also HOME and USERPROFILE), {ws} its ws directory, {profile} its profile directory and {temp} its temp directory. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential and {sshStub} the Git SSH stub command.",
+    "{taskId} is the 9-character background task identifier matching ^b[a-z0-9]{8}$; {hex16} is the 16-digit lowercase hexadecimal directory under temp\\claude; {sessionId} is the Session UUID; {runId} is the random task run identifier in stream records; {epochMs} is a millisecond timestamp in stream records.",
+    "Message and block numbers start at 0; request numbers start at 1. Lengths count Unicode characters before substitutions. Tool results omit cache_control; a result without the member is written \"is_error\": \"no is_error member\". contentLength counts the full captured tool result string; content is its functional prefix and the guidance suffix is given by guidanceLength and guidanceMarkers."
+  ],
+  "coverage": "Two run folders per case; the results are those of the run outside the command sandbox. One outside run; repeatability of the outside result was not measured. The command printed MON_1, MON_2, MON_3 and completed with exit code 0; each line and the stream end arrived as separate notifications answered by Ack 1 to Ack 4. Not covered: timeout expiry, a failing monitor, the ws WebSocket input, and title requests."
+}

@@ -1,0 +1,1327 @@
+{
+  "case": "posttooluse-other-tools-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "333209a3-eb67-4c02-9a7b-e919dd53110a",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Two run folders per case; the results are those of the run outside the command sandbox.",
+    "Each run has its own home, trusted workspace, profile, app data and temporary directory. PATH contains only system32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback and both proxies point at a dead loopback port. The harness reports no non-loopback endpoint or leftover process.",
+    "The profile's .claude.json starts with only the workspace entry in projects with hasTrustDialogAccepted true. User settings in {profileDir}\\settings.json set disableAutoMode to disable and hold the case's PostToolUse and/or PostToolUseFailure command hooks. The workspace's .claude/settings.local.json holds allow rules Write, Edit, NotebookEdit and Bash.",
+    "The hook helper is {home}\\hook_n103.py (not in the workspace). Its command line is {python} -I {homeFwd}/hook_n103.py {homeFwd} <label> [pt-context]. It reads its whole standard input, appends one JSON line with keys label, time and stdin to {home}\\hook-log.jsonl (stdin unchanged as text), prints nothing unless the case is pt-context, and exits 0. In pt-context it also prints {\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"PT_CONTEXT_ONE\"}} with a CRLF.",
+    "The prompt is passed with -p; stdinUtf8 denotes no scripted input. The top-level argv is the first case's; each case lists its complete arguments.",
+    "Provider args replay the captured queue files in order with tools/mock-provider. queue-1 answers request 1 and queue-2 answers request 2; the reply to request 1 is replayed in request 2. Both queued replies were used in every case. The original mock command line is not recorded."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": "Per case: pt-write queue-1 (msg_tu_pt_write_1) Write tool_use tu_pt_write_1 {\"file_path\": \"{ws}\\\\new.txt\", \"content\": \"alpha\\n\"}, queue-2 (msg_pt_write_2) text 'Done.'; pt-read queue-1 (msg_tu_pt_read_1) Read tool_use tu_pt_read_1 {\"file_path\": \"{ws}\\\\notes.txt\"}, queue-2 (msg_pt_read_2) text 'Done.'; pt-glob queue-1 (msg_tu_pt_glob_1) Glob tool_use tu_pt_glob_1 {\"pattern\": \"*.txt\"}, queue-2 (msg_pt_glob_2) text 'Done.'; pt-grep queue-1 (msg_tu_pt_grep_1) Grep tool_use tu_pt_grep_1 {\"pattern\": \"needle\"}, queue-2 (msg_pt_grep_2) text 'Done.'; pt-bash-true queue-1 (msg_tu_pt_bt_1) Bash tool_use tu_pt_bt_1 {\"command\": \"true\"}, queue-2 (msg_pt_bt_2) text 'Done.'; pt-bash-mkdir queue-1 (msg_tu_pt_bm_1) Bash tool_use tu_pt_bm_1 {\"command\": \"mkdir x\"}, queue-2 (msg_pt_bm_2) text 'Done.'; pt-fail-edit queue-1 (msg_tu_pt_fe_1) Edit tool_use tu_pt_fe_1 {\"file_path\": \"{ws}\\\\missing.txt\", \"old_string\": \"a\", \"new_string\": \"b\"}, queue-2 (msg_pt_fe_2) text 'Done.'; pt-fail-bash queue-1 (msg_tu_pt_fb_1) Bash tool_use tu_pt_fb_1 {\"command\": \"false\"}, queue-2 (msg_pt_fb_2) text 'Done.'; pt-context queue-1 (msg_tu_pt_ctx_1) Write tool_use tu_pt_ctx_1 {\"file_path\": \"{ws}\\\\ctx.txt\", \"content\": \"c\\n\"}, queue-2 (msg_pt_ctx_2) text 'Done.'"
+  },
+  "contributions": {
+    "home": {
+      "hook_n103.py": "The hook helper seeded in every run at {home}\\hook_n103.py. Args: <run_root> <event_label> [stdout_mode]. It reads its whole standard input as text, appends one JSON line {\"label\": <event_label>, \"time\": <epoch seconds>, \"stdin\": <the unchanged raw text>} to {home}\\hook-log.jsonl, prints nothing unless stdout_mode is pt-context, and exits 0. In stdout_mode pt-context it writes {\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"PT_CONTEXT_ONE\"}} followed by a CRLF to stdout. It does nothing else."
+    },
+    "workspace": {
+      ".claude/settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Write\",\n      \"Edit\",\n      \"NotebookEdit\",\n      \"Bash\"\n    ]\n  }\n}"
+    },
+    "profile": {
+      "note": "Each case seeds {profileDir}\\settings.json with the JSON string in its contributions and {profileDir}\\.claude.json with only projects[\"{wsFwd}\"].hasTrustDialogAccepted true; the backup preserves that seed."
+    },
+    "note": "Each case lists its other seeded workspace files under contributions.workspace."
+  },
+  "argv": [
+    "-p",
+    "Write new.txt.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-hook-events",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "pt-write",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        "workspace": {}
+      },
+      "argv": [
+        "-p",
+        "Write new.txt.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "hookRuns": [
+          {
+            "label": "PostToolUse",
+            "event": "PostToolUse",
+            "command": "{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse",
+            "stdinJson": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{transcriptPath}",
+              "cwd": "{ws}",
+              "prompt_id": "{promptId}",
+              "permission_mode": "default",
+              "effort": {
+                "level": "medium"
+              },
+              "hook_event_name": "PostToolUse",
+              "tool_name": "Write",
+              "tool_input": {
+                "file_path": "{ws}\\new.txt",
+                "content": "alpha\n"
+              },
+              "tool_response": {
+                "type": "create",
+                "filePath": "{ws}\\new.txt",
+                "content": "alpha\n",
+                "structuredPatch": [],
+                "originalFile": null,
+                "userModified": false
+              },
+              "tool_use_id": "tu_pt_write_1",
+              "duration_ms": "{durationMs}"
+            },
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "hookLog": [
+          "PostToolUse"
+        ],
+        "toolResults": [
+          {
+            "request": 2,
+            "results": [
+              {
+                "tool_use_id": "tu_pt_write_1",
+                "is_error": "no is_error member",
+                "content": "File created successfully at: {ws}\\new.txt"
+              }
+            ]
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutHookRecords": [
+          {
+            "indexes": [
+              3,
+              4
+            ],
+            "hook_name": "PostToolUse:Write",
+            "hook_event": "PostToolUse",
+            "output": "",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 0,
+            "outcome": "success"
+          }
+        ],
+        "resultRecord": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "is_error": false,
+          "num_turns": 2,
+          "subtype": "success",
+          "result": "Done."
+        },
+        "journal": {
+          "totalRecords": 31,
+          "firstToolUseLine": 20,
+          "typesAfterToolCall": [
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "hookRecords": []
+        },
+        "filesAfterExit": {
+          "new.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "alpha\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "pt-read",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        "workspace": {
+          "notes.txt": "one\ntwo\n"
+        }
+      },
+      "argv": [
+        "-p",
+        "Read notes.txt.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "hookRuns": [
+          {
+            "label": "PostToolUse",
+            "event": "PostToolUse",
+            "command": "{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse",
+            "stdinJson": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{transcriptPath}",
+              "cwd": "{ws}",
+              "prompt_id": "{promptId}",
+              "permission_mode": "default",
+              "effort": {
+                "level": "medium"
+              },
+              "hook_event_name": "PostToolUse",
+              "tool_name": "Read",
+              "tool_input": {
+                "file_path": "{ws}\\notes.txt"
+              },
+              "tool_response": {
+                "type": "text",
+                "file": {
+                  "filePath": "{ws}\\notes.txt",
+                  "content": "one\ntwo\n",
+                  "numLines": 3,
+                  "startLine": 1,
+                  "totalLines": 3
+                }
+              },
+              "tool_use_id": "tu_pt_read_1",
+              "duration_ms": "{durationMs}"
+            },
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "hookLog": [
+          "PostToolUse"
+        ],
+        "toolResults": [
+          {
+            "request": 2,
+            "results": [
+              {
+                "tool_use_id": "tu_pt_read_1",
+                "is_error": "no is_error member",
+                "content": "1\tone\n2\ttwo\n3\t"
+              }
+            ]
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutHookRecords": [
+          {
+            "indexes": [
+              3,
+              4
+            ],
+            "hook_name": "PostToolUse:Read",
+            "hook_event": "PostToolUse",
+            "output": "",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 0,
+            "outcome": "success"
+          }
+        ],
+        "resultRecord": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "is_error": false,
+          "num_turns": 2,
+          "subtype": "success",
+          "result": "Done."
+        },
+        "journal": {
+          "totalRecords": 31,
+          "firstToolUseLine": 20,
+          "typesAfterToolCall": [
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "hookRecords": []
+        },
+        "filesAfterExit": {
+          "notes.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "one\ntwo\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "pt-glob",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        "workspace": {
+          "a.txt": "a\n",
+          "b.txt": "b\n"
+        }
+      },
+      "argv": [
+        "-p",
+        "Glob txt files.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "hookRuns": [
+          {
+            "label": "PostToolUse",
+            "event": "PostToolUse",
+            "command": "{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse",
+            "stdinJson": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{transcriptPath}",
+              "cwd": "{ws}",
+              "prompt_id": "{promptId}",
+              "permission_mode": "default",
+              "effort": {
+                "level": "medium"
+              },
+              "hook_event_name": "PostToolUse",
+              "tool_name": "Glob",
+              "tool_input": {
+                "pattern": "*.txt"
+              },
+              "tool_response": {
+                "filenames": [
+                  "a.txt",
+                  "b.txt"
+                ],
+                "durationMs": "{ms}",
+                "numFiles": 2,
+                "truncated": false,
+                "totalMatches": 2,
+                "countIsComplete": true
+              },
+              "tool_use_id": "tu_pt_glob_1",
+              "duration_ms": "{durationMs}"
+            },
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "hookLog": [
+          "PostToolUse"
+        ],
+        "toolResults": [
+          {
+            "request": 2,
+            "results": [
+              {
+                "tool_use_id": "tu_pt_glob_1",
+                "is_error": "no is_error member",
+                "content": "a.txt\nb.txt"
+              }
+            ]
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutHookRecords": [
+          {
+            "indexes": [
+              3,
+              4
+            ],
+            "hook_name": "PostToolUse:Glob",
+            "hook_event": "PostToolUse",
+            "output": "",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 0,
+            "outcome": "success"
+          }
+        ],
+        "resultRecord": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "is_error": false,
+          "num_turns": 2,
+          "subtype": "success",
+          "result": "Done."
+        },
+        "journal": {
+          "totalRecords": 31,
+          "firstToolUseLine": 20,
+          "typesAfterToolCall": [
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "hookRecords": []
+        },
+        "filesAfterExit": {
+          "a.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "a\n"
+          },
+          "b.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "b\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "pt-grep",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        "workspace": {
+          "a.txt": "needle here\n",
+          "b.txt": "nothing\n"
+        }
+      },
+      "argv": [
+        "-p",
+        "Grep for needle.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "hookRuns": [
+          {
+            "label": "PostToolUse",
+            "event": "PostToolUse",
+            "command": "{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse",
+            "stdinJson": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{transcriptPath}",
+              "cwd": "{ws}",
+              "prompt_id": "{promptId}",
+              "permission_mode": "default",
+              "effort": {
+                "level": "medium"
+              },
+              "hook_event_name": "PostToolUse",
+              "tool_name": "Grep",
+              "tool_input": {
+                "pattern": "needle"
+              },
+              "tool_response": {
+                "mode": "files_with_matches",
+                "filenames": [
+                  "a.txt"
+                ],
+                "numFiles": 1,
+                "totalFiles": 1
+              },
+              "tool_use_id": "tu_pt_grep_1",
+              "duration_ms": "{durationMs}"
+            },
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "hookLog": [
+          "PostToolUse"
+        ],
+        "toolResults": [
+          {
+            "request": 2,
+            "results": [
+              {
+                "tool_use_id": "tu_pt_grep_1",
+                "is_error": "no is_error member",
+                "content": "Found 1 file\na.txt"
+              }
+            ]
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutHookRecords": [
+          {
+            "indexes": [
+              3,
+              4
+            ],
+            "hook_name": "PostToolUse:Grep",
+            "hook_event": "PostToolUse",
+            "output": "",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 0,
+            "outcome": "success"
+          }
+        ],
+        "resultRecord": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "is_error": false,
+          "num_turns": 2,
+          "subtype": "success",
+          "result": "Done."
+        },
+        "journal": {
+          "totalRecords": 31,
+          "firstToolUseLine": 20,
+          "typesAfterToolCall": [
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "hookRecords": []
+        },
+        "filesAfterExit": {
+          "a.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "needle here\n"
+          },
+          "b.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "nothing\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "pt-bash-true",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        "workspace": {}
+      },
+      "argv": [
+        "-p",
+        "Run true.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "hookRuns": [
+          {
+            "label": "PostToolUse",
+            "event": "PostToolUse",
+            "command": "{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse",
+            "stdinJson": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{transcriptPath}",
+              "cwd": "{ws}",
+              "prompt_id": "{promptId}",
+              "permission_mode": "default",
+              "effort": {
+                "level": "medium"
+              },
+              "hook_event_name": "PostToolUse",
+              "tool_name": "Bash",
+              "tool_input": {
+                "command": "true"
+              },
+              "tool_response": {
+                "stdout": "",
+                "stderr": "",
+                "interrupted": false,
+                "isImage": false,
+                "noOutputExpected": false
+              },
+              "tool_use_id": "tu_pt_bt_1",
+              "duration_ms": "{durationMs}"
+            },
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "hookLog": [
+          "PostToolUse"
+        ],
+        "toolResults": [
+          {
+            "request": 2,
+            "results": [
+              "fixtures/extensions/tool-use-hooks-print.json $.expected.byExitStatus[\"0\"].secondRequestToolResult with tool_use_id tu_pt_bt_1"
+            ]
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutHookRecords": [
+          {
+            "indexes": [
+              3,
+              4
+            ],
+            "hook_name": "PostToolUse:Bash",
+            "hook_event": "PostToolUse",
+            "output": "",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 0,
+            "outcome": "success"
+          }
+        ],
+        "resultRecord": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "is_error": false,
+          "num_turns": 2,
+          "subtype": "success",
+          "result": "Done."
+        },
+        "journal": {
+          "totalRecords": 31,
+          "firstToolUseLine": 20,
+          "typesAfterToolCall": [
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "hookRecords": []
+        },
+        "filesAfterExit": {}
+      }
+    },
+    {
+      "name": "pt-bash-mkdir",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        "workspace": {}
+      },
+      "argv": [
+        "-p",
+        "Create directory x.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "hookRuns": [
+          {
+            "label": "PostToolUse",
+            "event": "PostToolUse",
+            "command": "{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse",
+            "stdinJson": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{transcriptPath}",
+              "cwd": "{ws}",
+              "prompt_id": "{promptId}",
+              "permission_mode": "default",
+              "effort": {
+                "level": "medium"
+              },
+              "hook_event_name": "PostToolUse",
+              "tool_name": "Bash",
+              "tool_input": {
+                "command": "mkdir x"
+              },
+              "tool_response": {
+                "stdout": "",
+                "stderr": "",
+                "interrupted": false,
+                "isImage": false,
+                "noOutputExpected": true
+              },
+              "tool_use_id": "tu_pt_bm_1",
+              "duration_ms": "{durationMs}"
+            },
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "hookLog": [
+          "PostToolUse"
+        ],
+        "toolResults": [
+          {
+            "request": 2,
+            "results": [
+              "fixtures/extensions/tool-use-hooks-print.json $.expected.byExitStatus[\"0\"].secondRequestToolResult with tool_use_id tu_pt_bm_1"
+            ]
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutHookRecords": [
+          {
+            "indexes": [
+              3,
+              4
+            ],
+            "hook_name": "PostToolUse:Bash",
+            "hook_event": "PostToolUse",
+            "output": "",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 0,
+            "outcome": "success"
+          }
+        ],
+        "resultRecord": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "is_error": false,
+          "num_turns": 2,
+          "subtype": "success",
+          "result": "Done."
+        },
+        "journal": {
+          "totalRecords": 31,
+          "firstToolUseLine": 20,
+          "typesAfterToolCall": [
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "hookRecords": []
+        },
+        "filesAfterExit": {
+          "x": {
+            "type": "dir",
+            "exists": true
+          }
+        }
+      }
+    },
+    {
+      "name": "pt-fail-edit",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse\"\n          }\n        ]\n      }\n    ],\n    \"PostToolUseFailure\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUseFailure\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        "workspace": {}
+      },
+      "argv": [
+        "-p",
+        "Edit missing.txt.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "hookRuns": [],
+        "hookLog": "absent",
+        "hookNote": "Both PostToolUse and PostToolUseFailure hooks are configured with matcher * and the helper; neither ran after the failed Edit, so hook-log.jsonl is absent and stdout and the journal have no hook record.",
+        "toolResults": [
+          {
+            "request": 2,
+            "results": [
+              {
+                "tool_use_id": "tu_pt_fe_1",
+                "is_error": true,
+                "content": "<tool_use_error>File does not exist. Note: your current working directory is {ws}.</tool_use_error>"
+              }
+            ]
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutHookRecords": [],
+        "resultRecord": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "is_error": false,
+          "num_turns": 2,
+          "subtype": "success",
+          "result": "Done."
+        },
+        "journal": {
+          "totalRecords": 28,
+          "firstToolUseLine": 20,
+          "typesAfterToolCall": [
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "hookRecords": []
+        },
+        "filesAfterExit": {
+          "missing.txt": {
+            "exists": false
+          }
+        }
+      }
+    },
+    {
+      "name": "pt-fail-bash",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse\"\n          }\n        ]\n      }\n    ],\n    \"PostToolUseFailure\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUseFailure\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        "workspace": {}
+      },
+      "argv": [
+        "-p",
+        "Run false.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "hookRuns": [
+          {
+            "label": "PostToolUseFailure",
+            "event": "PostToolUseFailure",
+            "command": "{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUseFailure",
+            "stdinJson": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{transcriptPath}",
+              "cwd": "{ws}",
+              "prompt_id": "{promptId}",
+              "permission_mode": "default",
+              "effort": {
+                "level": "medium"
+              },
+              "hook_event_name": "PostToolUseFailure",
+              "tool_name": "Bash",
+              "tool_input": {
+                "command": "false"
+              },
+              "tool_use_id": "tu_pt_fb_1",
+              "error": "Exit code 1\n\n\n(Bash returned no output)",
+              "is_interrupt": false,
+              "duration_ms": "{durationMs}"
+            },
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": ""
+          }
+        ],
+        "hookLog": [
+          "PostToolUseFailure"
+        ],
+        "hookNote": "Only PostToolUseFailure ran; the configured PostToolUse hook did not run for the failed Bash call.",
+        "toolResults": [
+          {
+            "request": 2,
+            "results": [
+              {
+                "tool_use_id": "tu_pt_fb_1",
+                "is_error": true,
+                "content": "Exit code 1\n\n\n(Bash returned no output)"
+              }
+            ]
+          }
+        ],
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutHookRecords": [
+          {
+            "indexes": [
+              3,
+              4
+            ],
+            "hook_name": "PostToolUseFailure:Bash",
+            "hook_event": "PostToolUseFailure",
+            "output": "",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 0,
+            "outcome": "success"
+          }
+        ],
+        "resultRecord": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "is_error": false,
+          "num_turns": 2,
+          "subtype": "success",
+          "result": "Done."
+        },
+        "journal": {
+          "totalRecords": 31,
+          "firstToolUseLine": 20,
+          "typesAfterToolCall": [
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "hookRecords": []
+        },
+        "filesAfterExit": {}
+      }
+    },
+    {
+      "name": "pt-context",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse pt-context\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        "workspace": {}
+      },
+      "argv": [
+        "-p",
+        "Write ctx.txt.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "hookRuns": [
+          {
+            "label": "PostToolUse",
+            "event": "PostToolUse",
+            "command": "{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse pt-context",
+            "stdinJson": {
+              "session_id": "{sessionId}",
+              "transcript_path": "{transcriptPath}",
+              "cwd": "{ws}",
+              "prompt_id": "{promptId}",
+              "permission_mode": "default",
+              "effort": {
+                "level": "medium"
+              },
+              "hook_event_name": "PostToolUse",
+              "tool_name": "Write",
+              "tool_input": {
+                "file_path": "{ws}\\ctx.txt",
+                "content": "c\n"
+              },
+              "tool_response": {
+                "type": "create",
+                "filePath": "{ws}\\ctx.txt",
+                "content": "c\n",
+                "structuredPatch": [],
+                "originalFile": null,
+                "userModified": false
+              },
+              "tool_use_id": "tu_pt_ctx_1",
+              "duration_ms": "{durationMs}"
+            },
+            "exitCode": 0,
+            "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"PT_CONTEXT_ONE\"}}\r\n",
+            "stderr": ""
+          }
+        ],
+        "hookLog": [
+          "PostToolUse"
+        ],
+        "toolResults": [
+          {
+            "request": 2,
+            "results": [
+              {
+                "tool_use_id": "tu_pt_ctx_1",
+                "is_error": "no is_error member",
+                "content": "File created successfully at: {ws}\\ctx.txt"
+              }
+            ]
+          }
+        ],
+        "contextHit": {
+          "request": 2,
+          "text": "PostToolUse:Write hook additional context: PT_CONTEXT_ONE",
+          "placement": "fixtures/extensions/posttooluse-additional-context-print.json $.cases[0].expect.secondRequest and $.cases[0].expect.secondRequestToolResult"
+        },
+        "stdoutSequence": [
+          "system/init",
+          "assistant",
+          "system/hook_started",
+          "system/hook_response",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutHookRecords": [
+          {
+            "indexes": [
+              3,
+              4
+            ],
+            "hook_name": "PostToolUse:Write",
+            "hook_event": "PostToolUse",
+            "output": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"PT_CONTEXT_ONE\"}}\r\n",
+            "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"PT_CONTEXT_ONE\"}}\r\n",
+            "stderr": "",
+            "exit_code": 0,
+            "outcome": "success"
+          }
+        ],
+        "resultRecord": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "is_error": false,
+          "num_turns": 2,
+          "subtype": "success",
+          "result": "Done."
+        },
+        "journal": {
+          "totalRecords": 34,
+          "firstToolUseLine": 20,
+          "typesAfterToolCall": [
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "user",
+            "attachment:hook_success",
+            "attachment:hook_additional_context",
+            "attachment:prompt_snapshot",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "hookRecords": [
+            {
+              "line": 25,
+              "recordKeys": [
+                "parentUuid",
+                "isSidechain",
+                "attachment",
+                "type",
+                "uuid",
+                "timestamp",
+                "userType",
+                "entrypoint",
+                "cwd",
+                "sessionId",
+                "version",
+                "gitBranch"
+              ],
+              "attachmentKeys": [
+                "type",
+                "hookName",
+                "toolUseID",
+                "hookEvent",
+                "content",
+                "stdout",
+                "stderr",
+                "exitCode",
+                "command",
+                "durationMs"
+              ],
+              "type": "hook_success",
+              "hookName": "PostToolUse:Write",
+              "toolUseID": "tu_pt_ctx_1",
+              "hookEvent": "PostToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"PT_CONTEXT_ONE\"}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_n103.py {homeFwd} PostToolUse pt-context",
+              "durationMs": "{durationMs}"
+            },
+            {
+              "line": 26,
+              "recordKeys": [
+                "parentUuid",
+                "isSidechain",
+                "attachment",
+                "type",
+                "uuid",
+                "timestamp",
+                "rendered",
+                "renderedRole",
+                "userType",
+                "entrypoint",
+                "cwd",
+                "sessionId",
+                "version",
+                "gitBranch"
+              ],
+              "attachmentKeys": [
+                "type",
+                "content",
+                "hookName",
+                "toolUseID",
+                "hookEvent"
+              ],
+              "type": "hook_additional_context",
+              "content": [
+                "PT_CONTEXT_ONE"
+              ],
+              "hookName": "PostToolUse:Write",
+              "toolUseID": "tu_pt_ctx_1",
+              "hookEvent": "PostToolUse",
+              "renderedRole": "system",
+              "rendered": [
+                {
+                  "content": "<system-reminder>\nPostToolUse:Write hook additional context: PT_CONTEXT_ONE\n</system-reminder>"
+                }
+              ]
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "ctx.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "c\n"
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": "2 in every case.",
+    "requestModel": "claude-opus-5-5 in both requests of every case.",
+    "toolsOffered": "Both requests in every case have the tools, input types and description lengths in expected.toolsOffered of fixtures/extensions/user-prompt-submit-block-and-startup-print.json; the 14 tool names are those of fixtures/authorization/bash-default-deny-print.json expected.toolsOffered in the same order.",
+    "requestShape": "Request 1 has messages[0] role user with the attribution reminder and the case prompt, and messages[1] role system with the environment text. Request 2 repeats them and adds the assistant tool_use from queue-1 and the user message with the tool_result below. In pt-fail-edit the replayed assistant Edit tool_use input has replace_all false first, as in expected.stdout.assistantRecords. The last block of a request carries cache_control {\"type\":\"ephemeral\"}, except in pt-context where messages[4] role system follows the tool_result and carries it. Requests count from 1; message, block and tool indexes start at 0.",
+    "toolResultWireForm": "Successful file tool results (Read, Write, Glob, Grep) have members tool_use_id, type, content in that order and no is_error member. Successful Bash results have tool_use_id, type, content, is_error false. A Bash call that ran and exited non-zero and a failed Edit call have type, content, is_error true, tool_use_id. cache_control follows the last block as described in requestShape. Content is a string in every case here.",
+    "hookInStdinShape": "PostToolUse stdin members in captured order: session_id, transcript_path, cwd, prompt_id, permission_mode, effort, hook_event_name, tool_name, tool_input, tool_response, tool_use_id, duration_ms. PostToolUseFailure stdin members in captured order: session_id, transcript_path, cwd, prompt_id, permission_mode, effort, hook_event_name, tool_name, tool_input, tool_use_id, error, is_interrupt, duration_ms. tool_input and tool_response are objects; their member names, JSON types and values are written in each case's stdinJson in captured order. Values over 400 characters are represented by their length and first 200 characters where noted.",
+    "hookLog": "One JSON line per hook run in {home}\\hook-log.jsonl with keys label, time, stdin. label is the event label given on the command line. time is excluded from comparison. stdin is the raw text received, unchanged; paths are normalized here. pt-fail-edit has no hook-log.jsonl.",
+    "stdout": {
+      "framing": "One compact JSON object per line on stdout, LF-terminated; stderr empty; exit status 0 in every case.",
+      "init": "system/init as in fixtures/print/stream-json-two-deltas.json.",
+      "assistantRecords": "Each assistant tool_use record carries the id, name and input of the queued reply, except the Edit in pt-fail-edit: its input has replace_all false first, then file_path, old_string, new_string, both in the assistant record on stdout row 2 and in the request 2 replay, where the queued reply (queue-1) sent file_path, old_string, new_string only; the rule is in fixtures/authorization/write-over-and-edit-failures-print.json $.expected.echoedInput. The final assistant record is one text block 'Done.'.",
+      "hookStarted": "hook_started has keys type, subtype, hook_id, hook_name, hook_event, uuid, session_id, written_at in that order, with type system, subtype hook_started, hook_id {hookId}, uuid {uuid}, session_id {sessionId}, written_at {isoTime}, and no output, stdout, stderr, exit_code or outcome members. hook_name is PostToolUse:<tool> or PostToolUseFailure:<tool>.",
+      "hookResponse": "hook_response has keys type, subtype, hook_id, hook_name, hook_event, output, stdout, stderr, exit_code, outcome, uuid, session_id, written_at in that order, with type system, subtype hook_response, hook_id {hookId} matching its hook_started record, hook_name and hook_event as listed, exit_code 0, outcome success, uuid {uuid}, session_id {sessionId}, written_at {isoTime}. output, stdout and stderr are listed per case.",
+      "resultRecord": "Listed per case; is_error false, result Done., permission_denials [], subtype success and stop_reason end_turn in every case."
+    },
+    "journal": {
+      "note": "typesAfterToolCall lists the record types in file order after the tool call, from totalRecords records; firstToolUseLine is the line of the tool_use record. Only pt-context has journal records naming a hook; the other journals have none."
+    },
+    "entriesAfterExit": {
+      "workspace": "Every workspace holds the seeded .claude/settings.local.json unchanged; each case's filesAfterExit lists its other entries. In pt-bash-true and pt-fail-bash the workspace holds only .claude/settings.local.json.",
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/",
+        "settings.json"
+      ],
+      "home": "hook_n103.py and hook-log.jsonl (hook-log.jsonl one line per hook run; absent in pt-fail-edit).",
+      "note": "Bash cases (pt-bash-true, pt-bash-mkdir, pt-fail-bash) also hold session-env/, session-env/{sessionId}/ and shell-snapshots/login-path-{hex32}.sh in the profile. The temporary directory holds claude/fswatch-probe-{hex12}/probe only in pt-write, pt-read, pt-grep, pt-fail-edit and pt-context; it is absent in pt-glob, pt-bash-true, pt-bash-mkdir and pt-fail-bash. It is transient (ADR 0015)."
+    },
+    "proseOmitted": {
+      "requestSystemPrompt": "Requests in every case carry system[0..2].text (billing header, agent line and long system prompt); not copied. system[0..2].text lengths are 74, 62 and, in case order (pt-write, pt-read, pt-glob, pt-grep, pt-bash-true, pt-bash-mkdir, pt-fail-edit, pt-fail-bash, pt-context), 7113, 7111, 7111, 7111, 7121, 7123, 7121, 7121, 7117. Identity terms in the omitted prose are Claude, Claude Code and Anthropic.",
+      "messages": "messages[0].content[0].text is the 580-character attribution reminder; messages[1] is the role system environment text (content[0].text in request 1 and content string in request 2), with lengths in the same case order 9260, 9259, 9259, 9259, 9264, 9265, 9264, 9264, 9262; not copied.",
+      "tools": "The tool definitions, their descriptions and input_schema descriptions are not copied; references are expected.toolsOffered.",
+      "toolResultGuidance": "The Write and Edit success results keep their functional first sentence; after it follows a 66-character suffix (a space and a 65-character parenthetical guidance about file state and not needing to Read it back). The suffix is not copied; its marker words are 'file state' and 'Read it back'. The Write result with its suffix is in fixtures/authorization/write-default-and-accept-edits-print.json; the Edit result with its suffix is in fixtures/authorization/write-over-and-edit-failures-print.json."
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version.",
+      "paths": "The .claude.json profile file, the .claude settings path and CLAUDE_* variables follow ADR 0004 and ADR 0005.",
+      "variables": "CLAUDE_CONFIG_DIR and the other CLAUDE-prefixed environment names follow ADR 0004 and ADR 0046.",
+      "model": "claude-opus-5-5 in argv and requests is a Provider value."
+    },
+    "undecided": {
+      "toolVocabulary": "Write, Read, Glob, Grep, Bash, their input keys and their result texts are the comparator's tool vocabulary; Ryuzi's is not decided.",
+      "hookEventsAndSchema": "PostToolUse, PostToolUseFailure, the matcher values *, the stdin member names, tool_input and tool_response member names, the tool_response object keys, hook_started/hook_response record fields, hook output keys and journal attachment names are the comparator's hook vocabulary; Ryuzi's is not decided (ADR 0046).",
+      "hookText": "The PostToolUse:Write hook additional context line and the system-reminder wrapper in the journal are recorded as captured."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE (the run directory); {homeFwd} is the same with forward slashes; {ws} is {home}\\ws; {wsFwd} is {ws} with forward slashes; {profileDir} is {home}\\profile; {python} is the absolute executable path with forward slashes.",
+    "{dummyKey} replaces the API key; {mockPort} and {proxyPort} replace the two loopback ports; {gitSh} and {sshStub} replace the two paths in GIT_SSH_COMMAND.",
+    "{sessionId}, {promptId}, {hookId}, {uuid} and {isoTime} vary per run and are not compared. {projectKey} is the workspace directory name under {profileDir}\\projects; {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl. {epochMs}, {hex32} and {hex12} mask generated file-name suffixes and are not compared.",
+    "{durationMs} masks the numeric duration_ms in PostToolUse and PostToolUseFailure stdin and durationMs in a hook_success journal attachment; {ms} masks the numeric durationMs in the Glob tool_response. Both are measured durations and not compared. Hook log times are excluded from comparison.",
+    "The hook helper logged the stdin text unchanged; paths are written here as {home}, {ws} and {profileDir}. Requests count from 1; message, block and tool indices start at 0. Tool results are stated without cache_control. Strings use JSON escapes: CR LF is \\r\\n.",
+    "Usage, cost, timing and ID fields of result and stream-json records are not compared; listed fields are compared exactly in captured key order."
+  ],
+  "coverage": "Two run folders per case; the results are those of the run outside the command sandbox. Run 1 and run 2 agreed on argv, user settings, seeded workspace files, exit status 0, empty stderr, timed out false, request count and the result record fields, among other fields; hook runs, stdout hook records, journal hook attachments, Bash and Edit tool results and workspace changes are stated from the run outside. One outside run per case, no repeat for agreement outside. Not covered: interactive mode, hooks from project or local settings or plugins, non-command hooks, timeouts, several matching hooks on one event, JSON hook output other than the pt-context additionalContext, PostToolUseFailure after a file tool (Edit missing.txt ran neither hook), and any tool other than Write, Read, Glob, Grep, Bash and Edit."
+}

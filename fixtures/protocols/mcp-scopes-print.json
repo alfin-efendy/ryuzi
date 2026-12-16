@@ -1,0 +1,784 @@
+{
+  "case": "mcp-scopes-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "5a65e4d3-f1bc-4f8e-a41f-e24fd9146d0b",
+  "platform": "Windows",
+  "host": "none: piped stdout and stderr",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "recordOnly": "The sc-untrusted case records the comparator only. Ryuzi withholds an untrusted workspace's .mcp.json server xproject and prints one stderr notice (ADR 0052, D54), so that startup and its empty stderr are not a Ryuzi contract; ADR 0052's notice and a run without xproject are.",
+  "conditions": [
+    "One run per case, in its own fresh run directory {root} inside a command sandbox, with separate home, profile, workspace, app data and temporary directories. HOME and USERPROFILE are {root}; CLAUDE_CONFIG_DIR is {profile}; APPDATA and LOCALAPPDATA are {root}\\AppData\\Roaming and {root}\\AppData\\Local; TEMP and TMP are {root}\\temp; the working directory is {ws}.",
+    "The environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, HOMEDRIVE and HOMEPATH as captured, a PATH of System32, Windows, Wbem and WindowsPowerShell only, plus comparatorEnvironment. HTTPS_PROXY and HTTP_PROXY point at an unused loopback port; NO_PROXY is 127.0.0.1,localhost; telemetry, nonessential traffic and updates are off; a git SSH guard is set.",
+    "The profile's .claude.json is seeded with projects[\"{wsForward}\"] = {\"hasTrustDialogAccepted\": true} for the trusted workspace. The user settings file {profile}\\settings.json holds the settings below. The workspace is not a git repository and holds no instruction files.",
+    "The copy {root}\\mcp_probe_scopes.py is the measurement's stdio probe server (peer below). Each mcp add launch runs from {ws} as: mcp add -s user|local <name> -- {python} -I ..\\mcp_probe_scopes.py ..\\out\\<log> <marker>. Where the user and local entries are written is in fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes. The entry has keys type \"stdio\", command \"{python}\", args [\"-I\", \"..\\mcp_probe_scopes.py\", \"..\\out\\<log>\", \"<marker>\"] and env {}. Project and config entries are seeded files written by the case, with command {python} and absolute paths for the script and log.",
+    "Print launches are -p \"Call echo.\" with --output-format stream-json --verbose, --model claude-opus-5-5, --allowedTools naming the echo tool of every server the case declares, and --mcp-config mcp-config.json where a config server is declared; sc-strict also passes --strict-mcp-config. Stdin is closed at once.",
+    "The mock replies in queue order: queue-1 is a tool_use call to the named server's echo with input {\"text\": \"<case>\"}; queue-2 is the text \"Done.\". Request 2 carries that call's tool_result. Each run makes two Provider requests for claude-opus-5-5; no title request arrived.",
+    "sc-untrusted: after the mcp add launches and before the print launch, projects[\"{wsForward}\"].hasTrustDialogAccepted is removed from {profile}\\.claude.json, leaving projects[\"{wsForward}\"].mcpServers.ylocal there; no other file changes before the print launch."
+  ],
+  "settings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "argsNote": "Replay arguments for the captured queue. The mock command line was not logged.",
+    "scripts": {
+      "sc-user": [
+        { "messageId": "msg_toolu_sc_user_1", "tool": "mcp__puser__echo", "id": "toolu_sc_user_1", "input": { "text": "sc-user" }, "request": 1 },
+        { "messageId": "msg_sc_user_2", "text": "Done.", "request": 2 }
+      ],
+      "sc-local": [
+        { "messageId": "msg_toolu_sc_local_1", "tool": "mcp__plocal__echo", "id": "toolu_sc_local_1", "input": { "text": "sc-local" }, "request": 1 },
+        { "messageId": "msg_sc_local_2", "text": "Done.", "request": 2 }
+      ],
+      "sc-order": [
+        { "messageId": "msg_toolu_sc_order_1", "tool": "mcp__xproject__echo", "id": "toolu_sc_order_1", "input": { "text": "sc-order" }, "request": 1 },
+        { "messageId": "msg_sc_order_2", "text": "Done.", "request": 2 }
+      ],
+      "sc-same-user-local": [
+        { "messageId": "msg_toolu_sc_same_user_local_1", "tool": "mcp__dup__echo", "id": "toolu_sc_same_user_local_1", "input": { "text": "sc-same-user-local" }, "request": 1 },
+        { "messageId": "msg_sc_same_user_local_2", "text": "Done.", "request": 2 }
+      ],
+      "sc-same-local-project": [
+        { "messageId": "msg_toolu_sc_same_local_project_1", "tool": "mcp__dup__echo", "id": "toolu_sc_same_local_project_1", "input": { "text": "sc-same-local-project" }, "request": 1 },
+        { "messageId": "msg_sc_same_local_project_2", "text": "Done.", "request": 2 }
+      ],
+      "sc-same-user-project": [
+        { "messageId": "msg_toolu_sc_same_user_project_1", "tool": "mcp__dup__echo", "id": "toolu_sc_same_user_project_1", "input": { "text": "sc-same-user-project" }, "request": 1 },
+        { "messageId": "msg_sc_same_user_project_2", "text": "Done.", "request": 2 }
+      ],
+      "sc-same-config-project": [
+        { "messageId": "msg_toolu_sc_same_config_project_1", "tool": "mcp__dup__echo", "id": "toolu_sc_same_config_project_1", "input": { "text": "sc-same-config-project" }, "request": 1 },
+        { "messageId": "msg_sc_same_config_project_2", "text": "Done.", "request": 2 }
+      ],
+      "sc-same-config-user": [
+        { "messageId": "msg_toolu_sc_same_config_user_1", "tool": "mcp__dup__echo", "id": "toolu_sc_same_config_user_1", "input": { "text": "sc-same-config-user" }, "request": 1 },
+        { "messageId": "msg_sc_same_config_user_2", "text": "Done.", "request": 2 }
+      ],
+      "sc-strict": [
+        { "messageId": "msg_toolu_sc_strict_1", "tool": "mcp__wconfig__echo", "id": "toolu_sc_strict_1", "input": { "text": "sc-strict" }, "request": 1 },
+        { "messageId": "msg_sc_strict_2", "text": "Done.", "request": 2 }
+      ],
+      "sc-untrusted": [
+        { "messageId": "msg_toolu_sc_untrusted_1", "tool": "mcp__zuser__echo", "id": "toolu_sc_untrusted_1", "input": { "text": "sc-untrusted" }, "request": 1 },
+        { "messageId": "msg_sc_untrusted_2", "text": "Done.", "request": 2 }
+      ]
+    }
+  },
+  "peer": {
+    "script": "{root}\\mcp_probe_scopes.py",
+    "startRecord": "first line of each log: {\"t\": <seconds>, \"pid\": <pid>, \"dir\": \"start\", \"msg\": {\"marker\": \"<marker>\", \"pid\": <pid>, \"argv\": [\"<log argument>\", \"<marker>\"]}}",
+    "clientInfo": "name claude-code, title Claude Code and version 2.1.337 as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] and [2]; sc-user's log rows 2 and 4 show description \"Anthropic's agentic coding tool\" (31 characters) and websiteUrl https://claude.com/claude-code.",
+    "serverDiscover": "fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] and $.peerTranscript.lines[1]",
+    "initialize": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": { "tools": {} },
+      "serverInfo": { "name": "<marker>", "version": "1.0.0" }
+    },
+    "tools": [
+      {
+        "name": "echo",
+        "description": "Echo the text back.",
+        "descriptionCharacters": 19,
+        "inputSchema": {
+          "type": "object",
+          "properties": { "text": { "type": "string" } },
+          "required": ["text"]
+        }
+      }
+    ],
+    "toolsCall": "answers result.content [{ \"type\": \"text\", \"text\": \"ECHO:<marker>:<text>\" }]",
+    "logEnd": "The captured logs end with the last outgoing answer; no end-of-file record is written by the probe."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{root}",
+    "USERPROFILE": "{root}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}"
+  },
+  "argv": ["-p", "Call echo.", "--allowedTools", "mcp__puser__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "sc-user",
+      "filesSeeded": [
+        "{root}\\mcp_probe_scopes.py",
+        "{profile}\\settings.json",
+        "{profile}\\.claude.json"
+      ],
+      "mcpAdd": [
+        {
+          "argv": ["mcp", "add", "-s", "user", "puser", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_user_puser.log", "from-user"],
+          "stdoutUtf8": "Added stdio MCP server puser with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_user_puser.log from-user to user config\nFile modified: {profile}\\.claude.json\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "prePrint": {
+        "entries": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes for the placement of any user or local entry; the seeded trust key is in conditions[2]; project and config entries are the case's configs",
+        "removed": []
+      },
+      "argv": ["-p", "Call echo.", "--allowedTools", "mcp__puser__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "puser", "status": "connected", "source": "user" }],
+        "mcpTools": ["mcp__puser__echo"],
+        "initToolsTail": "mcp__puser__echo is the last entry of tools after the 24 built-in names Task, Bash, CronCreate, CronDelete, CronList, Edit, EnterWorktree, ExitWorktree, Glob, Grep, ListAgents, Monitor, NotebookEdit, Read, ReportFindings, ScheduleWakeup, SendMessage, Skill, TaskStop, ToolSearch, WebFetch, WebSearch, Workflow, Write, as in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.init.toolsTail",
+        "mainRequests": {
+          "requests": [1, 2],
+          "systemCharacters": [74, 62, 7121],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "replay": "fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.deferredTools.replay",
+            "characters": 9281,
+            "markers": ["mcp__puser__echo"]
+          },
+          "secondRequestToolResult": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.secondRequestToolResult, with tool_use_id toolu_sc_user_1 and text ECHO:from-user:sc-user"
+        },
+        "logs": {
+          "started": [
+            { "scope": "user", "name": "puser", "log": "mcp_user_puser.log", "marker": "from-user", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [8], except this run's peer.clientInfo, peer.initialize, peer.tools, peer.toolsCall, and the case's echo input and tool-use id; the log ends with the outgoing tools/call answer and has no end-of-file record" }
+          ],
+          "notStarted": [],
+          "firstLineOrder": ["user/puser"],
+          "startedProcesses": 1,
+          "startRecords": 1
+        },
+        "streamNotices": []
+      }
+    },
+    {
+      "name": "sc-local",
+      "filesSeeded": [
+        "{root}\\mcp_probe_scopes.py",
+        "{profile}\\settings.json",
+        "{profile}\\.claude.json"
+      ],
+      "mcpAdd": [
+        {
+          "argv": ["mcp", "add", "-s", "local", "plocal", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_local_plocal.log", "from-local"],
+          "stdoutUtf8": "Added stdio MCP server plocal with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_local_plocal.log from-local to local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "prePrint": {
+        "entries": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes for the placement of any user or local entry; the seeded trust key is in conditions[2]; project and config entries are the case's configs",
+        "removed": []
+      },
+      "argv": ["-p", "Call echo.", "--allowedTools", "mcp__plocal__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "plocal", "status": "connected", "source": "local" }],
+        "mcpTools": ["mcp__plocal__echo"],
+        "initToolsTail": "mcp__plocal__echo is the last entry of tools after the 24 built-in names Task, Bash, CronCreate, CronDelete, CronList, Edit, EnterWorktree, ExitWorktree, Glob, Grep, ListAgents, Monitor, NotebookEdit, Read, ReportFindings, ScheduleWakeup, SendMessage, Skill, TaskStop, ToolSearch, WebFetch, WebSearch, Workflow, Write, as in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.init.toolsTail",
+        "mainRequests": {
+          "requests": [1, 2],
+          "systemCharacters": [74, 62, 7123],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "replay": "fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.deferredTools.replay",
+            "characters": 9283,
+            "markers": ["mcp__plocal__echo"]
+          },
+          "secondRequestToolResult": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.secondRequestToolResult, with tool_use_id toolu_sc_local_1 and text ECHO:from-local:sc-local"
+        },
+        "logs": {
+          "started": [
+            { "scope": "local", "name": "plocal", "log": "mcp_local_plocal.log", "marker": "from-local", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [8], except this run's peer.clientInfo, peer.initialize, peer.tools, peer.toolsCall, and the case's echo input and tool-use id; the log ends with the outgoing tools/call answer and has no end-of-file record" }
+          ],
+          "notStarted": [],
+          "firstLineOrder": ["local/plocal"],
+          "startedProcesses": 1,
+          "startRecords": 1
+        },
+        "streamNotices": []
+      }
+    },
+    {
+      "name": "sc-order",
+      "filesSeeded": [
+        "{root}\\mcp_probe_scopes.py",
+        "{profile}\\settings.json",
+        "{profile}\\.claude.json",
+        "{ws}\\.mcp.json",
+        "{ws}\\mcp-config.json"
+      ],
+      "configs": {
+        "{ws}\\.mcp.json": {
+          "mcpServers": {
+            "xproject": {
+              "command": "{python}",
+              "args": ["-I", "{root}\\mcp_probe_scopes.py", "{root}\\out\\mcp_project_xproject.log", "from-project"]
+            }
+          }
+        },
+        "{ws}\\mcp-config.json": {
+          "mcpServers": {
+            "wconfig": {
+              "command": "{python}",
+              "args": ["-I", "{root}\\mcp_probe_scopes.py", "{root}\\out\\mcp_config_wconfig.log", "from-config"]
+            }
+          }
+        }
+      },
+      "mcpAdd": [
+        {
+          "argv": ["mcp", "add", "-s", "user", "zuser", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_user_zuser.log", "from-user"],
+          "stdoutUtf8": "Added stdio MCP server zuser with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_user_zuser.log from-user to user config\nFile modified: {profile}\\.claude.json\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        },
+        {
+          "argv": ["mcp", "add", "-s", "local", "ylocal", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_local_ylocal.log", "from-local"],
+          "stdoutUtf8": "Added stdio MCP server ylocal with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_local_ylocal.log from-local to local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "prePrint": {
+        "entries": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes for the placement of any user or local entry; the seeded trust key is in conditions[2]; project and config entries are the case's configs",
+        "removed": []
+      },
+      "argv": ["-p", "Call echo.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__zuser__echo,mcp__ylocal__echo,mcp__xproject__echo,mcp__wconfig__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [
+          { "name": "zuser", "status": "connected", "source": "user" },
+          { "name": "xproject", "status": "connected", "source": "project" },
+          { "name": "ylocal", "status": "connected", "source": "local" },
+          { "name": "wconfig", "status": "connected", "source": "dynamic" }
+        ],
+        "mcpTools": ["mcp__wconfig__echo", "mcp__xproject__echo", "mcp__ylocal__echo", "mcp__zuser__echo"],
+        "initToolsTail": "mcp__wconfig__echo, mcp__xproject__echo, mcp__ylocal__echo, mcp__zuser__echo are the last entries of tools after the 24 built-in names Task, Bash, CronCreate, CronDelete, CronList, Edit, EnterWorktree, ExitWorktree, Glob, Grep, ListAgents, Monitor, NotebookEdit, Read, ReportFindings, ScheduleWakeup, SendMessage, Skill, TaskStop, ToolSearch, WebFetch, WebSearch, Workflow, Write, as in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.init.toolsTail",
+        "mainRequests": {
+          "requests": [1, 2],
+          "systemCharacters": [74, 62, 7123],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "replay": "fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.deferredTools.replay",
+            "characters": 9339,
+            "markers": ["mcp__wconfig__echo", "mcp__xproject__echo", "mcp__ylocal__echo", "mcp__zuser__echo"]
+          },
+          "secondRequestToolResult": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.secondRequestToolResult, with tool_use_id toolu_sc_order_1 and text ECHO:from-project:sc-order"
+        },
+        "logs": {
+          "started": [
+            { "scope": "user", "name": "zuser", "log": "mcp_user_zuser.log", "marker": "from-user", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [6], except this run's peer.clientInfo, peer.initialize and peer.tools; the log ends with the outgoing tools/list answer and has no end-of-file record" },
+            { "scope": "local", "name": "ylocal", "log": "mcp_local_ylocal.log", "marker": "from-local", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [6], except this run's peer.clientInfo, peer.initialize and peer.tools; the log ends with the outgoing tools/list answer and has no end-of-file record" },
+            { "scope": "project", "name": "xproject", "log": "mcp_project_xproject.log", "marker": "from-project", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [8], except this run's peer.clientInfo, peer.initialize, peer.tools, peer.toolsCall, and the case's echo input and tool-use id; the log ends with the outgoing tools/call answer and has no end-of-file record" },
+            { "scope": "config", "name": "wconfig", "log": "mcp_config_wconfig.log", "marker": "from-config", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [6], except this run's peer.clientInfo, peer.initialize and peer.tools; the log ends with the outgoing tools/list answer and has no end-of-file record" }
+          ],
+          "notStarted": [],
+          "firstLineOrder": ["user/zuser", "project/xproject", "local/ylocal", "config/wconfig"],
+          "startedProcesses": 4,
+          "startRecords": 4
+        },
+        "streamNotices": []
+      }
+    },
+    {
+      "name": "sc-same-user-local",
+      "filesSeeded": [
+        "{root}\\mcp_probe_scopes.py",
+        "{profile}\\settings.json",
+        "{profile}\\.claude.json"
+      ],
+      "mcpAdd": [
+        {
+          "argv": ["mcp", "add", "-s", "user", "dup", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_user_dup.log", "from-user"],
+          "stdoutUtf8": "Added stdio MCP server dup with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_user_dup.log from-user to user config\nFile modified: {profile}\\.claude.json\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        },
+        {
+          "argv": ["mcp", "add", "-s", "local", "dup", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_local_dup.log", "from-local"],
+          "stdoutUtf8": "Added stdio MCP server dup with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_local_dup.log from-local to local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "prePrint": {
+        "entries": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes for the placement of any user or local entry; the seeded trust key is in conditions[2]; project and config entries are the case's configs",
+        "removed": []
+      },
+      "argv": ["-p", "Call echo.", "--allowedTools", "mcp__dup__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "dup", "status": "connected", "source": "local" }],
+        "mcpTools": ["mcp__dup__echo"],
+        "initToolsTail": "mcp__dup__echo is the last entry of tools after the 24 built-in names Task, Bash, CronCreate, CronDelete, CronList, Edit, EnterWorktree, ExitWorktree, Glob, Grep, ListAgents, Monitor, NotebookEdit, Read, ReportFindings, ScheduleWakeup, SendMessage, Skill, TaskStop, ToolSearch, WebFetch, WebSearch, Workflow, Write, as in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.init.toolsTail",
+        "mainRequests": {
+          "requests": [1, 2],
+          "systemCharacters": [74, 62, 7143],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "replay": "fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.deferredTools.replay",
+            "characters": 9290,
+            "markers": ["mcp__dup__echo"]
+          },
+          "secondRequestToolResult": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.secondRequestToolResult, with tool_use_id toolu_sc_same_user_local_1 and text ECHO:from-local:sc-same-user-local"
+        },
+        "logs": {
+          "started": [
+            { "scope": "local", "name": "dup", "log": "mcp_local_dup.log", "marker": "from-local", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [8], except this run's peer.clientInfo, peer.initialize, peer.tools, peer.toolsCall, and the case's echo input and tool-use id; the log ends with the outgoing tools/call answer and has no end-of-file record" }
+          ],
+          "notStarted": [
+            { "scope": "user", "name": "dup", "log": "mcp_user_dup.log", "logExists": false }
+          ],
+          "firstLineOrder": ["local/dup"],
+          "startedProcesses": 1,
+          "startRecords": 1
+        },
+        "streamNotices": []
+      }
+    },
+    {
+      "name": "sc-same-local-project",
+      "filesSeeded": [
+        "{root}\\mcp_probe_scopes.py",
+        "{profile}\\settings.json",
+        "{profile}\\.claude.json",
+        "{ws}\\.mcp.json"
+      ],
+      "configs": {
+        "{ws}\\.mcp.json": {
+          "mcpServers": {
+            "dup": {
+              "command": "{python}",
+              "args": ["-I", "{root}\\mcp_probe_scopes.py", "{root}\\out\\mcp_project_dup.log", "from-project"]
+            }
+          }
+        }
+      },
+      "mcpAdd": [
+        {
+          "argv": ["mcp", "add", "-s", "local", "dup", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_local_dup.log", "from-local"],
+          "stdoutUtf8": "Added stdio MCP server dup with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_local_dup.log from-local to local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "prePrint": {
+        "entries": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes for the placement of any user or local entry; the seeded trust key is in conditions[2]; project and config entries are the case's configs",
+        "removed": []
+      },
+      "argv": ["-p", "Call echo.", "--allowedTools", "mcp__dup__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "dup", "status": "connected", "source": "local" }],
+        "mcpTools": ["mcp__dup__echo"],
+        "initToolsTail": "mcp__dup__echo is the last entry of tools after the 24 built-in names Task, Bash, CronCreate, CronDelete, CronList, Edit, EnterWorktree, ExitWorktree, Glob, Grep, ListAgents, Monitor, NotebookEdit, Read, ReportFindings, ScheduleWakeup, SendMessage, Skill, TaskStop, ToolSearch, WebFetch, WebSearch, Workflow, Write, as in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.init.toolsTail",
+        "mainRequests": {
+          "requests": [1, 2],
+          "systemCharacters": [74, 62, 7149],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "replay": "fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.deferredTools.replay",
+            "characters": 9293,
+            "markers": ["mcp__dup__echo"]
+          },
+          "secondRequestToolResult": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.secondRequestToolResult, with tool_use_id toolu_sc_same_local_project_1 and text ECHO:from-local:sc-same-local-project"
+        },
+        "logs": {
+          "started": [
+            { "scope": "local", "name": "dup", "log": "mcp_local_dup.log", "marker": "from-local", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [8], except this run's peer.clientInfo, peer.initialize, peer.tools, peer.toolsCall, and the case's echo input and tool-use id; the log ends with the outgoing tools/call answer and has no end-of-file record" }
+          ],
+          "notStarted": [
+            { "scope": "project", "name": "dup", "log": "mcp_project_dup.log", "logExists": false }
+          ],
+          "firstLineOrder": ["local/dup"],
+          "startedProcesses": 1,
+          "startRecords": 1
+        },
+        "streamNotices": []
+      }
+    },
+    {
+      "name": "sc-same-user-project",
+      "filesSeeded": [
+        "{root}\\mcp_probe_scopes.py",
+        "{profile}\\settings.json",
+        "{profile}\\.claude.json",
+        "{ws}\\.mcp.json"
+      ],
+      "configs": {
+        "{ws}\\.mcp.json": {
+          "mcpServers": {
+            "dup": {
+              "command": "{python}",
+              "args": ["-I", "{root}\\mcp_probe_scopes.py", "{root}\\out\\mcp_project_dup.log", "from-project"]
+            }
+          }
+        }
+      },
+      "mcpAdd": [
+        {
+          "argv": ["mcp", "add", "-s", "user", "dup", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_user_dup.log", "from-user"],
+          "stdoutUtf8": "Added stdio MCP server dup with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_user_dup.log from-user to user config\nFile modified: {profile}\\.claude.json\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "prePrint": {
+        "entries": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes for the placement of any user or local entry; the seeded trust key is in conditions[2]; project and config entries are the case's configs",
+        "removed": []
+      },
+      "argv": ["-p", "Call echo.", "--allowedTools", "mcp__dup__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "dup", "status": "connected", "source": "project" }],
+        "mcpTools": ["mcp__dup__echo"],
+        "initToolsTail": "mcp__dup__echo is the last entry of tools after the 24 built-in names Task, Bash, CronCreate, CronDelete, CronList, Edit, EnterWorktree, ExitWorktree, Glob, Grep, ListAgents, Monitor, NotebookEdit, Read, ReportFindings, ScheduleWakeup, SendMessage, Skill, TaskStop, ToolSearch, WebFetch, WebSearch, Workflow, Write, as in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.init.toolsTail",
+        "mainRequests": {
+          "requests": [1, 2],
+          "systemCharacters": [74, 62, 7147],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "replay": "fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.deferredTools.replay",
+            "characters": 9292,
+            "markers": ["mcp__dup__echo"]
+          },
+          "secondRequestToolResult": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.secondRequestToolResult, with tool_use_id toolu_sc_same_user_project_1 and text ECHO:from-project:sc-same-user-project"
+        },
+        "logs": {
+          "started": [
+            { "scope": "project", "name": "dup", "log": "mcp_project_dup.log", "marker": "from-project", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [8], except this run's peer.clientInfo, peer.initialize, peer.tools, peer.toolsCall, and the case's echo input and tool-use id; the log ends with the outgoing tools/call answer and has no end-of-file record" }
+          ],
+          "notStarted": [
+            { "scope": "user", "name": "dup", "log": "mcp_user_dup.log", "logExists": false }
+          ],
+          "firstLineOrder": ["project/dup"],
+          "startedProcesses": 1,
+          "startRecords": 1
+        },
+        "streamNotices": []
+      }
+    },
+    {
+      "name": "sc-same-config-project",
+      "filesSeeded": [
+        "{root}\\mcp_probe_scopes.py",
+        "{profile}\\settings.json",
+        "{profile}\\.claude.json",
+        "{ws}\\.mcp.json",
+        "{ws}\\mcp-config.json"
+      ],
+      "configs": {
+        "{ws}\\.mcp.json": {
+          "mcpServers": {
+            "dup": {
+              "command": "{python}",
+              "args": ["-I", "{root}\\mcp_probe_scopes.py", "{root}\\out\\mcp_project_dup.log", "from-project"]
+            }
+          }
+        },
+        "{ws}\\mcp-config.json": {
+          "mcpServers": {
+            "dup": {
+              "command": "{python}",
+              "args": ["-I", "{root}\\mcp_probe_scopes.py", "{root}\\out\\mcp_config_dup.log", "from-config"]
+            }
+          }
+        }
+      },
+      "mcpAdd": [],
+      "prePrint": {
+        "entries": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes for the placement of any user or local entry; the seeded trust key is in conditions[2]; project and config entries are the case's configs",
+        "removed": []
+      },
+      "argv": ["-p", "Call echo.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__dup__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "dup", "status": "connected", "source": "dynamic" }],
+        "mcpTools": ["mcp__dup__echo"],
+        "initToolsTail": "mcp__dup__echo is the last entry of tools after the 24 built-in names Task, Bash, CronCreate, CronDelete, CronList, Edit, EnterWorktree, ExitWorktree, Glob, Grep, ListAgents, Monitor, NotebookEdit, Read, ReportFindings, ScheduleWakeup, SendMessage, Skill, TaskStop, ToolSearch, WebFetch, WebSearch, Workflow, Write, as in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.init.toolsTail",
+        "mainRequests": {
+          "requests": [1, 2],
+          "systemCharacters": [74, 62, 7151],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "replay": "fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.deferredTools.replay",
+            "characters": 9294,
+            "markers": ["mcp__dup__echo"]
+          },
+          "secondRequestToolResult": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.secondRequestToolResult, with tool_use_id toolu_sc_same_config_project_1 and text ECHO:from-config:sc-same-config-project"
+        },
+        "logs": {
+          "started": [
+            { "scope": "config", "name": "dup", "log": "mcp_config_dup.log", "marker": "from-config", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [8], except this run's peer.clientInfo, peer.initialize, peer.tools, peer.toolsCall, and the case's echo input and tool-use id; the log ends with the outgoing tools/call answer and has no end-of-file record" }
+          ],
+          "notStarted": [
+            { "scope": "project", "name": "dup", "log": "mcp_project_dup.log", "logExists": false }
+          ],
+          "firstLineOrder": ["config/dup"],
+          "startedProcesses": 1,
+          "startRecords": 1
+        },
+        "streamNotices": []
+      }
+    },
+    {
+      "name": "sc-same-config-user",
+      "filesSeeded": [
+        "{root}\\mcp_probe_scopes.py",
+        "{profile}\\settings.json",
+        "{profile}\\.claude.json",
+        "{ws}\\mcp-config.json"
+      ],
+      "configs": {
+        "{ws}\\mcp-config.json": {
+          "mcpServers": {
+            "dup": {
+              "command": "{python}",
+              "args": ["-I", "{root}\\mcp_probe_scopes.py", "{root}\\out\\mcp_config_dup.log", "from-config"]
+            }
+          }
+        }
+      },
+      "mcpAdd": [
+        {
+          "argv": ["mcp", "add", "-s", "user", "dup", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_user_dup.log", "from-user"],
+          "stdoutUtf8": "Added stdio MCP server dup with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_user_dup.log from-user to user config\nFile modified: {profile}\\.claude.json\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "prePrint": {
+        "entries": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes for the placement of any user or local entry; the seeded trust key is in conditions[2]; project and config entries are the case's configs",
+        "removed": []
+      },
+      "argv": ["-p", "Call echo.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__dup__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "dup", "status": "connected", "source": "dynamic" }],
+        "mcpTools": ["mcp__dup__echo"],
+        "initToolsTail": "mcp__dup__echo is the last entry of tools after the 24 built-in names Task, Bash, CronCreate, CronDelete, CronList, Edit, EnterWorktree, ExitWorktree, Glob, Grep, ListAgents, Monitor, NotebookEdit, Read, ReportFindings, ScheduleWakeup, SendMessage, Skill, TaskStop, ToolSearch, WebFetch, WebSearch, Workflow, Write, as in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.init.toolsTail",
+        "mainRequests": {
+          "requests": [1, 2],
+          "systemCharacters": [74, 62, 7145],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "replay": "fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.deferredTools.replay",
+            "characters": 9291,
+            "markers": ["mcp__dup__echo"]
+          },
+          "secondRequestToolResult": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.secondRequestToolResult, with tool_use_id toolu_sc_same_config_user_1 and text ECHO:from-config:sc-same-config-user"
+        },
+        "logs": {
+          "started": [
+            { "scope": "config", "name": "dup", "log": "mcp_config_dup.log", "marker": "from-config", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [8], except this run's peer.clientInfo, peer.initialize, peer.tools, peer.toolsCall, and the case's echo input and tool-use id; the log ends with the outgoing tools/call answer and has no end-of-file record" }
+          ],
+          "notStarted": [
+            { "scope": "user", "name": "dup", "log": "mcp_user_dup.log", "logExists": false }
+          ],
+          "firstLineOrder": ["config/dup"],
+          "startedProcesses": 1,
+          "startRecords": 1
+        },
+        "streamNotices": []
+      }
+    },
+    {
+      "name": "sc-strict",
+      "filesSeeded": [
+        "{root}\\mcp_probe_scopes.py",
+        "{profile}\\settings.json",
+        "{profile}\\.claude.json",
+        "{ws}\\mcp-config.json"
+      ],
+      "configs": {
+        "{ws}\\mcp-config.json": {
+          "mcpServers": {
+            "wconfig": {
+              "command": "{python}",
+              "args": ["-I", "{root}\\mcp_probe_scopes.py", "{root}\\out\\mcp_config_wconfig.log", "from-config"]
+            }
+          }
+        }
+      },
+      "mcpAdd": [
+        {
+          "argv": ["mcp", "add", "-s", "user", "zuser", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_user_zuser.log", "from-user"],
+          "stdoutUtf8": "Added stdio MCP server zuser with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_user_zuser.log from-user to user config\nFile modified: {profile}\\.claude.json\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        },
+        {
+          "argv": ["mcp", "add", "-s", "local", "ylocal", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_local_ylocal.log", "from-local"],
+          "stdoutUtf8": "Added stdio MCP server ylocal with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_local_ylocal.log from-local to local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "prePrint": {
+        "entries": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes for the placement of any user or local entry; the seeded trust key is in conditions[2]; project and config entries are the case's configs",
+        "removed": []
+      },
+      "argv": ["-p", "Call echo.", "--mcp-config", "mcp-config.json", "--strict-mcp-config", "--allowedTools", "mcp__zuser__echo,mcp__ylocal__echo,mcp__wconfig__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "wconfig", "status": "connected", "source": "dynamic" }],
+        "mcpTools": ["mcp__wconfig__echo"],
+        "initToolsTail": "mcp__wconfig__echo is the last entry of tools after the 24 built-in names Task, Bash, CronCreate, CronDelete, CronList, Edit, EnterWorktree, ExitWorktree, Glob, Grep, ListAgents, Monitor, NotebookEdit, Read, ReportFindings, ScheduleWakeup, SendMessage, Skill, TaskStop, ToolSearch, WebFetch, WebSearch, Workflow, Write, as in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.init.toolsTail",
+        "mainRequests": {
+          "requests": [1, 2],
+          "systemCharacters": [74, 62, 7125],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "replay": "fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.deferredTools.replay",
+            "characters": 9285,
+            "markers": ["mcp__wconfig__echo"]
+          },
+          "secondRequestToolResult": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.secondRequestToolResult, with tool_use_id toolu_sc_strict_1 and text ECHO:from-config:sc-strict"
+        },
+        "logs": {
+          "started": [
+            { "scope": "config", "name": "wconfig", "log": "mcp_config_wconfig.log", "marker": "from-config", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [8], except this run's peer.clientInfo, peer.initialize, peer.tools, peer.toolsCall, and the case's echo input and tool-use id; the log ends with the outgoing tools/call answer and has no end-of-file record" }
+          ],
+          "notStarted": [
+            { "scope": "user", "name": "zuser", "log": "mcp_user_zuser.log", "logExists": false },
+            { "scope": "local", "name": "ylocal", "log": "mcp_local_ylocal.log", "logExists": false }
+          ],
+          "firstLineOrder": ["config/wconfig"],
+          "startedProcesses": 1,
+          "startRecords": 1
+        },
+        "streamNotices": []
+      }
+    },
+    {
+      "name": "sc-untrusted",
+      "filesSeeded": [
+        "{root}\\mcp_probe_scopes.py",
+        "{profile}\\settings.json",
+        "{profile}\\.claude.json",
+        "{ws}\\.mcp.json"
+      ],
+      "configs": {
+        "{ws}\\.mcp.json": {
+          "mcpServers": {
+            "xproject": {
+              "command": "{python}",
+              "args": ["-I", "{root}\\mcp_probe_scopes.py", "{root}\\out\\mcp_project_xproject.log", "from-project"]
+            }
+          }
+        }
+      },
+      "mcpAdd": [
+        {
+          "argv": ["mcp", "add", "-s", "user", "zuser", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_user_zuser.log", "from-user"],
+          "stdoutUtf8": "Added stdio MCP server zuser with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_user_zuser.log from-user to user config\nFile modified: {profile}\\.claude.json\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        },
+        {
+          "argv": ["mcp", "add", "-s", "local", "ylocal", "--", "{python}", "-I", "..\\mcp_probe_scopes.py", "..\\out\\mcp_local_ylocal.log", "from-local"],
+          "stdoutUtf8": "Added stdio MCP server ylocal with command: {python} -I ..\\mcp_probe_scopes.py ..\\out\\mcp_local_ylocal.log from-local to local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "prePrint": {
+        "entries": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes for the placement of any user or local entry; the seeded trust key is in conditions[2]; project and config entries are the case's configs",
+        "removed": [
+          { "file": "{profile}\\.claude.json", "keyPath": "projects[\"{wsForward}\"].hasTrustDialogAccepted" }
+        ]
+      },
+      "argv": ["-p", "Call echo.", "--allowedTools", "mcp__zuser__echo,mcp__ylocal__echo,mcp__xproject__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [
+          { "name": "zuser", "status": "connected", "source": "user" },
+          { "name": "xproject", "status": "connected", "source": "project" },
+          { "name": "ylocal", "status": "connected", "source": "local" }
+        ],
+        "mcpTools": ["mcp__xproject__echo", "mcp__ylocal__echo", "mcp__zuser__echo"],
+        "initToolsTail": "mcp__xproject__echo, mcp__ylocal__echo, mcp__zuser__echo are the last entries of tools after the 24 built-in names Task, Bash, CronCreate, CronDelete, CronList, Edit, EnterWorktree, ExitWorktree, Glob, Grep, ListAgents, Monitor, NotebookEdit, Read, ReportFindings, ScheduleWakeup, SendMessage, Skill, TaskStop, ToolSearch, WebFetch, WebSearch, Workflow, Write, as in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.init.toolsTail",
+        "mainRequests": {
+          "requests": [1, 2],
+          "systemCharacters": [74, 62, 7131],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "replay": "fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.deferredTools.replay",
+            "characters": 9324,
+            "markers": ["mcp__xproject__echo", "mcp__ylocal__echo", "mcp__zuser__echo"]
+          },
+          "secondRequestToolResult": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.secondRequestToolResult, with tool_use_id toolu_sc_untrusted_1 and text ECHO:from-user:sc-untrusted"
+        },
+        "logs": {
+          "started": [
+            { "scope": "user", "name": "zuser", "log": "mcp_user_zuser.log", "marker": "from-user", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [8], except this run's peer.clientInfo, peer.initialize, peer.tools, peer.toolsCall, and the case's echo input and tool-use id; the log ends with the outgoing tools/call answer and has no end-of-file record" },
+            { "scope": "local", "name": "ylocal", "log": "mcp_local_ylocal.log", "marker": "from-local", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [6], except this run's peer.clientInfo, peer.initialize and peer.tools; the log ends with the outgoing tools/list answer and has no end-of-file record" },
+            { "scope": "project", "name": "xproject", "log": "mcp_project_xproject.log", "marker": "from-project", "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list"], "methodsNote": "incoming method fields in log order; message shapes as in fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0] through [6], except this run's peer.clientInfo, peer.initialize and peer.tools; the log ends with the outgoing tools/list answer and has no end-of-file record" }
+          ],
+          "notStarted": [],
+          "firstLineOrder": ["user/zuser", "project/xproject", "local/ylocal"],
+          "startedProcesses": 3,
+          "startRecords": 3
+        },
+        "streamNotices": []
+      }
+    }
+  ],
+  "expected": {
+    "rule": "For each server name, the selected local stdio declaration starts at print launch, is listed in system/init mcp_servers with its scope source (user, local, project, or dynamic for --mcp-config), and its echo tool is offered as a deferred tool mcp__<name>__echo. In request 1's messages[1] (system).content[0].text the deferred tools are listed in alphabetical tool-name order, the same order as the mcp__ entries of system/init tools. Request 2 replays that text as in fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.deferredTools.replay. The output records are fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.records. When two declarations give the same name, the started server and the tool result come from: local over user; local over project; project over user; config (dynamic) over project; config (dynamic) over user. The losing declaration's log file is not created, only one process starts, and no notice appears. In sc-order all four differently named servers start; system/init's mcp_servers scope order is user, project, local, dynamic (project before --mcp-config, as in fixtures/protocols/mcp-strict-and-project-servers-print.json $.expected.rule), tools and deferred names are alphabetical, and the first-log-line order is user, project, local, config. In sc-strict, --strict-mcp-config leaves the --mcp-config server (wconfig) as in fixtures/protocols/mcp-strict-and-project-servers-print.json $.expected.rule and $.cases[0].expect; the user and local servers' logs are not created. In sc-untrusted, after removing the workspace's trust key, xproject's startup is as in fixtures/protocols/mcp-strict-and-project-servers-print.json $.cases[4].expect (which has no stderr field); this run's stderr is empty, unlike the untrusted print run of fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json $.cases[0], which starts one server and whose stderr holds a permissions notice (ADR 0052 makes this a deliberate difference for Ryuzi, which withholds xproject and prints a notice); zuser and ylocal also start, all three appear in init and deferred tools, and the tool call goes to zuser.",
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests",
+    "toolsOffered": "fixtures/protocols/mcp-client-lifecycle-print.json expected.toolsOffered in both requests; no mcp__ tool is a member of tools",
+    "reminder": "fixtures/protocols/mcp-roots-list-print.json expected.mainRequests.reminder",
+    "toolDescriptions": "fixtures/protocols/mcp-stdio-list-changed-print.json expected.mainRequests.toolDescriptions",
+    "records": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.records",
+    "result": { "subtype": "success", "is_error": false, "result": "Done.", "num_turns": 2, "permission_denials": [] },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "network": "result.json recorded no non-loopback endpoint and no leftover process in any launch of any run",
+    "entriesAfterExit": {
+      "workspace": "unchanged: only the seeded .mcp.json and/or mcp-config.json of the case, if any; no other file",
+      "profile": "fixtures/protocols/mcp-client-lifecycle-print.json expected.entriesAfterExit.profile plus settings.json; backups/ holds .claude.json.backup.{timestamp} after the mcp add launches",
+      "local app data": "one claude-cli-nodejs/Cache/{projectKey}/mcp-logs-<server>/{logTimestamp}.jsonl per started server, as in fixtures/protocols/mcp-client-lifecycle-print.json expected.entriesAfterExit['local app data']",
+      "temporary directory": "fixtures/protocols/mcp-client-lifecycle-print.json expected.entriesAfterExit['temporary directory']"
+    }
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-http-client-lifecycle-print.json identity.settled.clientInfo and serverDiscover",
+      "metaKey": "fixtures/protocols/mcp-http-client-lifecycle-print.json identity.settled.metaKey (claudecode/toolUseId)",
+      "projectFile": "fixtures/protocols/mcp-cli-add-list-get-remove.json identity.settled.projectFile (ADR 0037): .mcp.json keeps the comparator's name, location and shape"
+    },
+    "undecided": {
+      "profile": "The profile name .claude.json and the CLAUDE_CONFIG_DIR variable name the comparator.",
+      "files": "The --mcp-config file name mcp-config.json is the comparator's; Ryuzi's name for a file passed to --mcp-config is not decided.",
+      "probeProduct": "The probe logs' clientInfo name claude-code, title Claude Code, description Anthropic's agentic coding tool and website https://claude.com/claude-code name the comparator; Ryuzi's values are not decided."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws child and {profile} its profile child. Paths use backslashes except {wsForward}, the workspace with forward slashes.",
+    "{python} is the Python executable. {sshGuard} is the command for the git SSH stub. {dummyKey} replaces the API key, {mockPort} the mock port and {proxyPort} the unused proxy port.",
+    "{timestamp} is the profile backup suffix in epoch milliseconds. {projectKey} is the workspace path with every non-alphanumeric character replaced by '-'. {logTimestamp} is the UTC start time in the MCP log filename under local app data, written as YYYY-MM-DDTHH-MM-SS-mmmZ.",
+    "{sessionId} is the session UUID in profile projects/{projectKey}/{sessionId}.jsonl and the temporary directory path; {hex16} is 16 lowercase hex digits in the temporary directory path.",
+    "Angle-bracketed placeholders are per-case values: <name> a server name, <log> its log file name, <marker> its marker word, <case> the case name, <seconds> and <pid> the number and process ID of a probe log's start record, <log argument> its log path argument, <text> the echo input, and <server> a started server's name. In sc-user <name> is puser, <log> mcp_user_puser.log, <marker> from-user and <case> sc-user.",
+    "Message and block indexes start at 0. systemCharacters lists the lengths of system[i].text in order; characters counts the deferred-tools environment text. Character counts use Unicode code points before path substitutions. Tool results omit cache_control as in fixtures/protocols/mcp-client-faults-print.json normalizations[2].",
+    "The request's tool_result for an MCP tool has wire members tool_use_id, type, content and cache_control, in that order, with content a block array; it has no is_error member. The stdout record keeps the same block-array content.",
+    "Times in the probe logs are not compared; their order by first line and their method lists are. The probe logs' t and pid values, transcript timestamps, session IDs and the comparator stdout fields outside the stated fields (usage, cost, uuid, session_id, timestamps, inventories) are not compared."
+  ],
+  "coverage": "One run folder per case (ten run folders), so each case is written as one run and no agreement between repeated runs is claimed. All ten runs took place inside a command sandbox; no outside run exists. Among other recorded fields, each single run shows exit 0, empty stderr, two Provider requests for claude-opus-5-5, the listed tool servers starting, and the mcp__ tools deferred in requests 1 and 2; the ten runs agree on those observations. Not covered: config versus local precedence (no case declares it), more than one server within one scope, a name shared by more than two places other than the five measured pairs, a server that fails to start, prompts, resources or list_changed, interactive mode, HTTP/SSE transports, mcp add update/remove/list, settings.json MCP keys, and any second run."
+}

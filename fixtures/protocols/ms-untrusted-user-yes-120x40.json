@@ -1,0 +1,167 @@
+{
+  "case": "ms-untrusted-user-yes-120x40",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "8ada5a74-7a27-4e7b-8550-158b81552732",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Measurement case ms-untrusted-user-yes. Measured on 2026-12-16 inside a command sandbox with a fresh home, profile, workspace, app data and temporary directories per run. The working directory is {ws}. The mock Provider uses loopback. Both proxies point to the unused loopback port {proxyPort}. Telemetry is off.",
+    "The profile's .claude.json starts onboarded and the dummy key approved. The workspace trust mark projects[\"{wsForward}\"].hasTrustDialogAccepted is removed after seeding (seeded.removed), so the workspace is untrusted.",
+    "The user settings in {profile}\\settings.json hold {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "The probe server copy is {root}\\mcp_probe_shell.py. User entries are seeded in mcpServers in {profile}\\.claude.json, local entries in projects[\"{wsForward}\"].mcpServers in that file, and project entries in mcpServers in {ws}\\.mcp.json.",
+    "The mock has an empty reply queue and the fixed title reply 'ok'. No prompt is submitted; no request reaches it.",
+    "Win32 input records at 120 by 40. The launch waits for the trust dialog, pauses 1500 ms and takes trust-dialog, sends Down, pauses 800 ms and takes trust-down, sends Enter, waits for the composer, pauses 1500 ms and takes after-yes, then opens /mcp, presses Escape once and exits with Ctrl+C twice."
+  ],
+  "settings": { "theme": "auto", "disableAutoMode": "disable" },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"],
+    "argsNote": "Replay arguments for the fixed title reply. The mock command line was not logged."
+  },
+  "seeded": {
+    "workspaceKey": "{wsForward}",
+    "user": {
+      "puser": {
+        "type": "stdio",
+        "command": "{python}",
+        "args": ["-I", "{root}\\mcp_probe_shell.py", "{root}\\out\\mcp_user_puser.log", "from-user"],
+        "env": {}
+      }
+    },
+    "local": {},
+    "project": {},
+    "removed": [
+      {
+        "file": "{profile}\\.claude.json",
+        "key_path": "projects.{wsForward}.hasTrustDialogAccepted"
+      }
+    ]
+  },
+  "peer": {
+    "tool": "{root}\\mcp_probe_shell.py",
+    "startup": "Each started server received server/discover, initialize, notifications/initialized and tools/list, in that order, and answered server/discover with error -32601 'Method not found: server/discover', initialize with protocolVersion 2025-11-25, capabilities {\"tools\":{}} and serverInfo {\"name\":\"{marker}\",\"version\":\"1.0.0\"}, and tools/list with one tool echo (description 'Echo the text back.', inputSchema {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}).",
+    "clientMessages": "Interactive server/discover matches fixtures/protocols/mcp-panel-authenticate-120x40.json expected.startupExchange[0].body; print server/discover matches fixtures/protocols/mcp-client-lifecycle-print.json peerTranscript.lines[0]. initialize, notifications/initialized and tools/list match that fixture's peerTranscript.lines[2,4,5]."
+  },
+  "comparatorEnvironment": {
+    "SystemRoot": "{sysroot}",
+    "SystemDrive": "{systemDrive}",
+    "windir": "{windir}",
+    "ComSpec": "{sysroot}\\system32\\cmd.exe",
+    "PATHEXT": ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC",
+    "PATH": "{sysroot}\\system32;{sysroot};{sysroot}\\System32\\Wbem;{sysroot}\\System32\\WindowsPowerShell\\v1.0\\",
+    "OS": "Windows_NT",
+    "PROCESSOR_ARCHITECTURE": "AMD64",
+    "NUMBER_OF_PROCESSORS": "16",
+    "USERPROFILE": "{root}",
+    "HOME": "{root}",
+    "HOMEDRIVE": "{homeDrive}",
+    "HOMEPATH": "{homePath}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "In an untrusted workspace the trust dialog appears first. Down selects 'Yes, I trust this folder' and Enter accepts it: the composer appears, puser starts only after the answer, and /mcp lists it under User MCPs.",
+  "steps": [
+    {
+      "input": { "waitFor": ["trust", "folder", "Yes", "for shortcuts"], "then": "1500 ms" },
+      "rows": "As fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json screens.trustDialogUserHooksOnly.rows, with {root} in place of {home}; no hooks warning appears.",
+      "note": "Focus is on row 13 ('❯ No, exit'); row 14 is '   Yes, I trust this folder'."
+    },
+    {
+      "input": { "keys": ["Down"], "then": "800 ms" },
+      "rows": {
+        "13": "   No, exit",
+        "14": " ❯ Yes, I trust this folder"
+      },
+      "note": "The other rows are unchanged from the trust-dialog snapshot."
+    },
+    { "input": { "keys": ["Enter"] } },
+    { "input": { "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"], "timeoutMs": 45000 } },
+    {
+      "input": { "waitMs": 1500 },
+      "rows": "The composer is shown; rows 1–3 are the captured header and rows 35–39 match fixtures/protocols/mcp-stdio-tool-permission-120x40.json steps[0].rows."
+    },
+    { "input": { "waitMs": 2000 } },
+    { "input": { "text": "/mcp", "then": "1500 ms" } },
+    {
+      "input": { "keys": ["Enter"], "then": "2500 ms" },
+      "rows": {
+        "34": "    User MCPs ({profile}\\.claude.j…",
+        "35": "  ❯ ✔ puser   1 tool"
+      },
+      "note": "Rows 30, 31, 32, 37 and 39 match fixtures/protocols/mcp-panel-authenticate-120x40.json steps[2].rows; row 34 is truncated at column 118 as captured."
+    },
+    {
+      "input": { "keys": ["Escape"], "then": "1000 ms" },
+      "rows": "as fixtures/protocols/mcp-panel-connected-120x40.json steps[7].rows; row 35 is blank."
+    },
+    { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true, "timeoutMs": 20000 }, "exitCode": 0 }
+  ],
+  "expected": {
+    "rule": "Answering Yes starts puser only after the trust answer; the composer returns and /mcp lists puser under User MCPs with its config location truncated at the panel width.",
+    "providerRequests": 0,
+    "servers": [
+      {
+        "name": "puser",
+        "scope": "user",
+        "log": "{root}\\out\\mcp_user_puser.log",
+        "started": true,
+        "marker": "from-user",
+        "firstLogMs": 5997,
+        "firstMethodMs": 5998,
+        "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list"]
+      }
+    ],
+    "startedProcesses": 1,
+    "exitCode": 0,
+    "profileAfter": "As fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json expected.projects for the trust-bit write.",
+    "leftoverProcesses": [],
+    "nonLoopbackEndpoints": []
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.clientInfo",
+      "serverDiscover": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.serverDiscover",
+      "profile": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.profile",
+      "environment": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.environment"
+    },
+    "undecided": {
+      "productName": "The trust dialog names the comparator ('Claude Code'll be able to read, edit, and execute files here.'); fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json identity.undecided.productName leaves Ryuzi's wording undecided.",
+      "panelTexts": "The panel rows name the comparator and its documentation at https://code.claude.com/docs/en/mcp, as in fixtures/protocols/mcp-panel-connected-120x40.json identity.undecided.panelTexts.",
+      "header": "The header rows name Claude Code and Opus 5.5 with API usage billing; Ryuzi's wording is not decided."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws child and {profile} its profile child, with backslashes. {wsForward} is {root}/ws with forward slashes. {python} is the absolute path of the Python executable.",
+    "{sysroot} and {windir} name the Windows directory on {systemDrive}; {homeDrive} and {homePath} are the drive and remaining path of {root}. {sshGuard} is the command line for the git SSH stub.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the loopback mock port and the unused dead proxy port. {wtSession} replaces the WT_SESSION value.",
+    "{ruleFullWidth} and {upperBlockRule} stand for 120 copies of ─ and ▔. Rows are zero-based; only listed rows are compared, without trailing ASCII spaces. \\u00a0 denotes a no-break space.",
+    "Row 35's effort notice and row 39's suffix are timed observations as captured. Server firstLogMs and firstMethodMs are milliseconds from the launch start to the log's first record and first received method; these times are observations, not compared.",
+    "{home} is the run directory in the referred trust rows; here it is {root}.",
+    "{boxRule} stands for 120 copies of ─.",
+    "{marker} is the seeded server's marker, the fourth stdio argument of its args."
+  ],
+  "coverage": "Two run folders per case (run-1 and run-2), one launch each. Run 2 is recorded here and sent Down then Enter on Yes, I trust this folder; run 1 sent Enter alone, took the declining path of the other case and exited 1, so the two differ on the outcome and on the server start. Both runs showed the same trust dialog rows and neither created the probe log before the answer; run 2 started puser after the answer (first log 5997 ms, first method 5998 ms), showed the composer and the /mcp list, made no Provider request, exited 0 and left no process or non-loopback endpoint. Not covered: Esc at the dialog, prompting after trust, and any other server scope here."
+}

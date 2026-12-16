@@ -1,0 +1,1358 @@
+{
+  "case": "background-task-read-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "86351937-aff8-4262-a4a7-40b1d06c8cda",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own, in a job object",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run has its own home, profile and temporary folder: {home} is the run root (HOME and USERPROFILE), {ws} its ws directory, {profile} its profile directory and {temp} its temp directory.",
+    "User settings in {profile}\\settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}. The trusted workspace {ws} holds .claude\\settings.local.json with permissions.allow Bash, TaskStop, Read and the two hooks named in each case.",
+    "bs-read-running and bs-read-ended were run outside the command sandbox; the results stated are those of that run.",
+    "The Provider is on loopback; HTTP_PROXY and HTTPS_PROXY point to a dead loopback port; telemetry and autoupdate are off; no non-loopback connection was recorded and no process was left running.",
+    "The hook scripts are written into {home}, not into {ws}. Each hook command is \"{python}\" -I \"{homeFwd}/hook_note.py\" or \"{python}\" -I \"{homeFwd}/hook_fill_read.py\". The mock Provider args describe replay of the captured queue events in queue order; the captures omit the mock command line."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": {
+      "bs-read-running": [
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-haiku-5-5",
+        "--queue-events",
+        "queue-1.sse",
+        "--queue-events",
+        "queue-2.sse",
+        "--queue-events",
+        "queue-3.sse",
+        "--queue-events",
+        "queue-4.sse",
+        "--queue-events",
+        "queue-5.sse"
+      ],
+      "bs-read-ended": [
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-haiku-5-5",
+        "--queue-events",
+        "queue-1.sse",
+        "--queue-events",
+        "queue-2.sse",
+        "--queue-events",
+        "queue-3.sse",
+        "--queue-events",
+        "queue-4.sse",
+        "--queue-events",
+        "queue-5.sse"
+      ]
+    },
+    "targetModel": "claude-haiku-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for claude-haiku-5-5. Each case's queue lists its queued reply in order, including replies never used."
+  },
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+  "argv": [
+    "-p",
+    "Start the background command and read its output while running.",
+    "--model",
+    "claude-haiku-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "summary": "Print-mode Read of a background command's output file. A PreToolUse Read hook replaces the placeholder file_path with the noted output path. While the command runs, Read returns numbered lines seen so far (TICK_1 to TICK_3 and an empty line 4), with the journal file content TICK_1 to TICK_3, numLines 4, startLine 1 and totalLines 4. After the command ends, Read returns OUT_1, OUT_2, an empty line and [exited with code 0] as numbered lines 1 to 5. The output file itself afterwards holds the whole captured text including the exit marker.",
+  "cases": [
+    {
+      "name": "bs-read-running",
+      "prompt": "Start the background command and read its output while running.",
+      "argv": [
+        "-p",
+        "Start the background command and read its output while running.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "target": "claude-haiku-5-5",
+      "seeded": {
+        "{home}\\hook_note.py": "PostToolUse Bash hook script. Reads stdin whole into {home}\\out\\hook-note-1.json; when tool_response has backgroundTaskId, writes backgroundTaskId and backgroundOutputPath to {home}\\out\\bgid.json; prints nothing and exits 0.",
+        "{home}\\hook_fill_read.py": "PreToolUse Read hook script. Reads stdin whole into {home}\\out\\hook-fill-read-1.json; if {home}\\out\\bgid.json exists, prints hookSpecificOutput {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"updatedInput\": {\"file_path\": backgroundOutputPath}} and saves the same JSON to {home}\\out\\hook-fill-read-out-1.json; if bgid.json is missing, prints nothing and exits 0.",
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Bash",
+              "TaskStop",
+              "Read"
+            ]
+          },
+          "hooks": {
+            "PostToolUse": [
+              {
+                "matcher": "Bash",
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "\"{python}\" -I \"{homeFwd}/hook_note.py\""
+                  }
+                ]
+              }
+            ],
+            "PreToolUse": [
+              {
+                "matcher": "Read",
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "\"{python}\" -I \"{homeFwd}/hook_fill_read.py\""
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "queue": [
+        {
+          "queue": "queue-1.sse",
+          "usedForRequest": 1,
+          "replayedInRequest": 2,
+          "queuedToolUse": {
+            "id": "tu_bs_rr_1",
+            "name": "Bash",
+            "input": {
+              "command": "for i in 1 2 3 4 5; do echo TICK_$i; sleep 1; done",
+              "description": "BS_TICKS",
+              "run_in_background": true
+            }
+          }
+        },
+        {
+          "queue": "queue-2.sse",
+          "usedForRequest": 2,
+          "replayedInRequest": 3,
+          "heldMs": 2500,
+          "queuedToolUse": {
+            "id": "tu_bs_rr_2",
+            "name": "Read",
+            "input": {
+              "file_path": "FILLED_BY_HOOK"
+            }
+          }
+        },
+        {
+          "queue": "queue-3.sse",
+          "usedForRequest": 3,
+          "replayedInRequest": 4,
+          "heldMs": 5000,
+          "text": "Read."
+        },
+        {
+          "queue": "queue-4.sse",
+          "usedForRequest": 4,
+          "replayedInRequest": "none",
+          "text": "Ack 1."
+        },
+        {
+          "queue": "queue-5.sse",
+          "usedForRequest": "unused",
+          "replayedInRequest": "none",
+          "note": "queued and never used",
+          "text": "Ack 2."
+        }
+      ],
+      "expect": {
+        "run": {
+          "statedFrom": "run-2",
+          "exitCode": 0,
+          "timedOut": false,
+          "stderrUtf8": "",
+          "processesLeft": [],
+          "nonLoopback": []
+        },
+        "providerRequests": 4,
+        "initialRequest": {
+          "request": 1,
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "tools": {
+            "count": 14,
+            "namesAndOrder": "as in fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[0].tools",
+            "descriptionChars": [
+              3225,
+              2741,
+              360,
+              140,
+              477,
+              1433,
+              790,
+              574,
+              3396,
+              1417,
+              952,
+              3496,
+              83,
+              240
+            ],
+            "inputSchemas": "bundled, not copied"
+          },
+          "system": "three bundled text blocks at system[0..2]: system[0] billing header (74 characters), system[1] one-line identity text (62 characters, not copied), system[2] bundled main system prompt (9,703 characters, not copied); shape as fixtures/context/system-prompt-options-print.json systemField; no case marker in the system field",
+          "messages": [
+            {
+              "index": 0,
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 581,
+                  "prose": "bundled attribution reminder, not copied",
+                  "markers": [
+                    "Attribution for git commits and pull requests",
+                    "Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>",
+                    "Generated with [Claude Code]"
+                  ]
+                },
+                {
+                  "type": "text",
+                  "characters": 63,
+                  "text": "Start the background command and read its output while running."
+                }
+              ]
+            },
+            {
+              "index": 1,
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 9320,
+                  "prose": "bundled environment text with deferred-tools announcement, not copied",
+                  "markers": [
+                    "# Environment",
+                    "Primary working directory: {ws}",
+                    "Is a git repository: false",
+                    "The following deferred tools are now available via ToolSearch",
+                    "<total_tokens>15000000 tokens left</total_tokens>"
+                  ],
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ],
+              "output_config": {
+                "effort": "medium"
+              }
+            }
+          ],
+          "output_config": {
+            "effort": "medium"
+          }
+        },
+        "requestDiffs": [
+          {
+            "request": 2,
+            "contentAsString": [
+              {
+                "msg_index": 1,
+                "role": "system",
+                "change": "content is a string (same text) instead of a one-block array"
+              }
+            ],
+            "newBlocks": [
+              {
+                "msg_index": 2,
+                "role": "assistant",
+                "block_index": 0,
+                "type": "tool_use",
+                "id": "tu_bs_rr_1",
+                "name": "Bash",
+                "input": {
+                  "command": "for i in 1 2 3 4 5; do echo TICK_$i; sleep 1; done",
+                  "description": "BS_TICKS",
+                  "run_in_background": true
+                }
+              },
+              {
+                "msg_index": 3,
+                "role": "user",
+                "block_index": 0,
+                "type": "tool_result",
+                "tool_use_id": "tu_bs_rr_1",
+                "is_error": false,
+                "content": {
+                  "reference": "fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content",
+                  "substitutions": "this run's {taskId} and output path",
+                  "instructionsChars": 92
+                }
+              },
+              {
+                "msg_index": 4,
+                "role": "system",
+                "block_index": 0,
+                "type": "text",
+                "text": "<total_tokens>14999983 tokens left</total_tokens>"
+              }
+            ]
+          },
+          {
+            "request": 3,
+            "contentAsString": [
+              {
+                "msg_index": 4,
+                "role": "system",
+                "change": "content is a string (same text) instead of a block array"
+              }
+            ],
+            "newBlocks": [
+              {
+                "msg_index": 5,
+                "role": "assistant",
+                "block_index": 0,
+                "type": "tool_use",
+                "id": "tu_bs_rr_2",
+                "name": "Read",
+                "input": {
+                  "file_path": "FILLED_BY_HOOK"
+                }
+              },
+              {
+                "msg_index": 6,
+                "role": "user",
+                "block_index": 0,
+                "type": "tool_result",
+                "tool_use_id": "tu_bs_rr_2",
+                "content": "1\tTICK_1\n2\tTICK_2\n3\tTICK_3\n4\t"
+              },
+              {
+                "msg_index": 7,
+                "role": "system",
+                "block_index": 0,
+                "type": "text",
+                "text": "<total_tokens>14999983 tokens left</total_tokens>"
+              }
+            ]
+          },
+          {
+            "request": 4,
+            "contentAsString": [
+              {
+                "msg_index": 7,
+                "role": "system",
+                "change": "content is a string (same text) instead of a block array"
+              }
+            ],
+            "newBlocks": [
+              {
+                "msg_index": 8,
+                "role": "assistant",
+                "block_index": 0,
+                "type": "text",
+                "text": "Read."
+              },
+              {
+                "msg_index": 9,
+                "role": "user",
+                "block_index": 0,
+                "type": "text",
+                "characters": 921,
+                "prose": "system-reminder wrapper and notification preamble, not copied",
+                "markers": [
+                  "<system-reminder>",
+                  "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+                  "This is an automated background-task event",
+                  "<task-notification>"
+                ],
+                "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<tool-use-id>tu_bs_rr_1</tool-use-id>\n<output-file>{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output</output-file>\n<status>completed</status>\n<summary>Background command \"BS_TICKS\" completed (exit code 0)</summary>\n</task-notification>",
+                "taskNotificationCharacters": 390
+              }
+            ]
+          }
+        ],
+        "toolResults": [
+          {
+            "firstSeenRequest": 2,
+            "tool_use_id": "tu_bs_rr_1",
+            "type": "tool_result",
+            "is_error": false,
+            "content": "same background-start content as in background-task-stop-print.json"
+          },
+          {
+            "firstSeenRequest": 3,
+            "tool_use_id": "tu_bs_rr_2",
+            "type": "tool_result",
+            "content": "1\tTICK_1\n2\tTICK_2\n3\tTICK_3\n4\t",
+            "note": "no is_error member"
+          }
+        ],
+        "journal": {
+          "file": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl",
+          "toolUseResults": [
+            {
+              "line": 25,
+              "tool_use_ids": [
+                "tu_bs_rr_1"
+              ],
+              "toolUseResult": {
+                "type": "object",
+                "members": [
+                  {
+                    "name": "stdout",
+                    "type": "string",
+                    "value": ""
+                  },
+                  {
+                    "name": "stderr",
+                    "type": "string",
+                    "value": ""
+                  },
+                  {
+                    "name": "interrupted",
+                    "type": "boolean",
+                    "value": false
+                  },
+                  {
+                    "name": "isImage",
+                    "type": "boolean",
+                    "value": false
+                  },
+                  {
+                    "name": "noOutputExpected",
+                    "type": "boolean",
+                    "value": false
+                  },
+                  {
+                    "name": "backgroundTaskId",
+                    "type": "string",
+                    "value": "{taskId}"
+                  },
+                  {
+                    "name": "backgroundOutputPath",
+                    "type": "string",
+                    "value": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+                  }
+                ]
+              }
+            },
+            {
+              "line": 36,
+              "tool_use_ids": [
+                "tu_bs_rr_2"
+              ],
+              "toolUseResult": {
+                "type": "object",
+                "members": [
+                  {
+                    "name": "type",
+                    "type": "string",
+                    "value": "text"
+                  },
+                  {
+                    "name": "file",
+                    "type": "object",
+                    "value": {
+                      "filePath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                      "content": "TICK_1\nTICK_2\nTICK_3\n",
+                      "numLines": 4,
+                      "startLine": 1,
+                      "totalLines": 4
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "hooks": {
+          "note": {
+            "file": "hook-note-1.json",
+            "stdinKeys": [
+              "session_id",
+              "transcript_path",
+              "cwd",
+              "prompt_id",
+              "permission_mode",
+              "effort",
+              "hook_event_name",
+              "tool_name",
+              "tool_input",
+              "tool_response",
+              "tool_use_id",
+              "duration_ms"
+            ],
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_use_id": "tu_bs_rr_1",
+            "tool_response_keys": [
+              "stdout",
+              "stderr",
+              "interrupted",
+              "isImage",
+              "noOutputExpected",
+              "backgroundTaskId",
+              "backgroundOutputPath"
+            ],
+            "bgid": {
+              "backgroundTaskId": "{taskId}",
+              "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+            }
+          },
+          "fillStop": "none",
+          "fillRead": {
+            "configured": true,
+            "file": "hook-fill-read-1.json",
+            "stdinKeys": [
+              "session_id",
+              "transcript_path",
+              "cwd",
+              "prompt_id",
+              "permission_mode",
+              "effort",
+              "hook_event_name",
+              "tool_name",
+              "tool_input",
+              "tool_use_id"
+            ],
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_use_id": "tu_bs_rr_2",
+            "tool_input": {
+              "file_path": "{ws}\\FILLED_BY_HOOK"
+            },
+            "sent": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "updatedInput": {
+                  "file_path": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+                }
+              }
+            },
+            "usedInResult": true,
+            "requestInput": "The request still replays {\"file_path\": \"FILLED_BY_HOOK\"}; stdout tool_result_meta for tu_bs_rr_2 has input_changed true and permission_decision source hook, and the Read result carries the updated output file's numbered lines."
+          }
+        },
+        "stdout": {
+          "recordCount": 15,
+          "sequence": [
+            "system/init",
+            "assistant",
+            "system/background_tasks_changed",
+            "system/task_started",
+            "user",
+            "assistant",
+            "user",
+            "system/task_updated",
+            "system/task_notification",
+            "system/background_tasks_changed",
+            "assistant",
+            "result/success",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "taskRecords": [
+            {
+              "index": 3,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": [
+                  {
+                    "task_id": "{taskId}",
+                    "run_id": "{runId}",
+                    "task_type": "local_bash",
+                    "description": "BS_TICKS"
+                  }
+                ]
+              }
+            },
+            {
+              "index": 4,
+              "record": {
+                "type": "system",
+                "subtype": "task_started",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_bs_rr_1",
+                "description": "BS_TICKS",
+                "is_backgrounded": true,
+                "task_type": "local_bash"
+              }
+            },
+            {
+              "index": 5,
+              "record": {
+                "type": "user",
+                "message": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "tu_bs_rr_1",
+                      "is_error": false
+                    }
+                  ]
+                },
+                "tool_use_result": {
+                  "stdout": "",
+                  "stderr": "",
+                  "interrupted": false,
+                  "isImage": false,
+                  "noOutputExpected": false,
+                  "backgroundTaskId": "{taskId}",
+                  "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+                }
+              }
+            },
+            {
+              "index": 8,
+              "record": {
+                "type": "system",
+                "subtype": "task_updated",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "patch": {
+                  "status": "completed"
+                }
+              }
+            },
+            {
+              "index": 9,
+              "record": {
+                "type": "system",
+                "subtype": "task_notification",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_bs_rr_1",
+                "status": "completed",
+                "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "summary": "Background command \"BS_TICKS\" completed (exit code 0)"
+              }
+            },
+            {
+              "index": 10,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": []
+              }
+            }
+          ],
+          "resultRecords": [
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 3,
+              "result": "Read.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 0
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Ack 1.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "origin": {
+                "kind": "task-notification",
+                "producer": "session-task",
+                "runId": "{runId}"
+              },
+              "result_index": 1
+            }
+          ]
+        },
+        "outputFile": {
+          "path": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+          "sizeBytes": 57,
+          "text": "TICK_1\nTICK_2\nTICK_3\nTICK_4\nTICK_5\n\n[exited with code 0]\n",
+          "lines": [
+            "TICK_1",
+            "TICK_2",
+            "TICK_3",
+            "TICK_4",
+            "TICK_5",
+            "",
+            "[exited with code 0]"
+          ],
+          "lastLine": "[exited with code 0]"
+        },
+        "filesAfterExit": {
+          "workspace": "only the seeded .claude\\settings.local.json",
+          "profile": [
+            ".claude.json",
+            ".last-cleanup",
+            "backups/",
+            "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+            "projects/{projectKey}/{sessionId}.jsonl",
+            "session-env/",
+            "sessions/",
+            "shell-snapshots/login-path-{hash}.sh",
+            "settings.json"
+          ],
+          "temporaryDirectory": [
+            "claude/",
+            "claude/{hex16}/",
+            "claude/{hex16}/{sessionId}/",
+            "claude/{hex16}/{sessionId}/started/",
+            "claude/{hex16}/{sessionId}/tasks/",
+            "claude/{hex16}/{sessionId}/tasks/{taskId}.output"
+          ]
+        }
+      }
+    },
+    {
+      "name": "bs-read-ended",
+      "prompt": "Start the background command and read its output after it ends.",
+      "argv": [
+        "-p",
+        "Start the background command and read its output after it ends.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "target": "claude-haiku-5-5",
+      "seeded": {
+        "{home}\\hook_note.py": "PostToolUse Bash hook script. Reads stdin whole into {home}\\out\\hook-note-1.json; when tool_response has backgroundTaskId, writes backgroundTaskId and backgroundOutputPath to {home}\\out\\bgid.json; prints nothing and exits 0.",
+        "{home}\\hook_fill_read.py": "PreToolUse Read hook script, as in bs-read-running: writes stdin to hook-fill-read-1.json, prints hookSpecificOutput with permissionDecision allow and updatedInput file_path set to backgroundOutputPath, and saves hook-fill-read-out-1.json.",
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Bash",
+              "TaskStop",
+              "Read"
+            ]
+          },
+          "hooks": {
+            "PostToolUse": [
+              {
+                "matcher": "Bash",
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "\"{python}\" -I \"{homeFwd}/hook_note.py\""
+                  }
+                ]
+              }
+            ],
+            "PreToolUse": [
+              {
+                "matcher": "Read",
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "\"{python}\" -I \"{homeFwd}/hook_fill_read.py\""
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "queue": [
+        {
+          "queue": "queue-1.sse",
+          "usedForRequest": 1,
+          "replayedInRequest": 2,
+          "queuedToolUse": {
+            "id": "tu_bs_re_1",
+            "name": "Bash",
+            "input": {
+              "command": "echo OUT_1; echo OUT_2",
+              "description": "BS_OUT",
+              "run_in_background": true
+            }
+          }
+        },
+        {
+          "queue": "queue-2.sse",
+          "usedForRequest": 2,
+          "replayedInRequest": 3,
+          "heldMs": 3000,
+          "queuedToolUse": {
+            "id": "tu_bs_re_2",
+            "name": "Read",
+            "input": {
+              "file_path": "FILLED_BY_HOOK"
+            }
+          }
+        },
+        {
+          "queue": "queue-3.sse",
+          "usedForRequest": 3,
+          "replayedInRequest": "none",
+          "text": "Done."
+        },
+        {
+          "queue": "queue-4.sse",
+          "usedForRequest": "unused",
+          "replayedInRequest": "none",
+          "note": "queued and never used",
+          "text": "Ack 1."
+        },
+        {
+          "queue": "queue-5.sse",
+          "usedForRequest": "unused",
+          "replayedInRequest": "none",
+          "note": "queued and never used",
+          "text": "Ack 2."
+        }
+      ],
+      "expect": {
+        "run": {
+          "statedFrom": "run-2",
+          "exitCode": 0,
+          "timedOut": false,
+          "stderrUtf8": "",
+          "processesLeft": [],
+          "nonLoopback": []
+        },
+        "providerRequests": 3,
+        "initialRequest": {
+          "request": 1,
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "tools": {
+            "count": 14,
+            "namesAndOrder": "as in fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[0].tools",
+            "descriptionChars": [
+              3225,
+              2741,
+              360,
+              140,
+              477,
+              1433,
+              790,
+              574,
+              3396,
+              1417,
+              952,
+              3496,
+              83,
+              240
+            ],
+            "inputSchemas": "bundled, not copied"
+          },
+          "system": "as in bs-read-running: three bundled text blocks at system[0..2] (74, 62 and 9,699 characters); text not copied",
+          "messages": [
+            {
+              "index": 0,
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 581,
+                  "prose": "attribution reminder, not copied",
+                  "markers": [
+                    "Attribution for git commits and pull requests",
+                    "Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>",
+                    "Generated with [Claude Code]"
+                  ]
+                },
+                {
+                  "type": "text",
+                  "characters": 63,
+                  "text": "Start the background command and read its output after it ends."
+                }
+              ]
+            },
+            {
+              "index": 1,
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "characters": 9318,
+                  "prose": "bundled environment text with deferred-tools announcement, not copied",
+                  "markers": [
+                    "# Environment",
+                    "Primary working directory: {ws}",
+                    "Is a git repository: false",
+                    "The following deferred tools are now available via ToolSearch",
+                    "<total_tokens>15000000 tokens left</total_tokens>"
+                  ],
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ],
+              "output_config": {
+                "effort": "medium"
+              }
+            }
+          ],
+          "output_config": {
+            "effort": "medium"
+          }
+        },
+        "requestDiffs": [
+          {
+            "request": 2,
+            "contentAsString": [
+              {
+                "msg_index": 1,
+                "role": "system",
+                "change": "content is a string (same text) instead of a one-block array"
+              }
+            ],
+            "newBlocks": [
+              {
+                "msg_index": 2,
+                "role": "assistant",
+                "block_index": 0,
+                "type": "tool_use",
+                "id": "tu_bs_re_1",
+                "name": "Bash",
+                "input": {
+                  "command": "echo OUT_1; echo OUT_2",
+                  "description": "BS_OUT",
+                  "run_in_background": true
+                }
+              },
+              {
+                "msg_index": 3,
+                "role": "user",
+                "block_index": 0,
+                "type": "tool_result",
+                "tool_use_id": "tu_bs_re_1",
+                "is_error": false,
+                "content": {
+                  "reference": "fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content",
+                  "substitutions": "this run's {taskId} and output path",
+                  "instructionsChars": 92
+                }
+              },
+              {
+                "msg_index": 4,
+                "role": "system",
+                "block_index": 0,
+                "type": "text",
+                "characters": 931,
+                "prose": "notification preamble and task-notification, not copied; the block also ends with <total_tokens>14999983 tokens left</total_tokens>",
+                "markers": [
+                  "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+                  "This is an automated background-task event",
+                  "<task-notification>",
+                  "<total_tokens>14999983 tokens left</total_tokens>"
+                ],
+                "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<tool-use-id>tu_bs_re_1</tool-use-id>\n<output-file>{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output</output-file>\n<status>completed</status>\n<summary>Background command \"BS_OUT\" completed (exit code 0)</summary>\n</task-notification>",
+                "taskNotificationCharacters": 386,
+                "trailingText": "<total_tokens>14999983 tokens left</total_tokens>"
+              }
+            ]
+          },
+          {
+            "request": 3,
+            "contentAsString": [
+              {
+                "msg_index": 4,
+                "role": "system",
+                "change": "content is a string (same text) instead of a block array"
+              }
+            ],
+            "newBlocks": [
+              {
+                "msg_index": 5,
+                "role": "assistant",
+                "block_index": 0,
+                "type": "tool_use",
+                "id": "tu_bs_re_2",
+                "name": "Read",
+                "input": {
+                  "file_path": "FILLED_BY_HOOK"
+                }
+              },
+              {
+                "msg_index": 6,
+                "role": "user",
+                "block_index": 0,
+                "type": "tool_result",
+                "tool_use_id": "tu_bs_re_2",
+                "content": "1\tOUT_1\n2\tOUT_2\n3\t\n4\t[exited with code 0]\n5\t"
+              },
+              {
+                "msg_index": 7,
+                "role": "system",
+                "block_index": 0,
+                "type": "text",
+                "text": "<total_tokens>14999983 tokens left</total_tokens>"
+              }
+            ]
+          }
+        ],
+        "toolResults": [
+          {
+            "firstSeenRequest": 2,
+            "tool_use_id": "tu_bs_re_1",
+            "type": "tool_result",
+            "is_error": false,
+            "content": "same background-start content as in background-task-stop-print.json"
+          },
+          {
+            "firstSeenRequest": 3,
+            "tool_use_id": "tu_bs_re_2",
+            "type": "tool_result",
+            "content": "1\tOUT_1\n2\tOUT_2\n3\t\n4\t[exited with code 0]\n5\t",
+            "note": "no is_error member"
+          }
+        ],
+        "journal": {
+          "file": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl",
+          "toolUseResults": [
+            {
+              "line": 26,
+              "tool_use_ids": [
+                "tu_bs_re_1"
+              ],
+              "toolUseResult": {
+                "type": "object",
+                "members": [
+                  {
+                    "name": "stdout",
+                    "type": "string",
+                    "value": ""
+                  },
+                  {
+                    "name": "stderr",
+                    "type": "string",
+                    "value": ""
+                  },
+                  {
+                    "name": "interrupted",
+                    "type": "boolean",
+                    "value": false
+                  },
+                  {
+                    "name": "isImage",
+                    "type": "boolean",
+                    "value": false
+                  },
+                  {
+                    "name": "noOutputExpected",
+                    "type": "boolean",
+                    "value": false
+                  },
+                  {
+                    "name": "backgroundTaskId",
+                    "type": "string",
+                    "value": "{taskId}"
+                  },
+                  {
+                    "name": "backgroundOutputPath",
+                    "type": "string",
+                    "value": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+                  }
+                ]
+              }
+            },
+            {
+              "line": 39,
+              "tool_use_ids": [
+                "tu_bs_re_2"
+              ],
+              "toolUseResult": {
+                "type": "object",
+                "members": [
+                  {
+                    "name": "type",
+                    "type": "string",
+                    "value": "text"
+                  },
+                  {
+                    "name": "file",
+                    "type": "object",
+                    "value": {
+                      "filePath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                      "content": "OUT_1\nOUT_2\n\n[exited with code 0]\n",
+                      "numLines": 5,
+                      "startLine": 1,
+                      "totalLines": 5
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "hooks": {
+          "note": {
+            "file": "hook-note-1.json",
+            "stdinKeys": [
+              "session_id",
+              "transcript_path",
+              "cwd",
+              "prompt_id",
+              "permission_mode",
+              "effort",
+              "hook_event_name",
+              "tool_name",
+              "tool_input",
+              "tool_response",
+              "tool_use_id",
+              "duration_ms"
+            ],
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_use_id": "tu_bs_re_1",
+            "tool_response_keys": [
+              "stdout",
+              "stderr",
+              "interrupted",
+              "isImage",
+              "noOutputExpected",
+              "backgroundTaskId",
+              "backgroundOutputPath"
+            ],
+            "bgid": {
+              "backgroundTaskId": "{taskId}",
+              "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+            }
+          },
+          "fillStop": "none",
+          "fillRead": {
+            "configured": true,
+            "file": "hook-fill-read-1.json",
+            "stdinKeys": [
+              "session_id",
+              "transcript_path",
+              "cwd",
+              "prompt_id",
+              "permission_mode",
+              "effort",
+              "hook_event_name",
+              "tool_name",
+              "tool_input",
+              "tool_use_id"
+            ],
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_use_id": "tu_bs_re_2",
+            "tool_input": {
+              "file_path": "{ws}\\FILLED_BY_HOOK"
+            },
+            "sent": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "updatedInput": {
+                  "file_path": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+                }
+              }
+            },
+            "usedInResult": true,
+            "requestInput": "The request still replays {\"file_path\": \"FILLED_BY_HOOK\"}; stdout tool_result_meta for tu_bs_re_2 has input_changed true and permission_decision source hook, and the Read result carries the updated output file's numbered lines."
+          }
+        },
+        "stdout": {
+          "recordCount": 12,
+          "sequence": [
+            "system/init",
+            "assistant",
+            "system/background_tasks_changed",
+            "system/task_started",
+            "system/task_updated",
+            "system/task_notification",
+            "system/background_tasks_changed",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "taskRecords": [
+            {
+              "index": 3,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": [
+                  {
+                    "task_id": "{taskId}",
+                    "run_id": "{runId}",
+                    "task_type": "local_bash",
+                    "description": "BS_OUT"
+                  }
+                ]
+              }
+            },
+            {
+              "index": 4,
+              "record": {
+                "type": "system",
+                "subtype": "task_started",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_bs_re_1",
+                "description": "BS_OUT",
+                "is_backgrounded": true,
+                "task_type": "local_bash"
+              }
+            },
+            {
+              "index": 5,
+              "record": {
+                "type": "system",
+                "subtype": "task_updated",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "patch": {
+                  "status": "completed"
+                }
+              }
+            },
+            {
+              "index": 6,
+              "record": {
+                "type": "system",
+                "subtype": "task_notification",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_bs_re_1",
+                "status": "completed",
+                "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "summary": "Background command \"BS_OUT\" completed (exit code 0)"
+              }
+            },
+            {
+              "index": 7,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": []
+              }
+            },
+            {
+              "index": 8,
+              "record": {
+                "type": "user",
+                "message": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "tu_bs_re_1",
+                      "is_error": false
+                    }
+                  ]
+                },
+                "tool_use_result": {
+                  "stdout": "",
+                  "stderr": "",
+                  "interrupted": false,
+                  "isImage": false,
+                  "noOutputExpected": false,
+                  "backgroundTaskId": "{taskId}",
+                  "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+                }
+              }
+            }
+          ],
+          "resultRecords": [
+            {
+              "type": "result",
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 3,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 0
+            }
+          ]
+        },
+        "outputFile": {
+          "path": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+          "sizeBytes": 34,
+          "text": "OUT_1\nOUT_2\n\n[exited with code 0]\n",
+          "lines": [
+            "OUT_1",
+            "OUT_2",
+            "",
+            "[exited with code 0]"
+          ],
+          "lastLine": "[exited with code 0]"
+        },
+        "filesAfterExit": {
+          "workspace": "only the seeded .claude\\settings.local.json",
+          "profile": [
+            ".claude.json",
+            "backups/",
+            "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+            "projects/{projectKey}/{sessionId}.jsonl",
+            "session-env/",
+            "sessions/",
+            "shell-snapshots/login-path-{hash}.sh",
+            "settings.json"
+          ],
+          "temporaryDirectory": [
+            "claude/",
+            "claude/{hex16}/",
+            "claude/{hex16}/{sessionId}/",
+            "claude/{hex16}/{sessionId}/started/",
+            "claude/{hex16}/{sessionId}/tasks/",
+            "claude/{hex16}/{sessionId}/tasks/{taskId}.output"
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "In print mode a background Bash call returns its task ID and path; a PreToolUse Read hook replaces the placeholder file_path with that path and the Read result shows numbered lines from the file. While the command is still running, the result shows the lines written so far (TICK_1 to TICK_3 and a trailing empty numbered line 4); after the command has ended, the result shows the command's lines, a blank separator and [exited with code 0] as numbered lines. The request replays the original tool_use input FILLED_BY_HOOK while the hook's updatedInput is used for the result.",
+    "providerRequests": "Per case as listed: bs-read-running 4, bs-read-ended 3; all to claude-haiku-5-5 at /v1/messages?beta=true with stream true and effort medium; no title request was made.",
+    "readResult": "Read result content is a string of line-number lines separated by LF; its tool_result carries no is_error member. The journal toolUseResult is an object with type 'text' and file {filePath, content, numLines, startLine, totalLines}; the content omits the trailing empty numbered line and for bs-read-running holds TICK_1, TICK_2, TICK_3 with a trailing LF and numLines 4, totalLines 4; for bs-read-ended it holds the whole file text with trailing LF and numLines 5, totalLines 5.",
+    "hooks": "The PostToolUse Bash hook note ran in both cases and wrote hook-note-1.json and bgid.json. The PreToolUse Read hook fill-read ran in both cases, wrote hook-fill-read-1.json and hook-fill-read-out-1.json with permissionDecision allow and updatedInput.file_path set to the output path; stdout tool_result_meta records input_changed true and permission_decision source hook for the Read call.",
+    "filesLeft": "The task output file is left under {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output with the exact bytes listed per case. The profile leaves .claude.json, settings.json, backups/, sessions/, plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json, projects/{projectKey}/{sessionId}.jsonl, session-env/ and shell-snapshots/login-path-{hash}.sh; bs-read-running also leaves .last-cleanup, bs-read-ended does not.",
+    "proseNotCopied": "Bundled system[0..2] prompts, the 581-character attribution reminder, the messages[1] environment and deferred-tools text, the tool definitions, the 92-character background instruction suffix, and the 494-character notification preamble are prose and are given by place, length where recorded, and markers in each case."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code appears in claude_code_version 2.1.337 in stdout init, in the bundled attribution reminder and system prompt (prose, not copied), and in .claude settings paths.",
+      "provider": "The Provider names in captured requests and bundled prose are claude-haiku-5-5 (Model ID in requests and stdout init), Claude Haiku 5.5, Claude and Anthropic in the bundled attribution and system text; these are comparator Provider values.",
+      "paths": "The workspace settings file is .claude\\settings.local.json, the profile has .claude.json, the temporary directory is temp\\claude, and the plugin record is cc-plugin-agents-md_builtin-b049b47b3618.json."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root and equals HOME and USERPROFILE; {homeFwd} is the same path with forward slashes; {ws} is {home}\\ws; {profile} is {home}\\profile; {temp} is {home}\\temp.",
+    "{python} is the Python executable path with forward slashes; {sshStub} is the Git SSH stub command; {mockPort} and {proxyPort} are the loopback mock and dead proxy ports; {dummyKey} is the dummy credential.",
+    "{projectKey} is the encoded workspace directory name; {sessionId} is the session UUID; {hex16} is the 16-character lowercase hex directory under {temp}\\claude; {taskId} is the background task ID (b followed by eight lowercase letters or digits); {runId} is the task run identifier; {hash} is the 32-character lowercase hex login-path suffix.",
+    "Request, message and block indices start at 0; request numbers start at 1. tool_result blocks omit is_error when the request carries no is_error member; Bash background results carry is_error false; no Read result in these cases carries is_error. The ToolSearch result content is a block array and the Bash and Read result content are strings, as captured.",
+    "Lengths count Unicode characters before substitution. The attribution reminder is 581 characters in the captured request. The taskNotificationCharacters lengths are counted on the captured element before the placeholders are put in. The notification block lengths include the captured machine path as sent; placeholders in the text are substituted after measuring. The main system prompt, identity text, environment message and tool definitions are bundled text not copied.",
+    "The result objects show selected stable fields; usage, cost, timing, UUID and timestamp fields are observations only and not compared. The task records omit uuid, session_id, written_at, start_time, end_time and duration_ms."
+  ],
+  "coverage": "bs-read-running and bs-read-ended each have two run folders, run-1 and run-2; the results stated are those of the run outside the command sandbox, one run per case outside, so no agreement between repeated outside runs is claimed. Not covered: Read before any output exists, offset, limit or pages on Read, output containing stderr or a nonzero exit status, output that changes between the hook and the Read, a missing or unreadable task output file, a fill-read hook that declines or prints nothing, and whether the partial read depends on timing."
+}

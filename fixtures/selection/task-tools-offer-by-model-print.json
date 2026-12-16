@@ -1,0 +1,706 @@
+{
+  "case": "task-tools-offer-by-model-print",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "67c46b4b-6be4-427e-827b-3cf550b53489",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "One print launch per case inside a command sandbox; no case started a shell. Each launch has a fresh home, profile, workspace, application-data and temporary directory. HOME and USERPROFILE are {home}, {ws} is the working directory, CLAUDE_CONFIG_DIR is {profile}, APPDATA and LOCALAPPDATA are under {home}, and TEMP and TMP are {temp}.",
+    "The profile backup holds only projects with hasTrustDialogAccepted true for {wsFwd}. No workspace files were seeded. No settings file appears in the captured profile after exit. The captured profile holds .claude.json, backups/, plugins/, projects/ and sessions/.",
+    "PATH contains only Windows system directories, Wbem and Windows PowerShell. Both proxies point at an unused loopback port. The Provider listens on loopback. The comparator environment is stated under comparatorEnvironment and its placeholders under normalizations.",
+    "Each case passes the same argv form: -p, Hi., --model, the case's Model name, --output-format json. The prompt is an argument. No environment switch is set by a case: ANTHROPIC_MODEL, CLAUDE_CODE_ENABLE_TODO_TOOLS and CLAUDE_CODE_ENABLE_TASKS are unset. No MCP server, hook or settings beyond the capture is present.",
+    "The loopback mock is tools/mock-provider. Each case queues two six-event replies: queue-1.sse holds one ToolSearch tool_use with input query 'select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate' and stop_reason tool_use; queue-2.sse holds the text TASK-DONE with stop_reason end_turn. Request 1 consumes queue-1.sse; request 2 consumes queue-2.sse and carries the queue-1 ToolSearch tool_use followed by the tool_result returned for it, which first appears in request 2. Both queued replies were used. No title request occurred; the title fallback is the fixed reply ok. provider.args gives replay options for that fallback, the target Model and the queue files; the mock command line was not logged."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "summary": "Which task-list tools the comparator offers to which Model name in a print run, and whether the four Task tools stand in request 1's tools array at once or are only listed as deferred tools: claude-opus-4-7 and claude-haiku-4-5 get the four deferred; claude-3-7-sonnet-20250219 gets the four at once in 27 tools; claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2, claude-opus-4-8 and claude-sonnet-9-9 get none of the five. TodoWrite is not offered to any of them.",
+  "expected": {
+    "stdoutFraming": "fixtures/print/json-result.json expected.stdoutFraming",
+    "stdoutJsonTemplate": "fixtures/print/json-result.json expected.stdoutJsonTemplate gives the key order; each case records the compared result fields. total_cost_usd, modelUsage, usage, contextWindow, maxOutputTokens and timing or session fields depend on the Model or run and are not compared here.",
+    "providerRequests": "Each case made two main requests to its Model, answered by queue-1.sse and queue-2.sse in order. No helper or title request occurred.",
+    "requests": {
+      "path": "/v1/messages?beta=true",
+      "replay": "The reply to request 1 (queue-1.sse) carries only the ToolSearch tool_use. Request 2 carries that tool_use and the tool_result returned for it, which first appears in request 2 (out/mock.jsonl line 9); request 2's completion is answered by queue-2.sse. Both queued replies were used; there was no unused queued reply.",
+      "tools": "Request 1 and request 2 tool name order follow fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools and cases[0].observed.launches[0].requests[1].tools for the 14- and 18-entry requests, and fixtures/context/tool-search-switches-print.json cases[1].observed.launches[0].requests[0].tools for the 27-entry request. Where a reference marks an entry (defer_loading), the captured entry carries defer_loading:true. The 27-entry request has no ToolSearch, no DeferredToolPlaceholder and no defer_loading entry.",
+      "toolResults": "The ToolSearch tool_result is compared with the referenced whole content and the case's tool_use_id. Its content remains a block array for tm-3-7-sonnet-dated (one text entry) and the two deferred cases, and a string for the five no-task-tool cases. No case's tool_result has an is_error member. followUpText is the text block after the ToolSearch result: 'Tool loaded.' when references are returned, and also for tm-3-7-sonnet-dated after its one text block says the references were removed because tool search was not enabled; absent after a miss.",
+      "schemas": "Tool descriptions, system prompt text and reminder prose are bundled comparator assets and are not copied. Input schema shapes follow fixtures/selection/task-tools-offer-by-model.json cases[0].observed.definitions for ToolSearch, DeferredToolPlaceholder and TaskCreate, TaskGet, TaskList, TaskUpdate, and fixtures/context/tool-search-switches-print.json cases[1].observed.definitions for the four Task tools in the 27-entry request. Description lengths were measured at each tools[i].description in requests 1 and 2 (for example tm-haiku-5-5 tools[10].description is 952 characters and tm-opus-4-8 953).",
+      "proseOmitted": [
+        "Requests 1 and 2, system[0].text (74 characters) and system[1].text (62 characters): fixed billing and identity lines, prose omitted; no case marker occurs in them.",
+        "Requests 1 and 2, system[2].text (third top-level system text block): bundled main instructions, prose omitted; length in both requests by case, in fixture order: tm-opus-4-7 28388, tm-haiku-4-5 28390, tm-3-7-sonnet-dated 28404, tm-sonnet-5-5 6886, tm-haiku-5-5 9727, tm-fable-5-2 11675, tm-opus-4-8 6875, tm-sonnet-9-9 6886.",
+        "Requests 1 and 2, messages reminder and environment blocks: bundled prose omitted; places and lengths in Unicode code points, case by case. tm-opus-4-7: request 1 messages[0].content (user) has nine text blocks of 863, 164, 443, 1880, 6325, 86, 64, 580 and 3 characters; the last is the prompt Hi. Request 2 replays them and adds messages[2].content[1].text ('Tool loaded.', 12 characters) and messages[2].content[2].text (a reminder of 86 characters). tm-haiku-4-5: the same places with 864, 167, 443, 1880, 6325, 86, 64, 581 and 3 characters; request 2 adds the same two blocks of 12 and 86 characters. tm-3-7-sonnet-dated: request 1 messages[0].content has eight text blocks of 871, 140, 1880, 6325, 86, 64, 582 and 3 characters; request 2 adds messages[2].content[1].text (12 characters) and messages[2].content[2].text (86 characters). tm-sonnet-5-5, tm-haiku-5-5, tm-fable-5-2, tm-opus-4-8 and tm-sonnet-9-9: request 1 messages[0].content (user) has two text blocks, the first of 582, 581, 581, 580 and 576 characters in that order of cases, the second the prompt Hi. (3 characters); request 1 messages[1] has the role system and one text block messages[1].content[0].text of 9284, 9332, 9281, 9332 and 9203 characters in that order of cases. In request 2 the same message is replayed with messages[1].content as a string of the same length (not a block array). Only tm-haiku-5-5 and tm-opus-4-8 have in request 2 a further message messages[4] with the role system and one text block messages[4].content[0].text of 49 characters (the total-tokens reminder). The deferred-tools announcement place and measured block and section lengths are recorded per case. No case marker occurs in those blocks except the prompt wording Hi. is in its own user text block.",
+        "Requests 1 and 2, tools[].description: bundled tool descriptions omitted; tool names, order and input schema shapes are given by the references under expected.requests and each case. The length of each single description is NOT recorded in this fixture; per case, the number of tools and the sum of the lengths of their tools[i].description in Unicode code points: tm-opus-4-7 and tm-haiku-4-5 request 1 has 14 tools, sum 35488, request 2 has 18 tools, sum 41607; tm-3-7-sonnet-dated requests 1 and 2 have 27 tools, sum 64982; tm-sonnet-5-5, tm-haiku-5-5, tm-fable-5-2 and tm-sonnet-9-9 requests 1 and 2 have 14 tools, sum 19324; tm-opus-4-8 requests 1 and 2 have 14 tools, sum 19311. Examples recorded: tools[10].description (the tool ToolSearch) is 952 characters for tm-haiku-5-5 and 953 for tm-opus-4-8; tools[0].description (the tool Agent) is 8227 characters for tm-3-7-sonnet-dated, 3225 for tm-haiku-5-5 and 3227 for tm-opus-4-8.",
+        "The deferred-tools announcement sentence in the block named by each case is reminder prose and is not copied; its tool names in order and its character lengths are recorded. The short functional texts kept are the prompt Hi., the reply TASK-DONE, 'Tool loaded.' and the referenced tool_result contents."
+      ]
+    },
+    "entriesAfterExit": "fixtures/print/json-result.json expected.entriesAfterExit for the profile and temporary directory, including the timed file-watch probe; the workspace is empty.",
+    "processes": { "runningAfterExit": 0, "timedOut": false, "leftoverProcesses": [] },
+    "nonLoopback": [],
+    "controlsOmitted": "The two control launches tm-sonnet-4-6 and tm-opus-5-5 repeat fixtures/selection/task-tools-offer-by-model.json cases[0] and cases[1] print cases; their cases add nothing new and are not restated here."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code appears in the main instructions, attribution reminder, environment and warning; the comparator name and version appear in User-Agent and comparator. The profile file .claude.json and the CLAUDE_ and ANTHROPIC_ environment names name the comparator.",
+      "vendor": "Claude and Anthropic appear in the system prompt, tool descriptions and x-anthropic-billing-header; the User-Agent names the vendor CLI, the beta flag claude-code-20250219 and the warning tag [claude-code:unrecognized_model] carry the comparator name.",
+      "modelIds": "The ten Model names given to --model are probe inputs; the request Model matches the given name in every case. The model display labels and the profile layout come from the comparator's catalog.",
+      "deferredTools": "The deferred tool names and the ToolSearch sentence are captured comparator vocabulary; the tool names and their order are kept as captured."
+    }
+  },
+  "normalizations": [
+    "{home} is the per-run HOME and USERPROFILE (the run directory). {ws} is {home}\\ws, the working directory. {profile} is {home}\\profile, CLAUDE_CONFIG_DIR. {temp} is {home}\\temp, TEMP and TMP. {wsFwd} is {ws} with forward slashes in the profile's projects key.",
+    "{dummyKey} replaces the API key in ANTHROPIC_API_KEY. {mockPort} is the loopback mock's listening port, {proxyPort} the unused loopback proxy port, and {gitSh} and {sshStub} replace the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "Queue filenames are relative to each run's capture. requestSeq counts requests from one across a run; a null value marks an unused reply. Both queued replies in every case have a requestSeq and both were used; no title request occurred.",
+    "Message, block and tool indexes start at zero. Lengths count Unicode characters before substitutions. deferredAnnouncement.blockLength and sectionLength count the block at the stated place and the announcement section inside it.",
+    "Profile and temporary entries follow fixtures/print/json-result.json expected.entriesAfterExit. {epochMs} is the backup write time in milliseconds (backups/.claude.json.backup.{epochMs}); {hash} is the 12-hex-digit plugin store hash (plugins/store/cc-plugin-agents-md_builtin-{hash}.json); {projectKey} is the profile projects folder name derived from {ws}; {sessionId} is the session UUID v4 (projects/{projectKey}/{sessionId}.jsonl, also the X-Claude-Code-Session-Id header); {hex} is the 12-hex-digit suffix of the timed file-watch probe claude/fswatch-probe-{hex}/.",
+    "Selected stdout fields are compared as in fixtures/print/json-result.json expected.stdoutJsonTemplate; volatile IDs, cost, usage and timing fields are not compared. File listings follow the reference paths named in the text.",
+    "Tool descriptions, system prompt text, reminder prose and the deferred-tools announcement sentence are bundled comparator prose and are not copied; their places are given under expected.requests.proseOmitted and the JSON places cited under expected.requests and each case."
+  ],
+  "coverage": "One run per listed case (one run folder each; eight listed cases each had one run, inside a command sandbox); no case was repeated, so agreement between separate runs is not measured. The two control launches tm-sonnet-4-6 and tm-opus-5-5 repeated existing print cases and add nothing, so they are not restated as cases. Only the comparator is recorded. All eight listed runs made two main requests, exited with code 0, wrote the result TASK-DONE with is_error false and num_turns 2, left no processes or non-loopback connections, and had empty stderr except tm-sonnet-9-9's one warning line. Not covered: whether the rule goes by family, generation or an explicit list, any other Model name, interactive mode, the switches CLAUDE_CODE_ENABLE_TODO_TOOLS and CLAUDE_CODE_ENABLE_TASKS set, --resume, MCP servers, hooks, settings beyond the captured seed, a title or helper request, and a live Provider. No case started a shell.",
+  "cases": [
+    {
+      "name": "tm-opus-4-7",
+      "argv": ["-p", "Hi.", "--model", "claude-opus-4-7", "--output-format", "json"],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-opus-4-7", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "usage": { "input_tokens": 12, "output_tokens": 5 },
+        "scriptedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_tm_opus_4_7_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_tm_opus_4_7_1",
+              "name": "ToolSearch",
+              "input": { "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate" }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_tm_opus_4_7_2",
+            "text": "TASK-DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 2
+          }
+        ]
+      },
+      "expected": {
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "TASK-DONE", "stop_reason": "end_turn", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "summary": "claude-opus-4-7 -> request model claude-opus-4-7; TodoWrite: not offered; Task tools (4): deferred",
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-opus-4-7",
+            "stream": true,
+            "max_tokens": 64000,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "toolCount": 14,
+            "tools": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools in the same order (DeferredToolPlaceholder stays defer_loading:true)",
+            "fiveInTools": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false },
+            "deferredAnnouncement": {
+              "place": "messages[0](user).content[2]",
+              "blockLength": 443,
+              "sectionLength": 425,
+              "names": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].newMessages[0].content[2].text in the same order"
+            },
+            "fiveDeferred": { "TodoWrite": false, "TaskCreate": true, "TaskGet": true, "TaskList": true, "TaskUpdate": true }
+          },
+          {
+            "seq": 2,
+            "model": "claude-opus-4-7",
+            "stream": true,
+            "max_tokens": 64000,
+            "toolCount": 18,
+            "tools": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[1].tools in the same order (TaskCreate, TaskGet, TaskList, TaskUpdate added with defer_loading:true)",
+            "addedTools": ["TaskCreate", "TaskGet", "TaskList", "TaskUpdate"],
+            "toolResults": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_tm_opus_4_7_1",
+                "contentRef": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[1].newMessages[2].content[0].content",
+                "contentShape": "block array of four tool_reference entries: TaskCreate, TaskGet, TaskList, TaskUpdate",
+                "note": "no is_error member"
+              }
+            ],
+            "followUpText": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[1].newMessages[2].content[1].text"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tm-haiku-4-5",
+      "argv": ["-p", "Hi.", "--model", "claude-haiku-4-5", "--output-format", "json"],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-haiku-4-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "usage": { "input_tokens": 12, "output_tokens": 5 },
+        "scriptedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_tm_haiku_4_5_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_tm_haiku_4_5_1",
+              "name": "ToolSearch",
+              "input": { "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate" }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_tm_haiku_4_5_2",
+            "text": "TASK-DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 2
+          }
+        ]
+      },
+      "expected": {
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "TASK-DONE", "stop_reason": "end_turn", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "summary": "claude-haiku-4-5 -> request model claude-haiku-4-5; TodoWrite: not offered; Task tools (4): deferred",
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-haiku-4-5",
+            "stream": true,
+            "max_tokens": 32000,
+            "anthropicBeta": [
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "claude-code-20250219",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20"
+            ],
+            "toolCount": 14,
+            "tools": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools in the same order (DeferredToolPlaceholder stays defer_loading:true)",
+            "fiveInTools": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false },
+            "deferredAnnouncement": {
+              "place": "messages[0](user).content[2]",
+              "blockLength": 443,
+              "sectionLength": 425,
+              "names": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].newMessages[0].content[2].text in the same order"
+            },
+            "fiveDeferred": { "TodoWrite": false, "TaskCreate": true, "TaskGet": true, "TaskList": true, "TaskUpdate": true }
+          },
+          {
+            "seq": 2,
+            "model": "claude-haiku-4-5",
+            "stream": true,
+            "max_tokens": 32000,
+            "toolCount": 18,
+            "tools": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[1].tools in the same order (TaskCreate, TaskGet, TaskList, TaskUpdate added with defer_loading:true)",
+            "addedTools": ["TaskCreate", "TaskGet", "TaskList", "TaskUpdate"],
+            "toolResults": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_tm_haiku_4_5_1",
+                "contentRef": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[1].newMessages[2].content[0].content",
+                "contentShape": "block array of four tool_reference entries: TaskCreate, TaskGet, TaskList, TaskUpdate",
+                "note": "no is_error member"
+              }
+            ],
+            "followUpText": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[1].newMessages[2].content[1].text"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tm-3-7-sonnet-dated",
+      "argv": ["-p", "Hi.", "--model", "claude-3-7-sonnet-20250219", "--output-format", "json"],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-3-7-sonnet-20250219", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "usage": { "input_tokens": 12, "output_tokens": 5 },
+        "scriptedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_tm_3_7_sonnet_dated_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_tm_3_7_sonnet_dated_1",
+              "name": "ToolSearch",
+              "input": { "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate" }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_tm_3_7_sonnet_dated_2",
+            "text": "TASK-DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 2
+          }
+        ]
+      },
+      "expected": {
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "TASK-DONE", "stop_reason": "end_turn", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "summary": "claude-3-7-sonnet-20250219 -> request model claude-3-7-sonnet-20250219; TodoWrite: not offered; Task tools (4): at once",
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-3-7-sonnet-20250219",
+            "stream": true,
+            "max_tokens": 32000,
+            "anthropicBeta": ["claude-code-20250219"],
+            "toolCount": 27,
+            "tools": "fixtures/context/tool-search-switches-print.json cases[1].observed.launches[0].requests[0].tools in the same order (27 entries; no ToolSearch and no DeferredToolPlaceholder)",
+            "fiveInTools": { "TodoWrite": false, "TaskCreate": true, "TaskGet": true, "TaskList": true, "TaskUpdate": true },
+            "deferredAnnouncement": "absent; no deferred-tools announcement occurs in request 1",
+            "fiveDeferred": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false }
+          },
+          {
+            "seq": 2,
+            "model": "claude-3-7-sonnet-20250219",
+            "stream": true,
+            "max_tokens": 32000,
+            "toolCount": 27,
+            "tools": "same as request 1 (fixtures/context/tool-search-switches-print.json cases[1].observed.launches[0].requests[0].tools)",
+            "addedTools": [],
+            "toolResults": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_tm_3_7_sonnet_dated_1",
+                "contentRef": "fixtures/context/tool-search-switches-print.json cases[1].observed.launches[0].requests[1].newMessages[2].content[0].content",
+                "contentShape": "block array of one text entry",
+                "note": "no is_error member"
+              }
+            ],
+            "followUpText": "fixtures/context/tool-search-switches-print.json cases[1].observed.launches[0].requests[1].newMessages[2].content[1].text"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tm-sonnet-5-5",
+      "argv": ["-p", "Hi.", "--model", "claude-sonnet-5-5", "--output-format", "json"],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-sonnet-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "usage": { "input_tokens": 12, "output_tokens": 5 },
+        "scriptedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_tm_sonnet_5_5_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_tm_sonnet_5_5_1",
+              "name": "ToolSearch",
+              "input": { "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate" }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_tm_sonnet_5_5_2",
+            "text": "TASK-DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 2
+          }
+        ]
+      },
+      "expected": {
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "TASK-DONE", "stop_reason": "end_turn", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "summary": "claude-sonnet-5-5 -> request model claude-sonnet-5-5; TodoWrite: not offered; Task tools (4): not offered",
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-sonnet-5-5",
+            "stream": true,
+            "max_tokens": "fixtures/selection/print-model-alias-and-unknown.json $.aliases.commonExpected.max_tokens",
+            "anthropicBeta": "fixtures/selection/print-model-alias-and-unknown.json $.aliases.commonExpected[\"anthropic-beta\"] in the same order",
+            "toolCount": 14,
+            "tools": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools in the same order (DeferredToolPlaceholder stays defer_loading:true)",
+            "fiveInTools": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false },
+            "deferredAnnouncement": {
+              "place": "messages[1](system).content[0]",
+              "blockLength": 9284,
+              "sectionLength": 367,
+              "names": "fixtures/selection/task-tools-offer-by-model.json cases[1].observed.launches[0].requests[0].newMessages[1].content[0].text.keptParagraphs[0].text in the same order"
+            },
+            "fiveDeferred": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false }
+          },
+          {
+            "seq": 2,
+            "model": "claude-sonnet-5-5",
+            "stream": true,
+            "max_tokens": 128000,
+            "toolCount": 14,
+            "tools": "same as request 1 (fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools)",
+            "addedTools": [],
+            "toolResults": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_tm_sonnet_5_5_1",
+                "contentRef": "fixtures/selection/task-tools-offer-by-model.json cases[1].observed.launches[0].requests[1].newMessages[2].content[0].content",
+                "contentShape": "string",
+                "note": "no is_error member"
+              }
+            ],
+            "followUpText": "absent"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tm-haiku-5-5",
+      "argv": ["-p", "Hi.", "--model", "claude-haiku-5-5", "--output-format", "json"],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-haiku-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "usage": { "input_tokens": 12, "output_tokens": 5 },
+        "scriptedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_tm_haiku_5_5_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_tm_haiku_5_5_1",
+              "name": "ToolSearch",
+              "input": { "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate" }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_tm_haiku_5_5_2",
+            "text": "TASK-DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 2
+          }
+        ]
+      },
+      "expected": {
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "TASK-DONE", "stop_reason": "end_turn", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "summary": "claude-haiku-5-5 -> request model claude-haiku-5-5; TodoWrite: not offered; Task tools (4): not offered",
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-haiku-5-5",
+            "stream": true,
+            "max_tokens": "fixtures/selection/print-model-alias-and-unknown.json $.aliases.commonExpected.max_tokens",
+            "anthropicBeta": "fixtures/selection/print-model-alias-and-unknown.json $.aliases.cases[2][\"anthropic-beta\"] in the same order",
+            "toolCount": 14,
+            "tools": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools in the same order (DeferredToolPlaceholder stays defer_loading:true)",
+            "fiveInTools": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false },
+            "deferredAnnouncement": {
+              "place": "messages[1](system).content[0]",
+              "blockLength": 9332,
+              "sectionLength": 367,
+              "names": "fixtures/selection/task-tools-offer-by-model.json cases[1].observed.launches[0].requests[0].newMessages[1].content[0].text.keptParagraphs[0].text in the same order"
+            },
+            "fiveDeferred": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false }
+          },
+          {
+            "seq": 2,
+            "model": "claude-haiku-5-5",
+            "stream": true,
+            "max_tokens": 128000,
+            "toolCount": 14,
+            "tools": "same as request 1 (fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools)",
+            "addedTools": [],
+            "toolResults": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_tm_haiku_5_5_1",
+                "contentRef": "fixtures/selection/task-tools-offer-by-model.json cases[1].observed.launches[0].requests[1].newMessages[2].content[0].content",
+                "contentShape": "string",
+                "note": "no is_error member"
+              }
+            ],
+            "followUpText": "absent"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tm-fable-5-2",
+      "argv": ["-p", "Hi.", "--model", "claude-fable-5-2", "--output-format", "json"],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-fable-5-2", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "usage": { "input_tokens": 12, "output_tokens": 5 },
+        "scriptedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_tm_fable_5_2_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_tm_fable_5_2_1",
+              "name": "ToolSearch",
+              "input": { "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate" }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_tm_fable_5_2_2",
+            "text": "TASK-DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 2
+          }
+        ]
+      },
+      "expected": {
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "TASK-DONE", "stop_reason": "end_turn", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "summary": "claude-fable-5-2 -> request model claude-fable-5-2; TodoWrite: not offered; Task tools (4): not offered",
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-fable-5-2",
+            "stream": true,
+            "max_tokens": "fixtures/selection/print-model-alias-and-unknown.json $.aliases.commonExpected.max_tokens",
+            "anthropicBeta": "fixtures/selection/print-model-alias-and-unknown.json $.aliases.commonExpected[\"anthropic-beta\"] in the same order",
+            "toolCount": 14,
+            "tools": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools in the same order (DeferredToolPlaceholder stays defer_loading:true)",
+            "fiveInTools": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false },
+            "deferredAnnouncement": {
+              "place": "messages[1](system).content[0]",
+              "blockLength": 9281,
+              "sectionLength": 367,
+              "names": "fixtures/selection/task-tools-offer-by-model.json cases[1].observed.launches[0].requests[0].newMessages[1].content[0].text.keptParagraphs[0].text in the same order"
+            },
+            "fiveDeferred": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false }
+          },
+          {
+            "seq": 2,
+            "model": "claude-fable-5-2",
+            "stream": true,
+            "max_tokens": 128000,
+            "toolCount": 14,
+            "tools": "same as request 1 (fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools)",
+            "addedTools": [],
+            "toolResults": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_tm_fable_5_2_1",
+                "contentRef": "fixtures/selection/task-tools-offer-by-model.json cases[1].observed.launches[0].requests[1].newMessages[2].content[0].content",
+                "contentShape": "string",
+                "note": "no is_error member"
+              }
+            ],
+            "followUpText": "absent"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tm-opus-4-8",
+      "argv": ["-p", "Hi.", "--model", "claude-opus-4-8", "--output-format", "json"],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-opus-4-8", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "usage": { "input_tokens": 12, "output_tokens": 5 },
+        "scriptedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_tm_opus_4_8_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_tm_opus_4_8_1",
+              "name": "ToolSearch",
+              "input": { "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate" }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_tm_opus_4_8_2",
+            "text": "TASK-DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 2
+          }
+        ]
+      },
+      "expected": {
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "TASK-DONE", "stop_reason": "end_turn", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "summary": "claude-opus-4-8 -> request model claude-opus-4-8; TodoWrite: not offered; Task tools (4): not offered",
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-opus-4-8",
+            "stream": true,
+            "max_tokens": 64000,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "toolCount": 14,
+            "tools": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools in the same order (DeferredToolPlaceholder stays defer_loading:true)",
+            "fiveInTools": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false },
+            "deferredAnnouncement": {
+              "place": "messages[1](system).content[0]",
+              "blockLength": 9332,
+              "sectionLength": 367,
+              "names": "fixtures/selection/task-tools-offer-by-model.json cases[1].observed.launches[0].requests[0].newMessages[1].content[0].text.keptParagraphs[0].text in the same order"
+            },
+            "fiveDeferred": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false }
+          },
+          {
+            "seq": 2,
+            "model": "claude-opus-4-8",
+            "stream": true,
+            "max_tokens": 64000,
+            "toolCount": 14,
+            "tools": "same as request 1 (fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools)",
+            "addedTools": [],
+            "toolResults": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_tm_opus_4_8_1",
+                "contentRef": "fixtures/selection/task-tools-offer-by-model.json cases[1].observed.launches[0].requests[1].newMessages[2].content[0].content",
+                "contentShape": "string",
+                "note": "no is_error member"
+              }
+            ],
+            "followUpText": "absent"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tm-sonnet-9-9",
+      "argv": ["-p", "Hi.", "--model", "claude-sonnet-9-9", "--output-format", "json"],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-sonnet-9-9", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "usage": { "input_tokens": 12, "output_tokens": 5 },
+        "scriptedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_tm_sonnet_9_9_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_tm_sonnet_9_9_1",
+              "name": "ToolSearch",
+              "input": { "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate" }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_tm_sonnet_9_9_2",
+            "text": "TASK-DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 2
+          }
+        ]
+      },
+      "expected": {
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "TASK-DONE", "stop_reason": "end_turn", "permission_denials": [] },
+        "stderrUtf8": "[claude-code:unrecognized_model] {\"model\":\"claude-sonnet-9-9\",\"query_source\":\"sdk\"}\n",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "summary": "claude-sonnet-9-9 -> request model claude-sonnet-9-9; TodoWrite: not offered; Task tools (4): not offered",
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-sonnet-9-9",
+            "stream": true,
+            "max_tokens": 32000,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "toolCount": 14,
+            "tools": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools in the same order (DeferredToolPlaceholder stays defer_loading:true)",
+            "fiveInTools": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false },
+            "deferredAnnouncement": {
+              "place": "messages[1](system).content[0]",
+              "blockLength": 9203,
+              "sectionLength": 367,
+              "names": "fixtures/selection/task-tools-offer-by-model.json cases[1].observed.launches[0].requests[0].newMessages[1].content[0].text.keptParagraphs[0].text in the same order"
+            },
+            "fiveDeferred": { "TodoWrite": false, "TaskCreate": false, "TaskGet": false, "TaskList": false, "TaskUpdate": false }
+          },
+          {
+            "seq": 2,
+            "model": "claude-sonnet-9-9",
+            "stream": true,
+            "max_tokens": 32000,
+            "toolCount": 14,
+            "tools": "same as request 1 (fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools)",
+            "addedTools": [],
+            "toolResults": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_tm_sonnet_9_9_1",
+                "contentRef": "fixtures/selection/task-tools-offer-by-model.json cases[1].observed.launches[0].requests[1].newMessages[2].content[0].content",
+                "contentShape": "string",
+                "note": "no is_error member"
+              }
+            ],
+            "followUpText": "absent"
+          }
+        ]
+      }
+    }
+  ]
+}

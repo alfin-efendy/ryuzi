@@ -1,0 +1,357 @@
+{
+  "case": "bg-output-search-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "7076caf7-8c7c-4ce1-99ef-7b361ea82479",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Case bg-output-search. One run with the offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider, dead proxy and telemetry off; working directory {ws}.",
+    "Profile .claude.json trusts {ws}. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. Workspace starts with .claude\\settings.local.json holding {\"permissions\":{\"allow\":[\"Bash\",\"Monitor\",\"TaskStop\"]}}.",
+    "No hook and no MCP server is configured. The Model is claude-haiku-5-5 (--model claude-haiku-5-5). The mock Provider answers mockTargetModel claude-haiku-5-5 from scriptedReplies in order; the fallback reply is ok. No title request occurred."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "seededFiles": {
+    "{profile}\\settings.json": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "{ws}\\.claude\\settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash\",\n      \"Monitor\",\n      \"TaskStop\"\n    ]\n  }\n}"
+  },
+  "stdinUtf8": "",
+  "summary": "The first ToolSearch query matches only TaskStop; the keyword query matches CronCreate, Monitor, TaskStop, SendMessage and WebSearch. The matched tools are added to the next tools array with defer_loading true.",
+  "expected": {
+    "providerRequests": 3,
+    "requestOrder": "Requests 1, 2 and 3 receive scripted replies 1, 2 and 3; replies 4 and 5 are unused. Request 2 replays ToolSearch 1 and its result; request 3 replays ToolSearch 2 and its result.",
+    "definitions": {
+      "TaskStop": {
+        "addedInRequest": 2,
+        "descriptionChars": 364,
+        "defer_loading": true,
+        "input_schema": "fixtures/context/bg-select-print.json expected.definitions.TaskStop.input_schema"
+      },
+      "CronCreate": {
+        "addedInRequest": 3,
+        "descriptionChars": 3716,
+        "defer_loading": true,
+        "definition": "fixtures/context/tool-search-queries-print.json cases[1].observed.definitions.CronCreate"
+      },
+      "Monitor": {
+        "addedInRequest": 3,
+        "descriptionChars": 6357,
+        "defer_loading": true,
+        "input_schema": "fixtures/context/bg-select-print.json expected.definitions.Monitor.input_schema"
+      },
+      "SendMessage": {
+        "addedInRequest": 3,
+        "descriptionChars": 4761,
+        "defer_loading": true,
+        "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "descriptionChars": 155,
+              "allOf": [
+                { "pattern": "^[^\\n\\r]*$" },
+                { "pattern": "^[\\s\\S]{0,300}$" }
+              ]
+            },
+            "summary": { "type": "string", "descriptionChars": 167, "maxLength": 200 },
+            "message": { "type": "string", "descriptionChars": 247, "default": "" },
+            "notify_when_idle": { "type": "boolean", "descriptionChars": 289 }
+          },
+          "required": ["to", "message"],
+          "additionalProperties": false
+        }
+      },
+      "WebSearch": {
+        "addedInRequest": 3,
+        "descriptionChars": 334,
+        "defer_loading": true,
+        "definition": "fixtures/context/tool-search-select-print.json cases[0].observed.definitions.WebSearch"
+      },
+      "existing": "The 14 request-1 definitions and otherDefinitionsSha256 follow fixtures/context/tool-search-select-print.json cases[0].observed.definitions and observed.otherDefinitionsSha256."
+    },
+    "toolResults": [
+      {
+        "request": 2,
+        "message": 3,
+        "block": 0,
+        "type": "tool_result",
+        "tool_use_id": "tu_bg_out_1",
+        "content": [
+          { "type": "tool_reference", "tool_name": "TaskStop" }
+        ],
+        "is_error": "no is_error member"
+      },
+      {
+        "request": 3,
+        "message": 6,
+        "block": 0,
+        "type": "tool_result",
+        "tool_use_id": "tu_bg_out_2",
+        "content": [
+          { "type": "tool_reference", "tool_name": "CronCreate" },
+          { "type": "tool_reference", "tool_name": "Monitor" },
+          { "type": "tool_reference", "tool_name": "TaskStop" },
+          { "type": "tool_reference", "tool_name": "SendMessage" },
+          { "type": "tool_reference", "tool_name": "WebSearch" }
+        ],
+        "is_error": "no is_error member"
+      }
+    ],
+    "journal": {
+      "toolUseResults": [
+        {
+          "line": 22,
+          "tool_use_ids": ["tu_bg_out_1"],
+          "value": {
+            "matches": ["TaskStop"],
+            "query": "select:TaskOutput,BashOutput,KillShell,TaskGet",
+            "total_deferred_tools": 11
+          }
+        },
+        {
+          "line": 34,
+          "tool_use_ids": ["tu_bg_out_2"],
+          "value": {
+            "matches": ["CronCreate", "Monitor", "TaskStop", "SendMessage", "WebSearch"],
+            "query": "read output of a background command",
+            "total_deferred_tools": 11
+          }
+        }
+      ]
+    },
+    "stdoutSequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+    ],
+    "resultRecords": [
+      {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 3,
+        "stop_reason": "end_turn",
+        "permission_denials": []
+      }
+    ],
+    "files": {
+      "workspace": "Only the seeded .claude/settings.local.json.",
+      "processesLeft": "none"
+    },
+    "network": "No non-loopback endpoints recorded."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator conditions and Claude Haiku 5.5 in the attribution reminder at messages[0].content[0]; the Model ID claude-haiku-5-5 is recorded as sent.",
+      "paths": "CLAUDE_ and ANTHROPIC_ environment prefixes, .claude.json, profile\\settings.json and workspace .claude\\settings.local.json."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root (also HOME and USERPROFILE), {ws} its ws directory, {profile} its profile directory and {temp} its temp directory. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential and {sshStub} the Git SSH stub command.",
+    "Message and block numbers start at 0; request numbers start at 1. Lengths count Unicode characters before substitutions. Tool results omit cache_control; a result without the member is written \"is_error\": \"no is_error member\".",
+    "Journal line numbers and tool_use_ids are from the Session JSONL file; toolUseResults lists each toolUseResult value with its member names in order."
+  ],
+  "coverage": "One run folder. Not covered: calling any matched tool, reading a background command output, other ToolSearch queries, hooks or MCP servers, and title requests.",
+  "cases": [
+    {
+      "name": "bg-output-search",
+      "environment": {},
+      "mockTargetModel": "claude-haiku-5-5",
+      "scriptedReplies": [
+        {
+          "toolUse": {
+            "id": "tu_bg_out_1",
+            "name": "ToolSearch",
+            "input": { "query": "select:TaskOutput,BashOutput,KillShell,TaskGet" }
+          }
+        },
+        {
+          "toolUse": {
+            "id": "tu_bg_out_2",
+            "name": "ToolSearch",
+            "input": { "query": "read output of a background command" }
+          }
+        },
+        { "text": "Done." },
+        { "text": "Ack 1." },
+        { "text": "Ack 2." }
+      ],
+      "observed": {
+        "launches": [
+          {
+            "argv": [
+              "-p",
+              "Search background output tools.",
+              "--model",
+              "claude-haiku-5-5",
+              "--output-format",
+              "stream-json",
+              "--verbose"
+            ],
+            "exitCode": 0,
+            "stderrUtf8": "",
+            "requests": [
+              {
+                "n": 1,
+                "model": "claude-haiku-5-5",
+                "stream": true,
+                "tools": "fixtures/context/tool-search-select-print.json cases[0].observed.launches[0].requests[0].tools",
+                "messages": [
+                  {
+                    "index": 0,
+                    "role": "user",
+                    "content": [
+                      { "type": "text", "kind": "attributionReminder", "length": 581 },
+                      { "type": "text", "text": "Search background output tools." }
+                    ]
+                  },
+                  {
+                    "index": 1,
+                    "role": "system",
+                    "content": [
+                      {
+                        "type": "text",
+                        "kind": "environment",
+                        "length": 9321,
+                        "markers": ["# Environment", "Primary working directory: {ws}", "Platform: win32", "Shell: bash"],
+                        "deferredAnnouncement": "fixtures/context/tool-search-select-print.json cases[0].observed.launches[0].requests[0].newMessages[1].content[0].text.keptParagraphs[0]"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "n": 2,
+                "model": "claude-haiku-5-5",
+                "stream": true,
+                "tools": "Request 1 tool list with TaskStop at slot 10 and defer_loading true; the other 14 keep the order of request 1.",
+                "newMessages": [
+                  {
+                    "index": 1,
+                    "role": "system",
+                    "content": "string",
+                    "sameAs": "request 1 messages[1].content"
+                  },
+                  {
+                    "index": 2,
+                    "role": "assistant",
+                    "content": [
+                      {
+                        "type": "tool_use",
+                        "id": "tu_bg_out_1",
+                        "name": "ToolSearch",
+                        "input": { "query": "select:TaskOutput,BashOutput,KillShell,TaskGet" }
+                      }
+                    ]
+                  },
+                  {
+                    "index": 3,
+                    "role": "user",
+                    "content": [
+                      {
+                        "type": "tool_result",
+                        "tool_use_id": "tu_bg_out_1",
+                        "is_error": "no is_error member",
+                        "content": [
+                          { "type": "tool_reference", "tool_name": "TaskStop" }
+                        ]
+                      },
+                      { "type": "text", "text": "fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[1].newMessages[2].content[1].text" }
+                    ]
+                  },
+                  {
+                    "index": 4,
+                    "role": "system",
+                    "content": [
+                      { "type": "text", "text": "<total_tokens>14999983 tokens left</total_tokens>" }
+                    ]
+                  }
+                ]
+              },
+              {
+                "n": 3,
+                "model": "claude-haiku-5-5",
+                "stream": true,
+                "tools": "Request 2 tool list with CronCreate at slot 2, Monitor at slot 7, SendMessage at slot 11, TaskStop at slot 13 and WebSearch at slot 15, all with defer_loading true (19 tools); the others keep their order.",
+                "newMessages": [
+                  {
+                    "index": 4,
+                    "role": "system",
+                    "content": "string",
+                    "sameAs": "request 2 messages[4].content"
+                  },
+                  {
+                    "index": 5,
+                    "role": "assistant",
+                    "content": [
+                      {
+                        "type": "tool_use",
+                        "id": "tu_bg_out_2",
+                        "name": "ToolSearch",
+                        "input": { "query": "read output of a background command" }
+                      }
+                    ]
+                  },
+                  {
+                    "index": 6,
+                    "role": "user",
+                    "content": [
+                      {
+                        "type": "tool_result",
+                        "tool_use_id": "tu_bg_out_2",
+                        "is_error": "no is_error member",
+                        "content": [
+                          { "type": "tool_reference", "tool_name": "CronCreate" },
+                          { "type": "tool_reference", "tool_name": "Monitor" },
+                          { "type": "tool_reference", "tool_name": "TaskStop" },
+                          { "type": "tool_reference", "tool_name": "SendMessage" },
+                          { "type": "tool_reference", "tool_name": "WebSearch" }
+                        ]
+                      },
+                      { "type": "text", "text": "fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[1].newMessages[2].content[1].text" }
+                    ]
+                  },
+                  {
+                    "index": 7,
+                    "role": "system",
+                    "content": [
+                      { "type": "text", "text": "<total_tokens>14999983 tokens left</total_tokens>" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
