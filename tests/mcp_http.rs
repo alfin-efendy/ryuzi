@@ -1,0 +1,623 @@
+//! Print mode against the loopback MCP peer and mock provider.
+mod common;
+#[path = "common/mcp_peer.rs"]
+mod mcp_peer;
+
+use common::mock::{tool_use_script, MockProvider};
+use common::FreshDirs;
+use serde_json::{json, Value};
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+
+const NAME: &str = "mcp__peer__echo";
+const LIFECYCLE: &str = include_str!("../fixtures/protocols/mcp-http-client-lifecycle-print.json");
+const HEADERS: &str = include_str!("../fixtures/protocols/mcp-http-headers-and-helper-print.json");
+const FAULTS: &str = include_str!("../fixtures/protocols/mcp-http-faults-print.json");
+
+struct Peer(Child);
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+struct Run {
+    requests: Vec<Value>,
+    records: Vec<Value>,
+    bodies: Vec<Value>,
+    port: String,
+}
+
+fn lines(text: &str) -> Vec<Value> {
+    text.lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn launch(case: &Value, allowed: bool) -> Run {
+    let dirs = FreshDirs::new();
+    let root = dirs.harness();
+    let log = root.join("peer.jsonl");
+    let args = case["peerArgs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| v.as_str().unwrap());
+    let mut peer = Peer(
+        Command::new(mcp_peer::peer())
+            .args(["--listen", "127.0.0.1:0", "--log"])
+            .arg(&log)
+            .args(["--name", "peer-server"])
+            .args(args)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut banner = String::new();
+    BufReader::new(peer.0.stdout.take().unwrap())
+        .read_line(&mut banner)
+        .unwrap();
+    let port = banner
+        .trim()
+        .strip_prefix("listening http://127.0.0.1:")
+        .unwrap()
+        .to_owned();
+    let config = case.get("config").cloned().unwrap_or_else(|| {
+        json!({
+            "mcpServers":{"peer":{"type":"http","url":"http://127.0.0.1:{peerPort}/mcp"}}
+        })
+    });
+    let path = root.join("config.json");
+    fs::write(&path, format!("{config:#}\n").replace("{peerPort}", &port)).unwrap();
+    let key = dirs.workspace.to_string_lossy().replace('\\', "/");
+    fs::write(
+        dirs.dir("config").join(".ryuzi.json"),
+        json!({"projects":{key:{"hasTrustDialogAccepted":true}}}).to_string(),
+    )
+    .unwrap();
+
+    let mut queue = Vec::new();
+    let calls = case["toolUses"].as_u64().unwrap_or(1);
+    for n in 1..=calls {
+        let file = root.join(format!("queue-{n}.sse"));
+        let id = format!("toolu_c11_{n:06}");
+        fs::write(
+            &file,
+            tool_use_script(
+                &format!("msg_{id}"),
+                &id,
+                NAME,
+                &json!({"text":format!("hello {n}")}).to_string(),
+            ),
+        )
+        .unwrap();
+        queue.extend(["--queue-events".to_owned(), file.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(root, &queue.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut command = dirs.command(&[
+        "-p",
+        "Use the peer.",
+        "--mcp-config",
+        path.to_str().unwrap(),
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ]);
+    if allowed {
+        command.args(["--allowedTools", NAME]);
+    }
+    let output = command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_API_KEY", "sk-ant-mock-not-a-real-key")
+        .env("C11_PEER_PORT", &port)
+        .env("C11_HEADER", "from-env-1")
+        .stdin(Stdio::piped())
+        .output()
+        .unwrap();
+    drop(peer);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    for value in [
+        "mcp-peer-token",
+        "from-env-1",
+        "static-1",
+        "fallback-1",
+        "failure-marker",
+    ] {
+        assert!(!stdout.contains(value) && !stderr.contains(value));
+    }
+    assert_eq!(stderr, "");
+    assert!(output.status.success());
+    let records = lines(&stdout);
+    assert_eq!(records[0]["type"], "system");
+    assert_eq!(records[0]["subtype"], "init");
+    assert_eq!(records.last().unwrap()["subtype"], "success");
+    assert_eq!(records.last().unwrap()["is_error"], false);
+    assert_eq!(records[2]["subtype"] == "permission_denied", !allowed);
+    let bodies: Vec<Value> = mock
+        .finish()
+        .iter()
+        .map(|r| serde_json::from_str(r["bodyUtf8"].str()).unwrap())
+        .collect();
+    assert_eq!(bodies.len(), calls as usize + 1);
+    let requests: Vec<_> = lines(&fs::read_to_string(log).unwrap())
+        .into_iter()
+        .filter(|r| r["type"] == "request")
+        .collect();
+    assert!(!requests.iter().any(|r| r["method"] == "DELETE"));
+    Run {
+        requests,
+        records,
+        bodies,
+        port,
+    }
+}
+
+fn recorded_body(exchange: &Value) -> String {
+    exchange["body"].as_str().unwrap_or_default()
+        .replace(r#""name":"claude-code","title":"Claude Code","version":"2.1.337","description":"{productDescription}","websiteUrl":"{productUrl}""#,
+            concat!(r#""name":"ryuzi","title":"Ryuzi","version":""#, env!("CARGO_PKG_VERSION"), r#"","description":"A coding agent that works in your terminal.""#))
+        .replace("claudecode/toolUseId", "ryuzi/toolUseId")
+}
+
+impl Run {
+    fn result(&self, n: usize) -> &Value {
+        &self.bodies[n]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|m| m["content"][0]["type"] == "tool_result")
+            .unwrap()["content"][0]
+    }
+
+    fn reconnect_notice(&self, faults: &Value) {
+        let notice = faults["cases"][1]["expect"]["providerRequests"]
+            .as_str()
+            .unwrap()
+            .split_once(": '")
+            .unwrap()
+            .1
+            .strip_suffix('\'')
+            .unwrap()
+            .replace("\\n", "\n");
+        assert_eq!(self.bodies.len(), 3);
+        assert!(!self.bodies[0].to_string().contains("still connecting"));
+        for body in &self.bodies[1..] {
+            let messages = body["messages"].as_array().unwrap();
+            let first = messages
+                .iter()
+                .position(|m| m["content"][0]["tool_use_id"] == "toolu_c11_000001")
+                .unwrap();
+            assert_eq!(messages[first]["content"][0], *self.result(1));
+            let update = &messages[first + 1];
+            assert_eq!(update["role"], "system");
+            let content = &update["content"];
+            assert_eq!(
+                content.as_str().or_else(|| content[0]["text"].as_str()),
+                Some(notice.as_str())
+            );
+            assert_eq!(body.to_string().matches("still connecting").count(), 1);
+        }
+    }
+
+    fn requests_through(&self, count: usize) {
+        let methods = [
+            "server/discover",
+            "initialize",
+            "notifications/initialized",
+            "",
+            "tools/list",
+            "tools/call",
+        ];
+        assert_eq!(self.requests.len(), count);
+        for (request, method) in self.requests.iter().zip(&methods[..count]) {
+            assert_eq!(request["target"], "/mcp");
+            assert_eq!(
+                request["method"],
+                if method.is_empty() { "GET" } else { "POST" }
+            );
+            assert_eq!(
+                request["msg"]["method"].as_str().unwrap_or_default(),
+                *method
+            );
+        }
+    }
+
+    fn connected(&self) {
+        let init = &self.records[0];
+        assert_eq!(
+            init["mcp_servers"],
+            json!([{"name":"peer","status":"connected","source":"dynamic"}])
+        );
+        assert_eq!(init["tools"].as_array().unwrap().last().unwrap(), NAME);
+        let first = &self.bodies[0];
+        let content = &first["messages"][1]["content"];
+        assert_eq!(first["messages"][1]["role"], "system");
+        let text = content
+            .as_str()
+            .or_else(|| content[0]["text"].as_str())
+            .unwrap();
+        assert!(text.ends_with(&format!("{}\n{NAME}", common::ANNOUNCEMENT)));
+        assert!(!first["tools"].to_string().contains(NAME));
+    }
+
+    fn lifecycle(&self, stateless: bool, extra: &[Value]) {
+        self.connected();
+        let fixture: Value = serde_json::from_str(LIFECYCLE).unwrap();
+        let wire = fixture["wire"]["exchanges"].as_array().unwrap();
+        let denied = self.records[2]["subtype"] == "permission_denied";
+        assert_eq!(self.requests.len(), if denied { 5 } else { 6 });
+        for (r, expected) in self.requests.iter().zip(wire) {
+            assert_eq!(
+                r["conn"],
+                if stateless {
+                    json!(1)
+                } else {
+                    expected["conn"].clone()
+                }
+            );
+            assert_eq!(
+                format!(
+                    "{} {}",
+                    r["method"].as_str().unwrap(),
+                    r["target"].as_str().unwrap()
+                ),
+                expected["request"]
+            );
+            let body = recorded_body(expected);
+            assert_eq!(r["bodyUtf8"], body);
+            let mut headers = Vec::new();
+            for line in expected["headers"].as_array().unwrap().iter().chain(extra) {
+                let (name, value) = line.as_str().unwrap().split_once(": ").unwrap();
+                let value = match name {
+                    "mcp-session-id" if stateless => continue,
+                    "User-Agent" => format!("ryuzi/{}", env!("CARGO_PKG_VERSION")),
+                    "Content-Length" => body.len().to_string(),
+                    _ => value.replace("{peerPort}", &self.port),
+                };
+                headers.push((name, value));
+            }
+            // Only merge configured headers. Keep the recording's exact order otherwise.
+            if !extra.is_empty() {
+                headers.sort_by_key(|(name, _)| match *name {
+                    "Connection" => (1, ""),
+                    "Host" => (2, ""),
+                    "Content-Length" => (3, ""),
+                    _ => (0, *name),
+                });
+            }
+            assert!(
+                r["headers"] == json!(headers),
+                "request {} headers",
+                r["seq"]
+            );
+        }
+        if denied {
+            assert_eq!(self.records[2]["tool_name"], NAME);
+            assert_eq!(self.records[2]["tool_use_id"], "toolu_c11_000001");
+            assert_eq!(self.result(1)["is_error"], true);
+            assert!(self.result(1)["content"]
+                .as_str()
+                .unwrap()
+                .contains("Ryuzi requested permissions"));
+        } else {
+            assert_eq!(
+                self.records[1]["tool_use_meta"],
+                fixture["cases"][0]["expect"]["assistantToolUseMeta"]
+            );
+            assert_eq!(
+                self.records[2]["tool_result_meta"],
+                fixture["cases"][0]["expect"]["userRecord"]["tool_result_meta"]
+            );
+            assert_eq!(self.result(1)["content"], "echo: hello 1");
+            assert_eq!(
+                self.records[2]["tool_use_result"],
+                fixture["cases"][0]["expect"]["userRecord"]["tool_use_result"]
+            );
+        }
+    }
+}
+
+#[test]
+fn allowed() {
+    launch(&json!({}), true).lifecycle(false, &[]);
+}
+
+#[test]
+fn no_rule() {
+    let run = launch(&json!({}), false);
+    run.lifecycle(false, &[]);
+    assert_eq!(run.records[2]["subtype"], "permission_denied");
+}
+
+#[test]
+fn stateless() {
+    launch(
+        &json!({"peerArgs":["--no-session","--no-get-stream"]}),
+        true,
+    )
+    .lifecycle(true, &[]);
+}
+
+fn headers(index: usize) {
+    let cases: Value = serde_json::from_str(HEADERS).unwrap();
+    let case = &cases["cases"][index];
+    launch(case, true).lifecycle(
+        false,
+        case["expect"]["headersOnEveryRequest"].as_array().unwrap(),
+    );
+}
+
+#[test]
+fn expansion() {
+    headers(0);
+}
+
+#[test]
+fn fixed_authorization() {
+    headers(1);
+}
+
+#[test]
+fn post_event_stream() {
+    launch(&json!({"peerArgs":["--post-response","sse"]}), true).lifecycle(false, &[]);
+}
+
+fn fault(index: usize) -> Run {
+    let cases: Value = serde_json::from_str(FAULTS).unwrap();
+    let run = launch(&cases["cases"][index], true);
+    run.connected();
+    if index == 4 {
+        run.reconnect_notice(&cases);
+    } else {
+        assert!(run
+            .bodies
+            .iter()
+            .all(|body| !body.to_string().contains("still connecting")));
+    }
+    let expected = &cases["cases"][index]["expect"]["toolResults"][0];
+    for body in &run.bodies[1..] {
+        let result = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["content"][0]["tool_use_id"] == expected["tool_use_id"])
+            .unwrap();
+        let mut block = result["content"][0].clone();
+        // The provider marks the last block of a request for prompt caching.
+        block.as_object_mut().unwrap().remove("cache_control");
+        assert_eq!(&block, expected);
+    }
+    assert_eq!(run.result(2)["content"], "echo: hello 2");
+    let calls: Vec<_> = run
+        .requests
+        .iter()
+        .filter(|r| r["msg"]["method"] == "tools/call")
+        .collect();
+    assert_eq!(calls.len(), 2);
+    for (i, call) in calls.iter().enumerate() {
+        let params = &call["msg"]["params"];
+        assert_eq!(params["arguments"]["text"], format!("hello {}", i + 1));
+        assert_eq!(params["_meta"]["progressToken"], call["msg"]["id"]);
+        let session = if i == 1 && index == 4 { 2 } else { 1 };
+        assert!(call["headers"].as_array().unwrap().contains(&json!([
+            "mcp-session-id",
+            format!("mcp-peer-session-{session}")
+        ])));
+    }
+    assert_eq!(calls[0]["msg"]["id"], 2);
+    assert_eq!(calls[1]["msg"]["id"], if index == 4 { 1 } else { 3 });
+    run
+}
+
+#[test]
+fn status_500() {
+    let run = fault(2);
+    assert_eq!(run.requests.len(), 7);
+    assert_eq!(run.requests[6]["conn"], 2);
+}
+
+#[test]
+fn dropped() {
+    let run = fault(7);
+    assert_eq!(run.requests.len(), 7);
+    assert_eq!(run.requests[6]["conn"], 3);
+}
+
+#[test]
+fn malformed() {
+    let run = fault(4);
+    assert_eq!(run.requests.len(), 12);
+    for (i, method) in ["server/discover", "initialize", "notifications/initialized"]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(run.requests[6 + i]["msg"]["method"], *method);
+    }
+    assert_eq!(run.requests[9]["method"], "GET");
+    assert_eq!(run.requests[10]["msg"]["method"], "tools/call");
+    assert_eq!(
+        run.requests[11]["msg"],
+        json!({"method":"tools/list","jsonrpc":"2.0","id":2})
+    );
+}
+
+#[test]
+fn expired_session_replays_the_refused_call_once() {
+    let faults: Value = serde_json::from_str(FAULTS).unwrap();
+    let case = &faults["cases"][1];
+    let run = launch(case, true);
+    run.connected();
+    let lifecycle: Value = serde_json::from_str(LIFECYCLE).unwrap();
+    let wire = &lifecycle["wire"]["exchanges"];
+    // Session 2 repeats startup without tools/list, then carries both calls.
+    let order = [0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 5, 5];
+    assert_eq!(run.requests.len(), order.len());
+    for (i, (request, step)) in run.requests.iter().zip(order).enumerate() {
+        let expected = &wire[step];
+        assert_eq!(request["target"], "/mcp");
+        assert_eq!(request["method"], if step == 3 { "GET" } else { "POST" });
+        let session = request["headers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h[0] == "mcp-session-id")
+            .map(|h| h[1].as_str().unwrap());
+        assert_eq!(
+            session,
+            match i {
+                0 | 1 | 6 | 7 => None,
+                2..=5 => Some("mcp-peer-session-1"),
+                _ => Some("mcp-peer-session-2"),
+            }
+        );
+        let mut body = recorded_body(expected);
+        if i == 10 {
+            let mut retry: Value = serde_json::from_str(&body).unwrap();
+            retry["id"] = json!(1);
+            retry["params"]["_meta"]["progressToken"] = json!(1);
+            body = retry.to_string();
+        } else if i == 11 {
+            body = body
+                .replace("hello 1", "hello 2")
+                .replace("toolu_c11_000001", "toolu_c11_000002");
+        }
+        assert_eq!(request["bodyUtf8"], body);
+    }
+
+    let expect = &case["expect"];
+    assert_eq!(run.records[2]["tool_use_result"], expect["toolResults"][0]);
+    assert_eq!(run.records[4]["tool_use_result"], expect["toolResults"][1]);
+    run.reconnect_notice(&faults);
+    assert_eq!(run.result(1)["type"], "tool_result");
+    assert!(run.result(1).get("is_error").is_none());
+    assert_eq!(
+        run.result(1)["content"],
+        expect["toolResults"][0][0]["text"]
+    );
+    assert_eq!(
+        run.result(2)["content"],
+        expect["toolResults"][1][0]["text"]
+    );
+    assert_eq!(run.result(2)["tool_use_id"], "toolu_c11_000002");
+    assert!(run.result(2).get("is_error").is_none());
+}
+
+#[test]
+fn expired_session_stops_after_a_second_404() {
+    let run = launch(
+        &json!({"peerArgs":["--fault","1=expire","--fault","2=expire"]}),
+        true,
+    );
+    assert_eq!(run.result(1)["is_error"], true);
+    assert!(run.result(1)["content"]
+        .as_str()
+        .unwrap()
+        .contains("HTTP 404"));
+    let calls: Vec<_> = run
+        .requests
+        .iter()
+        .filter(|r| r["msg"]["method"] == "tools/call")
+        .collect();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[1]["msg"]["id"], 1);
+}
+
+#[test]
+fn other_404s_do_not_repeat_the_call() {
+    for args in [
+        json!(["--fault", "1=status:404"]),
+        json!(["--no-session", "--no-get-stream", "--fault", "1=expire"]),
+    ] {
+        let run = launch(&json!({"peerArgs":args}), true);
+        assert_eq!(run.result(1)["is_error"], true);
+        assert_eq!(
+            run.requests
+                .iter()
+                .filter(|r| r["msg"]["method"] == "tools/call")
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn slow_within_timeout() {
+    let f: Value = serde_json::from_str(FAULTS).unwrap();
+    launch(&f["cases"][5], true).lifecycle(false, &[]);
+}
+
+#[test]
+fn timeout_cancels_in_the_same_session() {
+    let run = fault(6);
+    assert_eq!(run.requests.len(), 8);
+    let cancel = &run.requests[6];
+    assert_eq!(cancel["conn"], 3);
+    assert_eq!(run.requests[7]["conn"], 3);
+    assert_eq!(
+        cancel["msg"],
+        json!({"jsonrpc":"2.0","method":"notifications/cancelled",
+        "params":{"requestId":2,"reason":"SdkError: Request timed out"}})
+    );
+    assert!(cancel["headers"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(["mcp-session-id", "mcp-peer-session-1"])));
+}
+
+#[test]
+fn access_denied_fails_without_discovery() {
+    for (args, count) in [
+        (json!(["--auth"]), 1),
+        (json!(["--method-status", "initialize=403"]), 2),
+    ] {
+        let run = launch(
+            &json!({"peerArgs":args,"config":{"mcpServers":{"peer":{
+                "type":"http","url":"http://127.0.0.1:{peerPort}/mcp","headers":{"X-Test":"failure-marker"}
+            }}}}),
+            true,
+        );
+        assert_eq!(
+            run.records[0]["mcp_servers"],
+            json!([{"name":"peer","status":"failed","source":"dynamic"}])
+        );
+        run.requests_through(count);
+        assert_eq!(run.result(1)["is_error"], true);
+        assert_eq!(
+            run.result(1)["content"],
+            format!("<tool_use_error>Error: No such tool available: {NAME}</tool_use_error>")
+        );
+    }
+}
+
+#[test]
+fn access_denied_during_call_marks_peer_failed() {
+    for status in [401, 403] {
+        let run = launch(
+            &json!({"peerArgs":["--fault",format!("1=status:{status}")],"toolUses":2,
+            "config":{"mcpServers":{"peer":{"type":"http","url":"http://127.0.0.1:{peerPort}/mcp",
+                "headers":{"X-Test":"failure-marker"}}}}}),
+            true,
+        );
+        run.connected();
+        run.requests_through(6);
+        assert_eq!(run.result(1)["is_error"], true);
+        assert_eq!(
+            run.result(1)["content"],
+            format!(
+                "<tool_use_error>MCP server \"peer\" failed with HTTP {status}</tool_use_error>"
+            )
+        );
+        assert_eq!(run.result(2)["is_error"], true);
+        assert_eq!(
+            run.result(2)["content"],
+            "<tool_use_error>MCP server \"peer\" failed</tool_use_error>"
+        );
+    }
+}

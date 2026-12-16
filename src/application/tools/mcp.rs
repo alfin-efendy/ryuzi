@@ -1,6 +1,6 @@
 //! Stdio servers selected for a launch. The tool loop sees only their
 //! inventory and calls, never the child processes or their protocol.
-use super::{Actions, Effects, Grant, Report, ToolResult, ToolSpec, ToolUse};
+use super::{Actions, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse};
 use serde_json::Value;
 
 pub trait Mcp: Send {
@@ -27,6 +27,7 @@ pub struct Tool {
 pub struct CallResult {
     pub content: Vec<Value>,
     pub is_error: bool,
+    pub reconnected_server: Option<String>,
 }
 
 impl Server {
@@ -105,12 +106,29 @@ impl<E: Effects> Actions<E> {
         client.call(&server, &tool, call)
     }
 
-    pub(super) fn run_mcp(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+    pub(super) fn run_mcp(
+        &mut self,
+        call: &ToolUse,
+        grant: Grant,
+        announcements: &mut Vec<Message>,
+    ) -> (ToolResult, Report) {
         let reply = self
             .call_mcp(call)
             .and_then(|reply| Ok((text(&reply.content)?, reply)));
         let (text, error, blocks) = match reply {
-            Ok((text, reply)) => (text, reply.is_error.then_some(true), Some(reply.content)),
+            Ok((text, reply)) => {
+                if let Some(server) = reply.reconnected_server {
+                    announcements.push(Message::System(format!(
+                        "The following MCP servers are still connecting — their tools (typically named \
+                         mcp__<server>__*) are not yet available but will appear shortly:\n{server}\n\n\
+                         If the user's request might be served by one of these servers (even if they \
+                         didn't name it explicitly), call ToolSearch with a relevant keyword — ToolSearch \
+                         will wait for connecting servers and search their tools once available. Do not \
+                         report a capability as unavailable without first searching."
+                    )));
+                }
+                (text, reply.is_error.then_some(true), Some(reply.content))
+            }
             Err(message) => (
                 format!("<tool_use_error>{message}</tool_use_error>"),
                 Some(true),

@@ -211,6 +211,171 @@ fn proxy_for(
 trait Wire: Read + Write + Send + Sync {}
 impl<T: Read + Write + Send + Sync> Wire for T {}
 
+/// A direct HTTP/1.1 connection for sequential exchanges with one MCP endpoint.
+/// Keep the deadline below TLS so it also bounds a handshake and partial reads.
+struct TimedSocket {
+    socket: TcpStream,
+    deadline: Arc<std::sync::Mutex<Instant>>,
+}
+
+impl TimedSocket {
+    fn remaining(&self) -> io::Result<Duration> {
+        self.deadline
+            .lock()
+            .unwrap()
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or_else(|| io::ErrorKind::TimedOut.into())
+    }
+}
+
+impl Read for TimedSocket {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.socket.set_read_timeout(Some(self.remaining()?))?;
+        self.socket.read(buf)
+    }
+}
+
+impl Write for TimedSocket {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.socket.set_write_timeout(Some(self.remaining()?))?;
+        self.socket.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.socket.flush()
+    }
+}
+
+pub(super) struct Persistent {
+    reader: BufReader<Box<dyn Wire>>,
+    deadline: Arc<std::sync::Mutex<Instant>>,
+}
+
+impl Persistent {
+    pub(super) fn has_more(&mut self) -> bool {
+        self.reader.fill_buf().is_ok_and(|buf| !buf.is_empty())
+    }
+
+    /// A POST stream can stay open after the answer. Return whether the
+    /// response framing is complete and another request can use this socket.
+    pub(super) fn read_stream<T>(
+        &mut self,
+        length: Option<u64>,
+        chunked: bool,
+        read: impl FnOnce(&mut dyn Read) -> T,
+    ) -> (T, bool) {
+        if chunked {
+            let mut body = Chunked {
+                inner: &mut self.reader,
+                left: 0,
+                done: false,
+                page: true,
+            };
+            let result = read(&mut body);
+            if !body.done && body.left == 0 {
+                // The peer often writes the terminating chunk separately.
+                // Allow a short wait for it without holding up an open stream.
+                let mut deadline = self.deadline.lock().unwrap();
+                *deadline = (*deadline).min(Instant::now() + Duration::from_millis(20));
+                drop(deadline);
+                let _ = body.read(&mut [0]);
+            }
+            (result, body.done)
+        } else {
+            let mut body = self.reader.by_ref().take(length.unwrap_or(u64::MAX));
+            let result = read(&mut body);
+            (result, body.limit() == 0)
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_response(response: Vec<u8>) -> Self {
+        struct Reply(io::Cursor<Vec<u8>>);
+        impl Read for Reply {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.0.read(buf)
+            }
+        }
+        impl Write for Reply {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        Self {
+            reader: BufReader::new(Box::new(Reply(io::Cursor::new(response)))),
+            deadline: Arc::new(std::sync::Mutex::new(Instant::now())),
+        }
+    }
+
+    pub(super) fn connect(endpoint: &Endpoint, deadline: Instant) -> io::Result<Self> {
+        let clock = PageClock::new(
+            deadline,
+            deadline.saturating_duration_since(Instant::now()),
+            Cancel::default(),
+        );
+        let socket = clock.connect(endpoint)?;
+        socket.set_nodelay(true)?;
+        let deadline = Arc::new(std::sync::Mutex::new(deadline));
+        let mut wire: Box<dyn Wire> = Box::new(TimedSocket {
+            socket,
+            deadline: deadline.clone(),
+        });
+        if endpoint.scheme == Scheme::Https {
+            wire = tls(endpoint, wire)?;
+        }
+        Ok(Self {
+            reader: BufReader::new(wire),
+            deadline,
+        })
+    }
+
+    /// The caller owns the request head, including header order and framing.
+    pub(super) fn request(
+        &mut self,
+        bytes: &[u8],
+        deadline: Instant,
+    ) -> io::Result<(u16, Headers)> {
+        *self.deadline.lock().unwrap() = deadline;
+        self.reader.get_mut().write_all(bytes)?;
+        self.reader.get_mut().flush()?;
+        response_head(&mut self.reader, true)
+    }
+
+    /// Consume a complete identity-encoded response before reusing the connection.
+    pub(super) fn finish(
+        &mut self,
+        length: Option<u64>,
+        chunked: bool,
+        limit: u64,
+    ) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        if chunked {
+            Chunked {
+                inner: &mut self.reader,
+                left: 0,
+                done: false,
+                page: true,
+            }
+            .take(limit + 1)
+            .read_to_end(&mut bytes)?;
+        } else {
+            let size = length.unwrap_or(limit + 1).min(limit + 1);
+            self.reader.by_ref().take(size).read_to_end(&mut bytes)?;
+            if length.is_some() && bytes.len() as u64 != size {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+        }
+        if bytes.len() as u64 > limit {
+            return Err(invalid("response too large"));
+        }
+        Ok(bytes)
+    }
+}
+
 /// A response whose head has been read; the body is read on demand.
 pub struct Response {
     pub status: u16,

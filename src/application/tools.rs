@@ -4155,7 +4155,7 @@ pub fn run_with_hooks<E: Effects>(
                 } else if call.name == agent::SPEC.name {
                     agent::run(actions, call, grant, send, cancel, &mut denials, before)?
                 } else if call.name.starts_with("mcp__") {
-                    actions.run_mcp(call, grant)
+                    actions.run_mcp(call, grant, &mut announcements)
                 } else if call.name == "WebSearch" {
                     web_search::run(call, grant, cancel, |search, interrupt| {
                         let reply = actions.effects.web_search(search, interrupt);
@@ -5356,6 +5356,7 @@ mod tests {
                 assert_eq!((server, tool), ("peer", "echo"));
                 assert_eq!(call.input["extra"], json!([42]));
                 Ok(mcp::CallResult {
+                    reconnected_server: None,
                     content: if call.id == "a" {
                         vec![json!({"type":"image"})]
                     } else {

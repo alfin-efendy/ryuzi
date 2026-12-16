@@ -1,4 +1,4 @@
-//! The MCP client and the stdio peers of a launch.
+//! The MCP client and the peers of a launch.
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
@@ -15,6 +15,7 @@ use crate::domain::action::ToolUse;
 use crate::domain::permission::Grant;
 use crate::domain::plugin::Plugin;
 
+mod http;
 mod stdio;
 
 pub fn decision(grant: Option<Grant>) -> Value {
@@ -37,6 +38,47 @@ pub struct StdioConfig {
     pub env: BTreeMap<String, String>,
 }
 
+pub enum Config {
+    Stdio(StdioConfig),
+    Http(http::Config),
+    InvalidHttp(&'static str),
+}
+
+// The shell accepts only stdio. The caller's inventory type selects its parser.
+pub trait Entry: Sized {
+    fn parse(name: &str, entry: &Value) -> Result<Self, String>;
+    fn transport(self) -> Config;
+}
+
+impl Entry for StdioConfig {
+    fn parse(name: &str, entry: &Value) -> Result<Self, String> {
+        stdio_config(name, entry)
+    }
+    fn transport(self) -> Config {
+        Config::Stdio(self)
+    }
+}
+
+impl Entry for Config {
+    fn parse(name: &str, entry: &Value) -> Result<Self, String> {
+        if entry.get("type").is_some_and(|kind| kind == "http") {
+            check_name(name)?;
+            http::Config::parse(name, entry)
+        } else {
+            stdio_config(name, entry).map(Self::Stdio)
+        }
+    }
+    fn transport(self) -> Config {
+        self
+    }
+}
+
+// The process unit tests pass their StdioConfig values directly to Client::start.
+#[cfg(test)]
+type Dynamic = StdioConfig;
+#[cfg(not(test))]
+type Dynamic = Config;
+
 pub struct ServerInfo {
     pub name: String,
     #[cfg_attr(not(test), allow(dead_code))]
@@ -47,7 +89,7 @@ pub struct ServerInfo {
 }
 
 /// Read and validate every entry before starting even the first process.
-pub fn config(path: Option<&str>) -> Result<Vec<(String, StdioConfig)>, String> {
+pub fn config<C: Entry>(path: Option<&str>) -> Result<Vec<(String, C)>, String> {
     let Some(path) = path else {
         return Ok(Vec::new());
     };
@@ -66,7 +108,7 @@ pub fn config(path: Option<&str>) -> Result<Vec<(String, StdioConfig)>, String> 
     }
     servers
         .iter()
-        .map(|(name, entry)| Ok((name.clone(), stdio_config(name, entry)?)))
+        .map(|(name, entry)| Ok((name.clone(), C::parse(name, entry)?)))
         .collect()
 }
 
@@ -90,9 +132,7 @@ pub fn project_stdio_servers(entries: Map<String, Value>) -> Vec<(String, StdioC
     entries
         .into_iter()
         .filter_map(|(name, entry)| {
-            // Ryuzi's own bound: an entry that is not a stdio server (it has a URL, or a type
-            // other than stdio) is skipped without a dialog; Ryuzi has no such client yet.
-            let config = file_config(&name, entry)?;
+            let config = file_config::<StdioConfig>(&name, entry)?;
             Some((name, config))
         })
         .collect()
@@ -106,19 +146,24 @@ fn plain_name(name: &str) -> bool {
 }
 
 // Files can specify stdio explicitly. Other transports and unknown fields fail per entry.
-fn file_config(name: &str, mut entry: Value) -> Option<StdioConfig> {
+fn file_config<C: Entry>(name: &str, mut entry: Value) -> Option<C> {
     if entry.get("type").is_some_and(|kind| kind == "stdio") {
         entry.as_object_mut().unwrap().remove("type");
     }
-    stdio_config(name, &entry).ok()
+    C::parse(name, &entry).ok()
 }
 
-fn stdio_config(name: &str, entry: &Value) -> Result<StdioConfig, String> {
+fn check_name(name: &str) -> Result<(), String> {
     if !plain_name(name) {
         return Err(format!(
             "unsupported server name {name:?}: use letters, digits, _ and -"
         ));
     }
+    Ok(())
+}
+
+fn stdio_config(name: &str, entry: &Value) -> Result<StdioConfig, String> {
+    check_name(name)?;
     let fields = entry
         .as_object()
         .ok_or_else(|| format!("{name} must be an object"))?;
@@ -228,9 +273,9 @@ pub struct StartupServer {
 /// Drops from the project `.mcp.json` entries every server whose name a command-line
 /// (`--mcp-config`) server holds, so the shadowed project server is never asked about or
 /// started. Both print mode and the shell read project entries through this.
-pub fn without_dynamic(
+pub fn without_dynamic<C>(
     mut project: Map<String, Value>,
-    dynamic: &[(String, StdioConfig)],
+    dynamic: &[(String, C)],
 ) -> Map<String, Value> {
     for (name, _) in dynamic {
         project.shift_remove(name);
@@ -327,8 +372,10 @@ impl Startup {
                 Ok((
                     Peer {
                         info,
-                        protocol,
-                        _process: process,
+                        transport: Transport::Stdio {
+                            protocol,
+                            _process: process,
+                        },
                     },
                     tools,
                 ))
@@ -405,7 +452,7 @@ impl Client {
     /// `entrypoint` is the launch's entry point as the journal names it.
     pub fn start(
         project: Map<String, Value>,
-        dynamic: Vec<(String, StdioConfig)>,
+        dynamic: Vec<(String, Dynamic)>,
         plugins: Vec<(&Plugin, Map<String, Value>)>,
         workspace: &Path,
         entrypoint: &str,
@@ -415,15 +462,16 @@ impl Client {
         // servers stand before the command line's; the interactive shell's session must match.
         let project = without_dynamic(project, &dynamic);
         let project = project.into_iter().map(|(name, entry)| {
-            let config = file_config(&name, entry);
+            let config = file_config::<Config>(&name, entry);
             (name, "project", config, None)
         });
         let dynamic = dynamic
             .into_iter()
-            .map(|(name, config)| (name, "dynamic", Some(config), None));
+            .map(|(name, config)| (name, "dynamic", Some(config.transport()), None));
         let plugins = plugins.into_iter().flat_map(|(plugin, entries)| {
             entries.into_iter().map(move |(name, entry)| {
-                let config = file_config(&name, entry).filter(|_| plain_name(&plugin.name));
+                let config =
+                    file_config::<Config>(&name, entry).filter(|_| plain_name(&plugin.name));
                 let name = format!("plugin:{}:{name}", plugin.name);
                 (name, "plugin", config, Some(plugin))
             })
@@ -433,10 +481,17 @@ impl Client {
                 .chain(dynamic)
                 .chain(plugins)
                 .map(|(name, source, config, plugin)| {
-                    let connect = config.map(|mut config| {
-                        move || {
-                            session_names(&mut config.env, workspace, entrypoint);
-                            Peer::connect(&config, workspace, plugin)
+                    let server = name.clone();
+                    let connect = config.map(|config| {
+                        move || match config {
+                            Config::Http(config) => http::connect(server, config),
+                            Config::InvalidHttp(field) => {
+                                Err(Error::Http(http::Fault::InvalidCharacter(field)))
+                            }
+                            Config::Stdio(mut config) => {
+                                session_names(&mut config.env, workspace, entrypoint);
+                                Peer::connect(&config, workspace, plugin)
+                            }
                         }
                     });
                     (name, source, connect)
@@ -522,6 +577,9 @@ impl Client {
                         }
                         peers.insert(server.name.clone(), peer);
                     }
+                    Err(Error::Http(http::Fault::InvalidCharacter(field))) => notices.push(
+                        format!("MCP server {name:?} failed: invalid character in {field}."),
+                    ),
                     Err(Error::Timeout) => notices.push(format!(
                         "MCP server {:?} failed: connection timed out after 30000ms.",
                         server.name
@@ -580,6 +638,7 @@ impl Mcp for Client {
             .map_err(|error| match error {
                 Error::Failed(text) => text,
                 Error::Timeout => "MCP request timed out".into(),
+                Error::Http(_) => format!("MCP server {server:?} request failed"),
                 Error::Rpc(error) => error["message"]
                     .as_str()
                     .map(str::to_owned)
@@ -601,6 +660,7 @@ pub enum Error {
     Timeout,
     Failed(String),
     Rpc(Value),
+    Http(http::Fault),
 }
 
 impl From<io::Error> for Error {
@@ -611,9 +671,16 @@ impl From<io::Error> for Error {
 
 pub struct Peer {
     pub info: ServerInfo,
+    transport: Transport,
+}
+
+enum Transport {
     // Fields drop in order. Close stdin before waiting for the server to exit.
-    protocol: Protocol<BufReader<ChildStdout>, ChildStdin>,
-    _process: Arc<stdio::Process>,
+    Stdio {
+        protocol: Protocol<Pipes<BufReader<ChildStdout>, ChildStdin>>,
+        _process: Arc<stdio::Process>,
+    },
+    Http(Box<Protocol<http::Session>>),
 }
 
 impl Peer {
@@ -638,8 +705,10 @@ impl Peer {
             Ok(Ok((info, protocol, tools))) => Ok((
                 Self {
                     info,
-                    protocol,
-                    _process: Arc::new(process),
+                    transport: Transport::Stdio {
+                        protocol,
+                        _process: Arc::new(process),
+                    },
                 },
                 tools,
             )),
@@ -662,7 +731,12 @@ impl Peer {
         arguments: Value,
         tool_use_id: &str,
     ) -> Result<CallResult, Error> {
-        self.protocol.call_tool(name, arguments, tool_use_id, None)
+        match &mut self.transport {
+            Transport::Stdio { protocol, .. } => {
+                protocol.call_tool(name, &arguments, tool_use_id, None)
+            }
+            Transport::Http(protocol) => protocol.call_http(name, arguments, tool_use_id),
+        }
     }
 
     pub fn close(self) {
@@ -670,10 +744,18 @@ impl Peer {
     }
 }
 
-struct Protocol<R, W> {
+struct Pipes<R, W> {
     writer: W,
     reader: R,
     workspace: PathBuf,
+}
+
+trait Exchange {
+    fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error>;
+}
+
+struct Protocol<T> {
+    io: T,
     next_id: u64,
 }
 
@@ -684,16 +766,20 @@ fn string(object: &Value, key: &str) -> Result<String, Error> {
         .ok_or_else(|| Error::Failed(format!("Missing {key} in MCP response")))
 }
 
-impl<R: BufRead, W: Write> Protocol<R, W> {
+impl<R: BufRead, W: Write> Protocol<Pipes<R, W>> {
     fn new(reader: R, writer: W, workspace: &Path) -> Self {
         Self {
-            writer,
-            reader,
-            workspace: workspace.to_owned(),
+            io: Pipes {
+                writer,
+                reader,
+                workspace: workspace.to_owned(),
+            },
             next_id: 0,
         }
     }
+}
 
+impl<T: Exchange> Protocol<T> {
     fn handshake(&mut self, deadline: Instant) -> Result<(ServerInfo, Vec<Tool>), Error> {
         let info = self.initialize(Some(deadline))?;
         let tools = if info.capabilities["tools"].is_object() {
@@ -721,8 +807,7 @@ impl<R: BufRead, W: Write> Protocol<R, W> {
             }}
         });
         // An RPC error (including method not found) still leads to initialize.
-        self.send(&probe)?;
-        self.answer(&probe["id"], deadline)?;
+        self.io.exchange(&probe, deadline)?;
         let result = self.request(
             "initialize",
             Some(json!({
@@ -745,7 +830,10 @@ impl<R: BufRead, W: Write> Protocol<R, W> {
             capabilities: result["capabilities"].clone(),
             protocol_version,
         };
-        self.send(&json!({"jsonrpc":"2.0", "method":"notifications/initialized"}))?;
+        self.io.exchange(
+            &json!({"jsonrpc":"2.0", "method":"notifications/initialized"}),
+            deadline,
+        )?;
         Ok(info)
     }
 
@@ -769,7 +857,7 @@ impl<R: BufRead, W: Write> Protocol<R, W> {
     fn call_tool(
         &mut self,
         name: &str,
-        arguments: Value,
+        arguments: &Value,
         tool_use_id: &str,
         deadline: Option<Instant>,
     ) -> Result<CallResult, Error> {
@@ -784,6 +872,7 @@ impl<R: BufRead, W: Write> Protocol<R, W> {
         Ok(CallResult {
             content,
             is_error: result["isError"] == true,
+            reconnected_server: None,
         })
     }
 
@@ -801,22 +890,29 @@ impl<R: BufRead, W: Write> Protocol<R, W> {
         message["jsonrpc"] = json!("2.0");
         message["id"] = json!(self.next_id);
         self.next_id += 1;
-        self.send(&message)?;
-        let mut reply = self.answer(&message["id"], deadline)?;
+        let mut reply = self.io.exchange(&message, deadline)?;
         if let Some(error) = reply.get_mut("error") {
             return Err(Error::Rpc(error.take()));
         }
         Ok(reply["result"].take())
     }
+}
 
+impl<R: BufRead, W: Write> Pipes<R, W> {
     fn send(&mut self, message: &Value) -> Result<(), Error> {
         writeln!(self.writer, "{message}")?;
         self.writer.flush()?;
         Ok(())
     }
+}
 
+impl<R: BufRead, W: Write> Exchange for Pipes<R, W> {
     /// Only one client request is outstanding. The server has its own request IDs.
-    fn answer(&mut self, id: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
+    fn exchange(&mut self, request: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
+        self.send(request)?;
+        let Some(id) = request.get("id") else {
+            return Ok(Value::Null);
+        };
         let mut line = Vec::new();
         loop {
             if deadline.is_some_and(|end| Instant::now() >= end) {
@@ -905,7 +1001,7 @@ mod tests {
             list["result"]["tools"][0]["inputSchema"]
         );
         let answer = protocol
-            .call_tool("echo", json!({"text":"hello 1"}), "toolu_c11_000001", None)
+            .call_tool("echo", &json!({"text":"hello 1"}), "toolu_c11_000001", None)
             .unwrap();
         assert_eq!(
             answer.content,
@@ -999,7 +1095,7 @@ mod tests {
         let mut protocol = Protocol::new(replies.as_bytes(), Vec::new(), workspace());
         protocol.initialize(None).unwrap();
         protocol.list_tools(None).unwrap();
-        let mut call = || protocol.call_tool("echo", json!({}), "t", None);
+        let mut call = || protocol.call_tool("echo", &json!({}), "t", None);
         assert!(call().unwrap().is_error);
         assert_eq!(
             call(),
