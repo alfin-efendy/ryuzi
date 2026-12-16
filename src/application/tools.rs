@@ -53,7 +53,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 18] = [
+pub const TOOLS: [ToolSpec; 19] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -130,6 +130,7 @@ pub const TOOLS: [ToolSpec; 18] = [
     tasks::GET,
     tasks::LIST,
     tasks::UPDATE,
+    bash::STOP,
 ];
 
 /// `call` as the comparator's input parsing leaves it, before its decision and its denial records
@@ -911,6 +912,8 @@ impl Effects for Box<dyn Effects + Send> {
 pub enum Step<'a> {
     /// The call with this ID is about to run.
     Running(&'a str),
+    /// A TaskStop call ended this background command; the call's own Answered follows.
+    Stopped(&'a Stopped),
     /// A call ran or was refused: its result, and how it is reported.
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
     /// The read that just ran attached these files, named relative to the working directory.
@@ -1429,6 +1432,7 @@ pub fn is_web_tool(name: &str) -> bool {
 fn deferred(name: &str) -> bool {
     name == "NotebookEdit"
         || tasks::is_task(name)
+        || name == bash::STOP.name
         || name == plan::SPEC.name
         || is_web_tool(name)
         || name.starts_with("mcp__")
@@ -1505,12 +1509,23 @@ pub struct Notification {
 }
 
 /// A background command the Actions started: its task, the call that started it and that call's
-/// description.
+/// description, and whether a sub-agent started it.
 #[derive(Debug, Clone)]
 struct Started {
     task: Task,
     call: String,
     shell: RunningShell,
+    agent: bool,
+}
+
+/// A background command a TaskStop call ended: its task, the call that started it, what it ran,
+/// and the background commands still running after it.
+#[derive(Debug, Clone)]
+pub struct Stopped {
+    pub task: Task,
+    pub call: String,
+    pub shell: RunningShell,
+    pub running: Vec<RunningShell>,
 }
 
 #[derive(Debug, Clone)]
@@ -1717,6 +1732,49 @@ impl<E: Effects> Actions<E> {
         // The writer's eventual exit event no longer starts a notification Turn.
         self.tasks.remove(at);
         true
+    }
+
+    /// The background command `id` names that a TaskStop call may reach: one the main
+    /// conversation of this Session started and still holds, looked up by the ID its Bash result
+    /// gave. A sub-agent's command is not reached, and a sub-agent's call reaches none.
+    fn stoppable(&self, id: &str) -> Option<&Started> {
+        if matches!(self.judged().agents, agent::Scope::Child(_)) {
+            return None;
+        }
+        self.tasks
+            .iter()
+            .find(|started| started.task.id == id && !started.agent)
+    }
+
+    /// Runs the TaskStop `call`, allowed under `grant`: ends the command it names through the
+    /// shell's own stop ([`Actions::stop_shell`]), so that its end sends no notification. A
+    /// command that is not [`Actions::stoppable`], or that ended before the stop reached it, is
+    /// left as it is and the call gets the error that no task has its ID.
+    fn run_stop(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report, Option<Stopped>) {
+        let id = bash::stop_target(&call.input).unwrap_or_default();
+        let not_found = || {
+            let text = format!("<tool_use_error>{}</tool_use_error>", bash::no_task(id));
+            (ToolResult::not_run(&call.id, text), Report::Refused, None)
+        };
+        let Some(started) = self.stoppable(id).cloned() else {
+            return not_found();
+        };
+        if !self.stop_shell(id) {
+            return not_found();
+        }
+        let text = bash::stopped(id, &started.shell.command);
+        let stopped = Stopped {
+            task: started.task,
+            call: started.call,
+            shell: started.shell,
+            running: self.shells().cloned().collect(),
+        };
+        let report = Report::Ran {
+            grant,
+            shell: None,
+            change: None,
+        };
+        (ToolResult::ran(&call.id, text, None), report, Some(stopped))
     }
 
     /// The notification of a background command that ended: the prompt its end sends, and its
@@ -2486,6 +2544,19 @@ impl<E: Effects> Actions<E> {
         if name == "NotebookEdit" && notebook_edit(call).is_none() {
             return invalid();
         }
+        // TaskStop checks its input and looks its task up before its permission decision, so an
+        // ID that names no task is refused without a question and lists no denial
+        // (fixtures/background/bg-unknown-stop-print.json).
+        if name == bash::STOP.name {
+            let id = match bash::stop_target(&call.input) {
+                Ok(id) => id,
+                Err(Some(text)) => return refused(text.into()),
+                Err(None) => return invalid(),
+            };
+            if self.stoppable(id).is_none() {
+                return refused(bash::no_task(id));
+            }
+        }
         let denied = |denial| {
             let result = ToolResult::not_run(&call.id, denial_text(name, &denial));
             match denial {
@@ -2634,6 +2705,7 @@ impl<E: Effects> Actions<E> {
                     Decision::Allow(Grant::Mode)
                 }
                 (name, ..) if name.starts_with("mcp__") => decide(Call::Mcp(name)),
+                (name, ..) if name == bash::STOP.name => decide(Call::TaskStop),
                 ("ToolSearch", ..) => {
                     if let Err(issue) = tool_search::query(call) {
                         return refused(issue);
@@ -3104,6 +3176,7 @@ impl<E: Effects> Actions<E> {
                 } else {
                     bash::started(&task.id, &task.file, self.judged().interactive)
                 };
+                let agent = matches!(self.judged().agents, agent::Scope::Child(_));
                 self.tasks.push(Started {
                     shell: RunningShell {
                         id: task.id.clone(),
@@ -3113,6 +3186,7 @@ impl<E: Effects> Actions<E> {
                     },
                     task,
                     call: call.id.clone(),
+                    agent,
                 });
                 (
                     ToolResult::ran(&call.id, text, Some(false)),
@@ -4192,6 +4266,7 @@ pub fn run_with_hooks<E: Effects>(
             let mut review = None;
             let mut tool_record = None;
             let mut discovered = None;
+            let mut stopped_task = None;
             let mut committing = None;
             let snapshot = actions.judged().clone();
             let hook_revision = snapshot.mode_revision;
@@ -4454,6 +4529,10 @@ pub fn run_with_hooks<E: Effects>(
                     )
                 } else if tasks::is_task(&call.name) {
                     actions.judged().run_task(call, grant, &mut tool_record)
+                } else if call.name == bash::STOP.name {
+                    let (result, report, stopped) = actions.run_stop(call, grant);
+                    stopped_task = stopped;
+                    (result, report)
                 } else if call.name == agent::SPEC.name {
                     agent::run(actions, call, grant, send, cancel, &mut denials, before)?
                 } else if call.name.starts_with("mcp__") {
@@ -4510,6 +4589,10 @@ pub fn run_with_hooks<E: Effects>(
                         _ => None,
                     };
                 }
+                if call.name == bash::STOP.name {
+                    let ran = matches!(report, Report::Ran { .. });
+                    tool_record = bash::stop_record(&answered.content, ran).map(ToolRecord::Stop);
+                }
                 let changed_task = match &tool_record {
                     Some(ToolRecord::Task { task, .. }) => Some(task.clone()),
                     _ => None,
@@ -4554,6 +4637,9 @@ pub fn run_with_hooks<E: Effects>(
                     let progress = post_progress.unwrap_or_else(|| Box::new(|_, _| {}));
                     post_notes.extend(after(call, completion, duration, progress));
                 }
+            }
+            if let Some(stopped) = &stopped_task {
+                observe(Step::Stopped(stopped), meta);
             }
             observe(Step::Answered(call, &answered, &report), meta);
             drop(committing);
@@ -6384,6 +6470,7 @@ mod tests {
                     "Grep",
                     "NotebookEdit",
                     "Read",
+                    "TaskStop",
                     "WebFetch",
                     "WebSearch",
                     "Write"
@@ -6722,7 +6809,10 @@ mod tests {
         };
         add(&actions, Kind::Deny, "NotebookEdit");
         let announced = actions.judged().announcement().unwrap();
-        assert_eq!(announced.lines().skip(1).collect::<Vec<_>>(), ["WebFetch"]);
+        assert_eq!(
+            announced.lines().skip(1).collect::<Vec<_>>(),
+            ["TaskStop", "WebFetch"]
+        );
         assert!(actions
             .offered()
             .iter()
@@ -6759,6 +6849,7 @@ mod tests {
             })
         ));
         add(&actions, Kind::Deny, "WebFetch");
+        add(&actions, Kind::Deny, "TaskStop");
         assert!(!actions.offered().iter().any(|t| t.name == "ToolSearch"));
         assert_eq!(actions.judged().announcement(), None);
         assert!(
@@ -7138,6 +7229,7 @@ mod tests {
         missing: Vec<PathBuf>,
         running: Vec<String>,
         ended: std::collections::VecDeque<String>,
+        stops: Vec<String>,
         page: Option<web_fetch::Page>,
     }
 
@@ -7170,9 +7262,13 @@ mod tests {
             })
         }
 
-        /// A task `b{n}`, the `n`th started, whose output goes to `D:\t\b{n}.output`.
+        /// A task `b{n}`, the `n`th started when none was stopped, whose output goes to
+        /// `D:\t\b{n}.output`.
         fn start_task(&mut self, _: &ShellCommand<'_>, _: &str) -> Result<Task, String> {
-            let id = format!("b{}", self.running.len() + self.ended.len() + 1);
+            let id = format!(
+                "b{}",
+                self.running.len() + self.ended.len() + self.stops.len() + 1
+            );
             self.running.push(id.clone());
             let file = PathBuf::from(format!(r"D:\t\{id}.output"));
             Ok(Task { id, file })
@@ -7180,6 +7276,13 @@ mod tests {
 
         fn ended_task(&mut self, _: Option<Duration>) -> Option<(String, i32)> {
             self.ended.pop_front().map(|id| (id, 0))
+        }
+
+        /// Stops the running task `id`; `stops` notes every stop asked for.
+        fn stop_task(&mut self, id: &str) -> bool {
+            self.stops.push(id.to_owned());
+            let at = self.running.iter().position(|running| running == id);
+            at.map(|at| self.running.remove(at)).is_some()
         }
 
         /// The file at `path`, its name's case ignored as on Windows.
@@ -7976,6 +8079,7 @@ mod tests {
                     Step::Running(_) => "run".to_owned(),
                     Step::Answered(..) => "answered".to_owned(),
                     Step::Loaded(..) => "loaded".to_owned(),
+                    Step::Stopped(_) => "stopped".to_owned(),
                     Step::TakePrompts(_) => unreachable!("not interactive"),
                 })
             },
@@ -8121,6 +8225,262 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Starts `count` background commands in `actions`, the `n`th described as `Task {n}`.
+    fn start_background(actions: &mut Actions<&mut Memory>, count: usize) {
+        for n in 1..=count {
+            let input = format!(
+                r#"{{"command":"sleep {n}","description":"Task {n}","run_in_background":true}}"#
+            );
+            let start = call(&format!("start{n}"), "Bash", &input);
+            let (result, _) = actions.run(&start, Grant::Mode, &Cancel::default());
+            assert!(result.content.starts_with("Command running in background"));
+        }
+    }
+
+    fn task_stop(input: &str) -> ToolUse {
+        call("stop", "TaskStop", input)
+    }
+
+    fn refused_with(text: &str) -> Check {
+        Check::Refuse(
+            ToolResult::not_run("stop", format!("<tool_use_error>{text}</tool_use_error>")),
+            Report::Refused,
+        )
+    }
+
+    /// TaskStop reaches only a command this Session's main conversation started and still holds,
+    /// by the ID its Bash result gave, under task_id or the deprecated shell_id
+    /// (fixtures/background/bk-stop-print.json, bk-stop-shellid-print.json), and ends it through
+    /// the shell's own stop. An invented ID, another Session's task, a sub-agent's task, a call
+    /// from a sub-agent and a task stopped already ask for no stop at all
+    /// (fixtures/background/bg-unknown-stop-print.json).
+    #[test]
+    fn task_stop_reaches_only_the_sessions_own_held_commands() {
+        let mut other = Memory::default();
+        let mut second = Actions::new(Policy::default(), places(), &mut other);
+        start_background(&mut second, 2);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        start_background(&mut actions, 1);
+        for id in ["b2", "bunknown1", "B1", " b1"] {
+            let stop = task_stop(&format!(r#"{{"task_id":"{id}"}}"#));
+            let not_found = format!("No task found with ID: {id}");
+            assert_eq!(actions.check(&stop), refused_with(&not_found), "{id}");
+            let (result, report, stopped) = actions.run_stop(&stop, Grant::Mode);
+            assert_eq!(
+                result.content,
+                format!("<tool_use_error>{not_found}</tool_use_error>")
+            );
+            assert_eq!((report, stopped.is_none()), (Report::Refused, true));
+        }
+        assert!(actions.effects.stops.is_empty(), "nothing was stopped");
+        assert_eq!(second.effects.running, ["b1", "b2"]);
+        assert!(second.effects.stops.is_empty());
+
+        // A sub-agent's command, and any call from a sub-agent, reach nothing.
+        actions.judged().agents = agent::Scope::Child(vec!["Bash", "TaskStop"]);
+        start_background(&mut actions, 1);
+        let from_agent = task_stop(r#"{"task_id":"b1"}"#);
+        assert_eq!(
+            actions.check(&from_agent),
+            refused_with("No task found with ID: b1")
+        );
+        actions.judged().agents = agent::Scope::Disabled;
+        let agents = task_stop(r#"{"task_id":"b2"}"#);
+        assert_eq!(
+            actions.check(&agents),
+            refused_with("No task found with ID: b2")
+        );
+        assert!(actions.effects.stops.is_empty());
+
+        for (input, id) in [
+            (r#"{"task_id":"b1"}"#, "b1"),
+            (r#"{"shell_id":"b2"}"#, "b2"),
+        ] {
+            let stop = task_stop(input);
+            if id == "b2" {
+                // Held as the main conversation's now, to show the deprecated spelling.
+                actions.tasks.iter_mut().for_each(|task| task.agent = false);
+            }
+            assert_eq!(actions.check(&stop), Check::Run(Grant::Mode), "{input}");
+            let (result, report, stopped) = actions.run_stop(&stop, Grant::Mode);
+            assert_eq!(result.content, bash::stopped(id, "sleep 1"));
+            assert_eq!(result.outcome, Outcome::Ran(None), "no is_error member");
+            assert!(matches!(report, Report::Ran { shell: None, .. }));
+            let stopped = stopped.unwrap();
+            assert_eq!(stopped.task.id, id);
+            assert_eq!(
+                stopped.task.file,
+                PathBuf::from(format!(r"D:\t\{id}.output"))
+            );
+            assert_eq!(stopped.call, "start1");
+            assert_eq!(stopped.shell.description, "Task 1");
+            assert_eq!(
+                stopped
+                    .running
+                    .iter()
+                    .map(|s| s.id.as_str())
+                    .collect::<Vec<_>>(),
+                match id {
+                    "b1" => vec!["b2"],
+                    _ => vec![],
+                }
+            );
+        }
+        assert_eq!(actions.effects.stops, ["b1", "b2"]);
+        assert!(!actions.running());
+        // A stopped command sends no notification, and a second stop finds no task.
+        assert_eq!(actions.notification(None), None);
+        let again = task_stop(r#"{"task_id":"b1"}"#);
+        assert_eq!(
+            actions.check(&again),
+            refused_with("No task found with ID: b1")
+        );
+        assert_eq!(actions.effects.stops, ["b1", "b2"]);
+    }
+
+    /// TaskStop's input checks come before its permission decision: an empty input is refused
+    /// as missing task_id (fixtures/background/background-task-stop-print.json, bs-stop-empty),
+    /// an input its schema refuses as invalid. It runs without a question unless an ask rule
+    /// names it; dontAsk then denies it, and a deny rule takes it out of the tools offered.
+    #[test]
+    fn task_stop_checks_its_input_then_follows_the_rules_that_name_it() {
+        use crate::domain::permission::Kind;
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        start_background(&mut actions, 1);
+        for input in ["{}", r#"{"task_id":""}"#] {
+            assert_eq!(
+                actions.check(&task_stop(input)),
+                refused_with("Missing required parameter: task_id"),
+                "{input}"
+            );
+        }
+        let invalid = "InputValidationError: TaskStop failed due to missing or invalid input";
+        for input in [
+            r#"{"task_id":1}"#,
+            r#"{"task_id":"b1","pid":4}"#,
+            r#"{"shell_id":null}"#,
+        ] {
+            assert_eq!(
+                actions.check(&task_stop(input)),
+                refused_with(invalid),
+                "{input}"
+            );
+        }
+        let stop = task_stop(r#"{"task_id":"b1"}"#);
+        actions
+            .judged()
+            .policy
+            .add(Kind::Ask, Rule::parse("TaskStop").unwrap(), Source::Local);
+        assert!(matches!(
+            actions.check(&stop),
+            Check::Ask(Question { ask: Ask::Rule, .. })
+        ));
+        actions.set_mode(Mode::DontAsk);
+        assert!(matches!(actions.check(&stop), Check::ModeDenied(_)));
+        actions
+            .judged()
+            .policy
+            .add(Kind::Deny, Rule::parse("TaskStop").unwrap(), Source::Local);
+        assert!(!actions.offered().iter().any(|tool| tool.name == "TaskStop"));
+        assert!(matches!(
+            actions.check(&stop),
+            Check::Refuse(result, Report::Refused) if result.content.contains("No such tool available: TaskStop")
+        ));
+        assert!(actions.effects.stops.is_empty());
+        assert!(actions.running());
+    }
+
+    /// A Turn's TaskStop calls: the stop is reported before the call's answer, the journal keeps
+    /// the stopped command's object or the error's text (fixtures/background/bk-stop-print.json,
+    /// bg-unknown-stop-print.json and background-task-stop-print.json, the journals), and the
+    /// stopped command's end is sent in no later request.
+    #[test]
+    fn a_turns_task_stop_reports_the_stop_before_its_answer_and_journals_it() {
+        let launch = Launch {
+            allow: vec![Rule::parse("Bash").unwrap()],
+            ..Launch::default()
+        };
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let start = call(
+            "t1",
+            "Bash",
+            r#"{"command":"for i in 1 2 3; do sleep 1; done","description":"BK_TICKS",
+                "run_in_background":true}"#,
+        );
+        let calls = [
+            start,
+            task_stop("{}"),
+            task_stop(r#"{"task_id":"bgunknown01"}"#),
+            task_stop(r#"{"task_id":"b1"}"#),
+        ];
+        let mut replies = calls
+            .iter()
+            .map(|call| reply(vec![Content::ToolUse(call.clone())], "tool_use"))
+            .chain([reply(vec![Content::Text("Stopped.".into())], "end_turn")])
+            .collect::<std::collections::VecDeque<_>>();
+        let mut sent = Vec::new();
+        let mut steps = Vec::new();
+        let mut journal = Vec::new();
+        run_with_hooks(
+            &mut actions,
+            &[Message::User("Start it and stop it.".into())],
+            &mut |request| {
+                if let TurnRequest::Conversation(messages, _) = request {
+                    sent.push(messages.to_vec());
+                }
+                Ok(replies.pop_front().unwrap())
+            },
+            &mut |_, _| panic!("nothing is asked"),
+            &mut |step, _| {
+                steps.push(match step {
+                    Step::Stopped(stopped) => format!("stopped {}", stopped.task.id),
+                    Step::Answered(call, ..) => format!("answered {}", call.id),
+                    _ => return,
+                })
+            },
+            &Cancel::default(),
+            &mut |_, detail| {
+                if let Some(RecordDetail::Tool(super::super::session::ToolRecord::Stop(used))) =
+                    detail
+                {
+                    journal.push(used);
+                }
+                Ok(())
+            },
+            &mut |_, _| None,
+        )
+        .unwrap();
+        assert_eq!(
+            steps,
+            [
+                "answered t1",
+                "answered stop",
+                "answered stop",
+                "stopped b1",
+                "answered stop"
+            ]
+        );
+        let command = "for i in 1 2 3; do sleep 1; done";
+        assert_eq!(
+            journal,
+            [
+                serde_json::json!("Error: Missing required parameter: task_id"),
+                serde_json::json!("Error: No task found with ID: bgunknown01"),
+                serde_json::json!({"message":format!("Successfully stopped task: b1 ({command})"),
+                    "task_id":"b1","task_type":"local_bash","command":command}),
+            ]
+        );
+        assert_eq!(actions.effects.stops, ["b1"]);
+        assert_eq!(sent.len(), 5);
+        let last = sent.last().unwrap();
+        assert!(matches!(last.last(), Some(Message::UserBlocks(_))));
+        assert!(!format!("{last:?}").contains("task-notification"));
+        assert!(!actions.running());
     }
 
     /// r-home-unset has a Windows profile but no explicit HOME for Bash.

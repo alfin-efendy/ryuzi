@@ -3837,6 +3837,7 @@ fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &st
                         "NotebookEdit",
                         "Read",
                         "Skill",
+                        "TaskStop",
                         "ToolSearch",
                         "WebFetch",
                         "WebSearch",

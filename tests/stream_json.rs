@@ -298,6 +298,7 @@ fn assert_like(
                         "NotebookEdit",
                         "Read",
                         "Skill",
+                        "TaskStop",
                         "ToolSearch",
                         "WebFetch",
                         "WebSearch",

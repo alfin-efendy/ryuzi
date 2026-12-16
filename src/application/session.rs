@@ -37,6 +37,8 @@ pub enum ToolRecord<'a> {
     Denied,
     /// A refused removal of the working directory or one of its ancestors.
     DangerousRemoval,
+    /// A TaskStop result as the journal keeps it: the stopped command's object or the error.
+    Stop(serde_json::Value),
 }
 
 /// A Session's journal, behind a port: only its current owner appends.
@@ -614,6 +616,10 @@ impl Recorder {
             ToolRecord::Mcp(grant, Some(mut content)) => {
                 protect_input(None, &mut content, &self.mask);
                 ToolRecord::Mcp(grant, Some(content))
+            }
+            ToolRecord::Stop(mut value) => {
+                protect_input(None, &mut value, &self.mask);
+                ToolRecord::Stop(value)
             }
             ToolRecord::Loaded(skill, decision) => {
                 name = self.mask.redact(skill);

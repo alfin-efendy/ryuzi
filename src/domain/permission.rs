@@ -469,6 +469,8 @@ pub enum Call<'a> {
     WebFetch(&'a str),
     WebSearch,
     ToolSearch,
+    /// A stop of a background command the Session holds.
+    TaskStop,
     Mcp(&'a str),
 }
 
@@ -888,6 +890,19 @@ impl Policy {
                     })
                 } else {
                     Decision::Allow(Grant::Mode)
+                }
+            }
+            // TaskStop runs without a question unless an ask rule names it
+            // (fixtures/background/bk-stop-print.json, permission_denials []); a deny rule that
+            // names it takes it out of the tools offered (`disables`).
+            Call::TaskStop => {
+                let asked = self
+                    .ask
+                    .iter()
+                    .any(|(rule, _)| rule.tool == "TaskStop" && rule.content.is_none());
+                match asked {
+                    true => Decision::Ask(Ask::Rule),
+                    false => Decision::Allow(Grant::Mode),
                 }
             }
             Call::WebSearch => {

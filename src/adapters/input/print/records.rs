@@ -4,6 +4,7 @@
 //! stream-json-thinking-and-tool.json and stream-json-input.json); and the user records
 //! stream-json input reads.
 
+use std::cell::RefCell;
 use std::env;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -12,8 +13,8 @@ use serde_json::{json, Value};
 
 use super::{
     cli, connection_dropped, fail, failure, failure_usage, is_unanswered, json_line, model_counts,
-    model_usage, ms, object, string, subagent_stats, uuid_v4, Configured, End, Failure, Spending,
-    Turn, INTERRUPTED,
+    model_usage, ms, object, run_id, string, subagent_stats, uuid_v4, Configured, End, Failure,
+    Spending, Turn, INTERRUPTED,
 };
 use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::{mcp, process};
@@ -21,7 +22,7 @@ use crate::application::chat::Outgoing;
 use crate::application::hooks::{Hook, Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
-use crate::application::tools::{self, Actions, Effects, Report, Step};
+use crate::application::tools::{self, Actions, Effects, Report, Step, Stopped};
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
@@ -29,7 +30,8 @@ use crate::domain::plugin::Inventory;
 use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError, Usage};
 
 /// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
-/// the plugins it loaded and those that failed, and the results written so far with their usage.
+/// the plugins it loaded and those that failed, the results written so far with their usage, and
+/// the run ID each background command its task records named has.
 pub struct Records {
     mcp_tools: Vec<(String, String, String)>,
     session: String,
@@ -40,6 +42,7 @@ pub struct Records {
     plugin_errors: Option<String>,
     results: usize,
     totals: Vec<(ModelRef, Usage)>,
+    runs: RefCell<Vec<(String, String)>>,
 }
 
 impl Records {
@@ -58,6 +61,7 @@ impl Records {
             plugin_errors,
             results: 0,
             totals: Vec::new(),
+            runs: RefCell::default(),
         }
     }
 
@@ -190,10 +194,12 @@ impl Records {
                     }
                 }
             },
-            &mut |step, meta| {
-                if let Step::Answered(call, result, report) = step {
+            &mut |step, meta| match step {
+                Step::Stopped(stopped) => self.stopped(stopped),
+                Step::Answered(call, result, report) => {
                     self.tool_result(call, result, report, meta)
                 }
+                _ => {}
             },
         );
         let (usage, ended, denied, end) = match &outcome {
@@ -281,6 +287,48 @@ impl Records {
         object(&entries)
     }
 
+    /// Writes the records of a background command a TaskStop call ended, before that call's user
+    /// record: the task's change to killed, its notification as stopped with its description as
+    /// the summary, and the background commands still running
+    /// (fixtures/background/bk-stop-print.json, stdout records 9 to 11).
+    fn stopped(&self, stopped: &Stopped) {
+        let now = process::now_ms();
+        let elapsed = |shell: &tools::RunningShell| shell.started.elapsed().as_millis() as u64;
+        let task = &stopped.task.id;
+        let run = self.run_id(task);
+        let patch = json!({"status":"killed","end_time":now});
+        let updated = json!({"type":"system","subtype":"task_updated","task_id":task,
+            "run_id":run,"patch":patch});
+        system(updated, &self.session);
+        let notification = json!({"type":"system","subtype":"task_notification","task_id":task,
+            "run_id":run,"tool_use_id":stopped.call,"status":"stopped",
+            "output_file":stopped.task.file.display().to_string(),
+            "summary":stopped.shell.description,"duration_ms":elapsed(&stopped.shell)});
+        system(notification, &self.session);
+        let tasks: Vec<Value> = stopped
+            .running
+            .iter()
+            .map(|shell| {
+                json!({"task_id":shell.id,"run_id":self.run_id(&shell.id),
+                    "task_type":"local_bash","description":shell.description,
+                    "start_time":now.saturating_sub(elapsed(shell))})
+            })
+            .collect();
+        let changed = json!({"type":"system","subtype":"background_tasks_changed","tasks":tasks});
+        system(changed, &self.session);
+    }
+
+    /// The run ID the task records of background command `task` give it, the same in each.
+    fn run_id(&self, task: &str) -> String {
+        let mut runs = self.runs.borrow_mut();
+        if let Some((_, run)) = runs.iter().find(|(known, _)| known == task) {
+            return run.clone();
+        }
+        let run = run_id();
+        runs.push((task.to_owned(), run.clone()));
+        run
+    }
+
     /// Writes the user record of a tool call's result, then what the tool reported and why
     /// it ran or did not. Keep MCP text blocks intact even on a text-only Provider path
     /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
@@ -358,6 +406,11 @@ impl Records {
                             .to_string(),
                         ),
                     ]),
+                    // A stop's result is its object, as the journal keeps it.
+                    None if call.name == tools::bash::STOP.name => {
+                        tools::bash::stop_record(&result.content, true)
+                            .map_or_else(|| string(&result.content), |used| used.to_string())
+                    }
                     None => string(&result.content),
                 };
                 (used, entry(("permission_decision", decision(*grant))))

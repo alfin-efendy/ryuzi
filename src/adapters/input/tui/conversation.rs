@@ -8531,6 +8531,8 @@ fn start(
                                 }
                             }
                             Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
+                            // The background panel reads the Session's commands as they are.
+                            Step::Stopped(_) => return,
                             Step::TakePrompts(prompts) => {
                                 let (reply, waiting) = mpsc::channel();
                                 if steps.send(Event::TakePrompts(reply)).is_ok() {

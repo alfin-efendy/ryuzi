@@ -843,6 +843,7 @@ fn tool_search_disabled() {
                 "Read",
                 // fixtures/extensions/skill-tool-print.json offers Skill eagerly.
                 "Skill",
+                "TaskStop",
                 "WebFetch",
                 "WebSearch",
                 "Write",
@@ -881,6 +882,8 @@ fn tool_search_disabled_for_a_model_without_it() {
         "TaskCreate",
         "TaskGet",
         "TaskList",
+        // The comparator offers TaskStop here too, eagerly (the fixture's s6 tool list).
+        "TaskStop",
         "TaskUpdate",
         "WebFetch",
         "WebSearch",
@@ -898,7 +901,10 @@ fn tool_search_disabled_for_a_model_without_it() {
     let definitions = &fixture["cases"][1]["observed"]["definitions"];
     for body in run.bodies() {
         assert!(!body["messages"].to_text().contains("via ToolSearch"));
-        for tool in &body["tools"].array()[8..12] {
+        for tool in body["tools"].array()[8..13]
+            .iter()
+            .filter(|tool| tool["name"].str() != "TaskStop")
+        {
             assert_eq!(
                 tool["input_schema"],
                 definitions[tool["name"].str()]["input_schema"]
@@ -8211,6 +8217,456 @@ fn print_a_background_commands_end_during_its_turn_is_sent_within_it() {
     assert!(json.get("origin").is_none());
     assert_eq!(run.workspace(), ["bg-done", "fg-started"]);
     assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
+}
+
+/// TaskStop's print cases, replayed in stream-json with the packaged binary against the mock:
+/// fixtures/background/bg-unknown-stop-print.json, background-task-stop-print.json,
+/// bk-stop-print.json, bk-stop-shellid-print.json and bk-stop-ended-print.json. Ryuzi loads
+/// TaskStop through ToolSearch as any deferred tool (a definition text, then an ordinary
+/// definition; not the comparator's tool_reference and defer_loading). Its stream-json writes no
+/// task records for a start or for an end no TaskStop caused, and sends no notification Turn
+/// once the run's Turn has ended; those parts of the recordings are left out here.
+mod task_stop {
+    use super::*;
+
+    /// The members of an error result as Ryuzi sends one that did not run.
+    const ERROR_MEMBERS: [&str; 4] = ["type", "content", "is_error", "tool_use_id"];
+
+    /// The mock script of a recorded queue entry: its tool use, its input passed through `edit`,
+    /// or its text.
+    fn script(n: usize, entry: &Json, edit: &dyn Fn(String) -> String) -> String {
+        let message = format!("msg_task_stop_{n}");
+        match entry.get("queuedToolUse") {
+            Some(call) => tool_use_script(
+                &message,
+                call["id"].str(),
+                call["name"].str(),
+                &edit(call["input"].to_text()),
+            ),
+            None => common::mock::text_script(&message, entry["text"].str()),
+        }
+    }
+
+    /// A trusted workspace whose local settings hold the recorded `permissions`.
+    fn setup(permissions: &Json) -> Setup {
+        let mut setup = Setup {
+            trusted: true,
+            ..Setup::default()
+        };
+        let local = format!("{{\"permissions\":{}}}", permissions.to_text());
+        setup.settings.push(("local", local));
+        setup
+    }
+
+    /// The user settings that run `bash ../{script}`, the probe root's script, before each call
+    /// of `tool`.
+    fn hooked(setup: &mut Setup, hooks: &[(&str, &str, String)]) {
+        let mut matchers = Vec::new();
+        for (tool, script, body) in hooks {
+            setup
+                .contents
+                .push((format!("root/{script}"), body.as_bytes().to_vec()));
+            matchers.push(json!({"matcher":tool,
+                "hooks":[{"type":"command","command":format!("bash ../{script}")}]}));
+        }
+        let user = json!({"hooks":{"PreToolUse":matchers}});
+        setup.settings.push(("user", user.to_string()));
+    }
+
+    /// A PreToolUse hook that puts the ID of the last background command the transcript names
+    /// into the call's `member`, as the recordings' mock put it in place of __BGID__.
+    fn fill(member: &str) -> String {
+        format!(
+            r#"input=$(cat)
+transcript=$(printf '%s' "$input" | sed -e 's/.*"transcript_path": *"//' -e 's/".*//' -e 's/\\\\/\\/g')
+id=$(grep -o 'background with ID: b[a-z0-9]*' "$(cygpath -u "$transcript")" | tail -n 1 | sed 's/.*ID: //')
+printf '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{{"{member}":"%s"}}}}}}' "$id"
+"#
+        )
+    }
+
+    /// Runs the recorded `argv` against the mock answering with `queue` in order.
+    fn replay(
+        argv: &Json,
+        setup: &Setup,
+        queue: &[Json],
+        edit: &dyn Fn(String) -> String,
+    ) -> ToolRun {
+        let argv = argv.strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, setup, |_| {
+            queue
+                .iter()
+                .enumerate()
+                .map(|(n, entry)| script(n, entry, edit))
+                .collect()
+        });
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        assert_eq!(run.stderr(), "");
+        run
+    }
+
+    fn records(run: &ToolRun) -> Vec<Json> {
+        run.stdout().lines().map(Json::parse).collect()
+    }
+
+    /// The run's result: its last stream-json record.
+    fn result(run: &ToolRun) -> Json {
+        records(run).pop().unwrap()
+    }
+
+    /// Each record as the fixtures list it: its type, and its subtype after a slash.
+    fn kinds(records: &[Json]) -> Vec<String> {
+        records
+            .iter()
+            .map(|record| match record.get("subtype") {
+                Some(subtype) => format!("{}/{}", record["type"].str(), subtype.str()),
+                None => record["type"].str().to_owned(),
+            })
+            .collect()
+    }
+
+    /// The recorded stdout of the run's first Turn as Ryuzi writes it: without task records for
+    /// a start, nor, unless `stopped`, for an end.
+    fn sequence(recorded: &Json, stopped: bool) -> Vec<String> {
+        let mut kinds = recorded.strings();
+        let end = kinds
+            .iter()
+            .position(|kind| kind == "result/success")
+            .unwrap();
+        kinds.truncate(end + 1);
+        let started = |at: usize| kinds.get(at).map(String::as_str) == Some("system/task_started");
+        kinds
+            .iter()
+            .enumerate()
+            .filter(|(at, kind)| {
+                let start = started(*at)
+                    || (kind.as_str() == "system/background_tasks_changed" && started(at + 1));
+                let task = kind.starts_with("system/task_")
+                    || kind.as_str() == "system/background_tasks_changed";
+                !start && (stopped || !task)
+            })
+            .map(|(_, kind)| kind.clone())
+            .collect()
+    }
+
+    /// The tool_result for `id` that request `index` (from 0) sends, without its cache marker.
+    fn sent_result(run: &ToolRun, index: usize, id: &str) -> Json {
+        let body = &run.bodies()[index];
+        let found = body["messages"]
+            .array()
+            .iter()
+            .filter_map(|message| match &message["content"] {
+                Json::Array(blocks) => Some(blocks.clone()),
+                _ => None,
+            })
+            .flatten()
+            .find(|block| block["type"].str() == "tool_result" && block["tool_use_id"].str() == id);
+        without(
+            &found.unwrap_or_else(|| panic!("no result for {id}")),
+            "cache_control",
+        )
+    }
+
+    /// The toolUseResult the Session's journal keeps for the call `id`, if any.
+    fn journaled(run: &ToolRun, id: &str) -> Option<Json> {
+        let session = result(run)["session_id"].str().to_owned();
+        let path = run
+            .dirs
+            .entries("config")
+            .into_iter()
+            .find(|path| path.ends_with(&format!("{session}.jsonl")))
+            .unwrap();
+        let text = fs::read_to_string(run.dirs.dir("config").join(path)).unwrap();
+        text.lines().map(Json::parse).find_map(|record| {
+            let Json::Array(blocks) = record.get("message")?.get("content")? else {
+                return None;
+            };
+            let block = blocks.first()?;
+            (block.get("tool_use_id").map(Json::str) == Some(id))
+                .then(|| record.get("toolUseResult").cloned())
+                .flatten()
+        })
+    }
+
+    /// The background command request 2 reports started: its ID and output file.
+    fn started(run: &ToolRun, call: &str) -> (String, String) {
+        let content = sent_result(run, 1, call)["content"].str().to_owned();
+        let rest = content
+            .strip_prefix("Command running in background with ID: ")
+            .unwrap();
+        let (id, rest) = rest.split_once(". Output is being written to: ").unwrap();
+        let file = rest.split(". You will").next().unwrap();
+        (id.to_owned(), file.to_owned())
+    }
+
+    /// The run's result against the recorded first result's stable members.
+    fn assert_result(run: &ToolRun, recorded: &Json, context: &str) {
+        let result = result(run);
+        for key in [
+            "subtype",
+            "is_error",
+            "result",
+            "num_turns",
+            "stop_reason",
+            "permission_denials",
+        ] {
+            assert_eq!(result[key], recorded[key], "{context}: {key}");
+        }
+    }
+
+    /// bg-unknown-stop-print.json: TaskStop, loaded by ToolSearch, on an ID with no task runs
+    /// without a question, answers the error naming the ID, lists no denial, and the journal
+    /// keeps the error's text.
+    #[test]
+    fn bg_unknown_stop_print() {
+        let fixture = common::fixture("background/bg-unknown-stop-print.json");
+        let expected = &fixture["expected"];
+        let seeded =
+            Json::parse(fixture["seededFiles"]["{ws}\\.claude\\settings.local.json"].str());
+        let queue = fixture["provider"]["queueEvents"].array();
+        let run = replay(
+            &fixture["argv"],
+            &setup(&seeded["permissions"]),
+            queue,
+            &|i| i,
+        );
+
+        assert_eq!(
+            run.requests.len() as i64,
+            expected["providerRequests"].integer()
+        );
+        let offered = run.offered();
+        assert!(!offered[0].iter().any(|name| name == "TaskStop"));
+        assert!(offered[1].iter().any(|name| name == "TaskStop"));
+        assert!(offered[2].iter().any(|name| name == "TaskStop"));
+        let recorded = &expected["toolResults"][1];
+        let result = sent_result(&run, 2, "tu_bg_ustop_2");
+        assert_eq!(names(&result), ERROR_MEMBERS);
+        assert_eq!(result["content"], recorded["content"]);
+        assert_eq!(result["is_error"], recorded["is_error"]);
+        assert_eq!(kinds(&records(&run)), expected["stdoutSequence"].strings());
+        assert_result(&run, &expected["resultRecords"][0], "bg-unknown-stop");
+        assert_eq!(
+            journaled(&run, "tu_bg_ustop_2"),
+            Some(expected["journal"]["toolUseResults"][1]["value"].clone())
+        );
+    }
+
+    /// background-task-stop-print.json: TaskStop on the placeholder ID, by task_id and by
+    /// shell_id, beside a running and an ended command, answers that no task has it; an empty
+    /// input is refused as missing task_id; each journal keeps the error's text. The recorded
+    /// PreToolUse hooks, Python scripts that never ran for TaskStop there, are left out, and as
+    /// nothing is stopped the ticks are cut to one.
+    #[test]
+    fn background_task_stop_print() {
+        let fixture = common::fixture("background/background-task-stop-print.json");
+        for case in fixture["cases"].array() {
+            let name = case["name"].str();
+            let expect = &case["expect"];
+            let permissions = &case["seeded"]["{ws}\\.claude\\settings.local.json"]["permissions"];
+            let run = replay(
+                &case["argv"],
+                &setup(permissions),
+                case["queue"].array(),
+                &|input| input.replace("1 2 3 4 5 6", "1"),
+            );
+
+            let first = &expect["stdout"]["resultRecords"][0];
+            assert_eq!(
+                run.requests.len() as i64,
+                first["num_turns"].integer(),
+                "{name}"
+            );
+            let recorded = expect["toolResults"].array().last().unwrap();
+            let id = recorded["tool_use_id"].str();
+            let result = sent_result(
+                &run,
+                recorded["firstSeenRequest"].integer() as usize - 1,
+                id,
+            );
+            assert_eq!(names(&result), ERROR_MEMBERS);
+            assert_eq!(result["content"], recorded["content"], "{name}");
+            assert_eq!(result["is_error"], recorded["is_error"], "{name}");
+            let journal = expect["journal"]["toolUseResults"].array().last().unwrap();
+            assert_eq!(
+                journaled(&run, id),
+                Some(journal["toolUseResult"]["value"].clone()),
+                "{name}"
+            );
+            assert_eq!(
+                kinds(&records(&run)),
+                sequence(&expect["stdout"]["sequence"], false),
+                "{name}"
+            );
+            assert_result(&run, first, name);
+        }
+    }
+
+    /// bk-stop-print.json and bk-stop-shellid-print.json: TaskStop with the ID the Bash result
+    /// gave, under `member`, stops the running command. Its result is the recorded object as text
+    /// with no is_error member, stdout reports the task killed, its notification stopped and no
+    /// background command left before the call's user record, the journal keeps the object, and
+    /// no request carries a notification for it. A PreToolUse hook puts the ID in, as the
+    /// recordings' mock did.
+    fn stops_the_running_command(fixture: &str, member: &str) {
+        let fixture = common::fixture(fixture);
+        let expected = &fixture["expected"];
+        let mut setup = setup(&fixture["localSettings"]["permissions"]);
+        hooked(&mut setup, &[("TaskStop", "fill.sh", fill(member))]);
+        let queue = fixture["provider"]["queueEvents"].array();
+        let run = replay(&fixture["argv"], &setup, queue, &|input| input);
+
+        assert_eq!(
+            run.requests.len() as i64,
+            expected["providerRequests"].integer()
+        );
+        let calls: Vec<&str> = queue
+            .iter()
+            .filter_map(|entry| Some(entry.get("queuedToolUse")?["id"].str()))
+            .collect();
+        let (task, file) = started(&run, calls[0]);
+        let recorded = &expected["requests"][3]["messages"][9]["blocks"][0];
+        let result = sent_result(&run, 3, calls[2]);
+        assert_eq!(names(&result), ["tool_use_id", "type", "content"]);
+        assert_eq!(
+            result["content"].str(),
+            recorded["content"].str().replace("{taskId}", &task)
+        );
+        for body in run.bodies() {
+            assert!(!body.to_text().contains("task-notification"));
+        }
+
+        let records = records(&run);
+        assert_eq!(
+            kinds(&records),
+            sequence(&expected["stdout"]["records"], true)
+        );
+        let subtype = |name: &str| {
+            records
+                .iter()
+                .find(|record| record.get("subtype").map(Json::str) == Some(name))
+                .unwrap()
+        };
+        let run_id = subtype("task_updated")["run_id"].str().to_owned();
+        assert!(!run_id.is_empty());
+        for recorded in expected["stdout"]["taskRecords"].array().iter().skip(2) {
+            let recorded = &recorded["record"];
+            let actual = subtype(recorded["subtype"].str());
+            for (key, value) in match recorded {
+                Json::Object(members) => members,
+                _ => unreachable!(),
+            } {
+                let expected = match value.to_text().as_str() {
+                    "\"{taskId}\"" => Json::String(task.clone()),
+                    "\"{runId}\"" => Json::String(run_id.clone()),
+                    text if text.contains("{taskId}.output") => Json::String(file.clone()),
+                    _ => value.clone(),
+                };
+                match key.as_str() {
+                    // The patch also carries the end time, which the recording leaves out.
+                    "patch" => assert_eq!(actual["patch"]["status"], expected["status"]),
+                    key => assert_eq!(actual[key], expected, "{key}"),
+                }
+            }
+        }
+        let used = journaled(&run, calls[2]).unwrap();
+        let members = &expected["journal"]["toolUseResults"][2]["toolUseResult"]["members"];
+        assert_eq!(
+            names(&used),
+            members
+                .array()
+                .iter()
+                .map(|member| member["name"].str())
+                .collect::<Vec<_>>()
+        );
+        for member in members.array() {
+            let value = member["value"].str().replace("{taskId}", &task);
+            assert_eq!(used[member["name"].str()].str(), value);
+        }
+        let user = records
+            .iter()
+            .find(|record| {
+                record["type"].str() == "user"
+                    && record["message"]["content"][0]["tool_use_id"].str() == calls[2]
+            })
+            .unwrap();
+        assert_eq!(user["tool_use_result"], used);
+        assert_result(&run, &expected["stdout"]["result"], "stop");
+        assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
+    }
+
+    #[test]
+    fn bk_stop_print() {
+        stops_the_running_command("background/bk-stop-print.json", "task_id");
+    }
+
+    #[test]
+    fn bk_stop_shellid_print() {
+        stops_the_running_command("background/bk-stop-shellid-print.json", "shell_id");
+    }
+
+    /// bk-stop-ended-print.json: once the quick command's end was sent within the Turn, TaskStop
+    /// with its ID answers that no task has it and the journal keeps that text. A PreToolUse hook
+    /// on ToolSearch waits 2 s, as the recording's 3 s delay before that call did, so that the
+    /// command has ended; another puts the ID in.
+    #[test]
+    fn bk_stop_ended_print() {
+        let fixture = common::fixture("background/bk-stop-ended-print.json");
+        let expected = &fixture["expected"];
+        let mut setup = setup(&fixture["localSettings"]["permissions"]);
+        let wait = "cat > /dev/null\nsleep 2\n".to_owned();
+        hooked(
+            &mut setup,
+            &[
+                ("ToolSearch", "wait.sh", wait),
+                ("TaskStop", "fill.sh", fill("task_id")),
+            ],
+        );
+        let queue = fixture["provider"]["queueEvents"].array();
+        let run = replay(&fixture["argv"], &setup, queue, &|input| input);
+
+        assert_eq!(
+            run.requests.len() as i64,
+            expected["providerRequests"].integer()
+        );
+        let (task, _) = started(&run, "tu_bk_end_1");
+        let last = run.bodies()[2]["messages"].array().last().unwrap().clone();
+        assert_eq!(last["role"].str(), "system");
+        let third = match &last["content"] {
+            Json::Array(blocks) => blocks
+                .iter()
+                .map(|block| block["text"].str())
+                .collect::<String>(),
+            content => content.str().to_owned(),
+        };
+        for marker in [
+            format!("<task-id>{task}</task-id>"),
+            "<tool-use-id>tu_bk_end_1</tool-use-id>".to_owned(),
+            "<status>completed</status>".to_owned(),
+            "Background command \"BK_QUICK\" completed (exit code 0)".to_owned(),
+        ] {
+            assert!(third.contains(&marker), "{marker}: {third}");
+        }
+        let recorded = &expected["requests"][3]["messages"][9]["blocks"][0];
+        let result = sent_result(&run, 3, "tu_bk_end_3");
+        assert_eq!(names(&result), ERROR_MEMBERS);
+        assert_eq!(result["is_error"], recorded["is_error"]);
+        assert_eq!(
+            result["content"].str(),
+            recorded["content"].str().replace("{taskId}", &task)
+        );
+        let journal = &expected["journal"]["toolUseResults"][2]["toolUseResult"]["value"];
+        assert_eq!(
+            journaled(&run, "tu_bk_end_3"),
+            Some(Json::String(journal.str().replace("{taskId}", &task)))
+        );
+        assert_eq!(
+            kinds(&records(&run)),
+            sequence(&expected["stdout"]["records"], false)
+        );
+        assert_result(&run, &expected["stdout"]["result"], "ended");
+    }
 }
 
 #[test]

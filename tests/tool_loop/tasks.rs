@@ -106,7 +106,7 @@ fn task_offers_in_print() {
         assert_eq!(run.requests.len(), requests.len(), "{name}");
         let definitions = &observed["definitions"];
         let announcement = if definitions["TaskCreate"].is_object() {
-            common::ANNOUNCEMENT.replace("WebFetch", &format!("{}\nWebFetch", TASKS.join("\n")))
+            common::with_tasks(common::ANNOUNCEMENT)
         } else {
             common::ANNOUNCEMENT.to_owned()
         };

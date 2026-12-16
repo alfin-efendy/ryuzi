@@ -267,6 +267,11 @@ fn find(call: &ToolUse, pool: &[ToolSpec], offered: &[ToolSpec]) -> Result<Vec<T
     let mut hits = Vec::new();
     let exact = |name: &str| {
         let name = name.trim_matches(is_whitespace);
+        // KillShell names TaskStop (fixtures/context/bg-output-search-print.json).
+        let name = match name.eq_ignore_ascii_case("KillShell") {
+            true => "TaskStop",
+            false => name,
+        };
         pool.iter()
             .chain(offered)
             .find(|t| t.name.eq_ignore_ascii_case(name))
@@ -449,6 +454,29 @@ mod tests {
                 "{query:?}"
             );
         }
+    }
+
+    /// fixtures/context/bg-output-search-print.json: of the four names, only KillShell selects a
+    /// tool, TaskStop, for a Model the Task tools are not offered to.
+    #[test]
+    fn kill_shell_selects_task_stop() {
+        let pool = TOOLS
+            .into_iter()
+            .filter(|t| deferred(t.name) && !super::super::tasks::is_task(t.name))
+            .collect::<Vec<_>>();
+        let call = ToolUse {
+            id: "id".into(),
+            name: SPEC.name.into(),
+            input: json!({"query":"select:TaskOutput,BashOutput,KillShell,TaskGet"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        };
+        let hits = find(&call, &pool, &[]).unwrap();
+        assert_eq!(
+            hits.iter().map(|t| t.name).collect::<Vec<_>>(),
+            ["TaskStop"]
+        );
     }
 
     /// fixtures/context/tool-search-queries-print.json. Cron tools are test data only.

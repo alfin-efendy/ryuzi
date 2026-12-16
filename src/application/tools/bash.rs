@@ -387,6 +387,73 @@ pub fn summary_of(prompt: &str) -> Option<&str> {
     rest.split_once("</summary>").map(|(summary, _)| summary)
 }
 
+/// TaskStop, which ends a background command the running Session started with Bash: the
+/// comparator's name and input schema, `shell_id` its deprecated spelling of `task_id`
+/// (fixtures/context/bg-select-print.json, expected.definitions.TaskStop; no member is required),
+/// with Ryuzi's own descriptions, whose texts the fixtures do not record.
+pub const STOP: super::ToolSpec = super::ToolSpec {
+    name: "TaskStop",
+    description: "Stops a background command that this session started with Bash and that is \
+                  still running. Give the task ID that the Bash result named when the command \
+                  started.",
+    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"task_id":{"description":"The ID of the background task to stop, as the Bash result named it","type":"string"},"shell_id":{"description":"Deprecated: use task_id instead","type":"string"}},"additionalProperties":false}"#,
+};
+
+/// The task a TaskStop `input` names: its `task_id`, or else its `shell_id`. An input that names
+/// none, or names an empty one, gets the comparator's error text
+/// (fixtures/background/background-task-stop-print.json, bs-stop-empty); one the schema refuses,
+/// a member it does not name or one that is no string, gets none.
+pub fn stop_target(input: &serde_json::Map<String, Value>) -> Result<&str, Option<&'static str>> {
+    if input
+        .iter()
+        .any(|(key, value)| !matches!(key.as_str(), "task_id" | "shell_id") || !value.is_string())
+    {
+        return Err(None);
+    }
+    ["task_id", "shell_id"]
+        .into_iter()
+        .find_map(|key| input.get(key).and_then(Value::as_str))
+        .filter(|id| !id.is_empty())
+        .ok_or(Some(NO_ID))
+}
+
+/// The error a TaskStop input that names no task gets.
+const NO_ID: &str = "Missing required parameter: task_id";
+
+/// The error a TaskStop call gets whose `id` names no background command the Session holds: one
+/// it never started, one that ended, or one it stopped already
+/// (fixtures/background/bg-unknown-stop-print.json, bk-stop-ended-print.json).
+pub fn no_task(id: &str) -> String {
+    format!("No task found with ID: {id}")
+}
+
+/// The result of a TaskStop call that stopped the background command `id`, which ran `command`:
+/// a JSON object as text (fixtures/background/bk-stop-print.json, the fourth request).
+pub fn stopped(id: &str, command: &str) -> String {
+    serde_json::json!({
+        "message": format!("Successfully stopped task: {id} ({command})"),
+        "task_id": id,
+        "task_type": "local_bash",
+        "command": command,
+    })
+    .to_string()
+}
+
+/// What a Session's journal keeps of a TaskStop result `content`: the stopped command's object,
+/// or one of TaskStop's own errors as its text after `Error: `, without the error's tags
+/// (fixtures/background/bk-stop-print.json, bg-unknown-stop-print.json and
+/// background-task-stop-print.json, the journals). Any other result keeps none, as before.
+pub fn stop_record(content: &str, ran: bool) -> Option<Value> {
+    if ran {
+        return serde_json::from_str(content).ok().filter(Value::is_object);
+    }
+    let text = content
+        .strip_prefix("<tool_use_error>")?
+        .strip_suffix("</tool_use_error>")?;
+    (text.starts_with(&no_task("")) || text == NO_ID)
+        .then(|| Value::String(format!("Error: {text}")))
+}
+
 /// The length of `text` in UTF-16 code units, as the comparator's strings count it.
 pub(crate) fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
@@ -677,5 +744,87 @@ mod tests {
         assert_eq!(summary_of("<summary>typed</summary>"), None);
         assert!(started("b1", &file, false).ends_with("use Read on that file path."));
         assert!(started("b1", &file, true).ends_with("such as a server's ready line or port."));
+    }
+
+    /// TaskStop's schema has the recorded members, types and keys, with no required member
+    /// (fixtures/context/bg-select-print.json); its answers and journal values are the recorded
+    /// ones (fixtures/background/bk-stop-print.json, bg-unknown-stop-print.json,
+    /// background-task-stop-print.json).
+    #[test]
+    fn task_stop_has_the_recorded_schema_and_answers() {
+        let recorded: Value = serde_json::from_str(include_str!(
+            "../../../fixtures/context/bg-select-print.json"
+        ))
+        .unwrap();
+        let recorded = &recorded["expected"]["definitions"]["TaskStop"]["input_schema"];
+        let schema: Value = serde_json::from_str(STOP.schema).unwrap();
+        let keys = |value: &Value| {
+            value
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys(&schema), keys(recorded));
+        assert_eq!(schema["$schema"], recorded["$schema"]);
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(keys(&schema["properties"]), keys(&recorded["properties"]));
+        for (name, property) in recorded["properties"].as_object().unwrap() {
+            assert_eq!(
+                schema["properties"][name]["type"], property["type"],
+                "{name}"
+            );
+        }
+        assert_eq!(STOP.name, "TaskStop");
+
+        let input = |text: &str| serde_json::from_str::<serde_json::Map<String, Value>>(text);
+        let target = |text: &str| stop_target(&input(text).unwrap()).map(str::to_owned);
+        assert_eq!(target(r#"{"task_id":"b1"}"#), Ok("b1".into()));
+        assert_eq!(target(r#"{"shell_id":"b2"}"#), Ok("b2".into()));
+        assert_eq!(
+            target(r#"{"task_id":"b1","shell_id":"b2"}"#),
+            Ok("b1".into())
+        );
+        assert_eq!(
+            target(r#"{"task_id":"","shell_id":"b2"}"#),
+            Err(Some(NO_ID))
+        );
+        assert_eq!(
+            target("{}"),
+            Err(Some("Missing required parameter: task_id"))
+        );
+        assert_eq!(target(r#"{"task_id":7}"#), Err(None));
+        assert_eq!(target(r#"{"id":"b1"}"#), Err(None));
+
+        let command = "for i in 1 2 3 4 5 6; do echo TICK_$i; sleep 1; done";
+        let text = stopped("b0123abcd", command);
+        assert_eq!(
+            text,
+            format!(
+                "{{\"message\":\"Successfully stopped task: b0123abcd ({command})\",\"task_id\":\
+                 \"b0123abcd\",\"task_type\":\"local_bash\",\"command\":\"{command}\"}}"
+            )
+        );
+        let journal = stop_record(&text, true).unwrap();
+        assert_eq!(
+            keys(&journal),
+            ["message", "task_id", "task_type", "command"]
+        );
+        let error = |text: &str| format!("<tool_use_error>{text}</tool_use_error>");
+        assert_eq!(
+            stop_record(&error(&no_task("bgunknown01")), false),
+            Some(Value::String(
+                "Error: No task found with ID: bgunknown01".into()
+            ))
+        );
+        assert_eq!(
+            stop_record(&error(NO_ID), false),
+            Some(Value::String(
+                "Error: Missing required parameter: task_id".into()
+            ))
+        );
+        let other = error("Error: No such tool available: TaskStop");
+        assert_eq!(stop_record(&other, false), None);
     }
 }

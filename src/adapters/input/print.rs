@@ -1477,8 +1477,17 @@ fn notification_result(
 }
 
 /// The origin of a Turn a background command's notification started: its kind, its producer and
-/// a random run ID, base-36 milliseconds and 8 hex digits as the comparator writes it.
+/// a random run ID ([`run_id`]).
 fn notification_origin() -> String {
+    object(&[
+        ("kind", string("task-notification")),
+        ("producer", string("session-task")),
+        ("runId", string(&run_id())),
+    ])
+}
+
+/// A random task run ID, base-36 milliseconds and 8 hex digits as the comparator writes it.
+fn run_id() -> String {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_millis());
@@ -1493,11 +1502,7 @@ fn notification_origin() -> String {
         }
     }
     let random = RandomState::new().hash_one(Instant::now()) as u32;
-    object(&[
-        ("kind", string("task-notification")),
-        ("producer", string("session-task")),
-        ("runId", string(&format!("{base36}-{random:08x}"))),
-    ])
+    format!("{base36}-{random:08x}")
 }
 
 /// A result reports this Turn's usage and the run's totals by Model so far.

@@ -633,7 +633,7 @@ fn inexact_rules() {
 const TS_ECHO: &str = "mcp__ts__echo";
 
 /// Ryuzi's print tools with tool search off, in order.
-const NO_TOOL_SEARCH: [&str; 11] = [
+const NO_TOOL_SEARCH: [&str; 12] = [
     "Agent",
     "Bash",
     "Edit",
@@ -642,6 +642,7 @@ const NO_TOOL_SEARCH: [&str; 11] = [
     "NotebookEdit",
     "Read",
     "Skill",
+    "TaskStop",
     "WebFetch",
     "WebSearch",
     "Write",
