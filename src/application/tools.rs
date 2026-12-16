@@ -2238,12 +2238,6 @@ impl<E: Effects> Actions<E> {
         self.judged().cycle_to(mode);
     }
 
-    /// The deny rule's refusal of a change to `path` by `tool`, if one refuses it.
-    fn denies_change(&self, tool: &str, path: &Path) -> Option<Denial> {
-        let judged = self.judged();
-        judged.policy.denies_change(tool, path, &judged.places)
-    }
-
     /// The places calls are judged against now.
     pub fn places(&self) -> Places {
         self.judged().places.clone()
@@ -2268,6 +2262,10 @@ impl<E: Effects> Actions<E> {
 
     pub(crate) fn available(&self, name: &str) -> bool {
         let judged = self.judged();
+        self.available_in(name, &judged)
+    }
+
+    fn available_in(&self, name: &str, judged: &Judgement) -> bool {
         judged.places.root().is_some()
             && TOOLS
                 .iter()
@@ -2293,16 +2291,61 @@ impl<E: Effects> Actions<E> {
     }
 
     fn check_with_rule(&mut self, call: &ToolUse, one_call: bool) -> Check {
+        let snapshot = self.judged().clone();
+        self.check_snapshot(call, one_call, snapshot)
+    }
+
+    fn allow_one_call(
+        &self,
+        judged: &mut Judgement,
+        call: &ToolUse,
+        path: Option<&Path>,
+    ) -> Result<(), permission::HookBlock> {
+        use permission::HookBlock::Ordinary;
+        let places = &judged.places;
+        match (call.name.as_str(), path) {
+            ("Bash", _) => {
+                return judged.policy.allow_hook_shell(
+                    call.text("command").ok_or(Ordinary)?,
+                    places,
+                    self.effects.shell_home(),
+                    |p, d| self.effects.bash_path(p, d),
+                );
+            }
+            ("Read" | "Write" | "Edit" | "NotebookEdit", Some(path)) => {
+                let resolved = self.effects.bash_path(path, false).ok_or(Ordinary)?;
+                let roots = places.hook_roots(|p, d| self.effects.bash_path(p, d))?;
+                if places.holding(path).is_some() != roots.holding(&resolved).is_some() {
+                    return Err(Ordinary);
+                }
+                let write = call.name == "Write" && path == resolved;
+                places.hook_target(path, write)?;
+                places.hook_target(&resolved, write)?;
+            }
+            ("WebFetch" | "WebSearch", _) => {}
+            (name, _) if name.starts_with("mcp__") => {}
+            _ => return Err(Ordinary),
+        }
+        judged.policy.allow(
+            Rule {
+                tool: call.name.clone(),
+                content: None,
+            },
+            Source::Session,
+        );
+        Ok(())
+    }
+
+    fn check_snapshot(&mut self, call: &ToolUse, one_call: bool, mut judged: Judgement) -> Check {
         self.skill_body = None;
         let name = call.name.as_str();
-        let absent =
-            matches!(&self.judged().agents, agent::Scope::Child(names) if !names.contains(&name));
-        if absent || !self.available(name) {
+        let absent = matches!(&judged.agents, agent::Scope::Child(names) if !names.contains(&name));
+        if absent || !self.available_in(name, &judged) {
             let known = !absent
                 && TOOLS.iter().any(|tool| tool.name == name)
-                && (name != agent::SPEC.name || !self.judged().interactive)
-                && (name != plan::SPEC.name || self.judged().interactive)
-                && !(name == "ToolSearch" && self.judged().discovery.disabled);
+                && (name != agent::SPEC.name || !judged.interactive)
+                && (name != plan::SPEC.name || judged.interactive)
+                && !(name == "ToolSearch" && judged.discovery.disabled);
             let text = match known {
                 true => format!(
                     "<tool_use_error>Error: No such tool available: {name}. {name} is disabled \
@@ -2374,7 +2417,6 @@ impl<E: Effects> Actions<E> {
             }
             // Deny before lookup or file I/O. Release the lock while reading the snapshot.
             let catalog = {
-                let judged = self.judged();
                 if judged
                     .policy
                     .skill_rule(permission::Kind::Deny, skill)
@@ -2390,7 +2432,6 @@ impl<E: Effects> Actions<E> {
             });
             let (error, disabled) = match loaded {
                 Ok((command, prompt)) => {
-                    let mut judged = self.judged().clone();
                     if one_call && !prompt.declares_tools {
                         judged.policy.allow(
                             Rule {
@@ -2448,17 +2489,16 @@ impl<E: Effects> Actions<E> {
         }
         let path = call
             .file_path()
-            .map(|path| self.judged().places.resolve(Path::new(path)));
+            .map(|path| judged.places.resolve(Path::new(path)));
         if name == question::SPEC.name {
             return match question::parse(call) {
                 Err(Some(issue)) => refused(issue),
                 Err(None) => invalid(),
-                Ok(_) if self.mode() == Mode::DontAsk => denied(Denial::DontAsk),
+                Ok(_) if judged.shell_mode() == Mode::DontAsk => denied(Denial::DontAsk),
                 Ok(item) => Check::Collect(item),
             };
         }
         if name == plan::SPEC.name {
-            let judged = self.judged().clone();
             if judged.shell_mode() != Mode::Plan {
                 return refused(plan::NOT_IN_PLAN_MODE.into());
             }
@@ -2474,7 +2514,7 @@ impl<E: Effects> Actions<E> {
                 // deny-edit-rule-after-input-checks).
                 let denial = match name {
                     "NotebookEdit" => None,
-                    _ => self.denies_change(name, path),
+                    _ => judged.policy.denies_change(name, path, &judged.places),
                 };
                 if let Some(denial) = denial {
                     return denied(denial);
@@ -2489,123 +2529,141 @@ impl<E: Effects> Actions<E> {
             _ => None,
         };
         self.proposed = change.clone().map(|change| (call.id.clone(), change));
-        // A mode change can arrive while a Turn runs. Use one snapshot for
-        // this decision, its path checks and the offer, then drop it before
-        // waiting for an answer (turn-keys-120x40.json).
-        let mut judged = self.judged().clone();
-        if one_call {
-            // A content wildcard keeps Bash's hidden syntax and path checks.
-            // A whole-tool Bash rule or an exact command would skip some of them.
-            let safe = |path: &Path| {
-                judged.places.hook_target(path)
-                    && self
-                        .effects
-                        .bash_path(path, false)
-                        .is_some_and(|resolved| judged.places.hook_target(&resolved))
-            };
-            let eligible = match (name, path.as_deref()) {
-                ("Write" | "Edit" | "NotebookEdit", Some(path)) => safe(path),
-                ("Bash", _) => call.text("command").is_some_and(|command| {
-                    permission::shell_targets_allowed(command, &judged.places, safe)
-                }),
-                ("WebFetch" | "WebSearch", _) => true,
-                _ => name.starts_with("mcp__"),
-            };
-            if eligible {
-                judged.policy.allow(
-                    Rule {
-                        tool: name.into(),
-                        content: (name == "Bash").then(|| "*".into()),
-                    },
-                    Source::Session,
-                );
-            }
-        }
-        let decide = |call: Call| judged.policy.decide(call, &judged.places);
-        let decision = match (name, call.text("command"), path.as_deref()) {
-            ("Agent", ..) if agent::valid(call) => Decision::Allow(Grant::Mode),
-            (name, ..) if name.starts_with("mcp__") => decide(Call::Mcp(name)),
-            ("ToolSearch", ..) => {
-                if let Err(issue) = tool_search::query(call) {
-                    return refused(issue);
+        // Evaluate the same snapshot before adding a one-call rule. A matching
+        // wildcard can otherwise hide a Workspace grant such as `echo $HOME`.
+        let mut try_hook = one_call;
+        let (decision, blocked) = loop {
+            let decide = |call: Call| judged.policy.decide(call, &judged.places);
+            let decision = match (name, call.text("command"), path.as_deref()) {
+                ("Agent", ..) if agent::valid(call) => Decision::Allow(Grant::Mode),
+                (name, ..) if name.starts_with("mcp__") => decide(Call::Mcp(name)),
+                ("ToolSearch", ..) => {
+                    if let Err(issue) = tool_search::query(call) {
+                        return refused(issue);
+                    }
+                    decide(Call::ToolSearch)
                 }
-                decide(Call::ToolSearch)
-            }
-            ("Bash", Some(command), _) => {
-                let decision = judged.policy.decide_with_paths(
-                    Call::Bash(command),
-                    &judged.places,
-                    judged.shell_mode(),
-                    |path, directory| self.effects.bash_path(path, directory),
-                );
-                if decision == Decision::Allow(Grant::Workspace)
-                    && permission::echoes_home(command)
-                    && self.effects.shell_home().is_some_and(|home| {
-                        Some(home) != judged.places.home.as_deref().and_then(Path::to_str)
-                    })
-                {
-                    return Check::Ask(self.question(
-                        &judged,
-                        call,
-                        Ask::Command(command.into()),
-                        None,
-                    ));
-                }
-                if decision == Decision::Allow(Grant::Mode)
-                    && judged.policy.mode == Mode::AcceptEdits
-                {
-                    if let Some((_, file)) = permission::mkdir_output(command) {
-                        let path = judged.places.resolve(Path::new(file));
-                        if !self.effects.missing_or_regular_file(&path) {
-                            return Check::Ask(self.question(
-                                &judged,
-                                call,
-                                Ask::Command(command.into()),
-                                None,
-                            ));
+                ("Bash", Some(command), _) => {
+                    let decision = judged.policy.decide_with_paths(
+                        Call::Bash(command),
+                        &judged.places,
+                        judged.shell_mode(),
+                        |path, directory| self.effects.bash_path(path, directory),
+                    );
+                    if decision == Decision::Allow(Grant::Workspace)
+                        && permission::echoes_home(command)
+                        && self.effects.shell_home().is_some_and(|home| {
+                            Some(home) != judged.places.home.as_deref().and_then(Path::to_str)
+                        })
+                    {
+                        return Check::Ask(self.question(
+                            &judged,
+                            call,
+                            Ask::Command(command.into()),
+                            None,
+                        ));
+                    }
+                    if decision == Decision::Allow(Grant::Mode)
+                        && judged.policy.mode == Mode::AcceptEdits
+                    {
+                        if let Some((_, file)) = permission::mkdir_output(command) {
+                            let path = judged.places.resolve(Path::new(file));
+                            if !self.effects.missing_or_regular_file(&path) {
+                                return Check::Ask(self.question(
+                                    &judged,
+                                    call,
+                                    Ask::Command(command.into()),
+                                    None,
+                                ));
+                            }
                         }
                     }
+                    decision
                 }
-                decision
-            }
-            ("Write" | "Edit" | "NotebookEdit", _, Some(path)) => {
-                match decide(Call::Edit { tool: name, path }) {
-                    Decision::Ask(Ask::Edit(_))
-                        if name != "NotebookEdit" && self.plan_file(&judged.plan, path, true) =>
-                    {
-                        Decision::Allow(Grant::PlanFile)
-                    }
-                    decision => decision,
-                }
-            }
-            ("Read", _, Some(path)) => {
-                let decision = self.file_read(&judged, path);
-                // validateInput honors a deny rule before rejecting a binary suffix.
-                // No other permission decision may turn this refusal into a question.
-                if decision != Decision::Deny(Denial::Path) {
-                    if let Some(text) = read::binary_error(path) {
-                        return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused);
+                ("Write" | "Edit" | "NotebookEdit", _, Some(path)) => {
+                    match decide(Call::Edit { tool: name, path }) {
+                        Decision::Ask(Ask::Edit(_))
+                            if name != "NotebookEdit"
+                                && self.plan_file(&judged.plan, path, true) =>
+                        {
+                            Decision::Allow(Grant::PlanFile)
+                        }
+                        decision => decision,
                     }
                 }
-                decision
+                ("Read", _, Some(path)) => {
+                    let decision = self.file_read(&judged, path);
+                    // validateInput honors a deny rule before rejecting a binary suffix.
+                    // No other permission decision may turn this refusal into a question.
+                    if decision != Decision::Deny(Denial::Path) {
+                        if let Some(text) = read::binary_error(path) {
+                            return Check::Refuse(
+                                ToolResult::not_run(&call.id, text),
+                                Report::Refused,
+                            );
+                        }
+                    }
+                    decision
+                }
+                ("WebSearch", ..) if web_search::Search::parse(call).is_some() => {
+                    decide(Call::WebSearch)
+                }
+                ("WebFetch", ..) => {
+                    let Some(fetch) = web_fetch::Fetch::parse(call) else {
+                        return invalid();
+                    };
+                    decide(Call::WebFetch(fetch.host()))
+                }
+                ("Glob", ..) if call.text("pattern").is_some() => {
+                    self.read_decision(&judged, &self.glob_target(call).0)
+                }
+                ("Grep", ..) if call.text("pattern").is_some() => {
+                    self.read_decision(&judged, &self.search_target(call))
+                }
+                _ => return invalid(),
+            };
+            if !try_hook || !matches!(decision, Decision::Ask(_) | Decision::Deny(Denial::DontAsk))
+            {
+                break (decision, None);
             }
-            ("WebSearch", ..) if web_search::Search::parse(call).is_some() => {
-                decide(Call::WebSearch)
+            try_hook = false;
+            if let Err(block) = self.allow_one_call(&mut judged, call, path.as_deref()) {
+                break (decision, Some(block));
             }
-            ("WebFetch", ..) => {
-                let Some(fetch) = web_fetch::Fetch::parse(call) else {
-                    return invalid();
-                };
-                decide(Call::WebFetch(fetch.host()))
-            }
-            ("Glob", ..) if call.text("pattern").is_some() => {
-                self.read_decision(&judged, &self.glob_target(call).0)
-            }
-            ("Grep", ..) if call.text("pattern").is_some() => {
-                self.read_decision(&judged, &self.search_target(call))
-            }
-            _ => return invalid(),
         };
+        if !judged.interactive
+            && matches!(name, "Bash" | "Write")
+            && matches!(
+                decision,
+                Decision::Ask(
+                    Ask::Edit(_)
+                        | Ask::Command(_)
+                        | Ask::ShellOutside { .. }
+                        | Ask::ShellPath { .. }
+                        | Ask::ShellFlags(_)
+                        | Ask::ShellTraversal
+                        | Ask::OutsidePipe(_)
+                ) | Decision::Deny(Denial::DontAsk)
+            )
+        {
+            let text = match blocked {
+                Some(permission::HookBlock::Write(path)) => {
+                    Some(unanswered_text(name, &Ask::Edit(path)))
+                }
+                Some(permission::HookBlock::Sensitive(path)) => Some(format!(
+                    "Ryuzi requested permissions to edit {} which is a sensitive file.",
+                    path.display()
+                )),
+                Some(permission::HookBlock::Symlink { path, target }) => Some(format!(
+                    "{} resolves through a symlink to {}, which is outside the allowed working directories",
+                    path.display(), target.display()
+                )),
+                _ => None,
+            };
+            if let Some(text) = text {
+                return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied);
+            }
+        }
         match decision {
             Decision::Allow(grant) => Check::Run(grant),
             Decision::Ask(ask) => Check::Ask(self.question(&judged, call, ask, change)),
@@ -3811,23 +3869,26 @@ pub fn run_with_hooks<E: Effects>(
             let mut tool_record = None;
             let mut discovered = None;
             let mut committing = None;
+            let snapshot = actions.judged().clone();
+            let hook_revision = snapshot.mode_revision;
             let verdict = if cancel.stopped() {
                 None
             } else {
-                let mode = actions.mode();
-                // By reading the comparator's code, not a recording, a hook allow
-                // settles the call before dontAsk turns a question into a refusal.
+                let mode = snapshot.shell_mode();
+                // A hook allow can settle a call before dontAsk refuses it. Plan
+                // keeps the ordinary approval question (ha-dontask and ha-plan,
+                // measurement n98, evidence 70aa0bac).
                 before(call, mode).filter(|v| mode != Mode::Plan || !matches!(v, Verdict::Allow(_)))
             };
-            let child = matches!(actions.judged().agents, agent::Scope::Child(_));
+            let child = matches!(snapshot.agents, agent::Scope::Child(_));
             let mut meta = Meta::Ordinary;
             let mut initial = verdict.as_ref().map(|verdict| {
                 let (decision, details) =
                     hooks::decide(call, Some(verdict), child, |call, allow| {
-                        actions.check_with_rule(call, allow)
+                        actions.check_snapshot(call, allow, snapshot)
                     });
                 meta = details;
-                decision
+                (decision, hook_revision)
             });
             let call = &*call;
             let (answered, report) = loop {
@@ -3836,10 +3897,15 @@ pub fn run_with_hooks<E: Effects>(
                 }
                 // An answer grants this call even if the user has already cycled
                 // again. An automatic decision lasts only until dispatch.
-                let revision = actions.judged().mode_revision;
-                let decision = initial.take().unwrap_or_else(|| actions.check(call));
+                let (decision, revision) = initial.take().unwrap_or_else(|| {
+                    let revision = actions.judged().mode_revision;
+                    (actions.check(call), revision)
+                });
                 let skill_body = actions.skill_body.take();
-                if revision != actions.judged().mode_revision {
+                if revision != actions.judged().mode_revision
+                    && !matches!(verdict, Some(Verdict::Block(_) | Verdict::Ask(_)))
+                {
+                    meta = Meta::Ordinary;
                     continue;
                 }
                 let automatic = matches!(decision, Check::Run(_));
@@ -3923,13 +3989,17 @@ pub fn run_with_hooks<E: Effects>(
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
                         Answer::Unanswerable => {
+                            let ask = match (&verdict, &question.ask) {
+                                (
+                                    Some(Verdict::Allow(_)),
+                                    Ask::ShellOutside { .. } | Ask::OutsidePipe(_),
+                                ) if matches!(meta, Meta::Unanswered) => &Ask::Rule,
+                                (_, ask) => ask,
+                            };
                             break (
-                                ToolResult::not_run(
-                                    &call.id,
-                                    unanswered_text(&call.name, &question.ask),
-                                ),
+                                ToolResult::not_run(&call.id, unanswered_text(&call.name, ask)),
                                 Report::Denied,
-                            )
+                            );
                         }
                         Answer::Yes => Grant::Rule(Source::Session),
                         Answer::YesWith(words) => {
@@ -3960,6 +4030,7 @@ pub fn run_with_hooks<E: Effects>(
                 let plan = {
                     let judged = actions.judged();
                     if automatic && judged.mode_revision != revision {
+                        meta = Meta::Ordinary;
                         continue;
                     }
                     judged.plan.clone()
@@ -4224,11 +4295,7 @@ mod tests {
     ) -> (Vec<String>, ToolUse, Report, Meta) {
         let mut memory = Memory::default();
         let mut actions = Actions::new(policy, places(), &mut memory);
-        let bash = call(
-            "b",
-            "Bash",
-            &serde_json::json!({"command":command}).to_string(),
-        );
+        let bash = hook_command(command);
         let mut replies = [
             reply(vec![Content::ToolUse(bash)], "tool_use"),
             reply(vec![Content::Text("Done".into())], "end_turn"),
@@ -4253,6 +4320,708 @@ mod tests {
         .unwrap();
         let (call, report, meta) = answered.unwrap();
         (memory.commands, call, report, meta)
+    }
+
+    fn hook_command(command: &str) -> ToolUse {
+        call(
+            "b",
+            "Bash",
+            &serde_json::json!({"command":command}).to_string(),
+        )
+    }
+
+    fn hook_outside(command: &str, allowed: bool) {
+        use crate::adapters::output::tools::Local;
+        let root = std::env::current_dir().unwrap().join("src");
+        let outside = root
+            .parent()
+            .unwrap()
+            .join("outside")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let command = command
+            .replace("OUT", &outside)
+            .replace("BACK", &outside.replace('/', "\\"));
+        let call = hook_command(&command);
+        for mode in [Mode::Default, Mode::DontAsk] {
+            let mut policy = Policy::default();
+            policy.mode = mode;
+            let places = Places {
+                working: vec![root.clone()],
+                home: Some(root.parent().unwrap().to_owned()),
+            };
+            let home = places.home.as_deref().unwrap().to_str().unwrap();
+            let local = Local::new(|key| (key == "HOME").then(|| home.to_owned()), false);
+            let mut actions = Actions::new(policy, places, local);
+            let plain = actions.check(&call);
+            let hooked = actions.check_with_rule(&call, true);
+            if allowed && matches!(plain, Check::Run(_)) {
+                assert_eq!(hooked, plain);
+                continue;
+            }
+            assert!(
+                matches!(
+                    (allowed, mode, &hooked),
+                    (true, _, Check::Run(Grant::Rule(Source::Session)))
+                        | (false, Mode::Default, Check::Ask(_))
+                        | (false, Mode::DontAsk, Check::ModeDenied(_))
+                ),
+                "{command} {mode:?}: {hooked:?}"
+            );
+            assert_eq!(actions.check(&call), plain);
+        }
+    }
+
+    #[test]
+    fn hook_shell_targets() {
+        let places = Places {
+            working: vec![std::env::current_dir().unwrap()],
+            home: None,
+        };
+        let local = crate::adapters::output::tools::Local::new(|_| None, false);
+        let allowed = |command| {
+            Policy::default()
+                .allow_hook_shell(command, &places, local.shell_home(), |p, d| {
+                    local.bash_path(p, d)
+                })
+                .is_ok()
+        };
+        for command in [
+            "touch a",
+            "echo cd",
+            "git config key value",
+            "python -c 'pass'",
+        ] {
+            assert!(allowed(command), "{command}");
+        }
+        for command in [
+            "cd .git && touch config",
+            "(cd .git; touch config)",
+            "pushd x",
+            "touch a && popd",
+            "touch .git/config",
+            "tee .env",
+        ] {
+            assert!(!allowed(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn hook_shell_outside() {
+        for command in [
+            "mkdir OUT/new",
+            "touch OUT/file",
+            "rm OUT/file",
+            "rmdir OUT/dir",
+            "cp file OUT/copy",
+            "mv file OUT/moved",
+            "cp OUT/file copy",
+            "mkdir -p OUT/a/b OUT/c && touch OUT/c/file",
+            "mkdir OUT/a | mkdir OUT/b",
+            "rm -rf OUT/dir",
+            "cat OUT/file | ls OUT",
+            "echo hb > OUT/file",
+            "cat 'OUT/a file' >OUT/file",
+            "mkdir OUT/a && cat OUT/a/file",
+        ] {
+            hook_outside(command, true);
+        }
+    }
+
+    // hc-out-a
+    #[test]
+    fn hook_shell_chmod() {
+        hook_outside("chmod 600 OUT/file", true);
+    }
+
+    // hc-out-b, hc-out-c
+    #[test]
+    fn hook_shell_reference() {
+        hook_outside("touch --reference=OUT/file local", true);
+        hook_outside("touch -rOUT/file local", true);
+    }
+
+    // hc-out-d
+    #[test]
+    fn hook_shell_parent() {
+        hook_outside("touch ../outside/file", true);
+        hook_outside("touch OUT/sub/../file", false);
+    }
+
+    #[test]
+    fn hook_shell_named_parent_no_grant() {
+        for command in [
+            "touch sub/../config",
+            "cat sub/../secret.txt",
+            "touch ~/sub/../config",
+            "touch $HOME/sub/../config",
+            "echo -n && touch sub/../config",
+        ] {
+            hook_no_grant(command);
+        }
+    }
+
+    // hc-out-e, hc-out-f
+    #[test]
+    fn hook_shell_home() {
+        hook_outside("touch $HOME/file", true);
+        hook_outside("touch ~/file", true);
+    }
+
+    #[test]
+    fn hook_shell_uncertain_home_no_grant() {
+        for command in ["touch $HOME/config", "rm -rf ~/ws", "touch -c ~/file"] {
+            for home in [None, Some("BASE/project"), Some("BASE/project/ws/.git")] {
+                hook_no_grant_with_home(command, home);
+            }
+        }
+    }
+
+    #[test]
+    fn hook_shell_empty_home_no_grant() {
+        hook_no_grant("chmod 600 ~/");
+        hook_no_grant("touch $HOME/");
+        hook_no_grant("touch ~/.");
+    }
+
+    // hc-out-g, hc-out-h, hc-out-a
+    #[test]
+    fn hook_shell_join() {
+        hook_outside("mkdir OUT/a ; touch OUT/file", true);
+        hook_outside("mkdir OUT/a || touch OUT/file", true);
+        hook_outside("mkdir OUT/a && chmod 600 local", true);
+    }
+
+    // hc-out-i, hc-out-j
+    #[test]
+    fn hook_shell_options() {
+        hook_outside("cp -r file OUT/copy", true);
+        hook_outside("mv -f file OUT/moved", true);
+        hook_outside("cp -r OUT/d OUT/d2", true);
+        hook_outside("mv -f OUT/a OUT/b", true);
+    }
+
+    // hc-out-k, hc-in-d
+    #[test]
+    fn hook_shell_glob() {
+        hook_outside("touch OUT/*", true);
+        hook_outside("touch OUT/*.txt", true);
+        hook_outside("ls *.txt", true);
+        hook_outside("cat OUT/*.txt", false);
+    }
+
+    #[test]
+    fn hook_shell_pattern_no_grant() {
+        for command in [
+            "cat *.txt",
+            "chmod 600 *.txt",
+            "rm *.txt",
+            "rmdir sub/*",
+            "cp sub/* dest",
+            "mv sub/* dest",
+            "mkdir sub/*",
+            "echo hi > *.txt",
+            "cat file 2> *.txt",
+            "rm -f *.txt",
+            "echo -n > *.txt",
+        ] {
+            hook_no_grant(command);
+        }
+    }
+
+    // hc-out-l
+    #[test]
+    fn hook_shell_append() {
+        hook_outside("echo hb >> OUT/file", true);
+    }
+
+    // hc-out-m, hc-in-g
+    #[test]
+    fn hook_shell_stderr() {
+        hook_outside("echo a > OUT/one 2> OUT/two", true);
+        hook_outside("echo one 2>&1", true);
+    }
+
+    // hc-out-o
+    #[test]
+    fn hook_shell_backslashes() {
+        hook_outside("touch 'BACK\\file'", true);
+    }
+
+    // hc-in-b
+    #[test]
+    fn hook_shell_group() {
+        hook_outside("(echo one)", true);
+    }
+
+    // hc-in-c, hc-in-f
+    #[test]
+    fn hook_shell_inside() {
+        hook_outside("cat notes.txt >> log.txt", true);
+        hook_outside("mkdir -v sub", true);
+    }
+
+    #[test]
+    fn hook_shell_rejects_second_redirect() {
+        hook_outside("echo hb > OUT/a > OUT/b", false);
+    }
+
+    #[test]
+    fn hook_shell_rejects_unc() {
+        hook_outside("touch //server/share/file", false);
+    }
+
+    #[test]
+    fn hook_shell_rejects_drive_relative() {
+        hook_outside("touch D:relative", false);
+    }
+
+    #[test]
+    fn hook_shell_rejects_cd() {
+        hook_outside("cd OUT && touch file", false);
+    }
+
+    #[test]
+    fn hook_shell_rejects_here_document() {
+        hook_outside("cat <<'EOF' > OUT/file\nhello\nEOF", false);
+    }
+
+    #[test]
+    fn hook_shell_roots() {
+        let drive = std::env::current_dir().unwrap();
+        let drive = drive
+            .ancestors()
+            .last()
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        hook_no_grant(&format!("rm -rf {drive}"));
+        for command in [
+            "rm -rf BASE/project",
+            "rm -rf BASE/users/home",
+            "rm -rf BASE/users",
+            "rm -rf .",
+            "mv . BASE/outside",
+            "mv . ../x",
+            "rm -rf BASE/outside .",
+            "rmdir BASE/extra",
+            "cp BASE/extra/dir file",
+            "rm -rf alias",
+            "rm -rf /",
+        ] {
+            hook_no_grant(command);
+        }
+    }
+
+    #[test]
+    fn hook_shell_wrapped_tree_root_no_grant() {
+        for command in [
+            "env rm -rf .",
+            "command rm -rf .",
+            "nice mv . BASE/outside",
+            "env rm alias",
+            "command rm BASE/users",
+            "nice mv BASE/users/home dest",
+            "env rmdir BASE/extra/dir",
+            "echo -n && env rm -rf .",
+        ] {
+            hook_no_grant(command);
+        }
+    }
+
+    #[test]
+    fn hook_shell_wildcard_root_no_grant() {
+        hook_no_grant("rm -r .");
+        hook_no_grant("rm -f .");
+        hook_no_grant("sh -c 'rm -rf BASE/users'");
+        hook_no_grant("eval 'rmdir BASE/extra/dir'");
+        hook_no_grant("sh -c 'rm -rf alias'");
+        hook_no_grant("tar --directory=alias -xf a.tar");
+        hook_no_grant("echo -n && tar --directory=protected -xf a.tar");
+    }
+
+    #[test]
+    fn hook_shell_unread_protected_no_grant() {
+        for command in [
+            "echo -n && tee .git/config",
+            "tee --output-error=warn .env",
+            "sed -i s/a/b/ .ryuzi/settings.json",
+            "echo -n && sed -i s/a/b/ .ryuzi/settings.json",
+            "tee --output-error=warn .env > file",
+            "echo -n && tee '.claude/settings.json'",
+            "echo -n && tee --file=.mcp.json",
+            "echo -n && tee x:.ssh/config",
+            "echo -n && tee .vscode/settings.json",
+            "echo -n && tee .idea",
+            "other --file=.env",
+            "other key=.env",
+        ] {
+            hook_no_grant(command);
+        }
+    }
+
+    // No grant leaves the policy and the no-hook decision unchanged in both modes.
+    fn hook_no_grant(command: &str) {
+        hook_no_grant_with_home(command, Some("BASE/users/home"));
+    }
+
+    fn hook_no_grant_with_home(command: &str, home: Option<&str>) {
+        let base = std::env::current_dir().unwrap();
+        let root = base.join("project/ws");
+        let places = Places {
+            working: vec![root.clone(), base.join("extra/dir")],
+            home: Some(base.join("users/home")),
+        };
+        let command = command.replace("BASE", &base.to_string_lossy().replace('\\', "/"));
+        let call = hook_command(&command);
+        for mode in [Mode::Default, Mode::DontAsk] {
+            let mut memory = Memory {
+                shell_home: home.map(|s| s.replace("BASE", &base.to_string_lossy())),
+                folders: places.working.clone(),
+                ..Memory::default()
+            };
+            memory
+                .links
+                .push((root.join("alias"), base.join("project")));
+            memory
+                .links
+                .push((root.join("protected"), root.join(".git/config")));
+            let mut policy = Policy::default();
+            policy.mode = mode;
+            let mut actions = Actions::new(policy, places.clone(), &mut memory);
+            let mut snapshot = actions.judged().clone();
+            let original = snapshot.policy.clone();
+            assert_eq!(
+                actions.allow_one_call(&mut snapshot, &call, None),
+                Err(permission::HookBlock::Ordinary),
+                "{command}"
+            );
+            assert_eq!(snapshot.policy, original);
+            let hooked = actions.check_with_rule(&call, true);
+            assert_eq!(hooked, actions.check(&call), "{command}");
+            assert!(
+                matches!(
+                    (mode, &hooked),
+                    (Mode::Default, Check::Ask(_)) | (Mode::DontAsk, Check::ModeDenied(_))
+                ),
+                "{command} {hooked:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn hook_shell_bounds() {
+        for command in [
+            "rm -rf ~",
+            "rm -rf $HOME/..",
+            "mv -f . BASE/outside",
+            "chmod 600 ../.git/config",
+            "touch ~/.claude/x",
+            "rm -rf BASE/project/*",
+            "touch --reference=.env local",
+            "touch -r.git/config local",
+            "echo x 2> .env",
+        ] {
+            hook_no_grant(command);
+        }
+    }
+
+    #[test]
+    fn hook_shell_protected_operands() {
+        for command in [
+            "chmod 600 .git/config",
+            "chmod 600 .ryuzi/settings.json",
+            "tee .env",
+            "tee .git/config",
+            "tee protected",
+            "cat -n protected",
+            "echo -n && echo x > protected",
+            "cat -n alias",
+        ] {
+            hook_no_grant(command);
+        }
+    }
+
+    #[test]
+    fn hook_shell_read_only() {
+        for command in [
+            "cat BASE/outside/.git/config",
+            "ls BASE/outside/.claude",
+            "echo BASE/outside/.git/config > local",
+        ] {
+            hook_no_grant(command);
+        }
+    }
+
+    #[test]
+    fn hook_shell_crossing() {
+        let base = std::env::current_dir().unwrap();
+        let root = base.join("ws");
+        let link = root.join("hc_link.txt");
+        let target = base.join("outside").join("hc_link_target.txt");
+        let mut memory = Memory::default();
+        memory.folders.push(root.clone());
+        memory.links.push((link.clone(), target.clone()));
+        let places = Places {
+            working: vec![root],
+            home: None,
+        };
+        let shown = link.to_string_lossy().replace('\\', "/");
+        for command in [
+            "touch hc_link.txt".to_string(),
+            format!("touch {shown}"),
+            format!("touch -r{shown} local"),
+            "mv -f hc_link.txt moved".to_owned(),
+            "echo one 2> hc_link.txt".to_owned(),
+        ] {
+            let call = hook_command(&command);
+            let mut actions = Actions::new(Policy::default(), places.clone(), &mut memory);
+            assert!(matches!(actions.check(&call), Check::Ask(_)));
+            // hc-out-p
+            let text = format!("{} resolves through a symlink to {}, which is outside the allowed working directories", link.display(), target.display());
+            assert_eq!(
+                actions.check_with_rule(&call, true),
+                Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
+            );
+            let mut interactive = actions.interactive();
+            assert!(matches!(
+                interactive.check_with_rule(&call, true),
+                Check::Ask(_)
+            ));
+        }
+    }
+
+    #[test]
+    fn hook_shell_dontask_links() {
+        let base = std::env::current_dir().unwrap();
+        let root = base.join("ws");
+        let link = root.join("hc_link.txt");
+        let target = base.join("outside");
+        let mut memory = Memory::default();
+        memory.folders.push(root.clone());
+        memory.links.push((link.clone(), target.clone()));
+        memory
+            .links
+            .push((base.join("incoming"), root.join("file")));
+        let places = Places {
+            working: vec![root],
+            home: None,
+        };
+        let mut policy = Policy::default();
+        policy.mode = Mode::DontAsk;
+        let mut actions = Actions::new(policy, places, &mut memory);
+        // An outgoing link gets no grant and the hc-out-p refusal.
+        let call = hook_command("touch hc_link.txt");
+        let text = format!(
+            "{} resolves through a symlink to {}, which is outside the allowed working directories",
+            link.display(),
+            target.display()
+        );
+        assert!(matches!(actions.check(&call), Check::ModeDenied(_)));
+        assert_eq!(
+            actions.check_with_rule(&call, true),
+            Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
+        );
+        // The wildcard checks the incoming link's spelling and still denies it.
+        let incoming = base.join("incoming").to_string_lossy().replace('\\', "/");
+        let call = hook_command(&format!("touch {incoming}"));
+        let mut snapshot = actions.judged().clone();
+        assert_eq!(actions.allow_one_call(&mut snapshot, &call, None), Ok(()));
+        assert!(matches!(
+            actions.check_with_rule(&call, true),
+            Check::ModeDenied(_)
+        ));
+    }
+
+    #[test]
+    fn hook_shell_incoming() {
+        let base = std::env::current_dir().unwrap();
+        let root = base.join("ws");
+        let mut memory = Memory::default();
+        memory.folders.push(root.clone());
+        memory
+            .links
+            .push((base.join("incoming"), root.join("file")));
+        let places = Places {
+            working: vec![root],
+            home: None,
+        };
+        let mut actions = Actions::new(Policy::default(), places, &mut memory);
+        let incoming = base.join("incoming").to_string_lossy().replace('\\', "/");
+        for name in ["touch", "cat", "ls", "chmod 600"] {
+            let call = hook_command(&format!("{name} {incoming}"));
+            assert!(
+                matches!(actions.check_with_rule(&call, true), Check::Ask(_)),
+                "{name}"
+            );
+        }
+    }
+
+    fn hook_file_blocked(link: &Path, target: &Path, names: &[&str]) {
+        let mut memory = Memory::default();
+        memory.links.push((link.to_owned(), target.to_owned()));
+        let root = std::env::current_dir().unwrap().join("ws");
+        memory.folders.push(root.clone());
+        let places = Places {
+            working: vec![root],
+            home: None,
+        };
+        let actions = Actions::new(Policy::default(), places, &mut memory);
+        for name in names {
+            let mut snapshot = actions.judged().clone();
+            let tool = call("f", name, "{}");
+            assert_eq!(
+                actions.allow_one_call(&mut snapshot, &tool, Some(link)),
+                Err(permission::HookBlock::Ordinary),
+                "{name}"
+            );
+            assert_eq!(snapshot.policy, Policy::default());
+        }
+    }
+
+    #[test]
+    fn hook_file_crossing() {
+        let base = std::env::current_dir().unwrap();
+        let inside = base.join("ws/file");
+        let outside = base.join("outside/file");
+        let names = ["Write", "Edit", "NotebookEdit", "Read"];
+        hook_file_blocked(&inside, &outside, &names);
+        hook_file_blocked(&outside, &inside, &names);
+
+        // A direct spelling can also name the target of a linked Workspace.
+        let mut memory = Memory::default();
+        let root = base.join("ws");
+        let target = base.join("real");
+        memory.folders.push(target.clone());
+        memory.links.push((root.clone(), target.clone()));
+        let places = Places {
+            working: vec![root],
+            home: None,
+        };
+        let actions = Actions::new(Policy::default(), places, &mut memory);
+        let mut snapshot = actions.judged().clone();
+        let tool = call("f", "Write", "{}");
+        assert_eq!(
+            actions.allow_one_call(&mut snapshot, &tool, Some(&target.join("file"))),
+            Err(permission::HookBlock::Ordinary)
+        );
+    }
+
+    #[test]
+    fn hook_file_exception() {
+        let root = std::env::current_dir().unwrap().join("ws");
+        hook_file_blocked(&root.join("file"), &root.join(".env"), &["Write"]);
+        hook_file_blocked(&root.join(".env"), &root.join(".ssh/config"), &["Write"]);
+        hook_file_blocked(&root.join(".ssh/config"), &root.join("file"), &["Write"]);
+    }
+
+    #[test]
+    fn hook_protected_interactive() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        for path in [".ryuzi/settings.json", ".git/config"] {
+            let input = serde_json::json!({"file_path":path,"content":"test"});
+            for call in [
+                hook_command(&format!("touch {path}")),
+                call("w", "Write", &input.to_string()),
+            ] {
+                let snapshot = actions.judged().clone();
+                let plain = actions.check_snapshot(&call, false, snapshot.clone());
+                assert!(matches!(plain, Check::Ask(_)), "{plain:?}");
+                assert_eq!(actions.check_snapshot(&call, true, snapshot), plain);
+            }
+        }
+    }
+
+    #[test]
+    fn hook_shell_protected_link() {
+        let root = std::env::current_dir().unwrap();
+        let outside = root.parent().unwrap().join("outside");
+        let mut memory = Memory::default();
+        memory.folders.extend([root.clone(), outside.clone()]);
+        memory
+            .links
+            .push((outside.join("file"), root.join(".git/config")));
+        let places = Places {
+            working: vec![root],
+            home: None,
+        };
+        let mut actions = Actions::new(Policy::default(), places, &mut memory);
+        let dir = outside.to_string_lossy().replace('\\', "/");
+        // With an unmeasured option the ordinary target check still follows the link.
+        let call = hook_command(&format!("touch -c {dir}/file"));
+        assert!(matches!(
+            actions.check_with_rule(&call, true),
+            Check::Ask(_)
+        ));
+
+        // The measured grammar also checks the implicit destination of cp and mv.
+        for command in [
+            format!("touch {dir}/file"),
+            format!("cp file {dir}"),
+            format!("mv file {dir}"),
+            format!("echo x > {dir}/file"),
+            format!("echo {dir}/file > {dir}/file"),
+        ] {
+            assert!(
+                matches!(
+                    actions.check_with_rule(&hook_command(&command), true),
+                    Check::Refuse(_, Report::Denied)
+                ),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn hook_shell_failed_resolution() {
+        let root = std::env::current_dir().unwrap();
+        let file = root.parent().unwrap().join("outside/file");
+        let mut memory = Memory::default();
+        memory.folders.push(root.clone());
+        memory.unreadable = Some(file.clone());
+        let places = Places {
+            working: vec![root],
+            home: None,
+        };
+        let mut actions = Actions::new(Policy::default(), places, &mut memory);
+        let command = format!("touch {}", file.to_string_lossy().replace('\\', "/"));
+        assert!(!matches!(
+            actions.check_with_rule(&hook_command(&command), true),
+            Check::Run(_)
+        ));
+    }
+
+    #[test]
+    fn hook_mode_change_before_dispatch() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let shared = actions.judgement();
+        let mut replies = [
+            reply(
+                vec![Content::ToolUse(hook_command("mkdir marker"))],
+                "tool_use",
+            ),
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+        ]
+        .into_iter();
+        let turn = run_with_hooks(
+            &mut actions,
+            &[],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, _| Answer::Unanswerable,
+            &mut |step, _| assert!(!matches!(step, Step::Running(_))),
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+            &mut |_, mode| {
+                assert_eq!(mode, Mode::Default);
+                judged(&shared).cycle_to(Mode::Plan);
+                Some(Verdict::Allow(None))
+            },
+        )
+        .unwrap();
+        assert_eq!(turn.denials.len(), 1);
+        assert!(memory.commands.is_empty());
     }
 
     #[test]
@@ -5591,6 +6360,7 @@ mod tests {
     /// while the next command runs.
     #[derive(Default)]
     struct Memory {
+        shell_home: Option<String>,
         shell_result: Option<ShellRun>,
         unreadable: Option<PathBuf>,
         during_bash: Option<Box<dyn FnOnce()>>,
@@ -5608,6 +6378,10 @@ mod tests {
     impl Effects for &mut Memory {
         fn has_shell(&self) -> bool {
             true
+        }
+
+        fn shell_home(&self) -> Option<&str> {
+            self.shell_home.as_deref()
         }
 
         fn bash(

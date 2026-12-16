@@ -17,7 +17,7 @@ pub(super) fn bare_commands(part: &str) -> Vec<String> {
 }
 
 // chunk-rxtat9x4.js, oM. Only the extension ignores case.
-fn name(word: &str) -> &str {
+pub(super) fn name(word: &str) -> &str {
     let file = word.rsplit(['/', '\\']).next().unwrap();
     match file.rsplit_once('.') {
         Some((stem, ext)) if ext.eq_ignore_ascii_case("exe") => stem,

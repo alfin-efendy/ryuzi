@@ -331,11 +331,12 @@ impl PromptHooks for Commands {
                     0 if !output.stdout_cut => tool_answer(&output.stdout, report),
                     _ => Verdict::Pass,
                 };
-                // The one recording of two matching hooks holds no decision
-                // (fixtures/extensions/pretooluse-two-hooks-and-timeout-print.json). Reading
-                // the comparator's code gives block > ask > allow > pass. Only a block stops
-                // the run. The recording shows the hooks started together; Ryuzi still runs
-                // them one after another.
+                // A second allow without updatedInput keeps the first allow's change.
+                // A later ask wins over allow (ha-two-hooks-a and ha-two-hooks-b,
+                // measurement n98, evidence 70aa0bac). The rest of block > ask > allow
+                // > pass and stopping only on block follow a reading of the comparator's
+                // code. Ryuzi runs hooks in sequence. The hooks started together in
+                // fixtures/extensions/pretooluse-two-hooks-and-timeout-print.json.
                 match (&responses.verdict, verdict) {
                     (_, block @ Verdict::Block(_)) => {
                         responses.verdict = Some(block);

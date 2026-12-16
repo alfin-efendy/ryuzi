@@ -1546,6 +1546,894 @@ fn invalid_replacement() {
     assert!(!dirs.workspace.join("marker").exists());
 }
 
+fn ha_allow() -> Value {
+    json!({"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"HA_ALLOW"})
+}
+
+// A nonzero command exit still means Bash ran.
+fn assert_workspace_run(command: &str) {
+    let dirs = FreshDirs::new();
+    fs::write(dirs.workspace.join("notes.txt"), "one\n").unwrap();
+    let input = json!({"command":command});
+    let replay = execute(
+        &dirs,
+        &ha_settings(&dirs, "Bash", &[ha_allow()]),
+        &[("Bash", ID, input.clone())],
+        &[],
+        "json",
+    );
+    stdin(&dirs, &replay, ID, &input);
+    let tool = replay.tool();
+    assert_eq!(tool["tool_use_id"], ID);
+    assert_eq!(replay.result()["permission_denials"], json!([]), "{tool}");
+    assert!(
+        tool["is_error"] == false || tool["content"].as_str().unwrap().starts_with("Exit code "),
+        "{tool}"
+    );
+}
+
+// hc-out-d
+#[test]
+fn hook_outside_parent() {
+    let dirs = FreshDirs::new();
+    hb_bash(&dirs, ID, "touch ../outside.txt".into(), SUCCESS);
+    assert!(dirs.workspace.join("../outside.txt").is_file());
+}
+
+// hc-out-p gets no grant and names both ends of the link in the refusal.
+#[test]
+fn hook_crossing_link_refusal() {
+    let (dirs, outside) = hb_dirs();
+    let target = outside.join("hc_link_target.txt");
+    let link = dirs.workspace.join("hc_link.txt");
+    fs::write(&target, "link-target\n").unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(&target, &link).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let text = format!(
+        "{} resolves through a symlink to {}, which is outside the allowed working directories",
+        link.display(),
+        target.display()
+    );
+    hb_replay(
+        &dirs,
+        &[("Bash", ID, json!({"command":"touch hc_link.txt"}))],
+        &[],
+        &[(json!(text), json!(true))],
+        None,
+    );
+}
+
+#[test]
+fn hook_workspace_stderr() {
+    assert_workspace_run("echo one 2>&1");
+}
+
+#[test]
+fn hook_workspace_glob() {
+    assert_workspace_run("ls *.txt");
+}
+
+#[test]
+fn hook_workspace_variable() {
+    let input = json!({"command":"echo $HOME"});
+    for hooked in [false, true] {
+        let dirs = FreshDirs::new();
+        let settings = if hooked {
+            ha_settings(&dirs, "Bash", &[ha_allow()])
+        } else {
+            json!({})
+        };
+        let replay = execute(
+            &dirs,
+            &settings,
+            &[("Bash", ID, input.clone())],
+            &[],
+            "json",
+        );
+        if hooked {
+            stdin(&dirs, &replay, ID, &input);
+        }
+        let tool = replay.tool();
+        assert_eq!(replay.result()["permission_denials"], json!([]), "{tool}");
+        assert_eq!(tool["is_error"], false, "{tool}");
+    }
+}
+
+#[test]
+fn hook_workspace_sequence() {
+    assert_workspace_run("echo one; echo two");
+}
+
+#[test]
+fn hook_workspace_or() {
+    assert_workspace_run("false || echo two");
+}
+
+#[test]
+fn hook_workspace_subshell() {
+    assert_workspace_run("(echo one)"); // hc-in-b
+}
+
+#[test]
+fn hook_workspace_colon() {
+    assert_workspace_run(r#"echo "fix: thing""#);
+}
+
+#[test]
+fn hook_workspace_url() {
+    assert_workspace_run("echo https://example.com/x");
+}
+
+#[test]
+fn hook_workspace_option() {
+    assert_workspace_run("mkdir -v sub");
+}
+
+#[test]
+fn hook_workspace_append() {
+    assert_workspace_run("cat notes.txt >> log.txt"); // hc-in-c
+}
+
+#[test]
+fn hook_workspace_revision() {
+    assert_workspace_run("git diff HEAD~2");
+}
+
+fn ha_settings(dirs: &FreshDirs, name: &str, answers: &[Value]) -> Value {
+    let handlers: Vec<_> = answers
+        .iter()
+        .enumerate()
+        .map(|(i, answer)| {
+            let output = json!({"hookSpecificOutput":answer});
+            script(
+                dirs,
+                &format!("hook{i}"),
+                &format!("cat >> inputs\necho '{output}'\n"),
+            )
+        })
+        .collect();
+    json!({"hooks":{"PreToolUse":[{"matcher":name,"hooks":handlers}]}})
+}
+
+fn ha_replay(
+    dirs: &FreshDirs,
+    call: (&str, &str, Value),
+    flags: &[&str],
+    answers: &[Value],
+    text: &str,
+    error: Value,
+) {
+    let (name, id, input) = call;
+    let settings = ha_settings(dirs, name, answers);
+    let replay = execute(dirs, &settings, &[(name, id, input.clone())], flags, "json");
+    let inputs = fs::read_to_string(dirs.workspace.join("inputs")).unwrap();
+    assert_eq!(inputs.lines().count(), answers.len());
+    for line in inputs.lines() {
+        let hook: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(hook["tool_input"], input);
+    }
+    assert_eq!(replay.tool()["tool_use_id"], id);
+    assert_eq!(
+        replay.result()["permission_denials"],
+        if error == true {
+            json!([{"tool_name":name,"tool_use_id":id,"tool_input":input}])
+        } else {
+            json!([])
+        }
+    );
+    assert_eq!(replay.tool()["content"], text);
+    if name == "Write" && error.is_null() {
+        assert_eq!(
+            fs::read_to_string(input["file_path"].as_str().unwrap()).unwrap(),
+            input["content"]
+        );
+    }
+    // A null in the reading stands for a member the comparator's request does not carry: the raw
+    // captures of n98 and n100 show no is_error on a file tool's result that ran, false on Bash's.
+    assert_eq!(
+        replay.tool().get("is_error"),
+        (!error.is_null()).then_some(&error)
+    );
+}
+
+// ha-dontask, measurement n98, evidence 70aa0bac
+#[test]
+fn ha_dontask() {
+    let dirs = FreshDirs::new();
+    let control = execute(
+        &dirs,
+        &json!({}),
+        &[(
+            "Bash",
+            "tu_ha_dontask",
+            json!({"command":"mkdir ha_marker"}),
+        )],
+        &["--permission-mode", "dontAsk"],
+        "json",
+    );
+    assert_eq!(control.tool()["content"],"Permission to use Bash has been denied because Ryuzi is running in don't ask mode. You may try other tools that fit the task in an ordinary way, but do not try to get around this denial. If the task cannot be done without this action, stop and tell the user what you were trying to do and why it needs this permission, and let them decide.");
+    assert_eq!(control.tool()["is_error"], true);
+    assert!(!dirs.workspace.join("ha_marker").exists());
+    let dirs = FreshDirs::new();
+    ha_replay(
+        &dirs,
+        (
+            "Bash",
+            "tu_ha_dontask",
+            json!({"command":"mkdir ha_marker"}),
+        ),
+        &["--permission-mode", "dontAsk"],
+        &[ha_allow()],
+        SUCCESS,
+        json!(false),
+    );
+    assert!(dirs.workspace.join("ha_marker").is_dir());
+}
+
+// ha-plan, measurement n98, evidence 70aa0bac
+#[test]
+fn ha_plan() {
+    let dirs = FreshDirs::new();
+    let path = dirs.workspace.join("ha_marker");
+    let text = format!("mkdir in '{}' needs approval. The path is inside the working directories for this session ('{}'), and Ryuzi asks before a shell command creates, changes or removes files there.", path.display(), dirs.workspace.display());
+    ha_replay(
+        &dirs,
+        ("Bash", "tu_ha_plan", json!({"command":"mkdir ha_marker"})),
+        &["--permission-mode", "plan"],
+        &[ha_allow()],
+        &text,
+        json!(true),
+    );
+    assert!(!path.exists());
+}
+
+fn ha_protected(dirs: &FreshDirs, path: &std::path::Path, call: (&str, &str, Value)) {
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    let text = format!(
+        "Ryuzi requested permissions to write to {}, but you haven't granted it yet.",
+        path.display()
+    );
+    ha_replay(dirs, call, &[], &[ha_allow()], &text, json!(true));
+    assert!(!path.exists());
+}
+
+// ha-protected-a, measurement n98, evidence 70aa0bac
+#[test]
+fn ha_protected_a() {
+    let dirs = FreshDirs::new();
+    let path = dirs.workspace.join(".claude").join("settings.json");
+    ha_protected(
+        &dirs,
+        &path,
+        (
+            "Write",
+            "tu_ha_prot_a",
+            json!({"file_path":path,"content":"{}"}),
+        ),
+    );
+}
+
+// ha-protected-b, measurement n98, evidence 70aa0bac
+#[test]
+fn ha_protected_b() {
+    let dirs = FreshDirs::new();
+    let path = dirs.workspace.join(".claude").join("settings.json");
+    ha_protected(
+        &dirs,
+        &path,
+        (
+            "Bash",
+            "tu_ha_prot_b",
+            json!({"command":"touch .claude/settings.json"}),
+        ),
+    );
+}
+
+// ha-outside-a, measurement n98, evidence 70aa0bac
+#[test]
+fn ha_outside_a() {
+    let dirs = FreshDirs::new();
+    let outside = dirs.harness().join("outside");
+    fs::create_dir(&outside).unwrap();
+    let path = outside.join("ha_outside.txt");
+    let text = format!("File created successfully at: {} (file state is current in your context — no need to Read it back)", path.display());
+    ha_replay(
+        &dirs,
+        (
+            "Write",
+            "tu_ha_out_a",
+            json!({"file_path":path,"content":"x"}),
+        ),
+        &[],
+        &[ha_allow()],
+        &text,
+        Value::Null,
+    );
+}
+
+// ha-outside-b, measurement n98, evidence 70aa0bac
+#[test]
+fn ha_outside_b() {
+    let dirs = FreshDirs::new();
+    let outside = dirs.harness().join("outside");
+    fs::create_dir(&outside).unwrap();
+    let path = outside.join("ha_outside_dir");
+    let command = format!("mkdir {}", forward(&path));
+    ha_replay(
+        &dirs,
+        ("Bash", "tu_ha_out_b", json!({"command":command})),
+        &[],
+        &[ha_allow()],
+        SUCCESS,
+        json!(false),
+    );
+    assert!(path.is_dir());
+}
+
+// ha-unread-a, measurement n98, evidence 70aa0bac
+#[test]
+fn ha_unread_a() {
+    let dirs = FreshDirs::new();
+    fs::create_dir(dirs.workspace.join(".claude")).unwrap();
+    // Use Git Bash's Perl for the inline program so the replay needs no machine-specific Python.
+    let command = r#"perl -e 'open F, ">", join("", chr(46),"cl","aude","/","ha_","unread",".txt") or die; print F "x"'"#;
+    ha_replay(
+        &dirs,
+        ("Bash", "tu_ha_unread_a", json!({"command":command})),
+        &[],
+        &[ha_allow()],
+        SUCCESS,
+        json!(false),
+    );
+    assert_eq!(
+        fs::read_to_string(dirs.workspace.join(".claude/ha_unread.txt")).unwrap(),
+        "x"
+    );
+}
+
+// ha-two-hooks-a, measurement n98, evidence 70aa0bac
+#[test]
+fn ha_two_hooks_a() {
+    let dirs = FreshDirs::new();
+    let mut first = ha_allow();
+    first["updatedInput"] = json!({"command":"mkdir ha_changed"});
+    ha_replay(
+        &dirs,
+        ("Bash", "tu_ha_two_a", json!({"command":"mkdir ha_marker"})),
+        &[],
+        &[first, ha_allow()],
+        SUCCESS,
+        json!(false),
+    );
+    assert!(!dirs.workspace.join("ha_marker").exists());
+    assert!(dirs.workspace.join("ha_changed").is_dir());
+}
+
+// ha-two-hooks-b, measurement n98, evidence 70aa0bac
+#[test]
+fn ha_two_hooks_b() {
+    let dirs = FreshDirs::new();
+    let ask = json!({"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"HA_ASK"});
+    ha_replay(
+        &dirs,
+        ("Bash", "tu_ha_two_b", json!({"command":"mkdir ha_marker"})),
+        &[],
+        &[ha_allow(), ask],
+        "HA_ASK",
+        json!(true),
+    );
+    assert!(!dirs.workspace.join("ha_marker").exists());
+}
+
+fn hb_dirs() -> (FreshDirs, std::path::PathBuf) {
+    let dirs = FreshDirs::new();
+    let outside = dirs.harness().join("outside");
+    fs::create_dir(&outside).unwrap();
+    (dirs, outside)
+}
+
+fn hb_replay(
+    dirs: &FreshDirs,
+    calls: &[(&str, &str, Value)],
+    flags: &[&str],
+    expected: &[(Value, Value)],
+    written: Option<(&std::path::Path, &str)>,
+) {
+    let mut allow = ha_allow();
+    allow["permissionDecisionReason"] = json!("HB_ALLOW");
+    let replay = execute(
+        dirs,
+        &ha_settings(dirs, "*", &[allow]),
+        calls,
+        flags,
+        "json",
+    );
+    assert_eq!(replay.bodies.len(), calls.len() + 1);
+    assert_eq!(expected.len(), calls.len());
+    let mut denials = Vec::new();
+    let mut results = Vec::new();
+    for (i, ((name, id, input), (_, error))) in calls.iter().zip(expected).enumerate() {
+        let result = &replay.bodies[i + 1]["messages"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["content"][0];
+        assert_eq!(result["tool_use_id"], *id);
+        results.push((&result["content"], result.get("is_error")));
+        if error == true {
+            denials.push(json!({"tool_name":name,"tool_use_id":id,"tool_input":input}));
+        }
+    }
+    let inputs = fs::read_to_string(dirs.workspace.join("inputs")).unwrap();
+    assert_eq!(inputs.lines().count(), calls.len());
+    if let Some((path, content)) = written {
+        assert_eq!(fs::read_to_string(path).unwrap(), content);
+    }
+    let expected = expected
+        .iter()
+        // A null stands for a member the request does not carry (see ha_replay).
+        .map(|(content, error)| (content, (!error.is_null()).then_some(error)))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        (results, &replay.result()["permission_denials"]),
+        (expected, &json!(denials))
+    );
+}
+
+fn hb_bash(dirs: &FreshDirs, id: &str, command: String, text: &str) {
+    hb_replay(
+        dirs,
+        &[("Bash", id, json!({"command":command}))],
+        &[],
+        &[(json!(text), json!(false))],
+        None,
+    );
+}
+
+// hb-edit, measurement n100, evidence aef15a6b
+#[test]
+fn hb_edit() {
+    let (dirs, outside) = hb_dirs();
+    let path = outside.join("hb_edit.txt");
+    fs::write(&path, "one").unwrap();
+    let text = format!("The file {} has been updated successfully. (file state is current in your context — no need to Read it back)",path.display());
+    hb_replay(
+        &dirs,
+        &[
+            ("Read", "tu_hb_edit_1", json!({"file_path":path})),
+            (
+                "Edit",
+                "tu_hb_edit_2",
+                json!({"file_path":path,"old_string":"one","new_string":"two","replace_all":false}),
+            ),
+        ],
+        &[],
+        &[(json!("1\tone"), Value::Null), (json!(text), Value::Null)],
+        Some((&path, "two")),
+    );
+}
+
+// hb-notebook, measurement n100, evidence aef15a6b
+#[test]
+fn hb_notebook() {
+    let (dirs, outside) = hb_dirs();
+    let path = outside.join("hb.ipynb");
+    let expected = r#"{
+ "cells": [
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "id": "cell-1",
+   "metadata": {},
+   "outputs": [],
+   "source": "x = 2"
+  }
+ ],
+ "metadata": {
+  "kernelspec": {
+   "display_name": "Python 3",
+   "language": "python",
+   "name": "python3"
+  },
+  "language_info": {
+   "name": "python"
+  }
+ },
+ "nbformat": 4,
+ "nbformat_minor": 5
+}"#;
+    fs::write(&path, expected.replace("x = 2", "x = 1")).unwrap();
+    hb_replay(
+        &dirs,
+        &[
+            ("Read", "tu_hb_nb_1", json!({"file_path":path})),
+            (
+                "NotebookEdit",
+                "tu_hb_nb_2",
+                json!({"notebook_path":path,"cell_id":"cell-1","new_source":"x = 2","cell_type":"code","edit_mode":"replace"}),
+            ),
+        ],
+        &[],
+        &[
+            // The comparator gives this Read's result as one text block; Ryuzi gives the text
+            // (identity note of fixtures/authorization/notebook-edit-more-print.json).
+            (
+                json!("<cell id=\"cell-1\">x = 1</cell id=\"cell-1\">"),
+                Value::Null,
+            ),
+            (json!("Updated cell cell-1 with x = 2"), Value::Null),
+        ],
+        Some((&path, expected)),
+    );
+}
+
+// hb-file-commands-a, measurement n100, evidence aef15a6b
+#[test]
+fn hb_file_commands_a() {
+    let (dirs, outside) = hb_dirs();
+    hb_bash(
+        &dirs,
+        "tu_hb_fc_a",
+        format!("touch {}/hb_touch.txt", forward(&outside)),
+        SUCCESS,
+    );
+    assert_eq!(
+        fs::read_to_string(outside.join("hb_touch.txt")).unwrap(),
+        ""
+    );
+}
+
+// hb-file-commands-b, measurement n100, evidence aef15a6b
+#[test]
+fn hb_file_commands_b() {
+    let (dirs, outside) = hb_dirs();
+    let path = outside.join("hb_rm.txt");
+    fs::write(&path, "remove").unwrap();
+    hb_bash(
+        &dirs,
+        "tu_hb_fc_b",
+        format!("rm {}/hb_rm.txt", forward(&outside)),
+        SUCCESS,
+    );
+    assert!(!path.exists());
+}
+
+// hb-file-commands-c, measurement n100, evidence aef15a6b
+#[test]
+fn hb_file_commands_c() {
+    let (dirs, outside) = hb_dirs();
+    let path = outside.join("hb_rmdir");
+    fs::create_dir(&path).unwrap();
+    hb_bash(
+        &dirs,
+        "tu_hb_fc_c",
+        format!("rmdir {}/hb_rmdir", forward(&outside)),
+        SUCCESS,
+    );
+    assert!(!path.exists());
+}
+
+// hb-file-commands-d, measurement n100, evidence aef15a6b
+#[test]
+fn hb_file_commands_d() {
+    let (dirs, outside) = hb_dirs();
+    let path = outside.join("hb_mv.txt");
+    let source = dirs.workspace.join("hb_mv.txt");
+    fs::write(&source, "mv-src").unwrap();
+    hb_bash(
+        &dirs,
+        "tu_hb_fc_d",
+        format!("mv hb_mv.txt {}/hb_mv.txt", forward(&outside)),
+        SUCCESS,
+    );
+    assert!(!source.exists());
+    assert_eq!(fs::read_to_string(path).unwrap(), "mv-src");
+}
+
+// hb-file-commands-e, measurement n100, evidence aef15a6b
+#[test]
+fn hb_file_commands_e() {
+    let (dirs, outside) = hb_dirs();
+    let path = outside.join("hb_cp.txt");
+    let source = dirs.workspace.join("hb_cp.txt");
+    fs::write(&source, "cp-src").unwrap();
+    hb_bash(
+        &dirs,
+        "tu_hb_fc_e",
+        format!("cp hb_cp.txt {}/hb_cp.txt", forward(&outside)),
+        SUCCESS,
+    );
+    assert_eq!(fs::read_to_string(source).unwrap(), "cp-src");
+    assert_eq!(fs::read_to_string(path).unwrap(), "cp-src");
+}
+
+// hb-file-commands-f, measurement n100, evidence aef15a6b
+#[test]
+fn hb_file_commands_f() {
+    let (dirs, outside) = hb_dirs();
+    let path = outside.join("hb_src.txt");
+    fs::write(&path, "outside-src").unwrap();
+    hb_bash(
+        &dirs,
+        "tu_hb_fc_f",
+        format!("cp {}/hb_src.txt hb_copy.txt", forward(&outside)),
+        SUCCESS,
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), "outside-src");
+    assert_eq!(
+        fs::read_to_string(dirs.workspace.join("hb_copy.txt")).unwrap(),
+        "outside-src"
+    );
+}
+
+// hb-shapes-a, measurement n100, evidence aef15a6b
+#[test]
+fn hb_shapes_a() {
+    let (dirs, outside) = hb_dirs();
+    hb_bash(
+        &dirs,
+        "tu_hb_sh_a",
+        format!("mkdir -p {}/hb_p/child", forward(&outside)),
+        SUCCESS,
+    );
+    assert!(outside.join("hb_p/child").is_dir());
+}
+
+// hb-shapes-b, measurement n100, evidence aef15a6b
+#[test]
+fn hb_shapes_b() {
+    let (dirs, outside) = hb_dirs();
+    hb_bash(
+        &dirs,
+        "tu_hb_sh_b",
+        format!("mkdir {0}/hb_two_a {0}/hb_two_b", forward(&outside)),
+        SUCCESS,
+    );
+    assert!(outside.join("hb_two_a").is_dir());
+    assert!(outside.join("hb_two_b").is_dir());
+}
+
+// hb-shapes-c, measurement n100, evidence aef15a6b
+#[test]
+fn hb_shapes_c() {
+    let (dirs, outside) = hb_dirs();
+    let path = outside.join("hb_and");
+    hb_bash(
+        &dirs,
+        "tu_hb_sh_c",
+        format!(
+            "mkdir {0}/hb_and && touch {0}/hb_and/note.txt",
+            forward(&outside)
+        ),
+        SUCCESS,
+    );
+    assert!(path.is_dir());
+    assert_eq!(fs::read_to_string(path.join("note.txt")).unwrap(), "");
+}
+
+// hb-shapes-d, measurement n100, evidence aef15a6b
+#[test]
+fn hb_shapes_d() {
+    let (dirs, outside) = hb_dirs();
+    hb_bash(
+        &dirs,
+        "tu_hb_sh_d",
+        format!(
+            "mkdir {0}/hb_pipe_a | mkdir {0}/hb_pipe_b",
+            forward(&outside)
+        ),
+        SUCCESS,
+    );
+    assert!(outside.join("hb_pipe_a").is_dir());
+    assert!(outside.join("hb_pipe_b").is_dir());
+}
+
+// hb-shapes-e, measurement n100, evidence aef15a6b
+#[test]
+fn hb_shapes_e() {
+    let (dirs, outside) = hb_dirs();
+    let path = outside.join("hb_rf");
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("inside.txt"), "inside").unwrap();
+    hb_bash(
+        &dirs,
+        "tu_hb_sh_e",
+        format!("rm -rf {}/hb_rf", forward(&outside)),
+        SUCCESS,
+    );
+    assert!(!path.exists());
+    assert!(!path.join("inside.txt").exists());
+}
+
+// hb-other-commands-a, measurement n100, evidence aef15a6b
+#[test]
+#[ignore = "cd stays outside the hook grant and Ryuzi's Bash does not write the shell cwd reset line"]
+fn hb_other_commands_a() {
+    let (dirs, outside) = hb_dirs();
+    hb_bash(
+        &dirs,
+        "tu_hb_oc_a",
+        format!("cd {} && touch hb_cd.txt", forward(&outside)),
+        &format!("Shell cwd was reset to {}", dirs.workspace.display()),
+    );
+    assert_eq!(fs::read_to_string(outside.join("hb_cd.txt")).unwrap(), "");
+}
+
+// hb-other-commands-b, measurement n100, evidence aef15a6b
+#[test]
+fn hb_other_commands_b() {
+    let (dirs, outside) = hb_dirs();
+    hb_bash(
+        &dirs,
+        "tu_hb_oc_b",
+        format!("echo hb > {}/hb_redirect.txt", forward(&outside)),
+        SUCCESS,
+    );
+    assert_eq!(
+        fs::read_to_string(outside.join("hb_redirect.txt")).unwrap(),
+        "hb\n"
+    );
+}
+
+// hb-other-commands-c, measurement n100, evidence aef15a6b
+#[test]
+fn hb_other_commands_c() {
+    let (dirs, outside) = hb_dirs();
+    let path = outside.join("hb_src.txt");
+    fs::write(&path, "outside-text").unwrap();
+    hb_bash(
+        &dirs,
+        "tu_hb_oc_c",
+        format!("cat {}/hb_src.txt", forward(&outside)),
+        "outside-text",
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), "outside-text");
+}
+
+// hb-other-commands-d, measurement n100, evidence aef15a6b
+#[test]
+fn hb_other_commands_d() {
+    let (dirs, outside) = hb_dirs();
+    hb_bash(
+        &dirs,
+        "tu_hb_oc_d",
+        format!("ls {}", forward(&outside)),
+        SUCCESS,
+    );
+    assert!(outside.is_dir());
+    assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
+}
+
+// hb-dontask-and, measurement n100, evidence aef15a6b
+#[test]
+fn hb_dontask_and() {
+    let (dirs, outside) = hb_dirs();
+    let path = outside.join("hb_da");
+    let command = format!("mkdir {0} && touch {0}/note.txt", forward(&path));
+    hb_replay(
+        &dirs,
+        &[("Bash", "tu_hb_da", json!({"command":command}))],
+        &["--permission-mode", "dontAsk"],
+        &[(json!(SUCCESS), json!(false))],
+        None,
+    );
+    assert!(path.is_dir());
+    assert_eq!(fs::read_to_string(path.join("note.txt")).unwrap(), "");
+}
+
+#[derive(PartialEq)]
+enum ProtectedResult {
+    Sensitive,
+    Permission,
+    Created,
+}
+
+use ProtectedResult::{Created, Permission, Sensitive};
+
+fn hb_protected(id: &str, relative: &str, outside: bool, outcome: ProtectedResult) {
+    let (dirs, other) = hb_dirs();
+    let root = if outside { &other } else { &dirs.workspace };
+    let path = root.join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let call = if outside && relative == ".git/config" {
+        (
+            "Bash",
+            id,
+            json!({"command":format!("touch {}",forward(&path))}),
+        )
+    } else {
+        (
+            "Write",
+            id,
+            json!({"file_path":path,"content":if outside {"{}"} else {"x"}}),
+        )
+    };
+    let shown = path.display();
+    let (text,error) = match outcome {
+        Sensitive => (format!("Ryuzi requested permissions to edit {shown} which is a sensitive file."),json!(true)),
+        Permission => (format!("Ryuzi requested permissions to write to {shown}, but you haven't granted it yet."),json!(true)),
+        Created => (format!("File created successfully at: {shown} (file state is current in your context — no need to Read it back)"),Value::Null),
+    };
+    let written = (outcome == Created).then_some((path.as_path(), "x"));
+    hb_replay(&dirs, &[call], &[], &[(json!(text), error)], written);
+    if outcome != Created {
+        assert!(!path.exists());
+    }
+}
+
+// hb-protected-inside-a, measurement n100, evidence aef15a6b
+#[test]
+fn hb_protected_inside_a() {
+    hb_protected("tu_hb_pi_a", ".git/config", false, Sensitive);
+}
+
+// hb-protected-inside-b, measurement n100, evidence aef15a6b
+#[test]
+fn hb_protected_inside_b() {
+    hb_protected("tu_hb_pi_b", ".vscode/settings.json", false, Sensitive);
+}
+
+// hb-protected-inside-c, measurement n100, evidence aef15a6b
+#[test]
+fn hb_protected_inside_c() {
+    hb_protected("tu_hb_pi_c", ".idea/hb.xml", false, Sensitive);
+}
+
+// hb-protected-inside-d, measurement n100, evidence aef15a6b
+#[test]
+fn hb_protected_inside_d() {
+    hb_protected("tu_hb_pi_d", ".mcp.json", false, Sensitive);
+}
+
+// hb-protected-inside-e, measurement n100, evidence aef15a6b
+#[test]
+fn hb_protected_inside_e() {
+    hb_protected("tu_hb_pi_e", ".env", false, Created);
+}
+
+// hb-protected-inside-f, measurement n100, evidence aef15a6b
+#[test]
+fn hb_protected_inside_f() {
+    hb_protected("tu_hb_pi_f", ".ssh/config", false, Created);
+}
+
+// hb-protected-inside-g, measurement n100, evidence aef15a6b
+#[test]
+fn hb_protected_inside_g() {
+    hb_protected("tu_hb_pi_g", ".claude/commands/hb.md", false, Permission);
+}
+
+// hb-protected-inside-h, measurement n100, evidence aef15a6b
+#[test]
+fn hb_protected_inside_h() {
+    hb_protected(
+        "tu_hb_pi_h",
+        ".claude/settings.local.json",
+        false,
+        Permission,
+    );
+}
+
+// hb-protected-outside-a, measurement n100, evidence aef15a6b
+#[test]
+fn hb_protected_outside_a() {
+    hb_protected("tu_hb_po_a", ".claude/settings.json", true, Permission);
+}
+
+// hb-protected-outside-b, measurement n100, evidence aef15a6b
+#[test]
+fn hb_protected_outside_b() {
+    hb_protected("tu_hb_po_b", ".git/config", true, Sensitive);
+}
+
+// hb-protected-outside-c, measurement n100, evidence aef15a6b
+#[test]
+fn hb_protected_outside_c() {
+    hb_protected("tu_hb_po_c", ".vscode/settings.json", true, Sensitive);
+}
+
 fn restricted(name: &str, input: Value, flags: &[&str]) {
     let dirs = FreshDirs::new();
     let mut settings = config(&dirs, &answer("allow"));
@@ -1555,16 +2443,11 @@ fn restricted(name: &str, input: Value, flags: &[&str]) {
     assert_eq!(replay.tool()["is_error"], true);
     assert!(!dirs.workspace.join("marker").exists());
     assert!(!dirs.workspace.join(".ryuzi/settings.json").exists());
-    assert!(!dirs
-        .workspace
-        .parent()
-        .unwrap()
-        .join("outside-marker")
-        .exists());
+    assert!(!dirs.harness().join(".ryuzi").exists());
 }
 #[test]
-fn workspace() {
-    restricted("Bash", json!({"command":"mkdir ../outside-marker"}), &[])
+fn outside_protected_shell_path() {
+    restricted("Bash", json!({"command":"mkdir ../.ryuzi"}), &[])
 }
 #[test]
 fn protected_shell_path() {
@@ -1607,7 +2490,12 @@ fn plan() {
 }
 #[test]
 fn redirect() {
-    restricted("Bash", json!({"command":"echo one > marker"}), &[])
+    let dirs = FreshDirs::new();
+    hb_bash(&dirs, ID, "echo one > marker".into(), SUCCESS);
+    assert_eq!(
+        fs::read_to_string(dirs.workspace.join("marker")).unwrap(),
+        "one\n"
+    );
 }
 
 fn agent(matcher: &str, action: &str) {
