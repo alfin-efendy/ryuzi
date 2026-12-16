@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::{Error, StdioConfig};
-use crate::adapters::output::{profile, tools};
+use crate::adapters::output::{plugins, profile, tools};
 use crate::domain::plugin::Plugin;
 use crate::domain::secret;
 #[cfg(windows)]
@@ -147,13 +147,16 @@ impl StdioConfig {
             .join(format!("{}-inline", plugin.name));
         let root = profile::project_key(&plugin.root);
         let data = profile::project_key(&data);
-        let mut config = self.expanded(|name| match name {
-            "RYUZI_PLUGIN_ROOT" => Some(root.clone()),
-            "RYUZI_PLUGIN_DATA" => Some(data.clone()),
-            _ => env::var(name).ok(),
+        let paths = plugins::environment(&root, &data);
+        let mut config = self.expanded(|name| {
+            paths
+                .iter()
+                .find_map(|&(key, value)| (key == name).then(|| value.to_owned()))
+                .or_else(|| env::var(name).ok())
         })?;
-        config.env.insert("RYUZI_PLUGIN_ROOT".into(), root);
-        config.env.insert("RYUZI_PLUGIN_DATA".into(), data);
+        for (key, value) in paths {
+            config.env.insert(key.into(), value.into());
+        }
         Ok(config)
     }
 
@@ -401,6 +404,49 @@ mod tests {
 
     use super::*;
     use crate::adapters::output::{mcp::Peer, process, profile::tests::Scratch};
+
+    #[test]
+    fn plugin_paths_expand_under_both_names() {
+        let plugin = Plugin {
+            name: "probe".into(),
+            source: crate::domain::plugin::Source::Inline,
+            root: "plugin folder".into(),
+            version: None,
+            commands: vec![],
+            agents: vec![],
+            hooks: 0,
+            servers: 1,
+            enabled: Default::default(),
+        };
+        let entry = StdioConfig {
+            command: "${CLAUDE_PLUGIN_ROOT}/server".into(),
+            args: vec![
+                "${CLAUDE_PLUGIN_DATA}".into(),
+                "${RYUZI_PLUGIN_ROOT}".into(),
+            ],
+            env: [(
+                "TEST".into(),
+                "${CLAUDE_PLUGIN_ROOT}:${RYUZI_PLUGIN_DATA}".into(),
+            )]
+            .into(),
+        };
+        let config = entry.launch_config(Some(&plugin)).unwrap();
+        let data = profile::project_key(
+            &profile::data_dir()
+                .unwrap()
+                .join("plugins/data/probe-inline"),
+        );
+        assert_eq!(config.command, "plugin folder/server");
+        assert_eq!(config.args, [data.as_str(), "plugin folder"]);
+        assert_eq!(config.env["TEST"], format!("plugin folder:{data}"));
+        for prefix in ["RYUZI", "CLAUDE"] {
+            assert_eq!(
+                config.env[&format!("{prefix}_PLUGIN_ROOT")],
+                "plugin folder"
+            );
+            assert_eq!(config.env[&format!("{prefix}_PLUGIN_DATA")], data);
+        }
+    }
 
     #[test]
     fn configuration_expands_arguments_and_environment() {

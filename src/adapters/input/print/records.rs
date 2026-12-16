@@ -99,6 +99,19 @@ impl Records {
         }
         // Only init's tool names are sorted. The deferred list follows server order.
         tools[builtins..].sort();
+        let catalog = actions.skill_catalog();
+        let mut skills = Vec::new();
+        let mut slash_commands = Vec::new();
+        if let Some(catalog) = &catalog {
+            for (name, file) in catalog.prompt_files() {
+                if file.skill {
+                    skills.push(name);
+                }
+                if file.user_invocable {
+                    slash_commands.push(name);
+                }
+            }
+        }
         let errors = self
             .plugin_errors
             .iter()
@@ -112,13 +125,13 @@ impl Records {
             ("mcp_servers", Value::Array(servers).to_string()),
             ("model", string(&self.model)),
             ("permissionMode", string(self.mode.name())),
-            ("slash_commands", empty()),
+            ("slash_commands", json!(slash_commands).to_string()),
             ("terminal_slash_commands", empty()),
             ("apiKeySource", string(key_source)),
             ("claude_code_version", string(env!("CARGO_PKG_VERSION"))),
             ("output_style", string("default")),
             ("agents", empty()),
-            ("skills", empty()),
+            ("skills", json!(skills).to_string()),
             ("plugins", self.plugins.clone()),
         ]
         .into_iter()

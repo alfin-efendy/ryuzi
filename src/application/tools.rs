@@ -2291,6 +2291,14 @@ impl<E: Effects> Actions<E> {
         self.judged().offered(shell)
     }
 
+    /// The active catalog, including skills discovered since launch.
+    pub fn skill_catalog(&self) -> Option<Arc<Catalog>> {
+        self.judged()
+            .skills
+            .as_ref()
+            .map(|(catalog, _)| catalog.clone())
+    }
+
     /// The built-in tools an init record lists, independent of any request's Model.
     pub fn listed(&self) -> Vec<ToolSpec> {
         let shell = self.effects.has_shell();

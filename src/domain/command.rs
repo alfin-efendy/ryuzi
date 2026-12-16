@@ -457,6 +457,13 @@ impl Catalog {
         self.discovered = 0;
     }
 
+    /// Contributed prompts in registration order, after name precedence.
+    pub fn prompt_files(&self) -> impl Iterator<Item = (&str, &PromptFile)> {
+        self.all
+            .iter()
+            .filter_map(|command| Some((command.name.as_str(), command.file.as_ref()?)))
+    }
+
     /// Directory skills after name precedence, including those hidden from the menu.
     pub fn skills(&self) -> impl Iterator<Item = &Command> {
         self.all

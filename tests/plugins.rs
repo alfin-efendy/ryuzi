@@ -152,7 +152,16 @@ fn plugin_dir_lists_the_plugin_in_system_init() {
     assert_eq!(records.stderr, "");
     assert_eq!(records.code, Some(0), "{}", records.stdout);
     let init = records.init();
-    let measured = &fixture["cases"][1]["expect"]["init"]["plugins"][0];
+    let registration = &fixture["cases"][1]["expect"]["init"];
+    let measured = &registration["plugins"][0];
+    assert_eq!(
+        init["slash_commands"].array(),
+        &registration["slash_commandsStart"].array()[1..3]
+    );
+    assert_eq!(
+        init["skills"].array(),
+        &registration["skillsStart"].array()[1..2]
+    );
     let path = dirs.workspace.join("c10-plugin");
     assert_eq!(
         init["plugins"],
@@ -180,6 +189,160 @@ fn plugin_dir_lists_the_plugin_in_system_init() {
     assert!(!dirs.workspace.join("hook-ran").exists());
 }
 
+#[test]
+fn manifest_folder_fallback_and_precedence() {
+    let dirs = FreshDirs::new();
+    for folder in ["fallback", "both"] {
+        let root = dirs.workspace.join(folder);
+        fs::create_dir_all(root.join(".claude-plugin")).unwrap();
+        fs::write(
+            root.join(".claude-plugin/plugin.json"),
+            r#"{"name":"original"}"#,
+        )
+        .unwrap();
+    }
+    write_plugin(&dirs.workspace.join("both"), "valid");
+    let (_, records) =
+        text_and_stream_json(&dirs, &["--plugin-dir", "fallback", "--plugin-dir", "both"]);
+    let init = records.init();
+    assert_eq!(init["plugins"][0]["source"].str(), "original@inline");
+    assert_eq!(init["plugins"][1]["source"].str(), "c10-plugin@inline");
+    assert_eq!(init.get("plugin_errors"), None);
+}
+
+#[test]
+fn marketplace_and_install_read_fallback_manifests() {
+    let dirs = FreshDirs::new();
+    write_market(&dirs.workspace);
+    set_version(&dirs, Some("2.3.4"));
+    let market = dirs.workspace.join("c10-market");
+    for dir in [&market, &market.join("plugins/c10-plugin")] {
+        fs::rename(dir.join(".ryuzi-plugin"), dir.join(".claude-plugin")).unwrap();
+    }
+    cli(&dirs, &ADD, &[]);
+    cli(&dirs, &INSTALL, &[]);
+    let installed = plugin_file(&dirs, "installed_plugins.json");
+    assert_eq!(
+        installed["plugins"]["c10-plugin@c10-market"][0]["version"].str(),
+        "2.3.4"
+    );
+}
+
+#[test]
+fn invalid_manifests_contribute_nothing() {
+    let fixture = common::fixture("extensions/plugin-dir-manifest-errors-print.json");
+    let files = &fixture["contributions"]["manifest-encoding"];
+    let measured = &fixture["cases"][6]["expect"]["init"]["plugin_errors"];
+    let dirs = FreshDirs::new();
+    let mut args = vec!["-p", PROMPT, "--output-format", "stream-json", "--verbose"];
+    for folder in ["enc-10", "enc-11", "enc-12", "directory"] {
+        let root = dirs.workspace.join(folder);
+        write_plugin(&root, "valid");
+        fs::rename(root.join(".ryuzi-plugin"), root.join(".claude-plugin")).unwrap();
+        fs::create_dir(root.join(".ryuzi-plugin")).unwrap();
+        let manifest = root.join(".ryuzi-plugin/plugin.json");
+        if folder == "directory" {
+            fs::create_dir(manifest).unwrap();
+        } else {
+            let key = format!("{folder}/.claude-plugin/plugin.json");
+            fs::write(manifest, files[key.as_str()].str()).unwrap();
+        }
+        fs::write(
+            root.join("hooks/hooks.json"),
+            r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo ran >> hook-ran"}]}]}}"#,
+        ).unwrap();
+        args.extend(["--plugin-dir", folder]);
+    }
+    let records = Print::new(&dirs, &args);
+    assert!(!dirs.workspace.join("hook-ran").exists());
+    let init = records.init();
+    for field in ["plugins", "skills", "slash_commands"] {
+        assert!(init[field].array().is_empty(), "{field}");
+    }
+    let errors = init["plugin_errors"].array();
+    assert_eq!(errors.len(), 4);
+    for (i, error) in errors.iter().enumerate() {
+        assert_eq!(error["plugin"].str(), format!("inline[{i}]"));
+        assert_eq!(error["type"].str(), "generic-error");
+        if i < 3 {
+            assert!(error["message"]
+                .str()
+                .ends_with(measured[i + 3]["message"]["detail"].str()));
+        }
+    }
+}
+
+#[test]
+fn disabling_slash_commands_keeps_only_plugin_metadata() {
+    let dirs = FreshDirs::new();
+    write_plugin(&dirs.workspace.join("c10-plugin"), "valid");
+    let records = Print::new(
+        &dirs,
+        &[
+            "-p",
+            PROMPT,
+            "--plugin-dir",
+            "./c10-plugin",
+            "--disable-slash-commands",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ],
+    );
+    let init = records.init();
+    assert_eq!(init["plugins"][0]["source"].str(), "c10-plugin@inline");
+    assert!(init["skills"].array().is_empty());
+    assert!(init["slash_commands"].array().is_empty());
+    assert!(!records.bodies[0].contains("c10-plugin:hello:"));
+}
+
+/// Manifest identity follows plugin-dir-manifest-errors-print.json (manifest-encoding).
+/// The mock exercises Ryuzi's qualified Skill call after the recorded registration.
+#[test]
+fn qualified_plugin_skill_loads_from_its_directory() {
+    let dirs = FreshDirs::new();
+    let root = dirs.workspace.join("enc-01");
+    write_plugin(&root, "valid");
+    fs::write(
+        root.join(".ryuzi-plugin/plugin.json"),
+        r#"{"name":"enc-01-base","version":"1.0.0"}"#,
+    )
+    .unwrap();
+    let queue = dirs.harness().join("skill.sse");
+    fs::write(
+        &queue,
+        common::mock::tool_use_script(
+            "msg_skill",
+            "load",
+            "Skill",
+            r#"{"skill":"enc-01-base:c10-plugin-skill"}"#,
+        ),
+    )
+    .unwrap();
+    let mock =
+        MockProvider::start_with(dirs.harness(), &["--queue-events", queue.to_str().unwrap()]);
+    let mut cmd = command(&dirs, &["-p", PROMPT, "--plugin-dir", "./enc-01"]);
+    let output = run(cmd.env("ANTHROPIC_BASE_URL", mock.base_url()));
+    assert!(output.status.success(), "{output:?}");
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    let first = Json::parse(requests[0]["bodyUtf8"].str());
+    let listing = first["messages"][1]["content"][0]["text"].str();
+    assert!(listing.contains("- enc-01-base:hello: (enc-01-base) Say hello from the C10 plugin"));
+    assert!(listing.contains(
+        "- enc-01-base:c10-plugin-skill: (enc-01-base) C10 plugin skill for registration checks"
+    ));
+    let next = Json::parse(requests[1]["bodyUtf8"].str());
+    let base = root.join("skills").join("c10-plugin-skill");
+    assert_eq!(
+        next["messages"][3]["content"][1]["text"].str(),
+        format!(
+            "Base directory for this skill: {}\n\nAnswer with the words c10 plugin skill.\n",
+            base.display()
+        )
+    );
+}
+
 /// plugin-dir-print.json, cases 'invalid manifest, text' and 'invalid manifest, stream-json': a
 /// manifest that is not valid JSON loads nothing of the plugin and says so only in system/init's
 /// plugin_errors, after plugins and before capabilities; the turn proceeds.
@@ -200,6 +363,8 @@ fn an_invalid_manifest_is_reported_only_in_plugin_errors() {
     assert_eq!(records.code, Some(0), "{}", records.stdout);
     let init = records.init();
     assert_eq!(init["plugins"], Json::Array(Vec::new()));
+    assert!(init["skills"].array().is_empty());
+    assert!(init["slash_commands"].array().is_empty());
     // The message shows the Workspace's path by the display rule (runs of spaces as one, a cut
     // at 500 UTF-16 units), which src/domain/plugin.rs checks; here the measured words around
     // it are compared, so the test root's letters and length do not decide the outcome.
@@ -262,6 +427,8 @@ fn enabled_plugins_false_unloads_a_plugin_dir_plugin() {
         assert_eq!(records.stderr, "", "{file}");
         let init = records.init();
         assert_eq!(init["plugins"], Json::Array(Vec::new()), "{file}");
+        assert!(init["skills"].array().is_empty());
+        assert!(init["slash_commands"].array().is_empty());
         assert_eq!(init.get("plugin_errors"), None, "{file}");
         assert!(plugin_entries(&dirs).is_empty(), "{file}");
     }
@@ -549,6 +716,12 @@ fn an_untrusted_workspace_withholds_the_hooks_and_servers_of_a_plugin_it_enables
             server,
         )
         .unwrap();
+        // Exercise the event print mode runs for inline plugins, too (ADR 0052).
+        let hooks = dirs
+            .workspace
+            .join("c10-market/plugins/c10-plugin/hooks/hooks.json");
+        let contents = fs::read_to_string(&hooks).unwrap();
+        fs::write(hooks, contents.replace("UserPromptSubmit", "SessionStart")).unwrap();
         if !user_enables {
             let file = dirs.dir("config").join("settings.json");
             let settings = fs::read_to_string(&file).unwrap();

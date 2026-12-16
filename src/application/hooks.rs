@@ -223,6 +223,9 @@ pub fn check(
                 format!("{STARTUP}{text}")
             }
             Context::Success(text) => format!("{SUCCESS}{text}"),
+            Context::Additional(text) if matches!(input.hook, Hook::SessionStart) => {
+                format!("{STARTUP_ADDITIONAL}{text}")
+            }
             Context::Additional(text) => format!("{ADDITIONAL}{text}"),
         })
         .collect::<Vec<_>>();
@@ -230,6 +233,7 @@ pub fn check(
 }
 
 const STARTUP: &str = "SessionStart:startup hook success: ";
+const STARTUP_ADDITIONAL: &str = "SessionStart hook additional context: ";
 const SUCCESS: &str = "UserPromptSubmit hook success: ";
 const ADDITIONAL: &str = "UserPromptSubmit hook additional context: ";
 
@@ -243,7 +247,7 @@ pub fn in_environment(messages: &mut Vec<Message>, environment: &mut String) {
         return;
     };
     if let Some(Message::System(text)) = messages.get(first + 1) {
-        if text.starts_with(STARTUP) {
+        if text.starts_with(STARTUP) || text.starts_with(STARTUP_ADDITIONAL) {
             environment.insert_str(0, &format!("{text}\n\n"));
             messages.remove(first + 1);
         }

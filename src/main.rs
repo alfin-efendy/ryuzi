@@ -182,8 +182,11 @@ fn main() -> ExitCode {
                 local.filter(|_| !options.permissions.accepts_grants(Source::Local, trusted));
             let (project_env, mut notices) =
                 print_settings(&workspace, &key, trusted, ignored_local);
+            // The plugins are read without running anything; an untrusted Workspace's own
+            // settings do not start the hooks and servers of a plugin only they enable (ADR 0052).
+            let plugins = plugins::load(&workspace, &options.plugin_dirs, trusted);
             let (hooks, withheld) =
-                adapters::output::hooks::Commands::for_print(&workspace, trusted);
+                adapters::output::hooks::Commands::for_print(&workspace, trusted, &plugins);
             for (file, count) in withheld {
                 notices.push(print::withheld_hooks(
                     file,
@@ -192,9 +195,6 @@ fn main() -> ExitCode {
                     &state_file().display().to_string(),
                 ));
             }
-            // The plugins are read without running anything; an untrusted Workspace's own
-            // settings do not start the hooks and servers of a plugin only they enable (ADR 0052).
-            let plugins = plugins::load(&workspace, &options.plugin_dirs);
             if !trusted {
                 notices.extend(print::withheld_plugin_notices(
                     &plugins.plugins,

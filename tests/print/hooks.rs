@@ -595,6 +595,329 @@ fn startup(handlers: Value) -> Value {
     json!({"hooks":{"SessionStart":[{"hooks":handlers}]}})
 }
 
+fn exec_bash() -> &'static str {
+    [
+        r"C:\Program Files\Git\bin\bash.exe",
+        r"C:\Program Files (x86)\Git\bin\bash.exe",
+        "/bin/bash",
+        "/usr/bin/bash",
+    ]
+    .into_iter()
+    .find(|path| std::path::Path::new(path).is_file())
+    .unwrap()
+}
+
+#[test]
+fn exec_plugin_events() {
+    let dirs = FreshDirs::new();
+    let root = dirs.workspace.join("plugin $folder");
+    super::common::plugin::write_plugin(&root, "valid");
+    let literal = "one \"arg\" with '$HOME' `tick`; * ~";
+    let handler = json!({"type":"command","command":exec_bash(),"timeout":5,"args":[
+        "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh", literal, "",
+        "${RYUZI_PLUGIN_ROOT}", "${CLAUDE_PLUGIN_DATA}:${RYUZI_PLUGIN_DATA}", "${RYUZI_PROJECT_DIR}"
+    ]});
+    let config = json!({"hooks":{
+        "SessionStart":[{"matcher":"startup|clear|compact","hooks":[handler]}],
+        "UserPromptSubmit":[{"hooks":[handler]}],
+        "PreToolUse":[{"matcher":"Bash","hooks":[handler]}],
+        "PostToolUse":[{"matcher":"Bash","hooks":[handler]}]
+    }});
+    fs::write(root.join("hooks/hooks.json"), config.to_string()).unwrap();
+    fs::write(
+        root.join("hooks/session-start.sh"),
+        r#"set -e
+test "$#" = 5
+test "$3" = "$CLAUDE_PLUGIN_ROOT"
+test "$4" = "$RYUZI_PLUGIN_DATA:$CLAUDE_PLUGIN_DATA"
+test "$5" = "$RYUZI_PROJECT_DIR"
+printf '%s\n' "$@" > args
+read -r input
+echo "$input" >> events
+if test -n "$RYUZI_ENV_FILE"; then echo EXEC_CONTEXT; fi
+"#,
+    )
+    .unwrap();
+    let replay = pre_tool::run(
+        &dirs,
+        &json!({}),
+        &[
+            "--plugin-dir",
+            "./plugin $folder",
+            "--allowedTools",
+            "Bash(mkdir marker)",
+        ],
+    );
+    assert_start(&replay.bodies[0], "EXEC_CONTEXT");
+    let data = forward(&dirs.dir("config").join("plugins/data/c10-plugin-inline"));
+    assert_eq!(
+        fs::read_to_string(dirs.workspace.join("args")).unwrap(),
+        format!(
+            "{literal}\n\n{}\n{data}:{data}\n{}\n",
+            forward(&root),
+            forward(&dirs.workspace)
+        )
+    );
+    let events = lines(&fs::read_to_string(dirs.workspace.join("events")).unwrap());
+    assert_eq!(
+        events
+            .iter()
+            .map(|input| &input["hook_event_name"])
+            .collect::<Vec<_>>(),
+        [
+            "SessionStart",
+            "UserPromptSubmit",
+            "PreToolUse",
+            "PostToolUse"
+        ]
+    );
+}
+
+#[test]
+fn exec_settings_and_invalid_args() {
+    let dirs = FreshDirs::new();
+    let mut handlers = Vec::new();
+    for args in [json!(null), json!("text"), json!(["valid", false])] {
+        handlers.push(json!({"type":"command","command":"echo invalid > ran","args":args}));
+    }
+    handlers.push(json!({"type":"command","command":"printf",
+        "args":["%s", "${CLAUDE_PLUGIN_ROOT} ${HOME} $HOME ~"]}));
+    user(&dirs, &settings(json!(handlers)));
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    let mut cmd = dirs.command(STREAM);
+    #[cfg(windows)]
+    let bin = std::path::Path::new(exec_bash())
+        .ancestors()
+        .nth(2)
+        .unwrap()
+        .join("usr/bin");
+    #[cfg(not(windows))]
+    let bin = "/usr/bin:/bin";
+    cmd.arg(INCLUDE)
+        .env("PATH", bin)
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_BASE_URL", mock.base_url());
+    let output = feed(&mut cmd, "");
+    assert!(output.status.success(), "{output:?}");
+    let records = lines(&String::from_utf8(output.stdout).unwrap());
+    pair(
+        &records,
+        "UserPromptSubmit",
+        "${CLAUDE_PLUGIN_ROOT} ${HOME} $HOME ~",
+        "",
+        0,
+        "success",
+    );
+    reply(&records[2..], "Mock reply.");
+    check(
+        &requests(mock, 1)[0],
+        PROMPT,
+        "\n\nUserPromptSubmit hook success: ${CLAUDE_PLUGIN_ROOT} ${HOME} $HOME ~",
+    );
+    assert!(!dirs.workspace.join("ran").exists());
+}
+
+#[test]
+fn exec_missing() {
+    let dirs = FreshDirs::new();
+    user(
+        &dirs,
+        &settings(json!([{"type":"command","command":"c10-no-such-command","args":[]}])),
+    );
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    let records = stream(&dirs, &mock, true);
+    pair(
+        &records,
+        "UserPromptSubmit",
+        "",
+        "c10-no-such-command: command not found\n",
+        127,
+        "error",
+    );
+    reply(&records[2..], "Mock reply.");
+    check(&requests(mock, 1)[0], PROMPT, "");
+}
+
+/// plugin-dir-agents-hooks-mcp-print.json (registration, stream-json) and
+/// plugin-dir-hook-data-print.json (hook-data-timing).
+fn inline_start(dirs: &FreshDirs, extra: &[&str]) -> (Vec<Value>, Value) {
+    let root = dirs.workspace.join("plugin folder");
+    super::common::plugin::write_plugin(&root, "valid");
+    let handler =
+        json!({"type":"command","command":r#"bash "${CLAUDE_PLUGIN_ROOT}/hooks/start.sh""#});
+    fs::write(
+        root.join("hooks/hooks.json"),
+        startup(json!([handler])).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        root.join("hooks/start.sh"),
+        r#"cat >> start.stdin
+test -d "$RYUZI_PLUGIN_DATA" || exit 1
+test "$CLAUDE_PLUGIN_ROOT" = "$RYUZI_PLUGIN_ROOT" || exit 1
+test "$CLAUDE_PLUGIN_DATA" = "$RYUZI_PLUGIN_DATA" || exit 1
+printf '%s\n' "$RYUZI" "$RYUZI_ENTRYPOINT" "$RYUZI_PROJECT_DIR" "$RYUZI_PLUGIN_ROOT" "$RYUZI_PLUGIN_DATA" "$RYUZI_ENV_FILE" >> start.env
+echo 'c10 PluginSessionStart stdout line'
+echo 'c10 PluginSessionStart stderr line' >&2
+"#,
+    )
+    .unwrap();
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    let mut args = STREAM.to_vec();
+    args.extend(["--plugin-dir", "./plugin folder"]);
+    args.extend_from_slice(extra);
+    let records = lines(&print(dirs, &mock, &args));
+    (records, requests(mock, 1).remove(0))
+}
+
+#[test]
+fn inline_session_start_precedes_init() {
+    let dirs = FreshDirs::new();
+    let (records, body) = inline_start(&dirs, &[]);
+    successful_pair(&records, "SessionStart", "Plugin");
+    reply(&records[2..], "Mock reply.");
+    assert_start(&body, "c10 PluginSessionStart stdout line");
+    assert!(!body.to_string().contains("stderr line"));
+    let session = records[2]["session_id"].as_str().unwrap();
+    let input = fs::read_to_string(dirs.workspace.join("start.stdin")).unwrap();
+    let stdin: Value = serde_json::from_str(&input).unwrap();
+    let transcript = stdin["transcript_path"].as_str().unwrap();
+    assert!(transcript.ends_with(&format!("{session}.jsonl")));
+    let expected = json!({"session_id":session, "transcript_path":transcript,
+        "cwd":dirs.workspace, "hook_event_name":"SessionStart", "source":"startup"});
+    assert_eq!(input, format!("{expected}\n"));
+    let config = dirs.dir("config");
+    let file = config
+        .join("session-env")
+        .join(session)
+        .join("sessionstart-hook-0.sh");
+    assert_eq!(
+        fs::read_to_string(dirs.workspace.join("start.env")).unwrap(),
+        format!(
+            "1\nsdk-cli\n{}\n{}\n{}\n{}\n",
+            forward(&dirs.workspace),
+            forward(&dirs.workspace.join("plugin folder")),
+            forward(&config.join("plugins/data/c10-plugin-inline")),
+            file.display()
+        )
+    );
+}
+
+/// Repeated flags have not been measured against the comparator.
+#[test]
+fn repeated_inline_directory_runs_once() {
+    let dirs = FreshDirs::new();
+    let (records, body) = inline_start(&dirs, &["--plugin-dir", "plugin folder"]);
+    successful_pair(&records, "SessionStart", "Plugin");
+    reply(&records[2..], "Mock reply.");
+    assert_eq!(records[2]["plugins"].as_array().unwrap().len(), 1);
+    assert_start(&body, "c10 PluginSessionStart stdout line");
+}
+
+/// session-start-json-context-and-exit2-print.json, hs-json-context.
+#[test]
+fn session_start_json_context_opens_request_one() {
+    for inline in [false, true] {
+        let dirs = FreshDirs::new();
+        let handler = script(
+            &dirs,
+            "context",
+            r#"echo '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"HS_JSON_CONTEXT"}}'"#,
+        );
+        let settings = startup(json!([handler]));
+        let mut args = vec!["-p", PROMPT];
+        if inline {
+            let hooks = dirs.workspace.join("p/hooks");
+            fs::create_dir_all(&hooks).unwrap();
+            fs::write(hooks.join("hooks.json"), settings.to_string()).unwrap();
+            args.extend(["--plugin-dir", "p"]);
+        } else {
+            user(&dirs, &settings);
+        }
+        let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+        print(&dirs, &mock, &args);
+        let body = requests(mock, 1).remove(0);
+        let system = &body["messages"][1];
+        assert_eq!(system["role"], "system");
+        let text = system["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with(
+            "SessionStart hook additional context: HS_JSON_CONTEXT\n\n# Environment\n"
+        ));
+        assert_eq!(body.to_string().matches("HS_JSON_CONTEXT").count(), 1);
+    }
+}
+
+/// enabled-plugins-and-disable-all-hooks-print.json, both --plugin-dir cases.
+#[test]
+fn inline_session_start_respects_settings() {
+    let off = json!({"enabledPlugins":{"c10-plugin@inline":false}});
+    let on = json!({"enabledPlugins":{"c10-plugin@inline":true}});
+    let disabled = json!({"disableAllHooks":true});
+    // A trusted project's true overrides the user's false. The first row below
+    // repeats the same settings without trust.
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    user(&dirs, &off);
+    fs::create_dir_all(dirs.workspace.join(".ryuzi")).unwrap();
+    fs::write(dirs.workspace.join(".ryuzi/settings.json"), on.to_string()).unwrap();
+    let (records, body) = inline_start(&dirs, &[]);
+    successful_pair(&records, "SessionStart", "Plugin");
+    reply(&records[2..], "Mock reply.");
+    assert_start(&body, "c10 PluginSessionStart stdout line");
+
+    for (personal, project, local, trusted, loaded) in [
+        (Some(&off), Some(&on), None, false, false),
+        (Some(&off), None, Some(&on), false, false),
+        (None, Some(&off), Some(&on), false, false),
+        (Some(&disabled), None, None, false, true),
+        (Some(&off), None, None, false, false),
+        (None, Some(&off), None, false, false),
+        (None, None, Some(&off), false, false),
+        (None, Some(&disabled), None, true, true),
+        (None, None, Some(&disabled), true, true),
+    ] {
+        let dirs = FreshDirs::new();
+        if trusted {
+            fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        }
+        if let Some(settings) = personal {
+            user(&dirs, settings);
+        }
+        for (file, settings) in [("settings.json", project), ("settings.local.json", local)] {
+            if let Some(settings) = settings {
+                let folder = dirs.workspace.join(".ryuzi");
+                fs::create_dir_all(&folder).unwrap();
+                fs::write(folder.join(file), settings.to_string()).unwrap();
+            }
+        }
+        let (records, body) = inline_start(&dirs, &[]);
+        reply(&records, "Mock reply.");
+        assert_eq!(
+            records[0]["plugins"].as_array().unwrap().len(),
+            usize::from(loaded)
+        );
+        assert_eq!(body.to_string().contains("c10-plugin:hello:"), loaded);
+        let skill = "c10-plugin:c10-plugin-skill";
+        assert_eq!(
+            records[0]["skills"],
+            if loaded { json!([skill]) } else { json!([]) }
+        );
+        assert_eq!(
+            records[0]["slash_commands"],
+            if loaded {
+                json!(["c10-plugin:hello", skill])
+            } else {
+                json!([])
+            }
+        );
+        assert!(!body.to_string().contains("PluginSessionStart"));
+        assert!(!dirs.workspace.join("start.stdin").exists());
+        assert!(!dirs.dir("config").join("plugins/data").exists());
+    }
+}
+
 fn both(dirs: &FreshDirs, tag: &str) {
     let mut config = json!({"hooks":{}});
     for event in ["SessionStart", "UserPromptSubmit"] {
@@ -917,7 +1240,11 @@ fn print_hook_startup_matchers_and_disable() {
         "Startup",
         " startup",
         null,
-        1
+        1,
+        "startup|clear|compact",
+        "resume|clear|compact",
+        "start.*",
+        "start"
     ])
     .as_array()
     .unwrap()
@@ -939,7 +1266,7 @@ fn print_hook_startup_matchers_and_disable() {
     requests(mock, 2);
     assert_eq!(
         fs::read_to_string(dirs.workspace.join("ran")).unwrap(),
-        "absent\n0\n1\n2\n"
+        "absent\n0\n1\n2\n4\n9\n11\n"
     );
 }
 
@@ -1021,13 +1348,13 @@ fn print_hook_startup_once_for_stream_input() {
 }
 
 #[test]
-fn print_hook_startup_ignores_json_and_failures() {
+fn print_hook_startup_ignores_wrong_event_invalid_json_and_failures() {
     let dirs = FreshDirs::new();
     let handlers = [
         script(
             &dirs,
             "json",
-            r#"echo ' {"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"discard"}}'"#,
+            r#"echo ' {"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"discard"}}'"#,
         ),
         script(&dirs, "array", "echo '[discard'"),
         script(&dirs, "one", "echo discard\necho bad >&2\nexit 1"),
@@ -1062,12 +1389,25 @@ fn print_hook_startup_ignores_json_and_failures() {
 
 #[test]
 fn print_hook_startup_timeout_ends_sleeping_child() {
+    startup_timeout(false);
+}
+
+#[test]
+fn exec_timeout_ends_sleeping_child() {
+    startup_timeout(true);
+}
+
+fn startup_timeout(exec: bool) {
     let dirs = FreshDirs::new();
     let mut handler = script(
         &dirs,
         "start-sleep",
         "(echo started > child; sleep 3; echo survived > survivor) &\nsleep 8\necho done > parent",
     );
+    if exec {
+        handler["command"] = json!(exec_bash());
+        handler["args"] = json!([forward(&dirs.harness().join("start-sleep.sh"))]);
+    }
     handler["timeout"] = json!(2);
     user(&dirs, &startup(json!([handler])));
     let mock = MockProvider::start(dirs.harness(), "Mock reply.");

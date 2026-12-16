@@ -166,7 +166,7 @@ impl Panel {
             if here && !failed.contains(key.as_str()) {
                 let source = Source::Market(market.to_owned());
                 self.installed
-                    .push(if plugin::enabled(&enabled, &source, key).is_some() {
+                    .push(if plugin::enabled(&enabled, &source, key, true).is_some() {
                         name.to_owned()
                     } else {
                         format!("{name} (disabled)")

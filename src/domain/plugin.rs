@@ -104,9 +104,20 @@ pub type EnabledPlugins = [(Scope, Vec<(String, bool)>)];
 /// The `enabledPlugins` value that decides `key`, with the file it comes from: the local file's,
 /// else the project file's, else the user file's.
 pub fn deciding(values: &EnabledPlugins, key: &str) -> Option<(Scope, bool)> {
+    deciding_with(values, key, true)
+}
+
+fn deciding_with(
+    values: &EnabledPlugins,
+    key: &str,
+    allow_workspace_true: bool,
+) -> Option<(Scope, bool)> {
     [Scope::Local, Scope::Project, Scope::User]
         .into_iter()
-        .find_map(|scope| Some((scope, value(values, scope, key)?)))
+        .find_map(|scope| {
+            let on = value(values, scope, key)?;
+            (allow_workspace_true || scope == Scope::User || !on).then_some((scope, on))
+        })
 }
 
 fn value(values: &EnabledPlugins, scope: Scope, key: &str) -> Option<bool> {
@@ -116,9 +127,15 @@ fn value(values: &EnabledPlugins, scope: Scope, key: &str) -> Option<bool> {
 }
 
 /// Whether a launch loads the plugin `key` from `source`, and what enables it: a `--plugin-dir`
-/// plugin loads unless the deciding value is false, an installed one only when it is true.
-pub fn enabled(values: &EnabledPlugins, source: &Source, key: &str) -> Option<Enabled> {
-    let deciding = deciding(values, key);
+/// plugin loads unless the deciding value is false. Skip a project or local true for an
+/// inline plugin in an untrusted Workspace (ADR 0052). An installed plugin needs a true.
+pub fn enabled(
+    values: &EnabledPlugins,
+    source: &Source,
+    key: &str,
+    trusted: bool,
+) -> Option<Enabled> {
+    let deciding = deciding_with(values, key, trusted || *source != Source::Inline);
     let loads = match source {
         Source::Inline => deciding.is_none_or(|(_, on)| on),
         Source::Market(_) => deciding.is_some_and(|(_, on)| on),
@@ -146,6 +163,38 @@ pub fn hides_failure(values: &EnabledPlugins, key: &str, inside_workspace: bool)
             Some((scope, *on))
         });
     matches!(deciding, Some((scope, false)) if !inside_workspace || scope != Scope::Project)
+}
+
+/// Check the manifest before registering any contribution (manifest-encoding, enc-10 to enc-12).
+pub fn validate_manifest(manifest: &serde_json::Value) -> Result<(), String> {
+    let Some(fields) = manifest.as_object() else {
+        return Err(format!(
+            "Invalid input: expected object, received {}",
+            market::received(manifest)
+        ));
+    };
+    for key in ["name", "version", "description"] {
+        let Some(value) = fields.get(key) else {
+            continue;
+        };
+        let Some(text) = value.as_str() else {
+            return Err(format!(
+                "{key}: Invalid input: expected string, received {}",
+                market::received(value)
+            ));
+        };
+        if key == "name" && !name::is_plugin_name(text) {
+            let reason = if text.is_empty() {
+                "Plugin must have a name"
+            } else if text.contains(' ') {
+                "Plugin name cannot contain spaces"
+            } else {
+                "Plugin name cannot contain control or bidirectional-formatting characters"
+            };
+            return Err(format!("name: {reason}"));
+        }
+    }
+    Ok(())
 }
 
 /// What kind of failure a plugin_errors entry reports.
@@ -202,10 +251,14 @@ impl Failure {
             "Plugin {name} has a corrupt manifest file at {manifest}.\n\n\
              JSON parse error: JSON Parse error: {detail}"
         );
+        Self::load(plugin, &text, root)
+    }
+
+    pub fn load(plugin: String, text: &str, root: PathBuf) -> Failure {
         Failure {
             plugin,
             kind: FailureKind::Generic,
-            message: format!("Failed to load plugin: {}", shown(&text, SHOWN)),
+            message: format!("Failed to load plugin: {}", shown(text, SHOWN)),
             path: root,
         }
     }
@@ -398,35 +451,81 @@ mod tests {
     }
 
     #[test]
-    fn an_installed_plugin_needs_a_true_and_an_inline_one_no_false() {
+    fn an_installed_plugin_needs_a_true_and_an_inline_one_defaults_to_on() {
         let market = Source::Market("c10-market".into());
-        assert_eq!(enabled(&values(None, None, None), &market, KEY), None);
+        assert_eq!(enabled(&values(None, None, None), &market, KEY, true), None);
         assert_eq!(
-            enabled(&values(Some(true), Some(false), None), &market, KEY),
+            enabled(&values(Some(true), Some(false), None), &market, KEY, true),
             None
         );
         assert_eq!(
-            enabled(&values(Some(true), Some(true), None), &market, KEY),
+            enabled(&values(Some(true), Some(true), None), &market, KEY, true),
             Some(Enabled {
                 by: Some(Scope::Project),
                 by_user: true
             })
         );
         assert_eq!(
-            enabled(&values(None, None, None), &Source::Inline, KEY),
+            enabled(&values(None, None, None), &Source::Inline, KEY, true),
             Some(Enabled::default())
         );
         assert_eq!(
-            enabled(&values(None, None, Some(false)), &Source::Inline, KEY),
+            enabled(&values(None, None, Some(false)), &Source::Inline, KEY, true),
             None
         );
+    }
+
+    #[test]
+    fn inline_plugin_precedence_depends_on_workspace_trust() {
+        let off = Some(false);
+        let on = Some(true);
+        // Only these trusted rows differ from round 2's "any false" rule:
+        // (off, on, None), (off, None, on), (off, on, on), and (any user, off, on).
+        for (user, project, local, trusted, untrusted) in [
+            (None, None, None, true, true),
+            (None, None, off, false, false),
+            (None, None, on, true, true),
+            (None, off, None, false, false),
+            (None, off, off, false, false),
+            (None, off, on, true, false),
+            (None, on, None, true, true),
+            (None, on, off, false, false),
+            (None, on, on, true, true),
+            (off, None, None, false, false),
+            (off, None, off, false, false),
+            (off, None, on, true, false),
+            (off, off, None, false, false),
+            (off, off, off, false, false),
+            (off, off, on, true, false),
+            (off, on, None, true, false),
+            (off, on, off, false, false),
+            (off, on, on, true, false),
+            (on, None, None, true, true),
+            (on, None, off, false, false),
+            (on, None, on, true, true),
+            (on, off, None, false, false),
+            (on, off, off, false, false),
+            (on, off, on, true, false),
+            (on, on, None, true, true),
+            (on, on, off, false, false),
+            (on, on, on, true, true),
+        ] {
+            let settings = values(user, project, local);
+            for (trusted, loaded) in [(true, trusted), (false, untrusted)] {
+                assert_eq!(
+                    enabled(&settings, &Source::Inline, KEY, trusted).is_some(),
+                    loaded,
+                    "{settings:?} trusted={trusted}"
+                );
+            }
+        }
     }
 
     /// ADR 0052: withheld only when no true in the user's file enables the plugin.
     #[test]
     fn only_a_workspace_file_alone_withholds_a_marketplace_plugin() {
         let withheld = |source: Source, user, project, local| {
-            let enabled = enabled(&values(user, project, local), &source, KEY)?;
+            let enabled = enabled(&values(user, project, local), &source, KEY, false)?;
             let plugin = Plugin {
                 name: "c10-plugin".into(),
                 source,

@@ -685,7 +685,7 @@ fn session<P: Profile>(
             }
         }
     };
-    let loaded = plugins::load(&workspace, &launch.plugin_dirs);
+    let loaded = plugins::load(&workspace, &launch.plugin_dirs, true);
     let skills = launch.slash_commands.then(|| {
         Skills::start(
             workspace.clone(),

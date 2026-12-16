@@ -1,10 +1,10 @@
-//! Print mode's settings command hooks (ADRs 0046 and 0052).
+//! Print mode's settings and inline plugin command hooks (ADRs 0046 and 0052).
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Child, ExitStatus, Stdio};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,20 +12,29 @@ use serde_json::{json, Value};
 
 use super::{
     journal::{self, Entrypoint},
-    settings, tools,
+    plugins, profile, settings, tools,
 };
 use crate::application::hooks::{
     AfterTool, Blocked, Context, Hook, Input, Outcome, Progress, PromptHooks, Responses, Verdict,
 };
 use crate::application::retry::Interrupt;
 use crate::application::tools::bash;
+use crate::domain::plugin::{name, Inventory};
 use crate::domain::session::Message;
+
+#[derive(Clone)]
+struct PluginEnv {
+    root: String,
+    data: std::path::PathBuf,
+}
 
 #[derive(Clone)]
 struct Handler {
     matcher: String,
     command: String,
+    args: Option<Vec<String>>,
     timeout: Duration,
+    plugin: Option<PluginEnv>,
 }
 
 #[derive(Default)]
@@ -62,7 +71,11 @@ impl Source {
 }
 
 impl Commands {
-    pub fn for_print(workspace: &Path, trusted: bool) -> (Self, Vec<(&'static str, usize)>) {
+    pub fn for_print(
+        workspace: &Path,
+        trusted: bool,
+        loaded: &Inventory,
+    ) -> (Self, Vec<(&'static str, usize)>) {
         // settings-merge-print.json records both submit hooks but no source order.
         let files = [
             Source::User,
@@ -100,31 +113,50 @@ impl Commands {
             if let Some(value) = settings["disableAllHooks"].as_bool() {
                 disabled = value;
             }
-            commands.append(&settings);
+            commands.append(&settings, None);
         }
         if disabled {
             return (Self::default(), withheld);
+        }
+        if let Some(profile) = profile::data_dir() {
+            for (plugin, file) in plugins::inline_hooks(loaded) {
+                let folder = format!("{}-inline", plugin.name);
+                if !name::is_plain_folder(&folder) {
+                    continue;
+                }
+                commands.append(
+                    &file,
+                    Some(PluginEnv {
+                        root: profile::project_key(&plugin.root),
+                        data: profile.join("plugins/data").join(&folder),
+                    }),
+                );
+            }
         }
         commands.resolve_shell();
         (commands, withheld)
     }
 
-    fn append(&mut self, settings: &Value) {
-        add_groups(&mut self.startup, &settings["hooks"]["SessionStart"], true);
-        add_groups(
-            &mut self.prompt,
-            &settings["hooks"]["UserPromptSubmit"],
-            false,
-        );
+    fn append(&mut self, settings: &Value, plugin: Option<PluginEnv>) {
         for (event, handlers) in [
+            ("SessionStart", &mut self.startup),
+            ("UserPromptSubmit", &mut self.prompt),
             ("PreToolUse", &mut self.pre),
             ("PostToolUse", &mut self.post),
         ] {
             for group in settings["hooks"][event].as_array().into_iter().flatten() {
-                let matcher = match group.get("matcher") {
-                    None => "",
-                    Some(Value::String(text)) => text,
-                    Some(other) => {
+                // Inline shell hooks are registered only for SessionStart.
+                let mut commands = command_handlers(group)
+                    .filter(|h| plugin.is_none() || event == "SessionStart" || h.args.is_some())
+                    .peekable();
+                if plugin.is_some() && commands.peek().is_none() {
+                    continue;
+                }
+                let matcher = match (event, group.get("matcher")) {
+                    ("SessionStart", source) if !startup_matches(source) => continue,
+                    ("SessionStart" | "UserPromptSubmit", _) | (_, None) => "",
+                    (_, Some(Value::String(text))) => text,
+                    (_, Some(other)) => {
                         self.invalid.push((event, other.to_string()));
                         continue;
                     }
@@ -140,16 +172,20 @@ impl Commands {
                     self.invalid.push((event, matcher.to_owned()));
                     continue;
                 }
-                add_handlers(handlers, group, matcher);
+                for mut handler in commands {
+                    handler.matcher = matcher.to_owned();
+                    handler.plugin = plugin.clone();
+                    handlers.push(handler);
+                }
             }
         }
         // All three recordings cover only Bash for PostToolUse.
         self.post.retain(|handler| handler.matches("Bash"));
     }
 
-    fn after(&self, bash: &Path, cwd: &Path, mut input: Value, interrupt: Interrupt) -> AfterTool {
+    fn after(&self, cwd: &Path, mut input: Value, interrupt: Interrupt) -> AfterTool {
         let handlers = self.post.clone();
-        let bash = bash.to_owned();
+        let bash = self.bash.clone();
         let cwd = cwd.to_owned();
         Box::new(move |call, run, elapsed, mut report| {
             input["hook_event_name"] = json!("PostToolUse");
@@ -169,7 +205,8 @@ impl Commands {
                 if interrupt.is_set() {
                     break;
                 }
-                let command = handler.command(&bash, &cwd, input["effort"]["level"].as_str());
+                let command =
+                    handler.command(bash.as_deref(), &cwd, input["effort"]["level"].as_str());
                 // tool-use-hooks-print.json and posttooluse-additional-context-print.json
                 // leave failures, timeouts, other exits and unrecognized output uncovered.
                 // Run, ignore and continue, except for exit 2 recorded in
@@ -182,11 +219,19 @@ impl Commands {
         })
     }
 
+    fn handlers(&self, hook: Hook<'_>) -> &[Handler] {
+        match hook {
+            Hook::SessionStart => &self.startup,
+            Hook::UserPromptSubmit { .. } => &self.prompt,
+            Hook::PreToolUse { .. } => &self.pre,
+        }
+    }
+
     fn resolve_shell(&mut self) {
-        if !(self.startup.is_empty()
-            && self.prompt.is_empty()
-            && self.pre.is_empty()
-            && self.post.is_empty())
+        if [&self.startup, &self.prompt, &self.pre, &self.post]
+            .into_iter()
+            .flatten()
+            .any(|h| h.args.is_none())
         {
             self.bash = tools::find_bash(|key| env::var(key).ok());
         }
@@ -215,40 +260,45 @@ fn post_note(command: &str, output: &Output) -> Option<Message> {
     Some(Message::System(text))
 }
 
-fn add_groups(commands: &mut Vec<Handler>, groups: &Value, startup: bool) {
-    for group in groups.as_array().into_iter().flatten() {
-        if startup
-            && group
-                .get("matcher")
-                .is_some_and(|m| !matches!(m.as_str(), Some("" | "*" | "startup")))
-        {
-            continue;
+fn startup_matches(matcher: Option<&Value>) -> bool {
+    // session-start-matchers-print.json also records "start.*" matching startup.
+    match matcher {
+        None => true,
+        Some(Value::String(pattern)) => {
+            matches!(pattern.as_str(), "" | "*")
+                || regex::Regex::new(&format!(r"\A(?:{pattern})\z"))
+                    .is_ok_and(|re| re.is_match("startup"))
         }
-        add_handlers(commands, group, "");
+        _ => false,
     }
 }
 
-fn command_handlers(group: &Value) -> impl Iterator<Item = (&str, &Value)> {
+fn command_handlers(group: &Value) -> impl Iterator<Item = Handler> + '_ {
     group["hooks"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|handler| handler["type"] == "command")
-        .filter_map(|handler| Some((handler["command"].as_str()?, handler)))
-}
-
-fn add_handlers(commands: &mut Vec<Handler>, group: &Value, matcher: &str) {
-    for (command, handler) in command_handlers(group) {
-        let timeout = handler["timeout"]
-            .as_f64()
-            .and_then(|s| Duration::try_from_secs_f64(s).ok())
-            .unwrap_or(Duration::from_secs(600));
-        commands.push(Handler {
-            matcher: matcher.to_owned(),
-            command: command.to_owned(),
-            timeout,
-        });
-    }
+        .filter_map(|handler| {
+            Some(Handler {
+                matcher: String::new(),
+                command: handler["command"].as_str()?.to_owned(),
+                args: match handler.get("args") {
+                    None => None,
+                    Some(args) => Some(
+                        args.as_array()?
+                            .iter()
+                            .map(|arg| arg.as_str().map(str::to_owned))
+                            .collect::<Option<_>>()?,
+                    ),
+                },
+                timeout: handler["timeout"]
+                    .as_f64()
+                    .and_then(|s| Duration::try_from_secs_f64(s).ok())
+                    .unwrap_or(Duration::from_secs(600)),
+                plugin: None,
+            })
+        })
 }
 
 impl Handler {
@@ -257,17 +307,47 @@ impl Handler {
             || self.matcher.split('|').any(|name| name == tool)
     }
 
-    fn command(&self, bash: &Path, cwd: &Path, effort: Option<&str>) -> std::process::Command {
-        let mut command = tools::child_command(bash, None);
+    fn command(
+        &self,
+        bash: Option<&Path>,
+        cwd: &Path,
+        effort: Option<&str>,
+    ) -> std::process::Command {
+        let project = profile::project_key(cwd);
+        let mut paths = vec![("RYUZI_PROJECT_DIR", project.as_str())];
+        let data;
+        if let Some(plugin) = &self.plugin {
+            data = profile::project_key(&plugin.data);
+            paths.extend(plugins::environment(&plugin.root, &data));
+        }
+        let mut command = if let Some(args) = &self.args {
+            // One pass: a path can itself contain dollar signs or placeholders.
+            static PLACEHOLDER: LazyLock<regex::Regex> =
+                LazyLock::new(|| regex::Regex::new(r"\$\{([A-Z_]+)\}").unwrap());
+            let expand = |text: &str| {
+                PLACEHOLDER
+                    .replace_all(text, |caps: &regex::Captures<'_>| {
+                        paths
+                            .iter()
+                            .find_map(|&(key, value)| (key == &caps[1]).then_some(value))
+                            .unwrap_or(&caps[0])
+                            .to_owned()
+                    })
+                    .into_owned()
+            };
+            let mut command = tools::child_command(Path::new(&expand(&self.command)), None);
+            command.args(args.iter().map(|arg| expand(arg)));
+            command
+        } else {
+            let mut command = tools::child_command(bash.expect("shell hooks require Bash"), None);
+            command.args(["-c", &self.command]);
+            command
+        };
         command
-            .args(["-c", &self.command])
             .current_dir(cwd)
             .env("RYUZI", "1")
             .env("RYUZI_ENTRYPOINT", Entrypoint::Print.name())
-            .env(
-                "RYUZI_PROJECT_DIR",
-                cwd.to_string_lossy().replace('\\', "/"),
-            )
+            .envs(paths)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -286,14 +366,30 @@ impl Handler {
         report: &mut dyn FnMut(Progress<'_>),
     ) -> Option<Output> {
         report(Progress::Started);
-        let output = match invoke(
-            command,
-            stdin.as_bytes(),
-            self.timeout,
-            interrupt,
-            pre_tool.then_some(&mut *report as &mut dyn FnMut(Progress<'_>)),
-        ) {
+        let ready = self
+            .plugin
+            .as_ref()
+            .map_or(Ok(()), |plugin| fs::create_dir_all(&plugin.data));
+        let exec = self.args.is_some() && ready.is_ok();
+        let output = match ready.and_then(|()| {
+            invoke(
+                command,
+                stdin.as_bytes(),
+                self.timeout,
+                interrupt,
+                pre_tool.then_some(&mut *report as &mut dyn FnMut(Progress<'_>)),
+            )
+        }) {
             Ok(output) => output,
+            Err(error) if exec && error.kind() == io::ErrorKind::NotFound => {
+                report(Progress::Finished {
+                    stdout: "",
+                    stderr: &format!("{}: command not found\n", self.command),
+                    exit_code: 127,
+                    outcome: Outcome::Error,
+                });
+                return None;
+            }
             Err(error) => {
                 let timed_out = error.kind() == io::ErrorKind::TimedOut;
                 let outcome = if timed_out || error.kind() == io::ErrorKind::Interrupted {
@@ -341,24 +437,33 @@ impl PromptHooks for Commands {
         }
         let mut responses = Responses::default();
         let startup = matches!(input.hook, Hook::SessionStart);
-        let (handlers, tool) = match input.hook {
-            Hook::SessionStart => (&self.startup, None),
-            Hook::UserPromptSubmit { .. } => (&self.prompt, None),
-            Hook::PreToolUse { call, .. } => (&self.pre, Some(call)),
+        let tool = match input.hook {
+            Hook::PreToolUse { call, .. } => Some(call),
+            _ => None,
         };
-        let post = tool.is_some_and(|call| call.name == "Bash" && !self.post.is_empty());
-        if (handlers.is_empty() && !post) || interrupt.is_set() {
+        if interrupt.is_set() {
             return Ok(responses);
         }
-        let Some(bash) = &self.bash else {
-            // Shell discovery is shared by every event and Turn of this run.
-            self.startup.clear();
-            self.prompt.clear();
-            self.pre.clear();
-            self.post.clear();
+        let bash_tool = tool.is_some_and(|call| call.name == "Bash");
+        if self.bash.is_none()
+            && (self.handlers(input.hook).iter().any(|h| h.args.is_none())
+                || bash_tool && self.post.iter().any(|h| h.args.is_none()))
+        {
+            for handlers in [
+                &mut self.startup,
+                &mut self.prompt,
+                &mut self.pre,
+                &mut self.post,
+            ] {
+                handlers.retain(|h| h.args.is_some());
+            }
             report(Progress::NoShell);
+        }
+        let handlers = self.handlers(input.hook);
+        let post = bash_tool && !self.post.is_empty();
+        if handlers.is_empty() && !post {
             return Ok(responses);
-        };
+        }
         let mut stdin = json!({
             "session_id":input.session_id,
             "transcript_path":input.transcript_path.to_string_lossy(),
@@ -396,7 +501,7 @@ impl PromptHooks for Commands {
                 stdin["tool_name"] = json!(call.name);
                 if post {
                     responses.verdict.get_or_insert_default().after =
-                        Some(self.after(bash, input.cwd, stdin.clone(), interrupt.clone()));
+                        Some(self.after(input.cwd, stdin.clone(), interrupt.clone()));
                 }
                 stdin["tool_input"] = json!(call.input);
                 stdin["tool_use_id"] = json!(call.id);
@@ -419,7 +524,7 @@ impl PromptHooks for Commands {
             if interrupt.is_set() {
                 break;
             }
-            let mut command = handler.command(bash, input.cwd, effort);
+            let mut command = handler.command(self.bash.as_deref(), input.cwd, effort);
             if let Some(dir) = &env_dir {
                 command.env(
                     "RYUZI_ENV_FILE",
@@ -562,12 +667,14 @@ fn context(output: &str, startup: bool) -> Option<Context> {
         return None;
     }
     if text.starts_with(['{', '[']) {
-        if startup {
-            return None;
-        }
+        let event = if startup {
+            "SessionStart"
+        } else {
+            "UserPromptSubmit"
+        };
         let json: Value = serde_json::from_str(text).ok()?;
         let specific = &json["hookSpecificOutput"];
-        if specific["hookEventName"] != "UserPromptSubmit" {
+        if specific["hookEventName"] != event {
             return None;
         }
         let additional = specific["additionalContext"].as_str()?;
@@ -590,6 +697,15 @@ impl Tree {
     fn start(mut command: std::process::Command) -> io::Result<Self> {
         #[cfg(windows)]
         let job = {
+            // Rust implicitly launches cmd.exe for batch files, incompatible with exec form.
+            if Path::new(command.get_program())
+                .extension()
+                .is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("bat") || ext.eq_ignore_ascii_case("cmd")
+                })
+            {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
             // A hook starts only in a job that ends its processes when Ryuzi itself ends.
             let Some(job) = tools::job::Job::strict() else {
                 return Err(io::Error::other("no job for the hook's processes"));
@@ -805,7 +921,7 @@ mod tests {
     impl Commands {
         fn from_settings(settings: &Value) -> Self {
             let mut commands = Self::default();
-            commands.append(settings);
+            commands.append(settings, None);
             commands.resolve_shell();
             commands
         }
@@ -995,6 +1111,26 @@ exit 2
         assert_eq!(commands.prompt.len(), 2);
         assert_eq!(commands.prompt[0].timeout, Duration::from_secs(600));
         assert_eq!(commands.prompt[1].timeout, Duration::from_secs(2));
+    }
+
+    #[test]
+    fn exec_program_and_empty_args() {
+        let mut commands = Commands::default();
+        commands.append(
+            &json!({"hooks":{"SessionStart":[{"hooks":[{
+                "type":"command", "command":"${CLAUDE_PLUGIN_ROOT}/bin/helper", "args":[]
+            }]}]}}),
+            Some(PluginEnv {
+                root: "plugin ${RYUZI_PROJECT_DIR} `name`".into(),
+                data: "data".into(),
+            }),
+        );
+        let command = commands.startup[0].command(None, Path::new("workspace"), None);
+        assert_eq!(
+            command.get_program(),
+            "plugin ${RYUZI_PROJECT_DIR} `name`/bin/helper"
+        );
+        assert_eq!(command.get_args().len(), 0);
     }
 
     #[test]

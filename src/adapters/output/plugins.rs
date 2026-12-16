@@ -9,7 +9,7 @@
 //! where it lies. The plugin files are read as the comparator's runtime reads JSON
 //! (`plugin::json`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR_STR};
@@ -27,6 +27,27 @@ use crate::domain::plugin::{self, json as engine, Failure, Inventory, Plugin, Sc
 /// The manifest folder of a plugin or a marketplace (ADR 0046).
 pub(crate) const MANIFEST_FOLDER: &str = ".ryuzi-plugin";
 
+/// Prefer Ryuzi's file even if it cannot be read. Keep its path in missing-file notices.
+fn manifest_path(root: &Path, file: &str) -> PathBuf {
+    let primary = root.join(MANIFEST_FOLDER).join(file);
+    if matches!(primary.try_exists(), Ok(false)) {
+        let fallback = root.join(".claude-plugin").join(file);
+        if !matches!(fallback.try_exists(), Ok(false)) {
+            return fallback;
+        }
+    }
+    primary
+}
+
+pub(super) fn environment<'a>(root: &'a str, data: &'a str) -> [(&'static str, &'a str); 4] {
+    [
+        ("RYUZI_PLUGIN_ROOT", root),
+        ("RYUZI_PLUGIN_DATA", data),
+        ("CLAUDE_PLUGIN_ROOT", root),
+        ("CLAUDE_PLUGIN_DATA", data),
+    ]
+}
+
 /// The plugins a launch in `workspace` loads: those of the `--plugin-dir` options `dirs`, unless
 /// an `enabledPlugins` value turns one off, then the installed ones an `enabledPlugins` value
 /// turns on, each read from its marketplace's folder, else from its install's copy. A
@@ -34,8 +55,9 @@ pub(crate) const MANIFEST_FOLDER: &str = ".ryuzi-plugin";
 /// (`plugin::hides_failure`). Nothing is written: the comparator makes a plugin's
 /// `data/{name}-{market}` folder only when one of its hooks runs (evidence
 /// 8460b317-c0a0-413d-bac5-98d350b3115f), which is P30's.
-pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
-    load_with(workspace, profile::data_dir().as_deref(), dirs, true)
+pub fn load(workspace: &Path, dirs: &[String], trusted: bool) -> Inventory {
+    let data_dir = profile::data_dir();
+    load_with(workspace, data_dir.as_deref(), dirs, true, trusted)
 }
 
 /// The inventory counts handlers. Read their display fields only for loaded plugins.
@@ -50,9 +72,20 @@ pub fn hooks(loaded: &Inventory) -> Vec<settings::hooks::Hook> {
     records
 }
 
+/// Only plugins explicitly named on the command line supply print hooks (ADR 0052).
+pub(super) fn inline_hooks(loaded: &Inventory) -> impl Iterator<Item = (&Plugin, Value)> {
+    loaded.plugins.iter().filter_map(|plugin| {
+        if plugin.source != Source::Inline || plugin.hooks == 0 {
+            return None;
+        }
+        let file = read_json(&plugin.root.join("hooks/hooks.json"))?;
+        Some((plugin, file))
+    })
+}
+
 /// Reloads the prompt contributions with the same plugin resolution as launch.
 pub fn prompt_commands(workspace: &Path, data_dir: Option<&Path>, dirs: &[String]) -> Vec<Command> {
-    load_with(workspace, data_dir, dirs, false).commands()
+    load_with(workspace, data_dir, dirs, false, true).commands()
 }
 
 fn load_with(
@@ -60,11 +93,16 @@ fn load_with(
     data_dir: Option<&Path>,
     dirs: &[String],
     read_extensions: bool,
+    trusted: bool,
 ) -> Inventory {
     let enabled = settings::enabled_plugins(workspace, data_dir);
     let mut inventory = Inventory::default();
+    let mut seen = HashSet::new();
     for (index, dir) in dirs.iter().enumerate() {
         let root = instructions::normalize(&workspace.join(dir));
+        if !seen.insert(root.clone()) {
+            continue;
+        }
         match read(
             &root,
             Source::Inline,
@@ -72,7 +110,8 @@ fn load_with(
             read_extensions,
         ) {
             Ok(mut plugin) => {
-                if let Some(on) = plugin::enabled(&enabled, &plugin.source, &plugin.key()) {
+                let key = plugin.key();
+                if let Some(on) = plugin::enabled(&enabled, &plugin.source, &key, trusted) {
                     plugin.enabled = on;
                     inventory.plugins.push(plugin);
                 }
@@ -97,7 +136,7 @@ fn load_with(
             continue;
         };
         let source = Source::Market(market.to_owned());
-        let Some(on) = plugin::enabled(&enabled, &source, key) else {
+        let Some(on) = plugin::enabled(&enabled, &source, key, trusted) else {
             continue;
         };
         let found = markets
@@ -147,17 +186,29 @@ fn read(root: &Path, source: Source, id: String, read_extensions: bool) -> Resul
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let manifest_file = root.join(MANIFEST_FOLDER).join("plugin.json");
+    let manifest_file = manifest_path(root, "plugin.json");
+    let invalid = |detail: String| {
+        let text = format!(
+            "Plugin {folder} has an invalid manifest file at {}. {detail}",
+            manifest_file.display()
+        );
+        Failure::load(id.clone(), &text, root.into())
+    };
     let manifest = match fs::read(&manifest_file) {
         Ok(bytes) => match engine::parse(&decoded(&bytes)) {
-            Ok(manifest) => manifest,
+            Ok(manifest) => {
+                plugin::validate_manifest(&manifest)
+                    .map_err(|issue| invalid(format!("Validation errors: {issue}")))?;
+                manifest
+            }
             Err(detail) => {
                 let shown = manifest_file.display().to_string();
                 let failure = Failure::corrupt_manifest(id, &folder, &shown, &detail, root.into());
                 return Err(failure);
             }
         },
-        Err(_) => Value::Null,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Value::Null,
+        Err(error) => return Err(invalid(error.to_string())),
     };
     let text = |key: &str| Some(manifest.get(key)?.as_str()?.to_owned());
     let name = text("name").unwrap_or(folder);
@@ -293,7 +344,7 @@ impl Market {
     pub(crate) fn known(known: &Map<String, Value>, name: &str) -> Option<Market> {
         let location = known.get(name)?.get("installLocation")?.as_str()?;
         let location = PathBuf::from(location);
-        let manifest = read_json(&location.join(MANIFEST_FOLDER).join("marketplace.json"))?;
+        let manifest = read_json(&manifest_path(&location, "marketplace.json"))?;
         Some(Market { location, manifest })
     }
 
@@ -437,7 +488,7 @@ pub fn add_marketplace(workspace: &Path, source: &str) -> Result<Added, Refusal>
     let mut known = known_marketplaces(&known_file)?;
     fs::create_dir_all(folder.join("marketplaces")).map_err(refusal)?;
     let location = instructions::normalize(&workspace.join(source));
-    let file = location.join(MANIFEST_FOLDER).join("marketplace.json");
+    let file = manifest_path(&location, "marketplace.json");
     let Ok(bytes) = fs::read(&file) else {
         return Err(Refusal::NoMarketplaceFile(file));
     };
@@ -587,7 +638,7 @@ pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installe
     };
     // The plugin's version: its manifest's, unless that is empty, else its entry's (evidence
     // 1f29efce-6959-4b90-8109-ce8517823f23: g10, g11).
-    let version = read_json(&root.join(MANIFEST_FOLDER).join("plugin.json"))
+    let version = read_json(&manifest_path(&root, "plugin.json"))
         .and_then(|manifest| Some(manifest.get("version")?.as_str()?.to_owned()))
         .filter(|version| !version.is_empty())
         .or(entry.version);
@@ -805,6 +856,7 @@ mod tests {
             &scratch.0,
             None,
             &["active".into(), "disabled".into()],
+            true,
             true,
         );
         let hooks = hooks(&loaded);
