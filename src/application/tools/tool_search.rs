@@ -17,6 +17,21 @@ pub(super) const SPEC: ToolSpec = ToolSpec {
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"query":{"description":"Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.","type":"string"},"max_results":{"description":"Maximum number of results to return (default: 5)","default":5,"type":"number"}},"required":["query"],"additionalProperties":false}"#,
 };
 
+/// Whether the Model with this name has tool search. The six strings are read from the
+/// comparator's code; `claude-3-5-sonnet` is measured (measurement n99, case ts-unsupported-model).
+pub(super) fn has_tool_search(model: &str) -> bool {
+    let name = model.to_lowercase();
+    const WITHOUT: [&str; 6] = [
+        "claude-3-opus",
+        "claude-3-sonnet",
+        "claude-3-haiku",
+        "claude-3-5-sonnet",
+        "claude-3-5-haiku",
+        "claude-3-7-sonnet",
+    ];
+    !WITHOUT.iter().any(|without| name.contains(without))
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Discovery {
     pub disabled: bool,
@@ -127,6 +142,13 @@ impl Judgement {
     }
 
     pub(crate) fn announcement(&self) -> Option<String> {
+        self.announcement_for("")
+    }
+
+    pub(crate) fn announcement_for(&self, model: &str) -> Option<String> {
+        if !has_tool_search(model) {
+            return None;
+        }
         let pool = self.pool();
         if pool.is_empty() {
             return None;
@@ -337,6 +359,32 @@ fn score(tool: &ToolSpec, terms: &[&str]) -> usize {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn tool_search_support_depends_on_the_model_name() {
+        let unsupported = [
+            "claude-3-opus",
+            "claude-3-sonnet",
+            "claude-3-haiku",
+            "claude-3-5-sonnet",
+            "claude-3-5-haiku",
+            "claude-3-7-sonnet",
+        ];
+        for name in unsupported {
+            assert!(!has_tool_search(&format!("{name}-20250101")), "{name}");
+            assert!(!has_tool_search(&format!("x-{name}-y")), "{name}");
+            assert!(!has_tool_search(&name.to_uppercase()), "{name}");
+        }
+        for name in [
+            "claude-opus-5-5",
+            "claude-sonnet-4-6",
+            "claude-haiku-4-5",
+            "gpt-5",
+            "",
+        ] {
+            assert!(has_tool_search(name), "{name}");
+        }
+    }
 
     #[test]
     fn tool_search_limits_on_shared_tools() {

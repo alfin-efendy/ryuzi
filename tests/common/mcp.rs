@@ -827,8 +827,9 @@ fn server_tools_offered_when_tool_search_disabled_by_env() {
 
 #[test]
 fn server_tools_offered_when_tool_search_disallowed() {
-    // Case ts-disallowed: measurement n99, evidence 1d956e57. Ryuzi omits the comparator's
-    // DeferredToolPlaceholder entry (ADR 0025).
+    // Case ts-disallowed: measurement n99, evidence 1d956e57. The comparator's request has 29
+    // tools, with an entry named DeferredToolPlaceholder that carries defer_loading: true at
+    // place 27, between mcp__ts__echo and mcp__ts__fail; Ryuzi sends no such entry (ADR 0025).
     let run = launch_case(
         |root| json!({"ts":server(root,"ts",&["--tools","echo,approve"])}),
         &["--allowedTools", TS_ECHO, "--disallowedTools", "ToolSearch"],
@@ -867,8 +868,9 @@ fn server_tools_offered_when_tool_search_disallowed() {
 
 #[test]
 fn server_tools_offered_when_user_denies_tool_search() {
-    // Case ts-deny-rule: measurement n99, evidence 1d956e57. Ryuzi omits the comparator's
-    // DeferredToolPlaceholder entry (ADR 0025).
+    // Case ts-deny-rule: measurement n99, evidence 1d956e57. The comparator's request has 29
+    // tools, with an entry named DeferredToolPlaceholder that carries defer_loading: true at
+    // place 27, between mcp__ts__echo and mcp__ts__fail; Ryuzi sends no such entry (ADR 0025).
     let setup = Setup {
         trusted: true,
         settings: vec![(
@@ -911,9 +913,10 @@ fn server_tools_offered_when_user_denies_tool_search() {
 }
 
 #[test]
-#[ignore = "how the comparator decides which Models lack tool search is not read yet (measurement n99, ts-unsupported-model)"]
 fn server_tools_offered_when_model_lacks_tool_search() {
-    // Case ts-unsupported-model: measurement n99, evidence 1d956e57.
+    // Case ts-unsupported-model: measurement n99, evidence 1d956e57. The measured request also
+    // offers four tools Ryuzi does not have (TaskCreate, TaskGet, TaskList, TaskUpdate): they are
+    // not built here.
     let run = launch_case(
         |root| json!({"ts":server(root,"ts",&["--tools","echo,approve"])}),
         &[
@@ -955,6 +958,10 @@ fn server_tools_offered_when_model_lacks_tool_search() {
     let calls = tool_calls(&server_log(&run, "ts"));
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0]["msg"]["params"]["name"], "echo");
+    assert_eq!(
+        calls[0]["msg"]["params"]["arguments"],
+        json!({"text":"ts-unsupported-model"})
+    );
 }
 
 #[test]

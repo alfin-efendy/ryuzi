@@ -374,8 +374,8 @@ struct Inventory {
 }
 
 impl Inventory {
-    fn offered(&self) -> Vec<ToolSpec> {
-        tools::judged(&self.judgement).offered(self.shell)
+    fn offered(&self, model: &str) -> Vec<ToolSpec> {
+        tools::judged(&self.judgement).offered_for(self.shell, model)
     }
 }
 
@@ -474,7 +474,7 @@ impl Outgoing {
             ..self.request.clone()
         };
         if let Some(inventory) = &self.inventory {
-            request.tools = inventory.offered();
+            request.tools = inventory.offered(&request.model);
         }
         // The environment occupies the second message. Keep the initial
         // plan instructions there on every request, even after approval
@@ -595,16 +595,22 @@ impl Chat {
     }
 
     fn offered(&self) -> Vec<ToolSpec> {
+        self.offered_for(self.model_id().unwrap_or_default())
+    }
+
+    fn offered_for(&self, model: &str) -> Vec<ToolSpec> {
         self.inventory
             .as_ref()
-            .map(Inventory::offered)
+            .map(|inventory| inventory.offered(model))
             .unwrap_or_default()
     }
 
-    fn request_context(&self) -> Arc<Context> {
+    fn request_context(&self, model: &str) -> Arc<Context> {
         let mut context = self.context.clone();
         let judgement = self.inventory.as_ref().map(|i| tools::judged(&i.judgement));
-        let announcement = judgement.as_ref().and_then(|j| j.announcement());
+        let announcement = judgement
+            .as_ref()
+            .and_then(|judgement| judgement.announcement_for(model));
         // sum-upto-middle: DELTA gets the announcement in request 9.
         // Request 10 replays it there, even after reopening. The adapter
         // inserts it once at the first fresh prompt while that prefix survives.
@@ -1193,18 +1199,20 @@ impl Chat {
         let model = self
             .session
             .submit_message(prompt.clone(), attached.clone(), &recipient)?;
+        let model = model_id.unwrap_or(model.id);
         if !attached.is_empty() {
             messages.push(Message::Attached(attached));
         }
         crate::domain::session::push_prompt(&mut messages, prompt);
         messages.extend(self.session.carried().iter().cloned());
-        let mut context = self.request_context();
+        let mut context = self.request_context(&model);
         if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
             super::hooks::in_environment(&mut messages, environment);
         }
         if !mentioned.notices.is_empty() {
             context = Arc::new(context.as_ref().clone().with_notices(&mentioned.notices));
         }
+        let tools = self.offered_for(&model);
         Ok(Outgoing {
             inventory: self.inventory.clone(),
             attempts,
@@ -1212,9 +1220,9 @@ impl Chat {
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             request: Request {
-                model: model_id.unwrap_or(model.id),
+                model,
                 messages,
-                tools: self.offered(),
+                tools,
                 context,
             },
         })
@@ -1282,9 +1290,10 @@ impl Chat {
         prompt.push_str("\nReturn a concise <summary>...</summary> section.");
 
         let mut outgoing = self.history_request(self.session.context_model()?)?;
+        let model = outgoing.request.model.clone();
         let request = &mut outgoing.request;
-        request.tools = self.offered();
-        request.context = self.request_context();
+        request.tools = self.offered_for(&model);
+        request.context = self.request_context(&model);
         Arc::make_mut(&mut request.context).compacting = true;
         if let Some(end) = before {
             request.messages.truncate(end);

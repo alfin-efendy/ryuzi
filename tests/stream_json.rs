@@ -287,9 +287,23 @@ fn assert_like(
                 "{packageVersion}" => {
                     assert_eq!(actual.str(), env!("CARGO_PKG_VERSION"), "{path}")
                 }
-                // Initial definitions only, as in fixtures/context/tool-search-select-print.json.
+                // Built-in inventory for system/init, deferred tools included.
                 "{builtInInventory}" if path == "tools" => {
-                    let tools = common::OFFERED.map(|name| Json::String(name.to_owned()));
+                    let tools = [
+                        "Agent",
+                        "Bash",
+                        "Edit",
+                        "Glob",
+                        "Grep",
+                        "NotebookEdit",
+                        "Read",
+                        "Skill",
+                        "ToolSearch",
+                        "WebFetch",
+                        "WebSearch",
+                        "Write",
+                    ]
+                    .map(|name| Json::String(name.to_owned()));
                     assert_eq!(actual, &Json::Array(tools.to_vec()), "{path}")
                 }
                 "{builtInInventory}" => assert_eq!(actual, &Json::Array(vec![]), "{path}"),

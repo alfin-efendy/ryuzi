@@ -1573,6 +1573,72 @@ fn compaction_stays_with_the_responder_and_never_releases_a_transfer() {
 }
 
 #[test]
+fn requests_follow_the_model_for_tool_search() {
+    let anthropic = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["claude-opus-5-5", "claude-3-5-sonnet-20241022"],
+        Some("claude-opus-5-5"),
+    )
+    .shared();
+    let store = Memory::default().with("anthropic", Credential::api_key(ANTHROPIC_KEY));
+    let mut chat = Chat::new(
+        vec![anthropic.clone() as Arc<dyn Provider>],
+        Box::new(store),
+    );
+    let actions = crate::application::tools::Actions::new(
+        crate::domain::permission::Policy::default(),
+        crate::domain::permission::Places {
+            working: vec![std::path::PathBuf::from(r"D:\p\ws")],
+            home: None,
+        },
+        crate::adapters::output::tools::Local::new(|_| None, false),
+    );
+    chat.offer(&actions);
+    chat.login("anthropic").unwrap();
+    let first = chat.submit("First prompt.").unwrap();
+    assert!(first
+        .request
+        .tools
+        .iter()
+        .any(|tool| tool.name == "ToolSearch"));
+    assert!(!first
+        .request
+        .tools
+        .iter()
+        .any(|tool| tool.name == "NotebookEdit"));
+    let reply = run(&first);
+    chat.finish(&reply);
+    assert_eq!(
+        chat.choose("anthropic::claude-3-5-sonnet-20241022"),
+        Ok(Choice::Selected(model(
+            "anthropic",
+            "claude-3-5-sonnet-20241022"
+        )))
+    );
+    let second = chat.submit("Second prompt.").unwrap();
+    assert!(!second
+        .request
+        .tools
+        .iter()
+        .any(|tool| tool.name == "ToolSearch"));
+    assert!(second
+        .request
+        .tools
+        .iter()
+        .any(|tool| tool.name == "NotebookEdit"));
+    assert!(!second
+        .request
+        .context
+        .environment
+        .as_deref()
+        .unwrap_or_default()
+        .contains("via ToolSearch"));
+    let reply = run(&second);
+    chat.finish(&reply);
+}
+
+#[test]
 fn rewind_summary_empty_slot_is_not_a_boundary() {
     let mut chat = Chat::new(vec![], Box::new(Memory::default()));
     chat.set_context(Context {
@@ -1584,7 +1650,7 @@ fn rewind_summary_empty_slot_is_not_a_boundary() {
         Message::System(String::new()),
     ]);
     assert_eq!(
-        chat.request_context().environment.as_deref(),
+        chat.request_context("").environment.as_deref(),
         Some("workspace")
     );
 }

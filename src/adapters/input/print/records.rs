@@ -71,7 +71,7 @@ impl Records {
         let empty = || "[]".to_owned();
         let (yes, no) = (|| "true".to_owned(), || "false".to_owned());
         let mut tools: Vec<String> = actions
-            .offered()
+            .listed()
             .iter()
             .filter(|tool| !tool.name.starts_with("mcp__"))
             .map(|tool| string(tool.name))

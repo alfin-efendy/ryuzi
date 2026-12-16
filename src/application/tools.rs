@@ -1177,15 +1177,39 @@ impl Judgement {
             .filter(|text| !text.is_empty() && !self.disabled("Skill"))
     }
 
-    /// Current request definitions. Discovery keeps unloaded schemas out of the list
-    /// while the existing permission checks still govern every call. With tool search
-    /// off, server tools follow the built-in tools in server configuration order
-    /// (measurement n99, evidence 1d956e57).
-    pub fn offered(&self, shell: bool) -> Vec<ToolSpec> {
+    /// The built-in tools an init record lists, independent of a request's Model: every enabled
+    /// built-in, deferred ones in full, and ToolSearch when discovery is available.
+    pub fn listed(&self, shell: bool) -> Vec<ToolSpec> {
         if self.places.root().is_none() {
             return Vec::new();
         }
         let searching = !self.pool().is_empty();
+        let mut tools = TOOLS
+            .into_iter()
+            .filter(|tool| tool.name != "ToolSearch" || searching)
+            .filter(|tool| !self.disabled(tool.name))
+            .filter(|tool| tool.name != "Bash" || shell)
+            .collect::<Vec<_>>();
+        tools.sort_by_key(|tool| tool.name);
+        tools
+    }
+
+    /// Current definitions without a request's Model. Discovery keeps unloaded schemas out of the
+    /// list while the existing permission checks still govern every call. With tool search
+    /// off, server tools follow the built-in tools in server configuration order
+    /// (measurement n99, evidence 1d956e57).
+    pub fn offered(&self, shell: bool) -> Vec<ToolSpec> {
+        self.offered_for(shell, "")
+    }
+
+    /// The definitions a request to `model` offers. A Model without tool search gets the same
+    /// list as with tool search switched off: no ToolSearch, nothing deferred, and server tools
+    /// after the built-in tools in server configuration order.
+    pub fn offered_for(&self, shell: bool, model: &str) -> Vec<ToolSpec> {
+        if self.places.root().is_none() {
+            return Vec::new();
+        }
+        let searching = !self.pool().is_empty() && tool_search::has_tool_search(model);
         let mut tools = TOOLS
             .into_iter()
             .filter(|tool| tool.name != "ToolSearch" || searching)
@@ -2234,6 +2258,12 @@ impl<E: Effects> Actions<E> {
     pub fn offered(&self) -> Vec<ToolSpec> {
         let shell = self.effects.has_shell();
         self.judged().offered(shell)
+    }
+
+    /// The built-in tools an init record lists, independent of any request's Model.
+    pub fn listed(&self) -> Vec<ToolSpec> {
+        let shell = self.effects.has_shell();
+        self.judged().listed(shell)
     }
 
     pub(crate) fn available(&self, name: &str) -> bool {

@@ -820,6 +820,44 @@ fn tool_search_disabled() {
     }
 }
 
+/// fixtures/context/tool-search-switches-print.json, s6-old-model.
+#[test]
+fn tool_search_disabled_for_a_model_without_it() {
+    let run = ToolRun::new(
+        &["-p", "find tools", "--model", "claude-3-5-sonnet-20241022"],
+        &Setup::default(),
+        |_| vec![common::select_all()],
+    );
+    assert_eq!(run.bodies()[0]["model"].str(), "claude-3-5-sonnet-20241022");
+    let expected: Vec<String> = [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Glob",
+        "Grep",
+        "NotebookEdit",
+        "Read",
+        "Skill",
+        "WebFetch",
+        "WebSearch",
+        "Write",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    let offered = run.offered();
+    assert!(!offered.is_empty());
+    for request in offered {
+        assert_eq!(request, expected);
+    }
+    for body in run.bodies() {
+        assert!(!body["messages"].to_text().contains("via ToolSearch"));
+    }
+    let result = &run.tool_results(1)[0];
+    assert!(result.get("is_error").is_none());
+    assert!(result["content"].str().contains("WebFetch"));
+}
+
 /// fixtures/context/tool-search-persistence-120x40.json. Reuse the same mock endpoint
 /// throughout, with text hits in the journal and ordinary definitions on reopen.
 #[test]
