@@ -149,7 +149,7 @@ fn empty_catalog_and_unlisted_effort_have_no_invented_values() {
         shell.transcript.last(),
         Some(&result("/model", "Kept no model selected"))
     );
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     open(&mut shell);
     let screen = shell.screen();
     assert!(!screen.iter().any(|line| line.contains("to adjust")));

@@ -39,6 +39,54 @@ fn provider(id: &str, name: &str, state: connect::State, available: bool) -> con
 }
 
 #[test]
+fn wiring_aliases_share_the_first_screen() {
+    for (primary, alias) in [("/connect", "/login"), ("/models", "/model")] {
+        let mut boot = Boot::default();
+        let mut shell = shell(&mut boot, talk(chat(&[anthropic().shared()])).0);
+        shell.enter(alias);
+        let expected = panel_rows(&shell);
+        shell.key(Key::Esc);
+        shell.enter(primary);
+        assert_eq!(panel_rows(&shell), expected);
+    }
+}
+
+#[test]
+fn wiring_provider_operand_selects_accounts_or_methods() {
+    let scratch = Scratch::new("connect-operand");
+    let (file, store) = scratch_store(&scratch);
+    add_account(&file, "anthropic", "work", KEY_ONE);
+    let mut boot = Boot::default();
+    let (mut conversation, _) = talk(chat_over(&[anthropic().shared(), openai().shared()], store));
+    conversation.use_sign_in_file(file);
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    assert!(panel_rows(&shell).join("\n").contains("Anthropic accounts"));
+    shell.key(Key::Esc);
+    shell.key(Key::Esc);
+    shell.enter("/login openai");
+    assert!(panel_rows(&shell).join("\n").contains("Sign in to OpenAI"));
+}
+
+#[test]
+fn wiring_models_refuses_operands_without_opening_a_panel() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic().shared()])).0);
+    for line in [
+        "/models x",
+        "/models openai",
+        "/models unavailable --test-all",
+    ] {
+        shell.enter(line);
+        assert_eq!(
+            shell.transcript.last(),
+            Some(&result(line, "Open /models to pick or refresh, or use /model NAME. Check a connection in /connect."))
+        );
+        assert!(!shell.conversation.modal() && !shell.conversation.busy());
+    }
+}
+
+#[test]
 fn provider_list_shows_each_state_and_count_without_secrets() {
     let anthropic = anthropic().shared();
     let openai = openai().shared();
@@ -103,6 +151,21 @@ fn provider_list_shows_each_state_and_count_without_secrets() {
     );
     assert!(!rows.join("\n").contains(KEY_ONE));
     assert!(!rows.join("\n").contains(KEY_TWO));
+}
+
+#[test]
+fn wiring_public_login_registers_the_catalog_on_demand() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic().shared()])).0);
+    shell.enter("/login opencode-free");
+    let rows = panel_rows(&shell).join("\n");
+    assert!(
+        rows.contains("Select model") && rows.contains("OpenCode Free"),
+        "{rows}"
+    );
+    assert!(
+        matches!(shell.transcript.last(), Some(Entry::Notice(s)) if s == "Public requests may be refused")
+    );
 }
 
 #[test]
@@ -390,7 +453,8 @@ fn key_sign_in_from_the_panel_is_in_use_with_its_result_line() {
             result: vec!["Saved anthropic account work. Using it for this Session.".into()],
         })
     );
-    assert!(!shell.conversation.modal());
+    assert!(panel_rows(&shell).join(" ").contains("Select model"));
+    shell.key(Key::Esc);
     assert_no_key(&shell, &effects, KEY_ONE);
     let store = Protected::at(Some(file.clone()), Scrambling);
     let accounts = store.accounts("anthropic").unwrap();
@@ -464,7 +528,9 @@ fn add_account_can_back_out_or_activate_a_second_key_without_changing_default() 
     assert_eq!(panel_rows(&shell)[1], "  Sign in to OpenAI");
     shell.key(Key::Char('2'));
     shell.enter("home");
-    assert!(panel_rows(&shell).join(" ").contains("already exists"));
+    assert!(panel_rows(&shell)
+        .iter()
+        .any(|row| row == "  Account already exists. Choose another label."));
     for _ in 0..4 {
         shell.key(Key::Backspace);
     }
@@ -494,6 +560,7 @@ fn add_account_can_back_out_or_activate_a_second_key_without_changing_default() 
     assert_no_key(&shell, &[], KEY_TWO);
     assert_eq!(openai.logins(), [KEY_TWO]);
     assert!(openai.requests().is_empty());
+    shell.key(Key::Esc);
     shell.enter("/login");
     assert!(panel_rows(&shell)
         .join("")
@@ -545,20 +612,11 @@ fn login_menu_cancel_fixture_replays_against_the_new_first_screen() {
     let menu_rows = &steps[2]["rows"];
     let anthropic = anthropic().shared();
     let openai = openai().shared();
-    let antigravity = Recording::new(
-        "antigravity",
-        "Antigravity",
-        &["antigravity-default"],
-        Some("antigravity-default"),
-    )
-    .shared();
+    // Two private Providers plus public access give the recorded three-row wrap.
     let scratch = Scratch::new("connect-login-menu-cancel");
     let (file, store) = scratch_store(&scratch);
     let mut boot = Boot::default();
-    let (mut conversation, _) = talk(chat_over(
-        &[anthropic.clone(), openai.clone(), antigravity],
-        store,
-    ));
+    let (mut conversation, _) = talk(chat_over(&[anthropic.clone(), openai.clone()], store));
     conversation.use_sign_in_file(file.clone());
     let mut shell = super::shell(&mut boot, conversation);
     shell.enter("/login");
@@ -567,7 +625,7 @@ fn login_menu_cancel_fixture_replays_against_the_new_first_screen() {
         .as_str()
         .unwrap()
         .replace("{overlineFullWidth}", &"▔".repeat(WIDTH));
-    let names = ["Anthropic", "OpenAI", "Antigravity"];
+    let names = ["Anthropic", "OpenAI", "OpenCode Free"];
     let focus_rows = |shell: &Shell, focus: usize| {
         let screen = shell.screen();
         assert_eq!(screen[28], overline, "recorded overline");

@@ -145,8 +145,8 @@ fn api_keys(requests: &[Json]) -> Vec<String> {
         .collect()
 }
 
-/// Entries 1 and 7: `/login anthropic` without a key asks for one, masked; Enter saves it with
-/// DPAPI and logs in. `/model` saves the Model. After a relaunch with no key in the environment,
+/// Entries 1 and 7. Choose the API key method and a label in `/login anthropic`.
+/// Enter saves the masked key with DPAPI and signs in. `/model` saves the Model. After a relaunch with no key in the environment,
 /// the header shows the saved Model and a prompt is sent with the saved key; `auth status`
 /// reports the managed key. No profile file and no screen holds any part of the key.
 #[test]
@@ -165,11 +165,17 @@ fn a_key_saved_at_login_and_the_saved_model_are_used_after_a_relaunch() {
         text("login", "/login anthropic"),
         sleep("typed", 300),
         keys("login-enter", &["Enter"]),
-        wait_for("asked", "Paste your Anthropic API key"),
+        wait_for("methods", "Sign in to Anthropic"),
+        text("choose-key", "2"),
+        wait_for("label", "Name this account"),
+        text("account", "default"),
+        keys("label-enter", &["Enter"]),
+        wait_for("asked", "Anthropic key for default"),
         paste("key", KEY),
         sleep("pasted", 300),
         keys("save", &["Enter"]),
-        wait_for("saved", "Logged in to Anthropic"),
+        wait_for("saved", "Select model"),
+        keys("close-picker", &["Esc"]),
         text("model", &format!("/model {MODEL}")),
         sleep("model-typed", 300),
         keys("model-enter", &["Enter"]),
@@ -183,16 +189,13 @@ fn a_key_saved_at_login_and_the_saved_model_are_used_after_a_relaunch() {
     assert_rows(
         capture.screen("asked"),
         &[
-            (32, "▔".repeat(SIZE.0)),
-            (33, "  Log in to Anthropic".into()),
-            (
-                35,
-                "  Paste your Anthropic API key and press Enter. It is saved for this Windows \
-                 account only."
-                    .into(),
-            ),
+            (34, "▔".repeat(SIZE.0)),
+            (35, "  Anthropic key for default".into()),
             (37, "  ❯".into()),
-            (39, "  Enter to save · Esc to cancel".into()),
+            (
+                39,
+                "  Enter save for this Windows user · Esc to go back".into(),
+            ),
         ],
         "key entry",
     );
@@ -207,11 +210,7 @@ fn a_key_saved_at_login_and_the_saved_model_are_used_after_a_relaunch() {
             (6, "❯ /login anthropic".into()),
             (
                 7,
-                "  ⎿ \u{a0}Logged in to Anthropic · Run /model to choose a model".into(),
-            ),
-            (
-                8,
-                "     Your Anthropic key is saved for this Windows account".into(),
+                "  ⎿ \u{a0}Saved anthropic account default. Using it for this Session.".into(),
             ),
         ],
         "saved",
@@ -258,7 +257,7 @@ fn a_key_saved_at_login_and_the_saved_model_are_used_after_a_relaunch() {
 /// Entry 2: a key that cannot be saved, here because a folder stands where the credentials file
 /// goes, is reported in a result row that names the file. The row wraps five cells in, as the
 /// comparator wraps a long result (fixtures/selection/effort-command-120x40.json rows 14-15), so
-/// the reason and 'Not logged in' are shown whole at 120 and at 80 columns. Nothing is saved,
+/// the full reason is visible at 120 and at 80 columns. Nothing is saved,
 /// the folder is left as it was, and a prompt is refused without a request.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
@@ -282,11 +281,16 @@ fn a_key_that_cannot_be_saved_is_reported_whole() {
             text("login", "/login anthropic"),
             sleep("typed", 300),
             keys("login-enter", &["Enter"]),
-            wait_for("asked", "Paste your Anthropic API key"),
+            wait_for("methods", "Sign in to Anthropic"),
+            text("choose-key", "2"),
+            wait_for("label", "Name this account"),
+            text("account", "default"),
+            keys("label-enter", &["Enter"]),
+            wait_for("asked", "Anthropic key for default"),
             paste("key", KEY),
             sleep("pasted", 300),
             keys("save", &["Enter"]),
-            wait_for("failed", "Couldn't save your Anthropic key:"),
+            wait_for("failed", "❯ /login anthropic"),
             text("prompt", "Reply with one line."),
             keys("send", &["Enter"]),
             wait_for("refused", "Please run /login"),
@@ -307,7 +311,10 @@ fn a_key_that_cannot_be_saved_is_reported_whole() {
             .iter()
             .take_while(|text| !text.is_empty())
             .collect();
-        assert!(result.len() > 1, "{context}: {rows:#?}");
+        assert!(!result.is_empty(), "{context}: {rows:#?}");
+        if size.0 == 80 {
+            assert!(result.len() > 1, "{context}: {rows:#?}");
+        }
         let mut shown = String::new();
         for (index, text) in result.iter().enumerate() {
             let prefix = if index == 0 { "  ⎿ \u{a0}" } else { "     " };
@@ -317,10 +324,7 @@ fn a_key_that_cannot_be_saved_is_reported_whole() {
             assert!(!body.starts_with(' '), "{context}: {text:?}");
             shown.push_str(body);
         }
-        let expected = format!(
-            "Couldn't save your Anthropic key: {}: {why} · Not logged in",
-            file.display()
-        );
+        let expected = format!("{}: {why}", file.display());
         // Every character is on screen; where the rows break depends on the probe's path.
         let unspaced = |text: &str| text.split_whitespace().collect::<String>();
         assert_eq!(unspaced(&shown), unspaced(&expected), "{context}");
@@ -333,16 +337,7 @@ fn a_key_that_cannot_be_saved_is_reported_whole() {
         if size == SIZE {
             assert_rows(screen, &[(2, header)], &context);
         } else {
-            // At 80x24 the launch's unreadable-key notices for the build's three Providers
-            // (Anthropic, OpenAI and Antigravity; the accounts design) fill the transcript, so
-            // the frame shows its end and scrolls the header away as the comparator does at
-            // 80x24; the workspace row of the header is what remains at the top.
-            assert_eq!(
-                row(screen, 0),
-                row(capture.screen("composer"), 3),
-                "{context}: last header row"
-            );
-            assert_rows(screen, &[(2, String::new())], &context);
+            // The header scrolls as the path in the three launch notices wraps.
             let mut notices = Vec::new();
             let mut at = 0;
             while at < rows.len() {
@@ -621,8 +616,8 @@ fn result_of(screen: &Json, echo: &str) -> String {
 }
 
 /// ADR 0035 (fixtures/access/status-and-logout-interactive-120x40.json for the line): with a key
-/// saved at `/login`, a Model set and a prompt answered, bare `/logout` disconnects the active
-/// Provider, this build's only one, and shows the comparator's line as its result. The transcript
+/// saved at `/login` and loaded as the default on relaunch, bare `/logout` disconnects the
+/// active Provider and shows the comparator's line as its result. The transcript
 /// stays, header row 2 loses the Model, the shell goes on and the next prompt sends nothing.
 /// `/logout anthropic` gives the same line; afterwards `auth status` finds no key, and bare `auth
 /// logout` keeps its measured bytes.
@@ -643,11 +638,33 @@ fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_session() {
         text("login", "/login anthropic"),
         sleep("typed", 300),
         keys("login-enter", &["Enter"]),
-        wait_for("asked", "Paste your Anthropic API key"),
+        wait_for("methods", "Sign in to Anthropic"),
+        text("choose-key", "2"),
+        wait_for("label", "Name this account"),
+        text("account", "default"),
+        keys("label-enter", &["Enter"]),
+        wait_for("asked", "Anthropic key for default"),
         paste("key", KEY),
         sleep("pasted", 300),
         keys("save", &["Enter"]),
-        wait_for("saved", "Logged in to Anthropic"),
+        wait_for("saved", "Select model"),
+        keys("close-picker", &["Esc"]),
+        // An explicitly selected account requires named removal in this Session.
+        text("logout", "/logout"),
+        keys("logout-enter", &["Enter"]),
+        wait_for(
+            "needs-label",
+            "Specify the saved account with /logout PROVIDER LABEL.",
+        ),
+        keys("exit-1", &["Ctrl+C"]),
+        keys("exit-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let signed_in = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    assert_eq!(signed_in.exit_code(), 0);
+    assert_no_key_on_screen(&signed_in, KEY);
+    let steps = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
         text("model", &format!("/model {MODEL}")),
         sleep("model-typed", 300),
         keys("model-enter", &["Enter"]),
@@ -681,7 +698,7 @@ fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_session() {
     assert_eq!(result_of(screen, "❯ /logout"), format!("  ⎿ \u{a0}{LINE}"));
     assert_rows(screen, &[(2, LOGO[1].trim_end().into())], "header");
     for kept in [
-        "❯ /login anthropic",
+        &format!("❯ /model {MODEL}"),
         "❯ Reply with one line.",
         "● Mock reply.",
     ] {
@@ -743,31 +760,30 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
     ];
     let capture = probe.launch(&workspace, SIZE, &steps);
     // The comparator's login menu (fixtures/access/login-menu-cancel-120x40.json) lists three
-    // account methods in a panel from row 28; Ryuzi lists the build's three Providers
-    // (Anthropic, OpenAI and Antigravity) in one numbered row each with its state, anchored at
-    // the same bottom row 39, so its panel starts at row 28.
+    // account methods. ADR 0061 lists four Providers, still anchored at row 39.
     let menu = |focus: usize| {
         let option = |index: usize, name: &str, state: &str| {
             let marker = if index == focus { '❯' } else { ' ' };
             format!("  {marker} {}. {name} · {state} · 0 saved", index + 1)
         };
         vec![
-            (28, "▔".repeat(SIZE.0)),
-            (29, "  Login".into()),
-            (30, String::new()),
+            (27, "▔".repeat(SIZE.0)),
+            (28, "  Login".into()),
+            (29, String::new()),
             (
-                31,
+                30,
                 "  Ryuzi adds access to one provider at a time. A key you enter is saved for this \
                  Windows account only."
                     .into(),
             ),
-            (32, String::new()),
-            (33, "  Select a provider:".into()),
-            (34, String::new()),
+            (31, String::new()),
+            (32, "  Select a provider:".into()),
+            (33, String::new()),
             // Probe supplies an approved environment key, as in login-menu-cancel.
-            (35, option(0, "Anthropic", "Environment key · API key")),
-            (36, option(1, "OpenAI", "Not signed in")),
-            (37, option(2, "Antigravity", "Not signed in")),
+            (34, option(0, "Anthropic", "Environment key · API key")),
+            (35, option(1, "OpenAI", "Not signed in")),
+            (36, option(2, "Antigravity", "Not signed in")),
+            (37, option(3, "OpenCode Free", "Public catalog")),
             (38, String::new()),
             (39, "  Esc to cancel".into()),
         ]

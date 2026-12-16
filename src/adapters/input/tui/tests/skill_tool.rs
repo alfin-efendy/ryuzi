@@ -57,6 +57,37 @@ fn with_turns<'a>(
 }
 
 #[test]
+fn wiring_contributed_names_run_as_skills() {
+    for name in ["test", "setup"] {
+        let workspace = Scratch::new(name);
+        let path = workspace
+            .0
+            .join(".ryuzi/skills")
+            .join(name)
+            .join("SKILL.md");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            path,
+            "---\ndescription: Check the draft\n---\nReview the draft.",
+        )
+        .unwrap();
+        let mut boot = Boot::default();
+        let (mut shell, provider) = with_turns(
+            &mut boot,
+            &workspace.0,
+            Default::default(),
+            vec![text("Done.")],
+        );
+        shell.enter(&format!("/{name}"));
+        shell.wait(|s| !provider.requests().is_empty() && !s.conversation.busy());
+        assert!(matches!(
+            provider.requests()[0].messages[0],
+            Message::ExpandedPrompt { .. }
+        ));
+    }
+}
+
+#[test]
 fn compact_skill_slash_only_keeps_the_environment_without_a_restore_row() {
     let (workspace, _) = skill_workspace("compact-slash");
     let mut boot = Boot::default();

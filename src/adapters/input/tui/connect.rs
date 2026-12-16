@@ -6,6 +6,8 @@ use super::wrap;
 use crate::adapters::input::accounts::CLAUDE_ACCESS;
 use crate::adapters::output::credentials::label_ok;
 
+pub(super) const LABEL_TAKEN: &str = "Account already exists. Choose another label.";
+
 pub(super) enum State {
     NotSignedIn,
     Account { label: String, kind: &'static str },
@@ -228,7 +230,7 @@ impl Panel {
                     if let Err(why) = label_ok(&self.label) {
                         *error = Some(why.0);
                     } else if p.saved_labels.contains(&self.label) {
-                        *error = Some("An account with this label already exists.".into());
+                        *error = Some(LABEL_TAKEN.into());
                     } else if let Some(auth) = p.methods()[self.method].auth {
                         self.screen = Screen::Browser;
                         return Action::StartBrowser {

@@ -115,6 +115,7 @@ fn commands(rows: &Value, classic: bool) -> Vec<String> {
     } else {
         "▔".repeat(width)
     };
+    // ADR 0061 adds /connect and /models in alphabetical order to both renderers.
     let catalog = Catalog::new(vec![], vec![], classic);
     let mut listed: Vec<_> = catalog
         .listed()

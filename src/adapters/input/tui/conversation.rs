@@ -1,5 +1,5 @@
 //! The conversation in the shell (ADR 0001, plans/001-product-design.md "Routing, access and
-//! consent"): `/login <provider>` and `/model <selector>` with their results, the consent panel a
+//! consent"): `/connect` and `/models` with their aliases (ADR 0061), the consent panel a
 //! transfer of history waits on, and submitted prompts, each sent on its own thread while the
 //! spinner runs, with the reply drawn once its text block ends
 //! (fixtures/terminal/stream-two-chunks-120x40.json). Wording without a comparator equivalent is
@@ -34,8 +34,8 @@ use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::settings::ModelEdit;
 use crate::adapters::output::{mcp, plan, process};
 use crate::application::chat::{
-    replacement, BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
-    Source, USER_INTERRUPT,
+    replacement, BareLogout, Chat, Credential, Delta, LoginError, LogoutError, Outgoing, Source,
+    USER_INTERRUPT,
 };
 use crate::application::combo::QuotaSnapshot;
 use crate::application::policy::{Editor, Files, NotSaved};
@@ -52,7 +52,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
-use crate::domain::session::{Choice, Denied, Login, Message};
+use crate::domain::session::{Choice, Denied, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
@@ -517,12 +517,6 @@ enum OperationResult {
         counts: crate::application::chat::Counts,
         skills: usize,
         all: bool,
-    },
-    Report(String),
-    Models {
-        provider: String,
-        options: Vec<String>,
-        effort: std::collections::BTreeMap<String, Levels>,
     },
     Login(String, String, Credential),
 }
@@ -2430,7 +2424,7 @@ mod sign_in {
     }
 
     fn browser(view: &mut Conversation) {
-        view.start_operation("/setup".into(), "Waiting".into(), |_| {
+        view.start_operation("/connect".into(), "Waiting".into(), |_| {
             let grant = serde_json::json!({"plan_provider":"openai","access_token":"synthetic"});
             Ok(OperationResult::Login(
                 "openai".into(),
@@ -2542,14 +2536,14 @@ mod sign_in {
     }
 
     #[test]
-    fn setup_keeps_a_usable_model_on_another_provider() {
+    fn sign_in_keeps_a_usable_model_on_another_provider() {
         use crate::adapters::output::recording::Recording;
 
         let (_scratch, provider, mut view) = session("sign-in-other-model");
         let other = Recording::new("opencode-free", "Public", &["other"], Some("other")).shared();
         view.chat.register_public(other.clone());
         let mut log = Vec::new();
-        view.login("openai work", "/setup".into(), &mut log);
+        view.login("openai work", "/connect".into(), &mut log);
         view.paste("synthetic");
         press(&mut view, Key::Enter, &mut log);
         assert_eq!(receipt(&log), SAVED);
@@ -2628,7 +2622,7 @@ mod sign_in {
 
         fn open(view: &mut Conversation) {
             let mut log = vec![];
-            view.account_command("/account openai".into(), &mut log);
+            view.login("openai", "/login openai".into(), &mut log);
             assert!(log.is_empty() && view.panel(120).is_some());
         }
 
@@ -2885,20 +2879,15 @@ mod sign_in {
 }
 
 #[test]
-fn setup_reuse_checks_billing_and_asks_before_sharing_history() {
+fn account_selection_asks_before_sharing_history() {
     use crate::adapters::output::credentials::Memory;
     let mut chat = Chat::new(Vec::new(), Box::new(Memory::default()));
     chat.restore(vec![Message::User("previous".into())]);
     let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
     let key = Credential::api_key("synthetic");
-    let select = |conversation: &mut Conversation, method| {
-        conversation.select_saved("/setup", "openai", "personal", key.clone(), Some(method))
-    };
-    assert!(select(&mut conversation, "plan")
-        .unwrap()
-        .contains("another sign-in method"));
-    assert!(!conversation.modal());
-    assert!(select(&mut conversation, "api_key").is_none());
+    assert!(conversation
+        .choose_saved("/connect", "openai", "personal", key, None)
+        .is_none());
     assert!(matches!(
         conversation.panel,
         Some(Panel::Account { confirm: false, .. })
@@ -2981,40 +2970,20 @@ fn antigravity_listing_updates_bare_model_resolution() {
     chat.login("antigravity").unwrap();
     assert!(chat.resolve("listed").is_err());
     let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
-    let (tx, result) = mpsc::channel();
-    tx.send(Ok(OperationResult::Models {
-        provider: "antigravity".into(),
-        options: vec!["antigravity::listed".into()],
-        effort: Default::default(),
-    }))
-    .unwrap();
-    conversation.operation = Some(Operation {
-        worker: thread::spawn(|| {}),
-        line: "/models antigravity".into(),
-        status: String::new(),
-        interrupt: Interrupt::default(),
-        result,
-    });
-    conversation.poll_operation(&mut Vec::new());
+    conversation.script_catalogs(|_, _| Some(vec!["antigravity::listed".into()]));
+    conversation.open_model_picker();
+    conversation.pick_model(super::model_picker::Decision::Reload, &mut vec![]);
+    let until = Instant::now() + Duration::from_secs(5);
+    while !conversation.poll_catalogs() {
+        assert!(Instant::now() < until);
+        thread::yield_now();
+    }
     assert_eq!(
         conversation.chat.resolve("listed").unwrap().provider,
         "antigravity"
     );
     assert!(conversation.chat.resolve("unlisted").is_err());
 }
-
-const SETUP_METHODS: [(&str, &str, &str); 6] = [
-    ("openai", "OpenAI · API key", ""),
-    ("anthropic", "Anthropic · API key", ""),
-    ("opencode-free", "OpenCode Free · public models", ""),
-    (
-        "anthropic",
-        "Claude subscription · browser sign-in",
-        "oauth",
-    ),
-    ("openai", "Codex subscription · OAuth", "codex"),
-    ("antigravity", "Antigravity · browser sign-in", "oauth"),
-];
 
 /// Keep the draft for withdrawal and the journal's original spelling separate from the
 /// request. The same expansion survives a transfer confirmation.
@@ -3045,15 +3014,6 @@ enum Panel {
     Hooks(hooks_panel::Panel),
     Mcp(mcp_panel::Panel),
     Status(super::status::Panel),
-    Setup {
-        focus: usize,
-        label: Option<String>,
-        saved: Vec<String>,
-    },
-    Models {
-        options: Vec<String>,
-        focus: usize,
-    },
     Transfer {
         drawn: PromptFrame,
         submission: Box<Submission>,
@@ -3080,9 +3040,9 @@ enum Panel {
     Switch(Switch),
     /// The one Provider panel: the Provider list and its sign-in screens.
     Connect(connect::Panel),
-    /// The key being entered for a Provider without a credential, after the command `line`.
+    /// Masked key entry for the typed `/login PROVIDER LABEL` form.
     Key {
-        label: Option<String>,
+        label: String,
         line: String,
         provider: String,
         name: String,
@@ -3370,32 +3330,6 @@ impl Conversation {
                 transcript.push(Entry::Summary(summary));
                 result.join("\n")
             }
-            Ok(OperationResult::Report(text)) => text,
-            Ok(OperationResult::Models {
-                provider,
-                options,
-                effort,
-            }) => {
-                if provider == "antigravity" {
-                    let ids = options
-                        .iter()
-                        .filter_map(|option| {
-                            option.strip_prefix("antigravity::").map(str::to_owned)
-                        })
-                        .collect();
-                    self.chat.update_listing(&provider, ids);
-                }
-                self.effort.refresh(&provider, effort);
-                self.picker.listed.insert(provider, options.clone());
-                self.effort.switch(self.chat.active());
-                if options.is_empty() {
-                    "No eligible models listed.".into()
-                } else {
-                    self.panel = Some(Panel::Models { options, focus: 0 });
-                    self.operation = None;
-                    return;
-                }
-            }
             Ok(OperationResult::Login(provider, label, key)) => {
                 let line = self.operation.take().unwrap().line;
                 if matches!(self.panel, Some(Panel::Connect(_))) {
@@ -3449,8 +3383,8 @@ impl Conversation {
                 }
             }
             Action::Use(label, credential, choice) => {
+                let line = panel.line.clone();
                 self.panel = None;
-                let line = format!("/account {provider}");
                 if let Some(result) =
                     self.choose_saved(&line, &provider, &label, credential, Some(choice))
                 {
@@ -3511,7 +3445,7 @@ impl Conversation {
 
     #[cfg(test)]
     pub(super) fn use_saved_account(&mut self, key: Credential) {
-        let result = self.select_saved("/account anthropic work", "anthropic", "work", key, None);
+        let result = self.choose_saved("/connect", "anthropic", "work", key, None);
         assert_eq!(
             result.as_deref(),
             Some("Using anthropic account work for this Session.")
@@ -3521,31 +3455,14 @@ impl Conversation {
     #[cfg(test)]
     pub(super) fn ask_about_saved_account(&mut self) {
         assert!(self
-            .select_saved(
-                "/account openai work",
+            .choose_saved(
+                "/connect",
                 "openai",
                 "work",
                 Credential::api_key("synthetic"),
                 None,
             )
             .is_none());
-    }
-
-    fn select_saved(
-        &mut self,
-        line: &str,
-        provider: &str,
-        label: &str,
-        key: Credential,
-        method: Option<&str>,
-    ) -> Option<String> {
-        if method.is_some_and(|expected| expected != key.method()) {
-            return Some(
-                "That label uses another sign-in method. Choose its setup row or a new label."
-                    .into(),
-            );
-        }
-        self.choose_saved(line, provider, label, key, None)
     }
 
     fn choose_saved(
@@ -3579,100 +3496,6 @@ impl Conversation {
         None
     }
 
-    pub fn account_command(&mut self, line: String, transcript: &mut Vec<Entry>) {
-        let args: Vec<_> = line.split_whitespace().collect();
-        let result = match args.as_slice() {
-            ["/setup"] => {
-                self.panel = Some(Panel::Setup {
-                    focus: 0,
-                    label: None,
-                    saved: Vec::new(),
-                });
-                return;
-            }
-            ["/combo", words @ ..] => {
-                combos::run(&words.iter().map(|s| s.to_string()).collect::<Vec<_>>())
-            }
-            ["/account", provider] if self.chat.name(provider).is_some() => {
-                self.open_accounts(provider);
-                return;
-            }
-            ["/account", _] => Err("Unknown provider.".into()),
-            ["/account", p, "move", label, dir] => accounts::run(&[
-                "move".into(),
-                p.to_string(),
-                label.to_string(),
-                dir.to_string(),
-            ]),
-            ["/account", p, "rename", old, new] => accounts::run(&[
-                "rename".into(),
-                p.to_string(),
-                old.to_string(),
-                new.to_string(),
-            ]),
-            ["/account", p, "default", label] => {
-                accounts::run(&["use".into(), p.to_string(), label.to_string()])
-            }
-            [cmd @ ("/models" | "/test"), p, rest @ ..] => {
-                let provider = p.to_string();
-                let mut args: Vec<_> = rest.iter().map(|s| s.to_string()).collect();
-                if *cmd == "/test" {
-                    args.insert(0, "--connection".into());
-                }
-                let test = args.iter().any(|s| s == "--test" || s == "--test-all");
-                let status = if test {
-                    format!("Testing {p} · sample prompts may incur charges")
-                } else {
-                    format!("Checking {p}…")
-                };
-                let selected = self.chat.catalog_credential(&provider);
-                self.start_operation(line.clone(), status, move |stop| {
-                    let args: Vec<_> = args.iter().map(String::as_str).collect();
-                    let mut effort = Default::default();
-                    crate::adapters::output::catalog::interactive(
-                        &provider,
-                        &args,
-                        selected,
-                        &stop,
-                        &mut effort,
-                    )
-                    .map(|text| {
-                        if args.is_empty() || args == ["--refresh"] {
-                            let prefix = format!("{provider}::");
-                            OperationResult::Models {
-                                provider,
-                                effort,
-                                options: text
-                                    .lines()
-                                    .filter_map(|s| s.split_whitespace().next())
-                                    .filter(|id| id.starts_with(&prefix))
-                                    .map(str::to_owned)
-                                    .collect(),
-                            }
-                        } else {
-                            OperationResult::Report(text)
-                        }
-                    })
-                });
-                return;
-            }
-
-            ["/account", provider, label] => match Protected::open().named(provider, label) {
-                Ok(key) => match self.select_saved(&line, provider, label, key, None) {
-                    Some(result) => Ok(result),
-                    None => return,
-                },
-                Err(e) => Err(e.0),
-            },
-            _ => Err("Use /account PROVIDER [LABEL], /usage or /combo list.".into()),
-        };
-        let result = result
-            .unwrap_or_else(|e| e)
-            .lines()
-            .map(str::to_owned)
-            .collect();
-        transcript.push(Entry::Submitted { line, result });
-    }
     pub fn new(chat: Chat, pin: Option<Pin>, save: Save) -> Conversation {
         Conversation {
             chat,
@@ -4488,94 +4311,6 @@ impl Conversation {
                     self.context_notice("/memory".into(), "Closed memory".into(), transcript);
                 }
             }
-            Some(Panel::Setup {
-                focus,
-                label,
-                saved,
-            }) => {
-                let (provider, _, auth) = SETUP_METHODS[*focus];
-                let method = if auth.is_empty() { "api_key" } else { "plan" };
-                match (key, label.as_mut()) {
-                    (Key::Up, None) => {
-                        *focus = (*focus + SETUP_METHODS.len() - 1) % SETUP_METHODS.len()
-                    }
-                    (Key::Down, None) => *focus = (*focus + 1) % SETUP_METHODS.len(),
-                    (Key::Enter, None)
-                        if !auth.is_empty()
-                            && !crate::adapters::output::enrollment::available(provider) =>
-                    {
-                        self.panel = None;
-                        let message = if provider == "anthropic" {
-                            accounts::CLAUDE_ACCESS
-                        } else if provider == "antigravity" {
-                            accounts::ANTIGRAVITY_ACCESS
-                        } else {
-                            "Codex OAuth is unavailable. This build needs a Ryuzi registration."
-                        };
-                        transcript.push(Entry::Submitted {
-                            line: "/setup".into(),
-                            result: vec![message.into()],
-                        });
-                    }
-                    (Key::Enter, None) if provider == "opencode-free" => {
-                        self.panel = None;
-                        self.account_command("/models opencode-free".into(), transcript);
-                    }
-                    (Key::Enter, None) => {
-                        *saved = Protected::open()
-                            .accounts(provider)
-                            .unwrap_or_default()
-                            .into_iter()
-                            .filter(|row| row.method == method)
-                            .map(|row| row.label)
-                            .collect();
-                        *label = Some(String::new());
-                    }
-                    (Key::Char(c), Some(s))
-                        if s.len() < 64 && (c.is_ascii_alphanumeric() || "._-".contains(c)) =>
-                    {
-                        s.push(c)
-                    }
-                    (Key::Backspace, Some(s)) => {
-                        s.pop();
-                    }
-                    (Key::Esc, Some(_)) => *label = None,
-                    (Key::Esc, None) => self.panel = None,
-                    (Key::Enter, Some(s))
-                        if crate::adapters::output::credentials::label_ok(s).is_ok() =>
-                    {
-                        if saved.contains(s) {
-                            // Reuse the saved account for this Session, as
-                            // the CLI wizard's selection does, instead of
-                            // starting a duplicate sign-in.
-                            let label = s.clone();
-                            self.panel = None;
-                            let result = match Protected::open().named(provider, &label) {
-                                Ok(key) => match self.select_saved(
-                                    "/setup",
-                                    provider,
-                                    &label,
-                                    key,
-                                    Some(method),
-                                ) {
-                                    Some(result) => result,
-                                    None => return true,
-                                },
-                                Err(e) => e.0,
-                            };
-                            transcript.push(Entry::Submitted {
-                                line: "/setup".into(),
-                                result: vec![result],
-                            });
-                            return true;
-                        }
-                        let route = format!("{provider} {s} {auth}");
-                        self.panel = None;
-                        self.login(route.trim_end(), "/setup".into(), transcript);
-                    }
-                    _ => {}
-                }
-            }
             Some(Panel::ModelPicker(picker)) => {
                 if let Some(decision) = picker.key(key) {
                     self.pick_model(decision, transcript);
@@ -4600,17 +4335,6 @@ impl Conversation {
                     None => {}
                 }
             }
-            Some(Panel::Models { options, focus }) => match key {
-                Key::Up => *focus = (*focus + options.len() - 1) % options.len(),
-                Key::Down => *focus = (*focus + 1) % options.len(),
-                Key::Esc => self.panel = None,
-                Key::Enter => {
-                    let selector = options[*focus].clone();
-                    self.panel = None;
-                    self.model(&selector, format!("/model {selector}"), transcript);
-                }
-                _ => {}
-            },
             Some(Panel::Collect(dialog)) => {
                 if dialog.key(key, size, transcript) {
                     self.panel = None;
@@ -4985,8 +4709,12 @@ impl Conversation {
     /// never a secret (DECISIONS.md section 1).
     fn connect_providers(&self) -> Vec<connect::Provider> {
         let store = self.sign_in_store();
-        self.chat
-            .providers()
+        // Public access is available before its catalog has been registered.
+        let mut providers = self.chat.providers();
+        if self.chat.name("opencode-free").is_none() {
+            providers.push(("opencode-free".into(), "OpenCode Free".into()));
+        }
+        providers
             .into_iter()
             .map(|(id, name)| {
                 let accounts = store.accounts(&id).unwrap_or_default();
@@ -5044,6 +4772,8 @@ impl Conversation {
             }
             connect::Action::OpenAccounts { provider } => self.open_accounts(&provider),
             connect::Action::Public => {
+                self.chat
+                    .register_public(Arc::new(crate::adapters::output::opencode::OpenCode));
                 transcript.push(Entry::Notice("Public requests may be refused".into()));
                 self.open_models(Some("opencode-free"));
             }
@@ -5208,11 +4938,9 @@ impl Conversation {
             self.effort.clear();
         }
         self.settle();
-        self.after_sign_in(provider);
+        self.open_models(Some(provider));
         format!("{saved} Using it for this Session.")
     }
-
-    pub(super) fn after_sign_in(&mut self, _provider: &str) {}
 
     /// Enter in the key panel: a key, trimmed, is saved and then logged in with. A key that
     /// cannot be saved changes nothing, and its row says so with no word of saving it (ADR 0002).
@@ -5238,28 +4966,13 @@ impl Conversation {
             });
             return;
         }
-        if let Some(label) = label {
-            self.complete_sign_in(
-                &provider,
-                &label,
-                Credential::api_key(key),
-                line,
-                transcript,
-            );
-            return;
-        }
-        let result = match self.chat.save_login(&provider, &Credential::api_key(key)) {
-            Ok(logged) => {
-                self.effort.refresh(&provider, Default::default());
-                vec![
-                    logged_in(&logged),
-                    format!("Your {name} key is saved for this Windows account"),
-                ]
-            }
-            Err(error) => vec![login_failed(error)],
-        };
-        self.settle();
-        transcript.push(Entry::Submitted { line, result });
+        self.complete_sign_in(
+            &provider,
+            &label,
+            Credential::api_key(key),
+            line,
+            transcript,
+        );
     }
 
     /// Consent given: the target becomes the Active Model and is saved as the default. A consent
@@ -5313,9 +5026,27 @@ impl Conversation {
         }
     }
 
-    /// `/login <provider>`, typed as `line`: logs in with the Provider's credential, or asks for
-    /// a key when it has none. Bare `/login` lists the Providers.
+    /// Both names share the Provider list. A Provider operand opens its focused row.
     pub fn login(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
+        if provider.is_empty() {
+            self.open_connect(line);
+            return;
+        }
+        if !provider.contains(char::is_whitespace) {
+            if provider != "opencode-free" && self.chat.name(provider).is_none() {
+                transcript.push(Entry::Submitted {
+                    line,
+                    result: vec![format!("Unknown provider: {provider}")],
+                });
+                return;
+            }
+            let mut panel = connect::Panel::open(self.connect_providers(), line);
+            panel.return_from_accounts(provider, false);
+            let action = panel.key(Key::Enter);
+            self.panel = Some(Panel::Connect(panel));
+            self.connect_action(action, transcript);
+            return;
+        }
         if let [p @ ("anthropic" | "openai" | "antigravity"), label, method @ ("oauth" | "codex")] =
             provider.split_whitespace().collect::<Vec<_>>().as_slice()
         {
@@ -5356,10 +5087,7 @@ impl Conversation {
                     .iter()
                     .any(|a| a.label == label)
                 {
-                    return Err(
-                        "Account already exists. Choose another label or use auth login --replace."
-                            .into(),
-                    );
+                    return Err(connect::LABEL_TAKEN.into());
                 }
                 let data = crate::adapters::output::enrollment::login(&p, false, &stop)?;
                 Ok(OperationResult::Login(
@@ -5371,9 +5099,11 @@ impl Conversation {
             return;
         }
         let notice = match provider.split_whitespace().next() {
-            Some("antigravity") if provider != "antigravity" => Some(accounts::ANTIGRAVITY_NO_KEY),
+            Some("antigravity") => {
+                Some("Antigravity does not accept API keys. Sign in through /connect.")
+            }
             Some("opencode-free") => {
-                Some("Public access. Run /models opencode-free. The service may refuse inference.")
+                Some("Public requests may be refused. Open /models to choose a Model.")
             }
             _ => None,
         };
@@ -5384,23 +5114,10 @@ impl Conversation {
             });
             return;
         }
-        if provider == "antigravity" {
-            // No API-key form exists: bare /login opens the setup panel on
-            // the Antigravity row, where saved accounts and labels are shown.
-            self.panel = Some(Panel::Setup {
-                focus: SETUP_METHODS
-                    .iter()
-                    .position(|row| row.0 == provider)
-                    .unwrap(),
-                label: None,
-                saved: Vec::new(),
-            });
-            return;
-        }
         if let Some((id, label)) = provider.split_once(' ') {
             if let Some(name) = self.chat.name(id) {
                 self.panel = Some(Panel::Key {
-                    label: Some(label.trim().into()),
+                    label: label.trim().into(),
                     line,
                     provider: id.into(),
                     name: format!("{name} ({label})"),
@@ -5409,31 +5126,17 @@ impl Conversation {
                 return;
             }
         }
-        if provider.is_empty() {
-            self.open_connect(line);
-            return;
-        }
-        if let Some(name) = self.chat.name(provider) {
-            if !self.chat.has_credential(provider) {
-                self.panel = Some(Panel::Key {
-                    label: None,
-                    line,
-                    provider: provider.to_owned(),
-                    name: name.to_owned(),
-                    secret: String::new(),
-                });
-                return;
-            }
-        }
-        let result = match self.chat.login(provider) {
-            Ok(logged) => logged_in(&logged),
-            Err(error) => login_failed(error),
-        };
-        self.settle();
         transcript.push(Entry::Submitted {
             line,
-            result: vec![result],
+            result: vec!["Choose a Provider in /connect.".into()],
         });
+    }
+
+    #[cfg(test)]
+    pub(super) fn login_recording(&mut self, provider: &str) -> crate::domain::session::Login {
+        let logged = self.chat.login(provider).unwrap();
+        self.settle();
+        logged.login
     }
 
     /// `/logout <provider>`, typed as `line`: the Provider's saved credential and access go, and
@@ -7001,50 +6704,8 @@ impl Conversation {
             Panel::Status(panel) => Some(panel.rows(width, height)),
             Panel::Accounts(panel) => Some(panel.rows(width, height)),
             Panel::Skills(panel) => Some(panel.rows(width, height)),
-            Panel::Setup {
-                focus,
-                label,
-                saved,
-            } => {
-                let mut rows = vec!["─".repeat(width), " Set up a provider".into()];
-                if let Some(label) = label {
-                    let (_, name, _) = SETUP_METHODS[*focus];
-                    rows.push(format!(" {name}"));
-                    if !saved.is_empty() {
-                        rows.push(format!(" Saved accounts · {}", saved.join(", ")));
-                    }
-                    let prompt = if saved.is_empty() {
-                        "New account label"
-                    } else {
-                        "Saved or new account label"
-                    };
-                    rows.push(format!(" {prompt}  {label}▏"));
-                    rows.push(" Enter to continue · Esc to go back".into());
-                } else {
-                    for (i, (_, name, _)) in SETUP_METHODS.iter().enumerate() {
-                        rows.push(format!(" {} {name}", if i == *focus { "❯" } else { " " }));
-                    }
-                    rows.push(" ↑↓ to move · Enter to select · Esc to cancel".into());
-                }
-                Some(rows)
-            }
             Panel::ModelPicker(picker) => Some(picker.rows(width, height)),
             Panel::Effort(panel) => Some(panel.rows(width)),
-            Panel::Models { options, focus } => {
-                let first = focus.saturating_sub(4).min(options.len().saturating_sub(9));
-                let mut rows = vec![
-                    "─".repeat(width),
-                    format!(" Select a model  {}/{}", focus + 1, options.len()),
-                ];
-                for (index, name) in options.iter().enumerate().skip(first).take(9) {
-                    rows.push(format!(
-                        " {} {name}",
-                        if index == *focus { "❯" } else { " " }
-                    ));
-                }
-                rows.push(" ↑↓ to move · Enter to select · Esc to cancel".into());
-                Some(rows)
-            }
             Panel::Transfer {
                 destination,
                 confirm,
@@ -8777,24 +8438,6 @@ fn start(
     }
 }
 
-/// The result row of a login.
-fn logged_in(logged: &LoggedIn) -> String {
-    match &logged.login {
-        Login::Adopted(model) => format!("Logged in to {} · Using {}", logged.name, model.id),
-        // The one notice naming both Models when the launch's configured Model gave way (ADR
-        // 0036).
-        Login::Replaced { configured, model } => format!(
-            "Logged in to {} · Using {} in place of {configured}",
-            logged.name, model.id
-        ),
-        Login::Kept => format!("Logged in to {}", logged.name),
-        Login::AccessOnly => format!(
-            "Logged in to {} · Run /model to choose a model",
-            logged.name
-        ),
-    }
-}
-
 /// The result row of a login that failed.
 pub fn login_failed(error: LoginError) -> String {
     match error {
@@ -8804,6 +8447,7 @@ pub fn login_failed(error: LoginError) -> String {
         LoginError::Unreadable { name, reason } => {
             format!("Couldn't read your saved {name} key: {reason}")
         }
+        #[cfg(test)]
         LoginError::NotSaved { name, reason } => {
             format!("Couldn't save your {name} key: {reason} · Not logged in")
         }

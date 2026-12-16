@@ -251,6 +251,7 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("config", "Open settings", &["settings"], "[key=value]", Origin::Local),
     ("output-style", "List output styles or switch to one", &[], "[style]", Origin::Local),
     ("copy", "Copy the last response to clipboard (/copy 2 for the one before)", &[], "", Origin::Local),
+    ("connect", "Connect a Provider and manage its accounts", &[], "", Origin::Local),
     ("context", "Show what fills the context", &[], "[all]", Origin::Local),
     ("diff", "Toggle the diff panel showing uncommitted changes", &[], "", Origin::Local),
     ("background", "Send this session to the background and free the terminal", &["bg"], "[prompt]", Origin::Local),
@@ -266,6 +267,7 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("memory", "Inspect loaded instruction files", &[], "", Origin::Local),
     ("mobile", "Show QR code to download the hosted mobile app", &["ios", "android"], "", Origin::Local),
     ("model", "Switch model", &[], "[model]", Origin::Local),
+    ("models", "Choose a Model, its effort or a Combo", &[], "", Origin::Local),
     ("plugin", "Manage Ryuzi plugins", &["plugins", "marketplace"], "", Origin::Local),
     ("release-notes", "View release notes", &[], "", Origin::Local),
     ("reload-plugins", "Activate pending plugin changes in the current session", &[], "[--force]", Origin::Local),
@@ -952,15 +954,16 @@ mod tests {
         };
         let catalog = Catalog::new(vec![user("deploy", "Deploy")], vec![project], false);
         let listed = names(&catalog, &catalog.listed());
-        assert_eq!(listed.len(), 64);
+        // ADR 0061 adds /connect and /models to the local group.
+        assert_eq!(listed.len(), 66);
         assert_eq!(listed[..3], ["add-dir", "auto-mode-setup", "autocompact"]);
-        assert_eq!(listed[57..60], ["workflows", "deploy", "build"]);
+        assert_eq!(listed[59..62], ["workflows", "deploy", "build"]);
         assert_eq!(
-            listed[60..],
+            listed[62..],
             ["init", "insights", "statusline", "team-onboarding"]
         );
         let classic = Catalog::new(Vec::new(), Vec::new(), true);
-        assert_eq!(classic.listed().len(), 61);
+        assert_eq!(classic.listed().len(), 63);
     }
 
     #[test]
@@ -983,8 +986,8 @@ mod tests {
         assert_eq!(search("qui"), ["exit (quit)"]);
         assert_eq!(search("exit"), ["exit", "context"]);
         assert_eq!(
-            search("mo")[..4],
-            ["model", "mobile", "auto-mode-setup", "memory"]
+            search("mo")[..5],
+            ["model", "mobile", "models", "auto-mode-setup", "memory"]
         );
         assert_eq!(search("rese")[0], "clear (reset)");
         assert_eq!(search("ren"), ["rename", "tui"]);
@@ -1028,7 +1031,7 @@ mod tests {
         );
         let listed = names(&catalog, &catalog.listed());
         assert_eq!(
-            listed[56..65],
+            listed[58..67],
             [
                 "usage",
                 "workflows",

@@ -54,6 +54,7 @@ impl CredentialStore for Memory {
             .map(|(_, credential)| credential.clone()))
     }
 
+    #[cfg(test)]
     fn save(&mut self, provider: &str, credential: &Credential) -> Result<(), StoreError> {
         self.credentials.retain(|(id, _)| id != provider);
         self.credentials
@@ -171,6 +172,7 @@ pub enum Change<'a> {
     Delete(&'a str),
     Rename(&'a str, &'a str),
     Move(&'a str, bool),
+    #[cfg(test)]
     Save(&'a Credential),
     Remove,
 }
@@ -674,6 +676,7 @@ impl<P: Protect> Protected<P> {
                     )?);
                 }
             }
+            #[cfg(test)]
             Change::Save(key) => {
                 if let Some(i) = active {
                     rows[i] = self.encode(
@@ -780,6 +783,7 @@ impl<P: Protect> CredentialStore for Protected<P> {
         }
         self.decode(provider, &data).map(Some)
     }
+    #[cfg(test)]
     fn save(&mut self, provider: &str, credential: &Credential) -> Result<(), StoreError> {
         self.change(provider, Change::Save(credential)).map(|_| ())
     }

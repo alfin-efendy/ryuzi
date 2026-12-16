@@ -461,7 +461,7 @@ impl Probe {
     }
 
     /// Saves `key` for the Provider `provider`, whose name the shell shows as `name`, in the
-    /// probe's profile through `/login <provider>` in a launch of its own at 120x40, as a user
+    /// probe's profile through `/login <provider> default` in a launch of its own at 120x40, as a user
     /// does once (P07): the shell asks for the key, saves it with DPAPI and logs in. `extra` is
     /// added to the launch's environment.
     pub fn save_key(
@@ -474,14 +474,15 @@ impl Probe {
     ) {
         let steps = [
             wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-            text("login", &format!("/login {provider}")),
+            text("login", &format!("/login {provider} default")),
             sleep("typed", 300),
             keys("login-enter", &["Enter"]),
-            wait_for("asked", &format!("Paste your {name} API key")),
+            wait_for("asked", &format!("Paste your {name} (default) API key")),
             paste("key", key),
             sleep("pasted", 300),
             keys("save", &["Enter"]),
-            wait_for("saved", &format!("Logged in to {name}")),
+            wait_for("saved", "Select model"),
+            keys("close-picker", &["Esc"]),
             keys("exit-1", &["Ctrl+C"]),
             keys("exit-2", &["Ctrl+C"]),
             wait_exit("exit"),

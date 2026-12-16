@@ -100,7 +100,7 @@ fn during_turn() {
     let (provider, _release) = anthropic().gated(&["Done."]);
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat(&[provider.shared()])).0);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.enter("Do it.");
     assert!(shell.conversation.turn_running());
     let empty = keys["cases"][7]["held"]["39"].as_str().unwrap();

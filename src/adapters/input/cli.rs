@@ -1529,6 +1529,40 @@ mod tests {
     }
 
     #[test]
+    fn wiring_script_commands_keep_their_operands() {
+        for args in [
+            &["setup"][..],
+            &["login", "openai", "--account", "work", "--method", "oauth"],
+            &["accounts", "openai"],
+            &["use", "openai", "work"],
+            &["rename", "openai", "work", "home"],
+            &["move", "openai", "work", "up"],
+            &["logout", "openai", "--account", "work"],
+            &["models", "openai", "--test-all"],
+            &["test", "openai", "--account", "work"],
+        ] {
+            let mut command = vec!["auth"];
+            command.extend_from_slice(args);
+            assert!(matches!(parsed(&command), Ok(Invocation::Accounts(words)) if words == args));
+        }
+        assert!(matches!(
+            parsed(&["auth", "status"]),
+            Ok(Invocation::AuthStatus { text: false })
+        ));
+        for args in [
+            &[][..],
+            &["list"],
+            &["set", "daily", "priority", "openai:work:sample"],
+            &["delete", "daily"],
+        ] {
+            let mut command = vec!["combo"];
+            command.extend_from_slice(args);
+            assert!(matches!(parsed(&command), Ok(Invocation::Combo(words)) if words == args));
+        }
+        assert!(matches!(parsed(&["usage"]), Ok(Invocation::Usage(words)) if words.is_empty()));
+    }
+
+    #[test]
     fn interactive_strict_mcp_config_comes_from_the_parser() {
         for (args, want) in [
             (&["--strict-mcp-config"][..], true),

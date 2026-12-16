@@ -11,7 +11,7 @@ use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
 use super::*;
-use crate::adapters::output::credentials::tests::{Refusing, Scrambling};
+use crate::adapters::output::credentials::tests::Scrambling;
 use crate::adapters::output::credentials::{self, Memory, Protected};
 use crate::adapters::output::journal::{Entrypoint, Writer};
 use crate::adapters::output::profile::tests::Scratch;
@@ -22,7 +22,7 @@ use crate::application::session::Recorder;
 use crate::application::tools::ToolStep;
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::journal::{self, PlanFileId, Record, Reopened, NO_RESPONSE};
-use crate::domain::session::Message;
+use crate::domain::session::{Login, Message};
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
 mod argument_rows;
@@ -427,6 +427,11 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
 }
 
 impl Shell<'_> {
+    // Set up the scripted connection without navigating the interactive account list.
+    fn login_recording(&mut self, provider: &str) -> Login {
+        self.conversation.login_recording(provider)
+    }
+
     fn key(&mut self, key: Key) -> Vec<Effect> {
         self.key_at(key, WIDTH, HEIGHT)
     }
@@ -565,7 +570,7 @@ fn effort_without_model_or_capabilities_stays_local() {
             "Choose a model with /model before setting effort."
         ))
     );
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.enter("/effort");
     assert_eq!(
         shell.transcript.last(),
@@ -588,7 +593,7 @@ fn effort_picker_cancel_override_and_auto_leave_the_model_setting_alone() {
     }});
     let effort = crate::adapters::output::catalog::Effort::from_settings(&config);
     let mut shell = shell(&mut boot, conversation.with_effort(effort.clone()));
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.enter("/effort");
     // effort-save-unsupported-level-120x40.json separates the heading and labels.
     let rows = shell.screen();
@@ -641,8 +646,8 @@ fn effort_is_revalidated_on_model_switch_and_dropped_on_provider_switch() {
     }});
     let effort = crate::adapters::output::catalog::Effort::from_settings(&config);
     let mut shell = shell(&mut boot, conversation.with_effort(effort));
-    shell.enter("/login anthropic");
-    shell.enter("/login openai");
+    shell.login_recording("anthropic");
+    shell.login_recording("openai");
     shell.enter("/effort xhigh");
     shell.enter("/model anthropic::anthropic-other");
     assert!(shell.screen()[2].contains("with high effort"));
@@ -661,35 +666,19 @@ fn the_scenario_routes_three_prompts_through_the_terminal() {
     let mut shell = shell(&mut boot, conversation);
     assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
 
-    shell.enter("/login anthropic");
-    assert_eq!(
-        shell.transcript.last(),
-        Some(&result(
-            "/login anthropic",
-            "Logged in to Anthropic · Using anthropic-default"
-        ))
+    assert!(
+        matches!(shell.login_recording("anthropic"), Login::Adopted(model) if model.id == "anthropic-default")
     );
     assert_eq!(
         shell.screen()[2],
         model_row("anthropic-default · API Usage Billing")
     );
-    assert_eq!(
-        shell.rows(5, 7),
-        [
-            "",
-            "❯ /login anthropic",
-            "  ⎿ \u{a0}Logged in to Anthropic · Using anthropic-default"
-        ]
-    );
+    assert!(shell.transcript.is_empty());
     assert_eq!(anthropic.logins(), [ANTHROPIC_KEY]);
     assert_eq!(anthropic.requests(), []);
 
     shell.prompt("First prompt.");
-    shell.enter("/login openai");
-    assert_eq!(
-        shell.transcript.last(),
-        Some(&result("/login openai", "Logged in to OpenAI"))
-    );
+    assert_eq!(shell.login_recording("openai"), Login::Kept);
     assert_eq!(
         shell.screen()[2],
         model_row("anthropic-default · API Usage Billing")
@@ -800,7 +789,7 @@ fn a_selection_from_none_waits_for_consent_and_going_back_leaves_no_model() {
     let mut boot = Boot::default();
     let (conversation, settings) = talk(chat(&[anthropic.clone(), openai.clone()]));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.prompt("First prompt.");
     shell.enter("/logout anthropic");
     assert_eq!(
@@ -812,14 +801,7 @@ fn a_selection_from_none_waits_for_consent_and_going_back_leaves_no_model() {
     );
     assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
     // A Provider with a Default Model logs in: it gets no history and no Model.
-    shell.enter("/login openai");
-    assert_eq!(
-        shell.transcript.last(),
-        Some(&result(
-            "/login openai",
-            "Logged in to OpenAI · Run /model to choose a model"
-        ))
-    );
+    assert_eq!(shell.login_recording("openai"), Login::AccessOnly);
     shell.enter("Second prompt.");
     assert_eq!(
         shell.transcript.last(),
@@ -857,8 +839,8 @@ fn an_ambiguous_or_unknown_selection_changes_nothing() {
     let mut boot = Boot::default();
     let (conversation, settings) = talk(chat(&[anthropic.clone(), openai.clone()]));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
-    shell.enter("/login openai");
+    shell.login_recording("anthropic");
+    shell.login_recording("openai");
     shell.enter("/model org/model");
     assert_eq!(
         shell.transcript.last(),
@@ -893,8 +875,8 @@ fn a_switch_while_the_first_reply_streams_waits_for_its_end_and_then_asks_for_co
     let mut boot = Boot::default();
     let (conversation, settings) = talk(chat(&[anthropic.clone(), openai.clone()]));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
-    shell.enter("/login openai");
+    shell.login_recording("anthropic");
+    shell.login_recording("openai");
     shell.enter("First prompt.");
     assert!(shell.conversation.busy());
 
@@ -960,8 +942,8 @@ fn a_switch_while_a_later_reply_streams_waits_and_then_counts_that_exchange() {
     let mut boot = Boot::default();
     let (conversation, settings) = talk(chat(&[anthropic.clone(), openai.clone()]));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
-    shell.enter("/login openai");
+    shell.login_recording("anthropic");
+    shell.login_recording("openai");
     let answer = |shell: &mut Shell| {
         for _ in 0..3 {
             release.send(()).unwrap();
@@ -1020,14 +1002,14 @@ fn a_switch_while_a_later_reply_streams_waits_and_then_counts_that_exchange() {
 }
 
 #[test]
-fn a_login_while_the_first_reply_streams_adopts_no_default_model() {
+fn a_queued_login_opens_accounts_after_the_reply_without_adopting_a_model() {
     let (anthropic, release) = anthropic().gated(&["Hi."]);
     let anthropic = anthropic.shared();
     let openai = openai().shared();
     let mut boot = Boot::default();
     let (conversation, _) = talk(chat(&[anthropic.clone(), openai.clone()]));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.enter("First prompt.");
     shell.enter("/logout anthropic");
     shell.enter("/login openai");
@@ -1037,13 +1019,12 @@ fn a_login_while_the_first_reply_streams_adopts_no_default_model() {
     }
     shell.wait(|shell| !shell.conversation.busy());
     assert!(shell.queue.is_empty());
-    assert_eq!(
-        shell.transcript.last(),
-        Some(&result(
-            "/login openai",
-            "Logged in to OpenAI · Run /model to choose a model"
-        ))
-    );
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("OpenAI accounts")));
+    shell.key(Key::Esc);
+    shell.key(Key::Esc);
     assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
     shell.enter("Second prompt.");
     assert_eq!(
@@ -1125,8 +1106,8 @@ fn a_paste_behind_the_consent_panel_or_the_detailed_transcript_leaves_the_draft(
     let mut boot = Boot::default();
     let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
-    shell.enter("/login openai");
+    shell.login_recording("anthropic");
+    shell.login_recording("openai");
     shell.prompt("First prompt.");
     let paste = |shell: &mut Shell| {
         shell.input(Input::Paste("pasted".into()), Instant::now(), WIDTH, HEIGHT)
@@ -1146,7 +1127,7 @@ fn an_empty_text_block_draws_no_reply_row() {
     let (anthropic, release) = anthropic().gated(&[]);
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.transcript.clear();
     shell.enter("Say hello.");
     for _ in 0..2 {
@@ -1170,7 +1151,7 @@ fn the_spinner_plays_its_frames_forward_then_back() {
     let (anthropic, release) = anthropic().gated(&["Hi."]);
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.key(Key::Char('H'));
     let start = Instant::now();
     shell.input(Input::Key(Key::Enter), start, WIDTH, HEIGHT);
@@ -1196,7 +1177,7 @@ fn the_spinner_shows_the_elapsed_seconds_after_16_seconds_without_reply_text() {
     let (anthropic, release) = anthropic().gated(&["Hi."]);
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.key(Key::Char('H'));
     let start = Instant::now();
     shell.input(Input::Key(Key::Enter), start, WIDTH, HEIGHT);
@@ -1244,7 +1225,7 @@ fn a_turn_of_a_minute_or_more_shows_minutes_and_rounded_seconds() {
     let (anthropic, release) = anthropic().gated(&["Hello."]);
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.key(Key::Char('H'));
     let start = Instant::now();
     shell.input(Input::Key(Key::Enter), start, WIDTH, HEIGHT);
@@ -1313,9 +1294,12 @@ fn a_configured_model_without_access_is_shown_and_a_prompt_to_it_sends_nothing()
             Some(&result("Hello.", "Not logged in · Please run /login"))
         );
         assert!(!shell.conversation.busy());
-        // Without a credential, /login asks for a key (P07); Esc leaves everything as it was.
         shell.enter("/login anthropic");
-        assert_eq!(shell.screen()[39], "  Enter to save · Esc to cancel");
+        assert!(shell
+            .screen()
+            .iter()
+            .any(|row| row.contains("Sign in to Anthropic")));
+        shell.key(Key::Esc);
         shell.key(Key::Esc);
         assert_eq!(
             shell.transcript.last(),
@@ -1354,14 +1338,13 @@ fn configured_from_project(providers: &[Arc<Recording>]) -> Conversation {
 
 /// ADR 0036's login rule in the shell: the launch-configured Model without access stays when the
 /// Provider logged in to serves it, with its origin notice; otherwise that Provider's Default
-/// Model replaces it, and the login's result row names both IDs; with no Default Model the
-/// selection stays and /model is offered.
+/// Model replaces it. With no Default Model the selection stays.
 #[test]
-fn a_login_keeps_a_configured_model_its_provider_serves_and_otherwise_switches_with_a_notice() {
+fn a_connection_keeps_a_configured_model_it_serves_and_otherwise_uses_its_default() {
     let notice =
         format!("▎ Using claude-haiku-4-5 (from .ryuzi{MAIN_SEPARATOR}settings.json) · /model");
     let configured = model_row("claude-haiku-4-5 · API Usage Billing");
-    // OpenAI does not list it: its Default Model, with one notice naming both.
+    // OpenAI does not list it, so its Default Model replaces it.
     let (first, second) = (anthropic().shared(), openai().shared());
     let mut boot = Boot::default();
     let mut screen = shell(
@@ -1370,13 +1353,9 @@ fn a_login_keeps_a_configured_model_its_provider_serves_and_otherwise_switches_w
     );
     assert_eq!(screen.screen()[2], configured);
     assert_eq!(screen.screen()[5], notice);
-    screen.enter("/login openai");
-    assert_eq!(
-        screen.transcript.last(),
-        Some(&result(
-            "/login openai",
-            "Logged in to OpenAI · Using openai-default in place of claude-haiku-4-5"
-        ))
+    assert!(
+        matches!(screen.login_recording("openai"), Login::Replaced { configured, model }
+        if configured == "claude-haiku-4-5" && model.id == "openai-default")
     );
     assert_eq!(
         screen.screen()[2],
@@ -1394,11 +1373,7 @@ fn a_login_keeps_a_configured_model_its_provider_serves_and_otherwise_switches_w
         &mut boot,
         configured_from_project(&[first.clone(), second.clone()]),
     );
-    screen.enter("/login anthropic");
-    assert_eq!(
-        screen.transcript.last(),
-        Some(&result("/login anthropic", "Logged in to Anthropic"))
-    );
+    assert_eq!(screen.login_recording("anthropic"), Login::Kept);
     assert_eq!(screen.screen()[2], configured);
     assert_eq!(screen.screen()[5], notice);
     screen.prompt("Hello.");
@@ -1413,14 +1388,7 @@ fn a_login_keeps_a_configured_model_its_provider_serves_and_otherwise_switches_w
         &mut boot,
         configured_from_project(&[first.clone(), quiet.clone()]),
     );
-    screen.enter("/login openai");
-    assert_eq!(
-        screen.transcript.last(),
-        Some(&result(
-            "/login openai",
-            "Logged in to OpenAI · Run /model to choose a model"
-        ))
-    );
+    assert_eq!(screen.login_recording("openai"), Login::AccessOnly);
     assert_eq!(screen.screen()[2], configured);
     screen.enter("Hello.");
     assert_eq!(
@@ -1561,7 +1529,7 @@ fn a_reply_streams_into_the_spinner_and_is_drawn_once_its_block_ends() {
     let mut boot = Boot::default();
     let (conversation, _) = talk(chat(std::slice::from_ref(&anthropic)));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.transcript.clear();
     shell.enter("Say hello.");
     assert!(shell.conversation.busy());
@@ -1626,7 +1594,7 @@ fn a_reply_of_two_lines_takes_two_rows() {
     let anthropic = anthropic.shared();
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat(&[anthropic])).0);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.transcript.clear();
     shell.enter("Say hello.");
     for _ in 0..4 {
@@ -2080,7 +2048,7 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
         matches!(&effects[..], [Effect::History(line)] if line.text() == "/login"),
         "{effects:?}"
     );
-    let menu = |first: char, second: char| {
+    let menu = |first: char, second: char, third: char| {
         vec![
             "▔".repeat(WIDTH),
             "  Login".to_owned(),
@@ -2093,6 +2061,7 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
             String::new(),
             format!("  {first} 1. Anthropic · Not signed in · 0 saved"),
             format!("  {second} 2. OpenAI · Not signed in · 0 saved"),
+            format!("  {third} 3. OpenCode Free · Public catalog · 0 saved"),
             String::new(),
             "  Esc to cancel".to_owned(),
         ]
@@ -2100,13 +2069,15 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
         .map(|row| row.trim_end().to_owned())
         .collect::<Vec<_>>()
     };
-    assert_eq!(shell.rows(29, 39), menu('❯', ' '));
+    assert_eq!(shell.rows(28, 39), menu('❯', ' ', ' '));
     shell.key(Key::Down);
-    assert_eq!(shell.rows(29, 39), menu(' ', '❯'));
+    assert_eq!(shell.rows(28, 39), menu(' ', '❯', ' '));
     shell.key(Key::Down);
-    assert_eq!(shell.rows(29, 39), menu('❯', ' '), "Down wraps");
+    assert_eq!(shell.rows(28, 39), menu(' ', ' ', '❯'));
+    shell.key(Key::Down);
+    assert_eq!(shell.rows(28, 39), menu('❯', ' ', ' '), "Down wraps");
     shell.key(Key::Up);
-    assert_eq!(shell.rows(29, 39), menu(' ', '❯'), "Up wraps");
+    assert_eq!(shell.rows(28, 39), menu(' ', ' ', '❯'), "Up wraps");
     shell.key(Key::Up);
     // A paste does not reach the hidden draft.
     shell.input(Input::Paste("text".into()), Instant::now(), WIDTH, HEIGHT);
@@ -2125,7 +2096,7 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
     assert_eq!(shell.conversation.access_sources(), [false, false]);
 }
 
-/// /login for a Provider without a credential asks for its key with the input masked. Enter
+/// /login with a Provider and label asks for its key with the input masked. Enter
 /// saves it, then logs in; the key never reaches the screen, the transcript or the prompt
 /// history. Choosing a Provider in the menu does the same.
 #[test]
@@ -2140,13 +2111,13 @@ fn a_key_entered_at_login_is_masked_saved_and_used() {
     let (mut conversation, _) = talk(chat_over(&[anthropic.clone(), openai.clone()], store));
     conversation.use_sign_in_file(file.clone());
     let mut shell = shell(&mut boot, conversation);
-    let mut effects = shell.enter("/login openai");
+    let mut effects = shell.enter("/login openai default");
     let panel = |dots: &str| {
         vec![
             "▔".repeat(WIDTH),
-            "  Log in to OpenAI".to_owned(),
+            "  Log in to OpenAI (default)".to_owned(),
             String::new(),
-            "  Paste your OpenAI API key and press Enter. It is saved for this Windows account \
+            "  Paste your OpenAI (default) API key and press Enter. It is saved for this Windows account \
              only."
                 .to_owned(),
             String::new(),
@@ -2173,15 +2144,13 @@ fn a_key_entered_at_login_is_masked_saved_and_used() {
     assert_eq!(
         shell.transcript.last(),
         Some(&Entry::Submitted {
-            line: "/login openai".into(),
-            result: vec![
-                "Logged in to OpenAI · Using openai-default".into(),
-                "Your OpenAI key is saved for this Windows account".into(),
-            ],
+            line: "/login openai default".into(),
+            result: vec!["Saved openai account default. Using it for this Session.".into(),],
         })
     );
     assert_no_key(&shell, &effects, KEY);
     assert_eq!(openai.logins(), [KEY]);
+    shell.key(Key::Esc);
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(!text.contains(KEY) && !text.contains(&KEY[KEY.len() - 20..]));
     shell.prompt("Hello.");
@@ -2251,29 +2220,29 @@ fn a_key_entered_at_login_is_masked_saved_and_used() {
     );
 }
 
-/// A key that cannot be protected is reported, with no word of saving it, and changes nothing.
+/// The missing profile is reported before any connection. Protection failures
+/// are covered by the credential store and Chat tests.
 #[test]
 fn a_key_that_cannot_be_saved_is_reported_and_nothing_changes() {
-    const KEY: &str = "sk-test-p07-refused-key-NOT-REAL-0123456789abcdefghij";
+    const KEY: &str = "synthetic-unsaved-account-01234567890123456789";
     let openai = openai().shared();
-    let scratch = Scratch::new("tui-login-refused");
-    let file = scratch.0.join(credentials::FILE);
-    let store = Box::new(Protected::at(Some(file.clone()), Refusing));
     let mut boot = Boot::default();
-    let (conversation, _) = talk(chat_over(std::slice::from_ref(&openai), store));
+    let (conversation, _) = talk(chat_over(
+        std::slice::from_ref(&openai),
+        Box::new(Memory::default()),
+    ));
     let mut shell = shell(&mut boot, conversation);
-    let mut effects = shell.enter("/login openai");
+    let mut effects = shell.enter("/login openai default");
     effects.extend(shell.input(Input::Paste(KEY.into()), Instant::now(), WIDTH, HEIGHT));
     effects.extend(shell.key(Key::Enter));
     assert_eq!(
         shell.transcript.last(),
         Some(&result(
-            "/login openai",
-            "Couldn't save your OpenAI key: the protector refused · Not logged in"
+            "/login openai default",
+            "no profile folder to save it in"
         ))
     );
     assert_no_key(&shell, &effects, KEY);
-    assert!(!file.exists());
     assert_eq!(openai.logins(), Vec::<String>::new());
     assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
     shell.enter("Hello.");
@@ -2282,7 +2251,7 @@ fn a_key_that_cannot_be_saved_is_reported_and_nothing_changes() {
 
 /// A save that fails on the file, here a folder in its place, names the file in a result row
 /// longer than the screen: it wraps five cells in, as the comparator wraps a long result, so the
-/// reason and 'Not logged in' are shown whole. The folder is left as it was.
+/// reason is shown whole. The folder is left as it was.
 #[test]
 fn a_save_failure_naming_a_long_path_is_shown_whole() {
     const KEY: &str = "sk-test-p07-unsaved-key-NOT-REAL-0123456789abcdefghij";
@@ -2296,25 +2265,23 @@ fn a_save_failure_naming_a_long_path_is_shown_whole() {
     let why = std::fs::read(&file).unwrap_err();
     let store = Box::new(Protected::at(Some(file.clone()), Scrambling));
     let mut boot = Boot::default();
-    let (conversation, _) = talk(chat_over(std::slice::from_ref(&openai), store));
+    let (mut conversation, _) = talk(chat_over(std::slice::from_ref(&openai), store));
+    conversation.use_sign_in_file(file.clone());
     let mut shell = shell(&mut boot, conversation);
-    let mut effects = shell.enter("/login openai");
+    let mut effects = shell.enter("/login openai default");
     effects.extend(shell.input(Input::Paste(KEY.into()), Instant::now(), WIDTH, HEIGHT));
     effects.extend(shell.key(Key::Enter));
-    let text = format!(
-        "Couldn't save your OpenAI key: {}: {why} · Not logged in",
-        file.display()
-    );
+    let text = format!("{}: {why}", file.display());
     assert!(text.chars().count() > WIDTH, "{text}");
     assert_eq!(
         shell.transcript.last(),
-        Some(&result("/login openai", &text))
+        Some(&result("/login openai default", &text))
     );
 
     let screen = shell.screen();
     let echo = screen
         .iter()
-        .position(|row| row == "❯ /login openai")
+        .position(|row| row == "❯ /login openai default")
         .unwrap();
     let rows: Vec<&String> = screen[echo + 1..]
         .iter()
@@ -2391,8 +2358,8 @@ fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_history() {
     let mut boot = Boot::default();
     let (conversation, _) = talk(chat(&[anthropic.clone(), openai.clone()]));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
-    shell.enter("/login openai");
+    shell.login_recording("anthropic");
+    shell.login_recording("openai");
     shell.prompt("First prompt.");
     assert!(shell
         .enter("/logout")
@@ -2430,8 +2397,8 @@ fn a_bare_logout_with_no_active_provider_lists_the_connected_ones() {
     let providers = [quiet("anthropic", "Anthropic"), quiet("openai", "OpenAI")];
     let (conversation, _) = talk(chat(&providers));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
-    shell.enter("/login openai");
+    shell.login_recording("anthropic");
+    shell.login_recording("openai");
     shell.enter("/logout");
     let rows = [
         "Several providers are connected and none is active, so none was logged out:",
@@ -2491,7 +2458,7 @@ fn a_bare_logout_with_no_active_provider_lists_the_connected_ones() {
 fn answering<'a>(boot: &'a mut Boot, replies: &[&str]) -> Shell<'a> {
     let anthropic = anthropic().replying(replies).shared();
     let mut shell = shell(boot, talk(chat(&[anthropic])).0);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.transcript.clear();
     shell
 }
@@ -2824,7 +2791,7 @@ fn a_reply_streams_at_80x24() {
     let (anthropic, release) = anthropic().gated(&["Hello ", "world."]);
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.transcript.clear();
     shell.enter("Say hello.");
     let screen = shell.screen_at(width, height);
@@ -2856,7 +2823,7 @@ fn scripted(
 ) -> (Shell<'_>, Sender<()>) {
     let (anthropic, release) = anthropic().scripted(deltas, failure);
     let mut shell = shell(boot, talk(chat(&[anthropic.shared()])).0);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.transcript.clear();
     (shell, release)
 }
@@ -3357,7 +3324,7 @@ fn esc_during_a_retry_wait_withdraws_the_turn_and_gives_back_the_prompt() {
     let anthropic = anthropic.shared();
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat(std::slice::from_ref(&anthropic))).0);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.transcript.clear();
     shell.enter("Say hello.");
     deliver(&mut shell, &release);
@@ -3383,40 +3350,23 @@ fn esc_during_a_retry_wait_withdraws_the_turn_and_gives_back_the_prompt() {
     drop(release);
 }
 
-/// fixtures/terminal/esc-before-first-event-120x40.json (evidence
-/// 6a9f3d16-23ca-4746-9489-4c5397e71368): Esc before the reply's first event withdraws the Turn in
-/// the same way.
 #[test]
-fn provider_setup_can_back_out_before_opening_a_browser() {
+fn connect_can_back_out_before_opening_a_browser() {
     let mut boot = Boot::default();
     let mut shell = shell(
         &mut boot,
-        talk(chat(&[anthropic().shared(), openai().shared()])).0,
+        talk(chat_over(
+            &[anthropic().shared()],
+            Box::new(Memory::default()),
+        ))
+        .0,
     );
-    shell.enter("/setup");
-    assert!(shell
-        .conversation
-        .panel(WIDTH)
-        .unwrap()
-        .iter()
-        .any(|line| line.trim_start().starts_with("❯ OpenAI · API key")));
-    for _ in 0..3 {
-        shell.key(Key::Down);
-    }
-    assert!(shell
-        .conversation
-        .panel(WIDTH)
-        .unwrap()
-        .iter()
-        .any(|line| line.trim_start().starts_with("❯ Claude subscription")));
+    shell.enter("/connect");
     shell.key(Key::Enter);
-    shell.key(Key::Char('a'));
     assert!(shell
-        .conversation
-        .panel(WIDTH)
-        .unwrap()
+        .screen()
         .iter()
-        .any(|line| line.contains("account label  a▏")));
+        .any(|row| row.contains("❯ Claude subscription")));
     shell.key(Key::Esc);
     assert!(shell.conversation.modal());
     shell.key(Key::Esc);
@@ -3425,18 +3375,17 @@ fn provider_setup_can_back_out_before_opening_a_browser() {
 }
 
 #[test]
-fn bare_antigravity_login_opens_setup_without_starting_sign_in() {
+fn bare_antigravity_login_skips_the_single_method_without_starting_sign_in() {
     let mut boot = Boot::default();
-    let mut shell = shell(&mut boot, talk(chat(&[anthropic().shared()])).0);
+    let provider = Recording::new("antigravity", "Antigravity", &[], None).shared();
+    let mut shell = shell(&mut boot, talk(chat(&[provider])).0);
     shell.enter("/login antigravity");
     assert!(shell
-        .conversation
-        .panel(WIDTH)
-        .unwrap()
+        .screen()
         .iter()
-        .any(|line| line
-            .trim_start()
-            .starts_with("❯ Antigravity · browser sign-in")));
+        .any(|row| row.contains("Name this account") || row.contains("unavailable")));
+    shell.key(Key::Esc);
+    assert!(shell.conversation.modal());
     shell.key(Key::Esc);
     assert!(!shell.conversation.modal());
     assert!(!shell.conversation.busy());
@@ -3480,21 +3429,25 @@ fn unavailable_subscription_login_never_opens_a_key_prompt() {
 }
 
 #[test]
-fn cancelled_account_work_does_not_save_a_late_result() {
+fn cancelling_catalog_reload_keeps_the_picker_open() {
     let mut boot = Boot::default();
-    let mut shell = shell(&mut boot, talk(chat(&[anthropic().shared()])).0);
-    shell.enter("/models unavailable --test-all");
-    assert!(shell.conversation.busy());
+    let mut chat = chat(&[anthropic().shared()]);
+    chat.login("anthropic").unwrap();
+    let (mut conversation, _) = talk(chat);
+    conversation.script_catalogs(|_, stop| {
+        while !stop.is_set() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        Some(vec!["anthropic::late".into()])
+    });
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/models");
+    let before = shell.screen();
+    shell.key(Key::Char('r'));
+    assert!(shell.screen().iter().any(|r| r.contains("Reloading")));
     shell.key(Key::Esc);
-    assert!(!shell.conversation.busy());
     shell.tick(Instant::now());
-    assert_eq!(
-        shell.transcript.last(),
-        Some(&result(
-            "/models unavailable --test-all",
-            "Operation cancelled."
-        ))
-    );
+    assert_eq!(shell.screen(), before);
 }
 
 #[test]
@@ -4671,7 +4624,7 @@ fn tool_shell_with<'a>(
     let saved = rules.clone();
     let save_rule: SaveRule = Box::new(move |rule: &Rule| saved.lock().unwrap().push(rule.text()));
     let mut shell = shell(boot, conversation.with_actions(actions, save_rule));
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.transcript.clear();
     (
         shell,
@@ -5492,7 +5445,7 @@ fn resume_mode_picker_waits_for_consent() {
     shell.permissions = launch;
     shell.workspace = store.workspace.clone();
     shell.session_data = Some(store.data.clone());
-    shell.enter("/login openai");
+    shell.login_recording("openai");
     assert!(shell.clear("/clear".into()));
     let current = store.find(&shell.session).unwrap();
     let before = judgement.lock().unwrap().clone();
@@ -6045,7 +5998,7 @@ fn turn_keys_plan_row_after_cycle() {
         .0
         .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.enter("Plan it.");
     // Let the worker write, then cycle before polling its result.
     let until = Instant::now() + Duration::from_secs(5);
@@ -6102,7 +6055,7 @@ fn plan_switch_during_bash(entering: bool) {
         .0
         .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.enter("Plan it.");
     shell.wait(|s| s.conversation.panel(WIDTH).is_some() || !ran.lock().unwrap().is_empty());
     if shell.conversation.panel(WIDTH).is_some() {
@@ -6226,7 +6179,7 @@ fn plan_rejected_prompt_does_not_name_the_file() {
     let mut shell = shell(&mut boot, conversation);
     shell.enter("Rejected.");
     assert!(provider.requests().is_empty());
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.prompt("Accepted.");
     let requests = provider.requests();
     // As in turn-keys-120x40.json, plan text travels as a request message.
@@ -6267,7 +6220,7 @@ fn plan_disk_replay_across_two_turns() {
             .0
             .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
         let mut shell = shell(&mut boot, conversation);
-        shell.enter("/login anthropic");
+        shell.login_recording("anthropic");
         for (prompt, bytes) in [("Plan the marker.", "draft"), ("Revise.", "revised")] {
             shell.enter(prompt);
             shell.wait(|s| !s.conversation.busy() || s.conversation.panel(WIDTH).is_some());
@@ -6361,7 +6314,7 @@ fn plan_reminder_after_write_matches_reopened_history() {
         conversation
     };
     let mut first = shell(&mut boot, conversation(actions));
-    first.enter("/login anthropic");
+    first.login_recording("anthropic");
     let writer = Writer::create(journal.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
     first
         .conversation
@@ -6377,7 +6330,7 @@ fn plan_reminder_after_write_matches_reopened_history() {
     let actions = launch();
     let judgement = actions.judgement();
     let mut shell = shell(&mut boot, conversation(actions));
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     let recorder = Recorder::reopened(Box::new(writer), &saved);
     shell.transcript = shell.conversation.open_journal(recorder, &saved);
     assert_eq!(shell.conversation.mode(), Mode::Plan);
@@ -7739,7 +7692,7 @@ fn question_shell_with(boot: &mut Boot, input: serde_json::Value) -> Shell<'_> {
         .0
         .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
     let mut shell = shell(boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.enter("Ask me.");
     shell.take_until(|s| s.conversation.modal());
     shell
@@ -7866,7 +7819,7 @@ fn planning<'a>(boot: &'a mut Boot, plan: &str) -> Shell<'a> {
         .0
         .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
     let mut shell = shell(boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell
 }
 
@@ -8557,8 +8510,8 @@ fn queued_login_does_not_cover_a_tool_permission_prompt() {
         "{:#?}",
         shell.screen()
     );
-    // The menu lists one Provider, so 2 picks nothing; Esc closes the menu.
-    shell.key(Key::Char('2'));
+    // One scripted Provider and public access. The third slot is empty.
+    shell.key(Key::Char('3'));
     assert!(open(&shell, "  Select a provider:"));
     shell.key(Key::Esc);
     assert_eq!(
@@ -9514,7 +9467,7 @@ fn local_shell<'a>(
     let actions = Actions::new(allow_bash(), places, effects).interactive();
     let conversation = conversation.with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
     let mut shell = shell(boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.workspace = cwd.to_owned();
     shell.session_data = Some(cwd.to_owned());
     (shell, folder)
@@ -11879,7 +11832,7 @@ fn check_previous_transfer(same_provider: bool, picker: bool) {
             .use_saved_account(saved_account("work", key));
         (&first, "anthropic", key)
     } else {
-        shell.enter("/login openai");
+        shell.login_recording("openai");
         shell.enter("/model openai::openai-default");
         (&second, "openai", OPENAI_KEY)
     };
@@ -12056,13 +12009,13 @@ fn previous_session_history_waits_for_consent_and_a_new_prompt() {
         let mut shell = shell(&mut boot, talk(chat(&[source, target.clone()])).0);
         shell.workspace = scratch.0.clone();
         shell.session_data = Some(scratch.0.join("data"));
-        shell.enter("/login anthropic");
+        shell.login_recording("anthropic");
         assert!(shell.clear("/clear".into()));
         let previous = shell.session.clone();
         shell.prompt("Original.");
         assert!(shell.clear("/clear".into()));
         let current = shell.session.clone();
-        shell.enter("/login openai");
+        shell.login_recording("openai");
         shell.enter("/model openai::openai-default");
         shell.enter("/rewind");
         shell.key(Key::Home);
@@ -13367,9 +13320,9 @@ fn export_after_switch_and_logout_masks_previous_credentials() {
     let mut boot = Boot::default();
     let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.prompt(&format!("Old token {ANTHROPIC_KEY}"));
-    shell.enter("/login openai");
+    shell.login_recording("openai");
     shell.enter("/model openai::openai-default");
     shell.key(Key::Enter);
     shell.prompt(&format!("New token {OPENAI_KEY}"));

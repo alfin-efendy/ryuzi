@@ -211,7 +211,7 @@ fn stays_open_through_the_reply() {
     let (provider, release) = anthropic().gated(&["TURN-DONE"]);
     let mut boot = Boot::default();
     let mut shell = shell(&mut boot, talk(chat(&[provider.shared()])).0);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.transcript.clear();
     shell.enter("Hello.");
     send(&mut shell, "?\x1b");

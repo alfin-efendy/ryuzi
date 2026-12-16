@@ -1703,7 +1703,6 @@ impl Shell<'_> {
                 | Effect::Mcp
                 | Effect::SkillPanel(_)
                 | Effect::Rewind
-                | Effect::AccountCommand(_)
                 | Effect::Login { .. }
                 | Effect::Logout { .. }
                 | Effect::Model { .. } => self.queue.push_back(effect),
@@ -1816,9 +1815,6 @@ impl Shell<'_> {
                     .conversation
                     .show_skills(skill_panel::Panel::new(entries)),
                 Effect::Rewind => self.conversation.show_rewind(),
-                Effect::AccountCommand(line) => self
-                    .conversation
-                    .account_command(line, &mut self.transcript),
                 Effect::SubmitCommand(invocation) => {
                     if let Some(skills) = &mut self.skills {
                         skills.check(invocation, false);
@@ -2555,7 +2551,6 @@ impl Shell<'_> {
                         | Effect::Mcp
                         | Effect::SkillPanel(_)
                         | Effect::Rewind
-                        | Effect::AccountCommand(_)
                         | Effect::Export { .. }
                         | Effect::SubmitCommand(_)
                         | Effect::ReloadSkills(_)

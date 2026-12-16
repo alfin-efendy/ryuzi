@@ -89,7 +89,7 @@ fn composer_rows(size: (usize, usize), draft: &str) -> Vec<(usize, String)> {
 }
 
 /// Ryuzi's built-in rows as the menu lists them, with their descriptions.
-const BUILT_INS: [(&str, &str); 62] = [
+const BUILT_INS: [(&str, &str); 64] = [
     ("/add-dir", "Add a working directory"),
     ("/auto-mode-setup", "Teach auto mode about your environment"),
     (
@@ -114,6 +114,8 @@ const BUILT_INS: [(&str, &str); 62] = [
         "Free up context by summarizing the conversation so far",
     ),
     ("/config", "Open settings"),
+    // ADR 0061 adds two local commands to the recorded inventory.
+    ("/connect", "Connect a Provider and manage its accounts"),
     ("/context", "Show what fills the context"),
     (
         "/copy",
@@ -148,6 +150,7 @@ const BUILT_INS: [(&str, &str); 62] = [
     ("/memory", "Inspect loaded instruction files"),
     ("/mobile", "Show QR code to download the hosted mobile app"),
     ("/model", "Switch model"),
+    ("/models", "Choose a Model, its effort or a Combo"),
     ("/output-style", "List output styles or switch to one"),
     ("/permissions", "Manage allow and deny tool permission rules"),
     ("/plan", "Turn on plan mode or view the plan"),
@@ -867,7 +870,8 @@ fn user_and_project_commands_in_the_menu() {
     let steps = [
         composer(),
         text("open", "/"),
-        keys("user", &["Down"; 58]),
+        // ADR 0061 adds two local rows before the user group.
+        keys("user", &["Down"; 60]),
         keys("project", &["Down"; 4]),
         keys("esc", &["Esc"]),
         keys("emptied", &["Backspace"]),
@@ -2099,11 +2103,12 @@ fn the_menu_and_mention_list_in_the_classic_renderer() {
     let capture = probe.launch(&workspace, (120, 40), &steps);
     let mut open = vec![(5, rule(120)), (6, "❯\u{a0}/".to_string()), (7, rule(120))];
     open.extend(from(8, &entries(&classic[..19], Some(0), COLUMN)));
-    open.push((27, "    ↓ 42 more".into()));
+    // ADR 0061 adds two rows to both classic windows.
+    open.push((27, "    ↓ 44 more".into()));
     assert_rows(capture.screen("open"), &open, "classic open");
     assert_drawn_cursor(capture.screen("open"), 6, 3, "classic open");
-    let mut up = from(8, &entries(&classic[42..], Some(18), COLUMN));
-    up.push((27, "    ↑ 42 more".into()));
+    let mut up = from(8, &entries(&classic[44..], Some(18), COLUMN));
+    up.push((27, "    ↑ 44 more".into()));
     assert_rows(capture.screen("up"), &up, "classic up");
     assert_rows(capture.screen("down"), &open, "classic down");
     // Esc restores the draft footer (authorization/turn-keys-120x40.json, k-early-1).
@@ -2156,7 +2161,7 @@ fn the_menu_and_mention_list_in_the_classic_renderer() {
             (8 + index, entry(index == 0, name, &shown, COLUMN))
         })
         .collect();
-    open.push((19, "    ↓ 50 more".into()));
+    open.push((19, "    ↓ 52 more".into()));
     assert_rows(capture.screen("open"), &open, "classic 80x24 open");
     probe.assert_no_provider_request();
 }

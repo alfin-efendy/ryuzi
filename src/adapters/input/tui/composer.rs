@@ -110,7 +110,6 @@ pub enum Effect {
         line: String,
         args: String,
     },
-    AccountCommand(String),
     /// Clears the Session's history and starts a new Session.
     Clear(String),
     /// Exports the transcript, with an explicit file name or a dialog.
@@ -572,11 +571,6 @@ impl Composer {
                 self.draft.set(&format!("/{} ", old.typed), true);
                 self.completed_prompt = Some(old);
                 (Vec::new(), true)
-            }
-            (Input::Key(Key::Enter), None)
-                if before == "/setup" && self.completed_prompt.is_none() =>
-            {
-                (self.enter(), true)
             }
             (Input::Key(key), old) => {
                 if !matches!(key, Key::Up | Key::Down)
@@ -1216,16 +1210,6 @@ impl Composer {
             return Vec::new();
         }
         let command = self.command_for_draft(name).cloned();
-        if command
-            .as_ref()
-            .is_none_or(|command| command.file.is_none())
-            && matches!(name, "setup" | "account" | "combo" | "models" | "test")
-        {
-            let action = Effect::AccountCommand(text.to_owned());
-            self.draft.clear();
-            self.list = None;
-            return history.into_iter().chain([action]).collect();
-        }
         match command {
             Some(command) => self.run(&command, name, args, history).unwrap_or_default(),
             None => {
@@ -1354,13 +1338,18 @@ impl Composer {
             },
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
             ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),
-            // Bare /login lists the Providers and bare /logout disconnects the active one (P07);
-            // bare /model is its own entry. With an argument they connect or disconnect a
-            // Provider or select a Model.
-            ("login", provider) => Effect::Login {
+            ("login" | "connect", provider) => Effect::Login {
                 provider: provider.to_owned(),
                 line: line.clone(),
             },
+            ("models", "") => Effect::Model {
+                selector: String::new(),
+                line: line.clone(),
+            },
+            ("models", _) => Effect::Transcript(Entry::Submitted {
+                line: line.clone(),
+                result: vec!["Open /models to pick or refresh, or use /model NAME. Check a connection in /connect.".into()],
+            }),
             ("logout", provider) => Effect::Logout {
                 provider: provider.to_owned(),
                 line: line.clone(),
@@ -2670,7 +2659,140 @@ mod tests {
     }
 
     #[test]
-    fn an_exact_contribution_shadows_an_account_command_after_dismissing_the_menu() {
+    fn wiring_removed_names_receive_the_standard_unknown_command_notices() {
+        for (name, operands) in [
+            ("account", ["", "openai work", "list"]),
+            ("combo", ["", "openai work", "list"]),
+            ("test", ["", "openai work", "list"]),
+            ("setup", ["x", "openai work", "list"]),
+        ] {
+            for args in operands {
+                let start = Instant::now();
+                let mut composer = fresh();
+                let line = format!("/{name} {args}").trim_end().to_owned();
+                let mut expected = vec![Effect::History(line.as_str().into())];
+                expected.extend(
+                    composer
+                        .unknown_command(name, args)
+                        .into_iter()
+                        .map(Effect::Transcript),
+                );
+                typed(&mut composer, &line, start);
+                assert_eq!(press(&mut composer, Key::Enter, start), expected, "{line}");
+            }
+        }
+    }
+
+    #[test]
+    fn wiring_led_filters_replay_the_selected_row_and_menu() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/discovery/no-match-row-and-unled-filters-120x40.json"
+        ))
+        .unwrap();
+        let steps = fixture["launches"][1]["steps"].as_array().unwrap();
+        let start = Instant::now();
+        for (query, sequence) in [("/setup", &steps[..3]), ("/mode-s", &steps[3..6])] {
+            let mut composer = fresh();
+            let mut rows = [""; 5];
+            assert_eq!(sequence[0]["input"]["text"], query);
+            written(&mut composer, query, start);
+            for step in sequence {
+                for key in step["input"]["keys"].as_array().into_iter().flatten() {
+                    let key = match key.as_str().unwrap() {
+                        "Down" => Key::Down,
+                        "Up" => Key::Up,
+                        other => panic!("unexpected key {other}"),
+                    };
+                    press(&mut composer, key, start);
+                }
+                for (i, row) in rows.iter_mut().enumerate() {
+                    if let Some(text) = step["rowsChanged"][(31 + i).to_string()].as_str() {
+                        *row = text;
+                    }
+                }
+                // Omit the bundled /doctor skill and move descriptions from column 32 to 23.
+                let mut expected: Vec<_> = rows
+                    .iter()
+                    .filter(|row| !row.is_empty() && !row.contains("{bundledSkillDescription"))
+                    .map(|row| row.replacen(&" ".repeat(32 - 23), "", 1))
+                    .collect();
+                let mut focus = step["selected"].as_str().unwrap();
+                // ADR 0061 adds a second match for /mode-s. Down now reaches /models.
+                if query == "/mode-s" {
+                    let marker = if step["input"]["keys"][0] == "Down" {
+                        expected[0] = expected[0].replace('❯', " ");
+                        focus = "/models";
+                        '❯'
+                    } else {
+                        ' '
+                    };
+                    expected.push(format!(
+                        "  {marker} /models            Choose a Model, its effort or a Combo"
+                    ));
+                }
+                let mut window = vec![String::new(); 5 - expected.len()];
+                window.extend(expected);
+                assert_eq!(menu_window(&composer), window, "{query}");
+                assert_eq!(selected(&composer).as_deref(), Some(focus));
+            }
+            let mut exact = fresh();
+            written(&mut exact, sequence[0]["selected"].as_str().unwrap(), start);
+            assert_eq!(
+                press(&mut composer, Key::Enter, start),
+                press(&mut exact, Key::Enter, start)
+            );
+            assert_eq!(composer.draft().text(), exact.draft().text());
+        }
+    }
+
+    #[test]
+    fn wiring_menu_and_help_list_both_local_commands() {
+        // ADR 0061 adds these two rows in the normal alphabetical order.
+        let mut composer = fresh();
+        typed(&mut composer, "/", Instant::now());
+        let Some(Menu::Commands { items, .. }) = composer.menu() else {
+            panic!()
+        };
+        let help = menu::help_commands(&composer.catalog);
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/discovery/argument-hints-and-tie-order-120x40.json"
+        ))
+        .unwrap();
+        // The first recorded list walks the unfiltered menu, then starts the aliases at /reset.
+        let mut names: Vec<_> = recorded["launches"][0]["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| step["input"]["text"].as_str().unwrap().trim())
+            .take_while(|name| *name != "/reset")
+            .collect();
+        for (after, new) in [("/config", "/connect"), ("/model", "/models")] {
+            names.insert(
+                names.iter().position(|name| *name == after).unwrap() + 1,
+                new,
+            );
+        }
+        assert!(items
+            .iter()
+            .map(|item| item.label.as_str())
+            .eq(names.iter().copied()));
+        names.sort_unstable();
+        assert!(help.iter().map(|row| row.item.label.as_str()).eq(names));
+        for (name, description) in [
+            ("/connect", "Connect a Provider and manage its accounts"),
+            ("/models", "Choose a Model, its effort or a Combo"),
+        ] {
+            let item = Item {
+                label: name.into(),
+                description: description.into(),
+            };
+            assert!(items.contains(&item));
+            assert!(help.iter().any(|row| !row.custom && row.item == item));
+        }
+    }
+
+    #[test]
+    fn a_contributed_command_runs_after_dismissing_the_menu() {
         let start = Instant::now();
         let command = probe_prompt("test", "commands/test.md", false, Origin::User);
         let catalog = Catalog::new(vec![command.clone()], Vec::new(), false);

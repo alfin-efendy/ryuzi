@@ -1747,7 +1747,7 @@ fn refusing_shell<'a>(
             refused,
         }));
     let mut shell = shell(boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     shell.transcript.clear();
     let record = ToolRecord {
         provider,
@@ -4169,8 +4169,8 @@ fn transfer_shell<'a>(
         .0
         .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
     let mut shell = shell(boot, conversation);
-    shell.enter("/login anthropic");
-    shell.enter("/login openai");
+    shell.login_recording("anthropic");
+    shell.login_recording("openai");
     shell
 }
 
@@ -4314,8 +4314,8 @@ fn failed_turn_unsent_switch() {
     let mut shell = shell(&mut boot, talk(chat(&[source.clone(), target.clone()])).0);
     shell.prompt("A");
     assert!(source.requests().is_empty());
-    shell.enter("/login anthropic");
-    shell.enter("/login openai");
+    shell.login_recording("anthropic");
+    shell.login_recording("openai");
     shell.enter("/model openai::openai-default");
     assert!(!shell.screen().iter().any(|r| r == "  Switch model?"));
     assert!(target.requests().is_empty());
@@ -4357,7 +4357,7 @@ fn previous_session_failed_turn_transfer() {
         assert_eq!(error["parentUuid"], prompt["uuid"]);
         let current = shell.session.clone();
         if changed {
-            shell.enter("/login openai");
+            shell.login_recording("openai");
             shell.enter("/model openai::openai-default");
             for answer in ["\r", "\x1b"] {
                 shell.enter("/rewind");
@@ -4428,7 +4428,7 @@ fn failed_turn_transport_and_status_rows() {
         let provider = provider.shared();
         let mut boot = Boot::default();
         let mut shell = shell(&mut boot, talk(chat(std::slice::from_ref(&provider))).0);
-        shell.enter("/login anthropic");
+        shell.login_recording("anthropic");
         shell.transcript.clear();
         let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
         shell
@@ -4725,7 +4725,7 @@ fn failed_follow_up_shell<'a>(
         .0
         .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
     let mut shell = shell(boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     let writer = Writer::create(path.to_path_buf(), workspace, Entrypoint::Shell);
     shell
         .conversation
@@ -4754,7 +4754,7 @@ fn withdrawn_shell<'a>(
         .0
         .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
     let mut shell = shell(boot, conversation);
-    shell.enter("/login anthropic");
+    shell.login_recording("anthropic");
     let writer = Writer::create(path.to_path_buf(), workspace, Entrypoint::Shell);
     shell
         .conversation

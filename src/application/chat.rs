@@ -276,6 +276,7 @@ pub trait CredentialStore: Send {
     /// The credential saved for `provider`, if there is one.
     fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError>;
     /// Saves `credential` for `provider` in place of any it had; the others stay.
+    #[cfg(test)]
     fn save(&mut self, provider: &str, credential: &Credential) -> Result<(), StoreError>;
     /// Removes the credential saved for `provider`, and says whether there was one; the others
     /// stay.
@@ -328,6 +329,7 @@ pub enum LoginError {
         reason: String,
     },
     /// The credential entered for the Provider of this name was not saved, so nothing changed.
+    #[cfg(test)]
     NotSaved {
         name: String,
         reason: String,
@@ -808,11 +810,6 @@ impl Chat {
         }))
     }
 
-    /// Whether `provider` has a credential to log in with, from the environment or saved.
-    pub fn has_credential(&self, provider: &str) -> bool {
-        matches!(self.credential(provider), Ok(Some(_)))
-    }
-
     /// Each Provider's access as `auth status` reports it.
     pub fn access(&self) -> Vec<Access> {
         self.providers
@@ -894,8 +891,8 @@ impl Chat {
             .collect()
     }
 
-    /// Saves `credential` for `provider`, entered at `/login`, then logs in with it. A credential
-    /// that cannot be saved changes nothing: no plaintext fallback, and no login (ADR 0002).
+    /// Exercise legacy single-key profiles in the store and migration tests.
+    #[cfg(test)]
     pub fn save_login(
         &mut self,
         provider: &str,

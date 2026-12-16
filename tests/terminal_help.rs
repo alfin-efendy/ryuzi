@@ -454,13 +454,27 @@ impl Capture {
         let Some(Json::Object(rows)) = rows else {
             panic!("no screen rows recorded")
         };
+        // ADR 0061 retains Ryuzi's usage command after the recorded last command.
+        // Its wrapped lines push the recorded text up, leaving the final blank in place.
+        let bottom = expect["cursor"]["row"].integer() as usize;
+        let start = expected
+            .iter()
+            .rposition(|line| line.starts_with("  usage"))
+            .unwrap();
+        let usage = &expected[start..];
         for (row, text) in rows {
-            let index: usize = row.parse().unwrap();
+            let mut index: usize = row.parse().unwrap();
+            if index < bottom {
+                index -= usage.len();
+            }
             assert_eq!(
                 screen["rows"][index].str(),
                 text.str(),
                 "screen row {index}"
             );
+        }
+        for (i, line) in usage.iter().enumerate() {
+            assert_eq!(screen["rows"][bottom - usage.len() + i].str(), line);
         }
         for field in ["row", "col"] {
             let actual = screen["cursor"][field].integer();

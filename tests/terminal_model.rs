@@ -414,11 +414,9 @@ fn a_prompt_to_a_configured_model_without_provider_access_sends_nothing() {
     probe.assert_no_provider_request();
 }
 
-/// ADR 0036's login rule where the live binary's single Provider reaches it: a launch-configured
-/// Model without access stays when `/login` connects the Provider that serves it (the Anthropic
-/// adapter lists no IDs, so it serves every one). The key entered is saved (P07), the result row
-/// names no other Model, header row 2 is unchanged, and the next prompt goes to the loopback mock
-/// with the configured ID.
+/// ADR 0036 keeps the launch-configured Model when sign-in connects the Provider
+/// that serves it. Saving the key opens the picker with header row 2 unchanged.
+/// The next prompt goes to the loopback mock with the configured ID.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_login_keeps_a_configured_model_the_provider_serves() {
@@ -434,14 +432,15 @@ fn a_login_keeps_a_configured_model_the_provider_serves() {
         &[
             wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
             sleep("idle", 400),
-            text("login", "/login anthropic"),
+            text("login", "/login anthropic default"),
             sleep("typed", 300),
             keys("login-enter", &["Enter"]),
-            wait_for("asked", "Paste your Anthropic API key"),
+            wait_for("asked", "Paste your Anthropic (default) API key"),
             paste("key", KEY),
             sleep("pasted", 300),
             keys("save", &["Enter"]),
-            wait_for("saved", "Your Anthropic key is saved"),
+            wait_for("saved", "Select model"),
+            keys("close-picker", &["Esc"]),
             text("prompt", "Reply with one line."),
             keys("send", &["Enter"]),
             wait_for("answered", "Mock reply."),
@@ -466,11 +465,10 @@ fn a_login_keeps_a_configured_model_the_provider_serves() {
         capture.screen("saved"),
         &[
             (2, header.clone()),
-            (6, "❯ /login anthropic".into()),
-            (7, "  ⎿ \u{a0}Logged in to Anthropic".into()),
+            (6, "❯ /login anthropic default".into()),
             (
-                8,
-                "     Your Anthropic key is saved for this Windows account".into(),
+                7,
+                "  ⎿ \u{a0}Saved anthropic account default. Using it for this Session.".into(),
             ),
         ],
         "after the login",

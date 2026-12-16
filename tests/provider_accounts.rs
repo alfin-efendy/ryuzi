@@ -6,6 +6,37 @@ use std::io::Write;
 use std::process::Stdio;
 
 #[test]
+fn wiring_binary_has_no_retired_slash_commands() {
+    let bytes = std::fs::read(env!("CARGO_BIN_EXE_ryuzi")).unwrap();
+    let mut hits = Vec::new();
+    for (i, _) in bytes.iter().enumerate().filter(|(_, b)| **b == b'/') {
+        for name in ["/setup", "/account ", "/combo", "/test "] {
+            if bytes[i..].starts_with(name.as_bytes()) {
+                hits.push((name, i));
+            }
+        }
+    }
+    assert!(hits.is_empty(), "retired commands at byte offsets {hits:?}");
+}
+
+#[test]
+fn wiring_script_errors_preserve_output_and_status() {
+    let dirs = FreshDirs::new();
+    for (args, expected) in [
+        (["auth", "login"], "Specify a provider.\n"),
+        (
+            ["combo", "set"],
+            "Usage: ryuzi combo list | set NAME STRATEGY PROVIDER:LABEL:MODEL[@WEIGHT] ... | delete NAME\n",
+        ),
+    ] {
+        let out = dirs.command(&args).output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        assert_eq!(out.stderr, expected.as_bytes());
+    }
+}
+
+#[test]
 fn usage_replaces_both_auth_commands() {
     let dirs = FreshDirs::new();
     let run = |args: &[&str]| {
