@@ -89,11 +89,27 @@ fn body_has_mid_conversation_system(body: &Value) -> bool {
     false
 }
 
-/// The shape-matched `anthropic-beta` set Claude Code 2.1.337 sends. The full
-/// static superset includes flags this build does not carry and omits newer
-/// ones; the set is selected from the request shape instead.
+/// Whether a system block, a tool or a message's content block asks for the one-hour cache time,
+/// the only case the comparator sends `extended-cache-ttl` for.
+fn body_has_one_hour_cache(body: &Value) -> bool {
+    fn blocks(list: &Value) -> impl Iterator<Item = &Value> {
+        list.as_array().into_iter().flatten()
+    }
+    blocks(&body["system"])
+        .chain(blocks(&body["tools"]))
+        .chain(blocks(&body["messages"]).flat_map(|message| blocks(&message["content"])))
+        .any(|block| block["cache_control"]["ttl"].as_str() == Some("1h"))
+}
+
+/// The shape-matched `anthropic-beta` set Claude Code 2.1.337 sends, in its builder's order
+/// (AUDIT.md M4; the recorded order in fixtures/print/json-result.json): the base list, then
+/// `claude-code` for an agentic Haiku request, then the per-request flags. The full static
+/// superset includes flags this build does not carry and omits newer ones; the set is selected
+/// from the request shape instead. `mid-conversation-system` is generally available and never
+/// sent.
 pub(super) fn select_plan_beta(model: &str, body: &Value) -> String {
     let canonical = canonical_claude_model(model);
+    let haiku = canonical.contains("haiku");
     let heavy = canonical.starts_with("claude-opus") || canonical.starts_with("claude-sonnet");
     let sonnet5 = canonical == "claude-sonnet-5" || canonical.starts_with("claude-sonnet-5-");
     let has_tools = body
@@ -121,7 +137,9 @@ pub(super) fn select_plan_beta(model: &str, body: &Value) -> String {
             flags.push(flag);
         }
     };
-    add("claude-code-20250219");
+    if !haiku {
+        add("claude-code-20250219");
+    }
     add("oauth-2025-04-20");
     if model.to_ascii_lowercase().contains("[1m]") {
         add("context-1m-2025-08-07");
@@ -130,16 +148,20 @@ pub(super) fn select_plan_beta(model: &str, body: &Value) -> String {
     if visible_thinking {
         add("redact-thinking-2026-02-12");
     }
-    add("thinking-token-count-2026-05-13");
     add("context-management-2025-06-27");
-    if mid_conversation {
-        add("mid-conversation-system-2026-04-07");
+    if structured {
+        add("structured-outputs-2025-12-15");
     }
-    if !sonnet5 && (heavy || mid_conversation) {
-        add("mid-conversation-tool-changes-2026-07-01");
+    add("prompt-caching-scope-2026-01-05");
+    // Open point, not built: whether the comparator leaves it off its own Haiku helper requests.
+    if haiku {
+        add("claude-code-20250219");
     }
     if canonical == "claude-opus-5-5" || canonical.contains("fable-5-1") {
         add("per-turn-control-2026-07-01");
+    }
+    if !sonnet5 && (heavy || mid_conversation) {
+        add("mid-conversation-tool-changes-2026-07-01");
     }
     if heavy {
         add("inline-tools-2026-09-15");
@@ -147,28 +169,27 @@ pub(super) fn select_plan_beta(model: &str, body: &Value) -> String {
     if heavy || full_agent {
         add("advisor-tool-2026-03-01");
     }
+    add("thinking-token-count-2026-05-13");
     if heavy {
         add("advanced-tool-use-2025-11-20");
         add("effort-2025-11-24");
     }
-    if structured {
-        add("structured-outputs-2025-12-15");
-    }
     if fast {
         add("fast-mode-2026-02-01");
     }
-    add("extended-cache-ttl-2025-04-11");
+    if body_has_one_hour_cache(body) {
+        add("extended-cache-ttl-2025-04-11");
+    }
     if full_agent {
         add("cache-diagnosis-2026-04-07");
     }
-    add("prompt-caching-scope-2026-01-05");
     flags.join(",")
 }
 
 /// The minimal beta set for subscription catalog requests (no model/tools/
 /// system shape). Matches `select_plan_beta("", &json!({}))`.
 pub(super) fn plan_catalog_beta() -> &'static str {
-    "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,thinking-token-count-2026-05-13,context-management-2025-06-27,extended-cache-ttl-2025-04-11,prompt-caching-scope-2026-01-05"
+    "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05,thinking-token-count-2026-05-13"
 }
 pub(super) const PLAN_MESSAGES: &str = "/v1/messages?beta=true";
 /// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
@@ -189,6 +210,8 @@ pub struct Anthropic {
     custom_headers: Result<Vec<(String, String)>, String>,
     /// A preset account UUID for tests, skipping the bootstrap fetch.
     bootstrap_account_uuid: Option<String>,
+    /// A loopback bootstrap endpoint for tests in place of the Anthropic API's.
+    bootstrap_endpoint: Option<Endpoint>,
     /// The OpenCode Free session when this adapter serves the free lane: its
     /// identity headers replace Ryuzi's own, and its endpoint uses the subscription TLS shape.
     free_session: Option<String>,
@@ -237,6 +260,7 @@ impl Anthropic {
             api_key: var("ANTHROPIC_API_KEY"),
             custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
             bootstrap_account_uuid: None,
+            bootstrap_endpoint: None,
             free_session: None,
         }
     }
@@ -434,6 +458,7 @@ impl Anthropic {
                     });
                 }
             }
+            order_body(&mut json);
             body = json.to_string();
         }
         let mut tool_names: HashMap<String, String> = HashMap::new();
@@ -456,6 +481,7 @@ impl Anthropic {
                 credential.secret(),
                 Some(interrupt),
                 self.bootstrap_account_uuid.as_deref(),
+                self.bootstrap_endpoint.as_ref(),
             );
             if interrupt.is_set() {
                 return Err(TurnError::Interrupted);
@@ -1510,7 +1536,41 @@ fn subscription_body(
     subscription_plan_tools(&mut value, names);
     inject_plan_billing(&mut value);
     inject_plan_user(&mut value, device_id, account_uuid, session_id);
+    order_body(&mut value);
     Ok(sign_plan_body(&mut value))
+}
+
+/// The members of a Messages body the comparator names, in the order of its object literal
+/// (AUDIT.md M13) and of the recorded `bodyKeysInOrder` (fixtures/print/json-result.json).
+const BODY_ORDER: [&str; 12] = [
+    "model",
+    "messages",
+    "system",
+    "tools",
+    "tool_choice",
+    "metadata",
+    "max_tokens",
+    "thinking",
+    "temperature",
+    "context_management",
+    "output_config",
+    "speed",
+];
+
+/// Puts a body's members in the comparator's order: the named members as `BODY_ORDER` lists
+/// them, any other member after them as it came, and `stream` last.
+fn order_body(body: &mut Value) {
+    let Some(members) = body.as_object_mut() else {
+        return;
+    };
+    let rank = |name: &str| match BODY_ORDER.iter().position(|known| *known == name) {
+        Some(at) => at,
+        None if name == "stream" => BODY_ORDER.len() + 1,
+        None => BODY_ORDER.len(),
+    };
+    let mut entries: Vec<(String, Value)> = std::mem::take(members).into_iter().collect();
+    entries.sort_by_key(|(name, _)| rank(name));
+    members.extend(entries);
 }
 
 /// The stable device identity for a subscription account: the one persisted
@@ -1534,76 +1594,95 @@ fn plan_device_id(credential: &Credential) -> String {
     hex_sha256(&format!("device:{seed}"))
 }
 
-fn plan_fallback_uuid(device_id: &str) -> String {
-    let hash = hex_sha256(&format!("account:{device_id}"));
-    let variant = u8::from_str_radix(&hash[16..17], 16).unwrap_or(0);
-    let variant = format!("{:x}", (variant & 0x3) | 0x8);
-    format!(
-        "{}-{}-4{}-{}{}-{}",
-        &hash[0..8],
-        &hash[8..12],
-        &hash[13..16],
-        variant,
-        &hash[17..20],
-        &hash[20..32]
-    )
-}
-
 /// The account UUID the server knows for this grant, fetched from the
 /// bootstrap endpoint the real client uses and cached per device identity:
 /// 12 hours after a real UUID, 5 minutes after a failure, keeping a previous
-/// real UUID when a refresh fails. The deterministic derivation is the
-/// fallback while no real UUID is known.
+/// real UUID when a refresh fails. While no real UUID is known it is the empty
+/// string, as the comparator sends it (`accountUuid||""`, AUDIT.md M15).
 fn plan_account_uuid(
     device_id: &str,
     token: &str,
     interrupt: Option<&Interrupt>,
     forced: Option<&str>,
+    bootstrap: Option<&Endpoint>,
+) -> String {
+    cached_plan_account_uuid(device_id, forced, || {
+        fetch_plan_account_uuid(token, interrupt, bootstrap)
+    })
+}
+
+/// `plan_account_uuid` with the bootstrap fetch given.
+fn cached_plan_account_uuid(
+    device_id: &str,
+    forced: Option<&str>,
+    fetch: impl FnOnce() -> Option<String>,
 ) -> String {
     if let Some(uuid) = forced {
         return uuid.to_owned();
     }
     use std::sync::{Mutex, OnceLock};
     const REAL_TTL: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
-    const RETRY_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
-    struct Cached {
-        uuid: Option<String>,
-        fetched_at: Instant,
-    }
-    static CACHE: OnceLock<Mutex<HashMap<String, Cached>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<String, CachedAccount>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    account_uuid_in(cache, device_id, REAL_TTL, fetch)
+}
+
+/// One cached bootstrap look-up: the account UUID, if the server named one, and when.
+struct CachedAccount {
+    uuid: Option<String>,
+    fetched_at: Instant,
+}
+
+/// `cached_plan_account_uuid` on the given cache, a real UUID kept for `real_ttl`.
+fn account_uuid_in(
+    cache: &std::sync::Mutex<HashMap<String, CachedAccount>>,
+    device_id: &str,
+    real_ttl: std::time::Duration,
+    fetch: impl FnOnce() -> Option<String>,
+) -> String {
+    const RETRY_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
     let previous = if let Ok(guard) = cache.lock() {
         if let Some(cached) = guard.get(device_id) {
-            if cached.uuid.is_some() && cached.fetched_at.elapsed() < REAL_TTL {
+            if cached.uuid.is_some() && cached.fetched_at.elapsed() < real_ttl {
                 return cached.uuid.clone().unwrap();
             }
             if cached.uuid.is_none() && cached.fetched_at.elapsed() < RETRY_TTL {
-                return plan_fallback_uuid(device_id);
+                return String::new();
             }
         }
         guard.get(device_id).and_then(|cached| cached.uuid.clone())
     } else {
         None
     };
-    let fetched = fetch_plan_account_uuid(token, interrupt);
-    let uuid = fetched.or(previous);
+    let uuid = fetch().or(previous);
     if let Ok(mut guard) = cache.lock() {
         guard.insert(
             device_id.to_owned(),
-            Cached {
+            CachedAccount {
                 uuid: uuid.clone(),
                 fetched_at: Instant::now(),
             },
         );
     }
-    uuid.unwrap_or_else(|| plan_fallback_uuid(device_id))
+    uuid.unwrap_or_default()
 }
 
-fn fetch_plan_account_uuid(token: &str, interrupt: Option<&Interrupt>) -> Option<String> {
-    let endpoint = Endpoint::parse("https://api.anthropic.com")?;
+fn fetch_plan_account_uuid(
+    token: &str,
+    interrupt: Option<&Interrupt>,
+    bootstrap: Option<&Endpoint>,
+) -> Option<String> {
+    let api;
+    let endpoint = match bootstrap {
+        Some(endpoint) => endpoint,
+        None => {
+            api = Endpoint::parse("https://api.anthropic.com")?;
+            &api
+        }
+    };
     let authorization = format!("Bearer {token}");
     let response = http::discovery(
-        &endpoint,
+        endpoint,
         "/api/claude_cli/bootstrap",
         &[
             ("Authorization", authorization.as_str()),
@@ -4069,6 +4148,7 @@ mod tests {
             api_key: Some("k".to_owned()),
             custom_headers: custom_headers("X-C09-Ctl: a\rb"),
             bootstrap_account_uuid: None,
+            bootstrap_endpoint: None,
             free_session: None,
         };
         let request = Request {
@@ -4316,7 +4396,188 @@ mod tests {
                 {"role": "system", "content": "x"}
             ]}),
         );
-        assert!(mid.contains("mid-conversation-system-2026-04-07"));
+        assert!(!mid.contains("mid-conversation-system-2026-04-07"));
+        // Haiku carries `claude-code` with or without tools, after the base list.
+        assert!(mid.contains("prompt-caching-scope-2026-01-05,claude-code-20250219,"));
+        assert!(!mid.starts_with("claude-code-20250219"));
+
+        // The builder's order (AUDIT.md M4) for an agentic body on each Model family.
+        let agent = json!({"system": "s", "tools": [{"name": "Read"}], "messages": [
+            {"role": "user", "content": "hi"},
+            {"role": "system", "content": "x"}
+        ]});
+        let base = "oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,\
+                    context-management-2025-06-27,prompt-caching-scope-2026-01-05";
+        assert_eq!(
+            select_plan_beta("claude-haiku-4-5", &agent),
+            format!(
+                "{base},claude-code-20250219,mid-conversation-tool-changes-2026-07-01,\
+                 advisor-tool-2026-03-01,thinking-token-count-2026-05-13,cache-diagnosis-2026-04-07"
+            )
+        );
+        assert_eq!(
+            select_plan_beta("claude-sonnet-5", &agent),
+            format!(
+                "claude-code-20250219,{base},inline-tools-2026-09-15,advisor-tool-2026-03-01,\
+                 thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,\
+                 cache-diagnosis-2026-04-07"
+            )
+        );
+        assert_eq!(
+            select_plan_beta("claude-opus-5-5", &agent),
+            format!(
+                "claude-code-20250219,{base},per-turn-control-2026-07-01,\
+                 mid-conversation-tool-changes-2026-07-01,inline-tools-2026-09-15,\
+                 advisor-tool-2026-03-01,thinking-token-count-2026-05-13,\
+                 advanced-tool-use-2025-11-20,effort-2025-11-24,cache-diagnosis-2026-04-07"
+            )
+        );
+        // `extended-cache-ttl` only with a one-hour cache time, after `fast-mode`.
+        let mut hour = agent.clone();
+        hour["speed"] = json!("fast");
+        hour["system"] = json!([{"type": "text", "text": "s",
+            "cache_control": {"type": "ephemeral", "ttl": "1h"}}]);
+        assert!(select_plan_beta("claude-opus-5-5", &hour).ends_with(
+            "effort-2025-11-24,fast-mode-2026-02-01,extended-cache-ttl-2025-04-11,\
+             cache-diagnosis-2026-04-07"
+        ));
+    }
+
+    #[test]
+    fn the_account_uuid_cache_keeps_a_real_identifier_and_remembers_a_failure() {
+        let cache = std::sync::Mutex::new(HashMap::new());
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        let real = "00000000-0000-4000-8000-0000000000aa";
+        // A failed look-up is the empty string, and is not retried at once.
+        assert_eq!(account_uuid_in(&cache, "failed", day, || None), "");
+        assert_eq!(
+            account_uuid_in(&cache, "failed", day, || panic!("fetched again")),
+            ""
+        );
+        // A fetched identifier is sent and kept.
+        assert_eq!(
+            account_uuid_in(&cache, "fetched", day, || Some(real.into())),
+            real
+        );
+        assert_eq!(
+            account_uuid_in(&cache, "fetched", day, || panic!("fetched again")),
+            real
+        );
+        // Its time is over: a refresh that fails keeps the previous identifier.
+        let over = std::time::Duration::ZERO;
+        assert_eq!(account_uuid_in(&cache, "fetched", over, || None), real);
+        assert_eq!(
+            account_uuid_in(&cache, "fetched", over, || Some("newer".into())),
+            "newer"
+        );
+    }
+
+    #[test]
+    fn order_body_keeps_unnamed_members_in_their_order_before_stream() {
+        let mut body = json!({
+            "stream": true,
+            "speed": "fast",
+            "zeta": 1,
+            "temperature": 1,
+            "alpha": 2,
+            "tool_choice": {"type": "auto"},
+            "tools": [],
+            "model": "m",
+        });
+        order_body(&mut body);
+        let names: Vec<&str> = body
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "model",
+                "tools",
+                "tool_choice",
+                "temperature",
+                "speed",
+                "zeta",
+                "alpha",
+                "stream"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_one_hour_cache_is_found_on_tools_and_message_content() {
+        let hour = json!({"type": "ephemeral", "ttl": "1h"});
+        let five = json!({"type": "ephemeral", "ttl": "5m"});
+        assert!(body_has_one_hour_cache(
+            &json!({"tools": [{"name": "Read", "cache_control": hour}]})
+        ));
+        assert!(body_has_one_hour_cache(&json!({"messages": [
+            {"role": "user", "content": [{"type": "text", "text": "hi", "cache_control": hour}]}
+        ]})));
+        assert!(!body_has_one_hour_cache(&json!({
+            "system": [{"type": "text", "text": "s", "cache_control": five}],
+            "tools": [{"name": "Read", "cache_control": five}],
+            "messages": [{"role": "user",
+                "content": [{"type": "text", "text": "hi", "cache_control": five}]}]
+        })));
+    }
+
+    /// One subscription turn on a Haiku Model against a loopback server, with an account UUID given
+    /// so no bootstrap look-up is made; the request as it arrived.
+    fn haiku_plan_request(tools: &[ToolSpec]) -> super::super::catalog::tests::WireRequest {
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
+            "200 OK",
+            "text/event-stream",
+            "data: {\"type\":\"message_start\",\"message\":{}}\n\n\
+             data: {\"type\":\"message_stop\"}\n\n"
+                .into(),
+        )]);
+        let mut client = Anthropic::new(|_| None).subscription();
+        client.bootstrap_account_uuid = Some("00000000-0000-4000-8000-000000000001".into());
+        client.endpoint = Ok(endpoint);
+        let messages = [Message::User("hi".into())];
+        let mut request = outbound("claude-haiku-4-5", &messages);
+        request.tools = tools;
+        client
+            .send(
+                &request,
+                &Credential::api_key("synthetic-plan"),
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+            .unwrap();
+        worker.join().unwrap().pop().unwrap()
+    }
+
+    #[test]
+    fn a_haiku_subscription_turn_carries_claude_code_after_the_base_list() {
+        let base = "anthropic-beta: oauth-2025-04-20,interleaved-thinking-2025-05-14,\
+                    redact-thinking-2026-02-12,context-management-2025-06-27,\
+                    prompt-caching-scope-2026-01-05,claude-code-20250219,";
+        let bare = haiku_plan_request(&[]);
+        assert!(
+            bare.head
+                .contains(&format!("{base}thinking-token-count-2026-05-13\r\n")),
+            "{}",
+            bare.head
+        );
+        let read = ToolSpec {
+            name: "Read",
+            description: "Reads a file.",
+            schema: r#"{"type":"object","properties":{}}"#,
+        };
+        let tooled = haiku_plan_request(&[read]);
+        assert!(
+            tooled.head.contains(&format!(
+                "{base}advisor-tool-2026-03-01,thinking-token-count-2026-05-13,\
+                 cache-diagnosis-2026-04-07\r\n"
+            )),
+            "{}",
+            tooled.head
+        );
     }
 
     #[test]
@@ -4359,19 +4620,41 @@ mod tests {
             )
             .into(),
         )]);
+        // The bootstrap look-up fails on its own loopback server.
+        let (bootstrap, refused) = super::super::catalog::tests::serve(vec![(
+            "404 Not Found",
+            "application/json",
+            "{}".into(),
+        )]);
         let mut client = Anthropic::new(|_| None).subscription();
-        client.bootstrap_account_uuid = Some("00000000-0000-4000-8000-000000000001".into());
+        client.bootstrap_endpoint = Some(bootstrap);
         client.endpoint = Ok(endpoint);
         client
             .send(
                 &outbound("claude-opus-5-5", &[Message::User("hello".into())]),
-                &Credential::api_key("synthetic-plan"),
+                // A credential of its own, so no other test's look-up is cached for it.
+                &Credential::api_key("synthetic-plan-unknown-account"),
                 &mut |_| {},
                 &mut |_| {},
                 &Interrupt::default(),
             )
             .unwrap();
+        assert!(refused.join().unwrap()[0]
+            .line
+            .contains("/claude_cli/bootstrap"));
         let req = worker.join().unwrap().pop().unwrap();
+        // The billing signature covers the bytes on the wire, after the members are ordered.
+        let sent = req.body.to_string();
+        let system = req.body["system"][0]["text"].as_str().unwrap();
+        let token = system.split("cch=").nth(1).unwrap().trim_end_matches(';');
+        let placeholder = sent.replacen(&format!("cch={token};"), "cch=00000;", 1);
+        assert_eq!(
+            token,
+            format!(
+                "{:05x}",
+                xxh64(plan_hash_view(&placeholder).as_bytes(), CCH_SEED) & 0xFFFFF
+            )
+        );
         assert_eq!(req.body["thinking"]["type"], "adaptive");
         assert_eq!(
             req.body["context_management"]["edits"][0]["type"],
@@ -4379,10 +4662,41 @@ mod tests {
         );
         // The Model's built-in default, as with a key (fixtures/print/effort-levels.json).
         assert_eq!(req.body["output_config"]["effort"], "medium");
-        assert!(req
-            .head
-            .contains("mid-conversation-tool-changes-2026-07-01"));
-        assert!(req.head.contains("advanced-tool-use-2025-11-20"));
+        // The comparator's member order, `stream` last (AUDIT.md M13, the recorded
+        // `bodyKeysInOrder` of fixtures/print/json-result.json).
+        let names: Vec<&str> = req
+            .body
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "model",
+                "messages",
+                "system",
+                "metadata",
+                "max_tokens",
+                "thinking",
+                "context_management",
+                "output_config",
+                "stream"
+            ]
+        );
+        assert!(req.body["metadata"]["user_id"]
+            .as_str()
+            .unwrap()
+            .contains(r#""account_uuid":"""#));
+        assert!(req.head.contains(
+            "anthropic-beta: claude-code-20250219,oauth-2025-04-20,\
+             interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,\
+             context-management-2025-06-27,prompt-caching-scope-2026-01-05,\
+             per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,\
+             inline-tools-2026-09-15,advisor-tool-2026-03-01,thinking-token-count-2026-05-13,\
+             advanced-tool-use-2025-11-20,effort-2025-11-24\r\n"
+        ));
     }
 
     /// A request sent without streaming gets one JSON message: its text blocks are reported as

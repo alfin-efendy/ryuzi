@@ -373,8 +373,9 @@ fn is_iso_time(text: &str) -> bool {
 }
 
 /// The request's body: the Model ID unchanged, then the messages, the system field (P16), the
-/// tools offered (P20), the output limit, thinking off and a stream, in that order; `texts` are
-/// the conversation's roles and first texts, without Ryuzi's context.
+/// tools offered (P20), the output limit, thinking off, the effort and a stream, in that order
+/// (the recorded `bodyKeysInOrder` of fixtures/print/json-result.json); `texts` are the
+/// conversation's roles and first texts, without Ryuzi's context.
 fn assert_body(body: &Json, texts: &[(&str, &str)]) {
     assert_eq!(
         names(body),
@@ -385,8 +386,8 @@ fn assert_body(body: &Json, texts: &[(&str, &str)]) {
             "tools",
             "max_tokens",
             "thinking",
-            "stream",
-            "output_config"
+            "output_config",
+            "stream"
         ]
     );
     assert_eq!(body["model"].str(), MODEL);
