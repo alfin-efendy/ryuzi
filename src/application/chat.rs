@@ -436,9 +436,6 @@ pub struct Outgoing {
     provider: Arc<dyn Provider>,
     credential: Credential,
     anthropic_fetch_model: Option<String>,
-    /// A transfer's binding of the history's reasoning, which the journal records with this
-    /// request's prompt.
-    reasoning_binding: Option<[String; 2]>,
     pub request: Request,
 }
 
@@ -449,23 +446,25 @@ fn reasoning_origin(provider: &dyn Provider, key: &Credential) -> [String; 2] {
     ]
 }
 
-/// A message that held only removed reasoning is left out rather than sent without blocks.
-fn retain_reasoning(messages: &mut Vec<Message>, keep: impl Fn(Option<&[String; 2]>) -> bool) {
+/// Keeps a reasoning block only when it has an origin that `keep` accepts: reasoning without an
+/// origin, which only journals of earlier development builds hold, is never sent or counted. A
+/// message that held only removed reasoning is left out rather than sent without blocks.
+fn retain_reasoning(messages: &mut Vec<Message>, keep: impl Fn(&[String; 2]) -> bool) {
     messages.retain_mut(|message| {
         let (Message::AssistantBlocks(blocks) | Message::UserBlocks(blocks)) = message else {
             return true;
         };
         let before = blocks.len();
         blocks.retain(|block| match block {
-            Content::Thinking { origin, .. } => keep(origin.as_ref()),
+            Content::Thinking { origin, .. } => origin.as_ref().is_some_and(&keep),
             _ => true,
         });
         blocks.len() == before || !blocks.is_empty()
     });
 }
 
-/// The prompt's route may differ from the responder after fallback. Keep the
-/// binding with each block through tool rounds, rewinds and journal replay.
+/// The prompt's route may differ from the responder after fallback. Each block keeps its origin
+/// through tool rounds, rewinds and journal replay, and goes only back to it.
 fn dispatch(
     provider: &dyn Provider,
     key: &Credential,
@@ -475,9 +474,7 @@ fn dispatch(
     interrupt: &Interrupt,
 ) -> Result<Reply, TurnError> {
     let origin = reasoning_origin(provider, key);
-    retain_reasoning(&mut request.messages, |source| {
-        source.is_none_or(|s| s == &origin)
-    });
+    retain_reasoning(&mut request.messages, |source| source == &origin);
     let mut reply = provider.stream(request, key, delta, event, interrupt)?;
     for block in &mut reply.content {
         if let Content::Thinking { origin: source, .. } = block {
@@ -563,12 +560,6 @@ impl Outgoing {
     /// The messages the request carries: the history and the prompt.
     pub fn messages(&self) -> &[Message] {
         &self.request.messages
-    }
-
-    /// The origin a transfer bound the history's reasoning without one to, for the journal to
-    /// record before this request's prompt.
-    pub fn reasoning_binding(&self) -> Option<&[String; 2]> {
-        self.reasoning_binding.as_ref()
     }
 
     /// Sends the request, reports the reply's parts as they arrive, as the shell draws them, and
@@ -674,13 +665,6 @@ pub struct Chat {
     /// A change to the default in another terminal applies to a future Session.
     defaults: Vec<(String, Credential)>,
     combo: Option<ComboRun>,
-    /// The Provider and account the history last went to in this process, as a reasoning origin.
-    sent_to: Option<[String; 2]>,
-    /// A transfer's binding of reasoning that the journal has not recorded yet.
-    unrecorded_binding: Option<[String; 2]>,
-    /// The origin the Session's latest transfer bound its reasoning to, for its whole life: a
-    /// history set again later binds its reasoning without an origin to it.
-    transfer_origin: Option<[String; 2]>,
     providers: Vec<Arc<dyn Provider>>,
     store: Box<dyn CredentialStore>,
     /// Credentials from the environment, for this process only, each with its variable: they
@@ -704,9 +688,6 @@ impl Chat {
             selected_accounts: Vec::new(),
             defaults: Vec::new(),
             combo: None,
-            sent_to: None,
-            unrecorded_binding: None,
-            transfer_origin: None,
             providers,
             store,
             environment: Vec::new(),
@@ -1241,7 +1222,7 @@ impl Chat {
             self.selected_accounts = prior;
         } else {
             if changes_recipient {
-                self.protect_transfer();
+                self.session.protect_transfer();
             }
             self.combo = None;
         }
@@ -1408,7 +1389,6 @@ impl Chat {
 
     pub fn confirm(&mut self) -> Option<ModelRef> {
         let chosen = self.session.confirm()?;
-        self.bind_transfer();
         self.combo = None;
         Some(chosen)
     }
@@ -1437,8 +1417,6 @@ impl Chat {
         mentioned: &Mentioned,
     ) -> Result<Outgoing, Denied> {
         let recipient = self.session.recipient()?;
-        let transfer =
-            self.session.transferring() || self.combo.as_ref().is_some_and(ComboRun::transferring);
         let attempts = self
             .combo
             .as_mut()
@@ -1451,20 +1429,12 @@ impl Chat {
             let (p, c) = self.route(&recipient)?;
             (p, c, None)
         };
-        // Again here: a history restored since the transfer holds reasoning without an origin.
-        if transfer {
-            self.bind_transfer();
-        }
         let mut messages = self.session.history().to_vec();
         let attached = mentioned.attached.clone();
         let model = self
             .session
             .submit_message(prompt.clone(), attached.clone(), &recipient)?;
         let model = model_id.unwrap_or(model.id);
-        let reasoning_binding = self.unrecorded_binding.take();
-        if attempts.is_none() {
-            self.sent_to = Some(reasoning_origin(&*provider, &credential));
-        }
         if !attached.is_empty() {
             messages.push(Message::Attached(attached));
         }
@@ -1485,7 +1455,6 @@ impl Chat {
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
-            reasoning_binding,
             request: Request {
                 model,
                 messages,
@@ -1508,7 +1477,6 @@ impl Chat {
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
-            reasoning_binding: None,
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),
@@ -1578,49 +1546,19 @@ impl Chat {
     ) {
         let mut history = self.history().to_vec();
         boundary.apply(&mut history, starts);
-        // A summary keeps the journal's chain, and with it any binding it recorded.
-        let prefix = boundary.before || self.session.summarized_prefix;
-        self.session.restore(history);
-        self.session.summarized_prefix = prefix;
+        self.restore_history(history, boundary.before || self.session.summarized_prefix);
     }
 
-    /// A rewind cuts the history back to `history`, which may also cut the journal's record of
-    /// a transfer's binding.
     pub fn restore_history(&mut self, history: Vec<Message>, summarized_prefix: bool) {
         self.session.restore(history);
         self.session.summarized_prefix = summarized_prefix;
-        self.rebind_reasoning(true);
     }
 
-    /// Where the journal's history went is not known to this process. Its last binding record
-    /// names the transfer's origin; without one the Session keeps the origin it remembers.
     pub fn restore_journal(&mut self, reopened: &crate::domain::journal::Reopened) {
-        self.sent_to = None;
-        self.unrecorded_binding = None;
-        if let Some(origin) = crate::domain::journal::last_binding(&reopened.records) {
-            self.transfer_origin = Some(origin.clone());
-        }
-        self.session.restore(reopened.history.clone());
-        self.session.summarized_prefix = reopened.summarized_prefix;
-        self.rebind_reasoning(false);
+        self.restore_history(reopened.history.clone(), reopened.summarized_prefix);
         self.session
             .restored_skills
             .clone_from(&reopened.restored_skills);
-    }
-
-    /// After a transfer, a history set again binds its reasoning without an origin to the
-    /// transfer's origin before any request is built from it. The next prompt records the binding
-    /// when it bound a block, or after a `cut` that may have dropped the journal's record, when
-    /// the history holds reasoning of that origin. A Session that never transferred is untouched.
-    fn rebind_reasoning(&mut self, cut: bool) {
-        let Some(origin) = self.transfer_origin.clone() else {
-            return;
-        };
-        let bound = self.session.bind_reasoning(&origin);
-        let held = cut && crate::domain::journal::holds_reasoning_of(self.history(), &origin);
-        if bound || held {
-            self.unrecorded_binding = Some(origin);
-        }
     }
 
     /// Apply the same boundary live as a restart reads from the journal.
@@ -1685,29 +1623,11 @@ impl Chat {
 
     pub fn protect_transfer(&mut self) {
         self.session.protect_transfer();
-        self.bind_transfer();
-    }
-
-    /// A transfer makes reasoning without an origin stay with the destination the history went
-    /// to before, or with none when this process does not know it. A later dispatch sends a block
-    /// only to its origin.
-    fn bind_transfer(&mut self) {
-        let origin = self
-            .sent_to
-            .clone()
-            .unwrap_or_else(|| crate::domain::journal::UNKNOWN_ORIGIN.map(str::to_owned));
-        if self.session.bind_reasoning(&origin) {
-            self.unrecorded_binding = Some(origin.clone());
-            self.transfer_origin = Some(origin);
-        }
     }
 
     /// The Session reopened from its journal holds `history`, which the next prompt's request
     /// carries before it.
     pub fn restore(&mut self, history: Vec<Message>) {
-        self.sent_to = None;
-        self.unrecorded_binding = None;
-        self.transfer_origin = None;
         self.session.restore(history);
     }
 
@@ -1729,8 +1649,6 @@ impl Chat {
                 }
             })?;
         self.session.summarized_prefix = reopened.summarized_prefix;
-        self.transfer_origin = crate::domain::journal::last_binding(&reopened.records).cloned();
-        self.rebind_reasoning(false);
         self.session
             .restored_skills
             .clone_from(&reopened.restored_skills);

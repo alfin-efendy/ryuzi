@@ -209,9 +209,17 @@ fn send_to(
     event: &mut dyn FnMut(Event),
     interrupt: &Interrupt,
 ) -> Result<Reply, TurnError> {
-    send_with_recovery(target, request, Sinks { delta, event }, interrupt, None)
+    send_with_recovery(
+        target,
+        request,
+        Sinks { delta, event },
+        interrupt,
+        false,
+        None,
+    )
 }
 
+/// Without `recover`, the key was refreshed just before this request and a 401 is final.
 pub(super) fn send_codex(
     key: &Credential,
     effort: Option<&str>,
@@ -219,9 +227,10 @@ pub(super) fn send_codex(
     delta: &mut dyn FnMut(Delta),
     event: &mut dyn FnMut(Event),
     interrupt: &Interrupt,
-    recover: impl FnOnce() -> Result<Credential, TurnError>,
+    recover: Option<impl FnOnce() -> Result<Credential, TurnError>>,
 ) -> Result<Reply, TurnError> {
     let endpoint = Endpoint::parse(super::CODEX_BASE).expect("valid Codex endpoint");
+    let refreshed = recover.is_none();
     send_with_recovery(
         Target {
             endpoint: &endpoint,
@@ -230,15 +239,19 @@ pub(super) fn send_codex(
         request,
         Sinks { delta, event },
         interrupt,
-        Some(Box::new(recover)),
+        refreshed,
+        recover.map(|recover| Box::new(recover) as Box<dyn FnOnce() -> _>),
     )
 }
 
+/// A 401 is answered by one `recover` and one resend, unless the key was already `refreshed`
+/// for this request: a 401 after a refresh refuses the account.
 fn send_with_recovery(
     target: Target<'_>,
     request: &Request,
     mut sinks: Sinks<'_>,
     interrupt: &Interrupt,
+    mut refreshed: bool,
     mut recover: Option<Box<dyn FnOnce() -> Result<Credential, TurnError> + '_>>,
 ) -> Result<Reply, TurnError> {
     let helper;
@@ -275,13 +288,15 @@ fn send_with_recovery(
         if answer.status != 401 {
             return result;
         }
+        if refreshed && !answer.is_service_restriction() {
+            super::super::credentials::refuse_refreshed(answer);
+            return result;
+        }
         let Some(recover) = recover.take() else {
-            if renewed.is_some() && !answer.is_service_restriction() {
-                super::super::credentials::refuse_refreshed(answer);
-            }
             return result;
         };
         renewed = Some(recover()?);
+        refreshed = true;
         (sinks.delta)(Delta::Resent);
     };
     let reply = send(None, &mut sinks)?;

@@ -864,7 +864,6 @@ impl Writer {
                 ],
             ),
             Record::Title(title) => ("title", vec![("title", json!(title))]),
-            Record::ReasoningBound(origin) => ("reasoning-origin", vec![("origin", json!(origin))]),
             Record::TurnError { text, status, kind } => (
                 "turn-error",
                 vec![
@@ -1960,13 +1959,6 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
             _ => return None,
         },
         "title" => Record::Title(record.get("title")?.as_str()?.to_owned()),
-        "reasoning-origin" => match record.get("origin")?.as_array()?.as_slice() {
-            [provider, account] => Record::ReasoningBound([
-                provider.as_str()?.to_owned(),
-                account.as_str()?.to_owned(),
-            ]),
-            _ => return None,
-        },
         "turn-error" => Record::TurnError {
             text: record.get("text")?.as_str()?.to_owned(),
             status: record
@@ -2202,41 +2194,6 @@ mod tests {
         let saved = blocks_json(&blocks);
         assert_eq!(saved[0], old);
         assert_eq!(saved[1]["origin"], json!(["anthropic", "work"]));
-    }
-
-    #[test]
-    fn a_reasoning_binding_is_read_back_and_binds_the_earlier_blocks_again() {
-        let scratch = Scratch::new("reasoning-binding");
-        let store = mode_store(&scratch);
-        let legacy = Content::Thinking {
-            thinking: "private".into(),
-            signature: "signed".into(),
-            origin: None,
-        };
-        let origin = ["anthropic".to_owned(), "work".to_owned()];
-        let records = [
-            Record::Prompt {
-                message: Message::User("Earlier.".into()),
-                model: "anthropic::m".into(),
-            },
-            Record::Message(Message::AssistantBlocks(vec![legacy])),
-            Record::ReasoningBound(origin.clone()),
-            Record::Prompt {
-                message: Message::User("After the transfer.".into()),
-                model: "openai::m".into(),
-            },
-        ];
-        let mut writer = store.create("bound");
-        for record in &records {
-            writer.append(record).unwrap();
-        }
-        drop(writer);
-        let reopened = store.read(&store.find("bound").unwrap());
-        assert_eq!(reopened.records, records);
-        assert!(
-            matches!(&reopened.history[1], Message::AssistantBlocks(blocks)
-            if matches!(&blocks[0], Content::Thinking { origin: Some(o), .. } if *o == origin))
-        );
     }
 
     fn mode_store(scratch: &Scratch) -> Projects {

@@ -454,8 +454,16 @@ impl Provider for OpenAi {
                 return Err(TurnError::Interrupted);
             }
             // `send_codex` with `recover_codex` alone answers a 401: one
-            // refresh and one resend, a second 401 is final.
-            let key = store.subscription_key(Self::PROVIDER, credential, interrupt)?;
+            // refresh and one resend, a second 401 is final. A key refreshed
+            // just now for this request already had its refresh: no recovery.
+            let (key, refreshed) = store.subscription_key(Self::PROVIDER, credential, interrupt)?;
+            let recover = (!refreshed).then_some(|| {
+                let fresh = recover_codex(&store, &key, interrupt, |grant| {
+                    super::enrollment::refresh(Self::PROVIDER, grant)
+                })?;
+                credential.note_rotation(Self::PROVIDER, &fresh);
+                Ok(fresh)
+            });
             return responses::send_codex(
                 &key,
                 effort.as_deref(),
@@ -463,13 +471,7 @@ impl Provider for OpenAi {
                 delta,
                 event,
                 interrupt,
-                || {
-                    let fresh = recover_codex(&store, &key, interrupt, |grant| {
-                        super::enrollment::refresh(Self::PROVIDER, grant)
-                    })?;
-                    credential.note_rotation(Self::PROVIDER, &fresh);
-                    Ok(fresh)
-                },
+                recover,
             );
         }
         if credential.authorization.is_some() {

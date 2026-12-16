@@ -38,15 +38,18 @@ pub struct Counts {
 impl Chat {
     pub fn inspection(&self) -> Result<Inspection, Denied> {
         let (provider, messages) = match self.active() {
-            None => (None, self.history().to_vec()),
+            None => {
+                // No destination yet: only reasoning without an origin is certain to be left out.
+                let mut messages = self.history().to_vec();
+                super::retain_reasoning(&mut messages, |_| true);
+                (None, messages)
+            }
             Some(_) if self.combo.is_some() && self.history().is_empty() => (None, Vec::new()),
             Some(_) => {
                 let helper = self.history_request(self.session.context_model()?)?;
                 let mut messages = helper.request.messages;
                 let origin = super::reasoning_origin(&*helper.provider, &helper.credential);
-                super::retain_reasoning(&mut messages, |source| {
-                    source.is_none_or(|s| s == &origin)
-                });
+                super::retain_reasoning(&mut messages, |source| source == &origin);
                 (Some((helper.provider, helper.credential)), messages)
             }
         };

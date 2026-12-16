@@ -669,9 +669,13 @@ fn a_codex_401_after_its_refresh_refuses_the_account_whatever_the_body() {
         let key = Credential::api_key(TOKEN);
         let stop = Interrupt::default();
         let mut retries = 0;
-        let mut send = |endpoint: &Endpoint, recover: bool| {
-            type Recover = Box<dyn FnOnce() -> Result<Credential, TurnError>>;
-            let renewed = || Ok(Credential::api_key("synthetic-renewed"));
+        let recovered = std::cell::Cell::new(0);
+        let mut send = |endpoint: &Endpoint, recover: bool, refreshed: bool| {
+            type Recover<'a> = Box<dyn FnOnce() -> Result<Credential, TurnError> + 'a>;
+            let renewed = || {
+                recovered.set(recovered.get() + 1);
+                Ok(Credential::api_key("synthetic-renewed"))
+            };
             send_with_recovery(
                 Target {
                     endpoint,
@@ -688,17 +692,28 @@ fn a_codex_401_after_its_refresh_refuses_the_account_whatever_the_body() {
                     event: &mut |_| {},
                 },
                 &stop,
-                recover.then(|| Box::new(renewed) as Recover),
+                refreshed,
+                recover.then(|| Box::new(renewed) as Recover<'_>),
             )
         };
         let (endpoint, worker) = mock(vec![unauthorized.clone()]);
-        let first = send(&endpoint, false);
+        let first = send(&endpoint, false, false);
         assert!(
             matches!(first, Err(TurnError::Answered(a)) if a.status == 401 && !a.account_refused)
         );
         assert_eq!(worker.join().unwrap().len(), 1);
+        // A key refreshed just before this request (the expiry margin): its 401 is final, with no
+        // second refresh and no resend.
+        let (endpoint, worker) = mock(vec![unauthorized.clone()]);
+        let proactive = send(&endpoint, true, true);
+        assert!(
+            matches!(proactive, Err(TurnError::Answered(a)) if a.status == 401 && a.account_refused && a.should_retry.as_deref() == Some("false"))
+        );
+        assert_eq!(worker.join().unwrap().len(), 1);
+        assert_eq!(recovered.get(), 0);
         let (endpoint, worker) = mock(vec![unauthorized.clone(), unauthorized]);
-        let second = send(&endpoint, true);
+        let second = send(&endpoint, true, false);
+        assert_eq!(recovered.get(), 1);
         assert!(
             matches!(second, Err(TurnError::Answered(a)) if a.status == 401 && a.account_refused && a.should_retry.as_deref() == Some("false"))
         );
@@ -746,6 +761,7 @@ fn codex_401_recovery() {
             event: &mut |_| {},
         },
         &stop,
+        false,
         Some(Box::new(|| {
             super::super::recover_codex(&store, &key, &stop, |_| Err("invalid_grant".into()))
         })),
@@ -797,6 +813,7 @@ fn codex_401_recovery() {
                 event: &mut |_| {},
             },
             &stop,
+            false,
             Some(Box::new(recover)),
         );
         assert_eq!(resends, 1);

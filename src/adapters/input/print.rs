@@ -1163,13 +1163,9 @@ fn record_prompt(
     outgoing: &Outgoing,
 ) -> Result<(), ExitCode> {
     let prompt = Message::User(prompt.to_owned());
-    let recorded = session.recorder.prompt_message(
-        attached,
-        &prompt,
-        &outgoing.model(),
-        None,
-        outgoing.reasoning_binding(),
-    );
+    let recorded = session
+        .recorder
+        .prompt_message(attached, &prompt, &outgoing.model(), None);
     recorded.map_err(record_failure)
 }
 

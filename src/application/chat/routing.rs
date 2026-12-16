@@ -98,19 +98,11 @@ impl Chat {
     pub fn answer_combo(&mut self, accept: bool) {
         if let Some(run) = &mut self.combo {
             run.approved = run.pending.take().filter(|_| accept);
-            if run.approved.is_some() {
-                self.bind_transfer();
-            }
         }
     }
     pub(super) fn sync_combo(&mut self) {
         if let Some(model) = self.combo_model() {
             self.session.record_responder(model);
-        }
-        if let Some(run) = &self.combo {
-            if let Some(d) = run.destinations.get(run.last.load(Ordering::Acquire)) {
-                self.sent_to = Some(reasoning_origin(&*d.provider, &d.key));
-            }
         }
     }
     pub fn select_combo(
@@ -226,10 +218,6 @@ fn combined_billing(mut kinds: impl Iterator<Item = Billing>) -> Billing {
 }
 
 impl ComboRun {
-    pub(super) fn transferring(&self) -> bool {
-        self.approved.is_some()
-    }
-
     fn new(combo: Combo, destinations: Vec<Destination>) -> Self {
         Self {
             combo,

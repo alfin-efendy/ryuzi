@@ -225,16 +225,15 @@ impl Protected<Dpapi> {
         )
     }
 
-    /// The subscription key for one request, refreshed when due, with a
-    /// refusal of the account typed as `grant_failure` gives it.
+    /// The subscription key for one request, refreshed when due, and whether it was refreshed
+    /// for this request, with a refusal of the account typed as `grant_failure` gives it.
     pub(super) fn subscription_key(
         &self,
         provider: &str,
         credential: &Credential,
         stop: &Interrupt,
-    ) -> Result<Credential, TurnError> {
+    ) -> Result<(Credential, bool), TurnError> {
         self.load_plan(provider, credential, stop, None)
-            .map(|(key, _)| key)
             .map_err(|error| grant_failure(credential.combo, error))
     }
 
