@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::draft::Draft;
 use super::effort_panel;
 use super::hooks_panel;
 use super::keys::Key;
@@ -536,7 +537,7 @@ struct Running {
     interrupt: Interrupt,
     /// The submitted prompt, which a withdrawn Turn gives back to the composer; none for a Turn a
     /// background command's end started, which is not withdrawn.
-    prompt: Option<String>,
+    prompt: Option<Draft>,
     invocation: Option<Invocation>,
     /// The wait before the request is sent again, while it lasts (ADR 0040).
     wait: Option<Wait>,
@@ -2469,6 +2470,14 @@ const SETUP_METHODS: [(&str, &str, &str); 6] = [
     ("antigravity", "Antigravity · browser sign-in", "oauth"),
 ];
 
+/// Keep the draft for withdrawal and the journal's original spelling separate from the
+/// request. The same expansion survives a transfer confirmation.
+struct Submission {
+    draft: Draft,
+    request: Message,
+    recorded: Message,
+}
+
 /// What stands in the composer's place.
 enum Panel {
     Background(super::background_panel::Panel),
@@ -2500,9 +2509,8 @@ enum Panel {
     },
     Transfer {
         drawn: PromptFrame,
-        prompt: Message,
+        submission: Box<Submission>,
         invocation: Option<Invocation>,
-        line: String,
         destination: String,
         confirm: bool,
         waiting: Option<(usize, bool)>,
@@ -4038,9 +4046,8 @@ impl Conversation {
                     let accept = *confirm && key == Key::Enter;
                     if let Some(Panel::Transfer {
                         waiting,
-                        prompt,
+                        submission,
                         invocation,
-                        line,
                         ..
                     }) = self.panel.take()
                     {
@@ -4049,7 +4056,7 @@ impl Conversation {
                                 self.approved_command = Some(invocation);
                             } else {
                                 self.chat.answer_combo(true);
-                                self.submit_message(prompt, line, None, Instant::now(), transcript);
+                                self.submit_message(*submission, None, Instant::now(), transcript);
                                 if let Some((count, interrupted)) = waiting {
                                     self.accept_waiting(queue, count, interrupted, transcript);
                                 }
@@ -4062,7 +4069,7 @@ impl Conversation {
                         } else {
                             self.chat.answer_combo(false);
                             transcript.push(Entry::Submitted {
-                                line,
+                                line: submission.draft.echo(),
                                 result: vec!["Transfer cancelled. No request sent.".into()],
                             });
                         }
@@ -4745,8 +4752,17 @@ impl Conversation {
     /// at once (wave 9 report, finding 1c). A prompt the journal cannot record is not sent. What
     /// its mentions attach goes just before it, and each attachment's row under its echo
     /// (fixtures/discovery/mention-submit-120x40.json).
-    pub fn submit(&mut self, line: String, now: Instant, transcript: &mut Vec<Entry>) {
-        self.submit_message(Message::User(line.clone()), line, None, now, transcript);
+    pub fn submit(&mut self, draft: Draft, now: Instant, transcript: &mut Vec<Entry>) {
+        self.submit_message(
+            Submission {
+                request: Message::User(draft.request()),
+                recorded: Message::User(draft.text()),
+                draft,
+            },
+            None,
+            now,
+            transcript,
+        );
     }
 
     pub fn take_approved_command(&mut self) -> Option<Invocation> {
@@ -4771,13 +4787,21 @@ impl Conversation {
             metadata,
             body,
         };
-        self.submit_message(message, line, Some(invocation), now, transcript);
+        self.submit_message(
+            Submission {
+                draft: line.as_str().into(),
+                request: message.clone(),
+                recorded: message,
+            },
+            Some(invocation),
+            now,
+            transcript,
+        );
     }
 
     fn submit_message(
         &mut self,
-        prompt: Message,
-        line: String,
+        submission: Submission,
         invocation: Option<Invocation>,
         now: Instant,
         transcript: &mut Vec<Entry>,
@@ -4789,13 +4813,16 @@ impl Conversation {
             }
         }
         self.placeholder = None;
+        let line = submission.draft.echo();
         // Only a typed prompt's mentions attach files.
-        let mentioned = match (&prompt, &self.attach) {
+        let mentioned = match (&submission.recorded, &self.attach) {
             (Message::User(text), Some(attach)) => attach(text),
             _ => Mentioned::default(),
         };
         let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
-        let submitted = self.chat.submit_message(prompt.clone(), &mentioned);
+        let submitted = self
+            .chat
+            .submit_message(submission.request.clone(), &mentioned);
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
                 if let Some(journal) = &self.journal {
@@ -4818,8 +4845,8 @@ impl Conversation {
                 self.snapshot_shells();
                 let mut running = start(
                     outgoing,
-                    line.clone(),
-                    (prompt, self.mode()),
+                    submission.draft,
+                    (submission.recorded, self.mode()),
                     attached,
                     actions,
                     journal,
@@ -4833,9 +4860,8 @@ impl Conversation {
             (Err(Denied::OtherProvider { .. }), _) if self.chat.pending_combo().is_some() => {
                 self.panel = Some(Panel::Transfer {
                     drawn: PromptFrame::Pending,
-                    prompt,
+                    submission: Box::new(submission),
                     invocation,
-                    line,
                     destination: self.chat.pending_combo().unwrap(),
                     waiting: None,
                     confirm: false,
@@ -4914,7 +4940,7 @@ impl Conversation {
         let recorded = Message::User(ended.prompt.clone());
         let mut running = start(
             outgoing,
-            ended.prompt,
+            ended.prompt.as_str().into(),
             (recorded, self.mode()),
             Vec::new(),
             actions,
@@ -5185,8 +5211,17 @@ impl Conversation {
         }
         let prompts = super::waiting_prompts(queue);
         self.submit_message(
-            replacement(&prompts, interrupted),
-            prompts.join("\n"),
+            Submission {
+                draft: Draft::join(&prompts),
+                request: replacement(
+                    &prompts.iter().map(Draft::request).collect::<Vec<_>>(),
+                    interrupted,
+                ),
+                recorded: replacement(
+                    &prompts.iter().map(Draft::text).collect::<Vec<_>>(),
+                    interrupted,
+                ),
+            },
             None,
             now,
             transcript,
@@ -5234,7 +5269,7 @@ impl Conversation {
                 unreachable!("only leading prompts")
             };
             Entry::Submitted {
-                line,
+                line: line.echo(),
                 result: Vec::new(),
             }
         }));
@@ -5247,10 +5282,7 @@ impl Conversation {
     /// esc-during-retry-wait-120x40.json, esc-during-401-retry-120x40.json and
     /// esc-during-first-and-second-401-wait-120x40.json; ADR 0009). `None` once reply content has
     /// arrived, for a Turn a background command's end started, or with no Turn running.
-    pub fn withdraw(
-        &mut self,
-        transcript: &mut Vec<Entry>,
-    ) -> Option<(String, Option<Invocation>)> {
+    pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<(Draft, Option<Invocation>)> {
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
             self.track_interrupted(op.worker);
@@ -5518,16 +5550,16 @@ impl Conversation {
                         let _ = reply.send(Ok(Vec::new()));
                         continue;
                     }
-                    let blocks = tools::waiting_blocks(&prompts);
+                    let blocks = tools::waiting_blocks(
+                        &prompts.iter().map(Draft::request).collect::<Vec<_>>(),
+                    );
+                    let recorded =
+                        tools::waiting_blocks(&prompts.iter().map(Draft::text).collect::<Vec<_>>());
                     let written = running
                         .log
                         .lock()
                         .unwrap_or_else(|p| p.into_inner())
-                        .append(
-                            self.journal.as_ref(),
-                            &Message::UserBlocks(blocks.clone()),
-                            None,
-                        );
+                        .append(self.journal.as_ref(), &Message::UserBlocks(recorded), None);
                     if let Err(why) = written {
                         self.queue_paused = true;
                         let _ =
@@ -5540,7 +5572,7 @@ impl Conversation {
                         queue.drain(..prompts.len());
                         running.collapse_call(transcript);
                         transcript.extend(prompts.into_iter().map(|line| Entry::Submitted {
-                            line,
+                            line: line.echo(),
                             result: Vec::new(),
                         }));
                     }
@@ -7400,7 +7432,7 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
 /// part 4).
 fn start(
     outgoing: Outgoing,
-    prompt: String,
+    prompt: Draft,
     (recorded, mode): (Message, Mode),
     attached: Vec<Attachment>,
     actions: Option<SharedActions>,

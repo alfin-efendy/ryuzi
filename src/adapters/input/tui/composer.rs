@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::draft::{self, Draft};
+use super::draft::Draft;
 use super::keys::{Input, Key};
 use super::mentions::{self, Token};
 use super::menu::{self, Item, Menu};
@@ -75,7 +75,7 @@ pub enum Resume {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     /// Adds this text to the prompt history.
-    History(String),
+    History(Draft),
     /// A trailing backslash and Enter inserted a newline.
     BackslashReturn,
     EditDraft,
@@ -86,7 +86,7 @@ pub enum Effect {
     /// Adds this entry to the transcript.
     Transcript(Entry),
     /// Submits this prompt.
-    Submit(String),
+    Submit(Draft),
     Effort {
         level: String,
         line: String,
@@ -288,11 +288,9 @@ pub struct Composer {
     editor_hint: Option<Instant>,
     effort_notice: Option<(Instant, String)>,
     /// The placeholder of the last long paste, and when it was pasted.
-    paste_hint: Option<(String, Instant)>,
+    paste_hint: Option<(usize, Instant)>,
+    /// Last number issued this launch, including placeholders since removed or expanded.
     pastes: usize,
-    /// The number and text of the last placeholder pasted, which a paste of the same text expands
-    /// while it is the draft's highest-numbered placeholder.
-    last_paste: Option<(usize, String)>,
     catalog: Catalog,
     /// The launch configured at least one MCP server.
     mcp_configured: bool,
@@ -317,7 +315,7 @@ pub struct Composer {
     /// The texts this composer added to the history, oldest first: what Up recalls. The same
     /// text as the last is not added again. History from earlier launches is not measured and
     /// not recalled.
-    history: Vec<String>,
+    history: Vec<Draft>,
     /// The history entry shown in place of the draft.
     browsing: Option<Browse>,
     /// More characters typed in the same write follow the next key.
@@ -333,7 +331,7 @@ pub struct Composer {
 struct Browse {
     index: usize,
     entry: String,
-    saved: Option<String>,
+    saved: Option<Draft>,
     saved_completion: Option<CompletedPrompt>,
 }
 
@@ -502,11 +500,13 @@ impl Composer {
 
     /// A withdrawn Turn's `prompt` comes back as the draft, the cursor at its end; a draft typed
     /// meanwhile stays instead.
-    pub fn restore(&mut self, prompt: &str, command: Option<Command>) {
+    pub fn restore(&mut self, prompt: impl Into<Draft>, command: Option<Command>) {
         if self.draft.is_empty() {
-            self.draft.set(prompt, true);
+            self.draft = prompt.into();
             self.completed_prompt = command.and_then(|command| {
-                let typed = prompt
+                let typed = self
+                    .draft
+                    .text()
                     .strip_prefix('/')?
                     .split_whitespace()
                     .next()?
@@ -524,7 +524,7 @@ impl Composer {
             .and_then(|name| self.catalog.find(name))
             .is_some()
         {
-            self.restore(&format!("{prompt} "), None);
+            self.restore(format!("{prompt} ").as_str(), None);
         } else {
             self.restore(prompt, None);
         }
@@ -560,7 +560,7 @@ impl Composer {
         let replacement = self.replaced_prompt.take();
         let (effects, refresh) = match (input, replacement) {
             (Input::Key(Key::Enter), Some(old)) => {
-                let history = vec![Effect::History(format!("/{}", old.typed))];
+                let history = vec![Effect::History(format!("/{}", old.typed).as_str().into())];
                 (
                     self.run(&old.command, &old.typed, "", history)
                         .unwrap_or_default(),
@@ -630,11 +630,10 @@ impl Composer {
             }
         };
         let lines = self.draft.lines();
-        self.draft.set(&text, true);
+        self.draft.edited(&text);
         self.replaced_prompt = None;
         self.dismissed = false;
         self.browsing = None;
-        self.last_paste = None;
         self.paste_hint = None;
         self.refresh(true, now);
         self.end_clearing_for_redrawn_list(true);
@@ -670,7 +669,7 @@ impl Composer {
         self.paste_hint = self
             .paste_hint
             .take()
-            .filter(|(placeholder, _)| text.contains(placeholder.as_str()));
+            .filter(|(number, _)| self.draft.pastes().any(|(id, _)| id == *number));
         if self.completed_prompt.as_ref().is_some_and(|completion| {
             text.strip_prefix('/')
                 .and_then(|line| line.split_whitespace().next())
@@ -714,7 +713,7 @@ impl Composer {
                 }
             }
             Key::Esc if self.esc.is_some() => {
-                let text = draft.text();
+                let text = draft.snapshot(false, false);
                 draft.clear();
                 self.esc = None;
                 self.restart_effort(now);
@@ -787,21 +786,22 @@ impl Composer {
         else {
             return;
         };
+        // Paste recall is unmeasured. Keep the original spans and text with each history entry.
         let entry = entry.clone();
         let completion = self.completed_prompt.take();
         let (saved, saved_completion) = match self.browsing.take() {
             Some(browse) => (browse.saved, browse.saved_completion),
             None => (
-                Some(self.draft.text()).filter(|text| !text.trim().is_empty()),
+                (!self.draft.text().trim().is_empty()).then(|| self.draft.clone()),
                 completion,
             ),
         };
-        self.draft.set(&entry, true);
+        self.draft = entry;
         self.browsing = Some(Browse {
             index,
             saved,
             saved_completion,
-            entry,
+            entry: self.draft.text(),
         });
     }
 
@@ -814,16 +814,16 @@ impl Composer {
         self.completed_prompt = None;
         if browse.index == 1 {
             self.completed_prompt = browse.saved_completion;
-            self.draft
-                .set(browse.saved.as_deref().unwrap_or_default(), false);
+            self.draft = browse.saved.unwrap_or_default();
+            self.draft.rewind();
             return;
         }
         let index = browse.index - 1;
-        let entry = self.history[self.history.len() - index].clone();
-        self.draft.set(&entry, false);
+        self.draft = self.history[self.history.len() - index].clone();
+        self.draft.rewind();
         self.browsing = Some(Browse {
             index,
-            entry,
+            entry: self.draft.text(),
             ..browse
         });
     }
@@ -950,7 +950,7 @@ impl Composer {
             return self.enter();
         }
         let typed = self.typed(&found);
-        let history = vec![Effect::History(format!("/{typed}"))];
+        let history = vec![Effect::History(format!("/{typed}").as_str().into())];
         if let Some(effects) = self.run(&command, &typed, "", history) {
             return effects;
         }
@@ -1194,13 +1194,13 @@ impl Composer {
             if text.is_empty() {
                 return Vec::new();
             }
-            let prompt = text.to_owned();
+            let prompt = self.draft.snapshot(true, true);
             self.draft.clear();
             return vec![Effect::History(prompt.clone()), Effect::Submit(prompt)];
         };
         let history: Vec<Effect> = match secret::holds(line) {
             true => Vec::new(),
-            false => vec![Effect::History(typed.trim_end().to_owned())],
+            false => vec![Effect::History(self.draft.snapshot(false, true))],
         };
         if line.is_empty() {
             self.draft.clear();
@@ -1473,22 +1473,8 @@ impl Composer {
     /// (fixtures/terminal/second-paste-expand-120x40.json).
     fn paste(&mut self, text: &str, now: Instant, rows: usize) {
         let text = normalize_paste(text, true);
-        let repeated = self
-            .last_paste
-            .as_ref()
-            .filter(|(_, last)| *last == text)
-            .map(|(number, _)| *number);
-        let highest = self
-            .draft
-            .placeholders()
-            .into_iter()
-            .max_by_key(|(_, _, number)| *number);
-        if let (Some(number), Some((start, end, highest))) = (repeated, highest) {
-            if highest == number {
-                self.draft.replace(start, end, &text);
-                self.last_paste = None;
-                return;
-            }
+        if self.draft.expand_repeat(self.pastes, &text) {
+            return;
         }
         let breaks = text.matches('\n').count();
         let most = PASTE_BREAKS.min(rows.saturating_sub(PASTE_ROWS_KEPT));
@@ -1497,10 +1483,8 @@ impl Composer {
             return;
         }
         self.pastes += 1;
-        let placeholder = draft::placeholder(self.pastes, breaks);
-        self.draft.insert(&placeholder);
-        self.paste_hint = Some((placeholder, now));
-        self.last_paste = Some((self.pastes, text));
+        self.draft.insert_paste(self.pastes, breaks, text);
+        self.paste_hint = Some((self.pastes, now));
     }
 
     /// Ends the windows and hints whose time is over, and makes the list again when the index
@@ -2113,7 +2097,7 @@ mod tests {
             assert_eq!(
                 enter(&mut composer, &format!("/{name} x")),
                 [
-                    Effect::History(format!("/{name} x")),
+                    Effect::History(format!("/{name} x").as_str().into()),
                     notice(&format!("/{name} is not available in Ryuzi.")),
                     notice(&format!("Args from /{name}: x")),
                 ],
@@ -2122,7 +2106,7 @@ mod tests {
             assert_eq!(
                 enter(&mut composer, &format!("/{name}")),
                 [
-                    Effect::History(format!("/{name}")),
+                    Effect::History(format!("/{name}").as_str().into()),
                     notice(&format!("/{name} is not available in Ryuzi.")),
                 ],
                 "/{name}"
@@ -2286,6 +2270,60 @@ mod tests {
         composer = fresh();
         composer.handle(Input::Paste("a\rb".into()), start, WIDTH, 10);
         assert_eq!(composer.draft().text(), "[Pasted text #1 +1 lines]");
+    }
+
+    #[test]
+    fn paste_numbers_follow_the_launch_and_only_live_spans_have_contents() {
+        let now = Instant::now();
+        let mut composer = fresh();
+        let paste = |c: &mut Composer, s: &str| {
+            c.handle(Input::Paste(s.into()), now, WIDTH, ROWS);
+        };
+        let p = "one\n2\n3\n4";
+        let q = "two\n2\n3\n4";
+        paste(&mut composer, &p.replace('\n', "\r"));
+        paste(&mut composer, q);
+        assert_eq!(
+            composer.draft().pastes().collect::<Vec<_>>(),
+            [(1, p), (2, q)]
+        );
+        press(&mut composer, Key::Backspace, now);
+        assert_eq!(composer.draft().pastes().collect::<Vec<_>>(), [(1, p)]);
+        paste(&mut composer, p);
+        assert_eq!(
+            composer.draft().pastes().collect::<Vec<_>>(),
+            [(1, p), (3, p)]
+        );
+        paste(&mut composer, p);
+        assert_eq!(composer.draft().pastes().collect::<Vec<_>>(), [(1, p)]);
+        press(&mut composer, Key::CtrlC, now);
+        paste(&mut composer, q);
+        assert_eq!(composer.draft().pastes().collect::<Vec<_>>(), [(4, q)]);
+        press(&mut composer, Key::Home, now);
+        paste(&mut composer, "[Pasted text #4 +3 lines]");
+        press(&mut composer, Key::Delete, now);
+        assert_eq!(composer.draft().pastes().count(), 0);
+        assert_eq!(composer.draft().request(), "[Pasted text #4 +3 lines]");
+    }
+
+    #[test]
+    fn paste_history_down_restores_a_pending_paste_and_edits_follow_it() {
+        let now = Instant::now();
+        let mut composer = fresh();
+        composer.handle(Input::Paste("a\nb\nc\nd".into()), now, WIDTH, ROWS);
+        press(&mut composer, Key::Enter, now);
+        composer.handle(Input::Paste("1\n2\n3\n4".into()), now, WIDTH, ROWS);
+        press(&mut composer, Key::Up, now);
+        assert_eq!(composer.draft().pastes().next(), Some((1, "a\nb\nc\nd")));
+        press(&mut composer, Key::Down, now);
+        assert_eq!(composer.draft().pastes().next(), Some((2, "1\n2\n3\n4")));
+        composer.edited(Ok("  x[Pasted text #2 +3 lines]z  ".into()), now);
+        let effects = press(&mut composer, Key::Enter, now);
+        let [Effect::History(history), Effect::Submit(prompt)] = &effects[..] else {
+            panic!("{effects:?}")
+        };
+        assert_eq!(history.text(), "x[Pasted text #2 +3 lines]z");
+        assert_eq!(prompt.echo(), "x\n1\n2\n3\n4\nz");
     }
 
     #[test]
@@ -2712,7 +2750,7 @@ mod tests {
         let mut kept = Vec::new();
         let mut keep = |effects: Vec<Effect>| {
             kept.extend(effects.into_iter().filter_map(|effect| match effect {
-                Effect::History(text) => Some(text),
+                Effect::History(text) => Some(text.text()),
                 _ => None,
             }));
         };
@@ -3370,6 +3408,16 @@ mod tests {
             .draft()
             .text()
             .ends_with("[Pasted text #3 +3 lines]"));
+        let effects = press(&mut composer, Key::Enter, at(11_900));
+        let [Effect::History(history), Effect::Submit(prompt)] = &effects[..] else {
+            panic!("{effects:?}")
+        };
+        let third = "third one\nthird two\nthird three\nthird four";
+        assert_eq!(history.pastes().collect::<Vec<_>>(), [(3, third)]);
+        assert_eq!(prompt.echo(), format!("{expanded_q}\n{third}"));
+        let sent = prompt.request();
+        let id = &sent.split_once("<pasted_content id=\"").unwrap().1[..4];
+        assert_eq!(sent, format!("{expanded_q}\n\n<pasted_content id=\"{id}\">\n{third}\n</pasted_content id=\"{id}\">\n"));
     }
 
     #[test]

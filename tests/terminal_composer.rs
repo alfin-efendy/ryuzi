@@ -18,6 +18,7 @@ mod common;
 use std::fs;
 
 use common::json::Json;
+use common::mock::MockProvider;
 use common::shell::{
     assert_drawn_cursor, assert_restored, assert_rows, assert_screen, assert_shell_modes,
     composer_header, ending_at, inverse_cells, keys, keys_apart, paste, raw, resize, row, sleep,
@@ -186,6 +187,66 @@ fn editing_steps(fixture: &Json, first: usize, top: Option<usize>) -> Vec<Edit> 
         });
     }
     edits
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn composer_editing_submits_the_paste_to_the_main_model() {
+    let fixture = common::fixture("terminal/composer-editing-120x40.json");
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start(&probe.dir("mock"), "ok");
+    let mut steps = vec![composer()];
+    steps.extend(
+        editing_steps(&fixture, 0, None)
+            .into_iter()
+            .map(|edit| edit.step),
+    );
+    steps.extend([keys("submit", &["Enter"]), wait_for("reply", "● ok")]);
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+        ],
+    );
+    let bodies: Vec<_> = mock
+        .log()
+        .iter()
+        .filter(|item| item["type"].str() == "request")
+        .map(|item| Json::parse(item["bodyUtf8"].str()))
+        .collect();
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["model"].str(), "claude-opus-5-5");
+    let main = bodies[0]["messages"][0]["content"][1]["text"].str();
+    let id = main
+        .split_once("<pasted_content id=\"")
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    assert_eq!(id.len(), 4);
+    assert!(id
+        .bytes()
+        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+    let expected = format!(
+        "漢字テスト 👍 one\ntwo\nthr{}\n\n<pasted_content id=\"{id}\">\n{}\n</pasted_content id=\"{id}\">\n\nee ✨",
+        three_lines(), five_lines()
+    );
+    assert_eq!(main, expected);
+    let screen = capture.screen("reply");
+    let transcript = fixture["steps"][13]["transcript"].strings();
+    let first = (0..40).find(|&i| row(screen, i) == transcript[0]).unwrap();
+    for (n, expected) in transcript[..14].iter().enumerate() {
+        assert_eq!(&row(screen, first + n), expected);
+    }
 }
 
 /// The fullscreen composer's rows: the header from row 1, the draft ending at row `rows - 3`

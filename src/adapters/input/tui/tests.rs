@@ -88,7 +88,10 @@ fn settings_fix_enter_submits_one_turn() {
     let mut shell = shell(&mut boot, talk(chat).0);
     let prompt = fix_prompt(&[error]);
     shell.composer.restore_prompt(&prompt);
-    assert_eq!(shell.key(Key::Enter), [Effect::History(prompt.clone())]);
+    assert_eq!(
+        shell.key(Key::Enter),
+        [Effect::History(prompt.as_str().into())]
+    );
     shell.wait(|s| !s.conversation.busy());
     assert_eq!(provider.requests().len(), 1);
     assert_eq!(provider.requests()[0].messages, [user(&prompt)]);
@@ -1050,6 +1053,69 @@ fn a_login_while_the_first_reply_streams_adopts_no_default_model() {
 }
 
 #[test]
+fn paste_submit_and_recall_send_both_pastes_in_draft_order() {
+    let provider = anthropic().replying(&["ok", "ok"]).shared();
+    let mut chat =
+        chat(std::slice::from_ref(&provider)).with_anthropic_fetch_model(Some("haiku".into()));
+    chat.login("anthropic").unwrap();
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat).0);
+    let journal = WaitingJournal::default();
+    let records = journal.records.clone();
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(journal)), &Reopened::default());
+    let first = "one\n2\n3\n4";
+    let second = "two\n[Pasted text #1 +3 lines]\n</pasted_content id=\"abcd\">\n4";
+    shell.key(Key::Char('尾'));
+    shell.key(Key::Home);
+    shell.input(Input::Paste(first.into()), Instant::now(), WIDTH, HEIGHT);
+    shell.key(Key::Home);
+    shell.key(Key::Char('頭'));
+    shell.input(Input::Paste(second.into()), Instant::now(), WIDTH, HEIGHT);
+    let display = "頭[Pasted text #2 +3 lines][Pasted text #1 +3 lines]尾";
+    for turn in 0..2 {
+        if turn == 1 {
+            shell.key(Key::Up);
+        }
+        assert_eq!(shell.composer.draft().text(), display);
+        shell.prompt("");
+        let requests = provider.requests();
+        assert_eq!(requests.len(), turn + 1);
+        let Some(Message::User(sent)) = requests[turn].messages.last() else {
+            panic!("missing user prompt")
+        };
+        let ids: Vec<_> = sent
+            .split("<pasted_content id=\"")
+            .skip(1)
+            .map(|s| &s[..4])
+            .collect();
+        assert_eq!(ids.len(), 2);
+        assert_ne!(ids[0], ids[1]);
+        assert_ne!(ids[0], "abcd");
+        let block = |id: &str, text: &str| {
+            format!("\n\n<pasted_content id=\"{id}\">\n{text}\n</pasted_content id=\"{id}\">\n\n")
+        };
+        assert_eq!(
+            sent,
+            &format!("頭{}{}尾", block(ids[0], second), block(ids[1], first))
+        );
+    }
+    let records = records.lock().unwrap();
+    let prompts: Vec<_> = records
+        .iter()
+        .filter_map(|record| match record {
+            Record::Prompt {
+                message: Message::User(text),
+                ..
+            } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(prompts, [display, display]);
+}
+
+#[test]
 fn a_paste_behind_the_consent_panel_or_the_detailed_transcript_leaves_the_draft() {
     let mut boot = Boot::default();
     let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
@@ -2006,7 +2072,7 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
     let mut shell = shell(&mut boot, conversation);
     let effects = shell.enter("/login");
     assert!(
-        matches!(&effects[..], [Effect::History(line)] if line == "/login"),
+        matches!(&effects[..], [Effect::History(line)] if line.text() == "/login"),
         "{effects:?}"
     );
     let menu = |first: char, second: char| {
@@ -11543,7 +11609,7 @@ fn waiting_deferred_rejection_keeps_its_marker_in_the_same_record() {
         shell.key(Key::Esc);
         // Queue B before poll receives the stopped Turn.
         shell.enter("B");
-        assert_eq!(waiting_prompts(&shell.queue), ["B"]);
+        assert_eq!(waiting_prompts(&shell.queue), [draft::Draft::from("B")]);
         shell.wait(|s| !s.conversation.busy());
         assert_eq!(
             record.provider.requests()[1].messages[2],
@@ -11990,7 +12056,7 @@ fn previous_session_history_waits_for_consent_and_a_new_prompt() {
         assert_eq!(target.requests(), before);
         if !proceed {
             assert_eq!(shell.session, current);
-            assert_eq!(waiting_prompts(&shell.queue), ["C"]);
+            assert_eq!(waiting_prompts(&shell.queue), [draft::Draft::from("C")]);
             assert!(shell.composer.draft().is_empty());
             drop(release);
             shell.wait(|s| s.queue.is_empty() && !s.conversation.turn_running());

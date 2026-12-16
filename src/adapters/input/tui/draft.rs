@@ -5,6 +5,11 @@
 //! broken and the cursor moved by whole graphemes, each taking the cells [`grapheme_cells`] gives
 //! it (fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json).
 
+use std::collections::HashSet;
+use std::hash::{BuildHasher, RandomState};
+use std::sync::Arc;
+use std::time::Instant;
+
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
@@ -16,10 +21,47 @@ pub struct Row {
 }
 
 /// The text being composed and the cursor in it, as a character index.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Draft {
     text: Vec<char>,
     cursor: usize,
+    // Only spans inserted by the paste handler stand for text. A literal copy of the
+    // same marker, even in a repeated paste expanded in place, never acquires its value.
+    pastes: Vec<Paste>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Paste {
+    start: usize,
+    end: usize,
+    number: usize,
+    text: Arc<str>,
+}
+
+/// Reserve the literal closing tags as well as the ids assigned to earlier blocks.
+/// Try every four-digit spelling before widening in the event of exhaustion.
+fn paste_id(text: &str, used: &mut HashSet<String>) -> String {
+    let seed = RandomState::new().hash_one(Instant::now()) & 0xffff;
+    let closing: HashSet<_> = text
+        .split("</pasted_content id=\"")
+        .skip(1)
+        .filter_map(|suffix| suffix.split_once("\">").map(|(id, _)| id))
+        .collect();
+    for offset in 0.. {
+        let id = format!("{:04x}", seed ^ offset);
+        if !closing.contains(id.as_str()) && used.insert(id.clone()) {
+            return id;
+        }
+    }
+    unreachable!()
+}
+
+impl From<&str> for Draft {
+    fn from(text: &str) -> Self {
+        let mut draft = Draft::default();
+        draft.set(text, true);
+        draft
+    }
 }
 
 /// The cells a character takes.
@@ -80,15 +122,125 @@ impl Draft {
 
     pub fn clear(&mut self) {
         self.text.clear();
+        self.pastes.clear();
         self.cursor = 0;
     }
 
     /// Inserts `text` at the cursor and moves the cursor after it.
     pub fn insert(&mut self, text: &str) {
-        let inserted: Vec<char> = text.chars().collect();
-        let count = inserted.len();
-        self.text.splice(self.cursor..self.cursor, inserted);
-        self.cursor += count;
+        self.replace(self.cursor, self.cursor, text);
+    }
+
+    pub fn insert_paste(&mut self, number: usize, breaks: usize, text: String) {
+        let start = self.cursor;
+        self.insert(&placeholder(number, breaks));
+        let at = self.pastes.partition_point(|p| p.start < start);
+        self.pastes.insert(
+            at,
+            Paste {
+                start,
+                end: self.cursor,
+                number,
+                text: text.into(),
+            },
+        );
+    }
+
+    pub fn pastes(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.pastes.iter().map(|p| (p.number, p.text.as_ref()))
+    }
+
+    pub fn expand_repeat(&mut self, last: usize, text: &str) -> bool {
+        let Some(paste) = self.pastes.iter().max_by_key(|p| p.number) else {
+            return false;
+        };
+        if paste.number != last || paste.text.as_ref() != text {
+            return false;
+        }
+        self.replace(paste.start, paste.end, text);
+        true
+    }
+
+    /// A history entry always has its cursor at the end, regardless of where Enter was pressed.
+    pub fn snapshot(&self, trim_start: bool, trim_end: bool) -> Self {
+        let mut draft = self.clone();
+        if trim_start {
+            let start = self.text.iter().take_while(|c| c.is_whitespace()).count();
+            draft.replace(0, start, "");
+        }
+        if trim_end {
+            let end = draft
+                .text
+                .iter()
+                .rposition(|c| !c.is_whitespace())
+                .map_or(0, |i| i + 1);
+            draft.replace(end, draft.text.len(), "");
+        }
+        draft.cursor = draft.text.len();
+        draft
+    }
+
+    pub fn rewind(&mut self) {
+        self.cursor = 0;
+    }
+
+    pub fn join(prompts: &[Draft]) -> Self {
+        let mut draft = Draft::default();
+        for prompt in prompts {
+            if !draft.is_empty() {
+                draft.insert("\n");
+            }
+            draft.append(prompt);
+        }
+        draft
+    }
+
+    fn append(&mut self, other: &Draft) {
+        let offset = self.text.len();
+        self.text.extend(&other.text);
+        self.cursor = self.text.len();
+        self.pastes
+            .extend(other.pastes.iter().cloned().map(|mut p| {
+                p.start += offset;
+                p.end += offset;
+                p
+            }));
+    }
+
+    /// Walk the original spans once. The echo uses line boundaries, the request uses
+    /// the blocks in composer-editing-120x40 and second-paste-expand-120x40.
+    pub fn echo(&self) -> String {
+        self.expanded(false)
+    }
+
+    pub fn request(&self) -> String {
+        self.expanded(true)
+    }
+
+    fn expanded(&self, wrapped: bool) -> String {
+        let mut result = String::new();
+        let mut at = 0;
+        let mut ids = HashSet::new();
+        for paste in &self.pastes {
+            result.extend(&self.text[at..paste.start]);
+            if paste.start > 0 && (wrapped || !result.ends_with('\n')) {
+                result.push('\n');
+            }
+            if wrapped {
+                let id = paste_id(&paste.text, &mut ids);
+                result.push_str(&format!("\n<pasted_content id=\"{id}\">\n"));
+                result.push_str(&paste.text);
+                result.push_str(&format!("\n</pasted_content id=\"{id}\">\n"));
+            } else {
+                result.push_str(&paste.text);
+            }
+            at = paste.end;
+            if at < self.text.len() && (wrapped || self.text[at] != '\n') {
+                result.push('\n');
+            }
+        }
+        result.extend(&self.text[at..]);
+        result
     }
 
     /// The cursor as a character index.
@@ -104,9 +256,7 @@ impl Draft {
     /// it.
     pub fn replace_before_cursor(&mut self, start: usize, text: &str) {
         let start = start.min(self.cursor);
-        self.text.drain(start..self.cursor);
-        self.cursor = start;
-        self.insert(text);
+        self.replace(start, self.cursor, text);
     }
 
     /// The character before the cursor.
@@ -116,8 +266,32 @@ impl Draft {
 
     /// Replaces the text with `text`, the cursor at its end or at its start.
     pub fn set(&mut self, text: &str, at_end: bool) {
+        self.pastes.clear();
         self.text = text.chars().collect();
         self.cursor = if at_end { self.text.len() } else { 0 };
+    }
+
+    /// An external editor returns a whole buffer. Reattach only surviving, unambiguous markers.
+    pub fn edited(&mut self, text: &str) {
+        let edited: Vec<_> = text.chars().collect();
+        if edited != self.text {
+            self.pastes.retain_mut(|p| {
+                let marker = &self.text[p.start..p.end];
+                let mut positions = edited
+                    .windows(marker.len())
+                    .enumerate()
+                    .filter_map(|(at, span)| (span == marker).then_some(at));
+                let Some(start) = positions.next() else {
+                    return false;
+                };
+                p.start = start;
+                p.end = start + marker.len();
+                positions.next().is_none()
+            });
+            self.pastes.sort_by_key(|p| p.start);
+            self.text = edited;
+        }
+        self.cursor = self.text.len();
     }
 
     /// Deletes the character before the cursor, or the whole paste placeholder that ends there
@@ -127,8 +301,7 @@ impl Draft {
             Some(start) => start,
             None => self.cursor.saturating_sub(1),
         };
-        self.text.drain(start..self.cursor);
-        self.cursor = start;
+        self.replace(start, self.cursor, "");
     }
 
     /// Deletes the character under the cursor, or the whole paste placeholder that starts there.
@@ -137,46 +310,37 @@ impl Draft {
             Some(length) => self.cursor + length,
             None => (self.cursor + 1).min(self.text.len()),
         };
-        self.text.drain(self.cursor..end);
+        self.replace(self.cursor, end, "");
     }
 
     /// Deletes from the cursor to the end of the word after it (meta-d).
     pub fn delete_word_after(&mut self) {
         let start = self.cursor;
         self.word_right();
-        self.text.drain(start..self.cursor);
-        self.cursor = start;
+        self.replace(start, self.cursor, "");
     }
 
     /// Deletes from the start of the word before the cursor to the cursor (meta-Backspace).
     pub fn delete_word_before(&mut self) {
         let end = self.cursor;
         self.word_left();
-        self.text.drain(self.cursor..end);
-    }
-
-    /// The paste placeholders in the text: the index each starts at, the index it ends at and its
-    /// number.
-    pub fn placeholders(&self) -> Vec<(usize, usize, usize)> {
-        let prefix = PLACEHOLDER_START.chars().count();
-        (0..self.text.len())
-            .filter(|start| self.text[*start] == '[')
-            .filter_map(|start| {
-                let length = placeholder_length(&self.text[start..])?;
-                let number: String = self.text[start + prefix..]
-                    .iter()
-                    .take_while(|c| c.is_ascii_digit())
-                    .collect();
-                Some((start, start + length, number.parse().ok()?))
-            })
-            .collect()
+        self.replace(self.cursor, end, "");
     }
 
     /// Replaces the characters `start..end` with `text` and moves the cursor after it.
     pub fn replace(&mut self, start: usize, end: usize, text: &str) {
-        self.text.drain(start..end);
-        self.cursor = start;
-        self.insert(text);
+        let count = text.chars().count();
+        self.pastes.retain_mut(|p| {
+            if p.start >= end {
+                p.start = p.start - (end - start) + count;
+                p.end = p.end - (end - start) + count;
+                true
+            } else {
+                p.end <= start
+            }
+        });
+        self.text.splice(start..end, text.chars());
+        self.cursor = start + count;
     }
 
     /// The start of the paste placeholder that ends at `end`, if one does.

@@ -1396,7 +1396,7 @@ struct Shell<'a> {
 type Queue = std::collections::VecDeque<Effect>;
 
 /// A queued command separates batches. Never send through it.
-fn waiting_prompts(queue: &Queue) -> Vec<String> {
+fn waiting_prompts(queue: &Queue) -> Vec<draft::Draft> {
     queue
         .iter()
         .map_while(|effect| match effect {
@@ -1625,7 +1625,7 @@ impl Shell<'_> {
                 if let Some((prompt, invocation)) = self.conversation.withdraw(&mut self.transcript)
                 {
                     self.composer
-                        .restore(&prompt, invocation.map(|invocation| invocation.command));
+                        .restore(prompt, invocation.map(|invocation| invocation.command));
                 }
                 self.drain_queue(now);
                 return Vec::new();
@@ -2173,9 +2173,9 @@ impl Shell<'_> {
             self.conversation.recalled_prompts();
             self.conversation.queue_paused = false;
             if !self.composer.draft().is_empty() {
-                prompts.push(self.composer.draft().text());
+                prompts.push(self.composer.draft().clone());
             }
-            self.composer.restore(&prompts.join("\n"), None);
+            self.composer.restore(draft::Draft::join(&prompts), None);
         }
     }
 
@@ -2470,7 +2470,12 @@ impl Shell<'_> {
                 for effect in effects {
                     match effect {
                         Effect::History(text) => {
-                            let _ = history::append(&text, &self.workspace, &self.session);
+                            let _ = history::append(
+                                &text.text(),
+                                text.pastes(),
+                                &self.workspace,
+                                &self.session,
+                            );
                         }
                         Effect::BackslashReturn => {
                             let _ = profile::record_backslash_return();
@@ -2683,7 +2688,7 @@ impl Shell<'_> {
                 }
                 rows.extend(
                     Entry::Submitted {
-                        line: line.clone(),
+                        line: line.echo(),
                         result: Vec::new(),
                     }
                     .rows(width),

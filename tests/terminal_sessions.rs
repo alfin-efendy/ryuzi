@@ -181,6 +181,71 @@ fn rewind_requests(mock: &MockProvider) -> Vec<serde_json::Value> {
         .collect()
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn paste_history_keeps_only_surviving_placeholders() {
+    use common::shell::{keys_apart, paste, raw};
+    let fixture = common::fixture("terminal/paste-placeholder-keys-classic-120x40.json");
+    let input = fixture["before"]["input"].array();
+    for case in ["pl-bs-start", "pl-del-start", "pl-bs-end", "pl-del-end"] {
+        let edge = &fixture["expected"]["edges"][case];
+        let probe = Probe::new();
+        let ws = probe.dir("ws");
+        probe.seed_profile(&[&ws]);
+        probe.write_settings(CLASSIC);
+        let mock = MockProvider::start(&probe.dir("mock"), "EDGE_DONE");
+        let mut steps = vec![
+            wait_for("composer", MODEL),
+            text("left", input[0]["text"].str()),
+            paste("paste", input[1]["paste"].str()),
+            text("right", input[2]["text"].str()),
+        ];
+        for (step, label) in edge["steps"]
+            .array()
+            .iter()
+            .zip(["move", "edge", "edit", "send"])
+        {
+            let input = &step["input"];
+            steps.push(if let Some(bytes) = input.get("raw") {
+                raw(label, bytes.str())
+            } else {
+                let names = input["keys"].strings();
+                keys_apart(
+                    label,
+                    &names.iter().map(String::as_str).collect::<Vec<_>>(),
+                    25,
+                )
+            });
+        }
+        steps.push(wait_for("reply", "EDGE_DONE"));
+        steps.extend(exit_by_ctrl_c_twice());
+        probe.launch_with(&[], &ws, SIZE, &steps, &environment(&mock));
+        let history = probe.history();
+        assert_eq!(history.len(), 1);
+        let expected = &edge["history"];
+        assert_eq!(history[0]["display"], expected["display"], "{case}");
+        let contents = match &expected["pastedContents"] {
+            Json::String(_) => &fixture["expected"]["files"]["pastedContents"],
+            empty => empty,
+        };
+        assert_eq!(&history[0]["pastedContents"], contents, "{case}");
+        let requests = rewind_requests(&mock);
+        assert_eq!(requests.len(), 1);
+        let sent = requests[0]["messages"][0]["content"][1]["text"]
+            .as_str()
+            .unwrap();
+        let normalized = match sent.split_once("<pasted_content id=\"") {
+            Some((_, rest)) => sent.replace(rest.split('"').next().unwrap(), "{pasteId}"),
+            None => sent.to_owned(),
+        };
+        assert_eq!(
+            normalized,
+            edge["requests"]["messages[0].content[1]"]["text"].str(),
+            "{case}"
+        );
+    }
+}
+
 /// sessions/rewind-conversation-120x40.json, launch 1. ADR 0025 omits the four
 /// auto-mode rows, so transcript rows above the composer move up four places.
 #[test]

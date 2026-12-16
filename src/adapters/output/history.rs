@@ -14,11 +14,16 @@ use serde_json::{json, Map, Value};
 use super::{process, profile};
 
 /// Appends `display` to the history of `workspace` in session `session`.
-pub fn append(display: &str, workspace: &Path, session: &str) -> io::Result<()> {
+pub fn append<'a>(
+    display: &str,
+    pastes: impl Iterator<Item = (usize, &'a str)>,
+    workspace: &Path,
+    session: &str,
+) -> io::Result<()> {
     let Some(dir) = profile::profile_dir() else {
         return Ok(());
     };
-    let mut line = record(display, workspace, session, process::now_ms()).to_string();
+    let mut line = record(display, pastes, workspace, session, process::now_ms()).to_string();
     line.push('\n');
     OpenOptions::new()
         .create(true)
@@ -27,10 +32,24 @@ pub fn append(display: &str, workspace: &Path, session: &str) -> io::Result<()> 
         .write_all(line.as_bytes())
 }
 
-fn record(display: &str, workspace: &Path, session: &str, timestamp: u64) -> Value {
+fn record<'a>(
+    display: &str,
+    pastes: impl Iterator<Item = (usize, &'a str)>,
+    workspace: &Path,
+    session: &str,
+    timestamp: u64,
+) -> Value {
+    let contents = pastes
+        .map(|(id, content)| {
+            (
+                id.to_string(),
+                json!({"id": id, "type": "text", "content": content}),
+            )
+        })
+        .collect();
     let mut record = Map::new();
     record.insert("display".into(), display.into());
-    record.insert("pastedContents".into(), json!({}));
+    record.insert("pastedContents".into(), Value::Object(contents));
     record.insert("timestamp".into(), timestamp.into());
     record.insert("project".into(), workspace.to_string_lossy().into());
     record.insert("sessionId".into(), session.into());
@@ -72,6 +91,7 @@ mod tests {
     fn a_record_keeps_the_comparators_keys_and_order() {
         let record = record(
             "/exit",
+            std::iter::empty(),
             Path::new(r"D:\w\ws"),
             "0b8f6a3e-1d2c-4f5e-9a7b-c6d5e4f3a2b1",
             1_796_579_555_878,
