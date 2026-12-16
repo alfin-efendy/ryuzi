@@ -19,8 +19,8 @@ use adapters::output::plugins::{Added, Installed};
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
-    commands, files, git, git_ignore, instructions, mcp, plugins, process, repository, settings,
-    temporary,
+    commands, enrollment, files, git, git_ignore, instructions, mcp, plugins, process, repository,
+    settings, temporary,
 };
 use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
 use application::model::{ModelSources, Origin};
@@ -119,7 +119,8 @@ fn main() -> ExitCode {
                 antigravity.effort = effort.clone();
                 let providers: Vec<Arc<dyn Provider>> =
                     vec![anthropic, openai, Arc::new(antigravity)];
-                let chat = Chat::new(providers, Box::new(Protected::open()))
+                let store = enrollment::Revoking::new(Protected::open());
+                let chat = Chat::new(providers, Box::new(store))
                     .with_anthropic_fetch_model(Anthropic::fetch_model(|name| env::var(name).ok()));
                 let models = tui::Models {
                     effort,
@@ -558,6 +559,9 @@ fn main() -> ExitCode {
                     chat.logout_active()
                 }
             };
+            for warning in enrollment::revoke_notices() {
+                eprintln!("{warning}");
+            }
             match outcome {
                 Ok(BareLogout::LoggedOut(name)) => {
                     cli::answer(&cli::logged_out(&selection::logged_out(&name), json))
@@ -670,7 +674,9 @@ pub(crate) fn access_chat() -> Chat {
         environment_key(OpenAi::PROVIDER, "OPENAI_API_KEY", openai.credential()),
     ];
     let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai, Arc::new(Antigravity::new())];
-    let mut chat = Chat::new(providers, Box::new(Protected::open()));
+    // Logging out of a Claude subscription account revokes it first.
+    let store = enrollment::Revoking::new(Protected::open());
+    let mut chat = Chat::new(providers, Box::new(store));
     for key in keys.into_iter().flatten() {
         chat.use_environment(key.provider, key.variable, key.credential);
     }

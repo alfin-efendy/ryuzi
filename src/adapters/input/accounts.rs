@@ -219,7 +219,13 @@ pub fn run(args: &[String]) -> Result<String, String> {
         ("use", [label]) => Change::Use(label),
         ("rename", [label, new]) => Change::Rename(label, new),
         ("move", [label, dir @ ("up" | "down")]) => Change::Move(label, *dir == "up"),
-        ("logout", ["--account", label]) => Change::Delete(label),
+        ("logout", ["--account", label]) => {
+            let warning = crate::adapters::output::enrollment::logout(&mut store, p, label)?;
+            if let Some(warning) = warning {
+                eprintln!("{warning}");
+            }
+            return list(p);
+        }
         ("logout", ["--account", label, "--revoke"]) if *p == "openai" => {
             let credential = store.named(p, label).map_err(|e| e.0)?;
             if credential.is_plan() {
@@ -290,7 +296,15 @@ pub fn run(args: &[String]) -> Result<String, String> {
                             crate::adapters::output::enrollment::ANTIGRAVITY_WARNING
                         );
                     }
-                    let data = crate::adapters::output::enrollment::login(p, manual, stop)?;
+                    // A pasted code on a terminal is read without echo, as a key is.
+                    let data =
+                        crate::adapters::output::enrollment::login(p, manual, stop, &mut |url| {
+                            println!("{url}");
+                            io::stdout()
+                                .flush()
+                                .map_err(|_| "Cannot display sign-in URL.")?;
+                            prompt("Paste the code shown after sign-in (hidden)", true)
+                        })?;
                     Credential::oauth(data, None).map_err(|e| e.0)?
                 }
                 _ => {

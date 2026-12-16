@@ -2,9 +2,11 @@
 //! Registration metadata belongs to the build. A Workspace cannot choose a client,
 //! expand scopes, redirect callbacks, or change the destination of a token.
 use super::{
+    credentials::{Change, Protect, Protected},
     http::{self, Endpoint},
     loopback,
 };
+use crate::application::chat::{Credential, CredentialStore, StoreError};
 use crate::application::retry::Interrupt;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use ring::{
@@ -15,7 +17,8 @@ use serde_json::{json, Value};
 use std::{
     io::{Read, Write},
     net::TcpListener,
-    time::{SystemTime, UNIX_EPOCH},
+    sync::Mutex,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const INVALID: &str = "The provider did not return the required subscription grant. Sign in again.";
@@ -38,8 +41,12 @@ struct Registration<'a> {
 // 2026-12-12). They are fixed in the build: no environment variable, nothing
 // in a Workspace, chooses a client, scope, or callback.
 const CLAUDE_CLIENT: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
-const CLAUDE_SCOPES: &str =
-    "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers";
+const CLAUDE_SCOPES: &str = "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins user:privacy_consents:write";
+/// Where a Claude manual sign-in sends the browser: the service's own page,
+/// which shows the code as `code#state` for the person to paste.
+const CLAUDE_MANUAL_REDIRECT: &str = "https://platform.claude.com/oauth/code/callback";
+/// How long logout waits for the revoke answer before deleting locally.
+const REVOKE_TIMEOUT: Duration = Duration::from_secs(5);
 const CODEX_CLIENT: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 const CODEX_SCOPES: &str = "openid profile email offline_access";
 const ANTIGRAVITY_CLIENT: &str =
@@ -53,8 +60,8 @@ fn registration(provider: &str) -> Result<Registration<'_>, String> {
             CLAUDE_CLIENT,
             "",
             CLAUDE_SCOPES,
-            "https://claude.ai/oauth/authorize",
-            "https://api.anthropic.com",
+            "https://claude.com/cai/oauth/authorize",
+            "https://platform.claude.com",
             "/v1/oauth/token",
             0,
             "callback",
@@ -111,10 +118,7 @@ fn field<'a>(data: &'a Value, name: &str) -> Result<&'a str, String> {
 /// characters. A failed refresh can then name `invalid_grant` or
 /// `unauthorized_client` instead of only an HTTP status.
 fn oauth_error(data: &Value) -> Option<String> {
-    let code = data["error"]
-        .as_str()
-        .or_else(|| data["error"]["code"].as_str())
-        .or_else(|| data["error_code"].as_str())?;
+    let code = oauth_code(data)?;
     let description = data["error_description"]
         .as_str()
         .or_else(|| data["error"]["message"].as_str())
@@ -130,6 +134,45 @@ fn oauth_error(data: &Value) -> Option<String> {
         .take(300)
         .collect();
     Some(clean.trim().to_owned()).filter(|clean| !clean.is_empty())
+}
+
+/// The OAuth error code alone, wherever the reply puts it.
+fn oauth_code(data: &Value) -> Option<&str> {
+    data["error"]
+        .as_str()
+        .or_else(|| data["error"]["code"].as_str())
+        .or_else(|| data["error_code"].as_str())
+}
+
+/// A refused token request: the message for the person, and the OAuth error
+/// code when the reply named one.
+struct Refusal {
+    message: String,
+    code: Option<String>,
+}
+
+impl From<String> for Refusal {
+    fn from(message: String) -> Self {
+        Refusal {
+            message,
+            code: None,
+        }
+    }
+}
+
+/// The code from a pasted `code#state`, only when the state is this flow's.
+fn manual_code(pasted: &str, state: &str) -> Result<String, String> {
+    const FORM: &str =
+        "The pasted text is not the code this sign-in shows (code#state). Sign in again.";
+    let (code, returned) = pasted.trim().split_once('#').ok_or(FORM)?;
+    if state.is_empty()
+        || returned != state
+        || code.is_empty()
+        || !code.bytes().all(|b| b.is_ascii_graphic())
+    {
+        return Err(FORM.into());
+    }
+    Ok(code.to_owned())
 }
 
 /// The ChatGPT account and plan an OpenAI id_token names, wherever it puts them.
@@ -258,7 +301,25 @@ impl Registration<'_> {
         previous: Option<&Value>,
         stop: Option<&Interrupt>,
     ) -> Result<Value, String> {
-        let endpoint = Endpoint::parse(self.issuer).ok_or(INVALID)?;
+        self.request(fields, previous, stop)
+            .map_err(|refusal| refusal.message)
+    }
+    /// The User-Agent on this Provider's token endpoint. Claude presents the
+    /// same identity as its Model requests do.
+    fn user_agent(&self) -> String {
+        match self.provider {
+            "antigravity" => super::antigravity::cli_user_agent().to_owned(),
+            "openai" => super::openai::codex_user_agent(),
+            _ => super::anthropic::PLAN_USER_AGENT.to_owned(),
+        }
+    }
+    fn request(
+        &self,
+        fields: &[(&str, &str)],
+        previous: Option<&Value>,
+        stop: Option<&Interrupt>,
+    ) -> Result<Value, Refusal> {
+        let endpoint = Endpoint::parse(self.issuer).ok_or(INVALID.to_owned())?;
         // Anthropic takes JSON for both grants. Codex takes form for the code
         // exchange and JSON for refresh, as legacy Ryuzi and 9router send them.
         let refresh = fields
@@ -274,11 +335,7 @@ impl Registration<'_> {
         } else {
             ("application/x-www-form-urlencoded", loopback::form(fields))
         };
-        let agent = match self.provider {
-            "antigravity" => super::antigravity::cli_user_agent().to_owned(),
-            "openai" => super::openai::codex_user_agent(),
-            _ => concat!("ryuzi/", env!("CARGO_PKG_VERSION")).to_owned(),
-        };
+        let agent = self.user_agent();
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", kind),
@@ -288,22 +345,25 @@ impl Registration<'_> {
             headers.push(("originator", "codex_cli_rs"));
         }
         let resp = http::discovery(&endpoint, self.path, &headers, Some(body.as_bytes()), stop)
-            .map_err(|_| "Could not reach the subscription sign-in service.")?;
+            .map_err(|_| "Could not reach the subscription sign-in service.".to_owned())?;
         if resp.status != 200 {
             let status = resp.status;
             let mut text = String::new();
             let _ = resp.body().take(8192).read_to_string(&mut text);
-            let detail = serde_json::from_str::<Value>(&text)
-                .ok()
-                .and_then(|data| oauth_error(&data));
-            return Err(match detail {
-                Some(detail) => {
-                    format!("Subscription authorization failed (HTTP {status}): {detail}.")
-                }
-                None => format!("Subscription authorization failed (HTTP {status})."),
+            let data = serde_json::from_str::<Value>(&text).ok();
+            let detail = data.as_ref().and_then(oauth_error);
+            return Err(Refusal {
+                message: match detail {
+                    Some(detail) => {
+                        format!("Subscription authorization failed (HTTP {status}): {detail}.")
+                    }
+                    None => format!("Subscription authorization failed (HTTP {status})."),
+                },
+                code: data.as_ref().and_then(oauth_code).map(str::to_owned),
             });
         }
-        let data = serde_json::from_reader(resp.body().take(1024 * 1024)).map_err(|_| INVALID)?;
+        let data = serde_json::from_reader(resp.body().take(1024 * 1024))
+            .map_err(|_| INVALID.to_owned())?;
         match self.grant(&data, previous) {
             Ok(grant) => Ok(grant),
             Err(error) => {
@@ -324,7 +384,7 @@ impl Registration<'_> {
                     data["access_token"].as_str().is_some_and(|t| !t.is_empty()),
                     data["refresh_token"].as_str().is_some_and(|t| !t.is_empty()),
                 );
-                Err(error)
+                Err(error.into())
             }
         }
     }
@@ -336,7 +396,9 @@ pub fn validate(provider: &str, saved: &Value) -> Result<(), String> {
     registration(provider)?.check(saved)
 }
 pub fn refresh(provider: &str, saved: &Value) -> Result<Value, String> {
-    let cfg = registration(provider)?;
+    refresh_with(&registration(provider)?, saved)
+}
+fn refresh_with(cfg: &Registration, saved: &Value) -> Result<Value, String> {
     cfg.check(saved)?;
     let mut fields = vec![
         ("grant_type", "refresh_token"),
@@ -346,27 +408,222 @@ pub fn refresh(provider: &str, saved: &Value) -> Result<Value, String> {
     if !cfg.secret.is_empty() {
         fields.push(("client_secret", cfg.secret));
     }
+    // Claude asks for the stored scopes again, as the first-party client
+    // does; refused as invalid_scope, it asks once more without them.
+    if cfg.provider == "anthropic" {
+        if let Some(scope) = saved["scope"].as_str() {
+            let mut scoped = fields.clone();
+            scoped.push(("scope", scope));
+            match cfg.request(&scoped, Some(saved), None) {
+                Err(refusal) if refusal.code.as_deref() == Some("invalid_scope") => {}
+                result => return result.map_err(|refusal| refusal.message),
+            }
+        }
+    }
     cfg.exchange(&fields, Some(saved), None)
 }
-pub fn login(provider: &str, manual: bool, stop: &Interrupt) -> Result<Value, String> {
+/// Ends a saved account. A Claude subscription grant is revoked at the
+/// service first, with a short time-out; the local delete happens whatever
+/// the answer. Gives back the warning to show when the revoke failed.
+pub fn logout<P: Protect>(
+    store: &mut Protected<P>,
+    provider: &str,
+    label: &str,
+) -> Result<Option<String>, String> {
+    let claude = registration("anthropic").ok();
+    logout_with(claude.as_ref(), store, provider, label)
+}
+fn logout_with<P: Protect>(
+    claude: Option<&Registration>,
+    store: &mut Protected<P>,
+    provider: &str,
+    label: &str,
+) -> Result<Option<String>, String> {
+    let warning = store
+        .named(provider, label)
+        .ok()
+        .and_then(|credential| revoke_saved(claude, provider, &credential));
+    store
+        .change(provider, Change::Delete(label))
+        .map_err(|error| error.0)?;
+    Ok(warning)
+}
+/// Revokes `credential` at the service when it is a Claude subscription grant
+/// saved for `provider`; the warning to show when the revoke failed.
+fn revoke_saved(
+    claude: Option<&Registration>,
+    provider: &str,
+    credential: &Credential,
+) -> Option<String> {
+    let claude = claude.filter(|claude| claude.provider == provider)?;
+    let grant = credential
+        .authorization
+        .as_deref()
+        .filter(|grant| claude.check(grant).is_ok())?;
+    revoke_with(claude, grant)
+        .err()
+        .map(|error| format!("{error} The account is removed from this computer."))
+}
+/// Warnings of failed revokes that the chat's logout could not return.
+static NOTICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The warnings of revokes that failed since the last call.
+pub fn revoke_notices() -> Vec<String> {
+    NOTICES
+        .lock()
+        .map(|mut notices| std::mem::take(&mut *notices))
+        .unwrap_or_default()
+}
+/// The saved credentials the chat logs out of: removing a Claude subscription
+/// account revokes its grant first, as `logout` does.
+pub struct Revoking<P: Protect> {
+    store: Protected<P>,
+    claude: Option<Registration<'static>>,
+}
+impl<P: Protect> Revoking<P> {
+    pub fn new(store: Protected<P>) -> Self {
+        Revoking {
+            store,
+            claude: registration("anthropic").ok(),
+        }
+    }
+    fn revoke(&self, provider: &str, credential: &Credential) {
+        if let Some(warning) = revoke_saved(self.claude.as_ref(), provider, credential) {
+            if let Ok(mut notices) = NOTICES.lock() {
+                notices.push(warning);
+            }
+        }
+    }
+}
+impl<P: Protect> CredentialStore for Revoking<P> {
+    fn quota(
+        &self,
+        provider: &str,
+        key: &Credential,
+        model: &str,
+    ) -> Option<crate::application::combo::QuotaSnapshot> {
+        self.store.quota(provider, key, model)
+    }
+    fn account_label(&self, provider: &str, id: &str) -> Option<String> {
+        self.store.account_label(provider, id)
+    }
+    fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
+        self.store.load(provider)
+    }
+    #[cfg(test)]
+    fn save(&mut self, provider: &str, credential: &Credential) -> Result<(), StoreError> {
+        self.store.save(provider, credential)
+    }
+    fn remove(&mut self, provider: &str) -> Result<bool, StoreError> {
+        if let Ok(Some(saved)) = self.store.load(provider) {
+            self.revoke(provider, &saved);
+        }
+        self.store.remove(provider)
+    }
+    fn remove_selected(&mut self, provider: &str, key: &Credential) -> Result<(), StoreError> {
+        // Only the saved revision the store is about to remove is revoked.
+        let saved = key
+            .account_id
+            .as_deref()
+            .and_then(|id| self.store.by_id(provider, id).ok())
+            .filter(|saved| saved.revision == key.revision);
+        if let Some(saved) = saved {
+            self.revoke(provider, &saved);
+        }
+        self.store.remove_selected(provider, key)
+    }
+}
+/// One revoke request for the grant's refresh token, given up after
+/// `REVOKE_TIMEOUT`.
+fn revoke_with(cfg: &Registration, grant: &Value) -> Result<(), String> {
+    let body = json!({
+        "token": field(grant, "refresh_token")?,
+        "token_type_hint": "refresh_token",
+        "client_id": cfg.client,
+    })
+    .to_string();
+    let issuer = cfg.issuer.to_owned();
+    let path = format!("{}/revoke", cfg.path);
+    let agent = cfg.user_agent();
+    let stop = Interrupt::default();
+    let worker = stop.clone();
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .spawn(move || {
+            let status = Endpoint::parse(&issuer).and_then(|endpoint| {
+                let headers = [
+                    ("Accept", "application/json"),
+                    ("Content-Type", "application/json"),
+                    ("User-Agent", agent.as_str()),
+                ];
+                http::discovery(
+                    &endpoint,
+                    &path,
+                    &headers,
+                    Some(body.as_bytes()),
+                    Some(&worker),
+                )
+                .ok()
+                .map(|resp| resp.status)
+            });
+            let _ = send.send(status);
+        })
+        .map_err(|_| "Could not start the revoke request.".to_owned())?;
+    match receive.recv_timeout(REVOKE_TIMEOUT) {
+        Ok(Some(status)) if (200..300).contains(&status) => Ok(()),
+        Ok(Some(status)) => Err(format!(
+            "The sign-in service did not revoke the sign-in (HTTP {status})."
+        )),
+        Ok(None) => Err("Could not reach the subscription sign-in service.".into()),
+        Err(_) => {
+            stop.set();
+            Err("The sign-in service did not answer the revoke in time.".into())
+        }
+    }
+}
+/// `paste` shows the URL and returns the pasted `code#state`; only a Claude
+/// manual sign-in calls it.
+pub fn login(
+    provider: &str,
+    manual: bool,
+    stop: &Interrupt,
+    paste: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<Value, String> {
+    login_with(&registration(provider)?, manual, stop, paste)
+}
+fn login_with(
+    cfg: &Registration,
+    manual: bool,
+    stop: &Interrupt,
+    paste: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<Value, String> {
     let cancel = || stop.is_set();
-    let cfg = registration(provider)?;
+    let provider = cfg.provider;
     if cancel() {
         return Err("Sign-in cancelled.".into());
     }
-    let listener = TcpListener::bind(("127.0.0.1", cfg.port))
-        .map_err(|_| "Cannot start the subscription callback. Check the local port.")?;
-    listener.set_nonblocking(true).map_err(|_| INVALID)?;
+    // A Claude manual sign-in lands on the service's code page, so the
+    // browser may run on another machine; the others keep the loopback.
+    let listener = if manual && provider == "anthropic" {
+        None
+    } else {
+        let listener = TcpListener::bind(("127.0.0.1", cfg.port))
+            .map_err(|_| "Cannot start the subscription callback. Check the local port.")?;
+        listener.set_nonblocking(true).map_err(|_| INVALID)?;
+        Some(listener)
+    };
     let host = if provider == "anthropic" {
         "localhost"
     } else {
         "127.0.0.1"
     };
-    let redirect = format!(
-        "http://{host}:{}/{}",
-        listener.local_addr().map_err(|_| INVALID)?.port(),
-        cfg.callback
-    );
+    let redirect = match &listener {
+        Some(listener) => format!(
+            "http://{host}:{}/{}",
+            listener.local_addr().map_err(|_| INVALID)?.port(),
+            cfg.callback
+        ),
+        None => CLAUDE_MANUAL_REDIRECT.to_owned(),
+    };
     let state = loopback::random()?;
     let verifier = loopback::random()?;
     let challenge = B64.encode(digest::digest(&digest::SHA256, verifier.as_bytes()));
@@ -404,15 +661,20 @@ pub fn login(provider: &str, manual: bool, stop: &Interrupt) -> Result<Value, St
     }
     let query = loopback::form(&authorize).replace('+', "%20");
     let url = format!("{}?{query}", cfg.authorize);
-    if manual {
-        println!("{url}");
-        std::io::stdout()
-            .flush()
-            .map_err(|_| "Cannot display sign-in URL.")?;
-    } else {
-        loopback::browser(&url)?;
-    }
-    let (code, _) = loopback::listen(listener, &state, cfg.client, &cancel)?;
+    let code = match listener {
+        None => manual_code(&paste(&url)?, &state)?,
+        Some(listener) => {
+            if manual {
+                println!("{url}");
+                std::io::stdout()
+                    .flush()
+                    .map_err(|_| "Cannot display sign-in URL.")?;
+            } else {
+                loopback::browser(&url)?;
+            }
+            loopback::listen(listener, &state, cfg.client, &cancel)?.0
+        }
+    };
     if cancel() {
         return Err("Sign-in cancelled.".into());
     }
@@ -442,6 +704,7 @@ pub fn login(provider: &str, manual: bool, stop: &Interrupt) -> Result<Value, St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::output::{credentials::tests::Scrambling, profile::tests::Scratch};
     #[test]
     fn rotation_preserves_scope_and_never_changes_the_grant_family() {
         let cfg = Registration {
@@ -540,8 +803,11 @@ mod tests {
         assert_eq!(claude.client, CLAUDE_CLIENT);
         assert_eq!(
             claude.scopes,
-            "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers"
+            "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins user:privacy_consents:write"
         );
+        assert_eq!(claude.authorize, "https://claude.com/cai/oauth/authorize");
+        assert_eq!(claude.issuer, "https://platform.claude.com");
+        assert_eq!(claude.path, "/v1/oauth/token");
         assert_eq!(claude.port, 0);
         assert_eq!(claude.callback, "callback");
         let codex = registration("openai").unwrap();
@@ -560,6 +826,325 @@ mod tests {
         assert_eq!(antigravity.port, 0);
         assert_eq!(antigravity.callback, "");
         assert!(available("antigravity"));
+    }
+
+    /// Each request's head and body, and the listener that took them.
+    type Served = (Vec<(String, Value)>, TcpListener);
+
+    /// A loopback token server answering each request with the next of
+    /// `replies` (status, JSON body); `served` hands back what it took.
+    fn token_server(
+        replies: Vec<(&'static str, String)>,
+    ) -> (&'static str, std::thread::JoinHandle<Served>) {
+        use std::io::{BufRead, BufReader};
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let issuer = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let worker = std::thread::spawn(move || {
+            let requests = replies
+                .into_iter()
+                .map(|(status, reply)| {
+                    let (socket, _) = listener.accept().unwrap();
+                    socket
+                        .set_read_timeout(Some(Duration::from_secs(10)))
+                        .unwrap();
+                    let mut reader = BufReader::new(socket);
+                    let mut head = String::new();
+                    while !head.ends_with("\r\n\r\n") {
+                        assert_ne!(reader.read_line(&mut head).unwrap(), 0);
+                    }
+                    let length = head
+                        .lines()
+                        .find_map(|line| line.strip_prefix("Content-Length: "))
+                        .map_or(0, |value| value.trim().parse().unwrap());
+                    let mut body = vec![0; length];
+                    reader.read_exact(&mut body).unwrap();
+                    write!(
+                        reader.get_mut(),
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                        reply.len()
+                    )
+                    .unwrap();
+                    (head, serde_json::from_slice(&body).unwrap())
+                })
+                .collect();
+            (requests, listener)
+        });
+        // Leaked so that a `Revoking` store can hold the registration.
+        (Box::leak(issuer.into_boxed_str()), worker)
+    }
+
+    /// The requests the server answered, once no further one waits for it.
+    fn served(server: std::thread::JoinHandle<Served>) -> Vec<(String, Value)> {
+        let (requests, listener) = server.join().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let further = listener.accept().map(|_| ()).map_err(|error| error.kind());
+        assert_eq!(further, Err(std::io::ErrorKind::WouldBlock));
+        requests
+    }
+
+    fn claude_at(issuer: &str) -> Registration<'_> {
+        Registration {
+            issuer,
+            ..registration("anthropic").unwrap()
+        }
+    }
+
+    /// The scopes a saved grant holds: not those the build asks for at sign-in.
+    const STORED_SCOPE: &str = "user:inference user:profile";
+
+    fn claude_grant(refresh: &str) -> Value {
+        json!({"plan_provider":"anthropic","client_id":CLAUDE_CLIENT,"scope":STORED_SCOPE,
+            "expires_at":1,"access_token":"old-access","refresh_token":refresh})
+    }
+
+    fn saved_claude() -> Value {
+        claude_grant("old-refresh")
+    }
+
+    fn plan_agent(head: &str) -> bool {
+        head.contains(&format!(
+            "\r\nUser-Agent: {}\r\n",
+            crate::adapters::output::anthropic::PLAN_USER_AGENT
+        ))
+    }
+
+    fn scratch_store(name: &str) -> (Scratch, std::path::PathBuf, Protected<Scrambling>) {
+        let scratch = Scratch::new(name);
+        let path = scratch.0.join("credentials.json");
+        let store = Protected::at(Some(path.clone()), Scrambling);
+        (scratch, path, store)
+    }
+
+    fn claude_reply() -> String {
+        json!({"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600,
+            "token_type":"Bearer","scope":"user:inference user:profile"})
+        .to_string()
+    }
+
+    #[test]
+    fn claude_refresh_asks_for_the_stored_scopes_with_the_model_identity() {
+        assert_ne!(STORED_SCOPE, CLAUDE_SCOPES);
+        let (issuer, server) = token_server(vec![("200 OK", claude_reply())]);
+        let renewed = refresh_with(&claude_at(issuer), &saved_claude()).unwrap();
+        assert_eq!(renewed["access_token"], "new-access");
+        let requests = served(server);
+        assert_eq!(requests.len(), 1);
+        let (head, body) = &requests[0];
+        assert!(
+            head.starts_with("POST /v1/oauth/token HTTP/1.1\r\n"),
+            "{head}"
+        );
+        assert!(plan_agent(head), "{head}");
+        assert_eq!(
+            body,
+            &json!({"grant_type":"refresh_token","client_id":CLAUDE_CLIENT,
+                "refresh_token":"old-refresh","scope":STORED_SCOPE})
+        );
+    }
+
+    #[test]
+    fn claude_refresh_refused_as_invalid_scope_asks_once_more_without_it() {
+        let invalid_scope =
+            || json!({"error":"invalid_scope","error_description":"Bad scope"}).to_string();
+        let (issuer, server) = token_server(vec![
+            ("400 Bad Request", invalid_scope()),
+            ("200 OK", claude_reply()),
+        ]);
+        refresh_with(&claude_at(issuer), &saved_claude()).unwrap();
+        let requests = served(server);
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].1["scope"], STORED_SCOPE);
+        assert!(requests[1].1.get("scope").is_none(), "{:?}", requests[1].1);
+        assert_eq!(requests[1].1["refresh_token"], "old-refresh");
+
+        // Refused as invalid_scope again, the refresh ends after two requests.
+        let (issuer, server) = token_server(vec![
+            ("400 Bad Request", invalid_scope()),
+            ("400 Bad Request", invalid_scope()),
+        ]);
+        let error = refresh_with(&claude_at(issuer), &saved_claude()).unwrap_err();
+        assert!(error.contains("invalid_scope"), "{error}");
+        assert_eq!(served(server).len(), 2);
+
+        // Any other refusal is final.
+        let refused = json!({"error":"invalid_grant"}).to_string();
+        let (issuer, server) = token_server(vec![("400 Bad Request", refused)]);
+        let error = refresh_with(&claude_at(issuer), &saved_claude()).unwrap_err();
+        assert!(error.contains("invalid_grant"), "{error}");
+        assert_eq!(served(server).len(), 1);
+    }
+
+    #[test]
+    fn a_pasted_code_needs_this_flows_whole_state_and_a_plain_code() {
+        let state = "Zm9vYmFyYmF6cXV4";
+        assert_eq!(
+            manual_code(&format!(" pasted-code#{state}\r\n"), state).as_deref(),
+            Ok("pasted-code")
+        );
+        for pasted in [
+            "pasted-code#other".to_owned(),
+            "pasted-code".to_owned(),
+            format!("#{state}"),
+            format!("pasted-code#{}", &state[..8]),
+            format!("pasted-code#{state}{state}"),
+            format!("pasted\u{7}code#{state}"),
+            format!("pasted code#{state}"),
+            format!("pasted\tcode#{state}"),
+        ] {
+            assert!(manual_code(&pasted, state).is_err(), "{pasted:?}");
+        }
+        assert!(manual_code("pasted-code#", "").is_err());
+    }
+
+    #[test]
+    fn claude_manual_sign_in_uses_the_code_page_in_both_requests() {
+        let (issuer, server) = token_server(vec![("200 OK", claude_reply())]);
+        let mut state = String::new();
+        let grant = login_with(
+            &claude_at(issuer),
+            true,
+            &Interrupt::default(),
+            &mut |url| {
+                let query = url
+                    .strip_prefix("https://claude.com/cai/oauth/authorize?")
+                    .unwrap();
+                let fields: std::collections::HashMap<String, String> =
+                    form_urlencoded::parse(query.as_bytes())
+                        .into_owned()
+                        .collect();
+                assert_eq!(fields["redirect_uri"], CLAUDE_MANUAL_REDIRECT);
+                assert_eq!(fields["scope"], CLAUDE_SCOPES);
+                state.clone_from(&fields["state"]);
+                Ok(format!("pasted-code#{state}\r\n"))
+            },
+        )
+        .unwrap();
+        assert_eq!(grant["access_token"], "new-access");
+        let requests = served(server);
+        assert_eq!(requests.len(), 1);
+        let (head, body) = &requests[0];
+        assert!(plan_agent(head), "{head}");
+        assert_eq!(body["grant_type"], "authorization_code");
+        assert_eq!(body["code"], "pasted-code");
+        assert_eq!(body["redirect_uri"], CLAUDE_MANUAL_REDIRECT);
+        assert_eq!(body["state"], state.as_str());
+    }
+
+    #[test]
+    fn claude_logout_revokes_then_deletes_even_when_the_service_refuses() {
+        let (_scratch, _, mut store) = scratch_store("claude-logout-revoke");
+        let credential = Credential::oauth(saved_claude(), None).unwrap();
+        store
+            .change("anthropic", Change::Add("work", &credential, false))
+            .unwrap();
+        let (issuer, server) = token_server(vec![("500 Internal Server Error", "{}".into())]);
+        let warning = logout_with(Some(&claude_at(issuer)), &mut store, "anthropic", "work");
+        assert!(warning.unwrap().unwrap().contains("HTTP 500"));
+        let requests = served(server);
+        assert_eq!(requests.len(), 1);
+        let (head, body) = &requests[0];
+        assert!(
+            head.starts_with("POST /v1/oauth/token/revoke HTTP/1.1\r\n"),
+            "{head}"
+        );
+        assert!(plan_agent(head), "{head}");
+        assert_eq!(
+            body,
+            &json!({"token":"old-refresh","token_type_hint":"refresh_token","client_id":CLAUDE_CLIENT})
+        );
+        assert!(store.accounts("anthropic").unwrap().is_empty());
+    }
+
+    #[test]
+    fn logout_sends_no_revoke_for_an_api_key_or_another_providers_grant() {
+        let (_scratch, path, mut store) = scratch_store("logout-no-revoke");
+        let grant = |provider: &str, client: &str, scope: &str, label: &str| {
+            Credential::oauth(
+                json!({"plan_provider":provider,"client_id":client,"scope":scope,"expires_at":1,
+                    "access_token":format!("{label}-access"),"refresh_token":format!("{label}-refresh")}),
+                None,
+            )
+            .unwrap()
+        };
+        for label in ["one", "two"] {
+            let accounts = [
+                (
+                    "anthropic",
+                    Credential::api_key(format!("synthetic-{label}")),
+                ),
+                ("openai", grant("openai", CODEX_CLIENT, CODEX_SCOPES, label)),
+                (
+                    "antigravity",
+                    grant(
+                        "antigravity",
+                        ANTIGRAVITY_CLIENT,
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        label,
+                    ),
+                ),
+            ];
+            for (provider, credential) in &accounts {
+                store
+                    .change(provider, Change::Add(label, credential, false))
+                    .unwrap();
+            }
+        }
+        let (issuer, server) = token_server(Vec::new());
+        let mut chat_store = Revoking {
+            store: Protected::at(Some(path), Scrambling),
+            claude: Some(claude_at(issuer)),
+        };
+        for provider in ["anthropic", "openai", "antigravity"] {
+            // The chat's logout removes the default account, "one".
+            assert_eq!(chat_store.remove(provider), Ok(true), "{provider}");
+            let removed = logout_with(Some(&claude_at(issuer)), &mut store, provider, "two");
+            assert_eq!(removed, Ok(None), "{provider}");
+            assert!(store.accounts(provider).unwrap().is_empty(), "{provider}");
+        }
+        assert!(served(server).is_empty());
+        assert!(revoke_notices().is_empty());
+    }
+
+    #[test]
+    fn each_logout_path_revokes_each_removed_claude_subscription_once() {
+        use crate::adapters::output::recording::Recording;
+        use crate::application::chat::{BareLogout, Chat};
+        let (_scratch, path, mut store) = scratch_store("logout-paths-revoke");
+        for label in ["a", "b", "c", "d"] {
+            let credential = Credential::oauth(claude_grant(&format!("refresh-{label}")), None);
+            store
+                .change("anthropic", Change::Add(label, &credential.unwrap(), false))
+                .unwrap();
+        }
+        let (issuer, server) = token_server(vec![("200 OK", "{}".into()); 4]);
+        // `auth logout anthropic --account`, `/logout anthropic LABEL` and the
+        // remove action of `/connect` remove a named account.
+        let removed = logout_with(Some(&claude_at(issuer)), &mut store, "anthropic", "d");
+        assert_eq!(removed, Ok(None));
+        let chat_store = Revoking {
+            store: Protected::at(Some(path), Scrambling),
+            claude: Some(claude_at(issuer)),
+        };
+        let provider = Recording::new("anthropic", "Anthropic", &["fixture"], Some("fixture"));
+        let mut chat = Chat::new(vec![provider.shared()], Box::new(chat_store));
+        // `auth logout anthropic` and `/logout anthropic`: the default account.
+        chat.logout("anthropic").unwrap();
+        // The account this Session selected.
+        let selected = store.named("anthropic", "b").unwrap();
+        chat.select_account("anthropic", "b", selected).unwrap();
+        chat.logout("anthropic").unwrap();
+        // Bare `auth logout` and `/logout`: the active Provider's default account.
+        store.change("anthropic", Change::Use("c")).unwrap();
+        assert!(matches!(chat.logout_active(), Ok(BareLogout::LoggedOut(_))));
+        let tokens: Vec<_> = served(server)
+            .into_iter()
+            .map(|(head, body)| {
+                assert!(head.starts_with("POST /v1/oauth/token/revoke HTTP/1.1\r\n"));
+                body["token"].clone()
+            })
+            .collect();
+        assert_eq!(tokens, ["refresh-d", "refresh-a", "refresh-b", "refresh-c"]);
+        assert!(store.accounts("anthropic").unwrap().is_empty());
     }
 
     #[test]

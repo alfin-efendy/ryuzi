@@ -3,8 +3,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use super::super::{keys::Key, wrap};
-use crate::adapters::output::catalog;
 use crate::adapters::output::credentials::{label_ok, Account, Change, Protect, Protected};
+use crate::adapters::output::{catalog, enrollment};
 use crate::application::chat::{Chat, Credential, Source};
 use crate::application::retry::Interrupt;
 
@@ -178,14 +178,16 @@ impl Panel {
             Mode::Remove(remove) => match key {
                 Key::Up | Key::Down => *remove = !*remove,
                 Key::Enter if *remove => {
-                    let row = &self.saved[self.focus];
+                    let label = self.saved[self.focus].label.clone();
                     self.mode = Mode::List;
-                    if store
-                        .change(&self.provider, Change::Delete(&row.label))
-                        .is_ok()
-                    {
+                    // A Claude subscription sign-in is revoked before the local delete.
+                    if let Ok(warning) = enrollment::logout(store, &self.provider, &label) {
                         let removed = self.saved.remove(self.focus);
-                        self.notice = Some(format!("Removed saved sign-in for {}.", removed.label));
+                        let done = format!("Removed saved sign-in for {}.", removed.label);
+                        self.notice = Some(match warning {
+                            Some(warning) => format!("{warning} {done}"),
+                            None => done,
+                        });
                         return Action::Removed(removed.id);
                     }
                     self.notice = Some("Could not remove the saved sign-in.".into());

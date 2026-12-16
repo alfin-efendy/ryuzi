@@ -470,7 +470,7 @@ fn subscription_login_opens_first_party_oauth_and_respects_denial() {
         (
             "anthropic",
             "oauth",
-            "https://claude.ai/oauth/authorize?",
+            "https://claude.com/cai/oauth/authorize?",
             "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
             "/callback",
         ),
@@ -489,17 +489,23 @@ fn subscription_login_opens_first_party_oauth_and_respects_denial() {
             "/",
         ),
     ] {
+        // Claude's --no-browser sign-in pastes the code instead (see below);
+        // its loopback callback is reached with the browser printed instead.
+        let mut args = vec![
+            "auth",
+            "login",
+            provider,
+            "--account",
+            "test",
+            "--method",
+            method,
+        ];
+        if provider != "anthropic" {
+            args.push("--no-browser");
+        }
         let mut child = dirs
-            .command(&[
-                "auth",
-                "login",
-                provider,
-                "--account",
-                "test",
-                "--method",
-                method,
-                "--no-browser",
-            ])
+            .command(&args)
+            .env("RYUZI_NO_BROWSER", "1")
             .env("RYUZI_CONFIG_DIR", profile)
             .env("ANTHROPIC_BASE_URL", mock.base_url())
             .env("OPENAI_BASE_URL", mock.openai_base_url())
@@ -572,6 +578,63 @@ fn subscription_login_opens_first_party_oauth_and_respects_denial() {
         .unwrap();
     assert!(!out.status.success());
     assert!(mock.finish().is_empty());
+}
+
+#[test]
+fn claude_no_browser_sign_in_uses_the_code_page_and_reads_code_and_state() {
+    use std::io::{BufRead, BufReader, Read};
+    let dirs = FreshDirs::new();
+    let profile = dirs.dir("config");
+    let mut child = dirs
+        .command(&[
+            "auth",
+            "login",
+            "anthropic",
+            "--account",
+            "test",
+            "--method",
+            "oauth",
+            "--no-browser",
+        ])
+        .env("RYUZI_CONFIG_DIR", profile)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    stdout.read_line(&mut line).unwrap();
+    let query = line
+        .trim()
+        .strip_prefix("https://claude.com/cai/oauth/authorize?")
+        .unwrap_or_else(|| panic!("expected a Claude sign-in URL, got: {line}"));
+    let fields: std::collections::HashMap<_, _> =
+        form_urlencoded::parse(query.as_bytes()).collect();
+    assert_eq!(
+        fields["redirect_uri"],
+        "https://platform.claude.com/oauth/code/callback"
+    );
+    // A pasted code whose state is not this flow's ends the sign-in before
+    // any token request, and nothing pasted is written back.
+    const PASTED: &str = "pasted-code#not-this-state";
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(format!("{PASTED}\n").as_bytes())
+        .unwrap();
+    let mut rest = String::new();
+    stdout.read_to_string(&mut rest).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("code#state"), "{stderr}");
+    for written in [line.as_str(), rest.as_str(), &*stderr] {
+        assert!(!written.contains("pasted-code"), "{written}");
+        assert!(!written.contains("not-this-state"), "{written}");
+    }
+    assert!(!profile.join("credentials.json").exists());
 }
 
 /// Seeds one saved Antigravity plan account into an isolated profile,

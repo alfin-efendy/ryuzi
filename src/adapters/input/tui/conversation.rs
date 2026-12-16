@@ -32,7 +32,7 @@ use crate::adapters::input::{accounts, combos, failure, selection};
 use crate::adapters::output::catalog::{Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::settings::ModelEdit;
-use crate::adapters::output::{mcp, plan, process};
+use crate::adapters::output::{enrollment, mcp, plan, process};
 use crate::application::chat::{
     replacement, BareLogout, Chat, Credential, Delta, LoginError, LogoutError, Outgoing, Source,
     USER_INTERRUPT,
@@ -5223,7 +5223,10 @@ impl Conversation {
                 {
                     return Err(connect::LABEL_TAKEN.into());
                 }
-                let data = crate::adapters::output::enrollment::login(&p, false, &stop)?;
+                let data =
+                    crate::adapters::output::enrollment::login(&p, false, &stop, &mut |_| {
+                        Err("The shell signs in through the browser.".into())
+                    })?;
                 Ok(OperationResult::Login(
                     p,
                     label,
@@ -5283,21 +5286,20 @@ impl Conversation {
             let mut store = Protected::open();
             let result = store
                 .accounts(p)
+                .map_err(|e| e.0)
                 .and_then(|rows| {
                     let id = rows.iter().find(|a| a.label == label).map(|a| a.id.clone());
-                    store.change(p, Change::Delete(label))?;
+                    let warning = enrollment::logout(&mut store, p, label)?;
                     if let Some(id) = id {
                         self.chat.account_removed(p, &id);
                         self.effort.refresh(p, Default::default());
                     }
                     self.settle();
-                    Ok(format!("Disconnected {p} account {label} locally."))
+                    let done = format!("Disconnected {p} account {label} locally.");
+                    Ok(warning.into_iter().chain([done]).collect())
                 })
-                .unwrap_or_else(|e| e.0);
-            transcript.push(Entry::Submitted {
-                line,
-                result: vec![result],
-            });
+                .unwrap_or_else(|e| vec![e]);
+            transcript.push(Entry::Submitted { line, result });
             return;
         }
         let removed = if provider.is_empty() {
@@ -5325,7 +5327,13 @@ impl Conversation {
                 vec![format!("Couldn't log out of {name}: {reason}")]
             }
         };
-        transcript.push(Entry::Submitted { line, result });
+        // A Claude subscription revoke that failed is named before the outcome.
+        let mut lines = enrollment::revoke_notices();
+        lines.extend(result);
+        transcript.push(Entry::Submitted {
+            line,
+            result: lines,
+        });
     }
 
     /// The effort levels the Active Model accepts now; none without a Model, for a Combo, for a
