@@ -483,7 +483,7 @@ fn invalid_plugins(settings: &Map<String, Value>) -> Option<Unloadable> {
 /// is no file, and writes the result when `edit` returns true. A file that is not a JSON object,
 /// or that `edit` refuses, is left as it is, and the error is of the kind `InvalidData`. A
 /// missing directory is made.
-fn change(
+pub fn change(
     file: &Path,
     edit: impl FnOnce(&mut Map<String, Value>) -> io::Result<bool>,
 ) -> io::Result<()> {
@@ -630,20 +630,38 @@ pub struct ToolSettings {
 
 /// Collect disabled project server names only for trusted, non-strict print runs.
 pub fn read_tool_settings(workspace: &Path, read_disabled: bool) -> ToolSettings {
+    read_tool_settings_in(workspace, read_disabled, user_settings_file().as_deref())
+}
+
+fn read_tool_settings_in(
+    workspace: &Path,
+    read_disabled: bool,
+    user_file: Option<&Path>,
+) -> ToolSettings {
     let mut service = Service::default();
     let mut disabled_mcp_servers = BTreeSet::new();
-    let sources = [Source::User, Source::Project, Source::Local]
+    let files = [
+        (Source::User, user_file.map(Path::to_path_buf)),
+        (Source::Project, source_file(workspace, Source::Project)),
+        (Source::Local, source_file(workspace, Source::Local)),
+    ];
+    let sources = files
         .into_iter()
-        .filter_map(|source| {
-            let file = source_file(workspace, source)?;
+        .filter_map(|(source, file)| {
+            let file = file?;
             let settings = serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok()?;
-            let permissions = permissions(&settings)?;
+            if !settings.is_object() {
+                return None;
+            }
+            // A disabled name is read from every settings file that is a JSON object, even
+            // when its `permissions` part is invalid and its permission settings are left out.
             if read_disabled {
                 if let Some(names) = settings["disabledMcpjsonServers"].as_array() {
                     disabled_mcp_servers
                         .extend(names.iter().filter_map(Value::as_str).map(str::to_owned));
                 }
             }
+            let permissions = permissions(&settings)?;
             // Either workspace file may disable search. Only the user may enable it.
             match settings.get("webSearch").and_then(Value::as_str) {
                 Some("off") => service = Service::Off,
@@ -658,6 +676,124 @@ pub fn read_tool_settings(workspace: &Path, read_disabled: bool) -> ToolSettings
         sources,
         disabled_mcp_servers,
     }
+}
+
+/// How a project `.mcp.json` server stands before a launch asks about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectMcpState {
+    /// Listed under `enabledMcpjsonServers`, or covered by `enableAllProjectMcpServers`.
+    Enabled,
+    /// Listed under `disabledMcpjsonServers`, in any source `read_tool_settings` reads.
+    Disabled,
+    /// Neither approved nor rejected yet: the shell asks about it.
+    Ask,
+}
+
+/// The project-server answers in the user and local settings files of a launch.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectMcpSettings {
+    enabled: BTreeSet<String>,
+    disabled: BTreeSet<String>,
+    enable_all: bool,
+}
+
+impl ProjectMcpSettings {
+    pub fn state(&self, name: &str) -> ProjectMcpState {
+        if self.disabled.contains(name) {
+            ProjectMcpState::Disabled
+        } else if self.enable_all || self.enabled.contains(name) {
+            ProjectMcpState::Enabled
+        } else {
+            ProjectMcpState::Ask
+        }
+    }
+}
+
+/// The saved answers for project `.mcp.json` servers of `workspace`.
+pub fn project_mcp_settings(workspace: &Path) -> ProjectMcpSettings {
+    project_mcp_settings_in(workspace, user_settings_file().as_deref())
+}
+
+fn project_mcp_settings_in(workspace: &Path, user_file: Option<&Path>) -> ProjectMcpSettings {
+    let disabled = read_tool_settings_in(workspace, true, user_file).disabled_mcp_servers;
+    let mut enabled = BTreeSet::new();
+    let mut enable_all = false;
+    let files = [
+        source_file(workspace, Source::Local),
+        user_file.map(Path::to_path_buf),
+    ];
+    // Ryuzi's own bound: enabledMcpjsonServers and enableAllProjectMcpServers are read ONLY from
+    // the Workspace's local settings file and the user's settings file, never from the shared
+    // project .ryuzi/settings.json: a repository must not approve its own servers.
+    for file in files.into_iter().flatten() {
+        let Some(settings) = fs::read(file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        else {
+            continue;
+        };
+        if let Some(names) = settings["enabledMcpjsonServers"].as_array() {
+            enabled.extend(names.iter().filter_map(Value::as_str).map(str::to_owned));
+        }
+        enable_all |= settings["enableAllProjectMcpServers"].as_bool() == Some(true);
+    }
+    ProjectMcpSettings {
+        enabled,
+        disabled,
+        enable_all,
+    }
+}
+
+/// One answer to the shell's project `.mcp.json` server dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpChoice {
+    /// "Use this MCP server".
+    Use,
+    /// "Use this and all future MCP servers in this project".
+    UseAll,
+    /// "Continue without using this MCP server", or Esc.
+    Continue,
+}
+
+/// Writes `choice` about `name` to the local settings `file`, keeping every other key in its
+/// place (fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json, writes.local).
+pub fn record_mcp_choice(file: &Path, name: &str, choice: McpChoice) -> io::Result<()> {
+    match choice {
+        McpChoice::Continue => change(file, |settings| {
+            add_name(settings, "disabledMcpjsonServers", name)
+        }),
+        McpChoice::Use => change(file, |settings| {
+            add_name(settings, "enabledMcpjsonServers", name)
+        }),
+        McpChoice::UseAll => {
+            change(file, |settings| {
+                add_name(settings, "enabledMcpjsonServers", name)
+            })?;
+            change(file, |settings| {
+                let already =
+                    settings.get("enableAllProjectMcpServers") == Some(&Value::Bool(true));
+                settings.insert("enableAllProjectMcpServers".into(), Value::Bool(true));
+                Ok(!already)
+            })
+        }
+    }
+}
+
+fn add_name(settings: &mut Map<String, Value>, key: &str, name: &str) -> io::Result<bool> {
+    let entries = settings
+        .entry(key)
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let Some(entries) = entries.as_array_mut() else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("\"{key}\" is not a JSON array"),
+        ));
+    };
+    if entries.iter().any(|entry| entry.as_str() == Some(name)) {
+        return Ok(false);
+    }
+    entries.push(Value::String(name.to_owned()));
+    Ok(true)
 }
 
 /// A settings object's permission settings; `None` when one of them is invalid.
@@ -1227,5 +1363,135 @@ mod tests {
                 column: 1
             })
         );
+    }
+
+    #[test]
+    fn project_mcp_approvals_read_the_three_keys_from_their_sources() {
+        use ProjectMcpState::{Ask, Disabled, Enabled};
+        let scratch = profile::tests::Scratch::new("project-mcp-sources");
+        let ws = scratch.0.join("ws");
+        fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+        let local = ws.join(".ryuzi").join("settings.local.json");
+        let project = ws.join(".ryuzi").join("settings.json");
+        let user = scratch.0.join("profile").join("settings.json");
+        fs::create_dir_all(user.parent().unwrap()).unwrap();
+        let state = |name: &str| project_mcp_settings_in(&ws, Some(&user)).state(name);
+
+        assert_eq!(state("proj"), Ask);
+        for (text, want) in [
+            (r#"{"enabledMcpjsonServers": ["proj"]}"#, Enabled),
+            (r#"{"disabledMcpjsonServers": ["proj"]}"#, Disabled),
+            (r#"{"enableAllProjectMcpServers": true}"#, Enabled),
+        ] {
+            fs::write(&local, text).unwrap();
+            assert_eq!(state("proj"), want, "local {text}");
+            fs::remove_file(&local).unwrap();
+        }
+        for (text, want) in [
+            (r#"{"enabledMcpjsonServers": ["proj"]}"#, Enabled),
+            (r#"{"disabledMcpjsonServers": ["proj"]}"#, Disabled),
+            (r#"{"enableAllProjectMcpServers": true}"#, Enabled),
+        ] {
+            fs::write(&user, text).unwrap();
+            assert_eq!(state("proj"), want, "user {text}");
+            fs::remove_file(&user).unwrap();
+        }
+        // The shared project file may disable a server, as read_tool_settings reads today, but
+        // it must never approve the repository's own servers.
+        fs::write(&project, r#"{"disabledMcpjsonServers": ["proj"]}"#).unwrap();
+        assert_eq!(state("proj"), Disabled);
+        for text in [
+            r#"{"enabledMcpjsonServers": ["proj"]}"#,
+            r#"{"enableAllProjectMcpServers": true}"#,
+        ] {
+            fs::write(&project, text).unwrap();
+            assert_eq!(state("proj"), Ask, "project {text}");
+        }
+        // A disabled entry wins over an enabled or enable-all approval.
+        fs::write(&project, r#"{"disabledMcpjsonServers": ["proj"]}"#).unwrap();
+        fs::write(&local, r#"{"enableAllProjectMcpServers": true}"#).unwrap();
+        assert_eq!(state("proj"), Disabled);
+    }
+
+    /// A disabled name in any settings source survives an invalid `permissions` part, and beats
+    /// an approval beside it. The file's permission settings stay left out as before.
+    #[test]
+    fn a_disabled_name_is_kept_when_permissions_are_invalid_in_every_source() {
+        use ProjectMcpState::Disabled;
+        let scratch = profile::tests::Scratch::new("project-mcp-invalid-permissions");
+        let ws = scratch.0.join("ws");
+        fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+        let local = ws.join(".ryuzi").join("settings.local.json");
+        let project = ws.join(".ryuzi").join("settings.json");
+        let user = scratch.0.join("profile").join("settings.json");
+        fs::create_dir_all(user.parent().unwrap()).unwrap();
+        let state = |name: &str| project_mcp_settings_in(&ws, Some(&user)).state(name);
+        let text = r#"{
+            "permissions": {"defaultMode": "yolo"},
+            "disabledMcpjsonServers": ["proj"],
+            "enabledMcpjsonServers": ["proj"],
+            "enableAllProjectMcpServers": true
+        }"#;
+        for file in [&user, &project, &local] {
+            fs::write(file, text).unwrap();
+            assert_eq!(state("proj"), Disabled, "{}", file.display());
+            let settings = read_tool_settings_in(&ws, true, Some(&user));
+            assert!(settings.disabled_mcp_servers.contains("proj"));
+            assert!(settings.sources.is_empty(), "{}", file.display());
+            fs::remove_file(file).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_project_mcp_answer_writes_the_recorded_text_and_keeps_other_keys() {
+        let scratch = profile::tests::Scratch::new("project-mcp-write");
+        let file = scratch.0.join(".ryuzi").join("settings.local.json");
+        let write = |seed: Option<&str>, choice| {
+            match seed {
+                Some(text) => fs::write(&file, text).unwrap(),
+                None => {
+                    let _ = fs::remove_file(&file);
+                }
+            }
+            record_mcp_choice(&file, "proj", choice).unwrap();
+            fs::read_to_string(&file).unwrap()
+        };
+        assert_eq!(
+            write(None, McpChoice::Continue),
+            "{\n  \"disabledMcpjsonServers\": [\n    \"proj\"\n  ]\n}\n"
+        );
+        assert_eq!(
+            write(None, McpChoice::Use),
+            "{\n  \"enabledMcpjsonServers\": [\n    \"proj\"\n  ]\n}\n"
+        );
+        assert_eq!(
+            write(None, McpChoice::UseAll),
+            "{\n  \"enabledMcpjsonServers\": [\n    \"proj\"\n  ],\n  \
+             \"enableAllProjectMcpServers\": true\n}\n"
+        );
+        let seed = r#"{"theme": "dark", "permissions": {"allow": ["Bash(ls)"]}}"#;
+        assert_eq!(
+            write(Some(seed), McpChoice::Continue),
+            "{\n  \"theme\": \"dark\",\n  \"permissions\": {\n    \"allow\": [\n      \
+             \"Bash(ls)\"\n    ]\n  },\n  \"disabledMcpjsonServers\": [\n    \"proj\"\n  ]\n}\n"
+        );
+        assert_eq!(
+            write(Some(seed), McpChoice::Use),
+            "{\n  \"theme\": \"dark\",\n  \"permissions\": {\n    \"allow\": [\n      \
+             \"Bash(ls)\"\n    ]\n  },\n  \"enabledMcpjsonServers\": [\n    \"proj\"\n  ]\n}\n"
+        );
+        assert_eq!(
+            write(Some(seed), McpChoice::UseAll),
+            "{\n  \"theme\": \"dark\",\n  \"permissions\": {\n    \"allow\": [\n      \
+             \"Bash(ls)\"\n    ]\n  },\n  \"enabledMcpjsonServers\": [\n    \"proj\"\n  ],\n  \
+             \"enableAllProjectMcpServers\": true\n}\n"
+        );
+        // A file that is not a JSON object is left as it is.
+        for seed in ["[]", "{"] {
+            fs::write(&file, seed).unwrap();
+            let error = record_mcp_choice(&file, "proj", McpChoice::Use).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{seed}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), seed);
+        }
     }
 }

@@ -202,6 +202,45 @@ pub fn external_imports_dialog(
     rows
 }
 
+/// The project `.mcp.json` server approval dialog's rows, from the blank row above its rule to its
+/// footer (fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json, screens.mcpDialog).
+/// `focus` indexes 'Use this MCP server', 'Use this and all future MCP servers in this project' and
+/// 'Continue without using this MCP server'.
+pub fn mcp_dialog(width: usize, name: &str, focus: usize, armed: bool) -> Vec<String> {
+    let text = width.saturating_sub(4);
+    let indent = |rows: Vec<String>| rows.into_iter().map(|row| format!("  {row}"));
+    let mut rows = vec![
+        String::new(),
+        rule(width),
+        cut(
+            &format!("  New MCP server found in this project: {name}"),
+            width,
+        ),
+        String::new(),
+    ];
+    let warning = "MCP servers may execute code or access system resources. All tool calls \
+                   require approval. Learn more in the MCP documentation.";
+    rows.extend(indent(wrap::words(warning, text)));
+    rows.push(String::new());
+    let choices = [
+        "Use this MCP server",
+        "Use this and all future MCP servers in this project",
+        "Continue without using this MCP server",
+    ];
+    for (index, label) in choices.iter().enumerate() {
+        let marker = if index == focus { '❯' } else { ' ' };
+        rows.push(format!("  {marker} {label}"));
+    }
+    rows.push(String::new());
+    let footer = if armed {
+        CTRL_C_HINT
+    } else {
+        "Enter to confirm · Esc to reject"
+    };
+    rows.push(format!("  {footer}"));
+    rows
+}
+
 /// `text` in at most `room` cells: whole when it fits, else its start, '…' and its end, the
 /// start taking half of `room` (the comparator cuts a long import path in the middle; not
 /// measured).
@@ -2538,6 +2577,18 @@ pub(super) mod tests {
         assert_eq!(yes[16], "  ❯ Yes, allow external imports");
         let armed = external_imports_dialog(120, &imports, 0, true);
         assert_eq!(armed[18], format!("  {CTRL_C_HINT}"));
+    }
+
+    #[test]
+    fn a_long_server_name_is_cut_with_an_ellipsis_at_the_rows_end() {
+        let long = "a".repeat(100);
+        let rows = mcp_dialog(120, &long, 2, false);
+        assert!(wrap::cells(&rows[2]) <= 120, "{}", rows[2]);
+        assert_eq!(wrap::cells(&rows[2]), 120);
+        assert!(rows[2].ends_with('…'), "{}", rows[2]);
+        assert!(rows[2].starts_with("  New MCP server found in this project: "));
+        let short = mcp_dialog(120, "proj", 2, false);
+        assert_eq!(short[2], "  New MCP server found in this project: proj");
     }
 
     /// screen.nine: more than eight imports list the first six and two summary rows; up to

@@ -46,6 +46,7 @@ pub enum Invocation {
         reopen: Reopen,
         plugin_dirs: Vec<String>,
         mcp_config: Option<String>,
+        strict_mcp_config: bool,
     },
     /// One prompt, answered on stdout in a Session.
     Print(PrintOptions),
@@ -285,6 +286,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             reopen,
             plugin_dirs: Vec::new(),
             mcp_config: None,
+            strict_mcp_config: false,
         })
     };
     match args.as_deref() {
@@ -298,6 +300,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             reopen: Reopen::New,
             plugin_dirs: Vec::new(),
             mcp_config: None,
+            strict_mcp_config: false,
         }),
         Some(args) if let Some(plugin_dirs) = plugin::dirs_only(args) => {
             Ok(Invocation::Interactive {
@@ -307,6 +310,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
                 reopen: Reopen::New,
                 plugin_dirs,
                 mcp_config: None,
+                strict_mcp_config: false,
             })
         }
         Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
@@ -1017,6 +1021,7 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
         reopen: Reopen::New,
         plugin_dirs: Vec::new(),
         mcp_config: None,
+        strict_mcp_config: false,
     }))
 }
 
@@ -1036,6 +1041,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         return None;
     }
     let mut mcp_config = None;
+    let mut strict_mcp_config = false;
     let mut permissions = Launch::default();
     let mut model = None;
     let extended = has_mcp || args.contains(&"--permission-mode");
@@ -1049,7 +1055,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         match word {
-            "--strict-mcp-config" => {}
+            "--strict-mcp-config" => strict_mcp_config = true,
             _ if word == "--mcp-config" || word.starts_with("--mcp-config=") => {
                 if let Err(message) = mcp_path(word, &mut words, &mut mcp_config) {
                     return Some(refused(message));
@@ -1099,6 +1105,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             reopen,
             plugin_dirs,
             mcp_config,
+            strict_mcp_config,
         }),
         Err(message) => shell_refused(message),
     }))
@@ -1499,6 +1506,23 @@ mod tests {
                 mcp_config.as_deref(),
                 args.contains(&"--mcp-config").then_some("config.json")
             );
+        }
+    }
+
+    #[test]
+    fn interactive_strict_mcp_config_comes_from_the_parser() {
+        for (args, want) in [
+            (&["--strict-mcp-config"][..], true),
+            (&["--mcp-config", "config.json"][..], false),
+            (&["--strict-mcp-config", "--model", "opus"][..], true),
+        ] {
+            let Ok(Invocation::Interactive {
+                strict_mcp_config, ..
+            }) = parsed(args)
+            else {
+                panic!("expected an interactive launch for {args:?}");
+            };
+            assert_eq!(strict_mcp_config, want, "{args:?}");
         }
     }
 

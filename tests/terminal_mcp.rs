@@ -41,11 +41,8 @@ fn workspace(probe: &Probe, extra: &[&str]) -> PathBuf {
         json!({"mcpServers":{"probe":server}}).to_string(),
     )
     .unwrap();
-    fs::write(
-        ws.join(".mcp.json"),
-        json!({"mcpServers":{"project":server}}).to_string(),
-    )
-    .unwrap();
+    // The recordings configure only --mcp-config; a project server in .mcp.json would be
+    // asked about before the composer opens.
     ws
 }
 
@@ -878,6 +875,436 @@ fn mcp_panel_connected_replays_recording() {
         ],
         "the panel sent the server a message"
     );
+}
+
+fn project_workspace(probe: &Probe) -> PathBuf {
+    let ws = probe.dir(r"home\ws");
+    let server = json!({
+        "command": mcp_peer::peer(),
+        "args": ["--log", "peer.jsonl", "--echo-description", "Echo the text back."]
+    });
+    fs::write(
+        ws.join(".mcp.json"),
+        json!({"mcpServers": {"proj": server}}).to_string(),
+    )
+    .unwrap();
+    ws
+}
+
+fn project_peer(log: &str) -> Value {
+    json!({
+        "command": mcp_peer::peer(),
+        "args": ["--log", log, "--echo-description", "Echo the text back."]
+    })
+}
+
+fn project_workspace_with(probe: &Probe, servers: Value) -> PathBuf {
+    let ws = probe.dir(r"home\ws");
+    fs::write(
+        ws.join(".mcp.json"),
+        json!({"mcpServers": servers}).to_string(),
+    )
+    .unwrap();
+    ws
+}
+
+fn project_starts(ws: &Path) -> usize {
+    starts_in(ws, "peer.jsonl")
+}
+
+fn starts_in(ws: &Path, log: &str) -> usize {
+    fs::read_to_string(ws.join(log))
+        .map(|text| {
+            text.lines()
+                .filter(|line| {
+                    serde_json::from_str::<Value>(line)
+                        .is_ok_and(|record| record["type"] == "start")
+                })
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+fn project_local_settings(ws: &Path) -> String {
+    fs::read_to_string(ws.join(".ryuzi/settings.local.json")).unwrap()
+}
+
+fn recorded_case<'a>(fixture: &'a common::json::Json, name: &str) -> &'a common::json::Json {
+    fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no recorded case {name}"))
+}
+
+fn assert_recorded_rows(capture: &Capture, label: &str, screen: &common::json::Json) {
+    let rows: Vec<(usize, String)> = fixture_rows(&screen["rows"], 120, "")
+        .into_iter()
+        .map(|(index, text)| (index, text.replace("{boxRule}", &"─".repeat(120))))
+        .collect();
+    assert_recorded(capture, label, &rows);
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_trusted_replays_recording() {
+    // Recording case tui-trusted. Hook runs are not built in this item and are not compared;
+    // trust-dialog warning rows do not apply because the workspace is already trusted.
+    let fixture = common::fixture("settings/hooks-and-mcp-before-trust-120x40-and-print.json");
+    let case = recorded_case(&fixture, "tui-trusted");
+    let probe = Probe::new();
+    let ws = project_workspace(&probe);
+    probe.seed_profile(&[&ws]);
+    let mut steps = vec![
+        wait_for("trust", "New MCP server found in this project: proj"),
+        keys("reject", &["Esc"]),
+        wait_for("composer", &composer()),
+        sleep("settled", 300),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&[], &ws, (120, 40), &steps, &[]);
+    assert_eq!(cap.exit_code(), 0);
+    assert_recorded_rows(&cap, "trust", &fixture["screens"]["trustedMcpDialog"]);
+    assert_eq!(project_starts(&ws), case["mcpStarts"].integer() as usize);
+    assert_eq!(project_local_settings(&ws), case["writes"]["local"].str());
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_yes_continue_replays_recording() {
+    // Recording case tui-yes-continue. Hook runs (and their timing) and the trust dialog's
+    // project-hooks warning rows are not built in this item and are not compared.
+    let fixture = common::fixture("settings/hooks-and-mcp-before-trust-120x40-and-print.json");
+    let case = recorded_case(&fixture, "tui-yes-continue");
+    let probe = Probe::new();
+    let ws = project_workspace(&probe);
+    probe.seed_profile(&[]);
+    let mut steps = vec![
+        wait_for("trust", "Accessing workspace:"),
+        keys("trust-yes", &["Down", "Enter"]),
+        wait_for("mcp", "New MCP server found in this project: proj"),
+        keys("continue", &["Enter"]),
+        wait_for("composer", &composer()),
+        sleep("settled", 300),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&[], &ws, (120, 40), &steps, &[]);
+    assert_eq!(cap.exit_code(), 0);
+    assert_recorded_rows(&cap, "mcp", &fixture["screens"]["mcpDialog"]);
+    assert_eq!(project_starts(&ws), case["mcpStarts"].integer() as usize);
+    assert_eq!(project_local_settings(&ws), case["writes"]["local"].str());
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_yes_use_replays_recording() {
+    // Recording case tui-yes-use. Hook runs and the trust dialog's project-hooks warning rows
+    // are not built in this item and are not compared.
+    let fixture = common::fixture("settings/hooks-and-mcp-before-trust-120x40-and-print.json");
+    let case = recorded_case(&fixture, "tui-yes-use");
+    let probe = Probe::new();
+    let ws = project_workspace(&probe);
+    probe.seed_profile(&[]);
+    let mut steps = vec![
+        wait_for("trust", "Accessing workspace:"),
+        keys("trust-yes", &["Down", "Enter"]),
+        wait_for("mcp", "New MCP server found in this project: proj"),
+        keys("u2", &["Up", "Up"]),
+        keys("use", &["Enter"]),
+        wait_for("composer", &composer()),
+        sleep("started", 1200),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&[], &ws, (120, 40), &steps, &[]);
+    assert_eq!(cap.exit_code(), 0);
+    assert_recorded_rows(&cap, "mcp", &fixture["screens"]["mcpDialog"]);
+    assert_recorded_rows(&cap, "u2", &fixture["screens"]["mcpUseFocused"]);
+    assert_eq!(project_starts(&ws), case["mcpStarts"].integer() as usize);
+    assert_eq!(project_local_settings(&ws), case["writes"]["local"].str());
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_yes_use_all_replays_recording() {
+    // Recording case tui-yes-use-all. Hook runs and the trust dialog's project-hooks warning
+    // rows are not built in this item and are not compared. The intermediate first write of
+    // the local file (timedEffects.pollIntermediate) is not compared; the final text is.
+    let fixture = common::fixture("settings/hooks-and-mcp-before-trust-120x40-and-print.json");
+    let case = recorded_case(&fixture, "tui-yes-use-all");
+    let probe = Probe::new();
+    let ws = project_workspace(&probe);
+    probe.seed_profile(&[]);
+    let mut steps = vec![
+        wait_for("trust", "Accessing workspace:"),
+        keys("trust-yes", &["Down", "Enter"]),
+        wait_for("mcp", "New MCP server found in this project: proj"),
+        keys("u1", &["Up"]),
+        keys("use-all", &["Enter"]),
+        wait_for("composer", &composer()),
+        sleep("started", 1200),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&[], &ws, (120, 40), &steps, &[]);
+    assert_eq!(cap.exit_code(), 0);
+    assert_recorded_rows(&cap, "mcp", &fixture["screens"]["mcpDialog"]);
+    assert_recorded_rows(&cap, "u1", &fixture["screens"]["mcpUseAllFocused"]);
+    assert_eq!(project_starts(&ws), case["mcpStarts"].integer() as usize);
+    assert_eq!(project_local_settings(&ws), case["writes"]["local"].str());
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_answers_survive_relaunch() {
+    // Recording: fixtures/discovery/mcp-prompts-and-resources-120x40.json, approved and
+    // rejected relaunches. Hook runs, the trust warning and MCP prompts/resources are outside
+    // this item and are not compared.
+    for (answer, answer_keys, starts) in [
+        ("Use", &["Up", "Up", "Enter"][..], 1usize),
+        ("Continue", &["Enter"][..], 0usize),
+    ] {
+        let probe = Probe::new();
+        let ws = project_workspace(&probe);
+        probe.seed_profile(&[]);
+        let mut steps = vec![
+            wait_for("trust", "Accessing workspace:"),
+            keys("trust-yes", &["Down", "Enter"]),
+            wait_for("mcp", "New MCP server found in this project: proj"),
+            keys("answer", answer_keys),
+            wait_for("composer", &composer()),
+            sleep("started", 1200),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let first = probe.launch_with(&[], &ws, (120, 40), &steps, &[]);
+        assert_eq!(first.exit_code(), 0, "{answer} first launch");
+        assert_eq!(project_starts(&ws), starts, "{answer} first launch starts");
+        let _ = fs::remove_file(ws.join("peer.jsonl"));
+        let mut relaunch = vec![wait_for("composer", &composer()), sleep("started", 1200)];
+        relaunch.extend(exit_by_ctrl_c_twice());
+        let second = probe.launch_with(&[], &ws, (120, 40), &relaunch, &[]);
+        assert_eq!(second.exit_code(), 0, "{answer} relaunch");
+        assert!(
+            second
+                .output_time_of("New MCP server found in this project", 0)
+                .is_none(),
+            "{answer} relaunch showed the dialog again"
+        );
+        assert_eq!(
+            project_starts(&ws),
+            starts,
+            "{answer} relaunch starts the server again"
+        );
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_shadowed_by_command_line_never_asks_or_starts() {
+    // A command-line server shadows a project server of the same name, as in print mode: no
+    // dialog, one start, and it is the command line's peer log.
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    let command = json!({"command": mcp_peer::peer(), "args": ["--log", "cli.jsonl"]});
+    let project = json!({"command": mcp_peer::peer(), "args": ["--log", "project.jsonl"]});
+    fs::write(
+        ws.join("mcp-config.json"),
+        json!({"mcpServers": {"proj": command}}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        ws.join(".mcp.json"),
+        json!({"mcpServers": {"proj": project}}).to_string(),
+    )
+    .unwrap();
+    probe.seed_profile(&[&ws]);
+    let mut steps = vec![wait_for("ready", &composer()), sleep("started", 1200)];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(ARGS, &ws, (120, 40), &steps, &[]);
+    assert_eq!(cap.exit_code(), 0);
+    assert!(cap
+        .output_time_of("New MCP server found in this project", 0)
+        .is_none());
+    assert_eq!(starts_in(&ws, "cli.jsonl"), 1);
+    assert_eq!(starts_in(&ws, "project.jsonl"), 0);
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_use_all_covers_later_waiting_servers() {
+    // "Use all" on the first waiting server starts the second without another dialog, and the
+    // local file holds exactly the recorded tui-yes-use-all text.
+    let fixture = common::fixture("settings/hooks-and-mcp-before-trust-120x40-and-print.json");
+    let case = recorded_case(&fixture, "tui-yes-use-all");
+    let probe = Probe::new();
+    let ws = project_workspace_with(
+        &probe,
+        json!({
+            "proj": project_peer("proj.jsonl"),
+            "other": project_peer("other.jsonl")
+        }),
+    );
+    probe.seed_profile(&[]);
+    let mut steps = vec![
+        wait_for("trust", "Accessing workspace:"),
+        keys("trust-yes", &["Down", "Enter"]),
+        wait_for("mcp", "New MCP server found in this project: proj"),
+        keys("u1", &["Up"]),
+        keys("use-all", &["Enter"]),
+        wait_for("composer", &composer()),
+        sleep("started", 1200),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&[], &ws, (120, 40), &steps, &[]);
+    assert_eq!(cap.exit_code(), 0);
+    assert!(cap
+        .output_time_of("New MCP server found in this project: other", 0)
+        .is_none());
+    assert_eq!(starts_in(&ws, "proj.jsonl"), 1);
+    assert_eq!(starts_in(&ws, "other.jsonl"), 1);
+    assert_eq!(project_local_settings(&ws), case["writes"]["local"].str());
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_trust_declined_never_asks_or_starts() {
+    // Recording cases tui-no (Enter on No, exit 1) and tui-esc (Esc, exit 0).
+    for (choice, code) in [("Enter", 1), ("Esc", 0)] {
+        let probe = Probe::new();
+        let ws = project_workspace(&probe);
+        probe.seed_profile(&[]);
+        let cap = probe.launch_with(
+            &[],
+            &ws,
+            (120, 40),
+            &[
+                wait_for("trust", "Accessing workspace:"),
+                keys("refuse", &[choice]),
+                wait_exit("exit"),
+            ],
+            &[],
+        );
+        assert!(cap.waited("trust"));
+        assert_eq!(cap.exit_code(), code, "{choice}");
+        assert!(
+            cap.output_time_of("New MCP server found in this project", 0)
+                .is_none(),
+            "{choice}"
+        );
+        assert_eq!(project_starts(&ws), 0, "{choice}");
+        let rows = (0..40)
+            .map(|i| row(cap.screen("exit"), i))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            rows.contains("didn't start because this folder isn't trusted."),
+            "{choice}: {rows}"
+        );
+        assert!(rows.contains("choose Yes"), "{choice}: {rows}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_unwritable_local_settings_shows_notice_and_starts_nothing() {
+    let probe = Probe::new();
+    let ws = project_workspace(&probe);
+    probe.seed_profile(&[&ws]);
+    // A directory where the local settings file should be cannot be written on Windows or Unix.
+    fs::create_dir_all(ws.join(".ryuzi/settings.local.json")).unwrap();
+    let mut steps = vec![
+        wait_for("mcp", "New MCP server found in this project: proj"),
+        keys("use", &["Up", "Up", "Enter"]),
+        wait_for("composer", &composer()),
+        sleep("settled", 500),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&[], &ws, (120, 40), &steps, &[]);
+    assert_eq!(cap.exit_code(), 0);
+    let rows = (0..40)
+        .map(|i| row(cap.screen("settled"), i))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(rows.contains("Couldn't save this change to"), "{rows}");
+    assert_eq!(project_starts(&ws), 0);
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_strict_config_skips_dialog_and_start() {
+    let probe = Probe::new();
+    let ws = project_workspace(&probe);
+    probe.seed_profile(&[&ws]);
+    let mut steps = vec![wait_for("composer", &composer()), sleep("settled", 1200)];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&["--strict-mcp-config"], &ws, (120, 40), &steps, &[]);
+    assert_eq!(cap.exit_code(), 0);
+    assert!(cap
+        .output_time_of("New MCP server found in this project", 0)
+        .is_none());
+    assert_eq!(project_starts(&ws), 0);
+    assert!(!ws.join(".ryuzi/settings.local.json").exists());
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_two_servers_use_and_continue_in_order() {
+    let probe = Probe::new();
+    let ws = project_workspace_with(
+        &probe,
+        json!({
+            "alpha": project_peer("alpha.jsonl"),
+            "beta": project_peer("beta.jsonl")
+        }),
+    );
+    probe.seed_profile(&[&ws]);
+    let mut steps = vec![
+        wait_for("alpha", "New MCP server found in this project: alpha"),
+        keys("use-alpha", &["Up", "Up", "Enter"]),
+        wait_for("beta", "New MCP server found in this project: beta"),
+        keys("continue-beta", &["Enter"]),
+        wait_for("composer", &composer()),
+        sleep("started", 1200),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&[], &ws, (120, 40), &steps, &[]);
+    assert_eq!(cap.exit_code(), 0);
+    assert_eq!(starts_in(&ws, "alpha.jsonl"), 1);
+    assert_eq!(starts_in(&ws, "beta.jsonl"), 0);
+    assert_eq!(
+        project_local_settings(&ws),
+        "{\n  \"enabledMcpjsonServers\": [\n    \"alpha\"\n  ],\n  \
+         \"disabledMcpjsonServers\": [\n    \"beta\"\n  ]\n}\n"
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_url_entry_is_skipped_without_dialog() {
+    let probe = Probe::new();
+    let ws = project_workspace_with(
+        &probe,
+        json!({
+            "remote": {"type": "http", "url": "http://127.0.0.1:1/mcp"},
+            "local": project_peer("peer.jsonl")
+        }),
+    );
+    probe.seed_profile(&[&ws]);
+    let mut steps = vec![
+        wait_for("mcp", "New MCP server found in this project: local"),
+        sleep("shown", 300),
+        keys("reject", &["Enter"]),
+        wait_for("composer", &composer()),
+        sleep("settled", 300),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&[], &ws, (120, 40), &steps, &[]);
+    assert_eq!(cap.exit_code(), 0);
+    assert!(cap
+        .output_time_of("New MCP server found in this project: remote", 0)
+        .is_none());
+    assert!(cap.screen("mcp")["rows"][2]
+        .str()
+        .contains("New MCP server found in this project: local"));
+    assert_eq!(project_starts(&ws), 0);
 }
 
 #[test]

@@ -834,7 +834,7 @@ fn source_name(source: Source) -> &'static str {
 /// applying when the settings change or the Session ends (static reading of the comparator's
 /// bundle, chunk-jr8btpsj.js), naming the file from `home` when it lies there, as the comparator
 /// does (P27 differential evidence 2adb76b0-bfb7-4a88-8dd0-b9692f18c668, c-notsaved).
-fn not_saved(not_saved: &NotSaved, home: Option<&Path>) -> String {
+pub(super) fn not_saved(not_saved: &NotSaved, home: Option<&Path>) -> String {
     let place = match &not_saved.file {
         Some(file) => shown_workspace(file, home),
         None => source_name(not_saved.source).to_owned(),

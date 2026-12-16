@@ -34,6 +34,7 @@ mod help;
 mod hooks;
 mod model_picker;
 mod panel;
+mod project_mcp;
 mod shortcuts;
 mod skill_panel;
 mod skill_tool;

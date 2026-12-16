@@ -58,6 +58,7 @@ fn main() -> ExitCode {
             reopen,
             plugin_dirs,
             mcp_config,
+            strict_mcp_config,
         }) => match open_workspace() {
             Some(opening) => {
                 let servers = match mcp::config(mcp_config.as_deref()) {
@@ -131,6 +132,7 @@ fn main() -> ExitCode {
                     opened,
                     plugin_dirs,
                     servers,
+                    strict_mcp_config,
                     resume_flags: cli::resume_flags(&args),
                 };
                 tui::run(opening, launched)

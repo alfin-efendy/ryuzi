@@ -227,6 +227,7 @@ pub struct Launched {
     pub opened: Option<Opened>,
     pub plugin_dirs: Vec<String>,
     pub servers: Vec<(String, mcp::StdioConfig)>,
+    pub strict_mcp_config: bool,
     pub resume_flags: String,
 }
 
@@ -500,12 +501,98 @@ fn session<P: Profile>(
     let workspace = opening.workspace().to_path_buf();
     let mut chat = launch.chat;
     let mut key = launch.key;
+    let home = profile::home_dir();
     let mut initial_prompt = None;
+    let mut mcp_notices = Vec::new();
+    let mut project_servers: Vec<(String, mcp::StdioConfig)> = Vec::new();
+    let mut mcp_checked = false;
     loop {
         let decision = opening.next_decision();
         // The environment's key is asked about once the Workspace is trusted and before the
         // settings dialog, as the comparator asks (evidence e589b20d-e9ad-4c97-970f-7129ef15f93b).
         if !matches!(decision, Some(Decision::Trust { .. })) {
+            if !mcp_checked {
+                mcp_checked = true;
+                if launch.strict_mcp_config {
+                    // Ryuzi's own bound: with --strict-mcp-config no server of .mcp.json starts
+                    // and no dialog is shown, as print mode treats the flag.
+                } else {
+                    match mcp::project_servers(&workspace) {
+                        Ok(entries) => {
+                            let entries = mcp::without_dynamic(entries, &launch.servers);
+                            let mut approvals = settings::project_mcp_settings(&workspace);
+                            // Ryuzi's own choice when several servers wait: the dialog is shown
+                            // once per waiting server, in the order of .mcp.json. The approvals
+                            // are read again after every written answer, so "Use all" covers
+                            // the servers still waiting in this launch while a disabled name
+                            // still does not start.
+                            for (name, config) in mcp::project_stdio_servers(entries) {
+                                match approvals.state(&name) {
+                                    settings::ProjectMcpState::Disabled => {}
+                                    settings::ProjectMcpState::Enabled => {
+                                        project_servers.push((name, config));
+                                    }
+                                    settings::ProjectMcpState::Ask => {
+                                        match ask(console, &Dialog::ProjectMcp(&name))? {
+                                            Answer::Mcp(choice) => {
+                                                let local = settings::source_file(
+                                                    &workspace,
+                                                    Source::Local,
+                                                );
+                                                let written = local.as_deref().map_or_else(
+                                                    || {
+                                                        Err(io::Error::new(
+                                                            io::ErrorKind::NotFound,
+                                                            "no local settings file",
+                                                        ))
+                                                    },
+                                                    |file| {
+                                                        settings::record_mcp_choice(
+                                                            file, &name, choice,
+                                                        )
+                                                    },
+                                                );
+                                                match written {
+                                                    Ok(()) => {
+                                                        let _ = git_ignore::ignore_local_settings();
+                                                        approvals = settings::project_mcp_settings(
+                                                            &workspace,
+                                                        );
+                                                        if matches!(
+                                                            choice,
+                                                            settings::McpChoice::Use
+                                                                | settings::McpChoice::UseAll
+                                                        ) {
+                                                            project_servers.push((name, config));
+                                                        }
+                                                    }
+                                                    Err(error) => {
+                                                        mcp_notices.push(permissions::not_saved(
+                                                            &NotSaved {
+                                                                source: Source::Local,
+                                                                file: local,
+                                                                reason: error.to_string(),
+                                                            },
+                                                            home.as_deref(),
+                                                        ));
+                                                    }
+                                                }
+                                            }
+                                            Answer::End(ending) | Answer::Erase(ending) => {
+                                                return Ok(ending)
+                                            }
+                                            Answer::Proceed | Answer::Approve(_) => {
+                                                unreachable!("the project MCP dialog has choices")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Err(message) => mcp_notices.push(message),
+                    }
+                }
+            }
             for offered in key.drain(..) {
                 if let Some(ending) = use_key(console, &mut chat, Some(offered))? {
                     return Ok(ending);
@@ -534,19 +621,20 @@ fn session<P: Profile>(
                 }
             }
             Answer::Proceed | Answer::Approve(false) => {}
+            Answer::Mcp(_) => unreachable!("the project MCP dialog is asked apart"),
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
     }
     // Each folder `--add-dir` names is asked about before the composer opens; only 'Yes, add it'
     // makes it a working directory, for this Session only
     // (fixtures/authorization/read-outside-prompt-120x40.json, cases[1] and cases[2]).
-    let home = profile::home_dir();
     let mut added = Vec::new();
     let mut left_out = Vec::new();
     for folder in requested_folders(&workspace, home.as_deref(), &launch.permissions) {
         match ask(console, &Dialog::AddDirectory(&folder))? {
             Answer::Approve(true) => added.push(folder),
             Answer::Approve(false) | Answer::Proceed => left_out.push(folder.display().to_string()),
+            Answer::Mcp(_) => unreachable!("the project MCP dialog is asked apart"),
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
     }
@@ -566,6 +654,7 @@ fn session<P: Profile>(
                 let _ = instructions::record_imports_answer(&workspace, approved);
             }
             Answer::Proceed => {}
+            Answer::Mcp(_) => unreachable!("the project MCP dialog is asked apart"),
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
     }
@@ -671,13 +760,27 @@ fn session<P: Profile>(
         match ask(console, &Dialog::Transfer(provider))? {
             Answer::Proceed => {}
             Answer::Erase(ending) | Answer::End(ending) => return Ok(ending),
-            Answer::Approve(_) => unreachable!("transfer requires an explicit choice"),
+            Answer::Approve(_) | Answer::Mcp(_) => {
+                unreachable!("transfer requires an explicit choice")
+            }
         }
     }
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
-    let has_mcp = !launch.servers.is_empty();
+    transcript.extend(mcp_notices.into_iter().map(Entry::Notice));
+    // The project's servers stand before the command line's, as in Client::start.
+    let mut servers: Vec<(String, &'static str, mcp::StdioConfig)> = project_servers
+        .into_iter()
+        .map(|(name, config)| (name, "project", config))
+        .collect();
+    servers.extend(
+        launch
+            .servers
+            .into_iter()
+            .map(|(name, config)| (name, "dynamic", config)),
+    );
+    let has_mcp = !servers.is_empty();
     if has_mcp {
-        let (startup, shutdown) = mcp::Startup::begin(launch.servers, &workspace);
+        let (startup, shutdown) = mcp::Startup::begin(servers, &workspace);
         _shutdown = shutdown;
         conversation.mcp_startup = Some((startup, opened.reopened.records));
     }
@@ -887,6 +990,7 @@ fn approved(console: &mut Console, key: &EnvironmentKey) -> io::Result<Result<bo
     let approved = match ask(console, &dialog)? {
         Answer::Approve(approved) => approved,
         Answer::Proceed => false,
+        Answer::Mcp(_) => unreachable!("the project MCP dialog is asked apart"),
         Answer::End(ending) | Answer::Erase(ending) => return Ok(Err(ending)),
     };
     if let Some(print) = print {
@@ -914,6 +1018,8 @@ enum Dialog<'a> {
     AddDirectory(&'a Path),
     /// Whether the instruction files may load these imports from outside the workspace.
     ExternalImports(&'a [PathBuf]),
+    /// Whether to use the project `.mcp.json` server `name`.
+    ProjectMcp(&'a str),
 }
 
 fn fix_prompt(errors: &[SettingsError]) -> String {
@@ -936,6 +1042,8 @@ enum Answer {
     Proceed,
     /// Whether to perform the action offered by the dialog.
     Approve(bool),
+    /// The answer to the project MCP server dialog.
+    Mcp(settings::McpChoice),
     /// Ends the shell and leaves the dialog as drawn.
     End(Ending),
     /// Ends the shell after erasing the dialog.
@@ -965,6 +1073,7 @@ impl Dialog<'_> {
             Dialog::ExternalImports(imports) => {
                 view::external_imports_dialog(width, imports, focus, armed)
             }
+            Dialog::ProjectMcp(name) => view::mcp_dialog(width, name, focus, armed),
         }
     }
 
@@ -975,13 +1084,16 @@ impl Dialog<'_> {
             Dialog::Settings(_) => 3,
             Dialog::Transfer(_) | Dialog::AddDirectory(_) => 2,
             Dialog::ExternalImports(_) => 2,
+            Dialog::ProjectMcp(_) => 3,
         }
     }
 
-    /// The choice focused when the dialog opens: No, on the key dialog.
+    /// The choice focused when the dialog opens: No, on the key dialog, and Continue on the
+    /// project MCP dialog.
     fn first_focus(&self) -> usize {
         match self {
             Dialog::ApiKey { .. } | Dialog::Transfer(_) => 1,
+            Dialog::ProjectMcp(_) => 2,
             _ => 0,
         }
     }
@@ -1000,18 +1112,23 @@ impl Dialog<'_> {
             (Dialog::AddDirectory(_) | Dialog::ExternalImports(_), focus) => {
                 Answer::Approve(focus == 1)
             }
+            (Dialog::ProjectMcp(_), 0) => Answer::Mcp(settings::McpChoice::Use),
+            (Dialog::ProjectMcp(_), 1) => Answer::Mcp(settings::McpChoice::UseAll),
+            (Dialog::ProjectMcp(_), _) => Answer::Mcp(settings::McpChoice::Continue),
         }
     }
 
     /// Esc. On the key dialog it answers No, as the comparator's does (evidence
     /// 18f1a5d8-e815-4c7f-ae7a-705591405da2), and on the external imports dialog too
-    /// (external-imports-dialog-120x40.json). On the add-directory dialog it exits, as its hint
-    /// says; what the comparator leaves then is not measured.
+    /// (external-imports-dialog-120x40.json). On the project MCP dialog it rejects, as Continue
+    /// does (tui-trusted). On the add-directory dialog it exits, as its hint says; what the
+    /// comparator leaves then is not measured.
     fn escape(&self) -> Answer {
         match self {
             Dialog::ApiKey { .. } | Dialog::ExternalImports(_) => Answer::Approve(false),
             Dialog::Trust { .. } => declined(0),
             Dialog::Settings(_) => Answer::End(quit(1)),
+            Dialog::ProjectMcp(_) => Answer::Mcp(settings::McpChoice::Continue),
             Dialog::Transfer(_) | Dialog::AddDirectory(_) => Answer::Erase(quit(0)),
         }
     }
@@ -1025,9 +1142,10 @@ impl Dialog<'_> {
             Dialog::ApiKey { .. } => Answer::Erase(quit(1)),
             Dialog::Trust { .. } => declined(1),
             Dialog::Settings(_) => Answer::Erase(quit(1)),
-            Dialog::Transfer(_) | Dialog::AddDirectory(_) | Dialog::ExternalImports(_) => {
-                Answer::Erase(quit(1))
-            }
+            Dialog::Transfer(_)
+            | Dialog::AddDirectory(_)
+            | Dialog::ExternalImports(_)
+            | Dialog::ProjectMcp(_) => Answer::Erase(quit(1)),
         }
     }
 }
@@ -1106,7 +1224,9 @@ fn ask_on(
         })?
     };
     match answer {
-        Answer::Proceed | Answer::Approve(_) | Answer::Erase(_) => terminal.clear()?,
+        Answer::Proceed | Answer::Approve(_) | Answer::Mcp(_) | Answer::Erase(_) => {
+            terminal.clear()?
+        }
         Answer::End(_) => {
             let area = terminal.get_frame().area();
             terminal.set_cursor_position((0, area.bottom().saturating_sub(1)))?;

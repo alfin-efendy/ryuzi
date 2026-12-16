@@ -85,6 +85,19 @@ pub fn project_servers(workspace: &Path) -> Result<Map<String, Value>, String> {
     }
 }
 
+/// The stdio servers of `entries`, in `.mcp.json` order.
+pub fn project_stdio_servers(entries: Map<String, Value>) -> Vec<(String, StdioConfig)> {
+    entries
+        .into_iter()
+        .filter_map(|(name, entry)| {
+            // Ryuzi's own bound: an entry that is not a stdio server (it has a URL, or a type
+            // other than stdio) is skipped without a dialog; Ryuzi has no such client yet.
+            let config = file_config(&name, entry)?;
+            Some((name, config))
+        })
+        .collect()
+}
+
 fn plain_name(name: &str) -> bool {
     !name.is_empty()
         && name
@@ -206,21 +219,60 @@ impl Drop for Shutdown {
     }
 }
 
+pub struct StartupServer {
+    name: String,
+    source: &'static str,
+    config: StdioConfig,
+}
+
+/// Drops from the project `.mcp.json` entries every server whose name a command-line
+/// (`--mcp-config`) server holds, so the shadowed project server is never asked about or
+/// started. Both print mode and the shell read project entries through this.
+pub fn without_dynamic(
+    mut project: Map<String, Value>,
+    dynamic: &[(String, StdioConfig)],
+) -> Map<String, Value> {
+    for (name, _) in dynamic {
+        project.shift_remove(name);
+    }
+    project
+}
+
+impl From<(String, StdioConfig)> for StartupServer {
+    fn from((name, config): (String, StdioConfig)) -> Self {
+        Self {
+            name,
+            source: "dynamic",
+            config,
+        }
+    }
+}
+
+impl From<(String, &'static str, StdioConfig)> for StartupServer {
+    fn from((name, source, config): (String, &'static str, StdioConfig)) -> Self {
+        Self {
+            name,
+            source,
+            config,
+        }
+    }
+}
+
 struct Pending {
     name: String,
+    source: &'static str,
     slot: Slot,
     worker: io::Result<thread::JoinHandle<Connection>>,
 }
 
-/// Shell launches have only dynamic servers. Connect independently but
-/// resolve collisions and emit notices in configuration order.
+/// Connect independently but resolve collisions and emit notices in configuration order.
 pub struct Startup {
     deadline: Instant,
     pending: Vec<Pending>,
 }
 
 impl Startup {
-    pub fn begin(servers: Vec<(String, StdioConfig)>, workspace: &Path) -> (Self, Shutdown) {
+    pub fn begin<S: Into<StartupServer>>(servers: Vec<S>, workspace: &Path) -> (Self, Shutdown) {
         Self::begin_until(
             servers,
             workspace,
@@ -229,8 +281,8 @@ impl Startup {
         )
     }
 
-    fn begin_until(
-        servers: Vec<(String, StdioConfig)>,
+    fn begin_until<S: Into<StartupServer>>(
+        servers: Vec<S>,
         workspace: &Path,
         deadline: Instant,
         timer_thread: thread::Builder,
@@ -244,7 +296,12 @@ impl Startup {
             slots: Vec::new(),
             timer: Arc::downgrade(&sender),
         };
-        for (name, mut config) in servers {
+        for server in servers {
+            let StartupServer {
+                name,
+                source,
+                mut config,
+            } = server.into();
             let workspace = workspace.to_owned();
             let slot = Slot::default();
             shutdown.slots.push(slot.clone());
@@ -276,7 +333,12 @@ impl Startup {
                     tools,
                 ))
             });
-            pending.push(Pending { name, slot, worker });
+            pending.push(Pending {
+                name,
+                source,
+                slot,
+                worker,
+            });
         }
         let slots = shutdown.slots.clone();
         // If the timer cannot start, poll still expires unfinished connections.
@@ -300,10 +362,13 @@ impl Startup {
         {
             return None;
         }
-        let entries = self
-            .pending
-            .drain(..)
-            .map(|Pending { name, slot, worker }| {
+        let entries = self.pending.drain(..).map(
+            |Pending {
+                 name,
+                 source,
+                 slot,
+                 worker,
+             }| {
                 let connect = move || {
                     let worker = worker?;
                     if !worker.is_finished() && expire(&slot) {
@@ -313,8 +378,9 @@ impl Startup {
                         .join()
                         .unwrap_or_else(|_| Err(Error::Failed("MCP startup worker stopped".into())))
                 };
-                (name, "dynamic", Some(connect))
-            });
+                (name, source, Some(connect))
+            },
+        );
         let mut notices = Vec::new();
         let client = Client::assemble(entries, "cli", &mut notices);
         Some((client, notices))
@@ -338,16 +404,16 @@ fn session_names(env: &mut BTreeMap<String, String>, workspace: &Path, entrypoin
 impl Client {
     /// `entrypoint` is the launch's entry point as the journal names it.
     pub fn start(
-        mut project: Map<String, Value>,
+        project: Map<String, Value>,
         dynamic: Vec<(String, StdioConfig)>,
         plugins: Vec<(&Plugin, Map<String, Value>)>,
         workspace: &Path,
         entrypoint: &str,
         notices: &mut Vec<String>,
     ) -> Self {
-        for (name, _) in &dynamic {
-            project.shift_remove(name);
-        }
+        // A project server whose name a command-line server holds is dropped, and the project's
+        // servers stand before the command line's; the interactive shell's session must match.
+        let project = without_dynamic(project, &dynamic);
         let project = project.into_iter().map(|(name, entry)| {
             let config = file_config(&name, entry);
             (name, "project", config, None)
