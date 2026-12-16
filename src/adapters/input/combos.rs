@@ -67,10 +67,15 @@ fn list() -> Result<String, String> {
     let store = Protected::open();
     for combo in combos.values() {
         output.push_str(&format!(
-            "combo::{}  {}  {} targets\n",
+            "combo::{}  {}  {} targets{}\n",
             combo.name,
             combo.strategy.as_str(),
-            combo.targets.len()
+            combo.targets.len(),
+            if combo.continue_turn {
+                "  continue-turn"
+            } else {
+                ""
+            }
         ));
         for t in &combo.targets {
             let label = match t.account.as_deref() {
@@ -127,16 +132,27 @@ fn target(spec: &str) -> Result<serde_json::Value, String> {
 
 pub fn run(words: &[String]) -> Result<String, String> {
     let args: Vec<_> = words.iter().map(String::as_str).collect();
-    const USAGE:&str="Usage: ryuzi combo list | set NAME STRATEGY PROVIDER:LABEL:MODEL[@WEIGHT] ... | delete NAME";
+    const USAGE:&str="Usage: ryuzi combo list | set NAME STRATEGY [--continue-turn] PROVIDER:LABEL:MODEL[@WEIGHT] ... | delete NAME";
     let (name, value) = match args.as_slice() {
         [] | ["list"] => return list(),
         ["delete", name] => (*name, None),
-        ["set", name, strategy, targets @ ..] if !targets.is_empty() => {
+        ["set", name, strategy, rest @ ..] => {
+            let (continue_turn, targets) = match rest {
+                ["--continue-turn", targets @ ..] => (true, targets),
+                targets => (false, targets),
+            };
+            if targets.is_empty() {
+                return Err(USAGE.into());
+            }
             let rows = targets
                 .iter()
                 .map(|t| target(t))
                 .collect::<Result<Vec<_>, _>>()?;
-            (*name, Some(json!({"strategy":strategy,"targets":rows})))
+            let mut value = json!({"strategy":strategy,"targets":rows});
+            if continue_turn {
+                value["continueTurn"] = json!(true);
+            }
+            (*name, Some(value))
         }
         _ => return Err(USAGE.into()),
     };
@@ -178,7 +194,10 @@ pub(super) fn save(combo: &Combo, original: Option<&Combo>) -> Result<Option<Sta
             row
         })
         .collect();
-    let value = json!({"strategy":combo.strategy.as_str(),"targets":targets});
+    let mut value = json!({"strategy":combo.strategy.as_str(),"targets":targets});
+    if combo.continue_turn {
+        value["continueTurn"] = json!(true);
+    }
     write(&combo.name, Some(value), Mode::Draft(original))
 }
 

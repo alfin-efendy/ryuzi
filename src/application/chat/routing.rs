@@ -1,4 +1,5 @@
-//! A Turn has a bounded list of destinations. Pin the first responder for tools.
+//! A Turn has a bounded list of destinations. Pin the responder for tools; only a Combo with
+//! `continueTurn` moves a tool follow-up on to its next target.
 use super::*;
 use crate::application::combo::{Combo, SelectionState, Strategy, TargetStatus};
 use std::collections::HashMap;
@@ -26,27 +27,44 @@ struct Destination {
 }
 
 impl Destination {
-    fn refusal_notice(&self, message: &str) -> Delta {
-        let label = self
-            .key
+    fn label(&self) -> &str {
+        self.key
             .account_label
             .as_deref()
             .or(self.key.account_id.as_deref())
-            .unwrap_or("public");
-        let reason = self
-            .key
-            .mask
-            .as_ref()
+            .unwrap_or("public")
+    }
+
+    /// `message` masked, its control characters replaced by spaces, cut at 512 characters.
+    fn reason(&self, message: &str, mask: Option<&CredentialMask>) -> String {
+        let reason = mask
+            .or(self.key.mask.as_ref())
             .map_or_else(|| message.to_owned(), |mask| mask.redact(message));
         let reason: String = reason
             .chars()
             .map(|c| if c.is_control() { ' ' } else { c })
             .take(512)
             .collect();
+        reason.trim().to_owned()
+    }
+
+    fn refusal_notice(&self, message: &str) -> Delta {
         Delta::AccountRefused(format!(
-            "{} account {label} refused: {}",
+            "{} account {} refused: {}",
             self.provider.name(),
-            reason.trim()
+            self.label(),
+            self.reason(message, None)
+        ))
+    }
+
+    /// The line a change-over inside a Turn shows: this destination takes the Turn over after
+    /// `from` failed with `message`.
+    fn continuing_notice(&self, from: &Destination, message: &str) -> Delta {
+        Delta::AccountRefused(format!(
+            "Continuing on {} account {}: {}",
+            self.provider.name(),
+            self.label(),
+            self.reason(message, from.key.mask.as_ref())
         ))
     }
 }
@@ -64,7 +82,13 @@ pub(super) struct Attempts {
     limits: Option<Box<dyn ComboLimits>>,
     runtime: Arc<Mutex<Runtime>>,
     next: Mutex<Option<SelectionState>>,
+    /// The Turn's attempt order. The slots before `current` were attempted in this Turn.
     routes: Vec<(usize, Destination)>,
+    /// How many routes the Turn's first request may use: all in an empty Session, otherwise
+    /// those of the first route's account.
+    first_routes: usize,
+    /// [`ComboRun::change_over_consented`] for this Turn.
+    change_over: bool,
     current: AtomicUsize,
     last: Arc<AtomicUsize>,
 }
@@ -309,15 +333,20 @@ impl ComboRun {
             routes: selection
                 .order
                 .iter()
-                .copied()
-                .take_while(|&i| empty || self.same_account(first, i))
-                .map(|i| (i, self.destinations[i].clone()))
+                .map(|&i| (i, self.destinations[i].clone()))
                 .collect(),
+            first_routes: selection
+                .order
+                .iter()
+                .take_while(|&&i| empty || self.same_account(first, i))
+                .count(),
+            change_over: self.change_over_consented(),
             current: AtomicUsize::new(0),
             last: self.last.clone(),
             runtime: self.runtime.clone(),
             next: Mutex::new(Some(next)),
         };
+        // The first request of a Turn sends the history to a new account only with consent.
         if !empty && !self.same_account(previous, first) {
             self.pending = Some(plan);
             return Err(Denied::OtherProvider {
@@ -332,6 +361,16 @@ impl ComboRun {
         }
         Ok(plan)
     }
+
+    /// The consent a change-over inside a Turn needs. After a tool round, a request that fails
+    /// before any content may move the Turn to the next target of this Combo, which then
+    /// receives the conversation so far without a question, in the shell and in print mode, only
+    /// when the Combo carries its own `continueTurn` setting: the user's standing consent for its
+    /// own targets. Nothing else gives it; the first request of a Turn keeps the check above.
+    fn change_over_consented(&self) -> bool {
+        self.combo.continue_turn
+    }
+
     fn same_account(&self, i: usize, j: usize) -> bool {
         self.combo.targets.get(i).is_some_and(|a| {
             let b = &self.combo.targets[j];
@@ -378,13 +417,10 @@ impl Attempts {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        // 0 for the Turn's first request, otherwise the responder's slot plus one.
         let pinned = self.current.load(Ordering::Acquire);
-        for (slot, (index, d)) in self
-            .routes
-            .iter()
-            .enumerate()
-            .skip(pinned.saturating_sub(1))
-        {
+        let mut slot = pinned.saturating_sub(1);
+        while let Some((index, d)) = self.routes.get(slot) {
             if interrupt.is_set() {
                 return Err(TurnError::Interrupted);
             }
@@ -439,17 +475,25 @@ impl Attempts {
                         .map(|_| d.model.as_str());
                     cache.remember(d.provider.id(), &d.key, model, reset);
                 }
-                if !a.is_service_restriction()
+                let moves_on = !a.is_service_restriction()
                     && (a.account_refused || matches!(a.status, 429 | 500..=599))
-                    && pinned == 0
                     && !content.get()
-                    && slot + 1 < self.routes.len()
-                    && !interrupt.is_set()
-                {
+                    && !interrupt.is_set();
+                if moves_on && pinned == 0 && slot + 1 < self.first_routes {
                     if a.account_refused {
                         delta(d.refusal_notice(&a.message));
                     }
+                    slot += 1;
                     continue;
+                }
+                if moves_on && pinned != 0 && self.change_over {
+                    // Every slot before this one was attempted in this Turn, so the next one
+                    // is the first of the attempt order that was not.
+                    if let Some((_, next)) = self.routes.get(slot + 1) {
+                        delta(next.continuing_notice(d, &a.message));
+                        slot += 1;
+                        continue;
+                    }
                 }
             }
             self.current.store(slot + 1, Ordering::Release);

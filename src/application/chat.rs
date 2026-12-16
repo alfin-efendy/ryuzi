@@ -120,7 +120,8 @@ pub enum Delta {
     BlockEnd,
     /// The request failed before any response content and is sent again after this wait.
     Retry(Retrying),
-    /// An account refusal, visible even when another Combo target answers.
+    /// An account refusal, visible even when another Combo target answers, or a Combo's
+    /// change-over inside a Turn. Neither is response content.
     AccountRefused(String),
     /// The wait is over and the request is being sent again.
     Resent,

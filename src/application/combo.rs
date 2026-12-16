@@ -12,6 +12,9 @@ pub struct Combo {
     pub name: String,
     pub strategy: Strategy,
     pub targets: Vec<Target>,
+    /// `continueTurn`: the user's standing consent that a Turn continues on this Combo's next
+    /// target after a tool round, carrying the conversation so far. Absent means false.
+    pub continue_turn: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -94,6 +97,10 @@ fn parse_combo(name: &str, value: &Value) -> Result<Combo, String> {
     .into_iter()
     .find(|strategy| Some(strategy.as_str()) == fields.get("strategy").and_then(Value::as_str))
     .ok_or("strategy must name one of the six supported strategies")?;
+    let continue_turn = match fields.get("continueTurn") {
+        None => false,
+        Some(value) => value.as_bool().ok_or("continueTurn must be a boolean")?,
+    };
     let entries = fields
         .get("targets")
         .and_then(Value::as_array)
@@ -118,6 +125,7 @@ fn parse_combo(name: &str, value: &Value) -> Result<Combo, String> {
         name: name.into(),
         strategy,
         targets,
+        continue_turn,
     })
 }
 
@@ -563,8 +571,32 @@ mod tests {
             assert_eq!(combo.targets[2].account, None);
             assert_eq!(combo.targets[2].model, "free::example");
             assert!(!combos.contains_key("unknown"));
+            assert!(!combo.continue_turn);
         }
         assert!(parse_combos(&json!({})).unwrap().is_empty());
+    }
+
+    #[test]
+    fn continue_turn_is_an_optional_boolean_member() {
+        let target = json!([{"provider":"openai","model":"m","account":"acct-01"}]);
+        for (value, expected) in [(json!(true), true), (json!(false), false)] {
+            let settings = json!({"combos": {"work": {
+                "strategy":"priority","targets":target,"continueTurn":value
+            }}});
+            assert_eq!(
+                parse_combos(&settings).unwrap()["work"].continue_turn,
+                expected
+            );
+        }
+        for value in [json!("true"), json!(1), Value::Null, json!({})] {
+            let settings = json!({"combos": {"work": {
+                "strategy":"priority","targets":target,"continueTurn":value
+            }}});
+            assert_eq!(
+                parse_combos(&settings).unwrap_err().to_string(),
+                "combos.work: continueTurn must be a boolean"
+            );
+        }
     }
 
     #[test]
@@ -641,6 +673,7 @@ mod tests {
                     weight,
                 })
                 .collect(),
+            continue_turn: false,
         }
     }
 

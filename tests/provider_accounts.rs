@@ -26,7 +26,7 @@ fn wiring_script_errors_preserve_output_and_status() {
         (["auth", "login"], "Specify a provider.\n"),
         (
             ["combo", "set"],
-            "Usage: ryuzi combo list | set NAME STRATEGY PROVIDER:LABEL:MODEL[@WEIGHT] ... | delete NAME\n",
+            "Usage: ryuzi combo list | set NAME STRATEGY [--continue-turn] PROVIDER:LABEL:MODEL[@WEIGHT] ... | delete NAME\n",
         ),
     ] {
         let out = dirs.command(&args).output().unwrap();
@@ -501,9 +501,12 @@ fn combo_print_reports_revocation_and_remembers_only_confirmed_limits() {
 
 #[test]
 fn combo_print_history_stops_after_refusal_or_saved_limit() {
-    for (strategy, status, headers) in [
-        ("priority", 401, ""),
-        ("round-robin", 429, "Retry-After: 300\r\n"),
+    // A Combo that continues Turns still refuses a headless transfer at a Turn's first request.
+    for (strategy, status, headers, carry) in [
+        ("priority", 401, "", false),
+        ("round-robin", 429, "Retry-After: 300\r\n", false),
+        ("priority", 401, "", true),
+        ("round-robin", 429, "Retry-After: 300\r\n", true),
     ] {
         let dirs = FreshDirs::new();
         for name in ["first", "second", "third"] {
@@ -513,19 +516,16 @@ fn combo_print_history_stops_after_refusal_or_saved_limit() {
                 &format!("dummy-provider-{name}\n"),
             );
         }
-        configure_combo(
-            &dirs,
-            &[
-                "combo",
-                "set",
-                "team",
-                strategy,
-                "openai:first:alpha",
-                "openai:second:beta",
-                "openai:third:gamma",
-            ],
-            "",
-        );
+        let mut args = vec!["combo", "set", "team", strategy];
+        if carry {
+            args.push("--continue-turn");
+        }
+        args.extend([
+            "openai:first:alpha",
+            "openai:second:beta",
+            "openai:third:gamma",
+        ]);
+        configure_combo(&dirs, &args, "");
         // Priority returns to first. Round robin advances past second when first is limited.
         let stderr = run_combo(
             &dirs,
@@ -541,6 +541,144 @@ fn combo_print_history_stops_after_refusal_or_saved_limit() {
             dirs.dir("config").join("combo-limits.json").exists(),
             status == 429
         );
+    }
+}
+
+/// A print run of combo::team whose first request is answered with a Read call, and each
+/// request after it as `replies` say, in order. Returns stdout, stderr and the request bodies.
+fn print_tool_round(
+    dirs: &FreshDirs,
+    replies: &[(&str, &str, u16, &str)],
+    success: bool,
+) -> (String, String, Vec<serde_json::Value>) {
+    use std::io::{BufRead, BufReader, Read};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", server.local_addr().unwrap());
+    let args = [
+        "-p",
+        "--model",
+        "combo::team",
+        "--output-format",
+        "json",
+        "synthetic-prompt",
+    ];
+    let mut child = dirs
+        .command(&args)
+        .stdin(Stdio::null())
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("OPENAI_BASE_URL", url)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    server.set_nonblocking(true).unwrap();
+    let mut requests = Vec::new();
+    while child.try_wait().unwrap().is_none() {
+        let (mut socket, _) = match server.accept() {
+            Ok(connection) => connection,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                continue;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        socket.set_nonblocking(false).unwrap();
+        let (account, model, status, headers) = replies[requests.len()];
+        let mut reader = BufReader::new(&socket);
+        let mut length = 0;
+        let mut matched = false;
+        loop {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).unwrap() > 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(len) = line.to_lowercase().strip_prefix("content-length: ") {
+                length = len.trim().parse().unwrap();
+            }
+            matched |= line.contains(&format!("Bearer dummy-provider-{account}"));
+        }
+        let mut bytes = vec![0; length];
+        reader.read_exact(&mut bytes).unwrap();
+        let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(
+            matched,
+            "expected {account} on request {}",
+            requests.len() + 1
+        );
+        assert_eq!(request["model"], model);
+        let body = match status {
+            200 if requests.is_empty() => "data: {\"id\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_carried\",\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"file_path\\\":\\\"absent.txt\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n",
+            200 => "data: {\"id\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+            401 => r#"{"error":{"code":"token_revoked","message":"Sign-in revoked by owner."}}"#,
+            _ => r#"{"error":{"message":"No quota."}}"#,
+        };
+        let retry = if status == 401 {
+            ""
+        } else {
+            "X-Should-Retry: false\r\n"
+        };
+        write!(socket, "HTTP/1.1 {status} Reply\r\nContent-Type: text/event-stream\r\n{retry}{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        requests.push(request);
+    }
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.success(), success, "{stderr}");
+    assert_eq!(requests.len(), replies.len(), "{stderr}");
+    (String::from_utf8(output.stdout).unwrap(), stderr, requests)
+}
+
+#[test]
+fn combo_print_continues_a_turn_after_a_tool_round_only_with_the_setting() {
+    let tool = ("first", "alpha", 200, "");
+    let limited = ("first", "alpha", 429, "Retry-After: 300\r\n");
+    let refused = ("first", "alpha", 401, "");
+    let second = ("second", "beta", 200, "");
+    for (carry, replies) in [
+        (false, vec![tool, limited]),
+        (true, vec![tool, limited, second]),
+        (true, vec![tool, refused, second]),
+    ] {
+        let dirs = FreshDirs::new();
+        for name in ["first", "second"] {
+            configure_combo(
+                &dirs,
+                &["auth", "login", "openai", "--account", name],
+                &format!("dummy-provider-{name}\n"),
+            );
+        }
+        let mut args = vec!["combo", "set", "team", "priority"];
+        if carry {
+            args.push("--continue-turn");
+        }
+        args.extend(["openai:first:alpha", "openai:second:beta"]);
+        configure_combo(&dirs, &args, "");
+        let (stdout, stderr, requests) = print_tool_round(&dirs, &replies, carry);
+        let reason = if replies[1].2 == 429 {
+            "No quota."
+        } else {
+            "Sign-in revoked by owner."
+        };
+        let notice = format!("Continuing on OpenAI account second: {reason}");
+        assert_eq!(
+            stderr.lines().filter(|line| *line == notice).count(),
+            usize::from(carry),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("refused"), "{stderr}");
+        let limits = dirs.dir("config").join("combo-limits.json");
+        assert_eq!(limits.exists(), replies[1].2 == 429);
+        // The tool follow-up carries the call and its result.
+        let follow_up = requests[1]["messages"].to_string();
+        assert!(follow_up.contains("call_carried") && follow_up.contains(r#""role":"tool""#));
+        if !carry {
+            continue;
+        }
+        assert_eq!(requests[2]["messages"], requests[1]["messages"]);
+        let result: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+        assert_eq!(result["type"], "result");
+        assert_eq!(result["is_error"], false);
+        assert_eq!(result["result"], "hello");
     }
 }
 

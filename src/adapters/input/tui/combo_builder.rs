@@ -27,6 +27,18 @@ fn label(strategy: Strategy) -> &'static str {
     }
 }
 
+/// The Advanced row after the strategies that switches `continueTurn`.
+const CONTINUE_TURN: usize = STRATEGIES.len();
+const CONTINUE_TURN_HELP: &str = "Continue a Turn on the next target when this one runs out or is refused. The conversation so far is sent to that target.";
+
+fn continue_turn(combo: &Combo) -> &'static str {
+    if combo.continue_turn {
+        " · Continue Turn"
+    } else {
+        ""
+    }
+}
+
 fn weighted(strategy: Strategy) -> bool {
     matches!(
         strategy,
@@ -194,7 +206,11 @@ impl Choices {
             }
             let n = combo.targets.len();
             let noun = if n == 1 { "member" } else { "members" };
-            let mut description = format!("{n} {noun} · {}", label(combo.strategy));
+            let mut description = format!(
+                "{n} {noun} · {}{}",
+                label(combo.strategy),
+                continue_turn(combo)
+            );
             let missing = combo.targets.iter().find_map(|t| self.missing(t));
             if let Some(reason) = missing {
                 description.push_str(&format!(" · {reason} · e to repair"));
@@ -230,6 +246,7 @@ impl Choices {
             name: String::new(),
             strategy: Strategy::Priority,
             targets: Vec::new(),
+            continue_turn: false,
         });
         let mut members = self.members.clone();
         for target in &draft.targets {
@@ -395,8 +412,11 @@ impl Builder {
             },
             Step::Strategy(i) => match key {
                 Key::Esc => self.step = Step::Draft,
-                Key::Up => *i = (*i + STRATEGIES.len() - 1) % STRATEGIES.len(),
-                Key::Down => *i = (*i + 1) % STRATEGIES.len(),
+                Key::Up => *i = (*i + CONTINUE_TURN) % (CONTINUE_TURN + 1),
+                Key::Down => *i = (*i + 1) % (CONTINUE_TURN + 1),
+                Key::Enter if *i == CONTINUE_TURN => {
+                    self.draft.continue_turn = !self.draft.continue_turn;
+                }
                 Key::Enter => {
                     let strategy = STRATEGIES[*i];
                     if weighted(strategy) && !self.draft.targets.is_empty() {
@@ -536,7 +556,11 @@ impl Builder {
                 }
                 row(
                     self.focus == self.members.len() + 1,
-                    format!("Advanced › {}", label(self.draft.strategy)),
+                    format!(
+                        "Advanced › {}{}",
+                        label(self.draft.strategy),
+                        continue_turn(&self.draft)
+                    ),
                 );
                 row(self.focus == self.members.len() + 2, "Save combo".into());
                 let title = if self.original.is_some() {
@@ -558,6 +582,13 @@ impl Builder {
                     };
                     row(*index == i, format!("{}{tick}", label(*s)));
                 }
+                let state = if self.draft.continue_turn {
+                    "On"
+                } else {
+                    "Off"
+                };
+                row(*index == CONTINUE_TURN, format!("Continue Turn › {state}"));
+                row(false, format!("  {CONTINUE_TURN_HELP}"));
                 (
                     "Combo strategy".into(),
                     "↑/↓ move · Enter choose · Esc back",
@@ -596,9 +627,10 @@ impl Builder {
                 }
                 (
                     format!(
-                        "Save combo {} for this user? · {} · {billing}",
+                        "Save combo {} for this user? · {}{} · {billing}",
                         self.draft.name,
-                        label(self.draft.strategy)
+                        label(self.draft.strategy),
+                        continue_turn(&self.draft)
                     ),
                     "↑/↓ review recipients · Enter save · Esc back",
                 )

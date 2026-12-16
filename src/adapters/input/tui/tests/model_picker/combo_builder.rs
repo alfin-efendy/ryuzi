@@ -104,6 +104,51 @@ fn all_strategies_match_cli_json_and_save_only_the_definition() {
 }
 
 #[test]
+fn continue_turn_is_switched_in_advanced_kept_on_edit_and_matches_cli_json() {
+    let mut boot = Boot::default();
+    let scratch = Scratch::new("combo-continue");
+    let mut s = setup(&mut boot, &scratch, false);
+    start(&mut s, "daily");
+    s.key(Enter);
+    shown(&s, "Continue Turn › Off");
+    shown(&s, "Continue a Turn on the next target");
+    keys(&mut s, &[Up, Enter]);
+    shown(&s, "❯ Continue Turn › On");
+    s.key(Esc);
+    shown(&s, "❯ Advanced › In order (priority) · Continue Turn");
+    keys(&mut s, &[Down, Enter]);
+    shown(&s, "Save combo daily for this user?");
+    s.key(Enter);
+    shown(&s, "daily  2 members · In order (priority) · Continue Turn");
+    let args = [
+        "set",
+        "script",
+        "priority",
+        "--continue-turn",
+        "opencode-free:public:one",
+        "opencode-free:public:two",
+    ];
+    combos::run(&args.map(String::from)).unwrap();
+    let saved = data(&scratch);
+    assert_eq!(saved["combos"]["daily"]["continueTurn"], true);
+    assert_eq!(saved["combos"]["daily"], saved["combos"]["script"]);
+    // Saving an edit keeps the member; switching it off removes it.
+    keys(&mut s, &[Char('e'), Up, Enter, Enter]);
+    assert_eq!(data(&scratch)["combos"]["daily"]["continueTurn"], true);
+    assert!(combos::read().unwrap()["daily"].continue_turn);
+    keys(&mut s, &[Char('e'), Up, Up, Enter, Up, Enter, Esc]);
+    shown(&s, "❯ Advanced › In order (priority)");
+    keys(&mut s, &[Down, Enter, Enter]);
+    let saved = data(&scratch);
+    assert!(saved["combos"]["daily"].get("continueTurn").is_none());
+    assert!(!combos::read().unwrap()["daily"].continue_turn);
+    cli("plain", "priority", &["one", "two"]);
+    assert!(data(&scratch)["combos"]["plain"]
+        .get("continueTurn")
+        .is_none());
+}
+
+#[test]
 fn order_edit_scope_and_confirmed_removal() {
     let mut boot = Boot::default();
     let scratch = Scratch::new("combo-order");
