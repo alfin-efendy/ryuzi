@@ -102,7 +102,18 @@ pub(super) fn update_project_peers(
     })
 }
 
+/// Only disposable caches may replace an unreadable JSON document.
+pub(super) fn update_cache(
+    path: &Path,
+    change: impl FnOnce(&mut Map<String, Value>),
+) -> io::Result<Map<String, Value>> {
+    update(path, ObjectFile::Cache, change, |lock| {
+        File::create_new(lock)
+    })
+}
+
 enum ObjectFile {
+    Cache,
     Existing,
     Create,
     ProjectPeers,
@@ -119,8 +130,11 @@ pub(super) fn read_object(path: &Path, missing_is_empty: bool) -> io::Result<Map
     };
     match serde_json::from_slice(&bytes) {
         Ok(Value::Object(state)) => Ok(state),
-        Ok(_) => Err(named(io::Error::other("not a JSON object"))),
-        Err(error) => Err(named(error.into())),
+        Ok(_) => Err(named(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not a JSON object",
+        ))),
+        Err(error) => Err(named(io::Error::new(io::ErrorKind::InvalidData, error))),
     }
 }
 
@@ -133,7 +147,14 @@ fn update(
     let named =
         |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
     let _lock = Lock::take(path, create_lock).map_err(named)?;
-    let mut state = read_object(path, !matches!(kind, ObjectFile::Existing))?;
+    let mut state = match read_object(path, !matches!(kind, ObjectFile::Existing)) {
+        Err(error)
+            if matches!(kind, ObjectFile::Cache) && error.kind() == io::ErrorKind::InvalidData =>
+        {
+            Map::new()
+        }
+        result => result?,
+    };
     let before = state.clone();
     change(&mut state);
     if state != before {

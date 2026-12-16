@@ -601,6 +601,14 @@ pub(in crate::adapters::output) fn answered(
         }
     }
     let (kind, message) = error_details(&json);
+    if matches!(access, Access::Codex(..)) {
+        let error = &json["error"];
+        answer.account_refused = super::super::credentials::refused(
+            answer.status,
+            error["type"].as_str(),
+            error["code"].as_str(),
+        );
+    }
     if matches!(access, Access::Codex(..)) && kind.as_deref() == Some("FreeTierError") {
         return failed(access.redact(&message));
     }

@@ -120,6 +120,8 @@ pub enum Delta {
     BlockEnd,
     /// The request failed before any response content and is sent again after this wait.
     Retry(Retrying),
+    /// An account refusal, visible even when another Combo target answers.
+    AccountRefused(String),
     /// The wait is over and the request is being sent again.
     Resent,
     /// A tool use block of the named tool started.
@@ -136,6 +138,8 @@ pub struct Credential {
     secret: String,
     pub authorization: Option<Arc<serde_json::Value>>,
     pub account_id: Option<String>,
+    pub account_label: Option<String>,
+    pub(crate) combo: bool,
     pub revision: Option<String>,
     mask: Option<CredentialMask>,
 }
@@ -170,6 +174,8 @@ impl Credential {
             authorization: None,
             account_id: None,
             revision: None,
+            account_label: None,
+            combo: false,
             mask: None,
         }
     }
@@ -186,6 +192,8 @@ impl Credential {
             authorization: Some(Arc::new(data)),
             account_id: id,
             revision: None,
+            account_label: None,
+            combo: false,
             mask: None,
         })
     }
@@ -257,9 +265,19 @@ impl fmt::Debug for Credential {
     }
 }
 
+/// A snapshot for planning and a locked writer for subsequent observations.
+pub trait ComboLimits: Send + Sync {
+    fn blocked(&self, provider: &str, key: &Credential, model: &str) -> bool;
+    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64);
+}
+
 /// Where saved credentials are kept, one per Provider (ADR 0002). A credential that cannot be
 /// protected, read or removed is an error, never a fallback.
 pub trait CredentialStore: Send {
+    fn combo_limits(&self) -> Option<Box<dyn ComboLimits>> {
+        None
+    }
+
     /// A fresh rate-limit reading for this saved revision and Model, when known.
     fn quota(
         &self,
@@ -421,6 +439,47 @@ pub struct Outgoing {
     pub request: Request,
 }
 
+fn reasoning_origin(provider: &dyn Provider, key: &Credential) -> [String; 2] {
+    [
+        provider.id().into(),
+        key.account_id.clone().unwrap_or_default(),
+    ]
+}
+
+fn retain_reasoning(messages: &mut [Message], keep: impl Fn(Option<&[String; 2]>) -> bool) {
+    for message in messages {
+        if let Message::AssistantBlocks(blocks) | Message::UserBlocks(blocks) = message {
+            blocks.retain(|block| match block {
+                Content::Thinking { origin, .. } => keep(origin.as_ref()),
+                _ => true,
+            });
+        }
+    }
+}
+
+/// The prompt's route may differ from the responder after fallback. Keep the
+/// binding with each block through tool rounds, rewinds and journal replay.
+fn dispatch(
+    provider: &dyn Provider,
+    key: &Credential,
+    request: &mut Request,
+    delta: &mut dyn FnMut(Delta),
+    event: &mut dyn FnMut(Event),
+    interrupt: &Interrupt,
+) -> Result<Reply, TurnError> {
+    let origin = reasoning_origin(provider, key);
+    retain_reasoning(&mut request.messages, |source| {
+        source.is_none_or(|s| s == &origin)
+    });
+    let mut reply = provider.stream(request, key, delta, event, interrupt)?;
+    for block in &mut reply.content {
+        if let Content::Thinking { origin: source, .. } = block {
+            *source = Some(origin.clone());
+        }
+    }
+    Ok(reply)
+}
+
 impl Outgoing {
     fn responder(&self) -> Option<(&dyn Provider, &Credential, &str)> {
         match &self.attempts {
@@ -456,9 +515,10 @@ impl Outgoing {
                 })
                 .clone()
         });
-        provider.stream(
-            &request,
+        dispatch(
+            provider,
             credential,
+            &mut request,
             &mut |_| {},
             event,
             &interrupt.for_turn(turn),
@@ -523,9 +583,6 @@ impl Outgoing {
             messages: messages.to_vec(),
             ..self.request.clone()
         };
-        if let Some(inventory) = &self.inventory {
-            request.tools = inventory.offered(&request.model);
-        }
         // The environment occupies the second message. Keep the initial
         // plan instructions there on every request, even after approval
         // (plan-dialog-no-auto-outcomes-120x40.json, expected.requests).
@@ -540,10 +597,19 @@ impl Outgoing {
         }
         let interrupt = &interrupt.for_turn(self.turn.clone());
         if let Some(attempts) = &self.attempts {
-            return attempts.send(request, delta, event, interrupt);
+            return attempts.send(request, self.inventory.as_ref(), delta, event, interrupt);
         }
-        self.provider
-            .stream(&request, &self.credential, delta, event, interrupt)
+        if let Some(inventory) = &self.inventory {
+            request.tools = inventory.offered(&request.model);
+        }
+        dispatch(
+            &*self.provider,
+            &self.credential,
+            &mut request,
+            delta,
+            event,
+            interrupt,
+        )
     }
 }
 
@@ -1128,6 +1194,19 @@ impl Chat {
         provider: &str,
         saved: Option<(&str, Credential)>,
     ) -> Result<LoggedIn, LoginError> {
+        let changes_recipient = !self.history().is_empty()
+            && self
+                .active()
+                .is_some_and(|model| model.provider == provider)
+            && (self.combo.is_some()
+                || self
+                    .credential(provider)
+                    .ok()
+                    .flatten()
+                    .is_none_or(|(old, _)| {
+                        old.account_id.as_ref()
+                            != saved.as_ref().and_then(|(_, key)| key.account_id.as_ref())
+                    }));
         let prior = self.selected_accounts.clone();
         self.selected_accounts.retain(|(p, _, _)| p != provider);
         if let Some((label, key)) = saved {
@@ -1138,6 +1217,9 @@ impl Chat {
         if result.is_err() {
             self.selected_accounts = prior;
         } else {
+            if changes_recipient {
+                self.session.protect_transfer();
+            }
             self.combo = None;
         }
         result
@@ -1331,6 +1413,8 @@ impl Chat {
         mentioned: &Mentioned,
     ) -> Result<Outgoing, Denied> {
         let recipient = self.session.recipient()?;
+        let transfer =
+            self.session.transferring() || self.combo.as_ref().is_some_and(ComboRun::transferring);
         let attempts = self
             .combo
             .as_mut()
@@ -1344,6 +1428,10 @@ impl Chat {
             (p, c, None)
         };
         let mut messages = self.session.history().to_vec();
+        // Filter only the historical copy, before adding any blocks from this Turn.
+        if transfer {
+            retain_reasoning(&mut messages, |origin| origin.is_some());
+        }
         let attached = mentioned.attached.clone();
         let model = self
             .session

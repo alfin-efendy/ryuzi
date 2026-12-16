@@ -499,6 +499,10 @@ impl Session {
         self.gate = PromptGate::Transfer;
     }
 
+    pub fn transferring(&self) -> bool {
+        self.gate == PromptGate::Transfer
+    }
+
     /// The Session is reopened with `history`, read back from its journal: no Turn runs, and the
     /// wait for a submitted prompt stays. The Active Model is the launch's. The shell's launch
     /// keeps its own selection whatever route the journal recorded, as choosing the Model at

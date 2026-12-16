@@ -2,7 +2,7 @@
 //! An API rate window is distinct from a subscription balance or reset credit.
 use super::{http::Response, profile};
 use crate::application::{
-    chat::Credential,
+    chat::{ComboLimits, Credential},
     combo::{QuotaSnapshot, QuotaWindow},
 };
 use serde_json::{json, Value};
@@ -26,10 +26,82 @@ fn scope(provider: &str, key: &Credential) -> Option<String> {
     ))
 }
 
+const MAX_WAIT: u64 = 8 * 86400;
+type Entries = serde_json::Map<String, Value>;
+
+#[derive(Debug, Default, Clone)]
+pub(super) struct Deadlines {
+    path: Option<std::path::PathBuf>,
+    entries: std::sync::Arc<std::sync::Mutex<Entries>>,
+}
+
+pub(super) fn combo_limits(dir: std::path::PathBuf) -> Option<Box<dyn ComboLimits>> {
+    let path = dir.join("combo-limits.json");
+    let entries = profile::read_object(&path, true).unwrap_or_default();
+    Some(Box::new(Deadlines {
+        path: Some(path),
+        entries: std::sync::Mutex::new(entries).into(),
+    }))
+}
+
+fn deadline_key(provider: &str, key: &Credential, model: Option<&str>) -> Option<String> {
+    // The public free target has no account identifier, so its limits are never remembered.
+    let id = key.account_id.as_deref().filter(|id| !id.is_empty())?;
+    let revision = key.revision.as_deref().filter(|rev| !rev.is_empty())?;
+    Some(json!([provider, id, revision, model]).to_string())
+}
+
+fn active(value: &Value, at: u64) -> bool {
+    match (value["at"].as_u64(), value["reset"].as_u64()) {
+        (Some(observed), Some(reset)) => {
+            observed <= at && at < reset && reset - observed <= MAX_WAIT
+        }
+        _ => false,
+    }
+}
+
+impl ComboLimits for Deadlines {
+    fn blocked(&self, provider: &str, key: &Credential, model: &str) -> bool {
+        let at = now();
+        let entries = self.entries.lock().unwrap();
+        [None, Some(model)].into_iter().any(|scope| {
+            deadline_key(provider, key, scope)
+                .and_then(|name| entries.get(&name))
+                .is_some_and(|value| active(value, at))
+        })
+    }
+
+    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64) {
+        let Some(name) = deadline_key(provider, key, model) else {
+            return;
+        };
+        let update = |entries: &mut Entries| {
+            let at = now();
+            entries.retain(|_, value| active(value, at));
+            if reset > at {
+                let reset = reset.min(at + MAX_WAIT);
+                entries.insert(name, json!({"at":at,"reset":reset}));
+            }
+        };
+        let mut entries = self.entries.lock().unwrap();
+        if let Some(path) = &self.path {
+            if let Ok(saved) = profile::update_cache(path, update) {
+                *entries = saved;
+            }
+        } else {
+            update(&mut entries);
+        }
+    }
+}
+
 fn reset_time(provider: &str, text: &str, at: u64) -> Option<u64> {
     if provider == "anthropic" {
         let date = OffsetDateTime::parse(text, &Rfc3339).ok()?;
-        return date.unix_timestamp().try_into().ok();
+        return Some(
+            u64::try_from(date.unix_timestamp())
+                .ok()?
+                .min(at.saturating_add(MAX_WAIT)),
+        );
     }
     let mut rest = text;
     let mut seconds = 0.0;
@@ -49,26 +121,27 @@ fn reset_time(provider: &str, text: &str, at: u64) -> Option<u64> {
         seconds += value * factor;
         rest = &rest[unit.len()..];
     }
-    if seconds <= 0. || seconds > 31_536_000. {
+    if seconds <= 0. || !seconds.is_finite() {
         return None;
     }
-    at.checked_add(seconds.ceil() as u64)
+    at.checked_add((seconds.ceil() as u64).min(MAX_WAIT))
 }
 
-pub fn observe(provider: &str, key: &Credential, model: &str, response: &Response) {
-    let Some(scope) = scope(provider, key) else {
-        return;
-    };
+pub fn observe(
+    provider: &str,
+    key: &Credential,
+    model: &str,
+    response: &Response,
+) -> Option<crate::domain::turn::Limit> {
+    let scope = scope(provider, key)?;
     if !matches!(response.status, 200 | 429)
         || model.is_empty()
         || model.len() > 256
         || model.chars().any(char::is_control)
     {
-        return;
+        return None;
     }
-    let Some(dir) = profile::data_dir() else {
-        return;
-    };
+    let dir = profile::data_dir()?;
     let at = now();
     let mut windows = serde_json::Map::new();
     for kind in ["requests", "tokens", "input-tokens", "output-tokens"] {
@@ -94,8 +167,17 @@ pub fn observe(provider: &str, key: &Credential, model: &str, response: &Respons
         );
     }
     if windows.is_empty() {
-        return;
+        return None;
     }
+    let model_limit = windows
+        .values()
+        .filter(|window| response.status == 429 && blocked(window, at))
+        .filter_map(|window| window["reset"].as_u64())
+        .max()
+        .map(|reset| crate::domain::turn::Limit {
+            claim: "model".into(),
+            reset: Some(reset),
+        });
     let _ = profile::update_object(&dir.join("rate-limits.json"), |cache| {
         cache.retain(|_, row| {
             fresh(row, at)
@@ -104,7 +186,11 @@ pub fn observe(provider: &str, key: &Credential, model: &str, response: &Respons
                     .is_some_and(|w| w.values().any(|v| blocked(v, at)))
         });
         let name = format!("{scope}:{model}");
-        if let Some(previous) = cache.get(&name).and_then(|row| row["windows"].as_object()) {
+        if let Some(previous) = cache
+            .get(&name)
+            .filter(|row| row["at"].as_u64().is_some_and(|t| t <= at))
+            .and_then(|row| row["windows"].as_object())
+        {
             for (kind, reading) in previous {
                 if blocked(reading, at) && !windows.contains_key(kind) {
                     windows.insert(kind.clone(), reading.clone());
@@ -113,6 +199,7 @@ pub fn observe(provider: &str, key: &Credential, model: &str, response: &Respons
         }
         cache.insert(name, json!({"at":at,"windows":windows}));
     });
+    model_limit
 }
 
 fn blocked(window: &Value, at: u64) -> bool {
@@ -154,10 +241,10 @@ fn read(provider: &str, key: &Credential, at: u64) -> Vec<Reading> {
         let Some(model) = name.strip_prefix(&prefix) else {
             continue;
         };
-        if row["at"].as_u64().is_none_or(|t| t > at)
-            || model.chars().any(char::is_control)
-            || model.len() > 256
-        {
+        let Some(observed) = row["at"].as_u64().filter(|t| *t <= at) else {
+            continue;
+        };
+        if model.chars().any(char::is_control) || model.len() > 256 {
             continue;
         }
         for kind in ["requests", "tokens", "input-tokens", "output-tokens"] {
@@ -166,7 +253,9 @@ fn read(provider: &str, key: &Credential, at: u64) -> Vec<Reading> {
             else {
                 continue;
             };
-            let reset = window["reset"].as_u64();
+            let reset = window["reset"]
+                .as_u64()
+                .map(|t| t.min(observed.saturating_add(MAX_WAIT)));
             if (!fresh(&row, at) && !blocked(window, at))
                 || limit == 0
                 || left > limit
@@ -180,7 +269,7 @@ fn read(provider: &str, key: &Credential, at: u64) -> Vec<Reading> {
                 left,
                 limit,
                 reset,
-                age: at - row["at"].as_u64().unwrap(),
+                age: at - observed,
             });
         }
     }
@@ -234,6 +323,88 @@ pub fn report(provider: &str, label: &str, key: &Credential) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn combo_corrupt_limits_recover_and_newer_observations_win() {
+        let dir = profile::tests::Scratch::new("combo-corrupt");
+        let path = dir.0.join("combo-limits.json");
+        let mut key = Credential::api_key("unused");
+        key.account_id = Some("work".into());
+        key.revision = Some("first".into());
+        let name = deadline_key("openai", &key, None).unwrap();
+        std::fs::write(&path, "{").unwrap();
+        let cache = combo_limits(dir.0.clone()).unwrap();
+        assert!(!cache.blocked("openai", &key, "alpha"));
+        cache.remember("openai", &key, None, now() + 3_153_600_000);
+        assert!(combo_limits(dir.0.clone())
+            .unwrap()
+            .blocked("openai", &key, "alpha"));
+        let read = || profile::read_object(&path, false).unwrap()[&name].clone();
+        let entry = read();
+        let at = entry["at"].as_u64().unwrap();
+        assert_eq!(entry["reset"], at + 8 * 86400);
+        assert!(!active(&entry, at - 1));
+        let sooner = now() + 60;
+        cache.remember("openai", &key, None, sooner);
+        assert_eq!(read()["reset"], sooner);
+    }
+
+    #[test]
+    fn combo_memory_is_local_and_public_limits_are_not_saved() {
+        use crate::adapters::output::credentials::Memory;
+        use crate::application::chat::CredentialStore;
+        let store = Memory::default();
+        let cache = store.combo_limits().unwrap();
+        let mut key = Credential::api_key("synthetic-key");
+        cache.remember("opencode-free", &key, None, now() + 30);
+        assert!(!cache.blocked("opencode-free", &key, "one"));
+        key.account_id = Some("work".into());
+        key.revision = Some("rev".into());
+        cache.remember("anthropic", &key, None, now() + 30);
+        assert!(store
+            .combo_limits()
+            .unwrap()
+            .blocked("anthropic", &key, "one"));
+        assert!(!Memory::default()
+            .combo_limits()
+            .unwrap()
+            .blocked("anthropic", &key, "one"));
+        assert_eq!(
+            reset_time("anthropic", "2199-01-01T00:00:00Z", 1),
+            Some(1 + MAX_WAIT)
+        );
+    }
+
+    #[test]
+    fn combo_concurrent_deadlines_merge_without_crossing_account_or_revision() {
+        let dir = profile::tests::Scratch::new("combo-deadlines");
+        let mut key = Credential::api_key("unused");
+        key.account_id = Some("work".into());
+        key.revision = Some("first".into());
+        let reset = now() + 300;
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for provider in ["openai", "anthropic"] {
+                let cache = combo_limits(dir.0.clone()).unwrap();
+                let key = &key;
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    barrier.wait();
+                    cache.remember(provider, key, None, reset);
+                });
+            }
+        });
+        let cache = combo_limits(dir.0.clone()).unwrap();
+        assert!(cache.blocked("openai", &key, "first"));
+        assert!(cache.blocked("openai", &key, "another"));
+        assert!(cache.blocked("anthropic", &key, "first"));
+        assert!(!cache.blocked("antigravity", &key, "first"));
+        key.revision = Some("replacement".into());
+        assert!(!cache.blocked("openai", &key, "first"));
+        key.revision = Some("first".into());
+        key.account_id = Some("other".into());
+        assert!(!cache.blocked("openai", &key, "first"));
+    }
+
     #[test]
     fn provider_reset_formats_are_distinct_and_invalid_dates_are_unknown() {
         assert_eq!(reset_time("openai", "1m2s500ms", 3), Some(66));

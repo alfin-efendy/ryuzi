@@ -744,6 +744,44 @@ mod skill {
 }
 
 #[test]
+fn environment_key_returns_signed_thinking_with_the_tool_call() {
+    let run = ToolRun::new(&["-p", "read"], &Setup::default(), |_| {
+        let script = tool_use_script("msg_read", "read", "Read", r#"{"file_path":"absent"}"#)
+            .replace(r#""index":0"#, r#""index":1"#);
+        let thinking = concat!(
+            "event: content_block_start\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\n",
+            "event: content_block_delta\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Hmm.\"}}\n\n",
+            "event: content_block_delta\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2ln\"}}\n\n",
+            "event: content_block_stop\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+        );
+        vec![script.replacen(
+            "event: content_block_start",
+            &format!("{thinking}event: content_block_start"),
+            1,
+        )]
+    });
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let bodies = run.bodies();
+    assert_eq!(bodies.len(), 2);
+    let blocks = bodies[1]["messages"]
+        .array()
+        .iter()
+        .find(|message| message["role"].str() == "assistant")
+        .unwrap()["content"]
+        .array();
+    assert_eq!(
+        blocks[0],
+        Json::parse(r#"{"type":"thinking","thinking":"Hmm.","signature":"c2ln"}"#)
+    );
+    assert_eq!(blocks[1]["id"].str(), "read");
+    assert_eq!(run.tool_results(1)[0]["tool_use_id"].str(), "read");
+}
+
+#[test]
 fn tool_search_print() {
     let run = ToolRun::new(&["-p", "find tools"], &Setup::default(), |_| {
         vec![

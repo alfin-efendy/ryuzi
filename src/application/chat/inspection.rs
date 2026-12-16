@@ -37,18 +37,23 @@ pub struct Counts {
 
 impl Chat {
     pub fn inspection(&self) -> Result<Inspection, Denied> {
-        let provider = match self.active() {
-            None => None,
-            Some(_) if self.combo.is_some() && self.history().is_empty() => None,
+        let (provider, messages) = match self.active() {
+            None => (None, self.history().to_vec()),
+            Some(_) if self.combo.is_some() && self.history().is_empty() => (None, Vec::new()),
             Some(_) => {
                 let helper = self.history_request(self.session.context_model()?)?;
-                Some((helper.provider, helper.credential))
+                let mut messages = helper.request.messages;
+                let origin = super::reasoning_origin(&*helper.provider, &helper.credential);
+                super::retain_reasoning(&mut messages, |source| {
+                    source.is_none_or(|s| s == &origin)
+                });
+                (Some((helper.provider, helper.credential)), messages)
             }
         };
         Ok(Inspection {
             provider,
             model: self.model_id().unwrap_or_default().to_owned(),
-            messages: self.history().to_vec(),
+            messages,
             system: self
                 .context
                 .system

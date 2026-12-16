@@ -129,31 +129,37 @@ impl Provider for Antigravity {
         self.effort
             .level(Self::ID, &request.model)
             .map_err(TurnError::Invalid)?;
-        let key = Protected::open()
-            .plan_key(Self::ID, credential, interrupt)
-            .map_err(TurnError::Invalid)?;
-        if interrupt.is_set() {
-            return Err(TurnError::Interrupted);
-        }
-        let project = project_for(&key, interrupt).map_err(|error| {
-            if interrupt.is_set() {
-                TurnError::Interrupted
-            } else {
-                TurnError::Invalid(error)
-            }
-        })?;
-        let seed = key.account_id.clone().unwrap_or_default();
-        send(
-            &Call {
-                endpoint: &self.endpoint,
-                token: key.secret(),
-                project: &project,
-                seed: &seed,
-                request,
-            },
+        Protected::open().subscription(
+            Self::ID,
+            credential,
             delta,
             event,
             interrupt,
+            |key, delta, event| {
+                let project = request_project(key, interrupt).map_err(|error| match error {
+                    TurnError::Answered(a) if !key.combo && a.status == 403 => {
+                        TurnError::Invalid("loadCodeAssist failed (HTTP 403).".into())
+                    }
+                    other => other,
+                })?;
+                let seed = format!(
+                    "{}:{}",
+                    key.account_id.as_deref().unwrap_or_default(),
+                    key.revision.as_deref().unwrap_or_default()
+                );
+                send(
+                    &Call {
+                        endpoint: &self.endpoint,
+                        token: key.secret(),
+                        project: &project,
+                        seed: &seed,
+                        request,
+                    },
+                    delta,
+                    event,
+                    interrupt,
+                )
+            },
         )
     }
 }
@@ -278,6 +284,7 @@ fn exchange(
                 return Err(answered(response, request_id, token));
             }
             let mut state = Stream::new(sent, &request.model, request_id);
+            state.seed = seed.to_string();
             if streaming {
                 let result = read_events(response.body(), |data| {
                     if interrupt.is_set() {
@@ -339,7 +346,7 @@ const APPEAL_URL: &str = "https://antigravity.google.com/appeal";
 /// reason in `error.details` and may put the unlock/appeal link in the same
 /// body; only https links on Google hosts are surfaced. The sign-in is still
 /// valid, so this is not a token or project failure.
-fn account_refusal(json: &Value) -> Option<String> {
+fn account_challenge(json: &Value) -> Option<Challenge> {
     let error = &json["error"];
     let message = error["message"].as_str().unwrap_or("");
     let lowered = message.to_ascii_lowercase();
@@ -356,10 +363,24 @@ fn account_refusal(json: &Value) -> Option<String> {
         || lowered.contains("this service has been disabled in this account for violation");
     let verify = !banned
         && (has_reason("VALIDATION_REQUIRED")
-            || lowered.contains("verify your account to continue"));
-    if !banned && !verify {
-        return None;
+            || (matches!(error["status"].as_str(), None | Some("PERMISSION_DENIED"))
+                && lowered.contains("verify your account to continue")));
+    if verify {
+        Some(Challenge::Verify)
+    } else if banned {
+        Some(Challenge::Disabled)
+    } else {
+        None
     }
+}
+
+enum Challenge {
+    Verify,
+    Disabled,
+}
+
+fn account_refusal(json: &Value) -> Option<String> {
+    let banned = matches!(account_challenge(json)?, Challenge::Disabled);
     let link = account_link(json);
     let body = if banned {
         "Antigravity disabled this Google account for a Terms of Service violation. The sign-in is valid; inference is blocked until Google restores the account."
@@ -437,13 +458,19 @@ fn catalog_failure(status: u16, json: &Value, what: &str) -> String {
     }
 }
 
-fn answered(response: http::Response, request_id: Option<String>, token: &str) -> TurnError {
+pub(super) fn answered(
+    response: http::Response,
+    request_id: Option<String>,
+    token: &str,
+) -> TurnError {
     let status = response.status;
     let retry_after = response.header("retry-after").map(str::to_owned);
     let should_retry = response.header("x-should-retry").map(str::to_owned);
     let mut text = String::new();
     let _ = response.body().take(64 * 1024).read_to_string(&mut text);
     let json: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let account_refused = (status == 401 && json["error"]["status"] == "UNAUTHENTICATED")
+        || (status == 403 && matches!(account_challenge(&json), Some(Challenge::Verify)));
     let message = if status == 403 {
         account_refusal(&json)
     } else {
@@ -459,6 +486,7 @@ fn answered(response: http::Response, request_id: Option<String>, token: &str) -
     let kind = json["error"]["status"].as_str().map(str::to_owned);
     let mut answer = Answer {
         status,
+        account_refused,
         request_id,
         retry_after,
         should_retry,
@@ -767,6 +795,10 @@ fn thought_signatures() -> &'static std::sync::Mutex<HashMap<String, String>> {
     SIGNATURES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn signature_key(seed: &str, model: &str, call_id: &str) -> String {
+    json!([seed, model, call_id]).to_string()
+}
+
 fn store_signature(call_id: &str, signature: &str) {
     if let Ok(mut guard) = thought_signatures().lock() {
         guard.insert(call_id.to_owned(), signature.to_owned());
@@ -857,9 +889,11 @@ fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &
                                 function_call["id"] = json!(call.id);
                             }
                             let mut part = json!({"functionCall": function_call});
-                            let signature = cached_signature(&call.id).or_else(|| {
-                                first_call.then(|| DEFAULT_THINKING_SIGNATURE.to_owned())
-                            });
+                            let signature =
+                                cached_signature(&signature_key(seed, &request.model, &call.id))
+                                    .or_else(|| {
+                                        first_call.then(|| DEFAULT_THINKING_SIGNATURE.to_owned())
+                                    });
                             first_call = false;
                             if let Some(signature) = signature {
                                 part["thoughtSignature"] = json!(signature);
@@ -1041,6 +1075,7 @@ struct Stream {
     calls: Vec<CallBuf>,
     pending_signature: Option<String>,
     used_ids: HashSet<String>,
+    seed: String,
 }
 
 impl Stream {
@@ -1064,6 +1099,7 @@ impl Stream {
             calls: Vec::new(),
             pending_signature: None,
             used_ids: HashSet::new(),
+            seed: String::new(),
         }
     }
 
@@ -1098,6 +1134,7 @@ impl Stream {
         delta(Delta::BlockEnd);
         self.content.push(Content::Thinking {
             thinking: thinking.clone(),
+            origin: None,
             signature: String::new(),
         });
         event(Event::Block(Box::new(self.part(Block::Thinking {
@@ -1317,7 +1354,7 @@ impl Stream {
             stop_reason = "tool_use".into();
             let tool = call.tool;
             if let Some(signature) = &call.signature {
-                store_signature(&tool.id, signature);
+                store_signature(&signature_key(&self.seed, &self.model, &tool.id), signature);
             }
             delta(Delta::ToolStart(tool.name.clone()));
             delta(Delta::ToolUse(tool.clone()));
@@ -1384,15 +1421,21 @@ fn default_tier(data: &Value) -> String {
 
 /// `loadCodeAssist`: the project and default tier for this token. An empty
 /// project in an `Ok` is the server's answer, not a transport failure.
-pub(super) fn load_project(
+fn load_project(token: &str, interrupt: Option<&Interrupt>) -> Result<(String, String), TurnError> {
+    let endpoint = Endpoint::parse(LOAD_BASE_URL)
+        .ok_or_else(|| TurnError::Invalid("Invalid loadCodeAssist endpoint.".into()))?;
+    load_project_at(&endpoint, token, interrupt)
+}
+
+fn load_project_at(
+    endpoint: &Endpoint,
     token: &str,
     interrupt: Option<&Interrupt>,
-) -> Result<(String, String), String> {
-    let endpoint = Endpoint::parse(LOAD_BASE_URL).ok_or("Invalid loadCodeAssist endpoint.")?;
+) -> Result<(String, String), TurnError> {
     let authorization = format!("Bearer {token}");
     let body = json!({"metadata": client_metadata()}).to_string();
     let response = discovery_post(
-        &endpoint,
+        endpoint,
         "/v1internal:loadCodeAssist",
         &[
             ("Authorization", authorization.as_str()),
@@ -1403,17 +1446,27 @@ pub(super) fn load_project(
         body.as_bytes(),
         interrupt,
     )
-    .map_err(|error| format!("{error:?}"))?;
-    if response.status != 200 {
-        return Err(format!("loadCodeAssist failed (HTTP {}).", response.status));
+    .map_err(|error| TurnError::Invalid(format!("{error:?}")))?;
+    let status = response.status;
+    if status != 200 {
+        if matches!(status, 401 | 403) {
+            let error = answered(response, None, token);
+            if status == 401 || matches!(&error, TurnError::Answered(a) if a.account_refused) {
+                return Err(error);
+            }
+        }
+        return Err(TurnError::Invalid(format!(
+            "loadCodeAssist failed (HTTP {status})."
+        )));
     }
+    let invalid = || TurnError::Invalid("Invalid loadCodeAssist reply.".into());
     let mut text = String::new();
     response
         .body()
         .take(1024 * 1024)
         .read_to_string(&mut text)
-        .map_err(|_| "Invalid loadCodeAssist reply.".to_owned())?;
-    let data: Value = serde_json::from_str(&text).map_err(|_| "Invalid loadCodeAssist reply.")?;
+        .map_err(|_| invalid())?;
+    let data: Value = serde_json::from_str(&text).map_err(|_| invalid())?;
     Ok((project_from(&data), default_tier(&data)))
 }
 
@@ -1524,8 +1577,16 @@ pub(super) fn bootstrap(grant: &mut Value, stop: &Interrupt) -> Result<(), Strin
 /// recovered project against that same grant so a replacement account cannot
 /// inherit a process-local lookup from another revision.
 pub(super) fn project_for(key: &Credential, stop: &Interrupt) -> Result<String, String> {
+    request_project(key, stop).map_err(|error| match error {
+        TurnError::Answered(a) => format!("loadCodeAssist failed (HTTP {}).", a.status),
+        TurnError::Invalid(message) => message,
+        _ => "Cancelled.".into(),
+    })
+}
+
+fn request_project(key: &Credential, stop: &Interrupt) -> Result<String, TurnError> {
     if stop.is_set() {
-        return Err("Cancelled.".into());
+        return Err(TurnError::Interrupted);
     }
     if let Some(project) = key
         .authorization
@@ -1536,18 +1597,24 @@ pub(super) fn project_for(key: &Credential, stop: &Interrupt) -> Result<String, 
     {
         return Ok(project.to_owned());
     }
-    let (project, _) = load_project(key.secret(), Some(stop))?;
+    let (project, _) = load_project(key.secret(), Some(stop)).map_err(|error| {
+        if stop.is_set() {
+            TurnError::Interrupted
+        } else {
+            error
+        }
+    })?;
     if stop.is_set() {
-        return Err("Cancelled.".into());
+        return Err(TurnError::Interrupted);
     }
     if project.is_empty() {
-        return Err("Antigravity account has no project yet. Sign in again or run ryuzi auth models antigravity --refresh.".into());
+        return Err(TurnError::Invalid("Antigravity account has no project yet. Sign in again or run ryuzi auth models antigravity --refresh.".into()));
     }
     Protected::open()
         .update_authorization(Antigravity::ID, key, |grant| {
             grant.insert("project_id".into(), json!(project));
         })
-        .map_err(|e| e.0)?;
+        .map_err(|e| TurnError::Invalid(e.0))?;
     Ok(project)
 }
 
@@ -1835,7 +1902,7 @@ mod tests {
     }
 
     #[test]
-    fn envelope_carries_project_identity_and_tool_results() {
+    fn combo_envelope_carries_project_identity_and_tool_results() {
         let call = ToolUse {
             id: "call_1".into(),
             name: "Read".into(),
@@ -1853,13 +1920,17 @@ mod tests {
                 },
             )]),
         ];
-        let body: Value = serde_json::from_str(&build_body(
-            &request(messages, Vec::new()),
-            None,
-            "proj-1",
-            "acct-1",
-        ))
-        .unwrap();
+        let request = request(messages, Vec::new());
+        store_signature(
+            &signature_key("foreign", &request.model, "call_1"),
+            "foreign-signature",
+        );
+        store_signature(
+            &signature_key("acct-1", "another-model", "call_1"),
+            "another-signature",
+        );
+        let body: Value =
+            serde_json::from_str(&build_body(&request, None, "proj-1", "acct-1")).unwrap();
         assert_eq!(body["project"], "proj-1");
         assert_eq!(body["userAgent"], "antigravity");
         assert!(body["requestId"].as_str().unwrap().starts_with("agent/"));
@@ -2135,7 +2206,15 @@ mod tests {
         };
         assert_eq!(call.name, "Read");
         assert_eq!(call.input["path"], "Cargo.toml");
-        assert_eq!(cached_signature(&call.id).as_deref(), Some("sig-1"));
+        assert_eq!(
+            cached_signature(&signature_key(
+                "acct-1",
+                "gemini-3.1-pro-low(low)",
+                &call.id
+            ))
+            .as_deref(),
+            Some("sig-1")
+        );
         assert_eq!(worker.join().unwrap().len(), 1);
     }
 
@@ -2237,6 +2316,83 @@ mod tests {
             notice.contains("https://antigravity.google.com/appeal"),
             "{notice}"
         );
+    }
+
+    #[test]
+    fn combo_project_refreshes_once_then_classifies_verification() {
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![
+            (
+                "401 Unauthorized",
+                "application/json",
+                json!({"error":{"status":"UNAUTHENTICATED"}}).to_string(),
+            ),
+            (
+                "403 Forbidden",
+                "application/json",
+                json!({"error":{"details":[{
+                    "domain":"cloudcode-pa.googleapis.com","reason":"VALIDATION_REQUIRED"
+                }]}})
+                .to_string(),
+            ),
+        ]);
+        let stop = Interrupt::default();
+        let mut loads = 0;
+        let result = super::super::credentials::send_authorized(
+            true,
+            |rejected| {
+                loads += 1;
+                Ok((
+                    Credential::api_key(if rejected.is_some() { "fresh" } else { "old" }),
+                    false,
+                ))
+            },
+            |key, _, _| load_project_at(&endpoint, key.secret(), Some(&stop)),
+            &mut |_| {},
+            &mut |_| {},
+            &stop,
+        );
+        assert_eq!(loads, 2);
+        assert!(
+            matches!(result, Err(TurnError::Answered(a)) if a.status == 403 && a.account_refused)
+        );
+        let calls = worker.join().unwrap();
+        assert!(calls[0].head.contains("Bearer old"));
+        assert!(calls[1].head.contains("Bearer fresh"));
+    }
+
+    #[test]
+    fn combo_verification_is_distinct_from_a_generic_403() {
+        for (words, refused, expected) in [
+            (
+                "Verify your account to continue.",
+                true,
+                "Google requires this Antigravity account to be verified before it can be used.",
+            ),
+            ("Permission denied", false, "Permission denied"),
+        ] {
+            let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
+                "403 Forbidden",
+                "application/json",
+                json!({"error":{"message":words}}).to_string(),
+            )]);
+            let error = send(
+                &Call {
+                    endpoint: &endpoint,
+                    token: "synthetic",
+                    project: "proj-1",
+                    seed: "account",
+                    request: &request(vec![Message::User("prompt".into())], Vec::new()),
+                },
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+            .unwrap_err();
+            assert!(
+                matches!(error, TurnError::Answered(a) if a.account_refused == refused && a.message == expected)
+            );
+            assert_eq!(worker.join().unwrap().len(), 1);
+        }
     }
 
     #[test]

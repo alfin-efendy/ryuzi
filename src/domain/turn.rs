@@ -330,6 +330,8 @@ pub enum TurnError {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Answer {
     pub status: u16,
+    /// The adapter confirmed that the account itself cannot serve this request.
+    pub account_refused: bool,
     /// The error's message, or the response's body when it names none.
     pub message: String,
     /// The error's type, as the body names it.

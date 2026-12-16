@@ -490,8 +490,13 @@ fn dispatch(
     event: &mut dyn FnMut(Event),
     interrupt: &Interrupt,
 ) -> Result<Reply, TurnError> {
+    let mut notice = |delta| {
+        if let Delta::AccountRefused(line) = delta {
+            cli::report(line);
+        }
+    };
     let Some(model) = fallback else {
-        return outgoing.continue_with(messages, &mut |_| {}, event, interrupt);
+        return outgoing.continue_with(messages, &mut notice, event, interrupt);
     };
     let started = std::cell::Cell::new(false);
     let result = outgoing.continue_with(
@@ -500,6 +505,7 @@ fn dispatch(
             if !matches!(delta, Delta::Retry(_) | Delta::Resent) {
                 started.set(true);
             }
+            notice(delta);
         },
         &mut |e| {
             if !matches!(e, Event::Retry(_)) {

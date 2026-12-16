@@ -6294,6 +6294,7 @@ impl Conversation {
                 Event::Delta(Delta::Retry(retrying)) => {
                     running.wait = Some(Wait::new(&retrying, now));
                 }
+                Event::Delta(Delta::AccountRefused(line)) => transcript.push(Entry::Notice(line)),
                 Event::Delta(Delta::Resent) => running.wait = None,
                 Event::Collect(_) | Event::Plan(..) | Event::Ask(..)
                     if running.cancel.stopped() =>
@@ -8667,6 +8668,58 @@ mod tests {
     use crate::application::combo::QuotaWindow;
     use crate::domain::permission::Ask;
     use std::path::PathBuf;
+
+    #[test]
+    fn combo_shell_keeps_one_refusal_notice_after_an_answer() {
+        use crate::adapters::output::recording::Recording;
+        use crate::application::combo::parse_combos;
+        let (first, gate) = Recording::new("openai", "OpenAI", &["one"], Some("one")).scripted(
+            vec![],
+            Some(TurnError::Answered(Box::new(turn::Answer {
+                status: 403,
+                account_refused: true,
+                message: "Verify your account\nto continue.".into(),
+                ..Default::default()
+            }))),
+        );
+        drop(gate);
+        let first = first.shared();
+        let second = Recording::new("anthropic", "Anthropic", &["two"], Some("two"))
+            .replying(&["done"])
+            .shared();
+        let mut chat = Chat::new(
+            vec![first.clone(), second.clone()],
+            Box::new(Memory::default()),
+        );
+        let settings = serde_json::json!({"combos":{"team":{"strategy":"priority","targets":[
+            {"provider":"openai","account":"a","model":"one"},
+            {"provider":"anthropic","account":"b","model":"two"}
+        ]}}});
+        let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
+        let mut key = Credential::api_key("a");
+        key.account_label = Some("office".into());
+        chat.select_combo(combo, vec![key, Credential::api_key("b")])
+            .unwrap();
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        let now = Instant::now();
+        let mut transcript = Vec::new();
+        view.submit("hello".into(), now, &mut transcript);
+        while view.turn_running() {
+            assert!(now.elapsed() < Duration::from_secs(5));
+            view.poll(now, &mut transcript, &mut Default::default(), false);
+            thread::yield_now();
+        }
+        assert_eq!(first.keys(), ["a"]);
+        assert_eq!(second.keys(), ["b"]);
+        assert_eq!(
+            transcript
+                .iter()
+                .filter(|entry| matches!(entry, Entry::Notice(line)
+            if line == "OpenAI account office refused: Verify your account to continue."))
+                .count(),
+            1
+        );
+    }
 
     fn usage_panel() -> Conversation {
         let chat = Chat::new(Vec::new(), Box::new(Memory::default()));

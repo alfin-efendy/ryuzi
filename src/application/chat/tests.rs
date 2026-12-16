@@ -1396,6 +1396,410 @@ fn auth_logout_finds_the_active_provider_as_a_launch_would() {
 }
 
 #[test]
+fn combo_only_moves_on_a_confirmed_account_refusal_before_content() {
+    use crate::application::combo::parse_combos;
+    use crate::domain::turn::Answer;
+    for (status, confirmed, partial, words) in [
+        (403, true, false, "Verify your account to continue."),
+        (403, true, false, "Sign-in has been revoked."),
+        (401, true, false, "Still unauthorized"),
+        (400, true, false, "invalid_grant"),
+        (401, false, false, "Unauthenticated"),
+        (403, false, false, "Permission denied"),
+        (403, true, true, "Sign-in has been revoked."),
+        (400, false, false, "Invalid request"),
+        (0, false, false, "Missing configuration"),
+        (0, false, false, "Temporary refresh failure"),
+    ] {
+        let failure = if status == 0 {
+            TurnError::Invalid(words.into())
+        } else {
+            TurnError::Answered(Box::new(Answer {
+                status,
+                account_refused: confirmed,
+                message: words.into(),
+                ..Default::default()
+            }))
+        };
+        let (first, gate) = Recording::new("openai", "OpenAI", &["one"], Some("one")).scripted(
+            if partial {
+                vec![Delta::Text("partial".into())]
+            } else {
+                vec![]
+            },
+            Some(failure),
+        );
+        drop(gate);
+        let first = first.shared();
+        let second = fixture().anthropic;
+        let mut chat = Chat::new(
+            vec![first.clone(), second.clone()],
+            Box::new(Memory::default()),
+        );
+        let settings = serde_json::json!({"combos":{"team":{"strategy":"priority","targets":[
+            {"provider":"openai","account":"a","model":"one"},
+            {"provider":"anthropic","account":"b","model":"anthropic-default"}
+        ]}}});
+        let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
+        let mut key = Credential::api_key("a");
+        key.account_label = Some("office".into());
+        chat.select_combo(combo, vec![key, Credential::api_key("b")])
+            .unwrap();
+        let attachment = context::Attachment {
+            path: "example.txt".into(),
+            reading: context::Reading::Whole,
+            numbered: "1  synthetic".into(),
+        };
+        let mentioned = Mentioned {
+            attached: vec![attachment],
+            ..Default::default()
+        };
+        let outgoing = chat.submit_with("prompt", &mentioned).unwrap();
+        let mut notices = Vec::new();
+        let result = outgoing.run(
+            &mut |part| {
+                if let Delta::AccountRefused(line) = part {
+                    notices.push(line);
+                }
+            },
+            &Interrupt::default(),
+        );
+        assert_eq!(first.keys(), ["a"]);
+        if confirmed && !partial {
+            assert_eq!(result.unwrap().model, "anthropic-default");
+            assert_eq!(second.keys(), ["b"]);
+            assert_eq!(second.requests()[0].messages, first.requests()[0].messages);
+            assert_eq!(notices, [format!("OpenAI account office refused: {words}")]);
+        } else {
+            assert!(result.is_err());
+            assert!(second.keys().is_empty());
+            assert!(notices.is_empty());
+        }
+    }
+}
+
+#[test]
+fn combo_history_only_uses_the_approved_prefix_and_strips_foreign_thinking() {
+    use crate::application::combo::parse_combos;
+    use crate::domain::action::ToolResult;
+    use crate::domain::turn::Answer;
+    for adjacent in [false, true] {
+        let error = TurnError::Answered(Box::new(Answer {
+            status: 403,
+            account_refused: true,
+            message: "Verify your account to continue.".into(),
+            ..Default::default()
+        }));
+        let (mock, gate) = Recording::new("openai", "OpenAI", &["one", "two"], Some("one"))
+            .turns(vec![vec![Content::Text("ok".into())]])
+            .scripted(vec![], Some(error));
+        drop(gate);
+        let mock = mock.shared();
+        let other = fixture().anthropic;
+        let mut chat = Chat::new(
+            vec![mock.clone(), other.clone()],
+            Box::new(Memory::default()),
+        );
+        let mut settings = serde_json::json!({"combos":{"team":{"strategy":"priority","targets":[
+            {"provider":"openai","account":"work","model":"one"},
+            {"provider":"openai","account":"work","model":"two"},
+            {"provider":"anthropic","account":"other","model":"third"}
+        ]}}});
+        let mut keys = ["work", "work", "other"].map(Credential::api_key);
+        if !adjacent {
+            settings["combos"]["team"]["targets"]
+                .as_array_mut()
+                .unwrap()
+                .swap(1, 2);
+            keys.swap(1, 2);
+        }
+        let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
+        chat.select_combo(combo, keys.to_vec()).unwrap();
+        run(&chat.submit("first").unwrap());
+        let thinking = Content::Thinking {
+            thinking: "private".into(),
+            origin: Some(["anthropic".into(), "other".into()]),
+            signature: "opaque".into(),
+        };
+        let call = Content::ToolUse(ToolUse {
+            id: "call".into(),
+            name: "Read".into(),
+            input: Default::default(),
+        });
+        let result = Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
+            "call", "data", None,
+        ))]);
+        chat.finish_with(vec![
+            Message::AssistantBlocks(vec![thinking, call.clone()]),
+            result.clone(),
+            assistant("ok"),
+        ]);
+        let next = chat.submit("next").unwrap();
+        let reply = next.run(&mut |_| {}, &Interrupt::default());
+        assert!(other.keys().is_empty());
+        let requests = mock.requests();
+        assert_eq!(requests.len(), if adjacent { 3 } else { 2 });
+        assert_eq!(
+            requests[1].messages[1],
+            Message::AssistantBlocks(vec![call.clone()])
+        );
+        if adjacent {
+            assert_eq!(reply.unwrap().model, "two");
+            assert_eq!(
+                requests[2].messages,
+                [
+                    user("first"),
+                    Message::AssistantBlocks(vec![call]),
+                    result,
+                    assistant("ok"),
+                    user("next")
+                ]
+            );
+        } else {
+            assert!(reply.is_err());
+        }
+    }
+}
+
+#[test]
+fn combo_resume_checks_each_reasoning_origin_after_consent() {
+    use crate::application::combo::parse_combos;
+    use crate::domain::journal::{reopen, Record};
+    let settings = serde_json::json!({"combos":{"team":{"strategy":"priority","targets":[
+        {"provider":"openai","account":"work","model":"one"}
+    ]}}});
+    let mock = Recording::new("openai", "OpenAI", &["one"], Some("one"))
+        .turns(vec![vec![
+            Content::Thinking {
+                thinking: "new".into(),
+                signature: "signed".into(),
+                origin: None,
+            },
+            Content::Text("reply".into()),
+        ]])
+        .shared();
+    let mut chat = Chat::new(vec![mock.clone()], Box::new(Memory::default()));
+    let mut key = Credential::api_key("synthetic");
+    key.account_id = Some("work".into());
+    key.revision = Some("r1".into());
+    chat.select_combo(
+        parse_combos(&settings).unwrap().remove("team").unwrap(),
+        vec![key],
+    )
+    .unwrap();
+    let thinking = |provider: &str, account: &str| Content::Thinking {
+        thinking: "private".into(),
+        signature: "opaque".into(),
+        origin: Some([provider.into(), account.into()]),
+    };
+    let own = thinking("openai", "work");
+    let text = Content::Text("visible".into());
+    let reopened = reopen(vec![
+        Record::Prompt {
+            message: user("earlier"),
+            model: "openai::one".into(),
+        },
+        Record::Message(Message::AssistantBlocks(vec![own.clone(), text.clone()])),
+        Record::Prompt {
+            message: user("last"),
+            model: "anthropic::two".into(),
+        },
+        Record::Message(Message::AssistantBlocks(vec![
+            thinking("anthropic", "work"),
+            thinking("openai", "home"),
+            legacy_thinking(),
+            text.clone(),
+        ])),
+    ]);
+    chat.restore_journal(&reopened);
+    chat.reset_combo();
+    assert!(matches!(
+        chat.submit("next"),
+        Err(Denied::OtherProvider { .. })
+    ));
+    assert!(mock.requests().is_empty());
+    chat.answer_combo(true);
+    let reply = chat
+        .submit("next")
+        .unwrap()
+        .run(&mut |_| {}, &Interrupt::default())
+        .unwrap();
+    assert_eq!(
+        mock.requests()[0].messages,
+        [
+            user("earlier"),
+            Message::AssistantBlocks(vec![own, text.clone()]),
+            user("last"),
+            Message::AssistantBlocks(vec![text]),
+            user("next"),
+        ]
+    );
+    assert!(
+        matches!(&reply.content[0], Content::Thinking { origin: Some([provider,id]), .. } if provider == "openai" && id == "work")
+    );
+}
+
+fn legacy_thinking() -> Content {
+    Content::Thinking {
+        thinking: "private".into(),
+        signature: "signed".into(),
+        origin: None,
+    }
+}
+
+#[test]
+fn subscription_reasoning_survives_revision_changes_but_not_account_changes() {
+    let text = Content::Text("visible".into());
+    let mock = Recording::new("anthropic", "Anthropic", &["one"], Some("one"))
+        .turns(vec![vec![legacy_thinking(), text.clone()]])
+        .shared();
+    let mut chat = Chat::new(vec![mock.clone()], Box::new(Memory::default()));
+    let plan = |id: &str, revision: &str| {
+        let mut key = Credential::oauth(
+            serde_json::json!({"plan_provider":"anthropic", "access_token":revision}),
+            Some(id.into()),
+        )
+        .unwrap();
+        key.revision = Some(revision.into());
+        key
+    };
+    chat.select_account("anthropic", "work", plan("work", "r1"))
+        .unwrap();
+    let reply = chat
+        .submit("first")
+        .unwrap()
+        .run(&mut |_| {}, &Interrupt::default())
+        .unwrap();
+    let original = Message::AssistantBlocks(reply.content);
+    chat.finish_with(vec![original.clone()]);
+    chat.select_account("anthropic", "work", plan("work", "r2"))
+        .unwrap();
+    exchange(&mut chat, "second").unwrap();
+    assert_eq!(mock.requests()[1].messages[1], original);
+    chat.select_account("anthropic", "home", plan("home", "r2"))
+        .unwrap();
+    exchange(&mut chat, "third").unwrap();
+    assert_eq!(
+        mock.requests()[2].messages[1],
+        Message::AssistantBlocks(vec![text])
+    );
+    assert_eq!(chat.history()[1], original);
+    let count = |chat: &Chat| {
+        chat.inspection()
+            .unwrap()
+            .count(Vec::new(), &Interrupt::default())
+            .unwrap()
+            .messages
+    };
+    let filtered = count(&chat);
+    let mut visible = chat.history().to_vec();
+    visible[1] = mock.requests()[2].messages[1].clone();
+    chat.restore(visible);
+    assert_eq!(filtered, count(&chat));
+}
+
+#[test]
+fn legacy_reasoning_is_kept_on_resume_and_omitted_on_a_consented_transfer() {
+    use crate::domain::journal::{reopen, Record};
+    let text = Content::Text("visible".into());
+    let original = Message::AssistantBlocks(vec![legacy_thinking(), text.clone()]);
+    let reopened = reopen(vec![
+        Record::Prompt {
+            message: user("earlier"),
+            model: "anthropic::anthropic-default".into(),
+        },
+        Record::Message(original.clone()),
+    ]);
+    for destination in ["work", "home", "openai"] {
+        let mut f = fixture();
+        let mut key = Credential::api_key(ANTHROPIC_KEY);
+        key.account_id = Some("work".into());
+        f.chat.select_account("anthropic", "work", key).unwrap();
+        f.chat.login("openai").unwrap();
+        f.chat.restore_journal(&reopened);
+        if destination == "openai" {
+            assert!(matches!(
+                f.chat.choose("openai::openai-default"),
+                Ok(Choice::Confirm(_))
+            ));
+            f.chat.confirm().unwrap();
+        } else if destination == "home" {
+            let mut key = Credential::api_key("second");
+            key.account_id = Some("home".into());
+            f.chat.select_account("anthropic", "home", key).unwrap();
+        }
+        exchange(&mut f.chat, "next").unwrap();
+        let receiver = if destination == "openai" {
+            &f.openai
+        } else {
+            &f.anthropic
+        };
+        if destination != "work" {
+            assert_eq!(
+                receiver.requests()[0].messages[1],
+                Message::AssistantBlocks(vec![text.clone()])
+            );
+        } else {
+            assert_eq!(f.anthropic.requests()[0].messages[1], original);
+        }
+        assert_eq!(f.chat.history()[1], original);
+    }
+}
+
+#[test]
+fn combo_saved_limits_keep_the_history_gate_for_every_strategy() {
+    use crate::application::combo::parse_combos;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let until = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 300;
+    for strategy in [
+        "priority",
+        "weighted",
+        "round-robin",
+        "quota-share",
+        "quota-weighted",
+        "reset-aware",
+    ] {
+        let (scratch, file) = saved("combo-consent");
+        let store = Protected::at(Some(file), Scrambling);
+        let cache = store.combo_limits().unwrap();
+        let pin = |id: &str| {
+            let mut key = Credential::api_key(id);
+            key.account_id = Some(id.into());
+            key.revision = Some("1".into());
+            key
+        };
+        let first = pin("work");
+        let other = pin("other");
+        // Start with only the first account available, including for random strategies.
+        cache.remember("openai", &other, None, until);
+        let mock = fixture().openai;
+        let mut chat = Chat::new(vec![mock.clone()], Box::new(store));
+        let settings = serde_json::json!({"combos":{"team":{"strategy":strategy,"targets":[
+            {"provider":"openai","account":"work","model":"one"},
+            {"provider":"openai","account":"other","model":"two"}
+        ]}}});
+        let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
+        chat.select_combo(combo, vec![first.clone(), other])
+            .unwrap();
+        exchange(&mut chat, "one").unwrap();
+        std::fs::remove_file(scratch.0.join("combo-limits.json")).unwrap();
+        cache.remember("openai", &first, None, until);
+        assert!(matches!(
+            chat.submit("two"),
+            Err(Denied::OtherProvider { .. })
+        ));
+        assert_eq!(mock.keys(), ["work"]);
+        chat.answer_combo(true);
+        exchange(&mut chat, "two").unwrap();
+        assert_eq!(mock.keys(), ["work", "other"]);
+    }
+}
+
+#[test]
 fn combo_fallback_is_bounded_by_the_first_delta_and_pins_tool_followups() {
     use crate::application::combo::parse_combos;
     use crate::domain::turn::Answer;
@@ -1461,7 +1865,13 @@ fn combo_fallback_is_bounded_by_the_first_delta_and_pins_tool_followups() {
         assert_eq!(second.keys(), ["b", "b"]);
         chat.finish("done");
         assert_eq!(chat.active().unwrap().provider, "anthropic");
-        let _ = chat.submit("next").unwrap();
+        assert_eq!(
+            chat.submit("next").unwrap_err(),
+            Denied::OtherProvider {
+                recipient: "openai".into(),
+                active: "anthropic".into(),
+            }
+        );
         assert_eq!(first.keys(), ["a"]);
     }
 }
@@ -1636,6 +2046,120 @@ fn requests_follow_the_model_for_tool_search() {
         .contains("via ToolSearch"));
     let reply = run(&second);
     chat.finish(&reply);
+}
+
+#[test]
+fn agent_rounds_keep_one_identity_and_their_reasoning_origin() {
+    use crate::application::combo::parse_combos;
+    use std::sync::Mutex;
+    type Seen = Arc<Mutex<Vec<(Option<String>, Vec<Message>)>>>;
+    struct Thinks(Seen);
+    impl Provider for Thinks {
+        fn id(&self) -> &str {
+            "openai"
+        }
+        fn name(&self) -> &str {
+            "OpenAI"
+        }
+        fn connect(&self, _: &Credential) -> Result<Catalog, String> {
+            Ok(Catalog::default())
+        }
+        fn stream(
+            &self,
+            request: &Request,
+            _: &Credential,
+            _: &mut dyn FnMut(Delta),
+            _: &mut dyn FnMut(Event),
+            interrupt: &Interrupt,
+        ) -> Result<Reply, TurnError> {
+            let turn = interrupt.turn().map(|turn| turn.session_id.clone());
+            self.0
+                .lock()
+                .unwrap()
+                .push((turn, request.messages.clone()));
+            let now = std::time::Instant::now();
+            Ok(Reply {
+                model: request.model.clone(),
+                text: "ok".into(),
+                stop_reason: Some("end_turn".into()),
+                usage: crate::domain::turn::Usage::default(),
+                timeline: crate::domain::turn::Timeline {
+                    sent: now,
+                    first_event: now,
+                    first_text: Some(now),
+                    finished: now,
+                },
+                requests: 1,
+                content: vec![legacy_thinking(), Content::Text("ok".into())],
+            })
+        }
+    }
+    let seen = Seen::default();
+    let mut chat = Chat::new(
+        vec![Arc::new(Thinks(seen.clone()))],
+        Box::new(Memory::default()),
+    );
+    chat.set_session_id("parent");
+    let settings = serde_json::json!({"combos":{"team":{"strategy":"priority","targets":[
+        {"provider":"openai","account":"work","model":"one"}
+    ]}}});
+    let mut key = Credential::api_key("synthetic");
+    key.account_id = Some("work".into());
+    chat.select_combo(
+        parse_combos(&settings).unwrap().remove("team").unwrap(),
+        vec![key],
+    )
+    .unwrap();
+    let outgoing = chat.submit("prompt").unwrap();
+    // The parent's request picks the responder the agent stays with.
+    run(&outgoing);
+    seen.lock().unwrap().clear();
+    let agent = AgentTurn::new("child".into());
+    let foreign = Content::Thinking {
+        thinking: "private".into(),
+        signature: "opaque".into(),
+        origin: Some(["anthropic".into(), "work".into()]),
+    };
+    let mut messages = vec![user("task")];
+    for _ in 0..2 {
+        let mut round = messages.clone();
+        round.push(Message::AssistantBlocks(vec![foreign.clone()]));
+        let reply = outgoing
+            .isolated(
+                Request {
+                    messages: round,
+                    ..outgoing.request.clone()
+                },
+                Some(&agent),
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+            .unwrap();
+        assert!(matches!(
+            &reply.content[0],
+            Content::Thinking { origin: Some([provider, id]), .. }
+                if provider == "openai" && id == "work"
+        ));
+        messages.push(Message::AssistantBlocks(reply.content));
+        messages.push(user("next"));
+    }
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].0.as_deref(), Some("parent:agent:child"));
+    assert_eq!(seen[1].0, seen[0].0);
+    // The foreign block is left out; the agent's own reasoning goes back.
+    assert_eq!(seen[0].1, [user("task"), Message::AssistantBlocks(vec![])]);
+    assert!(matches!(
+        &seen[1].1[1],
+        Message::AssistantBlocks(blocks) if matches!(
+            &blocks[0],
+            Content::Thinking { origin: Some([provider, _]), .. } if provider == "openai"
+        )
+    ));
+    assert!(!seen[1].1.iter().any(|message| matches!(
+        message,
+        Message::AssistantBlocks(blocks) if blocks.contains(&foreign)
+    )));
 }
 
 #[test]

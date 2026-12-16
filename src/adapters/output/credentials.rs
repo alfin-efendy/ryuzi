@@ -15,12 +15,16 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
+use super::enrollment::GrantError;
 use crate::adapters::output::profile;
+use crate::application::chat::Delta;
 use crate::application::chat::{Credential, CredentialStore, StoreError};
 use crate::application::retry::Interrupt;
+use crate::domain::turn::{Answer, Event, Reply, TurnError};
 
 #[derive(Debug, Default)]
 pub struct Memory {
+    limits: super::quota::Deadlines,
     credentials: Vec<(String, Credential)>,
 }
 
@@ -34,6 +38,10 @@ impl Memory {
 }
 
 impl CredentialStore for Memory {
+    fn combo_limits(&self) -> Option<Box<dyn crate::application::chat::ComboLimits>> {
+        Some(Box::new(self.limits.clone()))
+    }
+
     fn quota(
         &self,
         provider: &str,
@@ -46,6 +54,7 @@ impl CredentialStore for Memory {
             super::quota::snapshot(provider, key, model)
         }
     }
+
     fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
         Ok(self
             .credentials
@@ -99,13 +108,148 @@ pub struct Protected<P: Protect = Dpapi> {
     protector: P,
 }
 
+/// Check only the parsed provider fields. A diagnostic may echo arbitrary prompt text.
+pub(super) fn refused(status: u16, kind: Option<&str>, code: Option<&str>) -> bool {
+    matches!(status, 400 | 401 | 403)
+        && [kind, code].into_iter().flatten().any(|tag| {
+            matches!(
+                tag,
+                "token_revoked"
+                    | "access_token_revoked"
+                    | "refresh_token_revoked"
+                    | "grant_revoked"
+                    | "session_revoked"
+            ) || status == 401
+                && matches!(
+                    tag,
+                    "authentication_error" | "invalid_api_key" | "invalid_token" | "token_expired"
+                )
+        })
+}
+
+/// A failed sign-in or refresh as the Turn's error: in a Combo, a refusal of
+/// the account itself moves the Combo on and is not retried.
+pub(super) fn grant_failure(combo: bool, error: GrantError) -> TurnError {
+    match error {
+        GrantError::Refused(_, message) if !combo => TurnError::Invalid(message),
+        GrantError::Invalid(message) => TurnError::Invalid(message),
+        GrantError::Refused(status, message) => TurnError::Answered(Box::new(Answer {
+            status,
+            message,
+            account_refused: true,
+            should_retry: Some("false".into()),
+            ..Default::default()
+        })),
+    }
+}
+
+/// Refresh at most once, and never replay a request after output or a follow-up.
+pub(super) fn send_authorized<T>(
+    combo: bool,
+    mut load: impl FnMut(Option<&Credential>) -> Result<(Credential, bool), GrantError>,
+    mut send: impl FnMut(
+        &Credential,
+        &mut dyn FnMut(Delta),
+        &mut dyn FnMut(Event),
+    ) -> Result<T, TurnError>,
+    delta: &mut dyn FnMut(Delta),
+    event: &mut dyn FnMut(Event),
+    stop: &Interrupt,
+) -> Result<T, TurnError> {
+    let failure = |error| grant_failure(combo, error);
+    let (mut key, mut refreshed) = load(None).map_err(failure)?;
+    loop {
+        if stop.is_set() {
+            return Err(TurnError::Interrupted);
+        }
+        let started = std::cell::Cell::new(false);
+        let result = send(
+            &key,
+            &mut |part| {
+                if !matches!(part, Delta::Retry(_) | Delta::Resent) {
+                    started.set(true);
+                }
+                delta(part)
+            },
+            &mut |part| {
+                if !matches!(part, Event::Retry(_)) {
+                    started.set(true);
+                }
+                event(part)
+            },
+        );
+        if let Err(TurnError::Answered(answer)) = &result {
+            if answer.status == 401
+                && !refreshed
+                && !answer.is_service_restriction()
+                && !started.get()
+                && !stop.is_set()
+            {
+                (key, _) = load(Some(&key)).map_err(failure)?;
+                refreshed = true;
+                delta(Delta::Resent);
+                continue;
+            }
+        }
+        return result;
+    }
+}
+
 impl Protected<Dpapi> {
+    pub(super) fn subscription(
+        &self,
+        provider: &str,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        stop: &Interrupt,
+        send: impl FnMut(
+            &Credential,
+            &mut dyn FnMut(Delta),
+            &mut dyn FnMut(Event),
+        ) -> Result<Reply, TurnError>,
+    ) -> Result<Reply, TurnError> {
+        send_authorized(
+            credential.combo,
+            |rejected| self.load_plan(provider, credential, stop, rejected),
+            send,
+            delta,
+            event,
+            stop,
+        )
+    }
+
+    /// The subscription key for one request, refreshed when due, with a
+    /// refusal of the account typed as `grant_failure` gives it.
+    pub(super) fn subscription_key(
+        &self,
+        provider: &str,
+        credential: &Credential,
+        stop: &Interrupt,
+    ) -> Result<Credential, TurnError> {
+        self.load_plan(provider, credential, stop, None)
+            .map(|(key, _)| key)
+            .map_err(|error| grant_failure(credential.combo, error))
+    }
+
     pub fn plan_key(
         &self,
         provider: &str,
         credential: &Credential,
         stop: &Interrupt,
     ) -> Result<Credential, String> {
+        self.load_plan(provider, credential, stop, None)
+            .map(|(key, _)| key)
+            .map_err(GrantError::message)
+    }
+
+    fn load_plan(
+        &self,
+        provider: &str,
+        credential: &Credential,
+        stop: &Interrupt,
+        rejected: Option<&Credential>,
+    ) -> Result<(Credential, bool), GrantError> {
         if stop.is_set() {
             return Err("Cancelled.".into());
         }
@@ -116,7 +260,9 @@ impl Protected<Dpapi> {
                 .as_deref()
                 .ok_or("Subscription sign-in required.")?,
         )?;
-        let mut key = self.oauth_key_with(provider, credential, |data| {
+        let mut refreshed = false;
+        let mut key = self.oauth_key_with(provider, credential, rejected, |data| {
+            refreshed = true;
             // A refresh can rotate the grant. Check after the lock wait, then
             // persist the response even if the caller cancels during refresh.
             if stop.is_set() {
@@ -128,8 +274,9 @@ impl Protected<Dpapi> {
         // or just refreshed) with the fresh token as its secret.
         key.account_id.clone_from(&credential.account_id);
         key.revision.clone_from(&credential.revision);
+        key.combo = credential.combo;
         credential.note_rotation(provider, &key);
-        Ok(key)
+        Ok((key, refreshed))
     }
 
     /// The store in the global data directory, protected with DPAPI. Without a data directory
@@ -321,6 +468,7 @@ impl<P: Protect> Protected<P> {
             Credential::api_key(String::from_utf8(secret).map_err(|_| fail("is not text"))?)
         };
         credential.account_id = Some(id.to_owned());
+        credential.account_label = entry["label"].as_str().map(str::to_owned);
         credential.revision = Some(revision(entry)?.into_owned());
         Ok(credential)
     }
@@ -439,8 +587,9 @@ impl<P: Protect> Protected<P> {
         &self,
         provider: &str,
         credential: &Credential,
-        refresh: impl FnOnce(&Value) -> Result<Value, String>,
-    ) -> Result<Credential, String> {
+        rejected: Option<&Credential>,
+        refresh: impl FnOnce(&Value) -> Result<Value, GrantError>,
+    ) -> Result<Credential, GrantError> {
         let id = credential
             .account_id
             .as_deref()
@@ -477,13 +626,15 @@ impl<P: Protect> Protected<P> {
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|error| error.to_string())?
             .as_secs();
-        if auth["expires_at"].as_u64().unwrap_or(0) > now + 60 {
+        // Another worker may already have rotated the rejected token under this lock.
+        let rejected_current = rejected.is_some_and(|key| auth["access_token"] == key.secret());
+        if !rejected_current && auth["expires_at"].as_u64().unwrap_or(0) > now + 60 {
             let token = auth["access_token"]
                 .as_str()
                 .ok_or("Missing OAuth authorization.")?;
             return Credential::oauth(auth.clone(), None)
                 .map(|credential| credential.with_access_token(token.to_owned()))
-                .map_err(|error| error.0);
+                .map_err(|error| error.0.into());
         }
 
         let updated = refresh(auth)?;
@@ -753,6 +904,10 @@ impl<P: Protect> Protected<P> {
 }
 
 impl<P: Protect> CredentialStore for Protected<P> {
+    fn combo_limits(&self) -> Option<Box<dyn crate::application::chat::ComboLimits>> {
+        super::quota::combo_limits(self.file.as_ref()?.parent()?.to_owned())
+    }
+
     fn quota(
         &self,
         provider: &str,
@@ -1010,6 +1165,116 @@ pub(crate) mod tests {
     use crate::adapters::output::profile::tests::Scratch;
 
     #[test]
+    fn combo_subscription_retries_one_401_only_before_output() {
+        for (second_ok, proactive, partial, revoked) in [
+            (true, false, false, false),
+            (false, false, false, false),
+            (false, true, false, false),
+            (false, false, true, false),
+            (false, false, false, true),
+        ] {
+            let mut sent = Vec::new();
+            let mut loads = 0;
+            let result = send_authorized(
+                true,
+                |rejected| {
+                    loads += 1;
+                    let fresh = proactive || rejected.is_some();
+                    Ok((
+                        Credential::api_key(if fresh { "fresh" } else { "old" }),
+                        fresh,
+                    ))
+                },
+                |key, delta, _| {
+                    sent.push(key.secret().to_owned());
+                    if partial {
+                        delta(Delta::Text("started".into()));
+                    }
+                    if second_ok && key.secret() == "fresh" {
+                        return Ok(());
+                    }
+                    Err(TurnError::Answered(Box::new(Answer {
+                        status: if revoked { 403 } else { 401 },
+                        account_refused: !partial,
+                        ..Default::default()
+                    })))
+                },
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            );
+            if proactive {
+                assert_eq!(sent, ["fresh"]);
+            } else if partial || revoked {
+                assert_eq!(sent, ["old"]);
+            } else {
+                assert_eq!(sent, ["old", "fresh"]);
+            }
+            assert_eq!(loads, sent.len());
+            if second_ok {
+                assert_eq!(result, Ok(()));
+            } else {
+                assert!(
+                    matches!(result, Err(TurnError::Answered(a)) if a.account_refused != partial)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn combo_follow_up_and_service_restriction_prevent_refresh() {
+        for follow_up in [true, false] {
+            let result = send_authorized::<()>(
+                true,
+                |rejected| {
+                    assert!(rejected.is_none());
+                    Ok((Credential::api_key("synthetic"), false))
+                },
+                |_, _, event| {
+                    if follow_up {
+                        event(Event::FollowUp("continue"));
+                    }
+                    Err(TurnError::Answered(Box::new(Answer {
+                        status: 401,
+                        kind: (!follow_up).then(|| "FreeTierError".into()),
+                        ..Default::default()
+                    })))
+                },
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            );
+            assert!(matches!(result, Err(TurnError::Answered(_))));
+        }
+    }
+
+    #[test]
+    fn combo_refresh_refusal_precedes_inference() {
+        for error in [
+            GrantError::Refused(400, "invalid_grant".into()),
+            GrantError::Invalid("temporary".into()),
+        ] {
+            let refused = matches!(error, GrantError::Refused(..));
+            let mut failure = Some(error);
+            let result = send_authorized::<()>(
+                true,
+                |_| Err(failure.take().unwrap()),
+                |_, _, _| panic!("sent before authorization"),
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            );
+            if refused {
+                assert!(
+                    matches!(result, Err(TurnError::Answered(a)) if a.account_refused && a.message == "invalid_grant")
+                );
+            } else {
+                assert!(matches!(result, Err(TurnError::Invalid(_))));
+            }
+        }
+    }
+
+    #[test]
     fn named_accounts_survive_restart_and_rename() {
         let scratch = Scratch::new("named-accounts");
         let file = scratch.0.join(FILE);
@@ -1189,7 +1454,7 @@ pub(crate) mod tests {
             assert!(saved.is_plan());
             assert_eq!(store.accounts(provider).unwrap()[0].method, "plan");
             let renewed = store
-                .oauth_key_with(provider, &saved, |data| {
+                .oauth_key_with(provider, &saved, None, |data| {
                     let mut fresh = data.clone();
                     fresh["access_token"] = json!(OTHER);
                     fresh["expires_at"] = json!(u64::MAX);
@@ -1211,6 +1476,33 @@ pub(crate) mod tests {
             "expires_at": expires_at,
             "client_id": "fixture-client",
         })
+    }
+
+    #[test]
+    fn combo_refreshes_the_rejected_token_but_reuses_a_concurrent_rotation() {
+        let scratch = Scratch::new("combo-rejected-token");
+        let mut store = Protected::at(Some(scratch.0.join(FILE)), Scrambling);
+        let initial = Credential::oauth(authorization(KEY, OTHER, u64::MAX), None).unwrap();
+        store
+            .change("openai", Change::Add("work", &initial, false))
+            .unwrap();
+        let saved = store.named("openai", "work").unwrap();
+        let rejected = store
+            .oauth_key_with("openai", &saved, None, |_| panic!("still fresh"))
+            .unwrap();
+        assert_eq!(rejected.secret(), KEY);
+        let refreshed = store
+            .oauth_key_with("openai", &saved, Some(&rejected), |_| {
+                Ok(authorization(OTHER, KEY, u64::MAX))
+            })
+            .unwrap();
+        assert_eq!(refreshed.secret(), OTHER);
+        let concurrent = store
+            .oauth_key_with("openai", &saved, Some(&rejected), |_| {
+                panic!("already refreshed")
+            })
+            .unwrap();
+        assert_eq!(concurrent.secret(), OTHER);
     }
 
     #[cfg(windows)]
@@ -1242,7 +1534,7 @@ pub(crate) mod tests {
         assert!(holds_no_part_of(&before, OTHER));
 
         let key = reopened
-            .oauth_key_with("openai", &pinned, |auth| {
+            .oauth_key_with("openai", &pinned, None, |auth| {
                 assert_eq!(auth["refresh_token"], OTHER);
                 writer
                     .change("openai", Change::Rename("work", "office"))
@@ -1259,7 +1551,7 @@ pub(crate) mod tests {
         assert_eq!(current.revision, pinned.revision);
         assert_eq!(format!("{current:?}"), "Credential(..)");
         let cached = reopened
-            .oauth_key_with("openai", &pinned, |_| {
+            .oauth_key_with("openai", &pinned, None, |_| {
                 panic!("fresh token needs no refresh")
             })
             .unwrap();
@@ -1283,7 +1575,7 @@ pub(crate) mod tests {
         let pinned = reader.named("openai", "work").unwrap();
 
         let saved = authorization(OTHER, KEY, u64::MAX);
-        let result = reader.oauth_key_with("openai", &pinned, |_| {
+        let result = reader.oauth_key_with("openai", &pinned, None, |_| {
             let replacement = Credential::oauth(saved.clone(), None).unwrap();
             writer
                 .change("openai", Change::Add("work", &replacement, true))
@@ -1292,20 +1584,21 @@ pub(crate) mod tests {
         });
         assert!(result
             .unwrap_err()
+            .message()
             .contains("changed or was removed during refresh"));
         let replacement = reader.named("openai", "work").unwrap();
         assert_eq!(replacement.account_id, pinned.account_id);
         assert_ne!(replacement.revision, pinned.revision);
         assert_eq!(replacement.authorization.as_deref(), Some(&saved));
         assert!(reader
-            .oauth_key_with("openai", &pinned, |_| panic!(
+            .oauth_key_with("openai", &pinned, None, |_| panic!(
                 "stale account attempted refresh"
             ))
             .is_err());
 
         writer.change("openai", Change::Delete("work")).unwrap();
         assert!(reader
-            .oauth_key_with("openai", &replacement, |_| panic!(
+            .oauth_key_with("openai", &replacement, None, |_| panic!(
                 "deleted account attempted refresh"
             ))
             .is_err());

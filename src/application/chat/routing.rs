@@ -5,13 +5,12 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 #[derive(Default)]
 struct Runtime {
     state: SelectionState,
     slots: HashMap<String, usize>,
-    limited_until: HashMap<String, SystemTime>,
 }
 
 fn account(provider: &str, id: Option<&str>) -> String {
@@ -26,6 +25,32 @@ struct Destination {
     key: Credential,
 }
 
+impl Destination {
+    fn refusal_notice(&self, message: &str) -> Delta {
+        let label = self
+            .key
+            .account_label
+            .as_deref()
+            .or(self.key.account_id.as_deref())
+            .unwrap_or("public");
+        let reason = self
+            .key
+            .mask
+            .as_ref()
+            .map_or_else(|| message.to_owned(), |mask| mask.redact(message));
+        let reason: String = reason
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(512)
+            .collect();
+        Delta::AccountRefused(format!(
+            "{} account {label} refused: {}",
+            self.provider.name(),
+            reason.trim()
+        ))
+    }
+}
+
 pub(super) struct ComboRun {
     combo: Combo,
     destinations: Vec<Destination>,
@@ -36,6 +61,7 @@ pub(super) struct ComboRun {
 }
 
 pub(super) struct Attempts {
+    limits: Option<Box<dyn ComboLimits>>,
     runtime: Arc<Mutex<Runtime>>,
     next: Mutex<Option<SelectionState>>,
     routes: Vec<(usize, Destination)>,
@@ -96,7 +122,8 @@ impl Chat {
             .targets
             .iter()
             .zip(keys)
-            .map(|(t, key)| {
+            .map(|(t, mut key)| {
+                key.combo = true;
                 let provider = self
                     .provider(&t.provider)
                     .cloned()
@@ -191,6 +218,10 @@ fn combined_billing(mut kinds: impl Iterator<Item = Billing>) -> Billing {
 }
 
 impl ComboRun {
+    pub(super) fn transferring(&self) -> bool {
+        self.approved.is_some()
+    }
+
     fn new(combo: Combo, destinations: Vec<Destination>) -> Self {
         Self {
             combo,
@@ -239,6 +270,7 @@ impl ComboRun {
         if let Some(plan) = self.approved.take() {
             return Ok(plan);
         }
+        let limits = store.combo_limits();
         let runtime = self.runtime.lock().unwrap();
         let now = SystemTime::now();
         let selection = runtime.state.select(
@@ -246,20 +278,20 @@ impl ComboRun {
             now,
             |t| {
                 let key = account(&t.provider, t.account.as_deref());
-                if runtime
-                    .limited_until
-                    .get(&key)
-                    .is_some_and(|until| *until > now)
+                let destination = self
+                    .destinations
+                    .iter()
+                    .find(|d| d.account == key && d.model == t.model)?;
+                if limits
+                    .as_ref()
+                    .is_some_and(|cache| cache.blocked(&t.provider, &destination.key, &t.model))
                 {
                     return None;
                 }
                 Some(TargetStatus {
                     quota: match self.combo.strategy {
                         Strategy::QuotaShare | Strategy::ResetAware | Strategy::QuotaWeighted => {
-                            self.destinations
-                                .iter()
-                                .find(|d| d.account == key && d.model == t.model)
-                                .and_then(|d| store.quota(&t.provider, &d.key, &t.model))
+                            store.quota(&t.provider, &destination.key, &t.model)
                         }
                         _ => None,
                     },
@@ -277,6 +309,7 @@ impl ComboRun {
         let mut next = runtime.state.clone();
         next.record_dispatch(&selection, first);
         let plan = Attempts {
+            limits,
             routes: selection
                 .order
                 .iter()
@@ -311,6 +344,25 @@ impl ComboRun {
     }
 }
 
+fn deadline(answer: &crate::domain::turn::Answer, now: u64) -> Option<u64> {
+    if answer.status != 429 || answer.is_service_restriction() {
+        return None;
+    }
+    let reset = answer.limit.as_ref().and_then(|limit| limit.reset);
+    let retry = answer.retry_after.as_deref().and_then(|value| {
+        let value = value.trim();
+        if value.bytes().all(|b| b.is_ascii_digit()) {
+            return Some(now.saturating_add(value.parse().ok()?));
+        }
+        time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc2822)
+            .ok()?
+            .unix_timestamp()
+            .try_into()
+            .ok()
+    });
+    reset.max(retry).filter(|until| *until > now)
+}
+
 impl Attempts {
     pub(super) fn responder(&self) -> Option<(&dyn Provider, &Credential, &str)> {
         let slot = self.current.load(Ordering::Acquire).checked_sub(1)?;
@@ -324,7 +376,8 @@ impl Attempts {
     }
     pub(super) fn send(
         &self,
-        mut request: Request,
+        request: Request,
+        inventory: Option<&Inventory>,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
@@ -339,7 +392,11 @@ impl Attempts {
             if interrupt.is_set() {
                 return Err(TurnError::Interrupted);
             }
+            let mut request = request.clone();
             request.model.clone_from(&d.model);
+            if let Some(inventory) = inventory {
+                request.tools = inventory.offered(&d.model);
+            }
             {
                 let mut runtime = self.runtime.lock().unwrap();
                 if let Some(next) = self.next.lock().unwrap().take() {
@@ -348,9 +405,10 @@ impl Attempts {
                 *runtime.slots.entry(d.account.clone()).or_default() += 1;
             }
             let content = std::cell::Cell::new(false);
-            let result = d.provider.stream(
-                &request,
+            let result = dispatch(
+                &*d.provider,
                 &d.key,
+                &mut request,
                 &mut |part| {
                     if !matches!(part, Delta::Retry(_) | Delta::Resent) {
                         content.set(true);
@@ -365,32 +423,38 @@ impl Attempts {
                 },
                 interrupt,
             );
-            {
-                let mut runtime = self.runtime.lock().unwrap();
-                *runtime.slots.get_mut(&d.account).unwrap() -= 1;
-                if let Err(TurnError::Answered(a)) = &result {
-                    if a.status == 429 {
-                        let reset = a.limit.as_ref().and_then(|l| l.reset).and_then(|s| {
-                            SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(s))
-                        });
-                        let after = a
-                            .retry_after
-                            .as_deref()
-                            .and_then(|s| s.parse().ok())
-                            .and_then(|s| SystemTime::now().checked_add(Duration::from_secs(s)));
-                        if let Some(until) = reset.or(after) {
-                            runtime.limited_until.insert(d.account.clone(), until);
-                        }
-                    }
+            *self
+                .runtime
+                .lock()
+                .unwrap()
+                .slots
+                .get_mut(&d.account)
+                .unwrap() -= 1;
+            if let Err(TurnError::Answered(a) | TurnError::Overloaded(a)) = &result {
+                let now = SystemTime::now()
+                    .duration_since(SystemTime::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                if let (Some(cache), Some(reset)) = (&self.limits, deadline(a, now)) {
+                    let model = a
+                        .limit
+                        .as_ref()
+                        .filter(|limit| limit.claim == "model")
+                        .map(|_| d.model.as_str());
+                    cache.remember(d.provider.id(), &d.key, model, reset);
                 }
-            }
-            let retry = matches!(
-                &result,
-                Err(TurnError::Answered(a) | TurnError::Overloaded(a))
-                    if matches!(a.status, 429 | 500..=599) && !a.is_service_restriction()
-            );
-            if pinned == 0 && retry && !content.get() && slot + 1 < self.routes.len() {
-                continue;
+                if !a.is_service_restriction()
+                    && (a.account_refused || matches!(a.status, 429 | 500..=599))
+                    && pinned == 0
+                    && !content.get()
+                    && slot + 1 < self.routes.len()
+                    && !interrupt.is_set()
+                {
+                    if a.account_refused {
+                        delta(d.refusal_notice(&a.message));
+                    }
+                    continue;
+                }
             }
             self.current.store(slot + 1, Ordering::Release);
             self.last.store(*index, Ordering::Release);
@@ -398,4 +462,24 @@ impl Attempts {
         }
         Err(TurnError::Invalid("No eligible Combo destination.".into()))
     }
+}
+
+#[test]
+fn combo_deadline_uses_the_later_future_time() {
+    use crate::domain::turn::{Answer, Limit};
+    let mut answer = Answer {
+        status: 429,
+        limit: Some(Limit {
+            claim: "model".into(),
+            reset: Some(90),
+        }),
+        retry_after: Some("300".into()),
+        ..Default::default()
+    };
+    assert_eq!(deadline(&answer, 100), Some(400));
+    answer.limit.as_mut().unwrap().reset = Some(500);
+    assert_eq!(deadline(&answer, 100), Some(500));
+    answer.retry_after = Some("Thu, 01 Jan 1970 00:10:00 GMT".into());
+    assert_eq!(deadline(&answer, 100), Some(600));
+    assert_eq!(deadline(&answer, 601), None);
 }

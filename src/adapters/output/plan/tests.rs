@@ -318,6 +318,8 @@ fn only_antigravity_plan_stores_select_model_groups() {
     let (row, _) = antigravity_snapshot(None, &windows);
     let memory = Memory::default();
     let protected = Protected::open();
+    // The chat's logout wrapper answers as the store it wraps.
+    let revoking = crate::adapters::output::enrollment::Revoking::new(Protected::open());
     for (provider, expected) in [("antigravity", 0.75), ("openai", 0.0)] {
         let mut key = key();
         key.authorization = Some(json!({"plan_provider": provider}).into());
@@ -325,7 +327,7 @@ fn only_antigravity_plan_stores_select_model_groups() {
             .unwrap()
             .join(scope(provider, &key).unwrap());
         fs::write(path, row.to_string()).unwrap();
-        for store in [&memory as &dyn CredentialStore, &protected] {
+        for store in [&memory as &dyn CredentialStore, &protected, &revoking] {
             let quota = store.quota(provider, &key, "gemini-pro").unwrap();
             assert_eq!(quota.overall.remaining, Some(expected));
         }

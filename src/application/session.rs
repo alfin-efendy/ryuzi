@@ -779,6 +779,7 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
                     Content::Thinking {
                         thinking,
                         signature,
+                        ..
                     } => {
                         return mask.redact(thinking) == *thinking
                             && mask.redact(signature) == *signature

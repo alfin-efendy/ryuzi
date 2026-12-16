@@ -384,6 +384,15 @@ pub struct Response {
 }
 
 impl Response {
+    #[cfg(test)]
+    pub(super) fn scripted(status: u16, body: &str) -> Self {
+        Self {
+            status,
+            headers: Vec::new(),
+            reader: BufReader::new(Box::new(io::Cursor::new(body.as_bytes().to_vec()))),
+        }
+    }
+
     /// The value of the first header named `name`, in any case.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers

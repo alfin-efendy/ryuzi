@@ -2062,7 +2062,15 @@ fn blocks_json(blocks: &[Content]) -> Value {
         Content::Thinking {
             thinking,
             signature,
-        } => json!({"type": "thinking", "thinking": thinking, "signature": signature}),
+            origin,
+        } => {
+            let mut block =
+                json!({"type": "thinking", "thinking": thinking, "signature": signature});
+            if let Some(origin) = origin {
+                block["origin"] = json!(origin);
+            }
+            block
+        }
         Content::ToolUse(call) => json!({
             "type": "tool_use",
             "id": call.id,
@@ -2125,6 +2133,15 @@ fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
                 "thinking" => Content::Thinking {
                     thinking: text("thinking")?,
                     signature: text("signature")?,
+                    // Also read the earlier [provider, account, revision] form.
+                    origin: block["origin"]
+                        .as_array()
+                        .and_then(|parts| match &parts[..] {
+                            [provider, account] | [provider, account, _] => {
+                                Some([provider.as_str()?.into(), account.as_str()?.into()])
+                            }
+                            _ => None,
+                        }),
                 },
                 "tool_use" => Content::ToolUse(ToolUse {
                     id: text("id")?,
@@ -2167,6 +2184,17 @@ mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
     use SavedMode::PromptOrKey;
+
+    #[test]
+    fn thinking_replay_distinguishes_legacy_blocks_from_revision_bound_blocks() {
+        let old = json!({"type":"thinking","thinking":"private","signature":"signed"});
+        let mut bound = old.clone();
+        bound["origin"] = json!(["anthropic", "work", "old"]);
+        let blocks = blocks_from(&[old.clone(), bound]).unwrap();
+        let saved = blocks_json(&blocks);
+        assert_eq!(saved[0], old);
+        assert_eq!(saved[1]["origin"], json!(["anthropic", "work"]));
+    }
 
     fn mode_store(scratch: &Scratch) -> Projects {
         Projects {
@@ -3119,6 +3147,7 @@ mod tests {
                 Content::Thinking {
                     thinking: "Hmm.".into(),
                     signature: "sig".into(),
+                    origin: Some(["anthropic".into(), "work".into()]),
                 },
                 Content::Text("Running it.".into()),
                 Content::ToolUse(ToolUse {

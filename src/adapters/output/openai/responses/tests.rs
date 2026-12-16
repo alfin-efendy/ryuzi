@@ -662,6 +662,7 @@ fn codex_ordinary_429_retries() {
 fn codex_401_recovery() {
     use crate::adapters::output::{
         credentials::{Change, Dpapi, Protected},
+        enrollment::GrantError,
         profile::tests::Scratch,
     };
     let scratch = Scratch::new("codex-recovery");
@@ -697,6 +698,23 @@ fn codex_401_recovery() {
     );
     assert!(matches!(refused, Err(TurnError::Invalid(reason)) if reason == "invalid_grant"));
     assert_eq!(worker.join().unwrap().len(), 1);
+    // In a Combo, a refresh the service refuses for the account moves the Combo on.
+    let mut pinned = key.clone();
+    pinned.combo = true;
+    for (refusal, moves) in [
+        (GrantError::Refused(400, "invalid_grant".into()), true),
+        (GrantError::Invalid("temporary".into()), false),
+    ] {
+        let result = super::super::recover_codex(&store, &pinned, &stop, |_| Err(refusal));
+        let Err(error) = result else {
+            panic!("refused refresh recovered")
+        };
+        assert_eq!(
+            matches!(&error, TurnError::Answered(a) if a.account_refused && a.status == 400),
+            moves,
+            "{error:?}"
+        );
+    }
     // First recover by refresh. Then race another process using the original key.
     for rotated in [false, true] {
         let second = if rotated {
@@ -986,7 +1004,7 @@ fn codex_stream_keeps_encrypted_reasoning_for_replay() {
     assert!(
         reply.content.iter().any(|block| matches!(
             block,
-            Content::Thinking { thinking, signature } if thinking == "plan" && signature == "enc-999"
+            Content::Thinking { thinking, signature, .. } if thinking == "plan" && signature == "enc-999"
         )),
         "{:?}",
         reply.content
@@ -1033,6 +1051,7 @@ fn codex_replays_encrypted_reasoning_before_the_call_it_produced() {
         Message::AssistantBlocks(vec![
             Content::Thinking {
                 thinking: "plan".into(),
+                origin: None,
                 signature: "enc-123".into(),
             },
             Content::ToolUse(crate::domain::action::ToolUse {

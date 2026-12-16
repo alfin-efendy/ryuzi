@@ -114,6 +114,50 @@ fn field<'a>(data: &'a Value, name: &str) -> Result<&'a str, String> {
         .ok_or_else(|| INVALID.into())
 }
 
+#[derive(Debug)]
+pub(super) enum GrantError {
+    Invalid(String),
+    Refused(u16, String),
+}
+
+impl From<String> for GrantError {
+    fn from(message: String) -> Self {
+        Self::Invalid(message)
+    }
+}
+
+impl From<&str> for GrantError {
+    fn from(message: &str) -> Self {
+        Self::Invalid(message.into())
+    }
+}
+
+impl GrantError {
+    pub(super) fn message(self) -> String {
+        match self {
+            Self::Refused(_, message) | Self::Invalid(message) => message,
+        }
+    }
+}
+
+pub(super) fn exchange_error(status: u16, data: &Value, refresh: bool) -> GrantError {
+    let message = match oauth_error(data) {
+        Some(detail) => format!("Subscription authorization failed (HTTP {status}): {detail}."),
+        None => format!("Subscription authorization failed (HTTP {status})."),
+    };
+    if refresh
+        && matches!(status, 400 | 401 | 403)
+        && matches!(
+            oauth_code(data),
+            Some("invalid_grant" | "refresh_token_revoked" | "grant_revoked")
+        )
+    {
+        GrantError::Refused(status, message)
+    } else {
+        GrantError::Invalid(message)
+    }
+}
+
 /// The OAuth error code and description, bounded and stripped of control
 /// characters. A failed refresh can then name `invalid_grant` or
 /// `unauthorized_client` instead of only an HTTP status.
@@ -144,17 +188,17 @@ fn oauth_code(data: &Value) -> Option<&str> {
         .or_else(|| data["error_code"].as_str())
 }
 
-/// A refused token request: the message for the person, and the OAuth error
-/// code when the reply named one.
+/// A refused token request: the typed error, and the OAuth error code when
+/// the reply named one.
 struct Refusal {
-    message: String,
+    error: GrantError,
     code: Option<String>,
 }
 
 impl From<String> for Refusal {
     fn from(message: String) -> Self {
         Refusal {
-            message,
+            error: GrantError::Invalid(message),
             code: None,
         }
     }
@@ -300,9 +344,9 @@ impl Registration<'_> {
         fields: &[(&str, &str)],
         previous: Option<&Value>,
         stop: Option<&Interrupt>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, GrantError> {
         self.request(fields, previous, stop)
-            .map_err(|refusal| refusal.message)
+            .map_err(|refusal| refusal.error)
     }
     /// The User-Agent on this Provider's token endpoint. Claude presents the
     /// same identity as its Model requests do.
@@ -350,16 +394,10 @@ impl Registration<'_> {
             let status = resp.status;
             let mut text = String::new();
             let _ = resp.body().take(8192).read_to_string(&mut text);
-            let data = serde_json::from_str::<Value>(&text).ok();
-            let detail = data.as_ref().and_then(oauth_error);
+            let data = serde_json::from_str(&text).unwrap_or(Value::Null);
             return Err(Refusal {
-                message: match detail {
-                    Some(detail) => {
-                        format!("Subscription authorization failed (HTTP {status}): {detail}.")
-                    }
-                    None => format!("Subscription authorization failed (HTTP {status})."),
-                },
-                code: data.as_ref().and_then(oauth_code).map(str::to_owned),
+                code: oauth_code(&data).map(str::to_owned),
+                error: exchange_error(status, &data, refresh),
             });
         }
         let data = serde_json::from_reader(resp.body().take(1024 * 1024))
@@ -395,10 +433,13 @@ pub fn available(provider: &str) -> bool {
 pub fn validate(provider: &str, saved: &Value) -> Result<(), String> {
     registration(provider)?.check(saved)
 }
-pub fn refresh(provider: &str, saved: &Value) -> Result<Value, String> {
+pub(super) fn refresh(provider: &str, saved: &Value) -> Result<Value, GrantError> {
     refresh_with(&registration(provider)?, saved)
 }
-fn refresh_with(cfg: &Registration, saved: &Value) -> Result<Value, String> {
+/// A Claude `invalid_scope` refusal is asked once more without scope and is
+/// never an account refusal; `invalid_grant` and the revoked kinds come back
+/// typed as `GrantError::Refused` and are not asked again.
+fn refresh_with(cfg: &Registration, saved: &Value) -> Result<Value, GrantError> {
     cfg.check(saved)?;
     let mut fields = vec![
         ("grant_type", "refresh_token"),
@@ -416,7 +457,7 @@ fn refresh_with(cfg: &Registration, saved: &Value) -> Result<Value, String> {
             scoped.push(("scope", scope));
             match cfg.request(&scoped, Some(saved), None) {
                 Err(refusal) if refusal.code.as_deref() == Some("invalid_scope") => {}
-                result => return result.map_err(|refusal| refusal.message),
+                result => return result.map_err(|refusal| refusal.error),
             }
         }
     }
@@ -495,6 +536,9 @@ impl<P: Protect> Revoking<P> {
     }
 }
 impl<P: Protect> CredentialStore for Revoking<P> {
+    fn combo_limits(&self) -> Option<Box<dyn crate::application::chat::ComboLimits>> {
+        self.store.combo_limits()
+    }
     fn quota(
         &self,
         provider: &str,
@@ -691,7 +735,9 @@ fn login_with(
     if !cfg.secret.is_empty() {
         params.push(("client_secret", cfg.secret));
     }
-    let mut grant = cfg.exchange(&params, None, Some(stop))?;
+    let mut grant = cfg
+        .exchange(&params, None, Some(stop))
+        .map_err(GrantError::message)?;
     if provider == "antigravity" {
         super::antigravity::bootstrap(&mut grant, stop)?;
     }
@@ -962,16 +1008,32 @@ mod tests {
             ("400 Bad Request", invalid_scope()),
             ("400 Bad Request", invalid_scope()),
         ]);
+        // It is not a refusal of the account.
         let error = refresh_with(&claude_at(issuer), &saved_claude()).unwrap_err();
-        assert!(error.contains("invalid_scope"), "{error}");
+        assert!(
+            matches!(&error, GrantError::Invalid(message) if message.contains("invalid_scope")),
+            "{error:?}"
+        );
         assert_eq!(served(server).len(), 2);
 
-        // Any other refusal is final.
-        let refused = json!({"error":"invalid_grant"}).to_string();
-        let (issuer, server) = token_server(vec![("400 Bad Request", refused)]);
+        // Any other refusal is final; invalid_grant refuses the account.
+        let refused = || json!({"error":"invalid_grant"}).to_string();
+        let (issuer, server) = token_server(vec![("400 Bad Request", refused())]);
         let error = refresh_with(&claude_at(issuer), &saved_claude()).unwrap_err();
-        assert!(error.contains("invalid_grant"), "{error}");
+        assert!(
+            matches!(&error, GrantError::Refused(400, message) if message.contains("invalid_grant")),
+            "{error:?}"
+        );
         assert_eq!(served(server).len(), 1);
+
+        // Asked again without scope, invalid_grant still refuses the account.
+        let (issuer, server) = token_server(vec![
+            ("400 Bad Request", invalid_scope()),
+            ("400 Bad Request", refused()),
+        ]);
+        let error = refresh_with(&claude_at(issuer), &saved_claude()).unwrap_err();
+        assert!(matches!(error, GrantError::Refused(400, _)), "{error:?}");
+        assert_eq!(served(server).len(), 2);
     }
 
     #[test]
@@ -1145,6 +1207,72 @@ mod tests {
             .collect();
         assert_eq!(tokens, ["refresh-d", "refresh-a", "refresh-b", "refresh-c"]);
         assert!(store.accounts("anthropic").unwrap().is_empty());
+    }
+
+    #[test]
+    fn revoking_answers_combo_limits_as_the_store_it_wraps() {
+        let (_scratch, path, store) = scratch_store("revoking-combo-limits");
+        let wrapped = Revoking {
+            store: Protected::at(Some(path), Scrambling),
+            claude: None,
+        };
+        let (Some(direct), Some(forwarded)) = (store.combo_limits(), wrapped.combo_limits()) else {
+            panic!("the wrapped store keeps Combo limits");
+        };
+        let mut first = Credential::api_key("synthetic-first");
+        first.account_id = Some("first".into());
+        first.revision = Some("rev".into());
+        let mut second = first.clone();
+        second.account_id = Some("second".into());
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        forwarded.remember("openai", &first, None, now + 300);
+        direct.remember("anthropic", &second, Some("alpha"), now + 300);
+        for (provider, key, model) in [
+            ("openai", &first, "alpha"),
+            ("openai", &second, "alpha"),
+            ("anthropic", &second, "alpha"),
+            ("anthropic", &second, "beta"),
+        ] {
+            let saved = store.combo_limits().unwrap().blocked(provider, key, model);
+            let through = wrapped
+                .combo_limits()
+                .unwrap()
+                .blocked(provider, key, model);
+            assert_eq!(saved, through, "{provider} {model}");
+        }
+        assert!(store
+            .combo_limits()
+            .unwrap()
+            .blocked("openai", &first, "alpha"));
+        assert!(wrapped
+            .combo_limits()
+            .unwrap()
+            .blocked("anthropic", &second, "alpha"));
+    }
+
+    #[test]
+    fn combo_invalid_grant_requires_a_definitive_refresh_error() {
+        let invalid = json!({"error":"invalid_grant","error_description":"Revoked by owner"});
+        assert!(
+            matches!(exchange_error(400, &invalid, true), GrantError::Refused(400, reason) if reason.contains("Revoked by owner"))
+        );
+        for (status, data, refresh) in [
+            (503, invalid.clone(), true),
+            (400, invalid, false),
+            (
+                400,
+                json!({"error":"temporarily_unavailable","error_description":"invalid_grant"}),
+                true,
+            ),
+        ] {
+            assert!(matches!(
+                exchange_error(status, &data, refresh),
+                GrantError::Invalid(_)
+            ));
+        }
     }
 
     #[test]

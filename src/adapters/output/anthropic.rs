@@ -329,7 +329,10 @@ impl Anthropic {
                 // A model that rejects `thinking: disabled` names its replacement (see
                 // `Thinking`): send the request again with that type, once.
                 let required = match &error {
-                    TurnError::Answered(answer) if request.search.is_none() => {
+                    TurnError::Answered(answer)
+                        if request.search.is_none()
+                            && !(credential.combo && answer.account_refused) =>
+                    {
                         Thinking::required(&answer.message)
                     }
                     _ => None,
@@ -574,15 +577,34 @@ impl Anthropic {
         let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
             .map_err(http::unreached)
             .and_then(|response| {
-                if !self.subscription {
-                    super::quota::observe(Self::PROVIDER, credential, model, &response);
-                }
+                let model_limit = if self.subscription {
+                    None
+                } else {
+                    super::quota::observe(Self::PROVIDER, credential, model, &response)
+                };
                 let mut request_id = request_id(|name| response.header(name));
                 if self.subscription {
                     request_id = request_id.map(|id| id.replace(credential.secret(), "[redacted]"));
                 }
                 if response.status != 200 {
-                    return Err(self.answer(response, request_id));
+                    let mut error = self.answer(response, request_id);
+                    if let TurnError::Answered(answer) = &mut error {
+                        answer.account_refused &= self.free_session.is_none();
+                        if credential.combo && answer.account_refused {
+                            answer.should_retry = Some("false".into());
+                        }
+                        if credential.combo {
+                            answer.limit = answer.limit.take().or(model_limit);
+                        } else if answer
+                            .limit
+                            .as_ref()
+                            .is_some_and(|limit| limit.claim.is_empty())
+                        {
+                            // A reset without a named claim is only a Combo scheduling hint.
+                            answer.limit = None;
+                        }
+                    }
+                    return Err(error);
                 }
                 match streaming {
                     Streaming::On => {
@@ -686,7 +708,7 @@ const ANSWER_HEADERS: [&str; 4] = [
 /// message and type from the body (the whole body when it names no message), the request's ID,
 /// the `retry-after` and `x-should-retry` headers, the rate limit the Provider names as the one
 /// the request reached, and the server's `gateway`.
-fn answered<'a>(
+pub(super) fn answered<'a>(
     status: u16,
     header: impl Fn(&str) -> Option<&'a str>,
     body: &str,
@@ -694,11 +716,11 @@ fn answered<'a>(
     gateway: Option<String>,
 ) -> TurnError {
     let owned = |name: &str| header(name).map(str::to_owned);
-    let limit = owned("anthropic-ratelimit-unified-representative-claim").map(|claim| Limit {
-        claim,
-        reset: header("anthropic-ratelimit-unified-reset")
-            .and_then(|reset| reset.trim().parse().ok()),
-    });
+    let reset =
+        header("anthropic-ratelimit-unified-reset").and_then(|reset| reset.trim().parse().ok());
+    let limit = owned("anthropic-ratelimit-unified-representative-claim")
+        .or_else(|| reset.map(|_| String::new()))
+        .map(|claim| Limit { claim, reset });
     let parsed: Option<Value> = serde_json::from_str(body).ok();
     let field = |name: &str| {
         parsed
@@ -706,10 +728,12 @@ fn answered<'a>(
             .and_then(|parsed| parsed["error"][name].as_str())
             .map(str::to_owned)
     };
+    let kind = field("type");
     TurnError::Answered(Box::new(Answer {
         status,
+        account_refused: super::credentials::refused(status, kind.as_deref(), None),
         message: field("message").unwrap_or_else(|| body.to_owned()),
-        kind: field("type"),
+        kind,
         request_id,
         retry_after: owned("retry-after"),
         should_retry: owned("x-should-retry"),
@@ -1002,12 +1026,17 @@ impl Anthropic {
             if interrupt.is_set() {
                 return Err(TurnError::Interrupted);
             }
-            let key = store
-                .plan_key(Self::PROVIDER, credential, interrupt)
-                .map_err(TurnError::Invalid)?;
-            return self
-                .subscription()
-                .send(outbound, &key, delta, event, interrupt);
+            return store.subscription(
+                Self::PROVIDER,
+                credential,
+                delta,
+                event,
+                interrupt,
+                |key, delta, event| {
+                    self.subscription()
+                        .send(outbound, key, delta, event, interrupt)
+                },
+            );
         }
         store
             .validate(Self::PROVIDER, credential)
@@ -2127,6 +2156,7 @@ fn block(content: &Content) -> Value {
         Content::Thinking {
             thinking,
             signature,
+            ..
         } => json!({"type": "thinking", "thinking": thinking, "signature": signature}),
         Content::ToolUse(call) => {
             json!({"type": "tool_use", "id": call.id, "name": call.name, "input": echoed(call)})
@@ -2478,6 +2508,7 @@ impl Stream {
                             delta(Delta::BlockEnd);
                             self.content.push(Content::Thinking {
                                 thinking: block.text.clone(),
+                                origin: None,
                                 signature: block.signature.clone(),
                             });
                             Block::Thinking {
@@ -4243,6 +4274,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn combo_reset_header_can_stand_alone() {
+        let header =
+            |name: &str| (name == "anthropic-ratelimit-unified-reset").then_some("2000000000");
+        let TurnError::Answered(answer) = answered(429, header, "limited", None, None) else {
+            panic!("missing answer");
+        };
+        assert_eq!(answer.limit.unwrap().reset, Some(2_000_000_000));
+    }
+
     /// An error answer names the body's message and type, or the whole body when it is not an
     /// API error; the headers that bear on a retry, as sent; and the rate limit of a rejected
     /// request (fixtures/print/rate-limit-unified-429.json).
@@ -4258,6 +4299,7 @@ mod tests {
             *answer,
             Answer {
                 status: 401,
+                account_refused: true,
                 message: "invalid x-api-key".into(),
                 kind: Some("authentication_error".into()),
                 request_id: Some("req_1".into()),

@@ -62,6 +62,7 @@ pub(super) fn body(
                         Content::Thinking {
                             thinking,
                             signature,
+                            ..
                         } => {
                             // Stateless continuation: replay the reasoning
                             // item the backend issued, encrypted content and

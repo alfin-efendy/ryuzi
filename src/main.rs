@@ -755,12 +755,22 @@ fn headless_chat(
             store = store.with(OpenCode::ID, Credential::api_key("public"));
         }
     }
-    let mut chat = Chat::new(providers, Box::new(store))
+    // Combo keys are pinned by select_combo. Use the profile for quota and
+    // deadlines without connecting unrelated default accounts. A logout from
+    // this store revokes a Claude subscription first, as every chat's does.
+    let store: Box<dyn CredentialStore> = if requested == Some("combo") {
+        Box::new(enrollment::Revoking::new(saved))
+    } else {
+        Box::new(store)
+    };
+    let mut chat = Chat::new(providers, store)
         .with_anthropic_fetch_model(Anthropic::fetch_model(|name| env::var(name).ok()));
     for (provider, variable, key) in environment {
         chat.use_environment(provider, variable, key);
     }
-    let _ = chat.login_all();
+    if requested != Some("combo") {
+        let _ = chat.login_all();
+    }
     Ok(chat)
 }
 

@@ -530,6 +530,7 @@ impl<'a> Stream<'a> {
                     ..
                 } => Content::Thinking {
                     thinking: thinking.clone(),
+                    origin: None,
                     signature: signature.clone(),
                 },
                 Block::ToolUse(call) => {

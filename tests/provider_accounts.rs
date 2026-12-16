@@ -293,6 +293,283 @@ fn account_precedence_and_combo_identity_survive_relaunch() {
     }
 }
 
+fn configure_combo(dirs: &FreshDirs, args: &[&str], input: &str) {
+    let mut child = dirs
+        .command(args)
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn print_combo(dirs: &FreshDirs, replies: &[(&str, &str, u16, &str)], success: bool) -> String {
+    run_combo(dirs, replies, success, false)
+}
+
+fn run_combo(
+    dirs: &FreshDirs,
+    replies: &[(&str, &str, u16, &str)],
+    success: bool,
+    history: bool,
+) -> String {
+    use std::io::{BufRead, BufReader, Read};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", server.local_addr().unwrap());
+    let mut args = vec!["-p", "--model", "combo::team"];
+    if history {
+        args.extend([
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ]);
+    } else {
+        args.push("synthetic-prompt");
+    }
+    let mut child = dirs
+        .command(&args)
+        .stdin(Stdio::piped())
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("OPENAI_BASE_URL", url)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    if history {
+        for prompt in ["synthetic-prompt", "follow-up"] {
+            writeln!(
+                input,
+                "{}",
+                serde_json::json!({"type":"user","message":{"role":"user","content":prompt}})
+            )
+            .unwrap();
+        }
+    }
+    drop(input);
+    server.set_nonblocking(true).unwrap();
+    let mut count = 0;
+    while child.try_wait().unwrap().is_none() {
+        let (mut socket, _) = match server.accept() {
+            Ok(connection) => connection,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                continue;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        socket.set_nonblocking(false).unwrap();
+        let (account, model, status, headers) = replies[count];
+        count += 1;
+        let mut reader = BufReader::new(&socket);
+        let mut length = 0;
+        let mut matched = false;
+        loop {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).unwrap() > 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(len) = line.to_lowercase().strip_prefix("content-length: ") {
+                length = len.trim().parse().unwrap();
+            }
+            matched |= line.contains(&format!("Bearer dummy-provider-{account}"));
+        }
+        let mut bytes = vec![0; length];
+        reader.read_exact(&mut bytes).unwrap();
+        let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(matched, "expected {account} on request {count}");
+        assert_eq!(request["model"], model);
+        assert!(request["messages"].to_string().contains("synthetic-prompt"));
+        let body = match status {
+            200 => "data: {\"id\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+            401 if history => r#"{"error":{"type":"authentication_error","message":"Rejected."}}"#,
+            401 => r#"{"error":{"code":"token_revoked","message":"Sign-in revoked by owner."}}"#,
+            403 => r#"{"error":{"message":"Permission denied."}}"#,
+            _ => r#"{"error":{"message":"No quota."}}"#,
+        };
+        let retry = if status == 401 {
+            ""
+        } else {
+            "X-Should-Retry: false\r\n"
+        };
+        write!(socket, "HTTP/1.1 {status} Reply\r\nContent-Type: text/event-stream\r\n{retry}{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.success(), success, "{stderr}");
+    assert_eq!(count, replies.len());
+    if success {
+        assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "hello");
+    } else if replies.last().is_some_and(|reply| reply.2 == 401) {
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "Invalid API key · Fix external API key"
+        );
+    }
+    stderr
+}
+
+#[test]
+fn combo_print_reports_revocation_and_remembers_only_confirmed_limits() {
+    let dirs = FreshDirs::new();
+    for name in ["first", "second"] {
+        configure_combo(
+            &dirs,
+            &["auth", "login", "openai", "--account", name],
+            &format!("dummy-provider-{name}\n"),
+        );
+    }
+    configure_combo(
+        &dirs,
+        &[
+            "combo",
+            "set",
+            "team",
+            "priority",
+            "openai:first:alpha",
+            "openai:second:beta",
+        ],
+        "",
+    );
+    let first = ("first", "alpha", 200, "");
+    let second = ("second", "beta", 200, "");
+    let stderr = print_combo(&dirs, &[("first", "alpha", 401, ""), second], true);
+    assert_eq!(
+        stderr
+            .lines()
+            .filter(|line| line.contains("OpenAI account first refused: Sign-in revoked by owner."))
+            .count(),
+        1,
+        "{stderr}"
+    );
+    print_combo(&dirs, &[("first", "alpha", 403, "")], false);
+    let stderr = print_combo(
+        &dirs,
+        &[("first", "alpha", 401, ""), ("second", "beta", 401, "")],
+        false,
+    );
+    assert_eq!(stderr.matches("account first refused").count(), 1);
+    assert!(!stderr.contains("account second refused"));
+    let path = dirs.dir("config").join("combo-limits.json");
+    for headers in ["", "Retry-After: 1.5\r\n", "Retry-After: 0\r\n"] {
+        print_combo(&dirs, &[("first", "alpha", 429, headers), second], true);
+        assert!(!path.exists());
+    }
+    let limited = ("first", "alpha", 429, "Retry-After: 300\r\n");
+    print_combo(&dirs, &[limited, second], true);
+    print_combo(&dirs, &[second], true);
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("synthetic-prompt") && !saved.contains("dummy-provider"));
+    let mut rows: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(rows.as_object().unwrap().len(), 1);
+    for invalid in [
+        serde_json::json!(1),
+        serde_json::json!("invalid"),
+        serde_json::json!(u64::MAX),
+    ] {
+        *rows.as_object_mut().unwrap().values_mut().next().unwrap() = invalid;
+        std::fs::write(&path, rows.to_string()).unwrap();
+        print_combo(&dirs, &[first], true);
+    }
+    std::fs::write(&path, "{").unwrap();
+    print_combo(&dirs, &[first], true);
+    print_combo(&dirs, &[limited, second], true);
+    print_combo(&dirs, &[second], true);
+    configure_combo(
+        &dirs,
+        &["auth", "login", "openai", "--account", "first", "--replace"],
+        "dummy-provider-replacement\n",
+    );
+    print_combo(&dirs, &[("replacement", "alpha", 200, "")], true);
+}
+
+#[test]
+fn combo_print_history_stops_after_refusal_or_saved_limit() {
+    for (strategy, status, headers) in [
+        ("priority", 401, ""),
+        ("round-robin", 429, "Retry-After: 300\r\n"),
+    ] {
+        let dirs = FreshDirs::new();
+        for name in ["first", "second", "third"] {
+            configure_combo(
+                &dirs,
+                &["auth", "login", "openai", "--account", name],
+                &format!("dummy-provider-{name}\n"),
+            );
+        }
+        configure_combo(
+            &dirs,
+            &[
+                "combo",
+                "set",
+                "team",
+                strategy,
+                "openai:first:alpha",
+                "openai:second:beta",
+                "openai:third:gamma",
+            ],
+            "",
+        );
+        // Priority returns to first. Round robin advances past second when first is limited.
+        let stderr = run_combo(
+            &dirs,
+            &[
+                ("first", "alpha", status, headers),
+                ("second", "beta", 200, ""),
+            ],
+            false,
+            true,
+        );
+        assert!(stderr.contains("Not sent to openai"), "{stderr}");
+        assert_eq!(
+            dirs.dir("config").join("combo-limits.json").exists(),
+            status == 429
+        );
+    }
+}
+
+#[test]
+fn combo_model_window_only_skips_the_exhausted_model_on_relaunch() {
+    let dirs = FreshDirs::new();
+    configure_combo(
+        &dirs,
+        &["auth", "login", "openai", "--account", "work"],
+        "dummy-provider-work\n",
+    );
+    configure_combo(
+        &dirs,
+        &[
+            "combo",
+            "set",
+            "team",
+            "priority",
+            "openai:work:alpha",
+            "openai:work:beta",
+        ],
+        "",
+    );
+    let headers = "X-RateLimit-Limit-Requests: 10\r\nX-RateLimit-Remaining-Requests: 0\r\nX-RateLimit-Reset-Requests: 5m\r\n";
+    let beta = ("work", "beta", 200, "");
+    print_combo(&dirs, &[("work", "alpha", 429, headers), beta], true);
+    print_combo(&dirs, &[beta], true);
+}
+
 #[test]
 fn quota_is_scoped_to_saved_account_revision_and_model_and_drives_combo() {
     use std::io::{BufRead, BufReader, Read};

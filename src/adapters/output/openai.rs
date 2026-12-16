@@ -311,7 +311,8 @@ impl OpenAi {
         let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
             .map_err(http::unreached)
             .and_then(|response| {
-                super::quota::observe(Self::PROVIDER, credential, &request.model, &response);
+                let model_limit =
+                    super::quota::observe(Self::PROVIDER, credential, &request.model, &response);
                 let request_id = ["x-request-id", "request-id"]
                     .into_iter()
                     .find_map(|name| response.header(name).filter(|id| !id.is_empty()))
@@ -320,12 +321,19 @@ impl OpenAi {
                     return Err(super::opencode::free_answer(response, request_id));
                 }
                 if response.status != 200 {
-                    return Err(answered(
+                    let mut error = answered(
                         response,
                         request_id,
                         endpoint.host_header(),
-                        api_key,
-                    ));
+                        credential,
+                        model_limit,
+                    );
+                    if self.free_session.is_some() {
+                        if let TurnError::Answered(answer) = &mut error {
+                            answer.account_refused = false;
+                        }
+                    }
+                    return Err(error);
                 }
                 let mut stream = Stream::new(sent, &request.model, &request.tools, request_id);
                 match streaming {
@@ -358,13 +366,15 @@ struct Exchange<'a> {
     follow_up: Option<&'static str>,
 }
 
-fn answered(
+pub(super) fn answered(
     response: http::Response,
     request_id: Option<String>,
     gateway: String,
-    api_key: &str,
+    credential: &Credential,
+    limit: Option<crate::domain::turn::Limit>,
 ) -> TurnError {
     let mut answer = Answer {
+        limit: limit.filter(|_| credential.combo),
         status: response.status,
         request_id,
         retry_after: response.header("retry-after").map(str::to_owned),
@@ -377,15 +387,21 @@ fn answered(
     let parsed: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
     let error = &parsed["error"];
     // OpenAI identifies an unknown Model by code even when the type is invalid_request_error.
-    answer.kind = if error["code"].as_str() == Some("model_not_found") {
+    let code = error["code"].as_str();
+    let kind = error["type"].as_str();
+    answer.kind = if code == Some("model_not_found") {
         Some("model_not_found".to_owned())
     } else {
-        error["type"].as_str().map(str::to_owned)
+        kind.map(str::to_owned)
     };
+    answer.account_refused = super::credentials::refused(answer.status, kind, code);
     answer.message = redact(
         error["message"].as_str().unwrap_or(&body).to_owned(),
-        api_key,
+        credential.secret(),
     );
+    if credential.combo && answer.account_refused {
+        answer.should_retry = Some("false".into());
+    }
     TurnError::Answered(Box::new(answer))
 }
 
@@ -437,9 +453,9 @@ impl Provider for OpenAi {
             if interrupt.is_set() {
                 return Err(TurnError::Interrupted);
             }
-            let key = store
-                .plan_key(Self::PROVIDER, credential, interrupt)
-                .map_err(TurnError::Invalid)?;
+            // `send_codex` with `recover_codex` alone answers a 401: one
+            // refresh and one resend, a second 401 is final.
+            let key = store.subscription_key(Self::PROVIDER, credential, interrupt)?;
             return responses::send_codex(
                 &key,
                 effort.as_deref(),
@@ -485,7 +501,7 @@ fn recover_codex(
     store: &super::credentials::Protected,
     key: &Credential,
     interrupt: &Interrupt,
-    refresh: impl FnOnce(&Value) -> Result<Value, String>,
+    refresh: impl FnOnce(&Value) -> Result<Value, super::enrollment::GrantError>,
 ) -> Result<Credential, TurnError> {
     let changed = || TurnError::Invalid("The Codex account changed. Select it again.".into());
     let id = key.account_id.as_deref().ok_or_else(changed)?;
@@ -516,7 +532,8 @@ fn recover_codex(
                 if interrupt.is_set() {
                     return Err(TurnError::Interrupted);
                 }
-                let grant = refresh(previous).map_err(TurnError::Invalid)?;
+                let grant = refresh(previous)
+                    .map_err(|error| super::credentials::grant_failure(key.combo, error))?;
                 if !same_account(&grant) {
                     return Err(changed());
                 }
@@ -538,7 +555,9 @@ fn recover_codex(
         .as_str()
         .ok_or_else(changed)?
         .to_owned();
-    Ok(saved.with_access_token(token))
+    let mut fresh = saved.with_access_token(token);
+    fresh.combo = key.combo;
+    Ok(fresh)
 }
 
 fn failed(reason: String) -> TurnError {
@@ -891,6 +910,7 @@ impl<'a> Stream<'a> {
         let part = if block.thinking {
             self.content.push(Content::Thinking {
                 thinking: block.text.clone(),
+                origin: None,
                 signature: String::new(),
             });
             Block::Thinking {
@@ -1083,23 +1103,23 @@ mod tests {
 
     #[test]
     fn the_request_sends_the_model_unchanged_with_the_history_and_thinking_off() {
-        let messages = [
+        use crate::adapters::output::{credentials::Memory, recording::Recording};
+        use crate::application::chat::Chat;
+        let model = "org/gpt-mock::v1";
+        let mock = Recording::new("openai", "OpenAI", &[model], Some(model)).shared();
+        let mut chat = Chat::new(vec![mock.clone()], Box::new(Memory::default()));
+        chat.use_environment("openai", "OPENAI_API_KEY", Credential::api_key("test"));
+        chat.login("openai").unwrap();
+        chat.restore(vec![
             Message::User("First.".into()),
             Message::Assistant("Reply \"one\".".into()),
-            Message::User("Second.\n".into()),
-        ];
+        ]);
+        chat.submit("Second.\n")
+            .unwrap()
+            .run(&mut |_| {}, &Interrupt::default())
+            .unwrap();
         assert_eq!(
-            request_body(
-                &Request {
-                    model: "org/gpt-mock::v1".into(),
-                    messages: messages.into(),
-                    tools: Vec::new(),
-                    context: Default::default()
-                },
-                None,
-                Streaming::On,
-                None
-            ),
+            request_body(&mock.requests()[0], None, Streaming::On, None),
             r#"{"model":"org/gpt-mock::v1","messages":[{"role":"user","content":"First."},{"role":"assistant","content":"Reply \"one\"."},{"role":"user","content":"Second.\n"}],"reasoning_effort":"none","stream":true,"stream_options":{"include_usage":true}}"#
         );
     }
