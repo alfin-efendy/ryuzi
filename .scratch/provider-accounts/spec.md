@@ -68,6 +68,8 @@ A manual switch alone keeps routing simple but cannot express a backup destinati
 
 ### Terminal workflow
 
+> [ADR 0061](../../docs/adr/0061-open-provider-access-and-model-selection-from-two-commands.md) supersedes the terminal workflow and command mappings below (original lines 73–96). The approved snapshot remains here for reference.
+
 Use the existing terminal menus and masked credential input. Arrow keys move, Enter selects and Esc cancels. Discard late results after cancellation. Never place secrets in the composer.
 
 | CLI | TUI | Behavior |

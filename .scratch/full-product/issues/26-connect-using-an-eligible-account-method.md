@@ -31,3 +31,7 @@ Contract tracks: [C04](04-characterize-provider-access-and-selection.md). A trac
 Additional prerequisites: [P07](21-save-reload-and-disconnect-one-provider.md); authorized method and test account (one per subscription method).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-16, built ([ADR 0061](../../../docs/adr/0061-open-provider-access-and-model-selection-from-two-commands.md)): `/connect` and `/login` open one Provider panel (Providers with their state, methods with the subscription first and the API key last, label, masked key or browser wait); a finished sign-in is in use at once for the Session and becomes the Provider default only when there was none; with a conversation under way the history question comes first with No focused. `/setup` and `/test` are removed from the shell; `ryuzi auth setup|login|test` are unchanged.

@@ -4,7 +4,7 @@ Branch `feat/provider-accounts` in the separate `ryuzi-provider-accounts` worktr
 
 ## Try it in a terminal
 
-Use `ryuzi auth setup` or `/setup` in the TUI. The examples below use invented labels. A model test sends a fixed sample and may count toward usage. Use `auth test` for a connection check with no inference.
+Use `ryuzi auth setup` at the command line or `/connect` in the TUI. The examples below use invented labels. A model test sends a fixed sample and may count toward usage. Use `auth test` for a connection check with no inference.
 
 ```text
 ryuzi auth login openai --account personal --method oauth
@@ -14,7 +14,7 @@ ryuzi auth use openai personal
 ryuzi auth move openai personal up
 ryuzi auth test openai --account personal
 ryuzi auth models openai --account personal
-ryuzi auth quota openai --account personal
+ryuzi usage openai --account personal
 ryuzi auth models opencode-free
 ryuzi combo set daily weighted openai:personal:MODEL_A@3 openai:work:MODEL_B@1
 ryuzi combo list
@@ -27,7 +27,7 @@ In print mode an explicit `--account` selects that saved account. Otherwise a pr
 
 On print resume, Ryuzi checks the recorded recipient against the Provider, endpoint and account revision or environment-key fingerprint. For a changed recipient, a legacy or mixed history, or a Combo without a single confirmed recipient, start a new Session. Bare logout with a configured Combo or public Model refuses to remove a saved credential. Name the account explicitly.
 
-In the TUI use `/account openai`, `/account openai personal`, `/account openai move personal up`, `/account openai rename personal home`, `/account openai default home`, `/models openai`, `/test openai --account home` and `/quota openai home`. Select a Combo with `/model combo::daily`. Model tests use `/models PROVIDER --test MODEL` or `--test-all`. Esc discards late results. A provider may still charge for a request already sent.
+In `/connect`, select OpenAI and highlight a saved label. Enter uses it and makes it the default. Press `s` for this Session only, `n` to rename, `d` to remove or `c` to check the connection. Use `ryuzi auth move openai personal up` to reorder accounts. Open `/models` to choose a Model or Combo, or choose “New combo…” to build one. Press `r` to reload catalogs. Esc cancels a pending reload. Inference tests use `ryuzi auth models openai --test MODEL` or `--test-all` and may incur charges. See `/usage` for subscription usage.
 
 ## Registered subscription accounts
 
@@ -45,9 +45,9 @@ Antigravity was added the same day following 9router and OmniRoute: Google loopb
 
 ## Rate limits and Codex resets
 
-`auth quota PROVIDER --account LABEL` and `/quota PROVIDER LABEL` show per-Model limits observed on native inference responses. The profile file `rate-limits.json` associates counters with the saved account ID and credential revision. The CLI reports observation age. Positive readings expire at their reported reset or after five minutes, whichever comes first. Confirmed exhaustion with a future reset blocks the target until that reset or a new positive reading for the same window. Without a reset time the five-minute expiry applies. [Anthropic](https://platform.claude.com/docs/en/api/rate-limits) reports absolute times and [OpenAI](https://developers.openai.com/api/docs/guides/rate-limits) reports durations. The three quota strategies use the most constrained fresh window. A missing observation cannot establish a subscription balance.
+`ryuzi usage PROVIDER --account LABEL` and `/usage` show subscription usage. Ryuzi also tracks per-Model limits observed on native inference responses. The profile file `rate-limits.json` associates counters with the saved account ID and credential revision. The CLI reports observation age. Positive readings expire at their reported reset or after five minutes, whichever comes first. Confirmed exhaustion with a future reset blocks the target until that reset or a new positive reading for the same window. Without a reset time the five-minute expiry applies. [Anthropic](https://platform.claude.com/docs/en/api/rate-limits) reports absolute times and [OpenAI](https://developers.openai.com/api/docs/guides/rate-limits) reports durations. The three quota strategies use the most constrained fresh window. A missing observation cannot establish a subscription balance.
 
-For ChatGPT use `ryuzi auth reset-credit openai --account personal --open` or `/reset-credit openai personal --open`. Check the signed-in account and workspace in your browser. [OpenAI's reset instructions](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex) explain how to review coverage and confirm a banked reset. This opens the usage page only. Ryuzi cannot confirm that a reset took place.
+To review resets in the browser use `ryuzi usage reset-credit openai --account personal --open`. For supported accounts `/usage` offers reset credits with confirmation. Check the signed-in account and workspace in your browser. [OpenAI's reset instructions](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex) explain how to review coverage and confirm a banked reset. The `--open` option only opens the usage page.
 
 Local Codex source at `640a5d9e24` gates redemption on `uses_codex_backend()` in `codex-rs/app-server/src/request_processors/account_processor/rate_limit_resets.rs`. Its separate backend client takes a redemption request ID and optionally a specific credit ID. The operation distinguishes success, nothing to reset, no credit and previously redeemed. The Ryuzi grant targets `https://api.openai.com/v1` for [direct inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference). No Codex backend grant was established. No CLI delegation or token import is involved.
 
@@ -74,7 +74,7 @@ Example global `settings.json` entries follow. Replace the sample Model and rate
 }
 ```
 
-Use `/models openai` to load available levels, `/effort` to choose one and `/effort auto` to clear the session override. Print accepts `--effort med`. Unknown argument values produce a warning and leave the default in effect. A recognized level that the Model cannot use requires an explicit cap or another choice. For Anthropic, add `maxOutputTokens` and a `betas` array to each Model entry to specialize the primary and fallback requests. Explicit `--betas` takes precedence.
+Use `r` in `/models` to reload available levels. Adjust effort with Left and Right or open `/effort`. Enter saves the user default and `s` applies to this Session only. Max is Session-only. Use `/effort auto` to clear the override. Print accepts `--effort med`. Unknown argument values produce a warning and leave the default in effect. A recognized level that the Model cannot use requires an explicit cap or another choice. For Anthropic, add `maxOutputTokens` and a `betas` array to each Model entry to specialize the primary and fallback requests. Explicit `--betas` takes precedence.
 
 `--max-budget-usd 0.25` checks reported usage after each reply. A single request may exceed the budget. Missing base pricing for a billable target prevents dispatch. Missing input or output counts and missing charges for recorded usage stop further paid dispatch under a budget. Explicit zero counts are valid. Optional rates are `cacheWriteUsdPerMillion`, `cacheWrite1hUsdPerMillion`, `cacheWrite5mUsdPerMillion`, `webSearchUsdPerRequest` and `webFetchUsdPerRequest`. These estimates depend on user-supplied rates.
 
