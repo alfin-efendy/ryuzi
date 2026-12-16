@@ -122,7 +122,6 @@ const COMMANDS: &[Row] = &[
     ("stop|kill <id>", "Stop a background session. Its conversation is kept: `ryuzi attach <id>` opens it again, `ryuzi --resume` works once it is stopped"),
     ("ultrareview [options] [target]", "Run a cloud-hosted multi-agent code review of the current branch (or a PR number / base branch) and print the findings"),
     ("update|upgrade", "Check for updates and install if available; package-manager installs update through the package manager"),
-    ("usage", "Show the quota of the signed-in subscription accounts"),
 ];
 
 /// Renders root help `columns` wide: the usage line, the description, then each section's rows,
