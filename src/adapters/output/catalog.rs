@@ -99,6 +99,52 @@ impl Levels {
         }
     }
 
+    /// The levels the comparator's program itself gives a first-party `claude-*` Model when no
+    /// listing or setting names any (2.1.337, `vT`, `cMt` and `Vze` in its effort module; recorded
+    /// in fixtures/print/effort-levels.json and effort-and-budget.json): none for the 3.x
+    /// Models, Opus 4 and 4.1, Sonnet 4 and 4.5 and Haiku 4.5; otherwise low, medium and high,
+    /// with xhigh except on Opus 4.5, 4.6 and Sonnet 4.6, and max except on Opus 4.5. A level
+    /// the Model lacks is sent as high (ADR 0034). The rule names no default.
+    fn follow_comparator(&mut self, model: &str) {
+        let id = model.to_ascii_lowercase();
+        let id = id.strip_suffix("[1m]").unwrap_or(&id);
+        // An ID is the named version alone or with a date after it.
+        let is = |name: &str| {
+            id.strip_prefix(name)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+        };
+        // `claude-opus-4`, `-4-0` and `-4-20250514` are version 4.0; `-4-1` and `-4-5` are not.
+        let first = |family: &str| {
+            id.strip_prefix(family).is_some_and(|rest| {
+                rest.is_empty()
+                    || rest.strip_prefix('-').is_some_and(|rest| {
+                        rest.starts_with('0')
+                            || rest.bytes().take_while(u8::is_ascii_digit).count() != 1
+                    })
+            })
+        };
+        if !id.starts_with("claude-")
+            || id.contains("claude-3-")
+            || first("claude-opus-4")
+            || is("claude-opus-4-1")
+            || first("claude-sonnet-4")
+            || is("claude-sonnet-4-5")
+            || is("claude-haiku-4-5")
+        {
+            return;
+        }
+        let max = !is("claude-opus-4-5");
+        let xhigh = max && !is("claude-opus-4-6") && !is("claude-sonnet-4-6");
+        self.choices = ["low", "medium", "high"].map(str::to_owned).into();
+        for (level, taken) in [("xhigh", xhigh), ("max", max)] {
+            if taken {
+                self.choices.push(level.into());
+            } else {
+                self.caps.insert(level.into(), "high".into());
+            }
+        }
+    }
+
     fn resolve(&self, requested: &str) -> Option<String> {
         let requested = match requested {
             "med" => "medium",
@@ -186,6 +232,10 @@ impl Effort {
                 settings.caps.clone_from(&listed.caps);
             }
             settings.max_output_tokens = listed.max_output_tokens.or(settings.max_output_tokens);
+        }
+        // Neither names a level: the comparator's own rule answers for its Models.
+        if settings.choices.is_empty() && provider == "anthropic" {
+            settings.follow_comparator(model);
         }
         // Between launches a saved level may be the only known capability
         // until the next successful listing.
@@ -1338,6 +1388,81 @@ pub(super) mod tests {
         );
         assert_eq!(effort.select("anthropic", "same", "max").unwrap(), "max");
         assert_eq!(effort.level("openai", "same").unwrap(), None);
+    }
+
+    /// A profile with no settings and no listing: the comparator's own rule answers for a
+    /// first-party Model (fixtures/print/effort-levels.json, fixtures/print/effort-and-budget.json).
+    #[test]
+    fn effort_of_an_anthropic_model_follows_the_comparator_rule_without_a_listing() {
+        let effort = Effort::default();
+        let select = |model: &str, level: &str| effort.select("anthropic", model, level);
+        for model in [
+            "claude-opus-5-5",
+            "claude-haiku-5-5",
+            "claude-fable-5-2[1m]",
+        ] {
+            for level in ["low", "medium", "high", "xhigh", "max"] {
+                assert_eq!(select(model, level).as_deref(), Ok(level), "{model}");
+            }
+        }
+        for model in ["claude-sonnet-4-6", "claude-opus-4-6"] {
+            assert_eq!(select(model, "xhigh").as_deref(), Ok("high"), "{model}");
+            assert_eq!(select(model, "max").as_deref(), Ok("max"), "{model}");
+        }
+        for level in ["xhigh", "max"] {
+            assert_eq!(
+                select("claude-opus-4-5-20251101", level).as_deref(),
+                Ok("high")
+            );
+        }
+        assert_eq!(
+            select("claude-opus-4-5-20251101", "low").as_deref(),
+            Ok("low")
+        );
+        for model in [
+            "claude-haiku-4-5",
+            "claude-haiku-4-5-20251001",
+            "claude-sonnet-4-5-20250929",
+            "claude-sonnet-4-20250514",
+            "claude-opus-4-1-20250805",
+            "claude-opus-4-20250514",
+            "claude-opus-4-0",
+            "claude-3-7-sonnet-20250219",
+        ] {
+            assert_eq!(
+                select(model, "medium"),
+                Err(format!("Effort not supported for {model}"))
+            );
+        }
+        // The rule has no default: a level is sent only when one is chosen or saved.
+        assert_eq!(effort.level("anthropic", "claude-fable-5-2"), Ok(None));
+        // Other Providers and IDs the rule does not know keep to the listing and settings.
+        assert!(effort
+            .select("openai", "claude-opus-5-5", "medium")
+            .is_err());
+        assert!(select("anthropic-default", "medium").is_err());
+        // Levels a listing or settings name still decide.
+        let named = Effort::from_settings(&json!({"modelSettings":{
+            "anthropic::claude-opus-5-5":{"effortLevels":["low"]}
+        }}));
+        assert!(named
+            .select("anthropic", "claude-opus-5-5", "medium")
+            .is_err());
+        named.refresh(
+            "anthropic",
+            [(
+                "claude-opus-5-5".to_owned(),
+                Levels::parse(&json!({"effort_levels":["medium"]})),
+            )]
+            .into(),
+        );
+        assert_eq!(
+            named
+                .select("anthropic", "claude-opus-5-5", "medium")
+                .as_deref(),
+            Ok("medium")
+        );
+        assert!(named.select("anthropic", "claude-opus-5-5", "low").is_err());
     }
 
     #[test]

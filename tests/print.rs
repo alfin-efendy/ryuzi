@@ -3979,6 +3979,36 @@ fn is_uuid_v4(id: &str) -> bool {
         && matches!(groups[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b')
 }
 
+/// `--effort` in a profile with no settings file: every recorded level reaches the request as the
+/// comparator sent it, a level the Model does not take is lowered without a word on stderr
+/// (ADR 0034), and nothing is refused. The unknown-value and no-option cases are not run here.
+#[test]
+fn print_effort_reaches_the_request_in_a_fresh_profile() {
+    let fixture = common::fixture("print/effort-levels.json");
+    let mut count = 0;
+    for case in fixture["cases"].array() {
+        let suffix = case["argvSuffix"].strings();
+        if !suffix.iter().any(|arg| arg == "--effort") || suffix.iter().any(|arg| arg == "nope") {
+            continue;
+        }
+        let argv = [fixture["argvPrefix"].strings(), suffix].concat();
+        let run = scripted_print(&argv, "", &[], 0);
+        assert_eq!(run.stderr(), "", "{argv:?}");
+        assert_eq!(run.output.status.code(), Some(0), "{argv:?}");
+        assert_eq!(run.requests.len(), 1, "{argv:?}");
+        let body = Json::parse(run.requests[0]["bodyUtf8"].str());
+        let expected = &case["request"];
+        assert_eq!(body["model"].str(), expected["model"].str(), "{argv:?}");
+        assert_eq!(
+            body["output_config"]["effort"].str(),
+            expected["output_config"]["effort"].str(),
+            "{argv:?}"
+        );
+        count += 1;
+    }
+    assert_eq!(count, 8);
+}
+
 #[test]
 fn fallback_uses_its_own_output_limit_effort_and_betas() {
     let settings = r#"{"modelSettings":{"anthropic::backup":{"maxOutputTokens":8123,"effortLevels":["low"],"defaultEffort":"low","betas":["sample-2026-01-01"]}}}"#;
