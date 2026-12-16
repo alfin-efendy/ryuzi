@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-use common::help::with_ryuzi_identity;
+use common::help::{bottom_rows, with_own_section, with_ryuzi_identity};
 use common::json::{quote, Json};
 
 #[test]
@@ -47,9 +47,9 @@ fn help_at_80x24(fixture: &Json, argv: &[String]) {
         rows(&help, columns).len() as i64,
         expect["transcript"]["rowCount"].integer()
     );
-    let transcript = rows(&with_ryuzi_identity(&help, columns), columns);
+    let transcript = rows(&with_own_section(&help, columns), columns);
 
-    run(fixture, argv).assert_matches(expect, &transcript);
+    run(fixture, argv).assert_matches(expect, &transcript, columns);
 }
 
 #[test]
@@ -93,9 +93,9 @@ fn narrow_help(name: &str) {
         rows(&lines, columns).len() as i64,
         expect["transcript"]["rowCount"].integer()
     );
-    let transcript = rows(&with_ryuzi_identity(&lines, columns), columns);
+    let transcript = rows(&with_own_section(&lines, columns), columns);
 
-    run(&fixture, &fixture["argv"].strings()).assert_matches(expect, &transcript);
+    run(&fixture, &fixture["argv"].strings()).assert_matches(expect, &transcript, columns);
 }
 
 /// The console modes after help (`fixtures/terminal/help-console-mode-80x24.json`, the direct
@@ -341,9 +341,9 @@ fn short_help_on_a_120x40_pseudo_console() {
 fn help_at_120x40(fixture: &Json, argv: &[String]) {
     let expect = &fixture["steps"][0]["expect"];
     let columns = fixture["size"]["columns"].integer() as usize;
-    let transcript = with_ryuzi_identity(&expect["transcriptLines"].strings(), columns);
+    let transcript = with_own_section(&expect["transcriptLines"].strings(), columns);
 
-    run(fixture, argv).assert_matches(expect, &transcript);
+    run(fixture, argv).assert_matches(expect, &transcript, columns);
 }
 
 /// What the harness recorded for one run.
@@ -428,7 +428,9 @@ fn run_program(
 }
 
 impl Capture {
-    fn assert_matches(&self, expect: &Json, transcript: &[String]) {
+    /// Compares the run with the fixture's `expect` on a console `columns` wide, whose screen
+    /// rows are recorded for the recorded help; `bottom_rows` places them for Ryuzi's.
+    fn assert_matches(&self, expect: &Json, transcript: &[String], columns: usize) {
         let result = &self.result;
         assert!(
             result["stepFailures"].array().is_empty(),
@@ -454,27 +456,13 @@ impl Capture {
         let Some(Json::Object(rows)) = rows else {
             panic!("no screen rows recorded")
         };
-        // ADR 0061 retains Ryuzi's usage command after the recorded last command.
-        // Its wrapped lines push the recorded text up, leaving the final blank in place.
-        let bottom = expect["cursor"]["row"].integer() as usize;
-        let start = expected
+        let recorded: Vec<(usize, String)> = rows
             .iter()
-            .rposition(|line| line.starts_with("  usage"))
-            .unwrap();
-        let usage = &expected[start..];
-        for (row, text) in rows {
-            let mut index: usize = row.parse().unwrap();
-            if index < bottom {
-                index -= usage.len();
-            }
-            assert_eq!(
-                screen["rows"][index].str(),
-                text.str(),
-                "screen row {index}"
-            );
-        }
-        for (i, line) in usage.iter().enumerate() {
-            assert_eq!(screen["rows"][bottom - usage.len() + i].str(), line);
+            .map(|(row, text)| (row.parse().unwrap(), text.str().to_owned()))
+            .collect();
+        let cursor_row = expect["cursor"]["row"].integer() as usize;
+        for (index, text) in bottom_rows(&recorded, cursor_row, columns) {
+            assert_eq!(screen["rows"][index].str(), text, "screen row {index}");
         }
         for field in ["row", "col"] {
             let actual = screen["cursor"][field].integer();

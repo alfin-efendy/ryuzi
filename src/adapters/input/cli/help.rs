@@ -124,14 +124,28 @@ const COMMANDS: &[Row] = &[
     ("update|upgrade", "Check for updates and install if available; package-manager installs update through the package manager"),
 ];
 
-/// Renders root help `columns` wide: the usage line, the description, then each section's rows,
-/// ending in LF.
+/// Ryuzi's own commands, which the comparator lacks: a section of their own after the recorded
+/// sections, so no recorded row moves (ADR 0060). Its rows follow the recorded layout rule.
+const OWN_COMMANDS: (&str, &[Row]) = (
+    "Ryuzi commands:",
+    &[
+        ("combo", "List, set or delete Combos"),
+        (
+            "usage",
+            "Show the quota of the signed-in subscription accounts",
+        ),
+    ],
+);
+
+/// Renders root help `columns` wide: the usage line, the description, each recorded section's
+/// rows, then Ryuzi's own commands, ending in LF.
 pub(super) fn render(columns: usize) -> String {
     let sections = [
         ("Arguments:", ARGUMENTS),
         ("Options:", OPTIONS),
         ("Commands:", COMMANDS),
     ];
+    // The recorded rows alone set the term column, so the own section cannot move them.
     let term_width = sections
         .iter()
         .flat_map(|(_, rows)| rows.iter())
@@ -142,7 +156,7 @@ pub(super) fn render(columns: usize) -> String {
 
     let mut lines = vec![USAGE.to_owned(), String::new()];
     lines.extend(wrap(DESCRIPTION, columns));
-    for (title, rows) in sections {
+    for (title, rows) in sections.into_iter().chain([OWN_COMMANDS]) {
         lines.push(String::new());
         lines.push(title.to_owned());
         for (term, description) in rows {

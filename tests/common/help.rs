@@ -1,6 +1,6 @@
 //! Root help as Ryuzi prints it: the comparator's rows from the C01 fixtures, with ADR 0003's
 //! wording in place of each span that `fixtures/cli/root-help.json` lists under
-//! `identity.undecided`.
+//! `identity.undecided`, then the section of Ryuzi's own commands.
 
 /// The term column of the root help layout rule, which every identity row's term fits.
 const TERM_WIDTH: usize = 36;
@@ -36,6 +36,17 @@ const WORDING: &[(&str, &str)] = &[
 /// ADR 0025: `--permission-mode` drops `auto`, which Ryuzi does not offer, and the row re-wraps.
 const DECIDED: &[(&str, &str, &str)] = &[("--permission-mode <mode>", "\"auto\", ", "")];
 
+/// The commands Ryuzi has and the comparator lacks, which root help lists after the recorded
+/// text and one blank line, under this title. Ryuzi's own text, laid out by the recorded rule.
+const OWN_TITLE: &str = "Ryuzi commands:";
+const OWN_COMMANDS: &[(&str, &str)] = &[
+    ("combo", "List, set or delete Combos"),
+    (
+        "usage",
+        "Show the quota of the signed-in subscription accounts",
+    ),
+];
+
 /// Help lines that the comparator laid out `columns` wide, with each identity span replaced by
 /// Ryuzi's wording and every row holding one re-wrapped by the same rule: from 70 columns the
 /// description sits beside the term and wraps greedily at spaces to `columns` minus the
@@ -60,7 +71,7 @@ pub fn with_ryuzi_identity(lines: &[String], columns: usize) -> Vec<String> {
         );
     }
 
-    let beside = columns >= DESCRIPTION_COLUMN + MIN_DESCRIPTION_WIDTH;
+    let beside = beside(columns);
     let column = if beside {
         DESCRIPTION_COLUMN
     } else {
@@ -118,6 +129,70 @@ pub fn with_ryuzi_identity(lines: &[String], columns: usize) -> Vec<String> {
     assert_eq!(replaced, spans.len(), "identity spans replaced");
     assert_eq!(decided, DECIDED.len(), "decided rows replaced");
     out
+}
+
+/// Root help as Ryuzi prints it `columns` wide: the recorded `lines` with Ryuzi's identity
+/// (`with_ryuzi_identity`), then the own section.
+pub fn with_own_section(lines: &[String], columns: usize) -> Vec<String> {
+    let mut out = with_ryuzi_identity(lines, columns);
+    out.extend(own_section(columns));
+    out
+}
+
+/// The section of Ryuzi's own commands `columns` wide, led by its blank line, each row laid out
+/// by the recorded rule. No line is wider than `columns`, so each takes one terminal row.
+pub fn own_section(columns: usize) -> Vec<String> {
+    let beside = beside(columns);
+    let column = if beside {
+        DESCRIPTION_COLUMN
+    } else {
+        ALONE_COLUMN
+    };
+    let continuation = " ".repeat(column);
+    let mut out = vec![String::new(), OWN_TITLE.to_owned()];
+    for (term, description) in OWN_COMMANDS {
+        let mut wrapped = wrap(description, columns - column).into_iter();
+        let first = wrapped.next().unwrap();
+        match beside {
+            true => out.push(format!("  {term:<TERM_WIDTH$}  {first}")),
+            false => out.extend([format!("  {term}"), format!("{continuation}{first}")]),
+        }
+        out.extend(wrapped.map(|line| format!("{continuation}{line}")));
+    }
+    let widest = out.iter().map(|line| line.chars().count()).max();
+    assert!(widest <= Some(columns), "a line is wider than {columns}");
+    out
+}
+
+/// The rows root help leaves at the bottom of a console `columns` wide, from the `recorded` rows
+/// a fixture lists there for the recorded help, and the cursor's row. Help ends with the own
+/// section, which takes the section's height in rows just above the cursor's row: each recorded
+/// row above the cursor's row is shifted up by that height, and the cursor's row stays.
+pub fn bottom_rows(
+    recorded: &[(usize, String)],
+    cursor_row: usize,
+    columns: usize,
+) -> Vec<(usize, String)> {
+    let section = own_section(columns);
+    let height = section.len();
+    let mut rows: Vec<(usize, String)> = recorded
+        .iter()
+        .map(|(row, text)| {
+            let row = if *row < cursor_row {
+                *row - height
+            } else {
+                *row
+            };
+            (row, text.clone())
+        })
+        .collect();
+    rows.extend((cursor_row - height..).zip(section));
+    rows
+}
+
+/// Whether descriptions sit beside their terms `columns` wide.
+fn beside(columns: usize) -> bool {
+    columns >= DESCRIPTION_COLUMN + MIN_DESCRIPTION_WIDTH
 }
 
 fn wording(span: &str) -> &'static str {
