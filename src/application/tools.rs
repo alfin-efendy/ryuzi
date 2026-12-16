@@ -5744,6 +5744,47 @@ mod tests {
         }
     }
 
+    /// The eight print cases: the four in the first request's tool list at once, only among the
+    /// deferred tools, or absent from both.
+    #[test]
+    fn task_offers_by_model_in_print() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../fixtures/selection/task-tools-offer-by-model-print.json"
+        ))
+        .unwrap();
+        let cases = fixture["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 8);
+        for case in cases {
+            let request = &case["expected"]["requests"][0];
+            let model = request["model"].as_str().unwrap();
+            let mut memory = Memory::default();
+            let actions = Actions::new(Policy::default(), places(), &mut memory);
+            actions.set_task_tools(Some(model), |_| None);
+            let tools = actions
+                .judged()
+                .offered_for(true, model)
+                .iter()
+                .map(|t| t.name.to_owned())
+                .collect::<Vec<_>>();
+            let announcement = actions.judged().announcement_for(model).unwrap_or_default();
+            for tool in [tasks::CREATE, tasks::GET, tasks::LIST, tasks::UPDATE] {
+                assert_eq!(
+                    tools.iter().any(|name| name == tool.name),
+                    request["fiveInTools"][tool.name].as_bool().unwrap(),
+                    "{model} {} in tools",
+                    tool.name
+                );
+                assert_eq!(
+                    announcement.lines().any(|line| line == tool.name),
+                    request["fiveDeferred"][tool.name].as_bool().unwrap(),
+                    "{model} {} deferred",
+                    tool.name
+                );
+            }
+            assert!(!tools.iter().any(|name| name == "TodoWrite"), "{model}");
+        }
+    }
+
     #[test]
     fn task_reads_use_the_session_list() {
         let mut memory = Memory::default();
