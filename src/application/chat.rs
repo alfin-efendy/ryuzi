@@ -951,7 +951,26 @@ impl Chat {
         Ok(())
     }
 
-    pub fn account_removed(&mut self, provider: &str, id: &str) {
+    /// The approved environment source remains visible even with a saved Session choice.
+    pub fn environment_variable(&self, provider: &str) -> Option<&str> {
+        self.environment
+            .iter()
+            .find(|(p, _, _)| p == provider)
+            .map(|(_, variable, _)| variable.as_str())
+    }
+
+    pub fn account_renamed(&mut self, provider: &str, id: &str, label: &str) {
+        if let Some((_, selected, _)) = self
+            .selected_accounts
+            .iter_mut()
+            .find(|(p, _, key)| p == provider && key.account_id.as_deref() == Some(id))
+        {
+            label.clone_into(selected);
+        }
+    }
+
+    /// Returns whether the Session lost a route.
+    pub fn account_removed(&mut self, provider: &str, id: &str) -> bool {
         let selected = self
             .selected_accounts
             .iter()
@@ -962,7 +981,8 @@ impl Chat {
                 .find(|(p, _)| p == provider)
                 .map(|(_, key)| key)
         });
-        let active = current.and_then(|key| key.account_id.as_deref()) == Some(id);
+        let active = (selected.is_some() || self.environment_variable(provider).is_none())
+            && current.and_then(|key| key.account_id.as_deref()) == Some(id);
         self.defaults
             .retain(|(p, key)| p != provider || key.account_id.as_deref() != Some(id));
         let participating = self
@@ -982,6 +1002,7 @@ impl Chat {
             self.access.retain(|(p, _)| p != provider);
             self.session.lose(provider);
         }
+        active || participating
     }
 
     #[cfg(all(test, windows))]

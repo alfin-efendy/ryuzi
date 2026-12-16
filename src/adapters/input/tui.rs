@@ -7,6 +7,7 @@
 mod background_exit;
 mod background_panel;
 mod composer;
+mod connect;
 mod conversation;
 mod draft;
 mod editor;

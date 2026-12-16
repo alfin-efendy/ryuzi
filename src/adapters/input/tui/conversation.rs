@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::connect::accounts as account_panel;
 use super::draft::Draft;
 use super::effort_panel;
 use super::hooks_panel;
@@ -2583,6 +2584,231 @@ mod sign_in {
         assert_eq!(*provider.requests.lock().unwrap(), [home]);
     }
 
+    mod account_actions {
+        use super::*;
+
+        fn pair(name: &str) -> (Scratch, Arc<Script>, Conversation) {
+            let (scratch, provider, mut view) = session(name);
+            previous(&mut view);
+            let grant = serde_json::json!({"plan_provider":"openai","access_token":"synthetic"});
+            let plan = Credential::oauth(grant, None).unwrap();
+            view.sign_in_store()
+                .change("openai", Change::Add("work", &plan, false))
+                .unwrap();
+            (scratch, provider, view)
+        }
+
+        fn open(view: &mut Conversation) {
+            let mut log = vec![];
+            view.account_command("/account openai".into(), &mut log);
+            assert!(log.is_empty() && view.panel(120).is_some());
+        }
+
+        fn keys(view: &mut Conversation, keys: &[Key]) {
+            for &key in keys {
+                press(view, key, &mut vec![]);
+            }
+        }
+
+        fn rows(view: &Conversation) -> String {
+            view.panel(120).unwrap().join("\n")
+        }
+
+        #[test]
+        fn saved_and_environment_rows_wrap_over_actions_only() {
+            let (_scratch, _, mut view) = pair("account-list");
+            view.chat.use_environment(
+                "openai",
+                "OPENAI_API_KEY",
+                Credential::api_key("synthetic-environment"),
+            );
+            let work = view.sign_in_store().named("openai", "work").unwrap();
+            view.chat.select_account("openai", "work", work).unwrap();
+            open(&mut view);
+            let list = rows(&view);
+            assert!(list.contains("❯ 1. home · API key · User default"));
+            assert!(list.contains("2. work · Codex subscription · ✔ In use here"));
+            assert!(list.contains("Environment key · OPENAI_API_KEY"));
+            assert!(!list.contains("synthetic"));
+            keys(&mut view, &[Key::Up]);
+            assert!(rows(&view).contains("❯ 3. Add account"));
+            keys(&mut view, &[Key::Down]);
+            assert!(rows(&view).contains("❯ 1. home"));
+        }
+
+        #[test]
+        fn only_enter_changes_the_reopened_default() {
+            let (_scratch, _, mut view) = pair("account-default");
+            open(&mut view);
+            keys(&mut view, &[Key::Down, Key::Enter]);
+            assert_eq!(view.chat.selected_label("openai"), Some("work"));
+            open(&mut view);
+            keys(&mut view, &[Key::Char('s')]);
+            assert_eq!(view.chat.selected_label("openai"), Some("home"));
+            open(&mut view);
+            assert!(rows(&view).contains("home · API key · ✔ In use here"));
+            assert!(rows(&view).contains("work · Codex subscription · User default"));
+            let store = view.sign_in_store();
+            assert_eq!(
+                store.load("openai").unwrap().unwrap().account_id,
+                store.named("openai", "work").unwrap().account_id
+            );
+        }
+
+        #[test]
+        fn no_connection_or_default_change_until_yes() {
+            for choice in [Key::Enter, Key::Char('s')] {
+                let (_scratch, provider, mut view) = pair("account-consent");
+                let store = view.sign_in_store();
+                let work = store.named("openai", "work").unwrap().account_id.unwrap();
+                view.chat.restore(vec![Message::User("Earlier".into())]);
+                open(&mut view);
+                keys(&mut view, &[Key::Down, choice]);
+                assert_eq!(view.panel(120).unwrap()[3], " ❯ No");
+                assert_eq!(provider.connections.lock().unwrap().len(), 1);
+                keys(&mut view, &[Key::Enter]);
+                assert!(rows(&view).contains("❯ 2. work"));
+                assert!(store.accounts("openai").unwrap()[0].default);
+                assert_eq!(provider.connections.lock().unwrap().len(), 1);
+                keys(&mut view, &[choice, Key::Up]);
+                assert_eq!(provider.connections.lock().unwrap().len(), 1);
+                keys(&mut view, &[Key::Enter]);
+                assert_eq!(provider.connections.lock().unwrap()[1], work);
+                assert!(provider.requests.lock().unwrap().is_empty());
+                assert_eq!(
+                    store.accounts("openai").unwrap()[1].default,
+                    choice == Key::Enter
+                );
+                send(&mut view);
+                assert_eq!(*provider.requests.lock().unwrap(), [work]);
+            }
+        }
+
+        #[test]
+        fn rename_preserves_the_selected_id_and_default() {
+            let (_scratch, _, mut view) = pair("account-rename");
+            let store = view.sign_in_store();
+            let id = store.accounts("openai").unwrap()[0].id.clone();
+            open(&mut view);
+            keys(&mut view, &[Key::Char('s')]);
+            open(&mut view);
+            keys(&mut view, &[Key::Char('n'), Key::Char('x'), Key::Esc]);
+            assert!(rows(&view).contains("home ·"));
+            keys(&mut view, &[Key::Char('n')]);
+            view.paste("work");
+            keys(&mut view, &[Key::Enter]);
+            assert!(rows(&view).contains("already exists"));
+            keys(&mut view, &[Key::Backspace, Key::Char('d'), Key::Enter]);
+            let renamed = &store.accounts("openai").unwrap()[0];
+            assert_eq!(renamed.id, id);
+            assert_eq!(view.chat.selected_label("openai"), Some("word"));
+            assert!(rows(&view).contains("word · API key · ✔ In use here · User default"));
+        }
+
+        #[test]
+        fn removal_requires_explicit_confirmation_and_drops_only_that_route() {
+            let (_scratch, provider, mut view) = pair("account-delete");
+            let store = view.sign_in_store();
+            let work = store.named("openai", "work").unwrap().account_id.unwrap();
+            open(&mut view);
+            keys(&mut view, &[Key::Char('d')]);
+            assert!(rows(&view).contains("Remove saved sign-in for home?"));
+            assert!(rows(&view).contains("❯ Keep"));
+            keys(
+                &mut view,
+                &[Key::Down, Key::Esc, Key::Char('d'), Key::Enter],
+            );
+            assert_eq!(store.accounts("openai").unwrap().len(), 2);
+            keys(&mut view, &[Key::Char('d'), Key::Down, Key::Enter]);
+            assert_eq!(store.accounts("openai").unwrap().len(), 1);
+            assert!(rows(&view).contains("No account in use"));
+            assert!(!rows(&view).contains("✔"));
+            assert!(view.chat.active().is_none());
+            assert!(view.chat.submit("Next").is_err());
+            assert_eq!(provider.connections.lock().unwrap().len(), 1);
+            keys(&mut view, &[Key::Char('s')]);
+            send(&mut view);
+            assert_eq!(*provider.requests.lock().unwrap(), [work]);
+        }
+
+        #[test]
+        fn removing_a_session_choice_does_not_fall_back_to_the_default() {
+            let (_scratch, provider, mut view) = pair("account-no-fallback");
+            open(&mut view);
+            keys(&mut view, &[Key::Down, Key::Char('s')]);
+            open(&mut view);
+            keys(&mut view, &[Key::Down, Key::Char('d'), Key::Up, Key::Enter]);
+            assert!(rows(&view).contains("home · API key · User default"));
+            assert!(!rows(&view).contains("✔"));
+            assert!(view.chat.submit("Next").is_err());
+            assert_eq!(provider.connections.lock().unwrap().len(), 2);
+            assert!(provider.requests.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn removal_cannot_follow_a_label_to_a_different_id() {
+            let (_scratch, _, mut view) = pair("account-reused-label");
+            open(&mut view);
+            keys(&mut view, &[Key::Char('d'), Key::Down]);
+            let mut store = view.sign_in_store();
+            store
+                .change("openai", Change::Rename("home", "personal"))
+                .unwrap();
+            store
+                .change("openai", Change::Rename("work", "home"))
+                .unwrap();
+            keys(&mut view, &[Key::Enter]);
+            assert_eq!(store.accounts("openai").unwrap().len(), 2);
+            assert!(view.chat.active().is_some());
+        }
+
+        #[test]
+        fn add_is_a_notice_and_back_restores_providers() {
+            let (_scratch, provider, mut view) = pair("account-add");
+            open(&mut view);
+            keys(&mut view, &[Key::Up]);
+            let mut log = vec![];
+            press(&mut view, Key::Enter, &mut log);
+            assert!(matches!(&log[..], [Entry::Notice(text)] if text.contains("Add account")));
+            open(&mut view);
+            keys(&mut view, &[Key::Esc]);
+            assert!(matches!(view.panel, Some(Panel::Providers { .. })));
+            assert_eq!(provider.connections.lock().unwrap().len(), 1);
+        }
+
+        #[test]
+        fn check_uses_the_focused_account_without_a_turn() {
+            let (_scratch, provider, mut view) = pair("account-check");
+            let work = view
+                .sign_in_store()
+                .named("openai", "work")
+                .unwrap()
+                .account_id
+                .unwrap();
+            open(&mut view);
+            let Some(Panel::Accounts(panel)) = &mut view.panel else {
+                unreachable!()
+            };
+            panel.script = Some(provider.clone());
+            keys(&mut view, &[Key::Down, Key::Char('c')]);
+            let until = Instant::now() + Duration::from_secs(5);
+            while rows(&view).contains("Checking") {
+                assert!(Instant::now() < until);
+                view.poll(Instant::now(), &mut vec![], &mut Default::default(), false);
+                thread::yield_now();
+            }
+            assert!(rows(&view).contains("connection OK"));
+            assert_eq!(provider.connections.lock().unwrap()[1], work);
+            assert!(provider.requests.lock().unwrap().is_empty());
+            assert!(rows(&view).contains("home · API key · ✔ In use here"));
+            keys(&mut view, &[Key::Char('c'), Key::Esc]);
+            view.poll(Instant::now(), &mut vec![], &mut Default::default(), false);
+            assert!(!rows(&view).contains("Checking"));
+            assert!(!rows(&view).contains("connection OK"));
+            assert!(rows(&view).contains("❯ 2. work"));
+        }
+    }
+
     #[test]
     fn only_yes_changes_the_recipient_with_history() {
         for (keys, yes) in [
@@ -2806,8 +3032,10 @@ enum Panel {
         confirm: bool,
         waiting: Option<(usize, bool)>,
     },
+    Accounts(Box<account_panel::Panel>),
     Account {
         drawn: PromptFrame,
+        choice: Option<account_panel::Choice>,
         just_saved: bool,
         line: String,
         provider: String,
@@ -3148,14 +3376,93 @@ impl Conversation {
         });
     }
 
-    fn activate_account(&mut self, p: &str, label: &str, key: Credential) -> String {
+    pub(super) fn open_accounts(&mut self, provider: &str) {
+        let panel = account_panel::Panel::new(&self.chat, provider, &self.sign_in_store());
+        self.panel = Some(Panel::Accounts(Box::new(panel)));
+    }
+
+    fn account_key(&mut self, key: Key, transcript: &mut Vec<Entry>) {
+        use account_panel::Action;
+        let mut store = self.sign_in_store();
+        let Some(Panel::Accounts(panel)) = &mut self.panel else {
+            return;
+        };
+        let action = panel.key(key, &mut self.chat, &mut store);
+        let provider = panel.provider.clone();
+        match action {
+            Action::Stay => {}
+            Action::Back => {
+                let focus = self
+                    .chat
+                    .providers()
+                    .iter()
+                    .position(|(id, _)| *id == provider)
+                    .unwrap_or_default();
+                self.panel = Some(Panel::Providers { focus });
+            }
+            Action::Add => {
+                self.panel = None;
+                transcript.push(Entry::Notice(account_panel::open_methods(&provider)));
+            }
+            Action::Removed(id) => {
+                if self.chat.account_removed(&provider, &id) {
+                    panel.route_removed();
+                    self.effort.refresh(&provider, Default::default());
+                    self.settle();
+                }
+            }
+            Action::Use(label, credential, choice) => {
+                self.panel = None;
+                let line = format!("/account {provider}");
+                if let Some(result) =
+                    self.choose_saved(&line, &provider, &label, credential, Some(choice))
+                {
+                    transcript.push(Entry::Submitted {
+                        line,
+                        result: vec![result],
+                    });
+                }
+            }
+        }
+    }
+
+    fn activate_account(
+        &mut self,
+        p: &str,
+        label: &str,
+        key: Credential,
+        choice: Option<account_panel::Choice>,
+    ) -> String {
+        let save = choice.is_some_and(|choice| choice.save);
+        if choice.is_some()
+            && !self.sign_in_store().named(p, label).is_ok_and(|current| {
+                current.account_id == key.account_id && current.revision == key.revision
+            })
+        {
+            return "Saved accounts changed. Choose an account again.".into();
+        }
+        let id = key.account_id.clone();
         match self.chat.select_account(p, label, key) {
             Ok(_) => {
                 self.effort.refresh(p, Default::default());
-                self.effort.clear();
+                if choice.is_none() || self.chat.active().is_some_and(|model| model.provider == p) {
+                    self.effort.clear();
+                }
                 self.settle();
+                if save {
+                    let mut store = self.sign_in_store();
+                    if store.named(p, label).is_ok_and(|key| key.account_id == id)
+                        && store.change(p, Change::Use(label)).is_ok()
+                    {
+                        return format!("Using {p} account {label}. Saved as the default.");
+                    }
+                    return format!(
+                        "Using {p} account {label} for this Session. Could not save the default."
+                    );
+                }
                 format!("Using {p} account {label} for this Session.")
             }
+            Err(_) if choice.is_some() => format!("Could not use {p} account {label}."),
             Err(e) => login_failed(e),
         }
     }
@@ -3201,11 +3508,30 @@ impl Conversation {
                     .into(),
             );
         }
-        if self.chat.history().is_empty() {
-            return Some(self.activate_account(provider, label, key));
+        self.choose_saved(line, provider, label, key, None)
+    }
+
+    fn choose_saved(
+        &mut self,
+        line: &str,
+        provider: &str,
+        label: &str,
+        key: Credential,
+        choice: Option<account_panel::Choice>,
+    ) -> Option<String> {
+        let same = choice.is_some()
+            && !self.chat.is_combo()
+            && self.chat.active().is_some_and(|m| m.provider == provider)
+            && self
+                .chat
+                .credential(provider)
+                .is_ok_and(|current| current.is_some_and(|(old, _)| old == key));
+        if self.chat.history().is_empty() || same {
+            return Some(self.activate_account(provider, label, key, choice));
         }
         self.panel = Some(Panel::Account {
             drawn: PromptFrame::Pending,
+            choice,
             just_saved: false,
             line: line.into(),
             provider: provider.into(),
@@ -3230,7 +3556,11 @@ impl Conversation {
             ["/combo", words @ ..] => {
                 combos::run(&words.iter().map(|s| s.to_string()).collect::<Vec<_>>())
             }
-            ["/account", provider] => accounts::list(provider),
+            ["/account", provider] if self.chat.name(provider).is_some() => {
+                self.open_accounts(provider);
+                return;
+            }
+            ["/account", _] => Err("Unknown provider.".into()),
             ["/account", p, "move", label, dir] => accounts::run(&[
                 "move".into(),
                 p.to_string(),
@@ -4375,12 +4705,14 @@ impl Conversation {
                 }
                 _ => {}
             },
+            Some(Panel::Accounts(_)) => self.account_key(key, transcript),
             Some(Panel::Account { confirm, .. }) => match key {
                 Key::Up | Key::Down => *confirm = !*confirm,
                 Key::Enter | Key::Esc => {
                     let accepted = *confirm && key == Key::Enter;
                     if let Some(Panel::Account {
                         just_saved,
+                        choice,
                         line,
                         provider,
                         label,
@@ -4391,7 +4723,13 @@ impl Conversation {
                         let result = if just_saved {
                             self.finish_sign_in(&provider, &label, key, accepted)
                         } else if accepted {
-                            self.activate_account(&provider, &label, key)
+                            self.activate_account(&provider, &label, key, choice)
+                        } else if let Some(choice) = choice {
+                            self.open_accounts(&provider);
+                            if let Some(Panel::Accounts(panel)) = &mut self.panel {
+                                panel.restore_focus(choice.focus);
+                            }
+                            return true;
                         } else {
                             "Account unchanged.".into()
                         };
@@ -4603,6 +4941,7 @@ impl Conversation {
     pub fn paste(&mut self, text: &str) {
         match &mut self.panel {
             Some(Panel::ModelPicker(picker)) => picker.paste(text),
+            Some(Panel::Accounts(panel)) => panel.paste(text),
             Some(Panel::Rewind(picker)) => picker.paste(text),
             Some(Panel::Collect(dialog)) => dialog.paste(text),
             Some(Panel::Key { secret, .. }) => {
@@ -4694,6 +5033,7 @@ impl Conversation {
             Ok(key) => {
                 self.panel = Some(Panel::Account {
                     drawn: PromptFrame::Pending,
+                    choice: None,
                     just_saved: true,
                     line,
                     provider: provider.into(),
@@ -5898,6 +6238,9 @@ impl Conversation {
                 took = true;
             }
         }
+        if let Some(Panel::Accounts(panel)) = &mut self.panel {
+            took |= panel.poll();
+        }
         if let Some(Panel::Usage {
             drawn: true,
             plans,
@@ -6309,6 +6652,7 @@ impl Conversation {
             return Some(now + POLL);
         }
         if self.busy()
+            || matches!(&self.panel, Some(Panel::Accounts(panel)) if panel.checking())
             || matches!(&self.panel, Some(Panel::Usage { plans, .. })
                 if self.redemption.is_some() || plans.iter().any(|plan| plan.pending.is_some()))
         {
@@ -6538,6 +6882,7 @@ impl Conversation {
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
             Panel::Status(panel) => Some(panel.rows(width, height)),
+            Panel::Accounts(panel) => Some(panel.rows(width, height)),
             Panel::Skills(panel) => Some(panel.rows(width, height)),
             Panel::Setup {
                 focus,
