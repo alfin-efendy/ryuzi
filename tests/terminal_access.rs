@@ -715,9 +715,10 @@ fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_session() {
 }
 
 /// Entry 5: bare `/login` lists the Providers in the pattern of the comparator's method menu,
-/// one option per Provider of the build (Anthropic, then OpenAI since P09), replacing the
-/// composer and its footer; Down moves the focus; Esc closes it with 'Login interrupted'.
-/// Nothing is saved or sent.
+/// one numbered row per Provider of the build (Anthropic, then OpenAI since P09, then
+/// Antigravity) with its state (DECISIONS.md section 1), replacing the composer and its
+/// footer; Down moves the focus; Esc closes it with 'Login interrupted'. Nothing is saved or
+/// sent.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn bare_login_lists_the_providers_and_esc_interrupts_it() {
@@ -742,13 +743,13 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
     ];
     let capture = probe.launch(&workspace, SIZE, &steps);
     // The comparator's login menu (fixtures/access/login-menu-cancel-120x40.json) lists three
-    // account methods in a shorter panel from row 28; Ryuzi lists the build's three Providers
-    // (Anthropic, OpenAI and Antigravity, with its browser sign-in) in one row each, anchored at
+    // account methods in a panel from row 28; Ryuzi lists the build's three Providers
+    // (Anthropic, OpenAI and Antigravity) in one numbered row each with its state, anchored at
     // the same bottom row 39, so its panel starts at row 28.
     let menu = |focus: usize| {
-        let option = |index: usize, name: &str, access: &str| {
+        let option = |index: usize, name: &str, state: &str| {
             let marker = if index == focus { '❯' } else { ' ' };
-            format!("  {marker} {}. {name} · {access}", index + 1)
+            format!("  {marker} {}. {name} · {state} · 0 saved", index + 1)
         };
         vec![
             (28, "▔".repeat(SIZE.0)),
@@ -763,9 +764,10 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
             (32, String::new()),
             (33, "  Select a provider:".into()),
             (34, String::new()),
-            (35, option(0, "Anthropic", "API key")),
-            (36, option(1, "OpenAI", "API key")),
-            (37, option(2, "Antigravity", "browser sign-in")),
+            // Probe supplies an approved environment key, as in login-menu-cancel.
+            (35, option(0, "Anthropic", "Environment key · API key")),
+            (36, option(1, "OpenAI", "Not signed in")),
+            (37, option(2, "Antigravity", "Not signed in")),
             (38, String::new()),
             (39, "  Esc to cancel".into()),
         ]

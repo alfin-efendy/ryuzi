@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::connect::accounts as account_panel;
+use super::connect::{self, accounts as account_panel};
 use super::draft::Draft;
 use super::effort_panel;
 use super::hooks_panel;
@@ -2497,6 +2497,34 @@ mod sign_in {
     }
 
     #[test]
+    fn pending_escape_cancels_a_queued_panel_login_before_it_can_save() {
+        let (_scratch, provider, mut view) = session("cancel-connect-browser");
+        let mut panel = connect::Panel::open(view.connect_providers(), "/login");
+        panel.key(Key::Enter);
+        panel.key(Key::Enter);
+        panel.paste("work");
+        assert!(matches!(
+            panel.key(Key::Enter),
+            connect::Action::StartBrowser { .. }
+        ));
+        view.panel = Some(Panel::Connect(panel));
+        browser(&mut view);
+        let mut log = vec![];
+        view.poll(Instant::now(), &mut log, &mut Default::default(), true);
+        press(&mut view, Key::Esc, &mut log);
+        view.poll_operation(&mut log);
+        assert!(log.is_empty());
+        assert!(view
+            .panel(120)
+            .unwrap()
+            .iter()
+            .any(|r| r == "  ❯ Account label  work▏"));
+        assert!(view.sign_in_store().accounts("openai").unwrap().is_empty());
+        assert!(provider.connections.lock().unwrap().is_empty());
+        assert!(provider.requests.lock().unwrap().is_empty());
+    }
+
+    #[test]
     fn cancelled_browser_discards_even_a_queued_success() {
         let (_scratch, provider, mut view) = session("cancel-browser");
         browser(&mut view);
@@ -2763,16 +2791,18 @@ mod sign_in {
         }
 
         #[test]
-        fn add_is_a_notice_and_back_restores_providers() {
+        fn add_opens_methods_and_back_restores_accounts_then_providers() {
             let (_scratch, provider, mut view) = pair("account-add");
             open(&mut view);
             keys(&mut view, &[Key::Up]);
             let mut log = vec![];
             press(&mut view, Key::Enter, &mut log);
-            assert!(matches!(&log[..], [Entry::Notice(text)] if text.contains("Add account")));
-            open(&mut view);
+            assert!(log.is_empty());
+            assert!(rows(&view).contains("Sign in to OpenAI"));
             keys(&mut view, &[Key::Esc]);
-            assert!(matches!(view.panel, Some(Panel::Providers { .. })));
+            assert!(rows(&view).contains("❯ 3. Add account"));
+            keys(&mut view, &[Key::Esc]);
+            assert!(rows(&view).contains("❯ 1. OpenAI"));
             assert_eq!(provider.connections.lock().unwrap().len(), 1);
         }
 
@@ -3048,10 +3078,8 @@ enum Panel {
     Collect(Dialog),
     Plan(PlanDialog),
     Switch(Switch),
-    /// Bare `/login`: the build's Providers, with the focused one.
-    Providers {
-        focus: usize,
-    },
+    /// The one Provider panel: the Provider list and its sign-in screens.
+    Connect(connect::Panel),
     /// The key being entered for a Provider without a credential, after the command `line`.
     Key {
         label: Option<String>,
@@ -3287,6 +3315,11 @@ impl Conversation {
                         return;
                     }
                 }
+                if let Some(Panel::Connect(panel)) = &mut self.panel {
+                    panel.browser_failed();
+                    self.operation = None;
+                    return;
+                }
                 self.operation_failure(&op.line, &error)
             }
             Ok(OperationResult::Context {
@@ -3365,6 +3398,9 @@ impl Conversation {
             }
             Ok(OperationResult::Login(provider, label, key)) => {
                 let line = self.operation.take().unwrap().line;
+                if matches!(self.panel, Some(Panel::Connect(_))) {
+                    self.panel = None;
+                }
                 self.complete_sign_in(&provider, &label, key, line, transcript);
                 return;
             }
@@ -3377,7 +3413,15 @@ impl Conversation {
     }
 
     pub(super) fn open_accounts(&mut self, provider: &str) {
-        let panel = account_panel::Panel::new(&self.chat, provider, &self.sign_in_store());
+        let line = match &self.panel {
+            Some(Panel::Connect(panel)) => panel.line.clone(),
+            _ => "/login".into(),
+        };
+        let mut panel =
+            account_panel::Panel::new(&self.chat, provider, &self.sign_in_store(), line);
+        if matches!(&self.panel, Some(Panel::Connect(p)) if p.adding) {
+            panel.focus_add();
+        }
         self.panel = Some(Panel::Accounts(Box::new(panel)));
     }
 
@@ -3391,18 +3435,11 @@ impl Conversation {
         let provider = panel.provider.clone();
         match action {
             Action::Stay => {}
-            Action::Back => {
-                let focus = self
-                    .chat
-                    .providers()
-                    .iter()
-                    .position(|(id, _)| *id == provider)
-                    .unwrap_or_default();
-                self.panel = Some(Panel::Providers { focus });
-            }
-            Action::Add => {
-                self.panel = None;
-                transcript.push(Entry::Notice(account_panel::open_methods(&provider)));
+            Action::Back | Action::Add => {
+                let line = panel.line.clone();
+                let mut connect = connect::Panel::open(self.connect_providers(), line);
+                connect.return_from_accounts(&provider, matches!(action, Action::Add));
+                self.panel = Some(Panel::Connect(connect));
             }
             Action::Removed(id) => {
                 if self.chat.account_removed(&provider, &id) {
@@ -4748,28 +4785,9 @@ impl Conversation {
                 Key::Char('2') | Key::Enter | Key::Esc => self.refuse(transcript),
                 _ => {}
             },
-            // Focus wraps from either end to the other; Enter or an option's digit chooses it.
-            Some(Panel::Providers { focus }) => {
-                let count = self.chat.providers().len();
-                match key {
-                    Key::Up if count > 0 => *focus = (*focus + count - 1) % count,
-                    Key::Down if count > 0 => *focus = (*focus + 1) % count,
-                    Key::Enter => {
-                        let chosen = *focus;
-                        self.pick(chosen, transcript);
-                    }
-                    Key::Char(digit @ '1'..='9') => {
-                        let chosen = digit as usize - '1' as usize;
-                        if chosen < count {
-                            self.pick(chosen, transcript);
-                        }
-                    }
-                    Key::Esc => {
-                        self.panel = None;
-                        interrupted("/login".into(), transcript);
-                    }
-                    _ => {}
-                }
+            Some(Panel::Connect(panel)) => {
+                let action = panel.key(key);
+                self.connect_action(action, transcript);
             }
             Some(Panel::Permissions { panel, line }) => {
                 let mut host = PanelHost {
@@ -4943,6 +4961,7 @@ impl Conversation {
             Some(Panel::ModelPicker(picker)) => picker.paste(text),
             Some(Panel::Accounts(panel)) => panel.paste(text),
             Some(Panel::Rewind(picker)) => picker.paste(text),
+            Some(Panel::Connect(panel)) => panel.paste(text),
             Some(Panel::Collect(dialog)) => dialog.paste(text),
             Some(Panel::Key { secret, .. }) => {
                 secret.extend(text.chars().filter(|c| !matches!(c, '\r' | '\n')));
@@ -4962,14 +4981,108 @@ impl Conversation {
         }
     }
 
-    /// The Provider at `index` of the login menu, chosen: logged in to with its credential, or
-    /// asked for a key.
-    fn pick(&mut self, index: usize, transcript: &mut Vec<Entry>) {
-        let Some((provider, _)) = self.chat.providers().into_iter().nth(index) else {
-            return;
-        };
-        self.panel = None;
-        self.login(&provider, "/login".into(), transcript);
+    /// The Provider list for the panel: each Provider's state, saved count and account labels,
+    /// never a secret (DECISIONS.md section 1).
+    fn connect_providers(&self) -> Vec<connect::Provider> {
+        let store = self.sign_in_store();
+        self.chat
+            .providers()
+            .into_iter()
+            .map(|(id, name)| {
+                let accounts = store.accounts(&id).unwrap_or_default();
+                let state = if id == "opencode-free" {
+                    connect::State::Public
+                } else {
+                    match self.chat.credential(&id) {
+                        Ok(Some((credential, source))) => {
+                            let label = match source {
+                                Source::Environment(_) => "Environment key".into(),
+                                Source::Saved | Source::OAuth(..) => self
+                                    .chat
+                                    .selected_label(&id)
+                                    .or_else(|| {
+                                        let current = credential.account_id.as_ref()?;
+                                        accounts
+                                            .iter()
+                                            .find(|a| &a.id == current)
+                                            .map(|a| a.label.as_str())
+                                    })
+                                    .unwrap_or("default")
+                                    .to_owned(),
+                            };
+                            let kind = status_account_kind(&id, &credential);
+                            connect::State::Account { label, kind }
+                        }
+                        _ => connect::State::NotSignedIn,
+                    }
+                };
+                connect::Provider {
+                    available: crate::adapters::output::enrollment::available(&id),
+                    id,
+                    name,
+                    state,
+                    saved_labels: accounts.into_iter().map(|a| a.label).collect(),
+                }
+            })
+            .collect()
+    }
+
+    /// Opens the Provider panel with `line` as the command the result rows name.
+    pub fn open_connect(&mut self, line: String) {
+        self.panel = Some(Panel::Connect(connect::Panel::open(
+            self.connect_providers(),
+            line,
+        )));
+    }
+
+    fn connect_action(&mut self, action: connect::Action, transcript: &mut Vec<Entry>) {
+        match action {
+            connect::Action::None => {}
+            connect::Action::Interrupted { line } => {
+                self.panel = None;
+                interrupted(line, transcript);
+            }
+            connect::Action::OpenAccounts { provider } => self.open_accounts(&provider),
+            connect::Action::Public => {
+                transcript.push(Entry::Notice("Public requests may be refused".into()));
+                self.open_models(Some("opencode-free"));
+            }
+            connect::Action::StartBrowser {
+                provider,
+                label,
+                auth,
+                line,
+            } => {
+                let route = format!("{provider} {label} {auth}");
+                self.login(&route, line, transcript);
+            }
+            connect::Action::CompleteKey {
+                provider,
+                label,
+                secret,
+                line,
+            } => {
+                self.panel = None;
+                self.complete_sign_in(
+                    &provider,
+                    &label,
+                    Credential::api_key(secret),
+                    line,
+                    transcript,
+                );
+            }
+            connect::Action::CancelBrowser => {
+                if let Some(op) = self.operation.take() {
+                    op.interrupt.set();
+                    self.track_interrupted(op.worker);
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn use_sign_in_file(&mut self, file: std::path::PathBuf) {
+        self.sign_in_file = Some(file);
     }
 
     #[cfg(test)]
@@ -5297,7 +5410,7 @@ impl Conversation {
             }
         }
         if provider.is_empty() {
-            self.panel = Some(Panel::Providers { focus: 0 });
+            self.open_connect(line);
             return;
         }
         if let Some(name) = self.chat.name(provider) {
@@ -6228,7 +6341,11 @@ impl Conversation {
                     .map(|notice| Entry::Notice(web_permission_text(&notice, false).into_owned())),
             );
         }
-        self.poll_operation(transcript);
+        // A key already read belongs to the browser wait. Let Esc drop even
+        // a queued success before the next idle poll can commit it.
+        if !input_pending || !matches!(self.panel, Some(Panel::Connect(_))) {
+            self.poll_operation(transcript);
+        }
         self.show_waiting_prompt();
         self.refresh_background(now);
         let mut took = self.poll_catalogs();
@@ -6961,7 +7078,7 @@ impl Conversation {
                 Some(rows)
             }
             Panel::Switch(switch) => Some(switch_rows(switch, width)),
-            Panel::Providers { focus } => Some(self.provider_rows(*focus, width)),
+            Panel::Connect(panel) => Some(panel.rows(width, height)),
             Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
             Panel::Permissions { panel, .. } => Some(panel.rows(width, self.host())),
             Panel::AddDir { dialog, .. } => Some(dialog.rows(width)),
@@ -7239,32 +7356,6 @@ impl Conversation {
             _ => return None,
         };
         prompt_cursor(prompt, width, height)
-    }
-
-    /// The login menu in the pattern of the comparator's login-method menu
-    /// (fixtures/access/login-menu-cancel-120x40.json), with the build's Providers as its
-    /// options and Ryuzi's own wording (ADR 0001, ADR 0014).
-    fn provider_rows(&self, focus: usize, width: usize) -> Vec<String> {
-        let mut rows = vec!["▔".repeat(width), "  Login".to_owned(), String::new()];
-        let about = "Ryuzi adds access to one provider at a time. A key you enter is saved for \
-                     this Windows account only.";
-        rows.extend(
-            wrap::words(about, width.saturating_sub(4).max(1))
-                .into_iter()
-                .map(|row| format!("  {row}")),
-        );
-        rows.extend([String::new(), "  Select a provider:".into(), String::new()]);
-        for (index, (id, name)) in self.chat.providers().iter().enumerate() {
-            let marker = if index == focus { '❯' } else { ' ' };
-            let access = match id.as_str() {
-                "opencode-free" => "Public",
-                "antigravity" => "browser sign-in",
-                _ => "API key",
-            };
-            rows.push(format!("  {marker} {}. {name} · {access}", index + 1));
-        }
-        rows.extend([String::new(), "  Esc to cancel".into()]);
-        rows
     }
 }
 

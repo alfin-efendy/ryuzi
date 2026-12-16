@@ -10,6 +10,7 @@ use crate::application::retry::Interrupt;
 
 pub struct Panel {
     pub provider: String,
+    pub line: String,
     name: String,
     saved: Vec<Account>,
     environment: Option<String>,
@@ -43,13 +44,8 @@ pub enum Action {
     Stay,
 }
 
-// Item 2 supplies the method picker at integration.
-pub fn open_methods(provider: &str) -> String {
-    format!("Add account for {provider} is not available yet.")
-}
-
 impl Panel {
-    pub fn new(chat: &Chat, provider: &str, store: &Protected<impl Protect>) -> Self {
+    pub fn new(chat: &Chat, provider: &str, store: &Protected<impl Protect>, line: String) -> Self {
         let accounts = store.accounts(provider);
         let notice = accounts
             .is_err()
@@ -61,6 +57,7 @@ impl Panel {
         let using_environment = matches!(active, Some((_, Source::Environment(_))));
         Self {
             provider: provider.into(),
+            line,
             name: chat.name(provider).unwrap_or(provider).into(),
             saved: accounts.unwrap_or_default(),
             environment: chat
@@ -75,6 +72,10 @@ impl Panel {
             #[cfg(test)]
             script: None,
         }
+    }
+
+    pub fn focus_add(&mut self) {
+        self.focus = self.saved.len();
     }
 
     pub fn restore_focus(&mut self, focus: usize) {
@@ -117,7 +118,7 @@ impl Panel {
                     .is_ok_and(|rows| rows.iter().any(|a| a.id == row.id && a.label == row.label))
             })
         {
-            *self = Self::new(chat, &self.provider, store);
+            *self = Self::new(chat, &self.provider, store, self.line.clone());
             self.notice = Some("Saved accounts changed. Choose an account again.".into());
             return Action::Stay;
         }

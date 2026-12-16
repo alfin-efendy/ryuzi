@@ -27,6 +27,8 @@ use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
 mod argument_rows;
 mod background_footer;
+#[path = "tests/connect.rs"]
+mod connect_tests;
 mod default_footer;
 mod effort_notice;
 mod effort_panel;
@@ -2058,11 +2060,11 @@ fn assert_no_key(shell: &Shell, effects: &[Effect], key: &str) {
     }
 }
 
-/// The login menu: bare /login lists the build's Providers in the pattern of the comparator's
-/// login-method menu (fixtures/access/login-menu-cancel-120x40.json), with Ryuzi's own options
-/// and wording (ADR 0001, ADR 0014). It replaces the composer and its footer from the bottom; the
-/// first option is focused; Up and Down wrap; Esc closes it with 'Login interrupted' after the
-/// command's echo, and nothing is logged in, saved or sent.
+/// The Provider panel's first screen: bare /login lists the build's Providers in the pattern of
+/// the comparator's login-method menu (fixtures/access/login-menu-cancel-120x40.json) with
+/// Ryuzi's own Provider rows and states (DECISIONS.md section 1). It replaces the composer and
+/// its footer from the bottom; the first Provider is focused; Up and Down wrap; Esc closes it
+/// with 'Login interrupted' after the command's echo, and nothing is logged in, saved or sent.
 #[test]
 fn bare_login_lists_the_providers_and_esc_interrupts_it() {
     let anthropic = anthropic().shared();
@@ -2089,8 +2091,8 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
             String::new(),
             "  Select a provider:".to_owned(),
             String::new(),
-            format!("  {first} 1. Anthropic · API key"),
-            format!("  {second} 2. OpenAI · API key"),
+            format!("  {first} 1. Anthropic · Not signed in · 0 saved"),
+            format!("  {second} 2. OpenAI · Not signed in · 0 saved"),
             String::new(),
             "  Esc to cancel".to_owned(),
         ]
@@ -2135,7 +2137,8 @@ fn a_key_entered_at_login_is_masked_saved_and_used() {
     let file = scratch.0.join(credentials::FILE);
     let store = Box::new(Protected::at(Some(file.clone()), Scrambling));
     let mut boot = Boot::default();
-    let (conversation, _) = talk(chat_over(&[anthropic.clone(), openai.clone()], store));
+    let (mut conversation, _) = talk(chat_over(&[anthropic.clone(), openai.clone()], store));
+    conversation.use_sign_in_file(file.clone());
     let mut shell = shell(&mut boot, conversation);
     let mut effects = shell.enter("/login openai");
     let panel = |dots: &str| {
@@ -2184,11 +2187,41 @@ fn a_key_entered_at_login_is_masked_saved_and_used() {
     shell.prompt("Hello.");
     assert_eq!(openai.keys(), [KEY]);
 
-    // The menu's choice of a Provider without a credential asks for its key too; Esc there
-    // interrupts the login, and the saved key stays.
+    // The panel's choice of a Provider without saved access opens its methods, then its label
+    // and key screens; Esc goes back one screen at a time (DECISIONS.md section 1). The saved
+    // key stays.
     shell.enter("/login");
     shell.key(Key::Char('1'));
-    assert_eq!(shell.screen()[33], "  Log in to Anthropic");
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row == "  Sign in to Anthropic"));
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    for c in "trial".chars() {
+        shell.key(Key::Char(c));
+    }
+    shell.key(Key::Enter);
+    let rows = shell.conversation.panel(WIDTH).unwrap();
+    assert!(
+        rows.iter().any(|row| row == "  Anthropic key for trial"),
+        "{rows:#?}"
+    );
+    shell.key(Key::Esc);
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row == "  Name this account"));
+    shell.key(Key::Esc);
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row == "  Sign in to Anthropic"));
+    shell.key(Key::Esc);
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row == "  Select a provider:"));
     shell.key(Key::Esc);
     assert_eq!(
         shell.transcript.last(),
@@ -2196,13 +2229,25 @@ fn a_key_entered_at_login_is_masked_saved_and_used() {
     );
     assert_eq!(anthropic.logins(), Vec::<String>::new());
     assert_eq!(shell.conversation.access_sources(), [false, true]);
-    // A Provider with a credential logs in with it at once.
+    // A Provider with saved access opens its saved accounts.
     shell.enter("/login");
     shell.key(Key::Down);
     shell.key(Key::Enter);
+    let rows = shell.conversation.panel(WIDTH).unwrap();
+    assert!(rows.iter().any(|row| row == "  OpenAI accounts"));
+    assert!(rows
+        .iter()
+        .any(|row| row.contains("default") && row.contains("API key")));
+    assert!(rows.last().unwrap().ends_with("Esc to go back"));
+    shell.key(Key::Esc);
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row == "  Select a provider:"));
+    shell.key(Key::Esc);
     assert_eq!(
         shell.transcript.last(),
-        Some(&result("/login", "Logged in to OpenAI"))
+        Some(&result("/login", "Login interrupted"))
     );
 }
 
