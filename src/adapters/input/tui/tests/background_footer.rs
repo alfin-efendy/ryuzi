@@ -499,10 +499,167 @@ fn task_stop_in_a_later_turn() {
     // The held reply's text, its block's end and its message's end follow.
     drop(release);
     shell.wait(|s| !s.conversation.busy());
+    // The tick that would start a notification Turn, as after any Turn.
+    shell.tick(Instant::now());
+    assert!(!shell.conversation.busy());
     let screen = shell.screen();
     assert!(screen.iter().any(|row| row == "● Stopped."));
     assert!(!screen.iter().any(|row| row.contains("still running")));
     assert!(!screen[39].contains(" shell"));
+    assert_eq!(record.provider.requests().len(), 4);
+}
+
+/// The Model's TaskStop for the only background command, which ended during the Turn before the
+/// stop reached it, finds no task (bk-stop-ended-print.json); the end it took up is still to be
+/// notified. Returns the shell once that Turn has ended, before any tick after it.
+fn stop_after_the_end(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
+    let mut input = serde_json::Map::new();
+    input.insert("task_id".into(), TASK.into());
+    let stop = Content::ToolUse(ToolUse {
+        id: "stop".into(),
+        name: "TaskStop".into(),
+        input,
+    });
+    let replies = vec![
+        background_calls(1),
+        text("Started."),
+        vec![stop],
+        text("Not found."),
+        text("Noted."),
+    ];
+    let (mut shell, record) = tool_shell_with(
+        boot,
+        anthropic().turns(replies).shared(),
+        allow_bash(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    shell.prompt("Start background work.");
+    assert!(still_running(&shell));
+    record.end_task(TASK, 0);
+    shell.enter("Stop it.");
+    shell.wait(|s| !s.conversation.busy());
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4);
+    let results = format!("{:?}", requests[3].messages.last().unwrap());
+    assert!(results.contains(&format!("No task found with ID: {TASK}")));
+    assert!(!results.contains("task-notification"));
+    (shell, record)
+}
+
+/// Whether a completion row on screen still has the tail of one running shell.
+fn still_running(shell: &Shell<'_>) -> bool {
+    shell
+        .screen()
+        .iter()
+        .any(|row| row.starts_with("✻ Worked for ") && row.ends_with(" · 1 shell still running"))
+}
+
+/// The end a TaskStop's lookup took up starts its notification Turn without a key: the shell
+/// keeps polling for it, the next tick sends it, and the earlier row loses its tail.
+#[test]
+fn a_queued_notification_starts_its_turn() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = stop_after_the_end(&mut boot);
+    assert!(shell.conversation.deadline(Instant::now()).is_some());
+    shell.tick(Instant::now());
+    assert!(shell.conversation.turn_running());
+    assert!(!still_running(&shell));
+    shell.wait(|s| !s.conversation.busy());
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 5);
+    let notification = format!("{:?}", requests[4].messages.last().unwrap());
+    assert!(notification.contains(&format!("<task-id>{TASK}</task-id>")));
+    let screen = shell.screen();
+    assert!(screen.iter().any(|row| row == "● Noted."));
+    assert!(!screen.iter().any(|row| row.contains("still running")));
+    assert!(!screen[39].contains(" shell"));
+}
+
+/// Before the queued notification has started its Turn, a Session switch is refused, as for any
+/// ended command whose notification is still to come; once it has, the switch is allowed.
+#[test]
+fn a_queued_notification_holds_the_session() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = stop_after_the_end(&mut boot);
+    assert!(!shell.conversation.can_resume());
+    assert!(!shell.can_resume());
+    shell.tick(Instant::now());
+    shell.wait(|s| !s.conversation.busy());
+    shell.wait(|s| s.can_resume());
+}
+
+/// An Esc between the Model's stop and its result, with a prompt waiting, which cuts the result:
+/// the stop happened, so no shell is left in the footer nor to manage, and the earlier row loses
+/// its tail, while the stopped Turn's thread still holds the Actions and after it has let them go.
+#[test]
+fn escape_after_a_task_stop() {
+    let mut boot = Boot::default();
+    let mut input = serde_json::Map::new();
+    input.insert("task_id".into(), TASK.into());
+    let stop = Content::ToolUse(ToolUse {
+        id: "stop".into(),
+        name: "TaskStop".into(),
+        input,
+    });
+    let replies = vec![
+        background_calls(1),
+        text("Started."),
+        vec![stop],
+        text("Next."),
+    ];
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        anthropic().turns(replies).shared(),
+        allow_bash(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    shell.prompt("Start background work.");
+    assert!(still_running(&shell));
+    let steps = shell.conversation.hold_steps();
+    shell.enter("Stop it.");
+    let running = at_step(&steps, ToolStep::Running);
+    drop(steps);
+    shell.enter("next");
+    // Hold the stop's result before it begins.
+    let (entered, paused) = std::sync::mpsc::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    shell.conversation.pause_file(
+        release.clone(),
+        crate::application::tools::FilePause {
+            inside: true,
+            entered,
+            resume,
+        },
+    );
+    running.send(()).unwrap();
+    paused.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(*record.ended.lock().unwrap(), [(TASK.into(), 1)]);
+    // The waiting prompt replaces the Turn, whose thread is still held.
+    shell.key(Key::Esc);
+    assert!(shell.queue.is_empty());
+    let shown = |shell: &mut Shell<'_>| {
+        assert!(!still_running(shell));
+        let screen = shell.screen();
+        assert!(!screen[39].contains(" shell"), "{:?}", screen[39]);
+        assert!(!screen[39].contains("to manage"), "{:?}", screen[39]);
+        shell.key(Key::Down);
+        assert!(!shell.conversation.modal());
+        assert!(!shell.screen()[39].contains(" shell"));
+    };
+    shown(&mut shell);
+    let _ = release.send(());
+    shell.wait(|s| !s.conversation.busy());
+    shell.tick(Instant::now());
+    shell.wait(|s| s.can_resume());
+    assert!(shell.screen().iter().any(|row| row == "● Next."));
+    shown(&mut shell);
+    // The waiting prompt's request, and no notification of the stopped command.
     assert_eq!(record.provider.requests().len(), 4);
 }
 

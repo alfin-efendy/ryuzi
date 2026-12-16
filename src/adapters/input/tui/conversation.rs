@@ -3993,12 +3993,13 @@ impl Conversation {
         self.running.is_some() || self.operation.is_some()
     }
 
-    /// A finished task stays in Actions until its notification starts a Turn.
+    /// A finished task stays in Actions until its notification starts a Turn, also when its
+    /// notification waits in their queue.
     pub fn can_resume(&self) -> bool {
         !self.busy()
             && !self.modal()
             && self.interrupted.iter().all(thread::JoinHandle::is_finished)
-            && self.background_count() == Some(0)
+            && self.notification_pending() == Some(false)
     }
 
     fn track_interrupted(&mut self, worker: thread::JoinHandle<()>) {
@@ -5800,6 +5801,20 @@ impl Conversation {
         }
     }
 
+    /// Whether a background command's notification is still to come: a command the Actions
+    /// run, or one that ended with its notification queued ([`tools::Actions::running`]). While a
+    /// Turn's thread holds the Actions it is not known, and the shell looks again.
+    fn notification_pending(&self) -> Option<bool> {
+        let Some((actions, _)) = &self.actions else {
+            return Some(false);
+        };
+        match actions.try_lock() {
+            Ok(actions) => Some(actions.running()),
+            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner().running()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
     /// unmeasured. Keep the mode alone there.
     pub fn shell_footer(&self, empty: bool) -> String {
@@ -6628,7 +6643,7 @@ impl Conversation {
     }
 
     /// When the shell next looks for a running Turn's events, or for the end of a background
-    /// command that runs.
+    /// command that runs, or for a queued notification to start its Turn.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
         if let Some(Panel::Plan(dialog)) = &self.panel {
             if let Some(until) = dialog.editor_deadline().filter(|until| *until > now) {
@@ -6638,7 +6653,7 @@ impl Conversation {
         if matches!(&self.panel, Some(Panel::Switch(s)) if s.cancel.is_some())
             || self.picker.reloading()
             || self.mcp_startup.is_some()
-            || self.background_count() != Some(0)
+            || self.notification_pending() != Some(false)
         {
             return Some(now + POLL);
         }

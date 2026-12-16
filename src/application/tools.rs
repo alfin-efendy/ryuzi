@@ -1685,7 +1685,11 @@ impl<E: Effects> Actions<E> {
         folders
     }
 
+    /// Ends the Session's part of the Actions. A notification still queued
+    /// ([`Actions::take_up_ends`]) belongs to the Session left, whose output files go here: it
+    /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
+        self.taken.clear();
         if let Some((id, _)) = self.session.take() {
             self.effects.remove_task_output(&id);
         }
@@ -4286,7 +4290,6 @@ pub fn run_with_hooks<E: Effects>(
             let mut review = None;
             let mut tool_record = None;
             let mut discovered = None;
-            let mut stopped_task = None;
             let mut committing = None;
             let snapshot = actions.judged().clone();
             let hook_revision = snapshot.mode_revision;
@@ -4551,7 +4554,12 @@ pub fn run_with_hooks<E: Effects>(
                     actions.judged().run_task(call, grant, &mut tool_record)
                 } else if call.name == bash::STOP.name {
                     let (result, report, stopped) = actions.run_stop(call, grant);
-                    stopped_task = stopped;
+                    // The stop is told as soon as it happened, before the result an interruption
+                    // can cut, so that the shell shows what the Actions hold; the call's own
+                    // Answered still follows it.
+                    if let Some(stopped) = &stopped {
+                        observe(Step::Stopped(stopped), meta);
+                    }
                     (result, report)
                 } else if call.name == agent::SPEC.name {
                     agent::run(actions, call, grant, send, cancel, &mut denials, before)?
@@ -4657,9 +4665,6 @@ pub fn run_with_hooks<E: Effects>(
                     let progress = post_progress.unwrap_or_else(|| Box::new(|_, _| {}));
                     post_notes.extend(after(call, completion, duration, progress));
                 }
-            }
-            if let Some(stopped) = &stopped_task {
-                observe(Step::Stopped(stopped), meta);
             }
             observe(Step::Answered(call, &answered, &report), meta);
             drop(committing);
@@ -8574,6 +8579,57 @@ mod tests {
         );
         assert!(notice.contains("<task-id>b1</task-id>\n<tool-use-id>t1</tool-use-id>"));
         assert!(notice.contains("Background command \"BK_QUICK\" completed (exit code 0)"));
+        assert!(!actions.running());
+        assert_eq!(actions.notification(None), None);
+    }
+
+    /// In the interactive shell the end a TaskStop's lookup took up waits in the queue after the
+    /// Turn: no command runs, a notification is still to come, and leaving the Session drops it,
+    /// so that none is delivered into the next Session.
+    #[test]
+    fn leaving_the_session_drops_a_queued_notification() {
+        let launch = Launch {
+            allow: vec![Rule::parse("Bash").unwrap()],
+            ..Launch::default()
+        };
+        let mut memory = Memory::default();
+        let mut actions =
+            Actions::new(Policy::new(&launch, &[], true), places(), &mut memory).interactive();
+        let start = call(
+            "t1",
+            "Bash",
+            r#"{"command":"sleep 1","description":"BK_QUICK","run_in_background":true}"#,
+        );
+        // The background command ends while this one runs (Memory::bash), in the stop's round.
+        let quick = call("t2", "Bash", r#"{"command":"true"}"#);
+        let mut replies = [
+            reply(vec![Content::ToolUse(start)], "tool_use"),
+            reply(
+                vec![
+                    Content::ToolUse(quick),
+                    Content::ToolUse(task_stop(r#"{"task_id":"b1"}"#)),
+                ],
+                "tool_use",
+            ),
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+        ]
+        .into_iter()
+        .collect::<std::collections::VecDeque<_>>();
+        run_with_hooks(
+            &mut actions,
+            &[Message::User("Start it, then stop it.".into())],
+            &mut |_| Ok(replies.pop_front().unwrap()),
+            &mut |_, _| panic!("nothing is asked"),
+            &mut |_, _| {},
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+            &mut |_, _, _| None,
+        )
+        .unwrap();
+        assert!(actions.effects.stops.is_empty());
+        assert_eq!(actions.shell_count(), 0);
+        assert!(actions.running());
+        actions.leave_session();
         assert!(!actions.running());
         assert_eq!(actions.notification(None), None);
     }
