@@ -195,7 +195,7 @@ fn assert_chat_request(request: &Json, model: &str, workspace: &Path, prompt: &s
     let agent_types = "Agent types the Agent tool can start:\n- general-purpose: For a task of many steps that needs searching, reading and running commands: a question to research across the code, something to find, or a self-contained piece of work to carry out.";
     assert_eq!(
         messages[4]["content"].str(),
-        format!("# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: {platform}\n\n{agent_types}\n\n{}", workspace.display(),common::ANNOUNCEMENT)
+        format!("# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: {platform}\n\n{agent_types}\n\n{}", workspace.display(),common::with_tasks(common::ANNOUNCEMENT))
     );
     let mut names = Vec::new();
     for tool in parsed["tools"].array() {

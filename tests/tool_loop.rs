@@ -17,6 +17,8 @@ mod mcp;
 #[cfg(windows)]
 #[path = "common/notebook.rs"]
 mod notebook;
+#[path = "tool_loop/tasks.rs"]
+mod tasks;
 #[path = "common/web_search.rs"]
 mod web_search;
 
@@ -838,6 +840,10 @@ fn tool_search_disabled_for_a_model_without_it() {
         "NotebookEdit",
         "Read",
         "Skill",
+        "TaskCreate",
+        "TaskGet",
+        "TaskList",
+        "TaskUpdate",
         "WebFetch",
         "WebSearch",
         "Write",
@@ -850,8 +856,17 @@ fn tool_search_disabled_for_a_model_without_it() {
     for request in offered {
         assert_eq!(request, expected);
     }
+    let fixture = common::fixture("context/tool-search-switches-print.json");
+    let definitions = &fixture["cases"][1]["observed"]["definitions"];
     for body in run.bodies() {
         assert!(!body["messages"].to_text().contains("via ToolSearch"));
+        for tool in &body["tools"].array()[8..12] {
+            assert_eq!(
+                tool["input_schema"],
+                definitions[tool["name"].str()]["input_schema"]
+            );
+            assert!(tool.get("defer_loading").is_none());
+        }
     }
     let result = &run.tool_results(1)[0];
     assert!(result.get("is_error").is_none());

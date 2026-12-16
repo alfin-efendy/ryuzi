@@ -671,6 +671,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     };
     let reopened = &session.reopened;
     actions.enable_agents(&context, run.max_turns);
+    actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
     actions.set_plan_profile(profile::data_dir());
     actions.reopen_tools(reopened);
     if let Err(refusal) = run.chat.reopen_headless(reopened) {

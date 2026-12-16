@@ -164,7 +164,7 @@ fn assert_chat_request(probe: &Probe, request: &Json, messages: &[(&str, &str)])
     let environment = format!(
         "# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: win32\n\n{}",
         // authorization/plan-mode-120x40.json, toolsOffered
-        probe.dir("ws").display(),common::SHELL_ANNOUNCEMENT
+        probe.dir("ws").display(),common::with_tasks(common::SHELL_ANNOUNCEMENT)
     );
     assert_eq!(sent[4], ("system", environment.as_str()));
     assert_eq!(&sent[5..], &messages[1..]);

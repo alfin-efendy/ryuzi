@@ -12,6 +12,7 @@ pub use plan::PlanEntry;
 pub mod question;
 mod read;
 pub mod search;
+mod tasks;
 mod tool_search;
 pub mod web_fetch;
 pub mod web_search;
@@ -52,7 +53,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 14] = [
+pub const TOOLS: [ToolSpec; 18] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -125,6 +126,10 @@ pub const TOOLS: [ToolSpec; 14] = [
         schema: r#"{"type":"object","properties":{"skill":{"type":"string","description":"The skill's name as listed, without a leading slash"},"args":{"type":"string","description":"Arguments for the skill, as one string"}},"required":["skill"],"additionalProperties":false}"#,
     },
     agent::SPEC,
+    tasks::CREATE,
+    tasks::GET,
+    tasks::LIST,
+    tasks::UPDATE,
 ];
 
 /// `call` as the comparator's input parsing leaves it, before its decision and its denial records
@@ -1024,6 +1029,10 @@ pub enum Folder {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Judgement {
     agents: agent::Scope,
+    task_tools: tasks::TaskTools,
+    /// The Model at launch, for model-less inventory paths; requests use their own Model.
+    launch_model: Option<String>,
+    task_list: tasks::List,
     mcp_tools: Vec<ToolSpec>,
     skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
@@ -1143,7 +1152,16 @@ impl Judgement {
     }
 
     fn disabled(&self, name: &str) -> bool {
+        self.disabled_for(name, "")
+    }
+
+    fn disabled_for(&self, name: &str, model: &str) -> bool {
+        let model = match model.is_empty() {
+            true => self.launch_model.as_deref().unwrap_or(""),
+            false => model,
+        };
         (name == agent::SPEC.name && (self.interactive || self.agents != agent::Scope::Main))
+            || (tasks::is_task(name) && !tasks::enabled_for(self.task_tools, model))
             || ((name == question::SPEC.name || name == plan::SPEC.name) && !self.interactive)
             || (name == "Skill" && self.skills.is_none())
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
@@ -1209,14 +1227,14 @@ impl Judgement {
         if self.places.root().is_none() {
             return Vec::new();
         }
-        let searching = !self.pool().is_empty() && tool_search::has_tool_search(model);
+        let searching = !self.pool_for(model).is_empty() && tool_search::has_tool_search(model);
         let mut tools = TOOLS
             .into_iter()
             .filter(|tool| tool.name != "ToolSearch" || searching)
             .filter(|tool| {
                 !searching || !deferred(tool.name) || self.discovery.loaded.contains(tool.name)
             })
-            .filter(|tool| !self.disabled(tool.name))
+            .filter(|tool| !self.disabled_for(tool.name, model))
             .filter(|tool| tool.name != "Bash" || shell)
             .collect::<Vec<_>>();
         tools.sort_by_key(|tool| tool.name);
@@ -1226,7 +1244,7 @@ impl Judgement {
                     .iter()
                     .copied()
                     .filter(|t| self.discovery.loaded.contains(t.name))
-                    .filter(|tool| !self.disabled(tool.name)),
+                    .filter(|tool| !self.disabled_for(tool.name, model)),
             );
             tools.sort_by_key(|tool| tool.name);
         } else {
@@ -1234,7 +1252,7 @@ impl Judgement {
                 self.mcp_tools
                     .iter()
                     .copied()
-                    .filter(|tool| !self.disabled(tool.name)),
+                    .filter(|tool| !self.disabled_for(tool.name, model)),
             );
         }
         tools
@@ -1405,6 +1423,7 @@ pub fn is_web_tool(name: &str) -> bool {
 
 fn deferred(name: &str) -> bool {
     name == "NotebookEdit"
+        || tasks::is_task(name)
         || name == plan::SPEC.name
         || is_web_tool(name)
         || name.starts_with("mcp__")
@@ -1509,6 +1528,9 @@ impl<E: Effects> Actions<E> {
             steps: None,
             judgement: Arc::new(Mutex::new(Judgement {
                 agents: agent::Scope::Disabled,
+                task_tools: Default::default(),
+                launch_model: None,
+                task_list: Default::default(),
                 mcp_tools: Vec::new(),
                 skills: None,
                 interactive: false,
@@ -1548,10 +1570,17 @@ impl<E: Effects> Actions<E> {
         self
     }
 
+    pub fn set_task_tools(&self, model: Option<&str>, var: impl Fn(&str) -> Option<String>) {
+        let mut judged = self.judged();
+        judged.task_tools = tasks::switches(var);
+        judged.launch_model = model.filter(|model| !model.is_empty()).map(str::to_owned);
+    }
+
     /// A non-planning launch closes any planning instructions still in history.
     pub fn reopen_tools(&self, reopened: &crate::domain::journal::Reopened) {
         self.restore_tools(&reopened.records);
         let mut judged = self.judged();
+        judged.task_list = tasks::List::from_saved(reopened.tasks.clone());
         judged.plan.exit_pending =
             judged.shell_mode() != Mode::Plan && plan::reminders(&reopened.history).count > 0;
     }
@@ -1771,6 +1800,7 @@ impl<E: Effects> Actions<E> {
     pub fn clear_session(&mut self) {
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         self.judged().discovery.clear();
+        self.judged().task_list = Default::default();
         self.judged().plan.clear();
         if let Some((catalog, _)) = &mut self.judged().skills {
             Arc::make_mut(catalog).clear_discovered();
@@ -2262,17 +2292,17 @@ impl<E: Effects> Actions<E> {
 
     pub(crate) fn available(&self, name: &str) -> bool {
         let judged = self.judged();
-        self.available_in(name, &judged)
+        self.available_in(name, &judged, "")
     }
 
-    fn available_in(&self, name: &str, judged: &Judgement) -> bool {
+    fn available_in(&self, name: &str, judged: &Judgement, model: &str) -> bool {
         judged.places.root().is_some()
             && TOOLS
                 .iter()
                 .chain(&judged.mcp_tools)
                 .any(|tool| tool.name == name)
-            && !judged.disabled(name)
-            && (name != "ToolSearch" || !judged.pool().is_empty())
+            && !judged.disabled_for(name, model)
+            && (name != "ToolSearch" || !judged.pool_for(model).is_empty())
             && (name != "Bash" || self.effects.has_shell())
     }
 
@@ -2286,13 +2316,23 @@ impl<E: Effects> Actions<E> {
     /// checks and the Read rule's refusal measured outside any fixture in the default mode and
     /// bypassPermissions, evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4; the no-change check
     /// before the deny rules by static reading of the comparator's bundle, chunk-apeq4vjx.js).
+    #[cfg(test)]
     pub fn check(&mut self, call: &ToolUse) -> Check {
-        self.check_with_rule(call, false)
+        self.check_for(call, "")
     }
 
+    fn check_for(&mut self, call: &ToolUse, model: &str) -> Check {
+        self.check_with_rule_for(call, false, model)
+    }
+
+    #[cfg(test)]
     fn check_with_rule(&mut self, call: &ToolUse, one_call: bool) -> Check {
+        self.check_with_rule_for(call, one_call, "")
+    }
+
+    fn check_with_rule_for(&mut self, call: &ToolUse, one_call: bool, model: &str) -> Check {
         let snapshot = self.judged().clone();
-        self.check_snapshot(call, one_call, snapshot)
+        self.check_snapshot(call, one_call, snapshot, model)
     }
 
     fn allow_one_call(
@@ -2336,11 +2376,17 @@ impl<E: Effects> Actions<E> {
         Ok(())
     }
 
-    fn check_snapshot(&mut self, call: &ToolUse, one_call: bool, mut judged: Judgement) -> Check {
+    fn check_snapshot(
+        &mut self,
+        call: &ToolUse,
+        one_call: bool,
+        mut judged: Judgement,
+        model: &str,
+    ) -> Check {
         self.skill_body = None;
         let name = call.name.as_str();
         let absent = matches!(&judged.agents, agent::Scope::Child(names) if !names.contains(&name));
-        if absent || !self.available_in(name, &judged) {
+        if absent || !self.available_in(name, &judged, model) {
             let known = !absent
                 && TOOLS.iter().any(|tool| tool.name == name)
                 && (name != agent::SPEC.name || !judged.interactive)
@@ -2536,6 +2582,9 @@ impl<E: Effects> Actions<E> {
             let decide = |call: Call| judged.policy.decide(call, &judged.places);
             let decision = match (name, call.text("command"), path.as_deref()) {
                 ("Agent", ..) if agent::valid(call) => Decision::Allow(Grant::Mode),
+                (name, ..) if tasks::is_task(name) && tasks::valid(call) => {
+                    Decision::Allow(Grant::Mode)
+                }
                 (name, ..) if name.starts_with("mcp__") => decide(Call::Mcp(name)),
                 ("ToolSearch", ..) => {
                     if let Err(issue) = tool_search::query(call) {
@@ -3805,6 +3854,7 @@ pub fn run_with_hooks<E: Effects>(
             });
         }
         let reply = send(TurnRequest::Conversation(&wire, &denials))?;
+        let model = reply.model.clone();
         let mut calls: Vec<ToolUse> = reply
             .content
             .iter()
@@ -3893,7 +3943,7 @@ pub fn run_with_hooks<E: Effects>(
             let mut initial = verdict.as_ref().map(|verdict| {
                 let (decision, details) =
                     hooks::decide(call, Some(verdict), child, |call, allow| {
-                        actions.check_snapshot(call, allow, snapshot)
+                        actions.check_snapshot(call, allow, snapshot, &model)
                     });
                 meta = details;
                 (decision, hook_revision)
@@ -3907,7 +3957,7 @@ pub fn run_with_hooks<E: Effects>(
                 // again. An automatic decision lasts only until dispatch.
                 let (decision, revision) = initial.take().unwrap_or_else(|| {
                     let revision = actions.judged().mode_revision;
-                    (actions.check(call), revision)
+                    (actions.check_for(call, &model), revision)
                 });
                 let skill_body = actions.skill_body.take();
                 if revision != actions.judged().mode_revision
@@ -4089,7 +4139,7 @@ pub fn run_with_hooks<E: Effects>(
                 } else if call.name == "ToolSearch" {
                     let search = actions
                         .judged()
-                        .search(call, actions.has_shell())
+                        .search(call, actions.has_shell(), &model)
                         .expect("ToolSearch input checked before approval");
                     discovered = Some(search.names);
                     (
@@ -4100,6 +4150,8 @@ pub fn run_with_hooks<E: Effects>(
                             change: None,
                         },
                     )
+                } else if tasks::is_task(&call.name) {
+                    actions.judged().run_task(call, grant, &mut tool_record)
                 } else if call.name == agent::SPEC.name {
                     agent::run(actions, call, grant, send, cancel, &mut denials, before)?
                 } else if call.name.starts_with("mcp__") {
@@ -4155,6 +4207,10 @@ pub fn run_with_hooks<E: Effects>(
                         _ => None,
                     };
                 }
+                let changed_task = match &tool_record {
+                    Some(ToolRecord::Task { task, .. }) => Some(task.clone()),
+                    _ => None,
+                };
                 let detail = if let Some(metadata) = tool_record {
                     Some(RecordDetail::Tool(metadata))
                 } else if let Some(review) = review {
@@ -4168,6 +4224,9 @@ pub fn run_with_hooks<E: Effects>(
                     cancel.dispatch().returned_bash = None;
                 }
                 record(&result(&answered), detail)?;
+                if let Some(task) = changed_task {
+                    actions.judged().task_list.apply(task);
+                }
                 (answered, report)
             };
             if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
@@ -4959,9 +5018,9 @@ mod tests {
                 call("w", "Write", &input.to_string()),
             ] {
                 let snapshot = actions.judged().clone();
-                let plain = actions.check_snapshot(&call, false, snapshot.clone());
+                let plain = actions.check_snapshot(&call, false, snapshot.clone(), "");
                 assert!(matches!(plain, Check::Ask(_)), "{plain:?}");
-                assert_eq!(actions.check_snapshot(&call, true, snapshot), plain);
+                assert_eq!(actions.check_snapshot(&call, true, snapshot, ""), plain);
             }
         }
     }
@@ -5362,6 +5421,207 @@ mod tests {
     }
 
     #[test]
+    fn task_offers_in_the_shell() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../fixtures/selection/task-tools-offer-by-model.json"
+        ))
+        .unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            if !case["name"].as_str().unwrap().starts_with("tty-") {
+                continue;
+            }
+            // Deliberate difference (ADR 0059): another vendor's Model gets the four by default,
+            // where the recording gives it none.
+            if !case["mockTargetModel"].as_str().unwrap().contains("claude") {
+                continue;
+            }
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+            let model = case["mockTargetModel"].as_str().unwrap();
+            actions.set_task_tools(Some(model), |_| None);
+            let requests = &case["observed"]["launches"][0]["requests"];
+            let initial = requests[0]["tools"].as_array().unwrap();
+            let recorded = requests[0]["newMessages"].to_string();
+            let names = |tools: &[Value]| {
+                tools
+                    .iter()
+                    .map(|entry| entry.as_str().unwrap().trim_end_matches(" (defer_loading)"))
+                    .filter(|name| tasks::is_task(name))
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            };
+            let offered = |actions: &Actions<_>| {
+                actions
+                    .judged()
+                    .offered_for(true, model)
+                    .iter()
+                    .filter(|t| tasks::is_task(t.name))
+                    .map(|t| t.name.to_owned())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(offered(&actions), names(initial));
+            let announcement = actions.judged().announcement_for(model).unwrap();
+            for tool in [tasks::CREATE, tasks::GET, tasks::LIST, tasks::UPDATE] {
+                assert_eq!(
+                    announcement.lines().any(|n| n == tool.name),
+                    recorded.contains(&format!("\\n{}\\n", tool.name)),
+                    "{model}"
+                );
+            }
+            let query = case["scriptedReplies"][0]["toolUse"]["input"]["query"]
+                .as_str()
+                .unwrap();
+            search_turn_for(
+                &mut actions,
+                query,
+                Answer::Unanswerable,
+                &Cancel::default(),
+                model,
+                &mut |_| Ok(()),
+            )
+            .unwrap();
+            let loaded = requests[1]["tools"].as_array().unwrap_or(initial);
+            assert_eq!(offered(&actions), names(loaded), "{model}");
+        }
+    }
+
+    #[test]
+    fn task_reads_use_the_session_list() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        actions.set_task_tools(Some("claude-sonnet-4-6"), |_| None);
+        let mut replies = [
+            reply_for(
+                "claude-sonnet-4-6",
+                vec![Content::ToolUse(search_call(
+                    "select:TaskCreate,TaskGet,TaskList,TaskUpdate",
+                ))],
+                "tool_use",
+            ),
+            reply_for(
+                "claude-sonnet-4-6",
+                vec![
+                    Content::ToolUse(call(
+                        "c",
+                        "TaskCreate",
+                        r#"{"subject":"one","description":"first","activeForm":"Doing one"}"#,
+                    )),
+                    Content::ToolUse(call(
+                        "u",
+                        "TaskUpdate",
+                        r#"{"taskId":"1","status":"in_progress"}"#,
+                    )),
+                    Content::ToolUse(call("g", "TaskGet", r#"{"taskId":"1"}"#)),
+                    Content::ToolUse(call("l", "TaskList", "{}")),
+                ],
+                "tool_use",
+            ),
+            reply_for(
+                "claude-sonnet-4-6",
+                vec![Content::Text("Done.".into())],
+                "end_turn",
+            ),
+        ]
+        .into_iter();
+        let mut reads = Vec::new();
+        run_turn(
+            &mut actions,
+            &[Message::User("Tasks".into())],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, _| panic!("unexpected permission question"),
+            &mut |step| {
+                if let Step::Answered(call, result, _) = step {
+                    if matches!(call.name.as_str(), "TaskGet" | "TaskList") {
+                        reads.push(serde_json::from_str::<Value>(&result.content).unwrap());
+                    }
+                }
+            },
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        let list = serde_json::json!(actions.judged().tasks());
+        assert_eq!(list[0]["status"], "in_progress");
+        assert_eq!(list[0]["activeForm"], "Doing one");
+        assert_eq!(reads, [list[0].clone(), list]);
+        actions.clear_session();
+        assert!(actions.judged().tasks().is_empty());
+    }
+
+    #[test]
+    fn task_offers_follow_the_request_model_and_keep_the_list() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.set_task_tools(Some("claude-opus-5-5"), |_| None);
+        let offered = |actions: &Actions<_>, model: &str| {
+            actions
+                .judged()
+                .offered_for(true, model)
+                .iter()
+                .filter(|t| tasks::is_task(t.name))
+                .map(|t| t.name.to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert!(offered(&actions, "claude-opus-5-5").is_empty());
+        assert!(actions
+            .judged()
+            .announcement_for("claude-opus-5-5")
+            .unwrap()
+            .lines()
+            .all(|line| !tasks::is_task(line)));
+
+        let search = search_call("select:TaskCreate,TaskGet,TaskList,TaskUpdate");
+        let found = actions
+            .judged()
+            .search(&search, true, "claude-sonnet-4-6")
+            .unwrap();
+        actions.judged().discovery.loaded.extend(found.names);
+        assert_eq!(
+            offered(&actions, "claude-sonnet-4-6"),
+            ["TaskCreate", "TaskGet", "TaskList", "TaskUpdate"]
+        );
+        let mut replies = [
+            reply_for(
+                "claude-sonnet-4-6",
+                vec![Content::ToolUse(call(
+                    "c",
+                    "TaskCreate",
+                    r#"{"subject":"one","description":"first"}"#,
+                ))],
+                "tool_use",
+            ),
+            reply_for(
+                "claude-sonnet-4-6",
+                vec![Content::Text("Done.".into())],
+                "end_turn",
+            ),
+        ]
+        .into_iter();
+        run_turn(
+            &mut actions,
+            &[Message::User("Tasks".into())],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, _| panic!("unexpected permission question"),
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        let list = actions.judged().tasks().to_vec();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["id"], "1");
+
+        assert!(offered(&actions, "claude-opus-5-5").is_empty());
+        let refused = actions.check_for(&call("l", "TaskList", "{}"), "claude-opus-5-5");
+        assert!(
+            matches!(&refused, Check::Refuse(result, Report::Refused)
+                if result.content.contains("No such tool available: TaskList")),
+            "{refused:?}"
+        );
+        assert_eq!(actions.judged().tasks(), list.as_slice());
+    }
+
+    #[test]
     fn tool_search_inputs_print() {
         use serde_json::{json, Value};
         let fixture: Value = serde_json::from_str(include_str!(
@@ -5450,9 +5710,24 @@ mod tests {
         cancel: &Cancel,
         record: &mut dyn FnMut(&Message) -> Result<(), String>,
     ) -> Result<Turn, TurnError> {
+        search_turn_for(actions, query, answer, cancel, "m", record)
+    }
+
+    fn search_turn_for(
+        actions: &mut Actions<&mut Memory>,
+        query: &str,
+        answer: Answer,
+        cancel: &Cancel,
+        model: &str,
+        record: &mut dyn FnMut(&Message) -> Result<(), String>,
+    ) -> Result<Turn, TurnError> {
         let mut replies = vec![
-            reply(vec![Content::Text("Done.".into())], "end_turn"),
-            reply(vec![Content::ToolUse(search_call(query))], "tool_use"),
+            reply_for(model, vec![Content::Text("Done.".into())], "end_turn"),
+            reply_for(
+                model,
+                vec![Content::ToolUse(search_call(query))],
+                "tool_use",
+            ),
         ];
         run_turn(
             actions,
@@ -5506,7 +5781,7 @@ mod tests {
         let cancel = Cancel::default();
         let search = actions
             .judged()
-            .search(&search_call("select:NotebookEdit"), true)
+            .search(&search_call("select:NotebookEdit"), true, "")
             .unwrap();
         assert!(search.text.contains("NotebookEdit"));
         let answer = (
@@ -5822,7 +6097,7 @@ mod tests {
         )]));
         let hit = actions
             .judged()
-            .search(&search_call("WebFetch"), true)
+            .search(&search_call("WebFetch"), true, "")
             .unwrap()
             .text;
         let result = |text: &str, outcome| {
@@ -5854,7 +6129,7 @@ mod tests {
         let mut memory = Memory::default();
         let actions = Actions::new(Policy::default(), places(), &mut memory);
         let call = search_call("WebFetch");
-        let hit = actions.judged().search(&call, true).unwrap().text;
+        let hit = actions.judged().search(&call, true, "").unwrap().text;
         let messages = [
             Message::AssistantBlocks(vec![Content::ToolUse(call)]),
             Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
@@ -5873,7 +6148,7 @@ mod tests {
         let mut memory = Memory::default();
         let actions = Actions::new(Policy::default(), places(), &mut memory);
         let call = search_call("WebSearch");
-        let hit = actions.judged().search(&call, true).unwrap().text;
+        let hit = actions.judged().search(&call, true, "").unwrap().text;
         let search = Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(call)]));
         let ok = Record::Message(Message::UserBlocks(vec![Content::ToolResult(
             ToolResult::ran("s", hit, None),
@@ -6914,6 +7189,10 @@ mod tests {
     }
 
     fn reply(content: Vec<Content>, stop: &str) -> Reply {
+        reply_for("m", content, stop)
+    }
+
+    fn reply_for(model: &str, content: Vec<Content>, stop: &str) -> Reply {
         let now = Instant::now();
         let text = content
             .iter()
@@ -6923,7 +7202,7 @@ mod tests {
             })
             .collect();
         Reply {
-            model: "m".into(),
+            model: model.into(),
             text,
             stop_reason: Some(stop.into()),
             usage: Usage {

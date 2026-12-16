@@ -129,15 +129,23 @@ fn definition_name(line: &str) -> Option<String> {
 
 impl Judgement {
     pub(super) fn pool(&self) -> Vec<ToolSpec> {
+        self.pool_for("")
+    }
+
+    pub(super) fn pool_for(&self, model: &str) -> Vec<ToolSpec> {
         if self.discovery.disabled || self.disabled(SPEC.name) || self.places.root().is_none() {
             return Vec::new();
         }
         let mut pool = TOOLS
             .into_iter()
-            .filter(|t| deferred(t.name) && !self.disabled(t.name))
+            .filter(|t| deferred(t.name) && !self.disabled_for(t.name, model))
             .collect::<Vec<_>>();
         pool.sort_by_key(|t| t.name);
-        pool.extend(self.mcp_tools.iter().filter(|t| !self.disabled(t.name)));
+        pool.extend(
+            self.mcp_tools
+                .iter()
+                .filter(|t| !self.disabled_for(t.name, model)),
+        );
         pool
     }
 
@@ -149,7 +157,7 @@ impl Judgement {
         if !has_tool_search(model) {
             return None;
         }
-        let pool = self.pool();
+        let pool = self.pool_for(model);
         if pool.is_empty() {
             return None;
         }
@@ -174,8 +182,13 @@ impl Judgement {
         Some(text)
     }
 
-    pub(super) fn search(&self, call: &ToolUse, shell: bool) -> Result<Search, String> {
-        let hits = find(call, &self.pool(), &self.offered(shell))?;
+    pub(super) fn search(
+        &self,
+        call: &ToolUse,
+        shell: bool,
+        model: &str,
+    ) -> Result<Search, String> {
+        let hits = find(call, &self.pool_for(model), &self.offered_for(shell, model))?;
         if hits.is_empty() {
             return Ok(Search {
                 text: "No matching deferred tools found".into(),

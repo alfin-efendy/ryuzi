@@ -52,6 +52,15 @@ pub const ANNOUNCEMENT: &str = "The following deferred tools are now available v
 // fixtures/authorization/plan-mode-120x40.json: ExitPlanMode is deferred in the shell.
 pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nExitPlanMode\nNotebookEdit\nWebFetch\nWebSearch";
 
+/// The announcement for a Model that is offered the four Task tools: another vendor's Model by
+/// default (ADR 0059, a deliberate difference), or a Claude Model on the comparator's list.
+pub fn with_tasks(announcement: &str) -> String {
+    announcement.replace(
+        "NotebookEdit\n",
+        "NotebookEdit\nTaskCreate\nTaskGet\nTaskList\nTaskUpdate\n",
+    )
+}
+
 pub fn select_all() -> String {
     mock::tool_use_script(
         "msg_select",

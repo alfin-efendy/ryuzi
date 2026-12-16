@@ -3083,6 +3083,7 @@ impl Conversation {
     pub fn with_actions(mut self, actions: SharedActions, save_rule: SaveRule) -> Conversation {
         if let Ok(mut shared) = actions.lock() {
             self.chat.offer(&shared);
+            shared.set_task_tools(self.chat.model_id(), |key| std::env::var(key).ok());
             shared.set_plan_profile(crate::adapters::output::profile::data_dir());
             self.places = Some(shared.places());
             let launch = shared.mode();

@@ -647,13 +647,6 @@ const NO_TOOL_SEARCH: [&str; 11] = [
     "Write",
 ];
 
-fn with_tool_search_builtins() -> Vec<&'static str> {
-    let mut names = NO_TOOL_SEARCH.to_vec();
-    names.push("ToolSearch");
-    names.sort_unstable();
-    names
-}
-
 fn sorted_names(names: &[&str]) -> Vec<String> {
     let mut names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
     names.sort();
@@ -914,9 +907,7 @@ fn server_tools_offered_when_user_denies_tool_search() {
 
 #[test]
 fn server_tools_offered_when_model_lacks_tool_search() {
-    // Case ts-unsupported-model: measurement n99, evidence 1d956e57. The measured request also
-    // offers four tools Ryuzi does not have (TaskCreate, TaskGet, TaskList, TaskUpdate): they are
-    // not built here.
+    // mcp-toolsearch-off-print.json, ts-unsupported-model. Only init includes ToolSearch.
     let run = launch_case(
         |root| json!({"ts":server(root,"ts",&["--tools","echo,approve"])}),
         &[
@@ -939,14 +930,13 @@ fn server_tools_offered_when_model_lacks_tool_search() {
     assert_eq!(body(&run, 0)["model"], "claude-3-5-sonnet-20241022");
     let server_tools = ["mcp__ts__echo", "mcp__ts__approve"];
     let definitions = [peer_echo("mcp__ts__echo"), peer_approve("mcp__ts__approve")];
-    let init_builtins = with_tool_search_builtins();
-    check_tool_search_off(
-        &run,
-        &NO_TOOL_SEARCH,
-        &server_tools,
-        &definitions,
-        &init_builtins,
-    );
+    let mut builtins = NO_TOOL_SEARCH.to_vec();
+    builtins.extend(["TaskCreate", "TaskGet", "TaskList", "TaskUpdate"]);
+    builtins.sort_unstable();
+    let mut init_builtins = builtins.clone();
+    init_builtins.push("ToolSearch");
+    init_builtins.sort_unstable();
+    check_tool_search_off(&run, &builtins, &server_tools, &definitions, &init_builtins);
     let result = last_record(&run);
     assert_eq!(result["permission_denials"], json!([]));
     assert_eq!(result["is_error"], json!(false));

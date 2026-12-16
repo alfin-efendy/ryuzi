@@ -415,6 +415,9 @@ impl Store for Projects {
                 reopened.saved_mode = writer.saved_mode;
                 reopened.recipient = writer.recipient.take();
                 reopened.id = Some(saved.id.clone());
+                if let Some(profile) = profile_of(&saved.location) {
+                    reopened.tasks = read_tasks(profile, &saved.id);
+                }
                 writer.bind_recipient(self.recipient.as_deref());
                 Ok((Box::new(writer), reopened))
             }
@@ -493,16 +496,66 @@ pub fn session_of(journal: &Path) -> String {
 /// `file-history/{session}` in the data directory whose `projects/{project}/` holds the journal
 /// (fixtures/sessions/rewind-backups-120x40.json). A journal anywhere else keeps none.
 fn backups_of(journal: &Path) -> Option<PathBuf> {
+    Some(
+        profile_of(journal)?
+            .join("file-history")
+            .join(session_of(journal)),
+    )
+}
+
+fn profile_of(journal: &Path) -> Option<&Path> {
     let projects = journal.parent()?.parent()?;
     if projects.file_name()? != "projects" {
         return None;
     }
-    Some(
-        projects
-            .parent()?
-            .join("file-history")
-            .join(session_of(journal)),
-    )
+    projects.parent()
+}
+
+/// A reopened Session's tasks, read from its task files under the same lock as writing.
+/// Unmeasured: no recording reopens a Session with tasks; task-list-120x40.json only shows a
+/// live Session.
+fn read_tasks(profile: &Path, session: &str) -> Vec<Value> {
+    let folder = profile.join("tasks").join(session);
+    let lock = match OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join(".lock"))
+    {
+        Ok(lock) => lock,
+        Err(_) => return Vec::new(),
+    };
+    let _ = lock.lock();
+    let Ok(entries) = fs::read_dir(&folder) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(usize, String, PathBuf)> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let name = name.strip_suffix(".json")?;
+            if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            Some((name.parse().ok()?, name.to_owned(), entry.path()))
+        })
+        .collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let mut tasks = Vec::new();
+    for (_, name, path) in files {
+        let Ok(bytes) = fs::read(&path) else {
+            continue;
+        };
+        let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(&bytes) else {
+            continue;
+        };
+        if object.get("id").and_then(Value::as_str) != Some(name.as_str()) {
+            continue;
+        }
+        tasks.push(Value::Object(object));
+    }
+    tasks
 }
 
 /// Who wrote the journal's first valid record.
@@ -1048,6 +1101,41 @@ impl Writer {
             .cloned()
     }
 
+    fn save_task(&self, task: &Value, create: bool) -> io::Result<()> {
+        let Some(profile) = profile_of(&self.journal) else {
+            return Ok(());
+        };
+        let folder = profile.join("tasks").join(&self.session);
+        fs::create_dir_all(&folder)?;
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(folder.join(".lock"))?;
+        lock.lock()?;
+        let id = task["id"].as_str().expect("generated task ID");
+        let path = folder.join(format!("{id}.json"));
+        if task["status"] == "deleted" {
+            return match fs::remove_file(path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                result => result,
+            };
+        }
+        let stage = folder.join(format!("{}.tmp", self.nonce));
+        let mut file = File::create_new(&stage)?;
+        let written = file.write_all(serde_json::to_string_pretty(task)?.as_bytes());
+        drop(file);
+        let published = written.and_then(|()| {
+            if create {
+                files::publish_new(&stage, &path)
+            } else {
+                fs::rename(&stage, &path)
+            }
+        });
+        let _ = fs::remove_file(stage);
+        published
+    }
+
     fn write(
         &mut self,
         record: &Record,
@@ -1067,6 +1155,9 @@ impl Writer {
         }
         self.own_new()?;
         self.publish_fork()?;
+        if let Some(ToolRecord::Task { task, result }) = &tool {
+            self.save_task(task, result.get("task").is_some())?;
+        }
         let uuid = history::new_session_id();
         let mut bytes = Vec::new();
         if self.open_line {
@@ -1663,6 +1754,14 @@ fn encode_tool(
     };
     object.insert("sourceToolAssistantUUID".into(), json!(assistant));
     let value = match detail {
+        ToolRecord::Task { result, .. } => {
+            object.insert(
+                "permissionDecision".into(),
+                json!({"decision":"accept","source":"config"}),
+            );
+            object.insert("toolResultScreened".into(), json!(false));
+            result
+        }
         ToolRecord::Mcp(grant, content) => {
             object.insert("permissionDecision".into(), super::mcp::decision(grant));
             if grant.is_none() {
@@ -2940,6 +3039,19 @@ mod tests {
         for at in [1, 3, 4] {
             assert!(!records[at].contains_key("promptId"), "{:?}", records[at]);
         }
+    }
+
+    #[test]
+    fn removing_a_task_whose_file_is_gone_is_not_an_error() {
+        let scratch = Scratch::new("task-remove-missing");
+        let writer = writer(&scratch);
+        let task = |status: &str| json!({"id":"1","status":status});
+        writer.save_task(&task("deleted"), false).unwrap();
+        writer.save_task(&task("pending"), true).unwrap();
+        writer.save_task(&task("deleted"), false).unwrap();
+        writer.save_task(&task("deleted"), false).unwrap();
+        fs::create_dir_all(scratch.0.join("tasks/s1/1.json")).unwrap();
+        assert!(writer.save_task(&task("deleted"), false).is_err());
     }
 
     #[test]

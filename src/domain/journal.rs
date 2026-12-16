@@ -245,6 +245,8 @@ pub struct Reopened {
     pub repairs: Vec<Record>,
     /// The Provider-qualified Model the last recorded prompt was sent to, if any.
     pub route: Option<String>,
+    /// Tasks read back from the Session's task files, in ascending ID order.
+    pub tasks: Vec<serde_json::Value>,
 }
 
 /// A restore inside the kept suffix keeps surviving prefix summaries. Each
@@ -307,6 +309,7 @@ pub fn reopen(records: Vec<Record>) -> Reopened {
         records,
         repairs,
         route,
+        tasks: Vec::new(),
     }
 }
 
