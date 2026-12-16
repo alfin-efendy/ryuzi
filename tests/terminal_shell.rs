@@ -2780,3 +2780,205 @@ fn a_background_commands_end_starts_a_turn_with_allowed_tools_given_at_launch() 
     );
     probe.assert_no_provider_request();
 }
+
+fn main_requests(mock: MockProvider, model: &str) -> Vec<Json> {
+    mock.finish()
+        .iter()
+        .map(|record| Json::parse(record["bodyUtf8"].str()))
+        .filter(|body| body["model"].str() == model)
+        .collect()
+}
+
+fn first_codepoints(text: &str) -> String {
+    text.chars()
+        .take(6)
+        .map(|c| format!("U+{:04X}", c as u32))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// fixtures/authorization/nonbreaking-cells-120x40.json: the composer row uses U+00A0 after
+/// '❯', the pending Bash command row uses two spaces after '⎿', and after Escape the Bash,
+/// Read, Glob, Grep, Edit and Write rejection rows keep U+00A0 in their first cells.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn nonbreaking_cells() {
+    // The recorded rows and cells compared here carry no trailing spaces, so row()'s trim cannot hide a difference.
+    let fixture = common::fixture("authorization/nonbreaking-cells-120x40.json");
+    let grep = common::fixture("authorization/grep-glob-default-mode-120x40.json");
+    let model = fixture["provider"]["args"][3].str();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let probe = Probe::new();
+        let ws = probe.dir("ws");
+        let outside = probe.home.join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("read.txt"), "SPACE_READ\n").unwrap();
+        fs::write(ws.join("edit.txt"), "SPACE_OLD\n").unwrap();
+        probe.seed_profile(&[&ws]);
+        probe.write_settings("{\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}\n");
+        let root = probe.dir("mock");
+        let mut args = vec!["--target-model".to_owned(), model.to_owned()];
+        let call = &case["provider"]["scripts"][0];
+        let input = call["input"]
+            .to_text()
+            .replace(
+                "{home}",
+                &probe.home.display().to_string().replace('\\', "\\\\"),
+            )
+            .replace("{ws}", &ws.display().to_string().replace('\\', "\\\\"));
+        for (i, script) in case["provider"]["scripts"].array().iter().enumerate() {
+            let message = script["messageId"].str();
+            let path = root.join(format!("{message}.sse"));
+            let text = if i == 0 {
+                tool_use_script(message, script["id"].str(), script["tool"].str(), &input)
+            } else {
+                text_script(message, script["text"].str())
+            };
+            fs::write(&path, text).unwrap();
+            args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+        }
+        let mock =
+            MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+        let tool = call["tool"].str();
+        let denied = match tool {
+            "Edit" => "Rejected update to edit.txt",
+            "Write" => "Rejected write to space.txt",
+            _ => "Interrupted · What should Ryuzi do instead?",
+        };
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            sleep("idle", 1500),
+            sleep("EMPTY", 100),
+            text("prompt", "SPACE_PROMPT"),
+            sleep("TYPED", 800),
+            keys("ask-enter", &["Enter"]),
+            wait_for("SPACE_ASK", "Do you want to"),
+            sleep("ask-settled", 1000),
+            keys("escape", &["Escape"]),
+            wait_for("SPACE_DENIED", denied),
+            sleep("denied-settled", 1500),
+            text("next", "SPACE_NEXT"),
+            keys("next-enter", &["Enter"]),
+            wait_for("space-next", "SPACE_DONE"),
+        ];
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let argv = fixture["argv"].strings();
+        let capture = probe.launch_with(
+            &argv.iter().map(String::as_str).collect::<Vec<_>>(),
+            &ws,
+            SIZE,
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", model.to_owned()),
+            ],
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+        assert_eq!(row(capture.screen("EMPTY"), 37), "❯\u{a0}", "{name}");
+        assert_eq!(
+            row(capture.screen("TYPED"), 37),
+            "❯\u{a0}SPACE_PROMPT",
+            "{name}"
+        );
+        let ask = capture.screen("ask-settled");
+        assert_eq!(row(ask, 6), "❯ SPACE_PROMPT", "{name}");
+        assert_eq!(row(ask, 35), " ❯ 1. Yes", "{name}");
+        for (at, expected) in fixture_rows(&case["rows"]["SPACE_ASK"], SIZE.0, "") {
+            assert_eq!(row(ask, at), expected, "{name} SPACE_ASK row {at}");
+        }
+        let denied_screen = capture.screen("denied-settled");
+        assert_eq!(row(denied_screen, 6), "❯ SPACE_PROMPT", "{name}");
+        assert_eq!(row(denied_screen, 37), "❯\u{a0}", "{name}");
+        for (at, expected) in fixture_rows(&case["rows"]["SPACE_DENIED"], SIZE.0, "")
+            .into_iter()
+            .map(|(at, text)| (at, text.replace("Claude", PRODUCT)))
+        {
+            assert_eq!(
+                row(denied_screen, at),
+                expected,
+                "{name} SPACE_DENIED row {at}"
+            );
+        }
+        for label in ["SPACE_ASK", "SPACE_DENIED"] {
+            let screen = if label == "SPACE_ASK" {
+                ask
+            } else {
+                denied_screen
+            };
+            let Some(cells) = case["cells"].get(label) else {
+                continue;
+            };
+            let Json::Object(members) = cells else {
+                panic!("{name}: cells")
+            };
+            for (key, expected) in members {
+                let at: usize = key.parse().unwrap();
+                assert_eq!(
+                    first_codepoints(&row(screen, at)),
+                    expected.str(),
+                    "{name} {label} cells row {at}"
+                );
+            }
+        }
+        assert_eq!(tree(&ws), ["edit.txt"], "{name}");
+        assert_eq!(
+            fs::read_to_string(ws.join("edit.txt")).unwrap(),
+            "SPACE_OLD\n",
+            "{name}"
+        );
+        let bodies = main_requests(mock, model);
+        assert_eq!(
+            bodies.len(),
+            case["expect"]["requests"].integer() as usize,
+            "{name}"
+        );
+        let result = &case["expect"]["results"][0];
+        let body = &bodies[result["request"].integer() as usize - 1];
+        let messages = body["messages"].array();
+        let echoed = &messages[result["message"].integer() as usize - 1]["content"][0];
+        assert_eq!(echoed["type"].str(), "tool_use", "{name}");
+        assert_eq!(echoed["id"], call["id"], "{name}");
+        assert_eq!(echoed["name"].str(), tool, "{name}");
+        let script_input = &call["input"];
+        let echoed_input = &echoed["input"];
+        for key in [
+            "command",
+            "description",
+            "file_path",
+            "pattern",
+            "path",
+            "old_string",
+            "new_string",
+            "content",
+        ] {
+            let Some(value) = script_input.get(key) else {
+                continue;
+            };
+            let want = value
+                .str()
+                .replace("{home}", &probe.home.display().to_string())
+                .replace("{ws}", &ws.display().to_string());
+            assert_eq!(echoed_input[key].str(), want.as_str(), "{name} input {key}");
+        }
+        if tool == "Edit" {
+            assert_eq!(echoed_input["replace_all"], Json::Bool(false), "{name}");
+            let Json::Object(members) = echoed_input else {
+                panic!("{name}: input is not an object")
+            };
+            assert_eq!(members.len(), 4, "{name}");
+        }
+        let blocks = &messages[result["message"].integer() as usize]["content"];
+        let block = &blocks[result["block"].integer() as usize];
+        assert_eq!(block["type"], result["type"], "{name}");
+        assert_eq!(block["tool_use_id"], result["tool_use_id"], "{name}");
+        assert_eq!(block["content"].str(), grep["expected"]["rejection"].str());
+        assert_eq!(
+            block["content"].str().chars().count() as i64,
+            result["characters"].integer()
+        );
+        assert_eq!(block["is_error"], result["is_error"], "{name}");
+        assert_eq!(blocks[1]["text"].str(), grep["expected"]["marker"].str());
+        assert_eq!(blocks[2]["text"].str(), "SPACE_NEXT");
+    }
+}

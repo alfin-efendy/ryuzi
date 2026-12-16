@@ -1835,3 +1835,182 @@ fn plan_dialog_ignores_digit_sent_before_frame() {
     let requests = mock.finish();
     assert_eq!(requests.len(), 3);
 }
+
+/// fixtures/authorization/new-write-answers-120x40.json: choice 1 grants one Write, choice 2
+/// switches to acceptEdits and runs the next Write without a question, and No and Escape stop
+/// the Turn; each denial reaches the next prompt with the shared rejection, marker and text.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn new_write_answers() {
+    use common::shell::sleep;
+    let fixture = common::fixture("authorization/new-write-answers-120x40.json");
+    let grep = common::fixture("authorization/grep-glob-default-mode-120x40.json");
+    let plan_questions = common::fixture("authorization/plan-mode-questions-120x40.json");
+    let model = fixture["argv"][3].str();
+    let settings = "{\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}\n";
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let probe = Probe::new();
+        let ws = probe.dir("ws");
+        probe.seed_profile(&[&ws]);
+        probe.write_settings(settings);
+        let root = probe.dir("mock");
+        let mut args = vec!["--target-model".to_owned(), model.to_owned()];
+        for script in case["provider"]["scripts"].array() {
+            let message = script["messageId"].str();
+            let path = root.join(format!("{message}.sse"));
+            let text = if let Some(tool) = script.get("tool") {
+                let input = script["input"]
+                    .to_text()
+                    .replace("{ws}", &ws.display().to_string().replace('\\', "\\\\"));
+                tool_use_script(message, script["id"].str(), tool.str(), &input)
+            } else {
+                text_script(message, script["text"].str())
+            };
+            fs::write(&path, text).unwrap();
+            args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+        }
+        let mock =
+            MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            sleep("idle", 1500),
+            text("prompt", "CREATE_PROMPT"),
+            keys("ask-enter", &["Enter"]),
+            wait_for("CREATE_ASK-write", "● Write(create.txt)"),
+            wait_for("CREATE_ASK", "Do you want to create create.txt?"),
+        ];
+        for step in case["steps"].array() {
+            let label = step["label"].str();
+            let input = &step["input"];
+            if let Some(typed) = input.get("text") {
+                steps.push(text(&format!("{label}-type"), typed.str()));
+            }
+            if let Some(keys_list) = input.get("keys") {
+                let pressed = keys_list.strings();
+                let pressed: Vec<&str> = pressed.iter().map(String::as_str).collect();
+                steps.push(keys(&format!("{label}-keys"), &pressed));
+            }
+            match label {
+                "CREATE_ANSWER" if name == "nwa-no" || name == "nwa-esc" => {
+                    steps.push(wait_for(label, "Rejected write to create.txt"));
+                }
+                "CREATE_ANSWER" => {
+                    steps.push(wait_for(label, "CREATE_DONE"));
+                }
+                "FOLLOW_DECISION" if name == "nwa-choice1" => {
+                    steps.push(wait_for(&format!("{label}-write"), "● Write(follow.txt)"));
+                    steps.push(wait_for(label, "Do you want to create follow.txt?"));
+                }
+                "FOLLOW_DECISION" => {
+                    steps.push(wait_for(&format!("{label}-write"), "● Write(follow.txt)"));
+                    steps.push(wait_for(label, "FOLLOW_DONE"));
+                }
+                "FOLLOW_AFTER_ESC" if name == "nwa-choice1" => {
+                    steps.push(wait_for(label, "Rejected write to follow.txt"));
+                }
+                "FOLLOW_AFTER_ESC" => {
+                    steps.push(sleep(label, 300));
+                }
+                "create-next" => {
+                    steps.push(wait_for(label, "CREATE_DONE"));
+                }
+                other => panic!("{name}: unexpected step {other}"),
+            }
+        }
+        steps.extend(exit_by_ctrl_c_twice());
+        let argv = fixture["argv"].strings();
+        let capture = probe.launch_with(
+            &argv.iter().map(String::as_str).collect::<Vec<_>>(),
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", model.to_owned()),
+            ],
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+        // The recorded rows compared here carry no trailing spaces, so row()'s trim cannot hide a difference.
+        for step in fixture["steps"].array().iter().chain(case["steps"].array()) {
+            let label = step["label"].str();
+            if let Some(rows) = step.get("rows") {
+                let screen = capture.screen(label);
+                for (at, expected) in fixture_rows(rows, 120, "") {
+                    assert_eq!(row(screen, at), expected, "{name} {label} row {at}");
+                }
+            }
+        }
+        let expected = &case["expect"];
+        assert_eq!(
+            tree(&ws),
+            expected["workspaceAfterExit"].strings(),
+            "{name}"
+        );
+        for (file, key) in [
+            ("create.txt", "createTxtBytesUtf8"),
+            ("follow.txt", "followTxtBytesUtf8"),
+        ] {
+            if let Some(bytes) = expected.get(key) {
+                assert_eq!(fs::read_to_string(ws.join(file)).unwrap(), bytes.str());
+            }
+            if let Some(size) = expected["fileBytes"].get(file) {
+                assert_eq!(
+                    fs::metadata(ws.join(file)).unwrap().len() as i64,
+                    size.integer(),
+                    "{name} {file}"
+                );
+            }
+        }
+        assert_eq!(
+            fs::read_to_string(probe.profile.join("settings.json")).unwrap(),
+            settings
+        );
+        assert!(
+            !ws.join(".ryuzi").exists(),
+            "{name}: local settings created"
+        );
+
+        let bodies: Vec<Json> = mock
+            .finish()
+            .iter()
+            .map(|record| Json::parse(record["bodyUtf8"].str()))
+            .filter(|body| body["model"].str() == model)
+            .collect();
+        assert_eq!(
+            bodies.len(),
+            expected["requests"].integer() as usize,
+            "{name}"
+        );
+        for result in expected["results"].array() {
+            let body = &bodies[result["request"].integer() as usize - 1];
+            let messages = body["messages"].array();
+            let block = &messages[result["message"].integer() as usize]["content"]
+                [result["block"].integer() as usize];
+            assert_eq!(block["type"], result["type"], "{name}");
+            assert_eq!(block["tool_use_id"], result["tool_use_id"], "{name}");
+            let reference = result["content"].str();
+            let want = if let Some(rest) =
+                reference.strip_prefix("authorization/plan-mode-questions-120x40.json toolResults.")
+            {
+                let (key, file) = rest.split_once(" for ").unwrap();
+                let file = file.replace("{ws}", &ws.display().to_string());
+                plan_questions["toolResults"][key]
+                    .str()
+                    .replace("{ws}\\new.txt", &file)
+            } else {
+                assert_eq!(
+                    reference,
+                    "authorization/grep-glob-default-mode-120x40.json expected.rejection"
+                );
+                grep["expected"]["rejection"].str().to_owned()
+            };
+            assert_eq!(block["content"].str(), want.as_str(), "{name}");
+            if let Some(is_error) = result.get("is_error") {
+                assert_eq!(&block["is_error"], is_error, "{name}");
+            } else {
+                assert!(block.get("is_error").is_none(), "{name}");
+            }
+        }
+    }
+}

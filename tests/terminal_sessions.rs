@@ -14,7 +14,7 @@ use std::fs;
 use std::path::Path;
 
 use common::json::Json;
-use common::mock::{tool_use_script, MockProvider};
+use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_restored, assert_rows, assert_screen, cell_width, exit_by_ctrl_c_twice, fixture_rows,
     keys, resize, row, sleep, substitute, text, tree, wait_exit, wait_for, Capture, Probe, Step,
@@ -3520,4 +3520,242 @@ fn a_new_text_export_in_the_profile_cannot_replace_profile_state() {
         .unwrap()
         .contains("Profile export reply."));
     assert_eq!(fs::read_to_string(existing).unwrap(), "Unchanged.");
+}
+
+/// fixtures/settings/permissions-panel-session-rule-delete-120x40.json: choice 2 at the
+/// outside Read prompt adds a session Allow rule, /permissions lists it with its source, and
+/// Up then Enter deletes it without writing a settings file; Enter on the default choice cancels.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn permissions_panel_session_rule_delete() {
+    let fixture = common::fixture("settings/permissions-panel-session-rule-delete-120x40.json");
+    let panel = common::fixture("settings/permissions-panel-120x40.json");
+    let flows = common::fixture("settings/permissions-panel-flows-120x40.json");
+    let turn_keys = common::fixture("authorization/turn-keys-120x40.json");
+    let k_panel = turn_keys["cases"]
+        .array()
+        .iter()
+        .find(|case| case["id"].str() == "k-panel")
+        .unwrap();
+    // Trailing ASCII spaces are dropped by this recording's normalizations; imported turn-keys rows end in none.
+    let Json::Object(seed) = &fixture["seed"] else {
+        panic!("seed")
+    };
+    let note_text = seed
+        .iter()
+        .find(|(key, _)| key.ends_with("note.txt"))
+        .unwrap()
+        .1
+        .str();
+    let user_settings = fixture["seed"]["user"].str();
+    let scripts = fixture["provider"]["scripts"].array();
+    let model = "claude-opus-5-5";
+    for run in 1..=2 {
+        let mut probe = Probe::new();
+        probe.home = probe.dir_of_length(69);
+        probe.profile = probe.home.join("profile");
+        probe.temp = probe.home.join("temp");
+        fs::create_dir(&probe.profile).unwrap();
+        fs::create_dir(&probe.temp).unwrap();
+        let ws = probe.home.join("ws");
+        fs::create_dir(&ws).unwrap();
+        let outside = probe.home.join("session-only");
+        fs::create_dir(&outside).unwrap();
+        let note = outside.join("note.txt");
+        fs::write(&note, note_text).unwrap();
+        probe.seed_profile(&[&ws]);
+        probe.write_settings(user_settings);
+        let home_text = probe.home.display().to_string();
+        let forward_home = common::shell::forward(&probe.home);
+        let home_posix = format!("{}{}", forward_home[..1].to_lowercase(), &forward_home[2..]);
+        let root = probe.dir("mock");
+        let first = root.join("read.sse");
+        let second = root.join("done.sse");
+        let call = &scripts[0]["content"];
+        let input = call["input"]
+            .to_text()
+            .replace("{home}", &home_text.replace('\\', "\\\\"));
+        fs::write(
+            &first,
+            tool_use_script(
+                scripts[0]["messageId"].str(),
+                call["id"].str(),
+                call["name"].str(),
+                &input,
+            ),
+        )
+        .unwrap();
+        fs::write(
+            &second,
+            text_script(
+                scripts[1]["messageId"].str(),
+                scripts[1]["content"]["text"].str(),
+            ),
+        )
+        .unwrap();
+        let mock_args = [
+            "--reply".to_owned(),
+            "ok".to_owned(),
+            "--target-model".to_owned(),
+            model.to_owned(),
+            "--queue-events".to_owned(),
+            first.display().to_string(),
+            "--queue-events".to_owned(),
+            second.display().to_string(),
+        ];
+        let mock_args_ref: Vec<&str> = mock_args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(&root, &mock_args_ref);
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            sleep("idle", 1500),
+            text("prompt", "SESSION_RULE_PROMPT"),
+            keys("send", &["Enter"]),
+            wait_for("question", "Do you want to proceed?"),
+            keys("select-opt2", &["Down"]),
+            keys("approve", &["Enter"]),
+            wait_for("after-read", "SESSION_RULE_DONE"),
+            sleep("after-read-settled", 500),
+            text("command", "/permissions"),
+            sleep("slash-wait", 500),
+            keys("open", &["Enter"]),
+            wait_for("open-perms", "Add a new rule"),
+            keys("list-down", &["Down"]),
+            keys("session-rule-focus", &["Down"]),
+            wait_for("session-rule-entry", "❯ Read(//"),
+            keys("open-delete", &["Enter"]),
+            wait_for("session-rule-delete", "Delete allow rule?"),
+        ];
+        if run == 1 {
+            steps.extend([
+                keys("confirm-keys", &["Enter"]),
+                sleep("confirm-delete", 500),
+                keys("esc-1", &["Escape"]),
+                sleep("esc1-settled", 300),
+                keys("esc-2", &["Escape"]),
+            ]);
+        } else {
+            steps.extend([
+                keys("yes-focus", &["Up"]),
+                keys("confirm-keys", &["Enter"]),
+                sleep("confirm-delete", 500),
+                keys("esc-1", &["Escape"]),
+                wait_for("closed", "Deleted allow rule"),
+                keys("esc-2", &["Escape"]),
+            ]);
+        }
+        steps.extend(exit_by_ctrl_c_twice());
+        let argv = fixture["argv"].strings();
+        let capture = probe.launch_with(
+            &argv.iter().map(String::as_str).collect::<Vec<_>>(),
+            &ws,
+            SIZE,
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", model.to_owned()),
+            ],
+        );
+        assert_eq!(capture.exit_code(), 0, "run {run}");
+        let check = |label: &str, screen_name: &str, rows: &[(usize, String)]| {
+            let screen = capture.screen(label);
+            for (at, raw) in rows {
+                let want = raw
+                    .replace("{homePosix}", &home_posix)
+                    .replace("{home}", &home_text)
+                    .replace("{upperRuleFullWidth}", &"▔".repeat(SIZE.0))
+                    .replace("Claude Code", PRODUCT);
+                assert_eq!(row(screen, *at), want, "run {run} {screen_name} row {at}");
+            }
+        };
+        let own =
+            |screen_name: &str| fixture_rows(&fixture["screens"][screen_name]["rows"], SIZE.0, "");
+        check("question", "question", &own("question"));
+        check("select-opt2", "choice2", &own("choice2"));
+        check("after-read", "afterRead", &own("afterRead"));
+        check("open-perms", "allow", &own("allow"));
+        check("session-rule-entry", "entry", &own("entry"));
+        let mut delete_dialog = own("deleteDialog");
+        delete_dialog.extend(
+            fixture_rows(&panel["screens"]["deleteDialog"]["rows"], SIZE.0, "")
+                .into_iter()
+                .filter(|(at, _)| matches!(*at, 34 | 36 | 37 | 39)),
+        );
+        check("session-rule-delete", "deleteDialog", &delete_dialog);
+        if run == 1 {
+            let mut cancel = own("cancel");
+            cancel.push((36, k_panel["steps"][0]["rows"]["37"].str().to_owned()));
+            cancel.push((
+                39,
+                panel["screens"]["addInvalid"]["afterEsc"]["rows"]["39"]
+                    .str()
+                    .to_owned(),
+            ));
+            check("confirm-delete", "cancel", &cancel);
+        } else {
+            let yes: Vec<_> =
+                fixture_rows(&flows["screens"]["askDeleteDialogYes"]["rows"], SIZE.0, "")
+                    .into_iter()
+                    .filter(|(at, _)| matches!(*at, 36 | 37))
+                    .collect();
+            check("yes-focus", "yes", &yes);
+            let deleted = fixture_rows(&k_panel["steps"][3]["rows"], SIZE.0, "");
+            check("confirm-delete", "deleted", &deleted);
+            check("closed", "closed", &own("closed"));
+        }
+        let settings = probe.profile.join("settings.json");
+        assert_eq!(
+            fs::read_to_string(&settings).unwrap(),
+            user_settings,
+            "run {run}: user settings changed"
+        );
+        assert!(!ws.join(r".ryuzi\settings.json").exists());
+        assert!(!ws.join(r".ryuzi\settings.local.json").exists());
+        assert_eq!(fs::read_to_string(&note).unwrap(), note_text);
+
+        let bodies: Vec<Json> = mock
+            .finish()
+            .iter()
+            .map(|record| Json::parse(record["bodyUtf8"].str()))
+            .filter(|body| body["model"].str() == model)
+            .collect();
+        assert_eq!(bodies.len(), 2, "run {run}: main requests");
+        for body in &bodies {
+            let prompt = &body["messages"].array()[0]["content"][1]["text"];
+            assert_eq!(prompt.str(), "SESSION_RULE_PROMPT", "run {run}");
+        }
+        let messages = bodies[1]["messages"].array();
+        let echoed = &messages[2]["content"][0];
+        assert_eq!(echoed["type"].str(), "tool_use", "run {run}");
+        assert_eq!(echoed["id"], call["id"], "run {run}");
+        assert_eq!(echoed["name"], call["name"], "run {run}");
+        let note_text_path = note.display().to_string();
+        assert_eq!(
+            echoed["input"]["file_path"].str(),
+            note_text_path.as_str(),
+            "run {run}"
+        );
+        let result = &messages[3]["content"][0];
+        let Json::Object(members) = result else {
+            panic!("run {run}: tool result is not an object")
+        };
+        let names: Vec<&str> = members.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["tool_use_id", "type", "content", "cache_control"],
+            "run {run}: tool result member order"
+        );
+        assert_eq!(result["tool_use_id"], call["id"], "run {run}");
+        assert_eq!(result["type"].str(), "tool_result", "run {run}");
+        assert_eq!(
+            result["content"].str(),
+            "1\tSESSION_RULE_FILE\n2\t",
+            "run {run}"
+        );
+        assert_eq!(
+            result["cache_control"]["type"].str(),
+            "ephemeral",
+            "run {run}"
+        );
+        assert!(result.get("is_error").is_none(), "run {run}");
+    }
 }
