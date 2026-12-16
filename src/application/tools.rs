@@ -1637,6 +1637,28 @@ impl<E: Effects> Actions<E> {
         self.session = Some((id.to_owned(), results));
     }
 
+    /// The folders the running Session saves its tools' long outputs in, which Read, Grep and
+    /// Glob may read without the outside question: the commands' and the fetches' folders, each
+    /// only when it is `{sessionId}/tool-results` for the Session's own identifier. A sub-agent
+    /// runs on its parent's Actions, so its rounds save in and read this same folder.
+    fn own_results(&self) -> Vec<PathBuf> {
+        let Some((id, folder)) = &self.session else {
+            return Vec::new();
+        };
+        let own = |dir: &&PathBuf| {
+            dir.file_name() == Some("tool-results".as_ref())
+                && dir.parent().and_then(Path::file_name) == Some(id.as_ref())
+        };
+        let mut folders: Vec<PathBuf> = [Some(folder), self.tool_results.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter(own)
+            .cloned()
+            .collect();
+        folders.dedup();
+        folders
+    }
+
     pub fn leave_session(&mut self) {
         if let Some((id, _)) = self.session.take() {
             self.effects.remove_task_output(&id);
@@ -1921,7 +1943,7 @@ impl<E: Effects> Actions<E> {
     fn can_read(&self, path: &Path) -> bool {
         // Release the lock before resolving paths through the effects.
         let judged = self.judged().clone();
-        matches!(self.file_read(&judged, path), Decision::Allow(_))
+        matches!(self.file_read(&judged, path, &[]), Decision::Allow(_))
     }
 
     /// The bytes of the file at `path`, none when there is no file there or it cannot be read.
@@ -2594,6 +2616,8 @@ impl<E: Effects> Actions<E> {
         // Evaluate the same snapshot before adding a one-call rule. A matching
         // wildcard can otherwise hide a Workspace grant such as `echo $HOME`.
         let mut try_hook = one_call;
+        // The one place a read of the Session's own saved tool results is let through.
+        let own = self.own_results();
         let (decision, blocked) = loop {
             let decide = |call: Call| judged.policy.decide(call, &judged.places);
             let decision = match (name, call.text("command"), path.as_deref()) {
@@ -2657,7 +2681,7 @@ impl<E: Effects> Actions<E> {
                     }
                 }
                 ("Read", _, Some(path)) => {
-                    let decision = self.file_read(&judged, path);
+                    let decision = self.file_read(&judged, path, &own);
                     // validateInput honors a deny rule before rejecting a binary suffix.
                     // No other permission decision may turn this refusal into a question.
                     if decision != Decision::Deny(Denial::Path) {
@@ -2680,10 +2704,10 @@ impl<E: Effects> Actions<E> {
                     decide(Call::WebFetch(fetch.host()))
                 }
                 ("Glob", ..) if call.text("pattern").is_some() => {
-                    self.read_decision(&judged, &self.glob_target(call).0)
+                    self.read_decision(&judged, &self.glob_target(call).0, &own)
                 }
                 ("Grep", ..) if call.text("pattern").is_some() => {
-                    self.read_decision(&judged, &self.search_target(call))
+                    self.read_decision(&judged, &self.search_target(call), &own)
                 }
                 _ => return invalid(),
             };
@@ -3107,8 +3131,8 @@ impl<E: Effects> Actions<E> {
             .unwrap_or_default()
     }
 
-    fn file_read(&self, judged: &Judgement, path: &Path) -> Decision {
-        match self.read_decision(judged, path) {
+    fn file_read(&self, judged: &Judgement, path: &Path, own: &[PathBuf]) -> Decision {
+        match self.read_decision(judged, path, own) {
             Decision::Ask(Ask::Read(_)) if self.plan_file(&judged.plan, path, false) => {
                 Decision::Allow(Grant::PlanFile)
             }
@@ -3119,25 +3143,25 @@ impl<E: Effects> Actions<E> {
     /// The decision for a read of `path`, a file or a folder. A path inside a working directory
     /// that leads elsewhere through a link or a junction is judged by where it leads as well,
     /// against the working directories' own places, so that it widens nothing; the question still
-    /// names the path asked for.
-    fn read_decision(&self, judged: &Judgement, path: &Path) -> Decision {
-        let decision = judged.policy.decide(Call::Read(path), &judged.places);
+    /// names the path asked for. For a Read, Grep or Glob call, `own` holds the running Session's
+    /// folders of saved tool results ([`Actions::own_results`]): a read in one is not asked about
+    /// for lying outside the working directories, judged the same way, so that a link in it that
+    /// leads out of it asks. Any other judgement of a read passes none.
+    fn read_decision(&self, judged: &Judgement, path: &Path, own: &[PathBuf]) -> Decision {
+        let decision = judged.policy.decide_own_read(path, &judged.places, own);
         if decision != Decision::Allow(Grant::Workspace) {
             return decision;
         }
         let Some(resolved) = self.effects.resolved(path) else {
             return decision;
         };
+        let resolve = |dir: &PathBuf| self.effects.resolved(dir).unwrap_or_else(|| dir.clone());
         let places = Places {
-            working: judged
-                .places
-                .working
-                .iter()
-                .map(|dir| self.effects.resolved(dir).unwrap_or_else(|| dir.clone()))
-                .collect(),
+            working: judged.places.working.iter().map(resolve).collect(),
             home: judged.places.home.clone(),
         };
-        match judged.policy.decide(Call::Read(&resolved), &places) {
+        let own: Vec<_> = own.iter().map(resolve).collect();
+        match judged.policy.decide_own_read(&resolved, &places, &own) {
             Decision::Ask(Ask::Read(_)) => Decision::Ask(Ask::Read(path.to_path_buf())),
             decision => decision,
         }
@@ -10230,6 +10254,185 @@ mod tests {
         assert_eq!(question.ask, Ask::Read(PathBuf::from(r"D:\p\other")));
         let inside = call("t4", "Grep", r#"{"pattern": "x"}"#);
         assert_eq!(actions.check(&inside), Check::Run(Grant::Workspace));
+    }
+
+    /// Read, Grep and Glob read the running Session's own saved tool results without the
+    /// outside question, in every mode, in the shell and in print mode; another Session's
+    /// folder, the journal beside it, a `..` out of it and a link in it that leads out still ask,
+    /// a deny rule still denies and an ask rule still asks; a Write, an Edit and a command naming
+    /// the folder get the answer they get without the allowance.
+    #[test]
+    #[cfg(windows)]
+    fn a_session_reads_its_own_saved_tool_results() {
+        let project = r"D:\prof\projects\key";
+        let own = PathBuf::from(format!(r"{project}\s1\tool-results"));
+        let saved = own.join("b1.txt");
+        let other = PathBuf::from(format!(r"{project}\s2\tool-results\b1.txt"));
+        let fresh = || Memory {
+            files: HashMap::from([
+                (saved.clone(), b"saved\n".to_vec()),
+                (other.clone(), b"other\n".to_vec()),
+            ]),
+            folders: vec![own.clone()],
+            links: vec![(own.join("out"), PathBuf::from(r"D:\q\secret"))],
+            ..Memory::default()
+        };
+        let quoted = |path: &Path| serde_json::to_string(&path.to_string_lossy()).unwrap();
+        let read = |path: &Path| {
+            call(
+                "r",
+                "Read",
+                &format!(r#"{{"file_path": {}}}"#, quoted(path)),
+            )
+        };
+        let search = |tool: &str, path: &Path| {
+            let input = format!(r#"{{"pattern": "s", "path": {}}}"#, quoted(path));
+            call("s", tool, &input)
+        };
+        let journal = PathBuf::from(format!(r"{project}\s1.jsonl"));
+        let escape = PathBuf::from(format!(r"{project}\s1\tool-results\..\..\s1.jsonl"));
+        for interactive in [false, true] {
+            for mode in [
+                Mode::Default,
+                Mode::AcceptEdits,
+                Mode::Plan,
+                Mode::DontAsk,
+                Mode::BypassPermissions,
+            ] {
+                let mut memory = fresh();
+                let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+                if interactive {
+                    actions = actions.interactive();
+                }
+                actions.set_session("s1", own.clone());
+                actions.set_mode(mode);
+                let allowed = match mode {
+                    Mode::BypassPermissions => Grant::Mode,
+                    _ => Grant::Workspace,
+                };
+                for call in [
+                    read(&saved),
+                    search("Grep", &own),
+                    search("Grep", &saved),
+                    search("Glob", &own),
+                ] {
+                    assert_eq!(
+                        actions.check(&call),
+                        Check::Run(allowed),
+                        "{mode:?} {call:?}"
+                    );
+                }
+                if mode == Mode::BypassPermissions {
+                    continue;
+                }
+                for path in [
+                    &other,
+                    &other.parent().unwrap().to_path_buf(),
+                    &journal,
+                    &own.parent().unwrap().to_path_buf(),
+                    &escape,
+                    &own.join(r"out\key.txt"),
+                ] {
+                    let check = actions.check(&read(path));
+                    let refused = match mode {
+                        Mode::DontAsk => matches!(check, Check::ModeDenied(_)),
+                        _ => matches!(
+                            check,
+                            Check::Ask(Question {
+                                ask: Ask::Read(_),
+                                ..
+                            })
+                        ),
+                    };
+                    assert!(refused, "{mode:?} {path:?}: {check:?}");
+                }
+            }
+        }
+
+        // The rules still hold.
+        for (deny, ask) in [(true, false), (false, true)] {
+            let rule = vec![Rule::parse("Read(//d/prof/**)").unwrap()];
+            let settings = permission::SourceSettings {
+                deny: if deny { rule.clone() } else { Vec::new() },
+                ask: if ask { rule } else { Vec::new() },
+                ..Default::default()
+            };
+            let policy = Policy::new(&Launch::default(), &[(Source::User, &settings)], true);
+            let mut memory = fresh();
+            let mut actions = Actions::new(policy, places(), &mut memory);
+            actions.set_session("s1", own.clone());
+            let check = actions.check(&read(&saved));
+            match deny {
+                true => assert!(
+                    matches!(check, Check::Refuse(_, Report::Denied)),
+                    "{check:?}"
+                ),
+                false => assert!(
+                    matches!(check, Check::Ask(Question { ask: Ask::Rule, .. })),
+                    "{check:?}"
+                ),
+            }
+            let check = actions.check(&search("Grep", &own));
+            match deny {
+                true => assert!(
+                    matches!(check, Check::Refuse(_, Report::Denied)),
+                    "{check:?}"
+                ),
+                false => assert!(matches!(check, Check::Ask(_)), "{check:?}"),
+            }
+        }
+
+        // A change or a command keeps the answer it gets without the allowance.
+        let changes = [
+            call(
+                "w",
+                "Write",
+                &format!(
+                    r#"{{"file_path": {}, "content": "x\n"}}"#,
+                    quoted(&own.join("new.txt"))
+                ),
+            ),
+            call(
+                "e",
+                "Edit",
+                &format!(
+                    r#"{{"file_path": {}, "old_string": "saved", "new_string": "x"}}"#,
+                    quoted(&saved)
+                ),
+            ),
+            call(
+                "b",
+                "Bash",
+                &format!(
+                    r#"{{"command": {}}}"#,
+                    quoted(Path::new(&format!("cat '{}'", saved.display())))
+                ),
+            ),
+        ];
+        for interactive in [false, true] {
+            for call in &changes {
+                let answer = |session: bool| {
+                    let mut memory = fresh();
+                    let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+                    if interactive {
+                        actions = actions.interactive();
+                    }
+                    if session {
+                        actions.set_session("s1", own.clone());
+                    }
+                    let check = actions.check(call);
+                    assert!(!matches!(check, Check::Run(_)), "{call:?}: {check:?}");
+                    check
+                };
+                assert_eq!(answer(true), answer(false), "{call:?}");
+            }
+        }
+
+        // Only `{sessionId}/tool-results` of the Session's own identifier is its own.
+        let mut memory = fresh();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.set_session("s2", own.clone());
+        assert!(matches!(actions.check(&read(&saved)), Check::Ask(_)));
     }
 
     /// grep-glob-default-mode-120x40.json, remember. Either search offers the same Read

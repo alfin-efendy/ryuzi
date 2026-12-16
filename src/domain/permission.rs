@@ -1403,6 +1403,20 @@ impl Policy {
         }
         Decision::Ask(Ask::Read(path.to_path_buf()))
     }
+
+    /// The decision for a read by Read, Grep or Glob of `path` while the running Session saves
+    /// the long outputs of its tools in the folders `own`: the decision for any read, except that
+    /// a path inside one of them is not asked about, in any mode, for lying outside the working
+    /// directories. A deny rule still denies and an ask rule still asks; no folder joins the
+    /// working directories.
+    pub fn decide_own_read(&self, path: &Path, places: &Places, own: &[PathBuf]) -> Decision {
+        if own.iter().any(|dir| inside(path, dir))
+            && matches!(self.decide_read(path, places), Decision::Ask(Ask::Read(_)))
+        {
+            return Decision::Allow(Grant::Workspace);
+        }
+        self.decide(Call::Read(path), places)
+    }
 }
 
 /// ASCII host names understood by the HTTP transport, after URL normalization.

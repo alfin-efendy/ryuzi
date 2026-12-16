@@ -4974,6 +4974,70 @@ fn print_read_outside_the_workspace_is_denied_without_a_prompt() {
     }
 }
 
+/// A Session reads its own saved tool results, `projects/{projectKey}/{sessionId}/tool-results/`
+/// in the profile, outside the working directories: in print mode a Read of a file there and a
+/// Grep of the folder run without a prompt, while a Read of another Session's saved result and of
+/// the journal beside the folder are still denied.
+#[test]
+#[cfg(windows)]
+fn print_session_reads_its_own_saved_tool_results() {
+    let id = "5d0c8c1e-3f7a-4c51-9a3e-0b6f2d1c7e42";
+    let other = "7e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b";
+    let argv = ["-p", "Read the saved output", "--session-id", id];
+    let run = ToolRun::new(&argv, &Setup::default(), |ws| {
+        // The profile's project folder is only known once the workspace exists.
+        let key: String = ws
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let project = ws.parent().unwrap().join("config/projects").join(key);
+        for (session, text) in [(id, "AMBER own\n"), (other, "AMBER other\n")] {
+            let folder = project.join(session).join("tool-results");
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("b1.txt"), text).unwrap();
+        }
+        let path = |path: PathBuf| quote(&path.to_string_lossy());
+        let own = project.join(id).join("tool-results");
+        let read = |file: PathBuf| format!("{{\"file_path\": {}}}", path(file));
+        [
+            ("toolu_own_read", "Read", read(own.join("b1.txt"))),
+            (
+                "toolu_own_grep",
+                "Grep",
+                format!("{{\"pattern\": \"AMBER\", \"path\": {}}}", path(own)),
+            ),
+            (
+                "toolu_other_read",
+                "Read",
+                read(project.join(other).join("tool-results").join("b1.txt")),
+            ),
+            (
+                "toolu_journal_read",
+                "Read",
+                read(project.join(format!("{id}.jsonl"))),
+            ),
+        ]
+        .iter()
+        .map(|(call, tool, input)| tool_use_script(&format!("msg_{call}"), call, tool, input))
+        .collect()
+    });
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.requests.len(), 5);
+    let result = |index: usize| run.tool_results(index).remove(0);
+    let own = result(1);
+    assert!(own.get("is_error").is_none(), "{own:?}");
+    assert!(own["content"].to_text().contains("AMBER own"), "{own:?}");
+    let grep = result(2);
+    assert!(grep.get("is_error").is_none(), "{grep:?}");
+    assert!(grep["content"].to_text().contains("b1.txt"), "{grep:?}");
+    for index in [3, 4] {
+        let denied = result(index);
+        assert!(denied.get("is_error").is_some(), "{denied:?}");
+    }
+    assert!(!bodies_text(&run).contains("AMBER other"));
+}
+
 /// authorization/read-outside-add-dir-print.json: without `--add-dir` the outside Read is denied
 /// as above; `--add-dir` naming the file's folder makes it a working directory, and the same Read
 /// runs with no denial, its numbered lines reaching the model.
