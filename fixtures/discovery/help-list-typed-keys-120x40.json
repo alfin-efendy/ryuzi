@@ -1,0 +1,116 @@
+{
+  "case": "help-list-typed-keys-120x40",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "39edc284-d458-49d1-9e86-7951e60131de",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "offline harness with a fresh home, profile, temporary directory and trusted workspace per run; HOME and USERPROFILE are {home}, CLAUDE_CONFIG_DIR is {profile}, APPDATA and LOCALAPPDATA are under {home}, and TEMP and TMP are {home}\\temp",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved and projects[{ws}] with hasTrustDialogAccepted true. The profile's settings.json is {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}",
+    "the environment is built from scratch: minimal PATH with the Windows system directories and PowerShell, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:{proxyPort} (closed), WT_SESSION={wtSession}, ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}",
+    "the runs seed {home}\\editor_stub.py; EDITOR and VISUAL both run it through the probe interpreter ({editorStub}); it logged nothing",
+    "Commands run: workspace {ws} is empty; the run types /he, presses Enter and Right once to reach the Commands list, takes the before snapshot, types h, e, l, p one character at a time with 800 ms and a snapshot after each, then Esc and Ctrl+C twice",
+    "Custom commands run: the profile's commands/ directory holds the three files of contributions.profile and the workspace {ws} holds the three files of contributions.workspace; the run types /help, presses Enter and Right twice to reach the Custom commands list, takes the before snapshot, types d, e, p, l, o, y one character at a time with 800 ms and a snapshot after each, then Esc and Ctrl+C twice",
+    "each typed character is sent as text in one write (win32-input-mode records); no prompt is submitted and no request reaches the loopback mock Provider"
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "WT_SESSION": "{wtSession}",
+    "EDITOR": "{editorStub}",
+    "VISUAL": "{editorStub}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "Typing letters while the Commands or Custom commands help list is open does nothing: the screen rows, inverse spans, hidden cursor and list stay identical to the before snapshot after every character, and the panel stays open.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "profile": "fixtures/discovery/user-commands-120x40.json#/contributions/profile",
+    "workspace": {
+      "README.md": "# Probe Repo\n",
+      "notes.txt": "Some probe notes.\n",
+      "src/lib.rs": "pub fn lib() {}\n"
+    }
+  },
+  "cases": [
+    {
+      "name": "Commands list, typing help",
+      "typed": "help",
+      "beforeRows": "fixtures/discovery/filter-and-help.json#/steps/6/rows",
+      "drawnCursor": { "inverse": [[3, 17, 27]] },
+      "afterEach": "after h, after e, after l and after p the rows, inverse spans and hidden terminal cursor were identical to before; the search row stayed '  ⌕ type to search', the selected row stayed row 7 '  ❯ /add-dir                    Add a working directory', and the panel stayed open",
+      "panelClosed": false,
+      "searchFieldOrRowsChanged": false,
+      "mockRequests": 0,
+      "files": {
+        "profile/history.jsonl": "added with one record whose display is '/help'",
+        "profile/.claude.json": "modified (startup/shutdown metadata only)",
+        "profile/settings.json": "unchanged",
+        "workspace/.claude/settings.json": "absent and unchanged",
+        "workspace/.claude/settings.local.json": "absent and unchanged"
+      }
+    },
+    {
+      "name": "Custom commands list, typing deploy",
+      "typed": "deploy",
+      "beforeRows": "fixtures/discovery/user-commands-120x40.json#/launches/0/steps/10/rows",
+      "drawnCursor": { "inverse": [[29, 28, 45]] },
+      "afterEach": "after d, e, p, l, o and y the rows, inverse spans and hidden terminal cursor were identical to before; the search row stayed '  ⌕ type to search', the selected row stayed row 33 '  ❯ /aaa-probe   Probe command whose name sorts first (user)', and the panel stayed open",
+      "panelClosed": false,
+      "searchFieldOrRowsChanged": false,
+      "mockRequests": 0,
+      "files": {
+        "profile/history.jsonl": "added with one record whose display is '/help'",
+        "profile/.claude.json": "modified (startup/shutdown metadata only)",
+        "profile/settings.json": "unchanged",
+        "profile/commands/aaa-probe.md": "unchanged",
+        "profile/commands/deploy.md": "unchanged",
+        "profile/commands/zz-plain.md": "unchanged",
+        "workspace/.claude/settings.json": "absent and unchanged",
+        "workspace/.claude/settings.local.json": "absent and unchanged"
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "productName": "the header rows name 'Claude Code v2.1.337' and 'Opus 5.5 · API Usage Billing'",
+      "assistantName": "the Commands and General rows name Claude in the descriptions",
+      "docsUrl": "the help footer row names https://code.claude.com/docs/en/overview",
+      "userCommands": "the profile commands/ directory and the ' (user)' suffix are the comparator's names"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile directory and {ws} its ws directory; {mockPort} is the loopback mock Provider port, {proxyPort} the closed proxy port, {dummyKey} the offline API key, {wtSession} the fixed WT_SESSION value and {sshStub} the harness SSH stub command. {editorStub} is the command line of {home}\\editor_stub.py through the probe interpreter.",
+    "Rows count from 0; trailing spaces are ignored; the terminal cursor was hidden with the same position in every snapshot (row 39 for Commands, row 35 for Custom commands). drawnCursor.inverse lists the captured screen.styles spans [row, start cell, end cell exclusive].",
+    "Numbered references to fixtures/discovery/filter-and-help.json and fixtures/discovery/user-commands-120x40.json name their recorded snapshots; the rows before the typed characters matched those references.",
+    "{projectKey}, {sessionId} and {timestamp} in profile paths vary per run and are not compared. Timed rows and backups follow fixtures/discovery/slash-menu-120x40.json timedEffects."
+  ],
+  "coverage": "Two run folders, one for typing help on the Commands list and one for typing deploy on the Custom commands list, each in a fresh profile; neither was run twice, so no agreement between runs is claimed. Every character snapshot matched its before snapshot in rows, inverse spans and cursor; the panel stayed open, no request was sent, and no settings or workspace file changed. Not covered: other characters, Backspace, Enter, Up/Down after typing, and the other tabs."
+}

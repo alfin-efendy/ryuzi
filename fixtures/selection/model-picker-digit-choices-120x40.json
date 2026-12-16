@@ -1,0 +1,137 @@
+{
+  "case": "model-picker-digit-choices-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "39edc284-d458-49d1-9e86-7951e60131de",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "offline harness with a fresh home, profile, temporary directory and trusted workspace per run; HOME and USERPROFILE are {home}, CLAUDE_CONFIG_DIR is {profile}, APPDATA and LOCALAPPDATA are under {home}, and TEMP and TMP are {home}\\temp. The workspace is {ws} and is empty",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved and projects[{ws}] with hasTrustDialogAccepted true. The profile's settings.json is {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"} with no trailing newline; no model is set in any settings file and no --model argument is passed",
+    "the environment is built from scratch: minimal PATH with the Windows system directories and PowerShell, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:{proxyPort} (closed), and WT_SESSION={wtSession}. ANTHROPIC_API_KEY={dummyKey}; ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}",
+    "each run seeds {home}\\editor_stub.py; EDITOR and VISUAL both run it through the probe interpreter ({editorStub}). It records its arguments and exits; it logged nothing in any run",
+    "keys are win32-input-mode records; text is sent in one write. Each run waits for the composer, types /model, presses Enter, waits 1500 ms and takes the before snapshot, presses one digit 1-5, waits 1500 ms and takes the after snapshot, then presses Esc and Ctrl+C twice",
+    "no prompt is submitted before or during the measurement, so the loopback mock Provider receives no request in any run"
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "WT_SESSION": "{wtSession}",
+    "EDITOR": "{editorStub}",
+    "VISUAL": "{editorStub}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "Pressing a digit 1-5 in the /model picker closes the picker at once, takes the numbered entry and saves its model setting to the profile's settings.json. No confirmation is asked and no provider request is sent.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"],
+    "reply": "ok",
+    "queue": []
+  },
+  "steps": [
+    {
+      "input": { "text": "/model" },
+      "note": "the command menu shows /model selected at row 31 with its description and the footer as captured"
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "rows": "fixtures/selection/model-picker-empty-120x40.json#/steps/1/rows",
+      "drawnCursor": null,
+      "note": "the picker rows are identical to fixtures/selection/model-picker-empty-120x40.json#/steps/1/rows. The header rows 1-3 are ' ▐▛███▛█   Claude Code v2.1.337', '▝▜██████▀  Opus 5.5 · API Usage Billing' and ' ▝▝   ▝▝   ~\\ws'; the snapshot label is before"
+    },
+    {
+      "note": "one digit key follows in each run. The after snapshot rows shared by all five digits are: 1 ' ▐▛███▛█   Claude Code v2.1.337', 3 ' ▝▝   ▝▝   ~\\ws', 6 '❯ /model', 36 '{ruleFullWidth}', 37 '❯ ', 38 '{ruleFullWidth}', 39 '  ⏸ manual mode on · ? for shortcuts · ← for agents'; row 2 is cases[].headerAfter and row 7 is cases[].statusRow",
+      "drawnCursor": { "row": 37, "column": 2 }
+    }
+  ],
+  "cases": [
+    {
+      "digit": "1",
+      "entry": "Default (recommended)",
+      "headerAfter": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "statusRow": "  ⎿  Set model to Opus 5.5 (default) and saved as your default for new sessions",
+      "settingsAfter": "{\n  \"disableAutoMode\": \"disable\",\n  \"theme\": \"auto\"\n}\n",
+      "sessionStdout": "<local-command-stdout>Set model to `Opus 5.5 (default)` and saved as your default for new sessions</local-command-stdout>"
+    },
+    {
+      "digit": "2",
+      "entry": "Opus",
+      "headerAfter": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "statusRow": "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions",
+      "settingsAfter": "{\n  \"disableAutoMode\": \"disable\",\n  \"theme\": \"auto\",\n  \"model\": \"opus\"\n}\n",
+      "sessionStdout": "<local-command-stdout>Set model to `Opus 5.5` and saved as your default for new sessions</local-command-stdout>"
+    },
+    {
+      "digit": "3",
+      "entry": "Fable",
+      "headerAfter": "▝▜██████▀  Fable 5.2 · API Usage Billing",
+      "statusRow": "  ⎿  Set model to Fable 5.2 and saved as your default for new sessions",
+      "settingsAfter": "{\n  \"disableAutoMode\": \"disable\",\n  \"theme\": \"auto\",\n  \"model\": \"fable\"\n}\n"
+    },
+    {
+      "digit": "4",
+      "entry": "Sonnet",
+      "headerAfter": "▝▜██████▀  Sonnet 5.5 · API Usage Billing",
+      "statusRow": "fixtures/selection/model-picker-empty-120x40.json#/steps/10/rows/14",
+      "settingsAfter": "{\n  \"disableAutoMode\": \"disable\",\n  \"theme\": \"auto\",\n  \"model\": \"sonnet\"\n}\n"
+    },
+    {
+      "digit": "5",
+      "entry": "Haiku",
+      "headerAfter": "▝▜██████▀  Haiku 5.5 · API Usage Billing",
+      "statusRow": "  ⎿  Set model to Haiku 5.5 and saved as your default for new sessions",
+      "settingsAfter": "{\n  \"disableAutoMode\": \"disable\",\n  \"theme\": \"auto\",\n  \"model\": \"haiku\"\n}\n"
+    }
+  ],
+  "expected": {
+    "pickerClosed": true,
+    "providerRequests": 0,
+    "profileFiles": [
+      "modified .claude.json (startup/shutdown metadata only; no model key)",
+      "modified settings.json",
+      "added history.jsonl with one record whose display is '/model'",
+      "added projects/{projectKey}/{sessionId}.jsonl with the /model local-command records",
+      "added backups/.claude.json.backup.{timestamp}"
+    ],
+    "workspace": "unchanged: workspace/.claude/settings.json and workspace/.claude/settings.local.json remain absent"
+  },
+  "negativePath": "none measured here. Esc in the picker keeps the current model and writes no setting (fixtures/selection/model-picker-empty-120x40.json).",
+  "identity": {
+    "undecided": {
+      "productName": "the header names 'Claude Code v2.1.337' and the title is '✳ Claude Code'",
+      "catalog": "the five picker entries, their labels, descriptions and prices are the comparator's built-in catalog (rows 30-35)",
+      "savedValue": "settings.json receives the comparator's alias ('opus', 'fable', 'sonnet', 'haiku'), not a model ID",
+      "settingsPaths": "the comparator's files are {profile}\\settings.json and the profile's .claude.json; Ryuzi's locations follow ADR 0004 and ADR 0005"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile directory (CLAUDE_CONFIG_DIR) and {ws} its ws directory; {mockPort} is the loopback mock Provider port, {proxyPort} the closed proxy port, {dummyKey} the offline API key, {wtSession} the fixed WT_SESSION value and {sshStub} the harness SSH stub command. {editorStub} is the command line of {home}\\editor_stub.py through the probe interpreter.",
+    "{overlineFullWidth} is ▔ repeated to 120 cells; {ruleFullWidth} is ─ repeated to 120 cells. Trailing ASCII spaces are dropped; U+00A0 is compared as a space. Rows count from 0; unlisted rows in the described range are blank. The terminal cursor is hidden in every snapshot; drawnCursor is null with the picker open and the composer cell at row 37, column 2 after the digit.",
+    "{sessionId} is the run's session UUID and {projectKey} the profile's per-workspace projects directory name; {timestamp} is the backup file's millisecond value. These vary per run and are not compared.",
+    "Row 35, the footer suffix ' · ← for agents' and the boot write to .claude.json followed by its backup depend on elapsed time (fixtures/discovery/slash-menu-120x40.json timedEffects); the footer row 39 is listed as it appeared in these snapshots.",
+    "The measured picker frame and the five entries are also recorded in fixtures/selection/model-picker-empty-120x40.json; this run adds the digit-key selection and each digit's saved value."
+  ],
+  "coverage": "Five run folders, one for each digit 1-5, each in a fresh profile. No digit was run a second time, so no agreement between runs is claimed. All five closed the picker, sent no request to the mock Provider, added the /model history and project journal records, and left both workspace settings files absent; they differed only in the chosen entry, header label, status row and settings content. The settings write for digit 1 reordered the two existing keys (disableAutoMode, theme) and added a final newline but wrote no model key; digits 2-5 kept that order and appended model with the digit's alias ('opus', 'fable', 'sonnet', 'haiku'). Not covered: digit keys other than 1-5, single-key selection while the focus was moved with arrows, the 's' key, and a populated session."
+}

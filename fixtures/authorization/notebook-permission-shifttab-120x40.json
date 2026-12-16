@@ -1,0 +1,166 @@
+{
+  "case": "notebook-permission-shifttab-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "f832b3a9-3080-47c5-b23d-3ee343cca59d",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "One interactive run in a fresh probe root {home}, with {home}\\ws as the trusted workspace, {profile} as CLAUDE_CONFIG_DIR, {home}\\AppData\\Roaming and {home}\\AppData\\Local, and {home}\\temp as TEMP and TMP; HOME and USERPROFILE are {home}; the launch inherits no environment variables.",
+    "The environment is built from scratch: a minimal Windows PATH holding only the Windows, System32, Wbem and WindowsPowerShell directories, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, HTTPS_PROXY and HTTP_PROXY at the unused loopback proxy port {proxyPort}, NO_PROXY=127.0.0.1,localhost, NO_COLOR=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub}, ANTHROPIC_API_KEY={dummyKey} (form sk-ant-api03-…), ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, WT_SESSION={wtSession}, and EDITOR and VISUAL={editorCommand}.",
+    "The profile's .claude.json holds hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\", customApiKeyResponses.approved [the last 20 characters of the dummy key], customApiKeyResponses.rejected [], and projects[\"{workspaceFwd}\"].hasTrustDialogAccepted true. The user settings file {profile}\\settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Before the launch the workspace holds nb.ipynb (the two-cell notebook in seed, written with one-space indent and a final LF) and bad.ipynb '{ not json\\n'.",
+    "The mock Provider is tools/mock-provider on loopback: --reply ok --target-model claude-opus-5-5 with queue-1.sse, queue-2.sse and queue-3.sse in that order. Queue-1 is Read of {ws}\\nb.ipynb (toolu_k32_1); queue-2 is NotebookEdit replace of cell c1 in {ws}\\nb.ipynb with new_source 'print('replaced')' (toolu_k32_2); queue-3 is text 'NB-DONE'. The default reply 'ok' answers the title request.",
+    "The run waits for the composer, types 'Edit the notebook.', presses Enter, waits for the NotebookEdit prompt ('shift+tab', 'NotebookEdit' or 'Do you want'), sleeps 1500 ms and snapshots before-key; presses Shift+Tab, sleeps 3000 ms and snapshots after-key; waits optionally for 'NB-DONE', sleeps 1500 ms and snapshots after-done; then sends Ctrl+C twice.",
+    "The editor stand-in is {home}\\editor_stub.py; run with {python} -I, it appends one JSON line carrying its working directory and arguments to {home}\\out\\editor_calls.jsonl and exits without editing anything."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_TELEMETRY": "1",
+    "EDITOR": "{editorCommand}",
+    "VISUAL": "{editorCommand}",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "GIT_TERMINAL_PROMPT": "0",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "WT_SESSION": "{wtSession}"
+  },
+  "summary": "Shift+Tab on the NotebookEdit permission prompt takes choice 2 at once: the prompt closes, the edit is applied to nb.ipynb cell c1 and the session switches to accept edits ('accept edits on (shift+tab to cycle)'). The tool result is sent in request 4 and the Model replies NB-DONE. No settings file changes.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"]
+  },
+  "seed": {
+    "nb.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": [\n    \"print('one')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\"\n   ]\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+    "bad.ipynb": "{ not json\n"
+  },
+  "screens": {
+    "prompt": "fixtures/authorization/notebook-edit-120x40.json steps[0].rows (rows 24 to 39: ' Edit notebook', the notebook path, ' Replace cell contents for cell c1', the cell diff, the question and choices; the path is {ws}\\nb.ipynb here)",
+    "header": "the header rows 1 to 3 of this run's capture (' ▐▛███▛█   Claude Code v2.1.337', '▝▜██████▀  Opus 5.5 · API Usage Billing', ' ▝▝   ▝▝   ~\\ws')"
+  },
+  "steps": [
+    {
+      "input": { "text": "Edit the notebook.", "keys": ["Enter"], "waitFor": ["shift+tab", "NotebookEdit", "Do you want"] },
+      "label": "before-key",
+      "rows": "screens.prompt",
+      "note": "choice 1 ' ❯ 1. Yes', choice 2 '   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)', choice 3 '   3. No'"
+    },
+    {
+      "input": { "keys": ["Shift+Tab"] },
+      "label": "after-key",
+      "rows": {
+        "6": "❯ Edit the notebook.",
+        "8": "  Read 1 file",
+        "10": "● Edit Notebook(nb.ipynb@c1)",
+        "11": "  ⎿ \u00a0Updated cell c1:",
+        "12": "        1 print('replaced')",
+        "14": "● NB-DONE",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "36": "{ruleFullWidth}",
+        "37": "❯\u00a0",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      },
+      "note": "the prompt closed and choice 2 ran NotebookEdit; the footer changed to accept edits; rows 1 to 3 are screens.header"
+    },
+    {
+      "input": null,
+      "label": "after-done",
+      "rows": "the same rows as after-key",
+      "note": "the optional wait for NB-DONE was already satisfied"
+    },
+    {
+      "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "providerRequests": "4: request 1 is a session-title request to claude-haiku-5-5 (messages 1, tools empty, reply ok); requests 2, 3 and 4 are to claude-opus-5-5 and each offers the 15 tool names of fixtures/authorization/ask-user-question-stopped-120x40.json cases[0].observed.launches[0].requests[0].tools in that order",
+    "requests": [
+      {
+        "n": 1,
+        "model": "claude-haiku-5-5",
+        "messageCount": 1,
+        "tools": "none (empty)",
+        "userText": "one user text block (219 characters) beginning '<session>\\nEdit the notebook.\\n</session>' followed by the title instruction, not repeated",
+        "reply": "ok"
+      },
+      {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "messageCount": 2,
+        "messages": "messages[0] user: attribution reminder (580 characters) then 'Edit the notebook.'; messages[1] system: environment block (10358 characters), not repeated; system[0..2].text lengths are 70, 57 and 7368",
+        "reply": "queue-1.sse (Read tool_use toolu_k32_1)"
+      },
+      {
+        "n": 3,
+        "model": "claude-opus-5-5",
+        "messageCount": 4,
+        "messages": "messages[0] same as request 2; messages[1] system: content is a string in request 3 (a block array in request 2), the same environment block (10358 characters); messages[2] assistant carries the tool_use Read from the reply to request 2 (id toolu_k32_1, input file_path {ws}\\nb.ipynb); messages[3] user carries its tool_result as a block array",
+        "toolResult": {
+          "tool_use_id": "toolu_k32_1",
+          "type": "tool_result",
+          "content": [
+            {
+              "text": "<cell id=\"c1\">print('one')</cell id=\"c1\">\n<cell id=\"c2\"><cell_type>markdown</cell_type># Two</cell id=\"c2\">",
+              "type": "text"
+            }
+          ]
+        },
+        "reply": "queue-2.sse (NotebookEdit tool_use toolu_k32_2)"
+      },
+      {
+        "n": 4,
+        "model": "claude-opus-5-5",
+        "messageCount": 6,
+        "messages": "same prefix; messages[4] assistant carries the tool_use NotebookEdit from the reply to request 3 (id toolu_k32_2, input notebook_path {ws}\\nb.ipynb, cell_id c1, new_source print('replaced')); messages[5] user carries its tool_result as a string",
+        "toolResult": {
+          "tool_use_id": "toolu_k32_2",
+          "type": "tool_result",
+          "content": "as in fixtures/authorization/notebook-edit-print.json cases[1].expect.toolResults[1].content"
+        },
+        "reply": "queue-3.sse (text NB-DONE)"
+      }
+    ],
+    "files": {
+      "workspace": {
+        "nb.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": \"print('replaced')\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\"\n   ]\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+        "bad.ipynb": "{ not json\n",
+        "settings": "{ws}\\.claude\\settings.local.json and {ws}\\.claude\\settings.json stay absent"
+      },
+      "profile": "{profile}\\settings.json unchanged; {profile}\\.claude.json modified by start-up and exit metadata; file-history/{sessionId}/{pathHash16}@v1 added (the notebook backup); projects/ session file added with 41 records after exit"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "productName": "the header names the comparator ('Claude Code v2.1.337'); Ryuzi's wording is undecided",
+      "models": "claude-opus-5-5 and claude-haiku-5-5 are the comparator's built-in choices",
+      "settingsPaths": "the comparator's local settings file is {ws}\\.claude\\settings.local.json; Ryuzi's is .ryuzi/settings.local.json (ADR 0005)"
+    }
+  },
+  "normalizations": [
+    "{home} is the run folder (also HOME and USERPROFILE), {ws} its workspace {home}\\ws, {profile} the configuration folder {home}\\profile, {workspaceFwd} the workspace with forward slashes, {projectKey} the workspace folder name under projects, {sessionId} the session UUID, {pathHash16} the 16 hexadecimal characters naming the notebook backup, {mockPort} the loopback mock Provider port, {proxyPort} the unused loopback proxy port, {dummyKey} the dummy API key, {wtSession} the fixed WT_SESSION value, {sshStub} the harness SSH stub command, {python} the harness Python executable and {editorCommand} the command line {python} -I {home}\\editor_stub.py {home}\\out\\editor_calls.jsonl.",
+    "{ruleFullWidth} is a row of 120 '─' (U+2500); {dashedRuleFullWidth} is a row of 120 '╌' (U+254C). {pastVerb} is a random past-tense spinner verb, {seconds} the turn duration and {clock} the local clock time. Rows are 0-based; trailing ASCII spaces are dropped; U+00A0 is written \\u00a0.",
+    "Rows not listed are blank or unchanged; the prompt frame is that of fixtures/authorization/notebook-edit-120x40.json and the header rows are those of this run's capture."
+  ],
+  "coverage": "One run folder (k-m32/run-1), one run; no repeat. Not covered: Tab, Esc or choice 3 on this prompt, the insert and delete prompts, other terminal sizes, and repeat runs of this key."
+}

@@ -1,0 +1,117 @@
+{
+  "case": "permissions-add-dir-empty-enter-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "39edc284-d458-49d1-9e86-7951e60131de",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": { "columns": 120, "rows": 40 },
+  "summary": "In the /permissions Workspace tab's Add directory form, Enter with the path input empty keeps the form open, adds no directory, changes no settings or workspace file, and shows '✘ Give a directory path.' on row 37.",
+  "conditions": [
+    "offline harness with a fresh home, profile, temporary directory and trusted workspace per run; HOME and USERPROFILE are {home}, CLAUDE_CONFIG_DIR is {profile}, APPDATA and LOCALAPPDATA are under {home}, and TEMP and TMP are {home}\\temp. The workspace is {ws}; {home}\\extraA exists as an empty directory",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved and projects[{ws}] with hasTrustDialogAccepted true. The profile's settings.json is {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}; no project or local settings file exists",
+    "the environment is built from scratch: minimal PATH with the Windows system directories and PowerShell, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:{proxyPort} (closed), WT_SESSION={wtSession}, ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}",
+    "each run seeds {home}\\editor_stub.py; EDITOR and VISUAL both run it through the probe interpreter ({editorStub}); it logged nothing",
+    "steps: type /permissions, press Enter; press Right, Right, Right, Down, Enter to open the Add directory to workspace form (with disableAutoMode Auto mode is not a tab; the five tabs are Recently blocked, Allow, Ask, Deny, Workspace); take the before snapshot; press Enter with the directory path input empty; wait 1500 ms; take the after snapshot; then Esc twice and Ctrl+C twice",
+    "no prompt is submitted and no request reaches the loopback mock Provider"
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "WT_SESSION": "{wtSession}",
+    "EDITOR": "{editorStub}",
+    "VISUAL": "{editorStub}"
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"],
+    "reply": "ok",
+    "queue": []
+  },
+  "seed": {
+    "profile/settings.json": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "extraA": "{home}\\extraA exists as an empty directory",
+    "workspace": "empty; workspace/.claude/settings.json and workspace/.claude/settings.local.json absent"
+  },
+  "screens": {
+    "addDirectoryForm": {
+      "cursor": "hidden",
+      "inverse": [[37, 4, 5]],
+      "rows": "fixtures/settings/permissions-panel-flows-120x40.json#/screens/workspaceAddForm/rows",
+      "note": "the Add directory to workspace form is open with the directory path line showing '  > ../other-project'; no path was typed"
+    },
+    "afterEmptyEnter": {
+      "cursor": "hidden",
+      "inverse": [[36, 4, 5]],
+      "rows": {
+        "rowRange": [30, 39],
+        "30": "{upperEighthBlockRule}",
+        "31": "  Add directory to workspace",
+        "33": "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+        "35": "  Directory path",
+        "36": "  > ../other-project",
+        "37": "  ✘ Give a directory path.",
+        "39": "  Enter to add · Esc to cancel"
+      },
+      "note": "the form stays open, the input line moved up one row and the validation message appears on row 37; header rows 1-3 are ' ▐▛███▛█   Claude Code v2.1.337', '▝▜██████▀  Opus 5.5 · API Usage Billing' and ' ▝▝   ▝▝   ~\\ws'; rows 0 and 4-29 and 32, 34, 38 are blank"
+    }
+  },
+  "cases": [
+    {
+      "name": "empty Enter in Add directory to workspace",
+      "seed": "default; {home}\\extraA exists",
+      "steps": "type '/permissions', Enter; Right, Right, Right, Down, Enter; snapshot before; Enter with the path input empty; wait 1500 ms; snapshot after",
+      "result": "the form closedOrAdvanced false and no directory was added; row 37 shows '  ✘ Give a directory path.'; the after screen is screens.afterEmptyEnter",
+      "panelClosed": false,
+      "directoryAdded": false,
+      "validationError": "✘ Give a directory path.",
+      "mockRequests": 0,
+      "writes": {},
+      "files": {
+        "workspace/.claude/settings.json": "absent and unchanged",
+        "workspace/.claude/settings.local.json": "absent and unchanged",
+        "workspace": "unchanged; the seeded workspace root still has no .claude directory",
+        "profile/settings.json": "unchanged, byte for byte",
+        "profile/.claude.json": "modified (startup/shutdown metadata only)",
+        "profile/history.jsonl": "added with one record whose display is '/permissions'",
+        "profile/backups/.claude.json.backup.{timestamp}": "added"
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "productName": "the panel rows name 'Claude Code' and the header rows name 'Claude Code v2.1.337' and 'Opus 5.5 · API Usage Billing'",
+      "settingsPaths": "the comparator's dialogue names .claude\\settings.local.json and .claude\\settings.json and its profile settings.json; Ryuzi's locations follow ADR 0004 and ADR 0005",
+      "keyNames": "keys like '/' and 'Enter to add · Esc to cancel' are the comparator's wording"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile directory and {ws} its ws directory; {mockPort} is the loopback mock Provider port, {proxyPort} the closed proxy port, {dummyKey} the offline API key, {wtSession} the fixed WT_SESSION value and {sshStub} the harness SSH stub command. {editorStub} is the command line of {home}\\editor_stub.py through the probe interpreter.",
+    "{upperEighthBlockRule} is ▔ repeated to 120 cells. Rows count from 0; trailing spaces are ignored; the terminal cursor is hidden in both snapshots. inverse lists the inverse cell spans [row, start cell, end cell exclusive].",
+    "{timestamp} is the backup file's millisecond value and varies per run. The timed footer suffix and effort notice follow fixtures/discovery/slash-menu-120x40.json timedEffects; the panel rows are as captured.",
+    "The Add directory form's rows are also recorded in fixtures/settings/permissions-panel-flows-120x40.json#/screens/workspaceAddForm; this case adds the Enter result with an empty path."
+  ],
+  "coverage": "Two run folders for the case. Run-1 pressed Right four times from the Allow tab and landed on the Recently blocked tab (the Auto mode tab is absent with disableAutoMode), so Enter did not open a form; run-2 pressed Right three times and reached the Add directory form and is the result stated here. The two runs did not test the same flow, so no agreement claim is made. The form stayed open with the validation message, the settings and workspace files were unchanged and no request was sent. Not covered: Enter with a non-empty path, Esc from the form, path completion, and the other permission tabs."
+}

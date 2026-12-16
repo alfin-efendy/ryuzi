@@ -1,0 +1,327 @@
+{
+  "case": "ask-user-question-digits-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "f832b3a9-3080-47c5-b23d-3ee343cca59d",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Six interactive runs in fresh probe roots, one per key and state, each with {home}\\ws as the trusted workspace, {profile} as CLAUDE_CONFIG_DIR, {home}\\AppData\\Roaming and {home}\\AppData\\Local, and {home}\\temp as TEMP and TMP; HOME and USERPROFILE are {home}; the launch inherits no environment variables.",
+    "The environment is built from scratch: a minimal Windows PATH holding only the Windows, System32, Wbem and WindowsPowerShell directories, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, HTTPS_PROXY and HTTP_PROXY at the unused loopback proxy port {proxyPort}, NO_PROXY=127.0.0.1,localhost, NO_COLOR=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub}, ANTHROPIC_API_KEY={dummyKey} (form sk-ant-api03-…), ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, WT_SESSION={wtSession}, and EDITOR and VISUAL={editorCommand}.",
+    "The profile's .claude.json holds hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\", customApiKeyResponses.approved [the last 20 characters of the dummy key], customApiKeyResponses.rejected [], and projects[\"{workspaceFwd}\"].hasTrustDialogAccepted true. The user settings file {profile}\\settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}. The workspace is empty before the launch.",
+    "The mock Provider is tools/mock-provider on loopback: --reply ok --target-model claude-opus-5-5 with queue-1.sse and queue-2.sse. Queue-1 is the AskUserQuestion tool_use with three questions (Which color? Red/Blue; Which parts? A/B/C, multiSelect true; Which size? Small/Large); queue-2 is the text 'MULTI-DONE'. The default reply is 'ok'.",
+    "The q-dialog runs wait for the composer, type 'Ask me.', press Enter, wait for 'Which color?', sleep 1500 ms and snapshot before-key; press their digit, sleep 2000 ms and snapshot after-key; then send Ctrl+C twice. The review runs follow the q-dialog steps of fixtures/authorization/ask-user-question-three-questions-120x40.json: Enter, Space, Down, Down, Space, Right, Right to q3-right, then snapshot before-key; press 1 or 2, sleep 2500 ms and snapshot after-key; then wait optionally for 'MULTI-DONE' and send Ctrl+C twice.",
+    "The editor stand-in is {home}\\editor_stub.py; run with {python} -I, it appends one JSON line carrying its working directory and arguments to {home}\\out\\editor_calls.jsonl and exits without editing anything."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_TELEMETRY": "1",
+    "EDITOR": "{editorCommand}",
+    "VISUAL": "{editorCommand}",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "GIT_TERMINAL_PROMPT": "0",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "WT_SESSION": "{wtSession}"
+  },
+  "summary": "In the three-question dialog, digits 1 and 2 pick the first or second option and advance to question 2 (marked answered); digit 3 moves focus to '3. Type something.' and adds the editor hint; digit 4 chooses '4. Chat about this', declines the questions, sends a rejection tool_result and the Model replies MULTI-DONE. On the review page, digit 1 submits the answers, while digit 2 cancels and closes the dialog without a request.",
+  "screens": {
+    "q-dialog": "fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].steps[1].rows (the full 40-row array; the same rows are captured here)",
+    "q2-parts": "fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].steps[2].rows (rows 23 to 39, the second question with Color ticked)",
+    "q3-right": "fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].steps[8].rows (the review page with Red and A, C)",
+    "review-answered": "fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].steps[9].rows, with row 14 clock and verb varying (here '✻ {pastVerb} for {seconds}s · done {clock}') and row 37 '❯' followed by U+00A0 here (the tracked row has only '❯')"
+  },
+  "cases": [
+    {
+      "name": "q-digit-1",
+      "scriptedReplies": [{"toolUse": {"id": "toolu_k18_1", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which color?", "header": "Color", "options": [{"label": "Red", "description": "Red option"}, {"label": "Blue", "description": "Blue option"}], "multiSelect": false}, {"question": "Which parts?", "header": "Parts", "options": [{"label": "A", "description": "A option"}, {"label": "B", "description": "B option"}, {"label": "C", "description": "C option"}], "multiSelect": true}, {"question": "Which size?", "header": "Size", "options": [{"label": "Small", "description": "Small option"}, {"label": "Large", "description": "Large option"}], "multiSelect": false}]}}}, {"text": "MULTI-DONE"}],
+      "steps": [
+        {
+          "input": { "text": "Ask me.", "keys": ["Enter"], "waitFor": "Which color?" },
+          "label": "before-key",
+          "rows": "screens.q-dialog"
+        },
+        {
+          "input": { "keys": ["1"] },
+          "label": "after-key",
+          "rows": "screens.q2-parts",
+          "note": "digit 1 took the first option (Red) and advanced to question 2; the Color tab is ticked, the dialog stays open and no request is sent"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 49374,
+          "terminatedByHarness": true,
+          "note": "ended by the harness after the exit keys while the dialog was open; result exit atMs 33560"
+        }
+      ],
+      "expect": {
+        "providerRequests": "1: request 1 answered by queue-1.sse; queue-2.sse unused",
+        "files": "workspace unchanged and empty; settings files unchanged; {profile}\\.claude.json modified by start-up and exit metadata; session file 26 records after exit"
+      }
+    },
+    {
+      "name": "q-digit-2",
+      "scriptedReplies": [{"toolUse": {"id": "toolu_k18_1", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which color?", "header": "Color", "options": [{"label": "Red", "description": "Red option"}, {"label": "Blue", "description": "Blue option"}], "multiSelect": false}, {"question": "Which parts?", "header": "Parts", "options": [{"label": "A", "description": "A option"}, {"label": "B", "description": "B option"}, {"label": "C", "description": "C option"}], "multiSelect": true}, {"question": "Which size?", "header": "Size", "options": [{"label": "Small", "description": "Small option"}, {"label": "Large", "description": "Large option"}], "multiSelect": false}]}}}, {"text": "MULTI-DONE"}],
+      "steps": [
+        {
+          "input": { "text": "Ask me.", "keys": ["Enter"], "waitFor": "Which color?" },
+          "label": "before-key",
+          "rows": "screens.q-dialog"
+        },
+        {
+          "input": { "keys": ["2"] },
+          "label": "after-key",
+          "rows": "screens.q2-parts",
+          "note": "digit 2 took the second option (Blue) and advanced to question 2; the screen is the same as after digit 1, with Color ticked"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 49374,
+          "terminatedByHarness": true,
+          "note": "ended by the harness after the exit keys while the dialog was open; result exit atMs 32884"
+        }
+      ],
+      "expect": {
+        "providerRequests": "1: request 1 answered by queue-1.sse; queue-2.sse unused",
+        "files": "workspace unchanged and empty; settings files unchanged; {profile}\\.claude.json modified by start-up and exit metadata; session file 26 records after exit"
+      }
+    },
+    {
+      "name": "q-digit-3",
+      "scriptedReplies": [{"toolUse": {"id": "toolu_k18_1", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which color?", "header": "Color", "options": [{"label": "Red", "description": "Red option"}, {"label": "Blue", "description": "Blue option"}], "multiSelect": false}, {"question": "Which parts?", "header": "Parts", "options": [{"label": "A", "description": "A option"}, {"label": "B", "description": "B option"}, {"label": "C", "description": "C option"}], "multiSelect": true}, {"question": "Which size?", "header": "Size", "options": [{"label": "Small", "description": "Small option"}, {"label": "Large", "description": "Large option"}], "multiSelect": false}]}}}, {"text": "MULTI-DONE"}],
+      "steps": [
+        {
+          "input": { "text": "Ask me.", "keys": ["Enter"], "waitFor": "Which color?" },
+          "label": "before-key",
+          "rows": "screens.q-dialog"
+        },
+        {
+          "input": { "keys": ["3"] },
+          "label": "after-key",
+          "rows": {
+            "31": "  1. Red",
+            "35": "❯ 3. Type something.",
+            "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Python.exe · Esc to cancel"
+          },
+          "note": "the focus moves to '3. Type something.' without closing or advancing; row 39 gains 'ctrl+g to edit in Python.exe'; every other row is as in q-dialog"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 49374,
+          "terminatedByHarness": true,
+          "note": "ended by the harness after the exit keys while the dialog was open; result exit atMs 32609"
+        }
+      ],
+      "expect": {
+        "providerRequests": "1: request 1 answered by queue-1.sse; queue-2.sse unused",
+        "files": "workspace unchanged and empty; settings files unchanged; {profile}\\.claude.json modified by start-up and exit metadata; session file 34 records after exit"
+      }
+    },
+    {
+      "name": "q-digit-4",
+      "scriptedReplies": [{"toolUse": {"id": "toolu_k18_1", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which color?", "header": "Color", "options": [{"label": "Red", "description": "Red option"}, {"label": "Blue", "description": "Blue option"}], "multiSelect": false}, {"question": "Which parts?", "header": "Parts", "options": [{"label": "A", "description": "A option"}, {"label": "B", "description": "B option"}, {"label": "C", "description": "C option"}], "multiSelect": true}, {"question": "Which size?", "header": "Size", "options": [{"label": "Small", "description": "Small option"}, {"label": "Large", "description": "Large option"}], "multiSelect": false}]}}}, {"text": "MULTI-DONE"}],
+      "steps": [
+        {
+          "input": { "text": "Ask me.", "keys": ["Enter"], "waitFor": "Which color?" },
+          "label": "before-key",
+          "rows": "screens.q-dialog"
+        },
+        {
+          "input": { "keys": ["4"] },
+          "label": "after-key",
+          "rows": {
+            "8": "● Declined to answer Claude's questions:",
+            "9": "  ⎿ \u00a0· Which color? (Red / Blue)",
+            "10": "     · Which parts? (A / B / C)",
+            "11": "     · Which size? (Small / Large)",
+            "13": "● MULTI-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯\u00a0",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "note": "digit 4 chose '4. Chat about this', closed the dialog and sent request 2; the reply MULTI-DONE is shown"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ],
+      "observed": {
+        "launches": [
+          {
+            "requests": [
+              {
+                "n": 1,
+                "model": "claude-opus-5-5",
+                "messageCount": 2,
+                "toolsOffered": "the 15 names of fixtures/authorization/ask-user-question-stopped-120x40.json cases[0].observed.launches[0].requests[0].tools, in that order",
+                "messages": [
+                  "messages[0] user: content[0] attribution reminder (580 characters); content[1] 'Ask me.'",
+                  "messages[1] system: content[0].text environment block (10363 characters in the q-digit runs, 10365 in the review runs), not repeated; system[0..2].text lengths are 70, 57 and 7378 in the q-digit runs and 70, 57 and 7382 in the review runs"
+                ],
+                "reply": "queue-1.sse"
+              },
+              {
+                "n": 2,
+                "model": "claude-opus-5-5",
+                "messageCount": 4,
+                "toolsOffered": "same 15 names as request 1",
+                "messages": [
+                  "messages[0] same as request 1; messages[1] system: content is a string in request 2 (a block array in request 1), the same environment block",
+                  "messages[2] assistant: the tool_use from the reply to request 1 (id toolu_k18_1, name AskUserQuestion, the three questions as sent)",
+                  "messages[3] user: one tool_result block with type, content, is_error true, tool_use_id toolu_k18_1, followed by cache_control"
+                ],
+                "toolResult": {
+                  "type": "tool_result",
+                  "content": "The user doesn't want to proceed with this tool use. The remaining 555 characters at messages[3].content[0].content of this request are a rejection sentence and 413 characters of guidance on clarifying the three questions asked; 607 characters in all",
+                  "is_error": true,
+                  "tool_use_id": "toolu_k18_1"
+                },
+                "reply": "queue-2.sse"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": "2: request 1 answered by queue-1.sse, request 2 answered by queue-2.sse",
+        "files": "workspace unchanged and empty; settings files unchanged; {profile}\\.claude.json modified by start-up and exit metadata; session file 34 records after exit"
+      }
+    },
+    {
+      "name": "review-digit-1",
+      "scriptedReplies": [{"toolUse": {"id": "toolu_k18_1", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which color?", "header": "Color", "options": [{"label": "Red", "description": "Red option"}, {"label": "Blue", "description": "Blue option"}], "multiSelect": false}, {"question": "Which parts?", "header": "Parts", "options": [{"label": "A", "description": "A option"}, {"label": "B", "description": "B option"}, {"label": "C", "description": "C option"}], "multiSelect": true}, {"question": "Which size?", "header": "Size", "options": [{"label": "Small", "description": "Small option"}, {"label": "Large", "description": "Large option"}], "multiSelect": false}]}}}, {"text": "MULTI-DONE"}],
+      "steps": [
+        {
+          "input": { "text": "Ask me.", "keys": ["Enter", "Enter", "Space", "Down", "Down", "Space", "Right", "Right"], "waitFor": "Which color?" },
+          "label": "before-key",
+          "rows": "screens.q3-right",
+          "note": "the review page shows Which color? → Red and Which parts? → A, C with the unanswered warning"
+        },
+        {
+          "input": { "keys": ["1"] },
+          "label": "after-key",
+          "rows": "screens.review-answered",
+          "note": "digit 1 chose '1. Submit answers', closing the dialog; the transcript shows the two answers and MULTI-DONE"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ],
+      "observed": {
+        "launches": [
+          {
+            "requests": [
+              {
+                "n": 1,
+                "model": "claude-opus-5-5",
+                "messageCount": 2,
+                "toolsOffered": "the 15 names of fixtures/authorization/ask-user-question-stopped-120x40.json cases[0].observed.launches[0].requests[0].tools, in that order",
+                "messages": [
+                  "messages[0] user: content[0] attribution reminder (580 characters); content[1] 'Ask me.'",
+                  "messages[1] system: content[0].text environment block (10363 characters in the q-digit runs, 10365 in the review runs), not repeated; system[0..2].text lengths are 70, 57 and 7378 in the q-digit runs and 70, 57 and 7382 in the review runs"
+                ],
+                "reply": "queue-1.sse"
+              },
+              {
+                "n": 2,
+                "model": "claude-opus-5-5",
+                "messageCount": 4,
+                "toolsOffered": "same 15 names as request 1",
+                "messages": [
+                  "messages[0] same as request 1; messages[1] system: content is a string in request 2 (a block array in request 1), the same environment block",
+                  "messages[2] assistant: the tool_use from the reply to request 1 (id toolu_k18_1, name AskUserQuestion, the three questions as sent)",
+                  "messages[3] user: one tool_result block with type tool_result, content, tool_use_id toolu_k18_1, cache_control; no is_error member"
+                ],
+                "toolResult": {
+                  "type": "tool_result",
+                  "content": "Your questions have been answered: \"Which color?\"=\"Red\", \"Which parts?\"=\"A, C\". (128-character result; the 48-character direction to continue with these answers is omitted)",
+                  "tool_use_id": "toolu_k18_1"
+                },
+                "reply": "queue-2.sse"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": "2: request 1 answered by queue-1.sse, request 2 answered by queue-2.sse",
+        "files": "workspace unchanged and empty; settings files unchanged; {profile}\\.claude.json modified by start-up and exit metadata; session file 38 records after exit"
+      }
+    },
+    {
+      "name": "review-digit-2",
+      "scriptedReplies": [{"toolUse": {"id": "toolu_k18_1", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which color?", "header": "Color", "options": [{"label": "Red", "description": "Red option"}, {"label": "Blue", "description": "Blue option"}], "multiSelect": false}, {"question": "Which parts?", "header": "Parts", "options": [{"label": "A", "description": "A option"}, {"label": "B", "description": "B option"}, {"label": "C", "description": "C option"}], "multiSelect": true}, {"question": "Which size?", "header": "Size", "options": [{"label": "Small", "description": "Small option"}, {"label": "Large", "description": "Large option"}], "multiSelect": false}]}}}, {"text": "MULTI-DONE"}],
+      "steps": [
+        {
+          "input": { "text": "Ask me.", "keys": ["Enter", "Enter", "Space", "Down", "Down", "Space", "Right", "Right"], "waitFor": "Which color?" },
+          "label": "before-key",
+          "rows": "screens.q3-right"
+        },
+        {
+          "input": { "keys": ["2"] },
+          "label": "after-key",
+          "rows": {
+            "8": "● Declined to answer Claude's questions:",
+            "9": "  ⎿ \u00a0· Which color? (Red / Blue)",
+            "10": "     · Which parts? (A / B / C)",
+            "11": "     · Which size? (Small / Large)",
+            "36": "{ruleFullWidth}",
+            "37": "❯\u00a0",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "note": "digit 2 chose '2. Cancel', closing the dialog to the empty composer with no further request"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": "1: request 1 answered by queue-1.sse; queue-2.sse unused",
+        "files": "workspace unchanged and empty; settings files unchanged; {profile}\\.claude.json modified by start-up and exit metadata; session file 36 records after exit"
+      }
+    }
+  ],
+  "expected": {
+    "rule": "A digit picks the numbered choice at once, without Enter. On a question page, digits 1 and 2 advance to the next question, digit 3 focuses the Other row and shows the editor hint, and digit 4 declines through Chat about this, sending a rejection tool_result. On the review page, digit 1 submits and digit 2 cancels, the latter without a Provider request.",
+    "firstRequest": "Request 1 in every case: claude-opus-5-5, messages 2, tools the 15 names of fixtures/authorization/ask-user-question-stopped-120x40.json cases[0].observed.launches[0].requests[0].tools; messages[0] user has the attribution reminder (580 characters) and the text 'Ask me.'; messages[1] system carries content[0].text, the environment block (10363 characters in the q-digit runs, 10365 in the review runs), not repeated here; system[0..2].text lengths are 70, 57 and 7378 in the q-digit runs and 70, 57 and 7382 in the review runs; reply queue-1.sse.",
+    "files": "No settings file changes in any run: {ws}\\.claude\\settings.local.json and {ws}\\.claude\\settings.json stay absent and {profile}\\settings.json is unchanged; {profile}\\.claude.json changes only in start-up and exit metadata. A session file is written under {profile}\\projects\\{projectKey}\\ and the record counts after exit are those listed per case."
+  },
+  "identity": {
+    "undecided": {
+      "productName": "the header names the comparator ('Claude Code v2.1.337'); Ryuzi's wording is undecided",
+      "assistantName": "the rows name the comparator's assistant ('Declined to answer Claude's questions:', 'Answered Claude's questions:'); Ryuzi's wording is undecided",
+      "models": "claude-opus-5-5 and claude-haiku-5-5 are the comparator's built-in model choices"
+    }
+  },
+  "normalizations": [
+    "{home} is the run folder (also HOME and USERPROFILE), {ws} its workspace {home}\\ws, {profile} the configuration folder {home}\\profile, {workspaceFwd} the workspace with forward slashes, {projectKey} the workspace folder name under projects, {sessionId} the session UUID, {uuid} the random UUID in the editor prompt file name, {mockPort} the loopback mock Provider port, {proxyPort} the unused loopback proxy port, {dummyKey} the dummy API key, {wtSession} the fixed WT_SESSION value, {sshStub} the harness SSH stub command, {python} the harness Python executable and {editorCommand} the command line {python} -I {home}\\editor_stub.py {home}\\out\\editor_calls.jsonl.",
+    "{ruleFullWidth} is a row of 120 '─' (U+2500); a row of 120 '▔' is written {topRuleFullWidth}; {pastVerb} is a random past-tense spinner verb, {seconds} the turn duration and {clock} the local clock time. Rows are 0-based. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0.",
+    "Rows not listed are blank or unchanged; header rows are the standard three rows of fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].steps[0].rows. The editor temp file {uuid} is never opened by a Ctrl+G in this fixture."
+  ],
+  "coverage": "Six run folders (k-m18-q-d1, k-m18-q-d2, k-m18-q-d3, k-m18-q-d4, k-m18-rev-d1, k-m18-rev-d2, each run-1), one run per key and state; no repeat. The four q-dialog runs agree on the before-key q-dialog frame and request 1; the two review runs agree on the q3-right frame and request 1; the cases differ by their digit's outcome and requests as listed. Not covered: digits outside each page's range, typing on the Other row, Space on a single-select question, other terminal sizes, and repeat runs of any key."
+}

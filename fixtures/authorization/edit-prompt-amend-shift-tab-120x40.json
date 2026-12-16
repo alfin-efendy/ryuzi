@@ -1,0 +1,147 @@
+{
+  "case": "edit-prompt-amend-shift-tab-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "bda57d27-b1ae-49a7-a3b9-ca09ad04bb1d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "One run (run-1) in a fresh home {home}, profile {profile} = {home}\\profile, app data, temporary directory {home}\\temp and trusted workspace {ws} = {home}\\ws. Before launch {ws} holds existing.txt 'old line\\n', unread.txt 'unread line\\n' and same.txt 'same line\\n' (LF), and {home}\\outside is an empty directory. {profile} holds only .claude.json and settings.json before launch.",
+    "The profile's .claude.json holds completed onboarding (lastOnboardingVersion 2.1.337), the dummy key's approved suffix and {ws} trusted (hasTrustDialogAccepted true). User settings in {profile}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}; no permission rule exists.",
+    "The environment is built from scratch: minimal PATH (system32, Windows, Wbem, WindowsPowerShell), HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP and TMP under {home}, CLAUDE_CONFIG_DIR {profile}, dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, HTTPS_PROXY and HTTP_PROXY at a dead loopback port, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND to the harness stub, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and WT_SESSION. EDITOR and VISUAL are {python} -I {home}\\editor_stub.py, an editor stand-in that logs its arguments and exits.",
+    "The mock is started with --reply ok --target-model claude-opus-5-5 and three queued replies: Read existing.txt, Write existing.txt with 'new line\\n', and text 'Edits done.'. Title requests to claude-haiku-5-5 get the fixed ok.",
+    "Keys use win32-input-mode; typed text is sent in one write. The launch waits for the composer, types 'Replace the old line.', presses Enter, waits for the overwrite prompt and idles 1500 ms before the prompt-open snapshot; Tab opens the amend input and is followed by 1500 ms before the next snapshot; Shift+Tab is followed by 2500 ms before the last snapshot. Two Ctrl+C presses follow the last snapshot."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "EDITOR": "{python} -I {home}\\editor_stub.py",
+    "VISUAL": "{python} -I {home}\\editor_stub.py"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ],
+    "scripts": "queue-1 (msg_toolu_m33_1) Read tool_use toolu_m33_1 {\"file_path\": \"{ws}\\existing.txt\"}; queue-2 (msg_toolu_m33_2) Write tool_use toolu_m33_2 {\"file_path\": \"{ws}\\existing.txt\", \"content\": \"new line\\n\"}; queue-3 (msg_m33_1) text 'Edits done.' (unused). Request 1 to claude-haiku-5-5 is the title request and gets the fixed 'ok'; request 2 to claude-opus-5-5 gets queue-1; request 3 to claude-opus-5-5 repeats queue-1's Read tool_use with its tool_result and gets queue-2; queue-3 was never used."
+  },
+  "requests": {
+    "count": 3,
+    "request1": "claude-haiku-5-5: title request; system[0..2].text lengths 70, 57, 3059 (system[2].text is the session-naming instruction); messages[0].content[0].text is 222 characters: '<session>\\nReplace the old line.\\n</session>' followed by a 178-character title instruction after the session excerpt; no tools; no tool results; answered 'ok'.",
+    "request2": "claude-opus-5-5: 2 messages; system[0..2].text lengths 70, 57, 7408; messages[0] is a user message with the 580-character attribution reminder at content[0].text and 'Replace the old line.' at content[1].text; messages[1] is a system-role message whose content[0].text is the 10378-character environment text; 15 tools in the order of fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].requests[0].tools, with tools[*].description lengths [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240]; no tool results.",
+    "request3": "claude-opus-5-5: 4 messages; system[0..2].text lengths 70, 57, 7408; repeats request 2's user message (the 580-character attribution reminder at messages[0].content[0].text) and the same environment text, but messages[1].content is a string here (in request 2 it is a text-block array); 15 tools in the order of fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].requests[0].tools, with tools[*].description lengths in characters [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240]; adds the assistant tool_use Read (id toolu_m33_1, input {\"file_path\": \"{ws}\\existing.txt\"}) and a user message with one tool_result block {type tool_result, tool_use_id toolu_m33_1, content \"1\\told line\\n2\\t\" as a string, no is_error member, cache_control {\"type\":\"ephemeral\"}}; gets queue-2 Write.",
+    "prose": "Longer prose sent to the Provider is omitted and given by place and length only: request 1 system[0..2].text (70, 57, 3059) and the 178-character title instruction after the session excerpt in messages[0].content[0].text; request 2 and request 3 system[0..2].text (70, 57, 7408), the 580-character attribution reminder at messages[0].content[0].text, the 10378-character environment text at messages[1].content (content[0].text array in request 2, string in request 3), and the 15 tool descriptions of each main request. No new request is sent by Tab or Shift+Tab."
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Replace the old line.",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "shift+tab",
+          "Overwrite",
+          "Do you want"
+        ]
+      },
+      "rows": "As in fixtures/authorization/edit-write-remaining-120x40.json steps[0].rows: rows 6, 8, 10, 25-37 and 39 show the Read followed by Write(existing.txt), the Overwrite file prompt for existing.txt, choice 1 ' ❯ 1. Yes' focused, choice 2 ending '(shift+tab)', and ' Esc to cancel · Tab to amend' on row 39.",
+      "drawnCursor": null,
+      "note": "The overwrite prompt is open before Tab; the Write has not run, so existing.txt is still 'old line\\n'."
+    },
+    {
+      "input": {
+        "keys": [
+          "Tab"
+        ]
+      },
+      "rows": "As in fixtures/authorization/bash-prompt-amend-120x40.json cases[1].rows['after Tab'] with the choice one row lower: there row 34 is row 35 here, and row 39 is at row 39; other rows as in the prompt-open step: rows 6, 8, 10, 25-34, 36, 37 and the rest; row 36 still shows choice 2 with '(shift+tab)'.",
+      "drawnCursor": {
+        "row": 35,
+        "column": 11
+      },
+      "note": "Tab opens the amend input on choice 1: its label becomes 'Yes, and tell Claude what to do next', the hint loses '· Tab to amend', and a reverse-video cursor cell is drawn at row 35, column 11. The prompt stays open; no request."
+    },
+    {
+      "input": {
+        "keys": [
+          "Shift+Tab"
+        ]
+      },
+      "rows": {
+        "35": " ❯ 1. Yes",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "rowsFrom": "Other rows as in the prompt-open step; the overwrite prompt is unchanged and still open.",
+      "drawnCursor": null,
+      "note": "Shift+Tab closes the amend input and restores choice 1 to 'Yes' and the hint to 'Esc to cancel · Tab to amend'. The overwrite prompt stays open, no choice is answered, choice 2's '(shift+tab)' action is not triggered, no request is sent, and no file changes."
+    }
+  ],
+  "providerRequests": 3,
+  "expected": {
+    "k-m33-edit-amend-shifttab": "After Tab, row 35 changes from ' ❯ 1. Yes' to ' ❯ 1. Yes, and tell Claude what to do next' and row 39 from ' Esc to cancel · Tab to amend' to ' Esc to cancel'. After Shift+Tab, row 35 is back to ' ❯ 1. Yes' and row 39 to ' Esc to cancel · Tab to amend'. The amend input closed, the overwrite prompt stayed open and no choice was answered (choice 2 '(shift+tab)' was not triggered). 0 new requests; existing.txt, workspace .claude/settings.local.json, workspace .claude/settings.json and profile settings.json are unchanged.",
+    "files": {
+      "workspace": "existing.txt 'old line\\n', unread.txt 'unread line\\n' and same.txt 'same line\\n' unchanged; no .claude directory or settings files exist in {ws}; {home}\\outside stays empty",
+      "profile": "settings.json unchanged; .claude.json rewritten and backups/, history.jsonl, projects/ and sessions/ added",
+      "editorCalls": "none"
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "paths": "Profile and workspace .claude names follow ADR 0004 and ADR 0005 as in fixtures/authorization/edit-write-remaining-120x40.json."
+    },
+    "undecided": {
+      "productName": "The window title is '✳ Claude Code'; header rows 1-2 name Claude Code v2.1.337 and Opus 5.5 · API Usage Billing; kept as captured.",
+      "assistantName": "'tell Claude what to do next' in row 35 names the comparator's assistant; kept as captured, wording not decided.",
+      "acceptEditsLabel": "Choice 2's label 'Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)' is kept as captured."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory and HOME/USERPROFILE, {ws} is {home}\\ws, {profile} is {home}\\profile. Absolute paths use backslashes as captured. Rows and columns count from 0; trailing ASCII spaces are ignored. The composer prompt is ❯ followed by U+00A0 and result rows put U+00A0 after '⎿ '.",
+    "{dummyKey}, {mockPort}, {proxyPort}, {wtSession}, {sshStub} and {python} replace the dummy API key, the loopback mock port, the dead loopback proxy port, the fixed WT_SESSION value, the GIT_SSH_COMMAND stub and the absolute Python executable path (backslashes as captured).",
+    "Only listed rows and referenced rows are compared; unlisted rows are blank or as in the previous step. drawnCursor gives the row and column of the single-cell inverse caret; the terminal cursor stays hidden in the alternate buffer. {ruleFullWidth} is ─ repeated 120 times; {dashedRuleFullWidth} is ╌ repeated 120 times.",
+    "Longer prose sent to the Provider is omitted and given by place and length only: request 1 system[0..2].text (70, 57, 3059) and the 178-character title instruction after the session excerpt in messages[0].content[0].text; request 2 and request 3 system[0..2].text (70, 57, 7408), the 580-character attribution reminder at messages[0].content[0].text, the 10378-character environment text at messages[1].content (content[0].text array in request 2, string in request 3), and the 15 tool descriptions of each main request."
+  ],
+  "coverage": "One run of k-m33-edit-amend-shifttab (run-1); no repeat, so no run-to-run agreement to report. The queued reply 'Edits done.' is unused. Not covered: typing feedback into the amend input, Enter after amendment, triggering choice 2 '(shift+tab)' from the plain prompt, Esc on the overwrite prompt, other prompt kinds or write tools, and other terminal sizes."
+}

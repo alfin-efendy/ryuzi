@@ -1,0 +1,345 @@
+{
+  "case": "rewind-summarize-digits-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "f832b3a9-3080-47c5-b23d-3ee343cca59d",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Four interactive runs in fresh probe roots, one per digit and confirmation, each with {home}\\ws as the trusted workspace, {profile} as CLAUDE_CONFIG_DIR, {home}\\AppData\\Roaming and {home}\\AppData\\Local, and {home}\\temp as TEMP and TMP; HOME and USERPROFILE are {home}; the launch inherits no environment variables.",
+    "The environment is built from scratch: a minimal Windows PATH holding only the Windows, System32, Wbem and WindowsPowerShell directories, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, HTTPS_PROXY and HTTP_PROXY at the unused loopback proxy port {proxyPort}, NO_PROXY=127.0.0.1,localhost, NO_COLOR=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub}, ANTHROPIC_API_KEY={dummyKey} (form sk-ant-api03-…), ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, WT_SESSION={wtSession}, and EDITOR and VISUAL={editorCommand}.",
+    "The profile's .claude.json holds hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\", customApiKeyResponses.approved [the last 20 characters of the dummy key], customApiKeyResponses.rejected [], and projects[\"{workspaceFwd}\"].hasTrustDialogAccepted true. The user settings file {profile}\\settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\", \"permissions\": {\"allow\": [\"Edit\", \"Write\", \"Read\", \"Bash(echo x >> log.txt)\"]}}. Before the launch the workspace holds only notes.txt with 'line one\\nline two\\nline three\\n' (LF).",
+    "The mock Provider is tools/mock-provider on loopback: --reply ok --target-model claude-opus-5-5 with queue-1.sse through queue-7.sse in that order. The default reply 'ok' answers the session-title requests. Queue-1 is text 'Alpha reply.', queue-2 is Edit toolu_k26_2 of {ws}\\notes.txt (old_string 'line two', new_string 'line 2 edited'), queue-3 is text 'Bravo reply.', queue-4 is Write toolu_k26_4 of {ws}\\new.txt with content 'new file line 1\\nnew file line 2\\n', queue-5 is text 'Charlie reply.', queue-6 is text 'Delta reply.', queue-7 is text 'SUMMARIZE-DONE'.",
+    "Each run submits four prompts in order: 'Alpha topic.' (reply Alpha reply.), 'Edit the notes.' (Edit of notes.txt, then reply Bravo reply.), 'Write a new file.' (Write of new.txt, then reply Charlie reply.) and 'Delta topic.' (reply Delta reply.). The Edit and Write run without a prompt because of the settings allow rules.",
+    "For the 4-option confirmation: type /rewind, Enter, Up, Enter (waitFor 'Restore conversation'), sleep 1500 ms and snapshot before-key; press 2 or 3, sleep 2500 ms and snapshot after-key. For the 6-option confirmation: type /rewind, Enter, Up, Up, Enter (waitFor 'Restore code and conversation'), sleep 1500 ms and snapshot before-key; press 4 or 5, sleep 2500 ms and snapshot after-key. Each run then sends Escape twice and Ctrl+C twice.",
+    "The editor stand-in is {home}\\editor_stub.py; run with {python} -I, it appends one JSON line carrying its working directory and arguments to {home}\\out\\editor_calls.jsonl and exits without editing anything; no editor is started in this fixture."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_TELEMETRY": "1",
+    "EDITOR": "{editorCommand}",
+    "VISUAL": "{editorCommand}",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "GIT_TERMINAL_PROMPT": "0",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "Each digit on the rewind confirmation executes its Summarize option at once, without Enter or context text. Summarize from here closes the panel, appends the summary records to the profile session JSONL, leaves the rewind prompt in the composer and shows 'Summarized N messages from this point'; Summarize up to here leaves the composer empty and shows 'Summarized N messages up to this point'. The left workspace holds the edited notes.txt and created new.txt.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse", "--queue-events", "queue-4.sse", "--queue-events", "queue-5.sse", "--queue-events", "queue-6.sse", "--queue-events", "queue-7.sse"],
+    "reply": "ok",
+    "queue": [
+      { "file": "queue-1.sse", "messageId": "msg_k26_1", "text": "Alpha reply.", "request": 2, "replayedIn": 4 },
+      {
+        "file": "queue-2.sse",
+        "messageId": "msg_toolu_k26_2",
+        "toolUse": {
+          "id": "toolu_k26_2",
+          "name": "Edit",
+          "input": { "file_path": "{ws}\\notes.txt", "old_string": "line two", "new_string": "line 2 edited" }
+        },
+        "request": 4,
+        "replayedIn": 5
+      },
+      { "file": "queue-3.sse", "messageId": "msg_k26_3", "text": "Bravo reply.", "request": 5, "replayedIn": 7 },
+      {
+        "file": "queue-4.sse",
+        "messageId": "msg_toolu_k26_4",
+        "toolUse": {
+          "id": "toolu_k26_4",
+          "name": "Write",
+          "input": { "file_path": "{ws}\\new.txt", "content": "new file line 1\nnew file line 2\n" }
+        },
+        "request": 7,
+        "replayedIn": 8
+      },
+      { "file": "queue-5.sse", "messageId": "msg_k26_5", "text": "Charlie reply.", "request": 8, "replayedIn": 10 },
+      { "file": "queue-6.sse", "messageId": "msg_k26_6", "text": "Delta reply.", "request": 10, "replayedIn": "11 in 4opt-digit-2 and 6opt-digit-4; omitted in 4opt-digit-3 and 6opt-digit-5" },
+      { "file": "queue-7.sse", "messageId": "msg_k26_7", "text": "SUMMARIZE-DONE", "request": 11, "replayedIn": null }
+    ]
+  },
+  "screens": {
+    "confirmation4": "fixtures/sessions/rewind-confirmation-120x40.json launches[0].steps[1].rows (rows 25 to 39: 'Delta topic.' with four options, focus on '1. Restore conversation')",
+    "confirmation6": "fixtures/sessions/rewind-confirmation-120x40.json launches[0].steps[7].rows (rows 20 to 39: 'Write a new file.' in new.txt, six options and the warning row)"
+  },
+  "launches": [
+    {
+      "label": "4opt-digit-2",
+      "steps": [
+        {
+          "input": "four prompts; /rewind, Enter, Up, Enter",
+          "label": "before-key",
+          "rows": "screens.confirmation4",
+          "note": "the 4-option confirmation for 'Delta topic.' is open; its age row reads '  │ ({age})' and the transcript tail above it ends on row 24"
+        },
+        {
+          "input": { "keys": ["2"] },
+          "label": "after-key",
+          "rows": {
+            "1": "❯ Write a new file.",
+            "3": "● Write(new.txt)",
+            "4": "  ⎿ \u00a0Wrote 2 lines to new.txt",
+            "5": "      1 new file line 1",
+            "6": "      2 new file line 2",
+            "8": "● Charlie reply.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Alpha topic.",
+            "14": "● Alpha reply.",
+            "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "18": "❯ Edit the notes.",
+            "20": "● Bravo reply.",
+            "22": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "24": "❯ Write a new file.",
+            "26": "● Charlie reply.",
+            "28": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "30": "● Summarized conversation",
+            "31": "    ⎿ \u00a0Summarized 3 messages from this point",
+            "32": "       (ctrl+o to expand history)",
+            "33": "  ⎿ \u00a0Read new.txt (2 lines)",
+            "34": "  ⎿ \u00a0Read notes.txt (3 lines)",
+            "35": "as fixtures/context/rewind-summarize-120x40.json cases[0].hint with {padTo74} before it",
+            "36": "{ruleFullWidth}",
+            "37": "❯\u00a0Delta topic.",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "note": "the panel closed and 'Delta topic.' was put back in the composer; the summary is from this point"
+        },
+        {
+          "input": { "keys": ["Escape", "Escape", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": "11: four title requests to claude-haiku-5-5 (requests 1, 3, 6 and 9, each with messages 1 and no tools, reply ok) and seven to claude-opus-5-5 (requests 2, 4, 5, 7, 8, 10 and 11); request 11 has messages 14",
+        "session": {
+          "totalRecords": 66,
+          "compactBoundary": { "index": 58, "type": "system", "subtype": "compact_boundary", "compactMetadata": { "trigger": "manual", "preTokens": 17, "messagesSummarized": 3, "postTokens": 3271 } },
+          "summaryRecord": { "index": 59, "type": "user", "isCompactSummary": true, "summarizeMetadata": { "messagesSummarized": 3, "direction": "from" }, "summaryReply": "SUMMARIZE-DONE" }
+        }
+      }
+    },
+    {
+      "label": "4opt-digit-3",
+      "steps": [
+        {
+          "input": "four prompts; /rewind, Enter, Up, Enter",
+          "label": "before-key",
+          "rows": "screens.confirmation4",
+          "note": "the 4-option confirmation for 'Delta topic.' is open; its age row reads '  │ ({age})'"
+        },
+        {
+          "input": { "keys": ["3"] },
+          "label": "after-key",
+          "rows": {
+            "2": "● Update(notes.txt)",
+            "3": "  ⎿ \u00a0Added 1 line, removed 1 line",
+            "4": "      1  line one",
+            "5": "      2 -line two",
+            "6": "      2 +line 2 edited",
+            "7": "      3  line three",
+            "9": "● Bravo reply.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Write a new file.",
+            "15": "● Write(new.txt)",
+            "16": "  ⎿ \u00a0Wrote 2 lines to new.txt",
+            "17": "      1 new file line 1",
+            "18": "      2 new file line 2",
+            "20": "● Charlie reply.",
+            "22": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "24": "● Summarized conversation",
+            "25": "    ⎿ \u00a0Summarized 23 messages up to this point",
+            "26": "       (ctrl+o to expand history)",
+            "28": "❯ Delta topic.",
+            "30": "● Delta reply.",
+            "32": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "33": "  ⎿ \u00a0Read new.txt (2 lines)",
+            "34": "  ⎿ \u00a0Read notes.txt (3 lines)",
+            "35": "as fixtures/context/rewind-summarize-120x40.json cases[1].hint with {padTo70} before it",
+            "36": "{ruleFullWidth}",
+            "37": "❯\u00a0",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "note": "the panel closed with the composer empty; the summary is up to this point"
+        },
+        {
+          "input": { "keys": ["Escape", "Escape", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": "11: four title requests to claude-haiku-5-5 (requests 1, 3, 6 and 9) and seven to claude-opus-5-5 (requests 2, 4, 5, 7, 8, 10 and 11); request 11 has messages 12",
+        "session": {
+          "totalRecords": 71,
+          "compactBoundary": { "index": 58, "type": "system", "subtype": "compact_boundary", "compactMetadata": { "trigger": "manual", "preTokens": 17, "messagesSummarized": 23, "postTokens": 2939 } },
+          "summaryRecord": { "index": 59, "type": "user", "isCompactSummary": true, "summarizeMetadata": { "messagesSummarized": 23, "direction": "up_to" }, "summaryReply": "SUMMARIZE-DONE" }
+        }
+      }
+    },
+    {
+      "label": "6opt-digit-4",
+      "steps": [
+        {
+          "input": "four prompts; /rewind, Enter, Up, Up, Enter",
+          "label": "before-key",
+          "rows": "screens.confirmation6",
+          "note": "the 6-option confirmation for 'Write a new file.' is open; its age row reads '  │ ({age})' and the panel starts on row 20"
+        },
+        {
+          "input": { "keys": ["4"] },
+          "label": "after-key",
+          "rows": {
+            "1": "● Alpha reply.",
+            "3": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "5": "❯ Edit the notes.",
+            "7": "● Update(notes.txt)",
+            "8": "  ⎿ \u00a0Added 1 line, removed 1 line",
+            "9": "      1  line one",
+            "10": "      2 -line two",
+            "11": "      2 +line 2 edited",
+            "12": "      3  line three",
+            "14": "● Bravo reply.",
+            "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "18": "❯ Alpha topic.",
+            "20": "● Alpha reply.",
+            "22": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "24": "❯ Edit the notes.",
+            "26": "● Bravo reply.",
+            "28": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "30": "● Summarized conversation",
+            "31": "    ⎿ \u00a0Summarized 8 messages from this point",
+            "32": "       (ctrl+o to expand history)",
+            "33": "  ⎿ \u00a0Read new.txt (2 lines)",
+            "34": "  ⎿ \u00a0Read notes.txt (3 lines)",
+            "35": "as fixtures/context/rewind-summarize-120x40.json cases[0].hint with {padTo74} before it",
+            "36": "{ruleFullWidth}",
+            "37": "❯\u00a0Write a new file.",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          },
+          "note": "the panel closed and 'Write a new file.' was put back in the composer; the summary is from this point"
+        },
+        {
+          "input": { "keys": ["Escape", "Escape", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": "11: four title requests to claude-haiku-5-5 (requests 1, 3, 6 and 9) and seven to claude-opus-5-5 (requests 2, 4, 5, 7, 8, 10 and 11); request 11 has messages 14",
+        "session": {
+          "totalRecords": 66,
+          "compactBoundary": { "index": 58, "type": "system", "subtype": "compact_boundary", "compactMetadata": { "trigger": "manual", "preTokens": 17, "messagesSummarized": 8, "postTokens": 3182 } },
+          "summaryRecord": { "index": 59, "type": "user", "isCompactSummary": true, "summarizeMetadata": { "messagesSummarized": 8, "direction": "from" }, "summaryReply": "SUMMARIZE-DONE" }
+        }
+      }
+    },
+    {
+      "label": "6opt-digit-5",
+      "steps": [
+        {
+          "input": "four prompts; /rewind, Enter, Up, Up, Enter",
+          "label": "before-key",
+          "rows": "screens.confirmation6",
+          "note": "the 6-option confirmation for 'Write a new file.' is open; its age row reads '  │ ({age})'"
+        },
+        {
+          "input": { "keys": ["5"] },
+          "label": "after-key",
+          "rows": {
+            "2": "● Update(notes.txt)",
+            "3": "  ⎿ \u00a0Added 1 line, removed 1 line",
+            "4": "      1  line one",
+            "5": "      2 -line two",
+            "6": "      2 +line 2 edited",
+            "7": "      3  line three",
+            "9": "● Bravo reply.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "● Summarized conversation",
+            "14": "    ⎿ \u00a0Summarized 18 messages up to this point",
+            "15": "       (ctrl+o to expand history)",
+            "17": "❯ Write a new file.",
+            "19": "● Write(new.txt)",
+            "20": "  ⎿ \u00a0Wrote 2 lines to new.txt",
+            "21": "      1 new file line 1",
+            "22": "      2 new file line 2",
+            "24": "● Charlie reply.",
+            "26": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "28": "❯ Delta topic.",
+            "30": "● Delta reply.",
+            "32": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "33": "  ⎿ \u00a0Read new.txt (2 lines)",
+            "34": "  ⎿ \u00a0Read notes.txt (3 lines)",
+            "35": "as fixtures/context/rewind-summarize-120x40.json cases[1].hint with {padTo70} before it",
+            "36": "{ruleFullWidth}",
+            "37": "❯\u00a0",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "note": "the panel closed with the composer empty; the summary is up to this point"
+        },
+        {
+          "input": { "keys": ["Escape", "Escape", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": "11: four title requests to claude-haiku-5-5 (requests 1, 3, 6 and 9) and seven to claude-opus-5-5 (requests 2, 4, 5, 7, 8, 10 and 11); request 11 has messages 8",
+        "session": {
+          "totalRecords": 71,
+          "compactBoundary": { "index": 58, "type": "system", "subtype": "compact_boundary", "compactMetadata": { "trigger": "manual", "preTokens": 17, "messagesSummarized": 18, "postTokens": 3028 } },
+          "summaryRecord": { "index": 59, "type": "user", "isCompactSummary": true, "summarizeMetadata": { "messagesSummarized": 18, "direction": "up_to" }, "summaryReply": "SUMMARIZE-DONE" }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "The digits of the confirmation act at once without Enter. Both Summarize options close the panel, send one summarize request and append a compact_boundary record with trigger 'manual' plus a user summary record with isCompactSummary true to the profile session JSONL. The hint after a summarize option is fixtures/context/rewind-summarize-120x40.json cases[0,1].hint; row 37 is '❯' followed by U+00A0 with the selected prompt ('Delta topic.' or 'Write a new file.') or with no text; the digit summarizes the messages after the chosen point or up to it respectively. The workspace files after exit are the edited notes.txt and created new.txt.",
+    "requests": {
+      "title": "Requests 1, 3, 6 and 9: claude-haiku-5-5, messages 1, tools empty, a user text block beginning '<session>\\n' with the prompt text (Alpha topic., Edit the notes., Write a new file., Delta topic. respectively; 213, 216, 218 and 213 characters), reply ok.",
+      "main": "Requests 2, 4, 5, 7, 8, 10 and 11: claude-opus-5-5, each offering the 15 tool names of fixtures/authorization/ask-user-question-stopped-120x40.json cases[0].observed.launches[0].requests[0].tools in that order. Request 2 has messages 2 (user: reminder 580 characters then 'Alpha topic.'; system: environment block 10366 characters); system[0..2].text lengths are 70, 57 and 7384 in every main request; request 4 has messages 4 and carries the reply to request 2 as an assistant text ('Alpha reply.') before 'Edit the notes.'; request 5 has messages 6 with the Edit tool_use from request 4's reply and its tool_result; request 7 has messages 8; request 8 has messages 10 with Edit and Write tool_results; request 10 has messages 12; request 11's message count is listed per case and its last user message is a plain string beginning 'CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.' (4,475 characters in the from cases 4opt-digit-2 and 6opt-digit-4, 4,467 in the up-to cases 4opt-digit-3 and 6opt-digit-5; not repeated here), with the conversation prompt markers of the case.",
+      "toolResults": {
+        "edit": "The file {ws}\\notes.txt has been updated successfully. (tool_use_id toolu_k26_2, type tool_result, content string, no is_error member)",
+        "write": "File created successfully at: {ws}\\new.txt (172-character result at request 8 messages[9].content[0].content; 65-character parenthetical guidance omitted) (tool_use_id toolu_k26_4, type tool_result, content string, no is_error member)"
+      }
+    },
+    "files": {
+      "workspace": "the before-launch snapshot holds notes.txt 'line one\\nline two\\nline three\\n' and no new.txt; the left workspace after exit holds notes.txt 'line one\\nline 2 edited\\nline three\\n' and new.txt 'new file line 1\\nnew file line 2\\n'; the before-key step has no file snapshot",
+      "profile": "{profile}\\settings.json unchanged; {profile}\\.claude.json modified by start-up and exit metadata; file-history/{sessionId}/ holds {hashNotes}@v1, {hashNotes}@v2 and {hashNew}@v2; the session file under {profile}\\projects\\{projectKey}\\ has the record counts and compact records listed per case"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "productName": "the header names the comparator ('Claude Code v2.1.337'); Ryuzi's wording is undecided",
+      "models": "claude-opus-5-5 and claude-haiku-5-5 are the comparator's built-in model choices",
+      "fileHistory": "the backups live under the comparator's profile directory in file-history/{sessionId}/; where Ryuzi keeps its backups is open (rewind-backups-120x40.json)"
+    }
+  },
+  "normalizations": [
+    "{home} is the run folder (also HOME and USERPROFILE), {ws} its workspace {home}\\ws, {profile} the configuration folder {home}\\profile, {workspaceFwd} the workspace with forward slashes, {projectKey} the workspace folder name under projects, {sessionId} the session UUID, {hashNotes} the 16 hexadecimal characters naming the notes.txt backups, {hashNew} the 16 hexadecimal characters naming the new.txt backup, {mockPort} the loopback mock Provider port, {proxyPort} the unused loopback proxy port, {dummyKey} the dummy API key, {wtSession} the fixed WT_SESSION value, {sshStub} the harness SSH stub command, {python} the harness Python executable and {editorCommand} the command line {python} -I {home}\\editor_stub.py {home}\\out\\editor_calls.jsonl.",
+    "{topRuleFullWidth} is a row of 120 '▔' (U+2594), {ruleFullWidth} a row of 120 '─' (U+2500); {padTo74} is 74 spaces and {padTo70} is 70 spaces. {age} is the time since the chosen prompt was sent, shown as '<n>s ago' (here 7s or 11s) and not compared. {pastVerb} is a random past-tense spinner verb, {seconds} the duration and {clock} the local clock time.",
+    "Rows are 0-based; trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. The composer prompt is ❯ followed by U+00A0. Rows not listed are blank or unchanged; the header and transcript rows above the confirmation follow fixtures/sessions/rewind-confirmation-120x40.json and fixtures/sessions/rewind-picker-open-cancel-120x40.json."
+  ],
+  "coverage": "Four run folders (k-m26-4opt-d2, k-m26-4opt-d3, k-m26-6opt-d4, k-m26-6opt-d5, each run-1), one run per digit and confirmation; no repeat. All four agree on the pre-key panels' forms, the 11-request pattern, the summarize reply text in the session summary record, and the workspace files after exit; they differ in the requested summary direction, counts, screen rows and request 11 message counts as listed. Not covered: typing context text before Enter on a summarize option, Enter on a selected summarize option, restore options from this confirmation, and other terminal sizes."
+}

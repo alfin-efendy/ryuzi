@@ -1,0 +1,205 @@
+{
+  "case": "hooks-panel-empty-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "bda57d27-b1ae-49a7-a3b9-ca09ad04bb1d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Two cases, one run each (run-1), in separate fresh homes {home}. Each run has its own profile {profile} = {home}\\profile, app data, temporary directory {home}\\temp and trusted workspace {ws} = {home}\\ws. No hook exists in any settings file and no hook script is seeded; {ws} stays empty and {profile} holds only .claude.json and settings.json before launch.",
+    "The profile's .claude.json holds completed onboarding (lastOnboardingVersion 2.1.337), the dummy key's approved suffix and {ws} trusted (hasTrustDialogAccepted true). User settings in {profile}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The environment is built from scratch: minimal PATH (system32, Windows, Wbem, WindowsPowerShell), HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP and TMP under {home}, CLAUDE_CONFIG_DIR {profile}, dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, HTTPS_PROXY and HTTP_PROXY at a dead loopback port, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND to the harness stub, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and WT_SESSION. EDITOR and VISUAL are {python} -I {home}\\editor_stub.py, an editor stand-in that logs its arguments and exits.",
+    "The mock is started with --reply ok --target-model claude-opus-5-5 and no queued reply; title requests would get ok, but no request arrives.",
+    "Keys use win32-input-mode; typed text is sent in one write. Each launch waits for the composer, idles 1500 ms, types /hooks, pauses 500 ms, presses Enter, waits for the panel and idles 1500 ms before the first snapshot; the named key is followed by 1500 ms before the second snapshot. Two Ctrl+C presses follow the last snapshot."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "EDITOR": "{python} -I {home}\\editor_stub.py",
+    "VISUAL": "{python} -I {home}\\editor_stub.py"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5"
+    ],
+    "scripts": "No queued reply; no request arrived."
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "launches": [
+    {
+      "name": "k-m02-hooks-empty-enter",
+      "steps": [
+        {
+          "input": {
+            "text": "/hooks",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Hooks",
+              "hook",
+              "Esc"
+            ]
+          },
+          "rows": {
+            "31": "{overlineFullWidth}",
+            "33": "  no hooks yet",
+            "37": "  ❯ All events",
+            "39": "  Enter to view · Esc to close"
+          },
+          "rowsFrom": "Row 32 is the title '  Hooks' and row 35 is the read-only notice, as in fixtures/extensions/hooks-panel-120x40.json launches[0].steps[1].rows['20'] and ['23']; row 31 is the overline above the panel at this height. Rows 1-3 are the header rows 1-3 of fixtures/extensions/plugin-dir-120x40.json headerRows.rows; rows 4-30 and 34, 36 and 38 are blank.",
+          "cursorVisible": false,
+          "inverse": [],
+          "note": "The empty Hooks panel is open; the selection marker is on All events and there is no hook entry."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "0": " ▝▝   ▝▝   ~\\ws",
+            "2": "{overlineFullWidth}",
+            "3": "  Hook events",
+            "4": "  35 events · 0 with hooks",
+            "6": "  ❯ PreToolUse",
+            "7": "    Before tool execution",
+            "8": "    PostToolUse",
+            "9": "    After tool execution",
+            "10": "    PostToolUseFailure",
+            "11": "    After tool execution fails",
+            "12": "    PostToolBatch",
+            "13": "    After a batch of tool calls resolves",
+            "14": "    PermissionDenied",
+            "15": "    After auto mode denies a tool call",
+            "16": "    Notification",
+            "17": "    When notifications are sent",
+            "18": "    UserPromptSubmit",
+            "19": "    When the user submits a prompt",
+            "20": "    UserPromptExpansion",
+            "21": "    When a user-typed slash command expands into a prompt",
+            "22": "    SessionStart",
+            "23": "    When a new session is started",
+            "24": "    Stop",
+            "25": "    Right before Claude concludes its response",
+            "26": "    StopFailure",
+            "27": "    When the turn ends due to an API error",
+            "28": "    Interrupt",
+            "29": "    When the main conversation's turn is interrupted",
+            "30": "    SubagentStart",
+            "31": "    When a subagent (Agent tool call) is started",
+            "32": "    SubagentStop",
+            "33": "    Right before a subagent (Agent tool call) concludes its response",
+            "34": "    PreCompact",
+            "35": "    Before conversation compaction",
+            "37": "    ↓ 20 more",
+            "39": "  ↑/↓ to navigate · Enter to view · Esc to go back"
+          },
+          "cursorVisible": false,
+          "inverse": [],
+          "note": "Enter opens the Hook events sub-view. The panel does not close; rows change and the screen scrolls up so row 0 is the workspace row. The first 15 of 35 events are shown on rows 6-35, with '↓ 20 more' on row 37."
+        }
+      ],
+      "providerRequests": 0,
+      "requests": "No request; no queued reply was used.",
+      "exit": "Two Ctrl+C presses after the last snapshot; the wait for exit did not match and the harness terminated the process (exit code 49374, terminatedByHarness true)."
+    },
+    {
+      "name": "k-m03-hooks-empty-down",
+      "steps": [
+        {
+          "input": {
+            "text": "/hooks",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Hooks",
+              "hook",
+              "Esc"
+            ]
+          },
+          "rows": "As in k-m02-hooks-empty-enter before its key: rows 31, 32, 33, 35, 37 and 39.",
+          "cursorVisible": false,
+          "inverse": [],
+          "note": "The same empty Hooks panel is open before Down."
+        },
+        {
+          "input": {
+            "keys": [
+              "Down"
+            ]
+          },
+          "rows": "As in the step before: identical rows.",
+          "cursorVisible": false,
+          "inverse": [],
+          "note": "Down changes nothing: rows, selection marker on All events, cursor and styles stay the same and the panel stays open."
+        }
+      ],
+      "providerRequests": 0,
+      "requests": "No request; no queued reply was used.",
+      "exit": "Two Ctrl+C presses after the last snapshot; the wait for exit did not match and the harness terminated the process (exit code 49374, terminatedByHarness true)."
+    }
+  ],
+  "expected": {
+    "k-m02-hooks-empty-enter": "Enter on the empty Hooks panel opens the Hook events sub-view; the panel does not close and rows change. No request is sent; profile settings.json is unchanged and workspace .claude/settings.json stays absent.",
+    "k-m03-hooks-empty-down": "Down on the empty Hooks panel does nothing: rows, selection marker, cursor and styles are identical and the panel stays open. No request is sent; profile settings.json is unchanged and workspace .claude/settings.json stays absent."
+  },
+  "entriesAfterExit": {
+    "workspace": "empty before and after in both runs; no .claude/settings.json and no .claude/settings.local.json exist",
+    "profile": "settings.json unchanged; .claude.json rewritten and backups/, history.jsonl and sessions/ added; no projects/ directory appears",
+    "editorCalls": "none"
+  },
+  "identity": {
+    "substitutions": {
+      "paths": "Profile and workspace .claude names follow ADR 0004 and ADR 0005 as in fixtures/extensions/hooks-panel-120x40.json identity.substitutions."
+    },
+    "undecided": {
+      "productName": "The window title is '✳ Claude Code'; header rows 1-2 name Claude Code v2.1.337 and Opus 5.5 · API Usage Billing; kept as captured.",
+      "assistantName": "'ask Claude' in the read-only notice names the comparator's assistant.",
+      "hookVocabulary": "The Hooks title, the 35 Hook events names and descriptions and the read-only notice are the comparator's vocabulary; parity is not decided here.",
+      "docsLink": "'Learn more' points to the vendor's hook documentation."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory and HOME/USERPROFILE, {ws} is {home}\\ws, {profile} is {home}\\profile. Absolute paths use backslashes as captured. Rows and columns count from 0; trailing ASCII spaces are ignored. The composer prompt is ❯ followed by U+00A0 and result rows put U+00A0 after '⎿ '.",
+    "{dummyKey}, {mockPort}, {proxyPort}, {wtSession}, {sshStub} and {python} replace the dummy API key, the loopback mock port, the dead loopback proxy port, the fixed WT_SESSION value, the GIT_SSH_COMMAND stub and the absolute Python executable path (backslashes as captured).",
+    "{overlineFullWidth} is ▔ repeated 120 times across the panel width.",
+    "Only listed rows and referenced rows are compared; unlisted rows are blank or as in the previous step. Inverse spans would give [row, first column, exclusive end column]; none are drawn in these panel frames."
+  ],
+  "coverage": "One run of k-m02-hooks-empty-enter and one run of k-m03-hooks-empty-down (run-1 each); no repeat, so no run-to-run agreement to report. k-m02 enters the All events list: rows 6-35 show 15 of the 35 events, row 4 gives the total and row 37 says '↓ 20 more'. Not covered: a hook present, Up or Esc in the empty panel, scrolling below the first 15 events, selecting an event, other terminal sizes, and whether hook changes persist."
+}
