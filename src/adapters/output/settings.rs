@@ -889,7 +889,7 @@ fn values(settings: &Value) -> ProjectValues {
 }
 
 /// Classifies a settings file's contents. An empty or blank file counts as absent.
-fn parse(file: PathBuf, bytes: &[u8]) -> ProjectSettings {
+pub(crate) fn parse(file: PathBuf, bytes: &[u8]) -> ProjectSettings {
     if bytes.iter().all(u8::is_ascii_whitespace) {
         return ProjectSettings::Absent;
     }

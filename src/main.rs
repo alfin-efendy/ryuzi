@@ -513,6 +513,10 @@ fn main() -> ExitCode {
             "ryuzi: this build has no updater. Fetch the new executable by hand and put it in place of this one.",
             1,
         ),
+        Ok(Invocation::Doctor) => {
+            let (report, status) = cli::doctor::report();
+            cli::answer_with(&report, status)
+        }
         Ok(Invocation::AuthStatus { text }) => {
             let chat = access_chat();
             let config = profile::data_dir();
@@ -641,7 +645,7 @@ fn environment_key(
 /// over the saved credentials, each with its environment key used without asking, as the
 /// comparator's `auth status` reports its key (fixtures/access/auth-status-env-key.json) and as
 /// print mode uses the OpenAI key. Nothing is sent.
-fn access_chat() -> Chat {
+pub(crate) fn access_chat() -> Chat {
     let anthropic = Arc::new(Anthropic::new(|name| env::var(name).ok()));
     let openai = Arc::new(OpenAi::new(|name| env::var(name).ok()));
     let keys = [
@@ -775,7 +779,7 @@ fn print_actions(
 }
 
 /// Whether a trust record trusts the current directory, as a launch decides it.
-fn workspace_trusted() -> bool {
+pub(crate) fn workspace_trusted() -> bool {
     let Ok(workspace) = env::current_dir() else {
         return false;
     };

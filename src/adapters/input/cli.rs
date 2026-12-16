@@ -1,6 +1,7 @@
 //! The root command line: what an argument list asks for, the diagnostics it can earn, and how a
 //! query's answer reaches stdout.
 
+pub mod doctor;
 mod help;
 mod hidden;
 pub mod mcp;
@@ -98,6 +99,8 @@ pub enum Invocation {
     Install,
     /// `update` or `upgrade`: this build is fetched and replaced by hand, with no updater.
     Update,
+    /// `doctor`: a short fixed diagnosis that discloses no data.
+    Doctor,
     /// Not implemented yet; it must not report success.
     Unsupported,
 }
@@ -337,6 +340,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["update" | "upgrade", rest @ ..]) if !matches!(rest, ["--help" | "-h"]) => {
             Ok(Invocation::Update)
         }
+        Some(["doctor"]) => Ok(Invocation::Doctor),
         Some(["combo", rest @ ..]) => Ok(Invocation::Combo(
             rest.iter().map(|arg| arg.to_string()).collect(),
         )),
