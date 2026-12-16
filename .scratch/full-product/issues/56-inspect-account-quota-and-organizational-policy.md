@@ -34,3 +34,4 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 ## Comments
 
 - 2026-12-16, owner ruling: this slice is in the first release for the quota of each Provider only; organizational policy is deferred. State changed from ready-for-human to ready-for-agent; its contract tracks and prerequisites stand as written.
+- 2026-12-16, built: the quota of each signed-in subscription account is shown in the `/usage` panel and by `ryuzi usage` (all accounts, one account, `--json`); a Codex reset credit is redeemed from the panel in three steps or with `ryuzi usage reset-credit … --confirm`. `/quota`, `/reset-credit`, `ryuzi auth quota` and `ryuzi auth reset-credit` are gone ([ADR 0060](../../../docs/adr/0060-show-subscription-quota-and-reset-credits-in-usage.md)). Organizational policy stays deferred. Not done: a live redeem in any test.

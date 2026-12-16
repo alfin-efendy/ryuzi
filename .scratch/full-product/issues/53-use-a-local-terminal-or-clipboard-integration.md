@@ -34,3 +34,4 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 ## Comments
 
 - 2026-12-16, owner ruling: this slice is in the first release, whole. State changed from ready-for-human to ready-for-agent; its contract tracks and prerequisites stand as written.
+- 2026-12-16, built: a prompt holding a paste placeholder sends what was pasted in the recorded wrapper form, every paste is kept (two pastes, a deleted one, recall within the launch), and history writes `pastedContents` as recorded. Open, ordered at the measurement desk: what the journal holds for such a prompt and what a reopened Session sends and shows; today the journal keeps the placeholder's words.

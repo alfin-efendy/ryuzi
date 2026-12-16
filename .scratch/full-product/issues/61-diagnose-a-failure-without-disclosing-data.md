@@ -34,3 +34,4 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 ## Comments
 
 - 2026-12-16, owner ruling: this slice is in the first release as a small diagnosis command that discloses no data. State changed from ready-for-human to ready-for-agent; its contract tracks and prerequisites stand as written.
+- 2026-12-16, built: `ryuzi doctor` prints a short fixed report (version, profile folder, the three settings files, the credential store, each Provider's sign-in state, the terminal, a result line) made of fixed labels and fixed words only; no path, name, label or value. Exit 1 when a check found a problem. It is Ryuzi's own design; no recording of another product's diagnosis exists.
