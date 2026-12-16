@@ -53,6 +53,34 @@ fn scope(provider: &str, key: &Credential) -> Option<String> {
     ))
 }
 
+/// Header observations share the usage cache. Cache failures never fail a reply.
+pub(super) fn observe_codex(key: &Credential, session: Option<Value>, weekly: Option<Value>) {
+    if session.is_none() && weekly.is_none() {
+        return;
+    }
+    let Some(file) = scope("openai", key) else {
+        return;
+    };
+    let Some(root) = profile::data_dir() else {
+        return;
+    };
+    let at = now();
+    let _ = profile::update_object(&root.join(file), |row| {
+        // Later replies must not renew a reset offer from the usage endpoint.
+        if row.get("choices").is_some_and(Value::is_array) {
+            let offered = row.get("at").cloned().unwrap_or_default();
+            row.entry("choices_at").or_insert(offered);
+        }
+        row.insert("at".into(), json!(at));
+        row.insert("codex".into(), Value::Bool(true));
+        row.insert("session".into(), session.unwrap_or_default());
+        row.insert("weekly".into(), weekly.unwrap_or_default());
+        row.remove("stale");
+        // Headers report individual windows, not an account-wide refusal.
+        row.remove("exhausted");
+    });
+}
+
 pub fn snapshot(provider: &str, key: &Credential) -> Option<QuotaSnapshot> {
     read_snapshot(&profile::data_dir()?.join(scope(provider, key)?))
 }
@@ -530,6 +558,7 @@ impl Client {
         let _guard = self.lock()?;
         let mut row = usage::load(&self.path).ok_or(CHANGED)?;
         if !usage::fresh(&row)
+            || row.get("choices_at").is_some_and(|at| !usage::recent(at))
             || !row["choices"]
                 .as_array()
                 .is_some_and(|list| list.iter().any(|v| v == choice))

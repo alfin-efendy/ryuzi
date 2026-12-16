@@ -889,6 +889,171 @@ fn codex_401_recovery() {
 }
 
 #[test]
+fn codex_replies_feed_account_quota_and_combo() {
+    use crate::adapters::output::{credentials::Memory, profile::tests::Scratch};
+    use crate::application::{
+        chat::CredentialStore,
+        combo::{parse_combos, SelectionState, TargetStatus},
+    };
+    use std::time::SystemTime;
+
+    const CHILD: &str = "RYUZI_TEST_CODEX_QUOTA";
+    if std::env::var_os(CHILD).is_none() {
+        let root = Scratch::new("codex-quota");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", thread::current().name().unwrap()])
+            .env("RYUZI_CONFIG_DIR", &root.0)
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        return;
+    }
+
+    let [one, two] = ["one", "two"].map(|id| {
+        let mut key = Credential::api_key(TOKEN);
+        key.account_id = Some(id.into());
+        key.revision = Some("same-revision".into());
+        key.authorization = Some(json!({"plan_provider":"openai"}).into());
+        key
+    });
+    let store = Memory::default();
+    let quota = |key: &Credential| store.quota("openai", key, "fixture-model");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let reset = now + 3600;
+    let ok = sse(&[final_text("OK")]);
+    let (endpoint, worker) = mock(vec![
+        (
+            &format!(
+                "200 OK\r\nX-Codex-Active-Limit: CODEX_OTHER\r\nX-Codex-Other-Limit-Name: Other\r\n\
+                 X-Codex-Other-Primary-Used-Percent: 77\r\nX-Codex-Other-Primary-Window-Minutes: 60\r\n\
+                 X-Codex-Primary-Used-Percent: 8.5\r\nX-Codex-Primary-Window-Minutes: 300\r\n\
+                 X-Codex-Primary-Reset-At: {reset}\r\nX-Codex-Secondary-Used-Percent: 20\r\n\
+                 X-Codex-Secondary-Window-Minutes: 10080\r\nX-Codex-Secondary-Reset-At: {}",
+                reset + 7200
+            ),
+            ok.1.clone(),
+        ),
+        ok.clone(),
+        // Another metered limit named as active is not the account's default limit: its
+        // windows are not stored in the default limit's place.
+        (
+            "200 OK\r\nX-Codex-Active-Limit: codex_other\r\n\
+             X-Codex-Other-Primary-Used-Percent: 50\r\nX-Codex-Primary-Used-Percent: NaN",
+            ok.1.clone(),
+        ),
+        (
+            &format!(
+                "200 OK\r\nX-Codex-Primary-Used-Percent: 100\r\nX-Codex-Primary-Reset-At: {}",
+                now - 1
+            ),
+            ok.1,
+        ),
+        (
+            &format!(
+                "429 Too Many Requests\r\nX-Codex-Primary-Used-Percent: 100\r\n\
+                 X-Codex-Primary-Window-Minutes: 300\r\nX-Codex-Primary-Reset-At: {reset}"
+            ),
+            json!({"error":{"type":"usage_limit_reached"}}).to_string(),
+        ),
+    ]);
+    let send = |key: &Credential| {
+        send_to(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(key, None),
+            },
+            &request(),
+            &mut |_| {},
+            &mut |event| assert!(!matches!(event, Event::Retry(_))),
+            &Interrupt::default(),
+        )
+    };
+    send(&one).unwrap();
+    let first = quota(&one).unwrap();
+    assert!(!first.stale);
+    assert_eq!(first.session.unwrap().remaining, Some(0.915));
+    assert_eq!(first.weekly.unwrap().remaining, Some(0.8));
+    assert_eq!(
+        first.weekly.unwrap().reset_at,
+        Some(UNIX_EPOCH + Duration::from_secs(reset + 7200))
+    );
+    send(&one).unwrap();
+    assert_eq!(quota(&one).unwrap().session.unwrap().remaining, Some(0.915));
+    let root = std::env::var_os("RYUZI_CONFIG_DIR").unwrap();
+    let path = std::fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("plan-")
+        })
+        .unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains(TOKEN) && !saved.contains("Other"));
+    let mut row: Value = serde_json::from_str(&saved).unwrap();
+    assert!(row["at"].as_u64().unwrap() >= now);
+    assert_eq!(row["session"]["minutes"], 300);
+    assert_eq!(row["weekly"]["minutes"], 10080);
+    row["session"]["reset"] = json!(now - 1);
+    std::fs::write(path, row.to_string()).unwrap();
+    assert!(quota(&one).unwrap().session.is_none());
+    assert_eq!(quota(&one).unwrap().weekly.unwrap().remaining, Some(0.8));
+
+    send(&two).unwrap();
+    assert!(quota(&two).is_none());
+    send(&two).unwrap();
+    assert!(quota(&two).is_none());
+
+    let Err(TurnError::Answered(answer)) = send(&two) else {
+        panic!("expected usage refusal")
+    };
+    assert_eq!(answer.limit.unwrap().reset, Some(reset));
+    assert_eq!(answer.should_retry.as_deref(), Some("false"));
+    let refused = quota(&two).unwrap();
+    assert!(refused.exhausted);
+    assert_eq!(refused.session.unwrap().remaining, Some(0.0));
+    assert_eq!(quota(&one).unwrap().weekly.unwrap().remaining, Some(0.8));
+    assert_eq!(worker.join().unwrap().len(), 5);
+
+    let combo = parse_combos(
+        &json!({"combos":{"team":{"strategy":"reset-aware","targets":[
+            {"provider":"openai","model":"fixture-model","account":"two"},
+            {"provider":"openai","model":"fixture-model","account":"one"}
+        ]}}}),
+    )
+    .unwrap()
+    .remove("team")
+    .unwrap();
+    let selected = SelectionState::default().select(
+        &combo,
+        SystemTime::now(),
+        |target| {
+            let key = if target.account == one.account_id {
+                &one
+            } else {
+                &two
+            };
+            Some(TargetStatus {
+                quota: quota(key),
+                in_flight: 0,
+            })
+        },
+        || unreachable!(),
+    );
+    assert_eq!(selected.order, [1]);
+}
+
+#[test]
 fn codex_usage_limit_stops() {
     let reset = time::OffsetDateTime::now_utc().unix_timestamp() as u64 + 3600;
     let body = json!({"error":{"type":"usage_limit_reached","code":"other",

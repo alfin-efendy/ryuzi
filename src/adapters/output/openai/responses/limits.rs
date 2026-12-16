@@ -8,6 +8,7 @@ struct Window {
     used_percent: f64,
     minutes: Option<u64>,
     reset: Option<u64>,
+    invalid_reset: bool,
 }
 
 pub(super) struct Limits {
@@ -17,6 +18,8 @@ pub(super) struct Limits {
 }
 
 const MAX_MINUTES: u64 = 31 * 24 * 60;
+/// The default limit's header family.
+const DEFAULT: &str = "codex";
 
 fn now() -> u64 {
     OffsetDateTime::now_utc().unix_timestamp().max(0) as u64
@@ -34,9 +37,14 @@ impl Limits {
             .header("x-codex-active-limit")
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("codex")
+            .unwrap_or(DEFAULT)
             .to_ascii_lowercase()
             .replace('_', "-");
+        Self::family(response, &id)
+    }
+
+    /// The windows of one metered limit's header family.
+    fn family(response: &Response, id: &str) -> Self {
         let now = now();
         let window = |kind: &str| {
             let header = |field: &str| response.header(&format!("x-{id}-{kind}-{field}"));
@@ -51,15 +59,13 @@ impl Limits {
             if minutes.is_some_and(|m| !(1..=MAX_MINUTES).contains(&m)) {
                 return None;
             }
-            let reset = header("reset-at")
-                .map(str::parse::<u64>)
-                .transpose()
-                .ok()?
-                .and_then(|seconds| timestamp(seconds, now));
+            let supplied = header("reset-at").map(str::parse::<u64>).transpose().ok()?;
+            let reset = supplied.and_then(|seconds| timestamp(seconds, now));
             (used_percent != 0.0 || minutes.is_some() || reset.is_some()).then_some(Window {
                 used_percent,
                 minutes,
                 reset,
+                invalid_reset: supplied.is_some() && reset.is_none(),
             })
         };
         Self {
@@ -69,9 +75,32 @@ impl Limits {
                 .header(&format!("x-{id}-limit-name"))
                 .map(str::trim)
                 .filter(|name| !name.is_empty())
-                .unwrap_or(&id)
+                .unwrap_or(id)
                 .to_owned(),
         }
+    }
+
+    pub(super) fn observe(response: &Response, access: Access<'_>) -> Option<Self> {
+        let Access::Codex(key, _) = access else {
+            return None;
+        };
+        let limits = Self::parse(response);
+        // The stored row is the account's default limit, the one the usage endpoint reports.
+        // Another metered limit named as active keeps its own windows out of that row.
+        let default = Self::family(response, DEFAULT);
+        // A bad reset can still describe a refusal, but cannot supply a current reading.
+        let reading = |window: &Option<Window>| {
+            let w = window.as_ref().filter(|w| !w.invalid_reset)?;
+            Some(serde_json::json!({
+                "used": w.used_percent, "minutes": w.minutes, "reset": w.reset
+            }))
+        };
+        crate::adapters::output::plan::observe_codex(
+            key,
+            reading(&default.primary),
+            reading(&default.secondary),
+        );
+        Some(limits)
     }
 
     pub(super) fn usage_limit(&self, error: &Value, access: Access<'_>, answer: &mut Answer) {
@@ -156,7 +185,8 @@ fn codex_limit_windows() {
         Some(Window {
             used_percent: 8.5,
             minutes: Some(300),
-            reset: Some(reset)
+            reset: Some(reset),
+            invalid_reset: false
         })
     );
     assert!(normal.secondary.is_none());
@@ -168,7 +198,8 @@ fn codex_limit_windows() {
         Some(Window {
             used_percent: 100.0,
             minutes: Some(10080),
-            reset: Some(reset)
+            reset: Some(reset),
+            invalid_reset: false
         })
     );
     let key = super::Credential::api_key("fixture");

@@ -236,20 +236,25 @@ pub(super) fn load(path: &Path) -> Option<Value> {
 }
 
 pub(super) fn fresh(row: &Value) -> bool {
-    row["stale"] != true
-        && row["at"]
-            .as_u64()
-            .and_then(|at| now().checked_sub(at))
-            .is_some_and(|age| age < 300)
+    row["stale"] != true && recent(&row["at"])
+}
+
+pub(super) fn recent(at: &Value) -> bool {
+    at.as_u64()
+        .and_then(|at| now().checked_sub(at))
+        .is_some_and(|age| age < 300)
 }
 
 pub(super) fn read_snapshot(path: &Path) -> Option<QuotaSnapshot> {
     let row = load(path)?;
+    let stale = !fresh(&row);
+    let observed = row["codex"] == true && row["exhausted"].is_null();
     let reading = |key: &str| {
         let w = &row[key];
         let used = w["used"].as_f64().filter(|p| (0.0..=100.0).contains(p))?;
         let reset = timestamp(&w["reset"]);
-        if reset.is_some_and(|t| t <= now()) {
+        // A header without a reset cannot establish indefinite exhaustion.
+        if reset.map_or(observed && stale, |t| t <= now()) {
             return None;
         }
         Some(QuotaWindow {
@@ -277,8 +282,8 @@ pub(super) fn read_snapshot(path: &Path) -> Option<QuotaSnapshot> {
         session,
         weekly,
         overall,
-        exhausted,
-        stale: !fresh(&row),
+        exhausted: exhausted || (observed && overall.remaining == Some(0.0)),
+        stale,
         ..Default::default()
     })
 }

@@ -471,6 +471,7 @@ fn exchange(
         if response.status != 200 {
             return Err(answered(response, request_id, target.access));
         }
+        limits::Limits::observe(&response, target.access);
         if let (Some(identity), Some(turn)) = (&identity, interrupt.turn()) {
             if let Some(state) = response
                 .header("x-codex-turn-state")
@@ -611,8 +612,11 @@ pub(in crate::adapters::output) fn answered(
             .map(str::to_owned),
         ..Answer::default()
     };
-    let limits = (matches!(access, Access::Codex(..)) && answer.status == 429)
-        .then(|| limits::Limits::parse(&response));
+    let limits = if answer.status == 429 {
+        limits::Limits::observe(&response, access)
+    } else {
+        None
+    };
     let mut body = Vec::new();
     let _ = response.body().take(64 * 1024).read_to_end(&mut body);
     let json = serde_json::from_slice(&body).unwrap_or(Value::Null);

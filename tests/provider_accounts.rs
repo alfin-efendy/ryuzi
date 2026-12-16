@@ -907,7 +907,7 @@ fn quota_is_scoped_to_saved_account_revision_and_model_and_drives_combo() {
             }
             reader.read_exact(&mut vec![0; length]).unwrap();
             let body = "data: {\"id\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
-            write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nX-RateLimit-Limit-Requests: 10\r\nX-RateLimit-Remaining-Requests: {left}\r\nX-RateLimit-Reset-Requests: 1m30s\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nX-Codex-Primary-Used-Percent: 100\r\nX-Codex-Primary-Window-Minutes: 300\r\nX-RateLimit-Limit-Requests: 10\r\nX-RateLimit-Remaining-Requests: {left}\r\nX-RateLimit-Reset-Requests: 1m30s\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
             assert!(matched, "Expected request for {name}");
         }
     });
@@ -921,6 +921,14 @@ fn quota_is_scoped_to_saved_account_revision_and_model_and_drives_combo() {
         &["-p", "hi", "--model", "openai::alpha", "--account", "first"],
         "",
     );
+    // Subscription headers on an API-key reply cannot create a plan reading.
+    assert!(!std::fs::read_dir(dirs.dir("config"))
+        .unwrap()
+        .any(|entry| entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("plan-")));
     let quota = ["usage", "openai", "--account", "first"];
     // A positive observation ages out, but confirmed exhaustion lasts until reset.
     let path = dirs.dir("config").join("rate-limits.json");
