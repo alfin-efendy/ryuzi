@@ -3656,7 +3656,7 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
 /// otherwise it saves the text as it stands, a CRLF in new_string included (static reading of
 /// its bundle: chunk-z95m62s3.js `lineEndings`, chunk-h8q3eefp.js `!=="CRLF"`; not measured). A
 /// Write saves its content as sent (chunk-apeq4vjx.js `savesTextAsSent`). A file that starts
-/// with the UTF-16 byte-order mark keeps its bytes as they are.
+/// with either UTF-16 byte-order mark keeps its bytes as they are.
 struct EditText {
     text: Vec<u8>,
     crlf: bool,
@@ -3664,7 +3664,7 @@ struct EditText {
 
 impl EditText {
     fn of(bytes: &[u8]) -> Self {
-        if bytes.starts_with(&[0xFF, 0xFE]) {
+        if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
             return Self {
                 text: bytes.to_vec(),
                 crlf: false,
@@ -3698,15 +3698,31 @@ impl EditText {
         occurrences(&self.text, old.as_bytes())
     }
 
-    /// The bytes to save for the text with every `old` replaced by `new`.
+    /// The bytes to save for the text with every `old` replaced by `new`. Only the replacement
+    /// is brought to LF; the text's own bytes, a lone CR before a line end included, are not
+    /// read again.
     fn replaced(&self, old: &str, new: &str) -> Vec<u8> {
-        self.saved(replace_bytes(&self.text, old.as_bytes(), new.as_bytes()))
+        let text = replace_bytes(&self.text, old.as_bytes(), &self.lf(new.as_bytes()));
+        self.line_ends(text)
     }
 
     /// The bytes to save for `text` in place of the file's own.
     fn saved(&self, text: Vec<u8>) -> Vec<u8> {
+        self.line_ends(self.lf(&text))
+    }
+
+    /// `new` as a CRLF file's text holds it, with every CRLF as LF; as sent in any other file.
+    fn lf(&self, new: &[u8]) -> Vec<u8> {
         match self.crlf {
-            true => replace_bytes(&replace_bytes(&text, b"\r\n", b"\n"), b"\n", b"\r\n"),
+            true => replace_bytes(new, b"\r\n", b"\n"),
+            false => new.to_vec(),
+        }
+    }
+
+    /// `text` with the file's line ends: CRLF at every LF in a CRLF file.
+    fn line_ends(&self, text: Vec<u8>) -> Vec<u8> {
+        match self.crlf {
+            true => replace_bytes(&text, b"\n", b"\r\n"),
             false => text,
         }
     }
@@ -8556,11 +8572,82 @@ mod tests {
         assert!(EditText::of(b"a\r\nb\r\nc\n").crlf);
         assert!(!EditText::of(b"a\r\nb\n").crlf);
         assert!(!EditText::of(b"no line end").crlf);
-        let within = format!("{}{}\n", "\u{e9}".repeat(4090), "\r\n".repeat(3));
+        // 2048 bare LF fill the first 4096 units; the CRLF after them outnumber them in the
+        // whole text but are not counted.
+        let lf_first = format!("{}{}", "a\n".repeat(2048), "b\r\n".repeat(3000));
+        assert!(!EditText::of(lf_first.as_bytes()).crlf);
+        // 1365 CRLF and a one-unit character fill the first 4096 units; the bare LF after them
+        // are not counted.
+        let crlf_first = format!("{}\u{e9}{}", "a\r\n".repeat(1365), "b\n".repeat(2000));
+        assert!(EditText::of(crlf_first.as_bytes()).crlf);
+        let within = format!(
+            "{}{}{}",
+            "\u{e9}".repeat(4090),
+            "\r\n".repeat(3),
+            "\n".repeat(3)
+        );
         assert!(EditText::of(within.as_bytes()).crlf);
         let past = format!("{}{}", "\u{e9}".repeat(4095), "\r\n".repeat(3));
         assert!(!EditText::of(past.as_bytes()).crlf);
+        // A four-byte character is two units: after it, a CRLF whose LF is unit 4096 counts and
+        // one whose LF is unit 4097 does not.
+        let emoji_within = format!("{}\u{1F600}\r\n\n\n", "x".repeat(4092));
+        assert!(EditText::of(emoji_within.as_bytes()).crlf);
+        let emoji_past = format!("{}\u{1F600}\r\n", "x".repeat(4093));
+        assert!(!EditText::of(emoji_past.as_bytes()).crlf);
         assert_eq!(EditText::of(b"a\r\nb\rc\n").text, b"a\nb\rc\n");
+    }
+
+    /// The bytes outside the replaced span change only by the file's line ends: a lone CR, also
+    /// one before a CRLF, stays; a CRLF in new_string becomes one CRLF in a CRLF file.
+    #[test]
+    fn edit_text_keeps_the_bytes_around_the_replacement() {
+        assert_eq!(
+            EditText::of(b"a\r\r\nb\r\n").replaced("b", "B"),
+            b"a\r\r\nB\r\n"
+        );
+        assert_eq!(
+            EditText::of(b"a\rb\r\nc\r\n").replaced("c", "C"),
+            b"a\rb\r\nC\r\n"
+        );
+        assert_eq!(EditText::of(b"a\rb\nc\n").replaced("c", "C"), b"a\rb\nC\n");
+        let crlf = EditText::of(b"one\r\ntwo\r\n");
+        assert_eq!(crlf.replaced("one\n", "1\r\n1b\n"), b"1\r\n1b\r\ntwo\r\n");
+        assert_eq!(
+            EditText::of(b"\r\n").saved(b"a\r\nb\n".to_vec()),
+            b"a\r\nb\r\n"
+        );
+        let several = EditText::of(b"x\r\ny\r\nx\r\n");
+        assert_eq!(several.occurrences("x\n"), 2);
+        assert_eq!(
+            several.replaced("x\n", "z\nz\n"),
+            b"z\r\nz\r\ny\r\nz\r\nz\r\n"
+        );
+    }
+
+    /// A file with no line end, or none at all, is saved as the edited text stands.
+    #[test]
+    fn edit_text_saves_a_file_without_line_ends_as_it_stands() {
+        let line = EditText::of(b"abc");
+        assert!(!line.crlf);
+        assert_eq!(line.replaced("b", "\n"), b"a\nc");
+        let empty = EditText::of(b"");
+        assert!(!empty.crlf);
+        assert_eq!(empty.occurrences("x"), 0);
+        assert_eq!(empty.saved(b"a\r\nb\n".to_vec()), b"a\r\nb\n");
+    }
+
+    /// A file that starts with either UTF-16 byte-order mark keeps its bytes as they are.
+    #[test]
+    fn edit_text_leaves_utf16_files_byte_wise() {
+        for bytes in [
+            [0xFE, 0xFF, b'\r', b'\n', b'\r', b'\n'],
+            [0xFF, 0xFE, b'\r', b'\n', b'\r', b'\n'],
+        ] {
+            let text = EditText::of(&bytes);
+            assert!(!text.crlf, "{bytes:?}");
+            assert_eq!(text.text, bytes, "{bytes:?}");
+        }
     }
 
     /// A Write of a new file outside the working directories asks with its change and offers
