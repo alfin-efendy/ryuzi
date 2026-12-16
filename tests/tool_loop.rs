@@ -1481,6 +1481,302 @@ fn print_denies_a_bash_call_that_needs_approval() {
     }
 }
 
+/// authorization/default-mode-workspace-removal-print.json (tw-nohook-*, no hook) and
+/// extensions/pretooluse-allow-workspace-removal-print.json (tw-hook-*, a PreToolUse hook's typed
+/// allow for every tool), sent from a workspace inside the run's own probe root beside a sibling,
+/// an empty sibling and keep.txt. `rm -rf .`, `rm -rf ..` and `rm -rf ../ws` are refused before
+/// they run with the dangerous-removal text, with the hook and without, listed among the denials
+/// and journaled as the safety check; the other three follow the ordinary rules: without the hook
+/// they are refused as outside paths, and after its allow the `rm` and the `rmdir` run. Ryuzi's
+/// own bound on a hook's allow keeps `mv . ../moved` refused (tw-hook-e), where the comparator ran
+/// it and the shell failed; the disk is unchanged either way.
+#[cfg(windows)]
+fn workspace_removal(name: &str) {
+    use serde_json::Value;
+    let hooked = name.starts_with("tw-hook-");
+    let file = match hooked {
+        true => "extensions/pretooluse-allow-workspace-removal-print.json",
+        false => "authorization/default-mode-workspace-removal-print.json",
+    };
+    let parse = |json: &Json| serde_json::from_str::<Value>(&json.to_text()).unwrap();
+    let fixture = parse(&common::fixture(file));
+    let case = fixture["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == name)
+        .unwrap();
+    let expect = &case["expect"];
+    let id = format!("tu_{}", name.replace('-', "_"));
+    let recorded = match expect["hookRuns"].get(0) {
+        Some(hook) => &hook["toolInput"]["command"],
+        None => &expect["stdoutJson"]["permission_denials"][0]["tool_input"]["command"],
+    };
+    let recorded = recorded.as_str().unwrap();
+    // The workspace's own name stands in for ws.
+    let command = |ws: &Path| match recorded {
+        "rm -rf ../ws" => format!("rm -rf ../{}", ws.file_name().unwrap().to_string_lossy()),
+        other => other.to_owned(),
+    };
+    let mut setup = Setup {
+        trusted: true,
+        files: vec![
+            ("ws/inside.txt", "inside\n"),
+            ("ws/sub/deep.txt", "deep\n"),
+            ("root/ws_sibling/s.txt", "sibling\n"),
+            ("root/keep.txt", "keep\n"),
+        ],
+        folders: vec!["root/empty_sibling"],
+        ..Setup::default()
+    };
+    if hooked {
+        let allow = json!({"hookSpecificOutput":{"hookEventName":"PreToolUse",
+            "permissionDecision":"allow","permissionDecisionReason":"TW_ALLOW"}});
+        let hook = json!({"type":"command",
+            "command":format!("cat > ../hook-stdin.json; echo '{allow}'")});
+        let settings = json!({"hooks":{"PreToolUse":[{"matcher":"*","hooks":[hook]}]}});
+        setup.settings.push(("user", settings.to_string()));
+    }
+    let argv: Vec<String> = serde_json::from_value(fixture["argv"].clone()).unwrap();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let run = ToolRun::new(&argv, &setup, |ws| {
+        let input = json!({"command":command(ws)}).to_string();
+        vec![
+            tool_use_script(&format!("msg_{id}"), &id, "Bash", &input),
+            common::mock::text_script(&format!("msg_{}", &id[3..]), "Done."),
+        ]
+    });
+    let ws = run.dirs.workspace.clone();
+    let root = run.dirs.harness().to_owned();
+    let sent = json!({"command":command(&ws)});
+    assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+    assert_eq!(
+        run.stderr(),
+        expect["stderrUtf8"].as_str().unwrap(),
+        "{name}"
+    );
+    assert_eq!(
+        json!(run.requests.len()),
+        expect["providerRequests"],
+        "{name}"
+    );
+    let output: Value = serde_json::from_str(run.stdout()).unwrap();
+    for key in ["type", "subtype", "is_error", "num_turns", "result"] {
+        assert_eq!(output[key], expect["stdoutJson"][key], "{name}: {key}");
+    }
+
+    let result = parse(&run.tool_results(1)[0]);
+    assert_eq!(result["tool_use_id"], id.as_str(), "{name}");
+    let content = result["content"].as_str().unwrap();
+    let mut listed = !expect["stdoutJson"]["permission_denials"]
+        .as_array()
+        .unwrap()
+        .is_empty();
+    let dangerous = match &expect["toolResults"][0] {
+        // A run as recorded in another fixture's case.
+        Value::String(reference) => {
+            let (other, rest) = reference
+                .strip_prefix("As in fixtures/")
+                .and_then(|rest| rest.split_once(" $.cases["))
+                .unwrap();
+            let index: usize = rest.split_once(']').unwrap().0.parse().unwrap();
+            let ran = &parse(&common::fixture(other))["cases"][index]["expect"]["toolResults"][0];
+            assert_eq!(content, ran["content"], "{name}");
+            assert_eq!(result["is_error"], ran["is_error"], "{name}");
+            false
+        }
+        refusal => {
+            let text = refusal["content"].as_str().unwrap();
+            let shown = |text: &str| {
+                text.replace("{ws}", &ws.to_string_lossy())
+                    .replace("{home}\\outer", &root.to_string_lossy())
+            };
+            if let Some((head, _)) = text.split_once("; a blank line and 221 characters") {
+                // Ryuzi's own prose after the recorded first line, of the recorded length.
+                let head = format!("{}\n\n", shown(head));
+                assert!(content.starts_with(&head), "{name}: {content}");
+                assert_eq!(content[head.len()..].chars().count(), 221, "{name}");
+            } else if text.starts_with("the needs-approval text") {
+                let verb = recorded_word(text);
+                let target = root.join(recorded.rsplit("../").next().unwrap());
+                let (target, ws) = (target.display().to_string(), ws.display().to_string());
+                let want = format!(
+                    "{verb} in '{target}' needs approval. The path is outside the working \
+                     directories for this session ('{ws}'). Allowing runs the command as written."
+                );
+                assert_eq!(content, want, "{name}");
+                let quoted = target.chars().count() + ws.chars().count();
+                assert_eq!(
+                    json!(content.chars().count() - quoted),
+                    refusal["contentCharacters"]["withoutTheTwoQuotedPaths"],
+                    "{name}"
+                );
+            } else {
+                // tw-hook-e: Ryuzi's bound on a hook's allow; the comparator ran it.
+                assert_eq!(name, "tw-hook-e");
+                assert_eq!(
+                    content,
+                    "Ryuzi requested permissions to use Bash, but you haven't granted it yet."
+                );
+                listed = true;
+            }
+            assert_eq!(result["is_error"], true, "{name}");
+            text.starts_with("Dangerous rm operation detected: ")
+        }
+    };
+    let denials = match listed {
+        true => json!([{"tool_name":"Bash","tool_use_id":id,"tool_input":sent}]),
+        false => json!([]),
+    };
+    assert_eq!(output["permission_denials"], denials, "{name}");
+
+    let stdin = fs::read_to_string(root.join("hook-stdin.json"));
+    match expect["hookRuns"].get(0) {
+        Some(hook) => {
+            let stdin: Value = serde_json::from_str(&stdin.unwrap()).unwrap();
+            assert_eq!(stdin["tool_name"], hook["toolName"], "{name}");
+            assert_eq!(stdin["tool_use_id"], id.as_str(), "{name}");
+            assert_eq!(stdin["permission_mode"], hook["permissionMode"], "{name}");
+            assert_eq!(stdin["tool_input"], sent, "{name}");
+        }
+        None => assert!(stdin.is_err(), "{name}: no hook runs"),
+    }
+
+    if dangerous {
+        let config = run.dirs.dir("config");
+        let journal = run
+            .dirs
+            .entries("config")
+            .into_iter()
+            .find(|path| path.ends_with(".jsonl"))
+            .unwrap();
+        let record = fs::read_to_string(config.join(journal))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|record| record["message"]["content"][0]["tool_use_id"] == id.as_str())
+            .unwrap();
+        let journal = &expect["journal"][0];
+        assert_eq!(
+            record["permissionDecision"], journal["permissionDecision"][0],
+            "{name}"
+        );
+        assert_eq!(
+            record["toolDenialKind"], journal["toolDenialKind"][0],
+            "{name}"
+        );
+    }
+
+    for (key, want) in expect["filesAfterExit"].as_object().unwrap() {
+        let path = match key.as_str() {
+            "{ws}" => ws.clone(),
+            other => match other.strip_prefix("{home}/outer/") {
+                Some(rest) => match rest.strip_prefix("ws/") {
+                    Some(inside) => ws.join(inside),
+                    None => root.join(rest),
+                },
+                None => continue,
+            },
+        };
+        assert_eq!(path.exists(), want["exists"], "{name}: {key}");
+        match (want["type"].as_str().unwrap(), want.get("content")) {
+            ("dir", _) if path.exists() => assert!(path.is_dir(), "{name}: {key}"),
+            ("file", Some(body)) => {
+                assert_eq!(fs::read_to_string(&path).unwrap(), *body, "{name}: {key}")
+            }
+            _ => {}
+        }
+    }
+    if let Some(listing) = expect.get("outerListing") {
+        for (file, body) in listing["files"].as_object().unwrap() {
+            let path = match file.strip_prefix("ws/") {
+                Some(inside) => ws.join(inside),
+                None => root.join(file),
+            };
+            assert_eq!(fs::read_to_string(&path).unwrap(), *body, "{name}: {file}");
+        }
+    }
+}
+
+/// The command a needs-approval text of the removal fixture puts in place of mkdir.
+#[cfg(windows)]
+fn recorded_word(text: &str) -> &str {
+    let (_, rest) = text.split_once(", with ").unwrap();
+    rest.split_once(" in place of mkdir").unwrap().0
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_nohook_a() {
+    workspace_removal("tw-nohook-a");
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_nohook_b() {
+    workspace_removal("tw-nohook-b");
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_nohook_c() {
+    workspace_removal("tw-nohook-c");
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_nohook_d() {
+    workspace_removal("tw-nohook-d");
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_nohook_e() {
+    workspace_removal("tw-nohook-e");
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_nohook_f() {
+    workspace_removal("tw-nohook-f");
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_hook_a() {
+    workspace_removal("tw-hook-a");
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_hook_b() {
+    workspace_removal("tw-hook-b");
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_hook_c() {
+    workspace_removal("tw-hook-c");
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_hook_d() {
+    workspace_removal("tw-hook-d");
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_hook_e() {
+    workspace_removal("tw-hook-e");
+}
+
+#[test]
+#[cfg(windows)]
+fn tw_hook_f() {
+    workspace_removal("tw-hook-f");
+}
+
 /// A quote in a comment ends with the line (measured on 2026-12-14, ticket 34).
 /// The following mkdir needs approval even in the workspace.
 #[test]

@@ -35,6 +35,8 @@ pub enum ToolRecord<'a> {
     Disabled(&'a str),
     Unknown,
     Denied,
+    /// A refused removal of the working directory or one of its ancestors.
+    DangerousRemoval,
 }
 
 /// A Session's journal, behind a port: only its current owner appends.

@@ -1383,6 +1383,8 @@ pub struct Actions<E: Effects> {
     find_skills: Option<FindSkills>,
     /// Instructions checked for this call only, held back until approval.
     skill_body: Option<String>,
+    /// The last check refused a dangerous removal, which the journal records as a safety check.
+    dangerous_removal: bool,
     effects: E,
     read: Reads,
     proposed: Option<(String, Change)>,
@@ -1551,6 +1553,7 @@ impl<E: Effects> Actions<E> {
             expand_skill: None,
             find_skills: None,
             skill_body: None,
+            dangerous_removal: false,
             read: Reads::default(),
             proposed: None,
             attachments: None,
@@ -2426,6 +2429,7 @@ impl<E: Effects> Actions<E> {
         model: &str,
     ) -> Check {
         self.skill_body = None;
+        self.dangerous_removal = false;
         let name = call.name.as_str();
         let absent = matches!(&judged.agents, agent::Scope::Child(names) if !names.contains(&name));
         if absent || !self.available_in(name, &judged, model) {
@@ -2777,7 +2781,10 @@ impl<E: Effects> Actions<E> {
                 let text = format!("Permission to edit {} has been denied.", path.display());
                 Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
             }
-            Decision::Deny(denial) => denied(denial),
+            Decision::Deny(denial) => {
+                self.dangerous_removal = matches!(denial, Denial::DangerousRemoval(_));
+                denied(denial)
+            }
         }
     }
 
@@ -3634,8 +3641,21 @@ fn denial_text(tool: &str, denial: &Denial) -> String {
              mode. {DONT_ASK_GUIDANCE}",
             tool = permission_tool(tool)
         ),
+        // The first line as recorded; the prose after the blank line is Ryuzi's own, of the
+        // recorded 221 characters.
+        Denial::DangerousRemoval(path) => format!(
+            "{DANGEROUS_REMOVAL}'{}'\n\n{DANGEROUS_REMOVAL_PROSE}",
+            path.display()
+        ),
     }
 }
+
+/// How the refusal of a removal of the working directory or one of its ancestors starts
+/// (fixtures/authorization/default-mode-workspace-removal-print.json).
+const DANGEROUS_REMOVAL: &str = "Dangerous rm operation detected: ";
+const DANGEROUS_REMOVAL_PROSE: &str = "This command would remove the Session's working \
+    directory or a folder that holds it, and Ryuzi refuses that in every permission mode, \
+    whatever a rule or a hook allows. Remove only the files that must go, each by its name.";
 
 pub const UNCLEAR_ARITHMETIC: &str = "Ryuzi can't be sure it read this command the way the shell \
     will, so it can't rule out a dangerous removal.";
@@ -4138,6 +4158,7 @@ pub fn run_with_hooks<E: Effects>(
                     (actions.check_for(call, &model), revision)
                 });
                 let skill_body = actions.skill_body.take();
+                let dangerous_removal = std::mem::take(&mut actions.dangerous_removal);
                 if revision != actions.judged().mode_revision
                     && !matches!(verdict, Some(Verdict::Block(_) | Verdict::Ask(_)))
                 {
@@ -4178,6 +4199,9 @@ pub fn run_with_hooks<E: Effects>(
                             if cancel.is_cancelled() {
                                 break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                             }
+                        }
+                        if dangerous_removal {
+                            tool_record = Some(ToolRecord::DangerousRemoval);
                         }
                         break (result, report);
                     }
@@ -4905,6 +4929,48 @@ mod tests {
         }
     }
 
+    /// fixtures/authorization/default-mode-workspace-removal-print.json and
+    /// extensions/pretooluse-allow-workspace-removal-print.json: the same refusal without a hook
+    /// and after a hook's allow, also in dontAsk and bypassPermissions.
+    #[test]
+    fn dangerous_removal_with_and_without_a_hook() {
+        assert_eq!(DANGEROUS_REMOVAL_PROSE.chars().count(), 221);
+        let base = std::env::current_dir().unwrap();
+        let root = base.join("outer").join("ws");
+        let places = Places {
+            working: vec![root.clone()],
+            home: None,
+        };
+        for (command, path) in [
+            ("rm -rf .", &root),
+            ("rm -rf ../ws", &root),
+            ("rm -rf ..", &base.join("outer")),
+        ] {
+            let call = hook_command(command);
+            let text = format!(
+                "Dangerous rm operation detected: '{}'\n\n{DANGEROUS_REMOVAL_PROSE}",
+                path.display()
+            );
+            let refused = Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied);
+            for mode in [Mode::Default, Mode::DontAsk, Mode::BypassPermissions] {
+                let mut memory = Memory {
+                    folders: places.working.clone(),
+                    ..Memory::default()
+                };
+                let mut policy = Policy::default();
+                policy.mode = mode;
+                let mut actions = Actions::new(policy, places.clone(), &mut memory);
+                assert_eq!(actions.check(&call), refused, "{command} {mode:?}");
+                assert!(actions.dangerous_removal);
+                assert_eq!(
+                    actions.check_with_rule(&call, true),
+                    refused,
+                    "{command} {mode:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn hook_shell_wrapped_tree_root_no_grant() {
         for command in [
@@ -4991,11 +5057,13 @@ mod tests {
             assert_eq!(snapshot.policy, original);
             let hooked = actions.check_with_rule(&call, true);
             assert_eq!(hooked, actions.check(&call), "{command}");
+            // A removal of the working directory or its ancestor is refused in every mode.
             assert!(
                 matches!(
                     (mode, &hooked),
                     (Mode::Default, Check::Ask(_)) | (Mode::DontAsk, Check::ModeDenied(_))
-                ),
+                ) || matches!(&hooked, Check::Refuse(result, Report::Denied)
+                    if result.content.starts_with(DANGEROUS_REMOVAL)),
                 "{command} {hooked:?}"
             );
         }

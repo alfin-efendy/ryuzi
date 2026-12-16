@@ -1787,6 +1787,16 @@ fn encode_tool(
             );
             json!(format!("Error: {}", result.content))
         }
+        // fixtures/authorization/default-mode-workspace-removal-print.json, journal.
+        ToolRecord::DangerousRemoval => {
+            object.insert("toolDenialKind".into(), json!("user-rejected"));
+            object.insert(
+                "permissionDecision".into(),
+                json!({"decision":"reject","source":"config","reasonCode":"safetyCheck",
+                    "circuitBreaker":"dangerousRemoval"}),
+            );
+            json!(format!("Error: {}", result.content))
+        }
         ToolRecord::Body(_) => unreachable!(),
     };
     object.insert("toolUseResult".into(), value);

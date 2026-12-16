@@ -516,6 +516,9 @@ pub enum Denial {
     Plan(PathBuf),
     /// dontAsk mode refuses what would need approval.
     DontAsk,
+    /// A recursive forced removal of this folder, the working directory or one of its
+    /// ancestors ([`dangerous_removal`]).
+    DangerousRemoval(PathBuf),
 }
 
 /// What a call needs approval for.
@@ -792,6 +795,13 @@ impl Policy {
         let decision = match call {
             Call::Bash(command) => {
                 let prior = self.decide_bash(command, places);
+                // Ahead of the mode, the allow rules and a hook's allow; a deny rule keeps its
+                // own refusal (fixtures/extensions/pretooluse-allow-workspace-removal-print.json).
+                if !matches!(prior, Decision::Deny(_)) {
+                    if let Some(path) = dangerous_removal(command, places) {
+                        return Decision::Deny(Denial::DangerousRemoval(path));
+                    }
+                }
                 // Resolving a path inside the Workspace never supplies a grant.
                 // Interactive Plan uses Default for the original evaluator only.
                 // A fallback wildcard needs the path pass even in DontAsk, which
@@ -2480,6 +2490,66 @@ fn mark_home(part: &str) -> Option<String> {
         }
     }
     found.then_some(marked)
+}
+
+/// The working directory, or the ancestor of it, that `command` removes as a whole, if it does.
+/// Such a removal is refused before it runs, in every mode and whatever an allow rule or a
+/// PreToolUse hook's allow says (fixtures/authorization/default-mode-workspace-removal-print.json,
+/// fixtures/extensions/pretooluse-allow-workspace-removal-print.json: `rm -rf .`, `rm -rf ..` and
+/// `rm -rf ../ws`). Only those spellings are recorded, so the rule stays narrow: one simple
+/// command named `rm`, recursive and forced, with no option but `-r`, `-R`, `-f`, `-v` and their
+/// long forms, and a literal operand that names the project root or one of its ancestors once it
+/// is made absolute against the project root and normalised, as the outside check does. A
+/// command the shell would expand, redirect or chain, any other option and any other command
+/// keep their ordinary answer.
+fn dangerous_removal(command: &str, places: &Places) -> Option<PathBuf> {
+    let root = places.root()?;
+    let unread = |c: char| "$`*?[{~<>#;&|()".contains(c) || c.is_control() && c != '\t';
+    if command.contains(unread) || !lex(command).1 {
+        return None;
+    }
+    let words = shell_words(command);
+    let (name, args) = words.split_first()?;
+    if name != "rm" {
+        return None;
+    }
+    let (mut recursive, mut force, mut options) = (false, false, true);
+    let mut operands = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "--" if options => options = false,
+            "--recursive" if options => recursive = true,
+            "--force" if options => force = true,
+            "--verbose" if options => {}
+            long if options && long.starts_with("--") => return None,
+            short if options && short.len() > 1 && short.starts_with('-') => {
+                for letter in short[1..].chars() {
+                    match letter {
+                        'r' | 'R' => recursive = true,
+                        'f' => force = true,
+                        'v' => {}
+                        _ => return None,
+                    }
+                }
+            }
+            operand => operands.push(operand),
+        }
+    }
+    if !(recursive && force) {
+        return None;
+    }
+    // An empty word and a network path name no folder of the project root's.
+    operands.into_iter().find_map(|word| {
+        if word.is_empty() || word.starts_with("//") || word.starts_with(r"\\") {
+            return None;
+        }
+        let path = if word.starts_with('/') && cfg!(windows) {
+            shell_path(word, places)
+        } else {
+            normalize(&root.join(word))
+        };
+        inside(root, &path).then_some(path)
+    })
 }
 
 fn outside_question(name: &str, paths: &[(PathBuf, String)], places: &Places) -> Option<Ask> {
@@ -6922,5 +6992,157 @@ mod tests {
             ..Launch::default()
         };
         assert!(!Policy::new(&launch, &[], true).disables("Bash"));
+    }
+
+    fn removal_places() -> Places {
+        Places {
+            working: vec![PathBuf::from(r"D:\p\outer\ws")],
+            home: Some(PathBuf::from(r"D:\p")),
+        }
+    }
+
+    #[test]
+    fn dangerous_removal_spellings() {
+        let ws = PathBuf::from(r"D:\p\outer\ws");
+        let outer = PathBuf::from(r"D:\p\outer");
+        let drive = PathBuf::from(r"D:\");
+        for (command, path) in [
+            ("rm -rf .", &ws),
+            ("rm -rf ./", &ws),
+            ("rm -rf ../ws", &ws),
+            ("rm -rf ../ws/", &ws),
+            ("rm -rf ../WS", &PathBuf::from(r"D:\p\outer\WS")),
+            ("rm -rf ..", &outer),
+            ("rm -rf ../", &outer),
+            ("rm -rf sub/../..", &outer),
+            ("rm -fr .", &ws),
+            ("rm -Rf .", &ws),
+            ("rm -r -f .", &ws),
+            ("rm -f -r ..", &outer),
+            ("rm -rfv .", &ws),
+            ("rm --recursive --force .", &ws),
+            ("rm -r --force ..", &outer),
+            ("rm -rf -- .", &ws),
+            ("rm . -rf", &ws),
+            ("rm -rf keep.txt ..", &outer),
+            ("rm -rf \".\"", &ws),
+            ("rm -rf '../ws'", &ws),
+            ("\\rm -rf .", &ws),
+            ("rm\t-rf\t.", &ws),
+            ("rm -rf D:/p/outer/ws", &ws),
+            ("rm -rf 'D:\\p\\outer\\ws'", &ws),
+            ("rm -rf /d/p/outer", &outer),
+            ("rm -rf D:/p", &PathBuf::from(r"D:\p")),
+            ("rm -rf /d", &drive),
+            ("rm -rf ../../../../..", &drive),
+        ] {
+            assert_eq!(
+                dangerous_removal(command, &removal_places()).as_ref(),
+                Some(path),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn dangerous_removal_near_cases() {
+        for command in [
+            // Not a recursive forced removal.
+            "rm .",
+            "rm -r .",
+            "rm -f ..",
+            "rm -ri .",
+            "rm -rf --interactive=never .",
+            "rm -rf --no-preserve-root ..",
+            "rmdir ..",
+            "rmdir ../ws",
+            "mv . ../moved",
+            "cp -r . ../copy",
+            // A child, a sibling, and paths that merely contain the folder's name.
+            "rm -rf sub",
+            "rm -rf ./sub/deep",
+            "rm -rf ../ws_sibling",
+            "rm -rf ../ws2",
+            "rm -rf ../w",
+            "rm -rf D:/p/outer/ws_old",
+            "rm -rf D:/p/other/ws",
+            "rm -rf D:/p/outer/ws/sub",
+            "rm -rf -- -x/../../victim",
+            // Another command name, a wrapper, a chain, a pipe, a comment or a redirection.
+            "RM -rf .",
+            "/bin/rm -rf .",
+            "command rm -rf .",
+            "env rm -rf .",
+            "sudo rm -rf .",
+            "X=1 rm -rf .",
+            "cd .. && rm -rf ws",
+            "rm -rf . && echo done",
+            "echo . | xargs rm -rf",
+            "rm -rf .; echo done",
+            "rm -rf . # clean",
+            "rm -rf . > log",
+            "(rm -rf .)",
+            "sh -c 'rm -rf .'",
+            // A variable, a substitution, a glob, braces, the home folder or an open quote.
+            "rm -rf $PWD",
+            "rm -rf \"$(pwd)\"",
+            "rm -rf `pwd`",
+            "rm -rf *",
+            "rm -rf ../w?",
+            "rm -rf {.,..}",
+            "rm -rf ~",
+            "rm -rf 'open",
+            "rm -rf .\r./victim",
+            "rm -rf \\\n..",
+            // Not a folder of the working directory's drive, or no folder at all.
+            "rm -rf /",
+            "rm -rf //server/share",
+            "rm -rf ''",
+            // PowerShell and cmd spellings.
+            "Remove-Item -Recurse -Force .",
+            "rd /s /q .",
+        ] {
+            assert_eq!(
+                dangerous_removal(command, &removal_places()),
+                None,
+                "{command}"
+            );
+        }
+        assert_eq!(dangerous_removal("rm -rf .", &Places::default()), None);
+    }
+
+    /// The refusal comes before the mode and every allow rule, the one a hook's allow adds
+    /// included, and after a deny rule's refusal.
+    #[test]
+    fn dangerous_removal_order() {
+        let places = removal_places();
+        let refused = Decision::Deny(Denial::DangerousRemoval(PathBuf::from(r"D:\p\outer")));
+        for mode in [
+            Mode::Default,
+            Mode::AcceptEdits,
+            Mode::Plan,
+            Mode::DontAsk,
+            Mode::BypassPermissions,
+        ] {
+            let mut policy = Policy {
+                mode,
+                ..Policy::default()
+            };
+            assert_eq!(policy.decide(Call::Bash("rm -rf .."), &places), refused);
+            for allow in ["Bash", "Bash(rm *)", "Bash(rm -rf ..)", "Bash(*)"] {
+                policy.allow(rule(allow), Source::Session);
+                assert_eq!(
+                    policy.decide(Call::Bash("rm -rf .."), &places),
+                    refused,
+                    "{mode:?} {allow}"
+                );
+            }
+            policy.add(Kind::Deny, rule("Bash(rm *)"), Source::User);
+            assert_eq!(
+                policy.decide(Call::Bash("rm -rf .."), &places),
+                Decision::Deny(Denial::Command("rm -rf ..".into())),
+                "{mode:?}"
+            );
+        }
     }
 }
