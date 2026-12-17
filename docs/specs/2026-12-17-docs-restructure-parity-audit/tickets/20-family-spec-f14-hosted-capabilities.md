@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/20
 type: story
 title: "Write family spec f14-hosted-capabilities with its ledger and surface list"
-status: ready-for-agent
+status: done
 blocked_by: [01, 02, 04, 06, 07]
 covers: [R3, R4, R5, R6, R7, R8, R10, R23]
 areas: [family-f14]

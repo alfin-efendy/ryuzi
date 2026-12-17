@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/04
 type: task
 title: "Check paths, ADR structure and old ids with make docs-check"
-status: ready-for-agent
+status: done
 blocked_by: [01, 03]
 covers: [R13, R14, R17, R18, R19]
 areas: [docs-check/rules]

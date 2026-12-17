@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/39
 type: task
 title: "Cut the ticket set of family f15-distribution-and-support"
-status: ready-for-agent
+status: done
 blocked_by: [21]
 covers: [R15]
 areas: [family-f15-tickets]

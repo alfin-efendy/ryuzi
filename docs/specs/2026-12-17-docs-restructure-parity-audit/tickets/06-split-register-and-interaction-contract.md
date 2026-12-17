@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/06
 type: task
 title: "Split the register and the interaction contract verbatim into the family folders"
-status: ready-for-agent
+status: done
 blocked_by: [01]
 covers: [R3]
 areas: [register-split]

@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/22
 type: task
 title: "Restructure ADRs 0001 to 0023 into the new form"
-status: ready-for-agent
+status: done
 blocked_by: [05, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
 covers: [R11, R12, R13, R14]
 areas: [adr-batch-1]

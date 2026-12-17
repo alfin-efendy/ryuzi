@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/03
 type: task
 title: "Check ledgers, surface lists and the index with make docs-check"
-status: ready-for-agent
+status: done
 blocked_by: [01]
 covers: [R9, R18, SC5]
 areas: [docs-check/core, build-targets]

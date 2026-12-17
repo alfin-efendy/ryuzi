@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/28
 type: task
 title: "Cut the ticket set of family f04-provider-access-and-models"
-status: ready-for-agent
+status: done
 blocked_by: [10]
 covers: [R15]
 areas: [family-f04-tickets]

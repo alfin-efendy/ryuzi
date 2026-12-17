@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/26
 type: task
 title: "Cut the ticket set of family f02-terminal-interaction"
-status: ready-for-agent
+status: done
 blocked_by: [08]
 covers: [R15]
 areas: [family-f02-tickets]

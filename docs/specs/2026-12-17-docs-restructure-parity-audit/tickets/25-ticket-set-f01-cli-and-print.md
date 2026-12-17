@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/25
 type: task
 title: "Cut the ticket set of family f01-cli-and-print"
-status: ready-for-agent
+status: done
 blocked_by: [07]
 covers: [R15]
 areas: [family-f01-tickets]

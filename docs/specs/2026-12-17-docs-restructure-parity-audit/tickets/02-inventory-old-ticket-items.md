@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/02
 type: task
 title: "Inventory the items of the old tickets before the migration"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R23]
 areas: [migration-inventory]

@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/31
 type: task
 title: "Cut the ticket set of family f07-context-and-memory"
-status: ready-for-agent
+status: done
 blocked_by: [13]
 covers: [R15]
 areas: [family-f07-tickets]

@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/35
 type: task
 title: "Cut the ticket set of family f11-peer-and-control-protocols"
-status: ready-for-agent
+status: done
 blocked_by: [17]
 covers: [R15]
 areas: [family-f11-tickets]

@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/00
 type: epic
 title: "Rewrite the project documentation into specs, ledgers and tickets traced to the reference"
-status: in-progress
+status: done
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
 approved_digest: "sha256:27f614bd7c2c95183280a0ffb5ab72a739078075985a1859b1b0e6780d778a44"
 spec: docs/specs/2026-12-17-docs-restructure-parity-audit/spec.md

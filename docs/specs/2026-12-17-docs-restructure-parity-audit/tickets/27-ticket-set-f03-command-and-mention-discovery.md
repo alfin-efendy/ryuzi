@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/27
 type: task
 title: "Cut the ticket set of family f03-command-and-mention-discovery"
-status: ready-for-agent
+status: done
 blocked_by: [09]
 covers: [R15]
 areas: [family-f03-tickets]

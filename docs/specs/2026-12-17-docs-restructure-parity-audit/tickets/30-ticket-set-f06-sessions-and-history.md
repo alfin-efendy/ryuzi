@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/30
 type: task
 title: "Cut the ticket set of family f06-sessions-and-history"
-status: ready-for-agent
+status: done
 blocked_by: [12]
 covers: [R15]
 areas: [family-f06-tickets]

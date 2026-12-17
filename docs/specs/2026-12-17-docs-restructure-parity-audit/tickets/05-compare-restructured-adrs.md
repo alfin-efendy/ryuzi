@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/05
 type: task
 title: "Compare each restructured ADR with its text at the base commit"
-status: ready-for-agent
+status: done
 blocked_by: [04]
 covers: [R12]
 areas: [docs-check/adr-compare]

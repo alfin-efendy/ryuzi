@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/41
 type: task
 title: "Replace old ticket ids and old paths in .rs comments"
-status: ready-for-agent
+status: done
 blocked_by: [04, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
 covers: [R17]
 areas: [old-ids-code-comments]

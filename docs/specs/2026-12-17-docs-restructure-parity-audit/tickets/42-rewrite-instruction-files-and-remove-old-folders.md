@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/42
 type: task
 title: "Rewrite the instruction files, add ADR 0070 and remove the old documentation folders"
-status: ready-for-agent
+status: done
 blocked_by: [01, 06, 22, 23, 24, 40, 41]
 covers: [R1, R16, R20, R21, R22, R26]
 areas: [instruction-files, adr-0070]

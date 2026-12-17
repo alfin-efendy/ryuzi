@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/29
 type: task
 title: "Cut the ticket set of family f05-turns-and-streaming"
-status: ready-for-agent
+status: done
 blocked_by: [11]
 covers: [R15]
 areas: [family-f05-tickets]

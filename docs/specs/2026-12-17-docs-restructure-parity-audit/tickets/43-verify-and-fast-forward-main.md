@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/43
 type: task
 title: "Verify the rewritten documentation and fast-forward local main"
-status: ready-for-agent
+status: done
 blocked_by: [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
 covers: [R23, R25, SC1, SC2, SC3, SC4, SC5]
 areas: [cutover-verify]

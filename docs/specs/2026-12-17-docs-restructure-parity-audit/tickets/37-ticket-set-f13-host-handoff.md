@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/37
 type: task
 title: "Cut the ticket set of family f13-host-handoff"
-status: ready-for-agent
+status: done
 blocked_by: [19]
 covers: [R15]
 areas: [family-f13-tickets]

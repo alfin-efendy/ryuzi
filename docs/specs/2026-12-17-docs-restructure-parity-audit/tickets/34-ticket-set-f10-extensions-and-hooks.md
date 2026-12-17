@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/34
 type: task
 title: "Cut the ticket set of family f10-extensions-and-hooks"
-status: ready-for-agent
+status: done
 blocked_by: [16]
 covers: [R15]
 areas: [family-f10-tickets]

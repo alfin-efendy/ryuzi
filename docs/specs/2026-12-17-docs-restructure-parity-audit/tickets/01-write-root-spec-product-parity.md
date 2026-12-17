@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/01
 type: story
 title: "Write the root spec product-parity and get the owner's approval"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R2, R16, R17]
 areas: [root-spec]

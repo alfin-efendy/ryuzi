@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/36
 type: task
 title: "Cut the ticket set of family f12-background-and-delegated-work"
-status: ready-for-agent
+status: done
 blocked_by: [18]
 covers: [R15]
 areas: [family-f12-tickets]
