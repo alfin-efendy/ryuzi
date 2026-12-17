@@ -297,5 +297,5 @@
     "Line numbers start at 1. Lengths and half-open offsets count characters before path substitution, excluding LF. Each nonempty stream ends in LF. References use zero-based array indices.",
     "Bytes are compared by SHA-256 and file modification times by the recorded nanosecond values. Directory modification times were not recorded."
   ],
-  "coverage": "C10 checklist 35. repeated-writes had 3 variants with one run each. No cross-run comparison. One repeat per variant. No change of manifest version or source between installs was measured."
+  "coverage": "F10. repeated-writes had 3 variants with one run each. No cross-run comparison. One repeat per variant. No change of manifest version or source between installs was measured."
 }

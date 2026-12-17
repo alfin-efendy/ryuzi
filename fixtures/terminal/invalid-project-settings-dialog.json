@@ -65,7 +65,7 @@
       "expect": {
         "screen": "the alternate-screen composer. Row 2 shows the built-in default model's label, not the label of the project file's model: the whole file is skipped. Rows 5 to 8 hold the auto-mode notice, shown once per profile as in first-run-120x40.json; rows 36 to 38 are the composer. Row 35 and the footer on row 39 follow timedRows",
         "timedRows": {
-          "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). C03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch); for a launch without input, as here, its rule gives the same rows",
+          "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). F03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch); for a launch without input, as here, its rule gives the same rows",
           "35": "'{padTo118}◐ medium · /effort' from the first frame until about 10 s later, then blank",
           "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' while the draft is empty, until about 10 s after the first frame; then '  ⏵⏵ auto mode on (shift+tab to cycle)'",
           "observed": "all 4 runs, and both runs of the wave 4 re-measurement: both present at 0 and 0.4 s after the composer first showed, both gone at 11.9 s"
@@ -75,7 +75,7 @@
         "afterExit": "main screen empty, cursor visible at row 0, column 0",
         "providerRequests": 0,
         "files": {
-          "profile": ["modified .claude.json on Continue, about 10 s after the composer's first frame (C03's boot write, while the process still runs) and again at exit"],
+          "profile": ["modified .claude.json on Continue, about 10 s after the composer's first frame (F03's boot write, while the process still runs) and again at exit"],
           "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on Continue", "both removed at exit", "temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, about 0.1 s after the composer's first frame (transientTiming)"],
           "temporary directory": "unchanged",
           "workspace": "unchanged; the invalid file is left as it was"

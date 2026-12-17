@@ -80,10 +80,10 @@
   },
   "order": "The comparator checks its input (no input, whitespace only) and the stream-json output requirement before it uses the key or the base URL, and it has no model check: with no model it would answer with its built-in default. Whether a model is set does not change these four results.",
   "staticReading": "The three messages are written by the bundle's print action, each followed at once by its exit: one check on blank input gives the no-input message for empty input and the whitespace message otherwise, and the stream-json requirement follows it. No session file was written in any run.",
-  "adr0020": "Ryuzi's own order adds ADR 0020's model check after these input checks and before the Provider settings (P05-no-model-conditions.json). That check has no comparator counterpart, so it is not part of this fixture.",
+  "adr0020": "Ryuzi's own order adds ADR 0020's model check after these input checks and before the Provider settings (an earlier clearance file). That check has no comparator counterpart, so it is not part of this fixture.",
   "normalizations": [
     "{mockPort} and {dummyKey} are per run; {ms} in a backup file name is a millisecond timestamp.",
     "Profile entries are the comparator's own layout under its configuration directory; they are recorded, not prescribed. claude/ is compared as Ryuzi's empty ryuzi/ (ADR 0019)."
   ],
-  "coverage": "Four argument lists and settings with no model, and the same four with a model, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status, directory listings, provider and proxy logs. These are the cases P05's differential 8072996c-b690-481a-8cd6-658132f34b57 cites (o01 to o04); its comparator side had the same stderr and status. Not covered: ANTHROPIC_BASE_URL unset (it would aim at the comparator's non-loopback default), and the comparator's own messages for an empty key or an https base URL once an input is given."
+  "coverage": "Four argument lists and settings with no model, and the same four with a model, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status, directory listings, provider and proxy logs. These are the cases an earlier ticket's differential 8072996c-b690-481a-8cd6-658132f34b57 cites (o01 to o04); its comparator side had the same stderr and status. Not covered: ANTHROPIC_BASE_URL unset (it would aim at the comparator's non-loopback default), and the comparator's own messages for an empty key or an https base URL once an input is given."
 }

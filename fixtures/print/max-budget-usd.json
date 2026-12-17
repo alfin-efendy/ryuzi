@@ -119,7 +119,7 @@
     "credentialStore": "no Windows Credential Manager target added or removed"
   },
   "staticReading": "The option's parser rejects a value that is not a number greater than 0. After each reply the session's cost is compared with the budget; at or over it the turn ends with the error_max_budget_usd result and the error text 'Reached maximum budget ($<amount>)'.",
-  "multiProvider": "The comparator prices the turn from its built-in price list; Ryuzi cannot derive a cost for most Providers and reports what it cannot derive as zero (ADR 0020's JSON rule in the register). How a budget applies when the cost is unknown is P10's to decide; a budget that cannot be enforced must not be reported as applied.",
+  "multiProvider": "The comparator prices the turn from its built-in price list; Ryuzi cannot derive a cost for most Providers and reports what it cannot derive as zero (ADR 0020's JSON rule in the register). How a budget applies when the cost is unknown is an earlier ticket's to decide; a budget that cannot be enforced must not be reported as applied.",
   "identity": "The messages name no product.",
   "normalizations": [
     "{dummyKey} and {mockPort} are per run; JSON timing fields, session_id and uuid as in fixtures/print/json-result.json; {workspace} is the run's working directory.",

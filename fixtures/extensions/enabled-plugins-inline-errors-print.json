@@ -569,5 +569,5 @@
     "Lengths and offsets in diagnostics count the decoded field before path substitution, in Unicode code points unless marked UTF-16. Offsets start at zero. A null offset means absent.",
     "workspacePathChars gives the original length of {ws} for interpreting offsets. The indexes and measurements alongside the diagnostic fields are annotations, outside the stream record."
   ],
-  "coverage": "C10 item 29. One run per inline-error-scope variant (none, user-false, project-false, local-false, user-false-project-true) and per inline-error-key variant (empty, lower, manifest, upper). All nine launches returned only built-in plugins, one Provider reply, empty stderr and exit 0. No variant was repeated. Case matching was measured only for these names on Windows."
+  "coverage": "F10. One run per inline-error-scope variant (none, user-false, project-false, local-false, user-false-project-true) and per inline-error-key variant (empty, lower, manifest, upper). All nine launches returned only built-in plugins, one Provider reply, empty stderr and exit 0. No variant was repeated. Case matching was measured only for these names on Windows."
 }

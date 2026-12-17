@@ -67,7 +67,7 @@
     "credentialStore": "no Windows Credential Manager target added or removed"
   },
   "staticReading": "--effort's argument parser lower-cases and trims the value, maps aliases such as med, and accepts low, medium, high, xhigh and max; any other value produces the warning above and leaves the option unset. Which levels a model takes comes from the comparator's built-in model catalog.",
-  "multiProvider": "Ryuzi maps effort per Provider and model from its own catalog or configuration (ADR 0001); the comparator's per-model capping is recorded, not prescribed. A level a Provider cannot apply must not be reported as applied (P10).",
+  "multiProvider": "Ryuzi maps effort per Provider and model from its own catalog or configuration (ADR 0001); the comparator's per-model capping is recorded, not prescribed. A level a Provider cannot apply must not be reported as applied (an earlier ticket).",
   "identity": "The warning names no product. The model IDs are probe inputs from the comparator's catalog.",
   "normalizations": [
     "{dummyKey} and {mockPort} are per run. The dash in the warning is U+2014, encoded as UTF-8 E2 80 94.",

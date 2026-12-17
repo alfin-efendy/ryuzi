@@ -58,7 +58,7 @@
   "negativePath": "The cases with homeWrite false: no local file, an untrusted workspace, an invalid local file, the start-up --input-format check and a parser error. In each the home directory is unchanged.",
   "identity": {
     "decided": "Ryuzi's rule is '**/.ryuzi/settings.local.json' for its own local file (ADR 0004, ADR 0005).",
-    "undecided": "Whether Ryuzi writes its rule before reporting an input error (as the comparator does here) or not at all on such a run: Ryuzi writes nothing at present (P05's differential d4fb661c-0cc5-4c22-a7cc-e4520c67f8ff, parity check a4dd3062-908e-4752-aa4f-54f938542bc1, cases I1 and I2). This fixture records the comparator so that the decision can follow.",
+    "undecided": "Whether Ryuzi writes its rule before reporting an input error (as the comparator does here) or not at all on such a run: Ryuzi writes nothing at present (an earlier ticket's differential d4fb661c-0cc5-4c22-a7cc-e4520c67f8ff, parity check a4dd3062-908e-4752-aa4f-54f938542bc1, cases I1 and I2). This fixture records the comparator so that the decision can follow.",
     "settingsNotice": "the invalid-file notice names the comparator ('start Claude Code again'); Ryuzi substitutes its own name"
   },
   "normalizations": [

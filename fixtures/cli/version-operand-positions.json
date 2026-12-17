@@ -43,10 +43,10 @@
   },
   "staticReading": "The start-up fast path prints the version only when the argument list is exactly one of --version, -v or -V, alone or followed by --verbose. Neither list here qualifies, so both go through the root command's option parser. Its version option (-v, --version) writes the version line and exits as soon as it is parsed, wherever it stands and whatever operands surround it.",
   "identity": "'(Claude Code)' in the version line is the comparator's product name; root-version.json gives Ryuzi's form '{packageVersion} (Ryuzi)', which stdoutUtf8Template records (ADR 0001, ADR 0003).",
-  "pinned": "P01-uncleared-boundaries.json pins both lists as non-successful in Ryuzi until a fixture and a P01 cycle clear them. This fixture is that characterization: the comparator prints the version and exits 0 for both.",
+  "pinned": "an earlier clearance file pins both lists as non-successful in Ryuzi until a fixture and a an earlier ticket cycle clear them. This fixture is that characterization: the comparator prints the version and exits 0 for both.",
   "normalizations": [
     "Substitute the Ryuzi package version and display name only; preserve punctuation, spacing and the final LF. {packageVersion} is the version under test; the comparator printed 2.1.337."
   ],
   "timing": "Exit 110-155 ms after the process-creation call over the 8 runs of this batch (both fixtures), observed, not compared.",
-  "coverage": "Two argument lists, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings, which stayed empty. The comparator side matches what P01's differentials recorded (d6a9c714-2c76-4a75-8f99-b8a983dc9d94). Not covered: operands that look like options, an operand followed by --verbose and --version, and operands with a subcommand name such as 'mcp --version'."
+  "coverage": "Two argument lists, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings, which stayed empty. The comparator side matches what an earlier ticket's differentials recorded (d6a9c714-2c76-4a75-8f99-b8a983dc9d94). Not covered: operands that look like options, an operand followed by --verbose and --version, and operands with a subcommand name such as 'mcp --version'."
 }

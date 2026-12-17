@@ -64,7 +64,7 @@
   "identity": "Neither message names a vendor span, so ADR 0022 keeps both unchanged. A use that passes every check reports `Error: --forward-home-settings is not available in Ryuzi.` (ADR 0022; not measured).",
   "normalizations": [
     "{ms} in a backup file name is a millisecond timestamp.",
-    "Profile entries and keys are the comparator's own layout under its configuration directory; they are recorded, not prescribed. P01-hidden-options.json clears these checks with Ryuzi writing nothing to its profile.",
+    "Profile entries and keys are the comparator's own layout under its configuration directory; they are recorded, not prescribed. an earlier clearance file clears these checks with Ryuzi writing nothing to its profile.",
     "Times are not compared."
   ],
   "coverage": "Three invalid values and the four valid choices, twice each in fresh profiles. Not covered: --forward-home-settings with --cloud or --environment (a hosted use), the missing value (fixtures/cli/hidden-options.json), and stderr closed."

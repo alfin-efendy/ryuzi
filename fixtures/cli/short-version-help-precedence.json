@@ -40,9 +40,9 @@
   },
   "staticReading": "Neither list takes the start-up fast path (one version flag, alone or with --verbose), so both go through the root command's option parser. The version option writes the version line and exits while options are being parsed; the help option is acted on only after parsing ends, so the version wins in either order, for the short forms as for the long ones.",
   "identity": "'(Claude Code)' in the version line is the comparator's product name; root-version.json gives Ryuzi's form '{packageVersion} (Ryuzi)', which stdoutUtf8Template records (ADR 0001, ADR 0003).",
-  "pinned": "P01-uncleared-boundaries.json pins both lists as non-successful in Ryuzi until a fixture and a P01 cycle clear them. This fixture is that characterization: the comparator prints the version and exits 0 for both.",
+  "pinned": "an earlier clearance file pins both lists as non-successful in Ryuzi until a fixture and a an earlier ticket cycle clear them. This fixture is that characterization: the comparator prints the version and exits 0 for both.",
   "normalizations": [
     "Substitute the Ryuzi package version and display name only; preserve punctuation, spacing and the final LF. {packageVersion} is the version under test; the comparator printed 2.1.337."
   ],
-  "coverage": "Two argument lists, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings, which stayed empty. The comparator side matches what P01's differentials recorded (d6a9c714-2c76-4a75-8f99-b8a983dc9d94). Not covered: -V with -h or --help (-V is not a parser option: combined-short-and-verbose-forms.json shows '--verbose -V' as an unknown option), and -h -v."
+  "coverage": "Two argument lists, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings, which stayed empty. The comparator side matches what an earlier ticket's differentials recorded (d6a9c714-2c76-4a75-8f99-b8a983dc9d94). Not covered: -V with -h or --help (-V is not a parser option: combined-short-and-verbose-forms.json shows '--verbose -V' as an unknown option), and -h -v."
 }

@@ -2213,5 +2213,5 @@
     "{pad} in a display path represents the case padding count of ASCII A characters from argvAdd. The message uses the displayed probe in both the basename and the embedded path. ending gives the last 23 code points where truncated. The partial JSON Parse er… also counts as a detail.",
     "workspacePathChars gives the original length of {ws} for interpreting offsets. The indexes and measurements alongside the diagnostic fields are annotations, outside the stream record."
   ],
-  "coverage": "C10 item 23. One run of manifest-parse, one of manifest-encoding and one of manifest-display at each of 0, 35, 75, 115 and 155 (seven launches, 84 flags). All returned one reply with empty stderr and exit 0. No repeated variant or separate boundary rerun. The lengths straddled 500 UTF-16 units. The observations cover only these bytes, paths and padding lengths."
+  "coverage": "F10. One run of manifest-parse, one of manifest-encoding and one of manifest-display at each of 0, 35, 75, 115 and 155 (seven launches, 84 flags). All returned one reply with empty stderr and exit 0. No repeated variant or separate boundary rerun. The lengths straddled 500 UTF-16 units. The observations cover only these bytes, paths and padding lengths."
 }

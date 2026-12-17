@@ -47,7 +47,7 @@
   "negativePath": "None in this fixture: the provider-qualified ID neither fails nor warns. A provider other than 'anthropic' was not measured.",
   "identity": {
     "undecided": {
-      "providerPrefix": "the 'provider::model' form is the probe input that P05-untrusted-project-model.json clears; the comparator has no provider prefix and sends the string whole, while Ryuzi splits it (P05-model-option.json). That difference is P05's ruling, not decided here",
+      "providerPrefix": "the 'provider::model' form is the probe input that an earlier clearance file clears; the comparator has no provider prefix and sends the string whole, while Ryuzi splits it (an earlier clearance file). That difference is an earlier ticket's ruling, not decided here",
       "settingsPath": "the comparator reads .claude\\settings.json; Ryuzi reads .ryuzi\\settings.json (ADR 0005)"
     }
   },

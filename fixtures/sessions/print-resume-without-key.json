@@ -289,5 +289,5 @@
     "stdoutLength counts characters including LF in the original stream. stdoutHead60 gives the first 60 characters after normalizing the home path in cwd to {home}. Duration values are observations only.",
     "Record, message and block indexes are zero-based. Request numbers start at 1 per mock. Lengths count Unicode characters before path substitution unless marked otherwise. Omitted descriptions, system and reminder texts contain no case markers."
   ],
-  "coverage": "C06:22. One run each of nokey-res-0-seed, nokey-res-1-text, nokey-res-2-json, nokey-res-3-stream, nokey-res-4-id and nokey-res-5-next. One dependent sequence. All four empty-key launches refused locally and appended 14 records each. No independent repeat. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
+  "coverage": "F06. One run each of nokey-res-0-seed, nokey-res-1-text, nokey-res-2-json, nokey-res-3-stream, nokey-res-4-id and nokey-res-5-next. One dependent sequence. All four empty-key launches refused locally and appended 14 records each. No independent repeat. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
 }

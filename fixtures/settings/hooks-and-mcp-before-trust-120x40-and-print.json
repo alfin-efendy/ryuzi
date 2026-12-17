@@ -433,7 +433,7 @@
     "undecided": {
       "productName": "the dialogs name the comparator ('Claude Code didn't start because this folder isn't trusted.', 'Run claude again …'); Ryuzi's wording follows its identity rules",
       "settingsPaths": "the comparator reads .claude/settings.json and .mcp.json and writes the MCP choice to .claude/settings.local.json; Ryuzi's project files are under .ryuzi (ADR 0005)",
-      "untrustedPrint": "whether Ryuzi also runs an untrusted project's hooks and starts its .mcp.json servers in print mode is not decided; ADR 0006 covers only settings that change a request's destination or credentials. The assignment named P28 and P31; hook invocations are P30's slice"
+      "untrustedPrint": "whether Ryuzi also runs an untrusted project's hooks and starts its .mcp.json servers in print mode is not decided; ADR 0006 covers only settings that change a request's destination or credentials. The assignment named an earlier tickets; hook invocations are an earlier ticket's slice"
     }
   },
   "remeasure": [

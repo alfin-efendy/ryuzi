@@ -496,7 +496,7 @@
     },
     "undecided": {
       "pluginFormat": "as in fixtures/extensions/plugin-dir-print.json",
-      "marketplace": "the official marketplace 'anthropic-plugin-directory' (shown as Anthropic Directory) and the built-in plugin catalog are the vendor's; Ryuzi's counterpart is not decided (raised in ticket C10)"
+      "marketplace": "the official marketplace 'anthropic-plugin-directory' (shown as Anthropic Directory) and the built-in plugin catalog are the vendor's; Ryuzi's counterpart is not decided (raised in the F10 characterization)"
     }
   },
   "normalizations": [

@@ -170,7 +170,7 @@
       "input": {
         "keys": ["Ctrl+C"]
       },
-      "gap": "written 0.38-0.39 s after the first Ctrl+C in every run (harness input log). The exit depends on this gap: a second press exits only within the double-press window that the first press opens. Static reading gives 800 ms (chunk-9s2a9ah9.js); then the hint is cleared, and a later press arms the window again instead of exiting. Only this gap was run here. C02 measures the window in fixtures/terminal/exit-paths.json timedEffects.ctrlCHint, in the version integrated on main; this branch's base predates it",
+      "gap": "written 0.38-0.39 s after the first Ctrl+C in every run (harness input log). The exit depends on this gap: a second press exits only within the double-press window that the first press opens. Static reading gives 800 ms (chunk-9s2a9ah9.js); then the hint is cleared, and a later press arms the window again instead of exiting. Only this gap was run here. F02 measures the window in fixtures/terminal/exit-paths.json timedEffects.ctrlCHint, in the version integrated on main; this branch's base predates it",
       "exitCode": 0,
       "buffer": "main",
       "cursorVisible": true,

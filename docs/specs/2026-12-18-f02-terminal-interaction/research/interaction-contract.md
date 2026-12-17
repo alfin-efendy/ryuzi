@@ -1,6 +1,6 @@
 # Interaction contract
 
-This is a behavioral design, not a screenshot specification. The [product design](../../../plans/001-product-design.md) owns state and policy; terminal measurements will fix exact geometry, colors, text, shortcuts and timing. A candidate command descriptor distinguishes classic and fullscreen rendering. Do not assume one alternate-screen widget tree can reproduce both.
+This is a behavioral design, not a screenshot specification. The product design owns state and policy; terminal measurements will fix exact geometry, colors, text, shortcuts and timing. A candidate command descriptor distinguishes classic and fullscreen rendering. Do not assume one alternate-screen widget tree can reproduce both.
 
 ## Screen regions
 
@@ -19,7 +19,7 @@ This is a behavioral design, not a screenshot specification. The [product design
 | Terminal lifecycle | Launch, resize during a selector, cancel and exit at two fixed terminal sizes | Cell grid, style, focus, cursor and shell scrollback after exit |
 | Composer | Type a multiline prompt with wide characters, paste text, open/dismiss completion, edit again | Unsubmitted draft and cursor position as well as visible rows |
 | Turn | Release two provider chunks on separate ticks; interrupt a second turn | Intermediate frames, one final reply, cleanup, no late delta on the next turn |
-| Destination | Execute the [multi-provider scenario](../../../../.scratch/multi-provider-chat/spec.md); repeat after access loss and with a duplicate bare ID | Inspect payloads at the Provider seam. Login, selection and consent make no chat request; a helper cannot be the first transfer after consent. |
+| Destination | Execute the multi-provider scenario; repeat after access loss and with a duplicate bare ID | Inspect payloads at the Provider seam. Login, selection and consent make no chat request; a helper cannot be the first transfer after consent. |
 | Detached task | Detach, close the client, reach an approval, reattach with an output cursor, then deny or stop | Task survives client exit, no second writer or duplicated output, and no effect while approval is pending. |
 | Action | Request a change to a disposable file; deny it, then approve a separate reviewed change | Preview, disk content before/after, action result, Conversation History and policy decision |
 | Recovery | Persist, terminate mid-turn, reopen, fork and restore a checkpoint | Correct Session, valid history prefix, unchanged parent and no repeated external effect |

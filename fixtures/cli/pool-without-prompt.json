@@ -31,10 +31,10 @@
     "credentialStore": "no Windows Credential Manager target added or removed"
   },
   "staticReading": "--pool is an alias of --environment and is checked first for the ccpool_ form (otherwise the 'expects a self-hosted environment id' message of hidden-options.json). The hosted launch then joins the prompt argument and stdin and, when the result trimmed is empty, writes the message with the prefix and flag name of a pool launch ('--environment', with no prefix) and exits 1. The message names --environment, not --pool.",
-  "identity": "The message names no vendor span. Ryuzi has no hosted launch (ADR 0022 governs the hidden options' wording); this records the comparator's check order for P01, which cites it.",
+  "identity": "The message names no vendor span. Ryuzi has no hosted launch (ADR 0022 governs the hidden options' wording); this records the comparator's check order for an earlier ticket, which cites it.",
   "negativePath": "A value without the ccpool_ prefix: fixtures/cli/hidden-options.json. A prompt with a held stdin pipe: fixtures/cli/prompt-argument-with-held-stdin.json.",
   "normalizations": [
     "{ms} in the backup file name is a millisecond timestamp. Profile entries are the comparator's own layout; claude/ is compared as Ryuzi's empty ryuzi/ (ADR 0019)."
   ],
-  "coverage": "Three stdin contents, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings. The runs ended after 295-1090 ms (not compared). This is the message P01's differentials ae768f8b-7487-4d71-a6e5-aa35ecf3bdf6, 2d659b16-906a-4b36-8d60-5c1cc111b34c and d6a9c714-2c76-4a75-8f99-b8a983dc9d94 recorded. Not covered: --environment ccpool_x itself, stdout to a terminal, and stdin at a terminal."
+  "coverage": "Three stdin contents, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings. The runs ended after 295-1090 ms (not compared). This is the message an earlier ticket's differentials ae768f8b-7487-4d71-a6e5-aa35ecf3bdf6, 2d659b16-906a-4b36-8d60-5c1cc111b34c and d6a9c714-2c76-4a75-8f99-b8a983dc9d94 recorded. Not covered: --environment ccpool_x itself, stdout to a terminal, and stdin at a terminal."
 }

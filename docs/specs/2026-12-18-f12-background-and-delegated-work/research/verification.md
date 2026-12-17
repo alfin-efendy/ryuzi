@@ -90,4 +90,4 @@ Items this family leaves to another family, or that sit in another family's list
 
 ## Result
 
-After the fixes, `spec.mjs check` reports 0 errors and 0 warnings, and `make docs-check` reports for this folder only the ticket cells that wait for ticket 36 and the old id C12 in `research/register.md`, which ticket 40 replaces.
+After the fixes, `spec.mjs check` reports 0 errors and 0 warnings, and `make docs-check` reports for this folder only the ticket cells that wait for ticket 36 and the old ticket ids in `research/register.md`, which ticket 40 replaces.

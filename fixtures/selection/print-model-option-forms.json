@@ -41,7 +41,7 @@
       "argv": ["-p", "--model"],
       "stdinUtf8": "Reply with one line.\n",
       "expected": "the bytes, status and empty directories of the case above",
-      "note": "the parser fails before stdin is read; this is P05's differential case m05-model-missing"
+      "note": "the parser fails before stdin is read; this is an earlier ticket's differential case m05-model-missing"
     },
     {
       "name": "--model before -p, the prompt on stdin",
@@ -134,5 +134,5 @@
     "Only the request fields listed are compared; the system prompt, tool definitions and reminders are bundled assets.",
     "The file-watch probe under claude/ is transient (ADR 0015)."
   ],
-  "coverage": "Five argument lists, twice each in fresh profiles; the runs agreed on stdout (after the normalizations), stderr, exit status, every request's model, stream flag, tool names, max_tokens, thinking, output_config, anthropic-beta and last user text, the directory listings, the session file's record types, the proxy log and the credential check. These are the cases P05's differential 8072996c-b690-481a-8cd6-658132f34b57 cites (m03 to m06); its comparator side had the same status and stderr, and the same stdout for the text cases (the JSON case was not compared field by field). Not covered: --model repeated, --model= with a value, and --model after the prompt argument with stdin text as well."
+  "coverage": "Five argument lists, twice each in fresh profiles; the runs agreed on stdout (after the normalizations), stderr, exit status, every request's model, stream flag, tool names, max_tokens, thinking, output_config, anthropic-beta and last user text, the directory listings, the session file's record types, the proxy log and the credential check. These are the cases an earlier ticket's differential 8072996c-b690-481a-8cd6-658132f34b57 cites (m03 to m06); its comparator side had the same status and stderr, and the same stdout for the text cases (the JSON case was not compared field by field). Not covered: --model repeated, --model= with a value, and --model after the prompt argument with stdin text as well."
 }

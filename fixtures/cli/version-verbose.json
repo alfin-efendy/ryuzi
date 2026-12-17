@@ -55,7 +55,7 @@
         "line": 2,
         "span": "Commit: 880a43ce831a9c306f0191847d8afc895dd017e8\n",
         "template": "Commit: {buildCommit}\n, where {buildCommit} would be the full 40-character lowercase hexadecimal commit the build was made from",
-        "reason": "The comparator prints the commit its build records. No accepted decision (ADR 0001, or the open decisions D1-D9 of .scratch/full-product/waves/w1.md) says whether or how a Ryuzi build records its commit, and static reading says a build that records none prints no commit line. The line needs an owner decision and is not a settled contract until then."
+        "reason": "The comparator prints the commit its build records. No accepted decision (ADR 0001, or the open decisions D1-D9 of the first wave's notes) says whether or how a Ryuzi build records its commit, and static reading says a build that records none prints no commit line. The line needs an owner decision and is not a settled contract until then."
       }
     ],
     "fixed": [

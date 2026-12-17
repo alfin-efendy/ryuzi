@@ -299,7 +299,7 @@
       "profileDirectory": "plugins/data/ lies in Ryuzi's profile (ADR 0004)"
     },
     "undecided": {
-      "pluginFormat": "the manifest path .claude-plugin/plugin.json, the hooks/hooks.json, commands/ and skills/ layout, the inline source label <name>@inline, the inline[0] error key and the built-in plugin names (cc-plugin-*) are the comparator's plugin format and catalog; whether Ryuzi reads the same layout, a .ryuzi-plugin/ counterpart or both is not decided (raised in ticket C10)",
+      "pluginFormat": "the manifest path .claude-plugin/plugin.json, the hooks/hooks.json, commands/ and skills/ layout, the inline source label <name>@inline, the inline[0] error key and the built-in plugin names (cc-plugin-*) are the comparator's plugin format and catalog; whether Ryuzi reads the same layout, a .ryuzi-plugin/ counterpart or both is not decided (raised in the F10 characterization)",
       "flag": "--plugin-dir is the comparator's option name"
     }
   },

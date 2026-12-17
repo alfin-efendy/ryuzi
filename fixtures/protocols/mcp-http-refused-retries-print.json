@@ -7,7 +7,7 @@
   "host": "none: print with closed stdin and piped stdout and stderr",
   "comparator": "Claude Code 2.1.337, pinned binary (SHA-256 prefix 22c67de30d21ccd5)",
   "conditions": [
-    "C11:19, measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, app data, temporary directory and trusted workspace. HOME and USERPROFILE are {home}, TEMP and TMP are {home}\\temp and the working directory is {ws}. No keys were sent.",
+    "F11, measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, app data, temporary directory and trusted workspace. HOME and USERPROFILE are {home}, TEMP and TMP are {home}\\temp and the working directory is {ws}. No keys were sent.",
     "The backup of {profile}\\.claude.json holds only the workspace's projects entry {\"hasTrustDialogAccepted\":true}. The user settings file {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. No local settings were supplied.",
     "The offline harness uses a dummy key, the loopback mock, a dead proxy and a Git SSH stub. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
     "Before each launch the driver binds a fresh loopback port, releases it and leaves it without a listener. It writes the case's config to {ws}\\mcp.json. The debug file is one directory above the workspace.",
@@ -107,7 +107,7 @@
       "From request 1 the idle run's first retry starts at 251 ms. The early tool reply spans 6 to 8 ms and its stdout record is at 9 ms. The late reply spans 1256 to 1258 ms and its stdout record is at 1259 ms. The Unknown tool lines are at 381 and 1939 ms respectively. Request 2 arrives at 399 and 1959 ms.",
       "The mock request arrivals and first events are within 7 ms of the corresponding [API REQUEST] and Stream started lines in the debug log."
     ],
-    "timing": "Times in each case are milliseconds from the first HTTP failure line (the first ECONNREFUSED), except where measured from the first request or compared with idle. Transport starts run from start-up through retry 3. Each refusal group gives the four line times in log order. Debug lines start at 1. Replies span the first mock event through the response record. C11-a.json reports calibrating mock tMs from file creation time and checking it against the final record and modification time (within 1.3 ms). Only event order is compared."
+    "timing": "Times in each case are milliseconds from the first HTTP failure line (the first ECONNREFUSED), except where measured from the first request or compared with idle. Transport starts run from start-up through retry 3. Each refusal group gives the four line times in log order. Debug lines start at 1. Replies span the first mock event through the response record. F11-a.json reports calibrating mock tMs from file creation time and checking it against the final record and modification time (within 1.3 ms). Only event order is compared."
   },
   "expected": {
     "rule": "Direct HTTP ECONNREFUSED follows the start-up schedule in fixtures/protocols/mcp-https-connect-403-print.json $.retrySchedule.rule and fixtures/protocols/mcp-http-proxy-407-print.json $.retrySchedule.rule. Neither call added an attempt. The early tool error followed retry 1 and the late error followed retry 2. This qualifies the attribution of a further attempt to the call in fixtures/protocols/mcp-http-faults-print.json $.cases[0].expect.call, $.cases[0].expect.mcpLog and $.expected.rule.",

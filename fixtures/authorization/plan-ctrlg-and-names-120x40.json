@@ -153,7 +153,7 @@
   "identity": {
     "substitutions": ["{assistantName} in 'Approved Claude's plan' and 'Rejected Claude's plan:' becomes Ryuzi's (ADR 0025, ADR 0003)."],
     "decided": {
-      "planFile": "ADR 0041 (D39): the plan file lives in plans\\ under Ryuzi's profile and is named by the comparator's rule (a slug of the first prompt, then random words); the ctrl+g row opens P03's editor on it, named by P03's editor rules"
+      "planFile": "ADR 0041 (D39): the plan file lives in plans\\ under Ryuzi's profile and is named by the comparator's rule (a slug of the first prompt, then random words); the ctrl+g row opens an earlier ticket's editor on it, named by an earlier ticket's editor rules"
     },
     "undecided": {
       "noAutoBranch": "as authorization/plan-dialog-no-auto-120x40.json",

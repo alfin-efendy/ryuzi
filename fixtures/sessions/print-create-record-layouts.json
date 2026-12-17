@@ -161,5 +161,5 @@
     "{sessionId} is fresh per run. UUID references use zero-based record indexes. Counts and positions are observations, including the early leafUuid values.",
     "Record, message and block indexes are zero-based. Request numbers start at 1 per mock. Lengths count Unicode characters before path substitution unless marked otherwise. Omitted descriptions, system and reminder texts contain no case markers."
   ],
-  "coverage": "C06:19. Sixteen independent runs agreed on exit, result fields, one request per run and its marker positions, session identity and the parentUuid chain rule. Five type sequences occurred. The two runs with the extra records before api-request-shape differed on the first leafUuid. The sample does not establish what determines the layout or the leaf choice. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
+  "coverage": "F06. Sixteen independent runs agreed on exit, result fields, one request per run and its marker positions, session identity and the parentUuid chain rule. Five type sequences occurred. The two runs with the extra records before api-request-shape differed on the first leafUuid. The sample does not establish what determines the layout or the leaf choice. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
 }

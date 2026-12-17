@@ -353,5 +353,5 @@
     "The installed file uses two-space indentation and ends at the closing brace. Paths in decoded records use backslashes. The workspace key in .claude.json uses forward slashes.",
     "Seed paths under {home} and {profileDir} use forward slashes as file labels. The known marketplace and installed plugin records store absolute Windows paths."
   ],
-  "coverage": "C10 items 25 and 27. One run per variant of inline-enable-record (user, project, local, none), local-enable-record (local, control) and untrusted-project-record (user-on, user-off). Eight fresh launches, each with a single request, empty stderr and exit 0. No variant was repeated. No explicit user false was measured in the untrusted pair."
+  "coverage": "F10. One run per variant of inline-enable-record (user, project, local, none), local-enable-record (local, control) and untrusted-project-record (user-on, user-off). Eight fresh launches, each with a single request, empty stderr and exit 0. No variant was repeated. No explicit user false was measured in the untrusted pair."
 }

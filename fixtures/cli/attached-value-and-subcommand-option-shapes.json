@@ -39,7 +39,7 @@
         "stderrUtf8": "",
         "exitCode": 0
       },
-      "note": "the combined short flags are split and -v, the version option, prints and exits before -x is read; the unknown -x is never reported. This is the comparator's result; P01's clearances pin Ryuzi's result for -vx as non-successful, so this is a recorded difference, not a target"
+      "note": "the combined short flags are split and -v, the version option, prints and exits before -x is read; the unknown -x is never reported. This is the comparator's result; an earlier ticket's clearances pin Ryuzi's result for -vx as non-successful, so this is a recorded difference, not a target"
     },
     {
       "argv": ["mcp", "--verison"],
@@ -59,9 +59,9 @@
   },
   "staticReading": "The root command's option parser reports an unknown long option with a suggestion drawn from the command's own options, checks an option's value against its choices whether attached or separate, and splits combined short flags. The version option's handler writes the version line and exits as soon as it is parsed. mcp is a subcommand with positional options enabled, so its options are parsed by its own command.",
   "identity": "'(Claude Code)' in the version line is the comparator's product name; root-version.json gives Ryuzi's form '{packageVersion} (Ryuzi)'. The other messages name no product.",
-  "pinned": "P01-uncleared-boundaries.json pins these four argument lists as non-successful in Ryuzi: a nonzero status, nothing on stdout and no entries. The comparator agrees for three of them and differs for -vx, where it prints the version and exits 0.",
+  "pinned": "an earlier clearance file pins these four argument lists as non-successful in Ryuzi: a nonzero status, nothing on stdout and no entries. The comparator agrees for three of them and differs for -vx, where it prints the version and exits 0.",
   "normalizations": [
     "{packageVersion} is the version under test; the comparator printed 2.1.337."
   ],
-  "coverage": "Four argument lists, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings, which stayed empty. These are the results P01's differentials recorded, last in d6a9c714-2c76-4a75-8f99-b8a983dc9d94. Not covered: -xv (the unknown flag first), --verbose= with an empty value, and other subcommands' unknown options."
+  "coverage": "Four argument lists, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings, which stayed empty. These are the results an earlier ticket's differentials recorded, last in d6a9c714-2c76-4a75-8f99-b8a983dc9d94. Not covered: -xv (the unknown flag first), --verbose= with an empty value, and other subcommands' unknown options."
 }

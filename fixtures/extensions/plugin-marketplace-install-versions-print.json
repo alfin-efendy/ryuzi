@@ -599,5 +599,5 @@
     "CLI line numbers start at 1. Lengths exclude LF. rawLen counts captured characters and len and zero-based offsets use the measurement’s five-character run placeholder, written {run} here. Expand {ws} to {run}\\ws for those counts. Keep separators, including a final backslash.",
     "A null updateSuffix means the line ended without one. A null scopeFlag means the command had no --scope option. The Git commit is a fixed local input, so its hash is retained."
   ],
-  "coverage": "C10:33 and C10:34. One run each of five version transitions, three plain-directory inputs, one Git fallback and four empty or space inputs. No independent repeats. Each transition compares two launches within the same run. The suffix was observed on four of those second launches. Running the suggested update command and testing other Git states are outside this measurement."
+  "coverage": "F10. One run each of five version transitions, three plain-directory inputs, one Git fallback and four empty or space inputs. No independent repeats. Each transition compares two launches within the same run. The suffix was observed on four of those second launches. Running the suggested update command and testing other Git states are outside this measurement."
 }

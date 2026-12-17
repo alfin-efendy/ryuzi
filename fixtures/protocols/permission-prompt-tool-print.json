@@ -11,7 +11,7 @@
     "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there",
     "the peer is tools/mcp-peer as stdio server 'peer' with --tools echo,approve --decision <decision>. approve answers one text block holding the JSON text of its decision",
     "the mock (tools/mock-provider --queue-events queue-1.sse) answers the first request with a six-event tool_use turn: id toolu_c11_bash01, name Bash, input {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}. Later requests get 'Mock reply.'",
-    "C08 entry 1 (authorization/bash-default-deny-print.json) is the same call without --permission-prompt-tool: denied as needing approval"
+    "F08 (authorization/bash-default-deny-print.json) is the same call without --permission-prompt-tool: denied as needing approval"
   ],
   "provider": {
     "tool": "tools/mock-provider",
@@ -126,7 +126,7 @@
   "expected": {
     "rule": "--permission-prompt-tool names an MCP tool that answers each permission question print mode would otherwise deny. The comparator calls it with {tool_name, input, tool_use_id} and reads one text block holding JSON: behavior allow runs the call (as a temporary user decision), behavior deny gives the message as an error tool_result and lists the call in permission_denials, and anything else is an invalid result, treated as a denial. A rule that already allows the call is applied without asking. A missing MCP tool is discovered at the first question and ends the run with exit 1.",
     "toolsOffered": ["Agent", "AskUserQuestion", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
-    "toolsOfferedNote": "with a prompt tool, AskUserQuestion is added to the 14 tools of C08's print requests. system/init also adds AskUserQuestion, EnterPlanMode and ExitPlanMode, and drops the prompt tool itself (mcp__peer__approve) from its list while it exists",
+    "toolsOfferedNote": "with a prompt tool, AskUserQuestion is added to the 14 tools of F08's print requests. system/init also adds AskUserQuestion, EnterPlanMode and ExitPlanMode, and drops the prompt tool itself (mcp__peer__approve) from its list while it exists",
     "promptToolOffered": "while mcp__peer__approve is the prompt tool, it is not in the model's deferred-tool list and mcp__peer__echo is; when the prompt tool names a missing MCP tool or Bash, both peer tools are listed",
     "credentialManager": "no target added or removed",
     "network": "no connection beyond loopback; none to the proxy logger",

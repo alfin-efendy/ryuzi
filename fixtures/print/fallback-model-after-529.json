@@ -79,7 +79,7 @@
     "credentialStore": "no Windows Credential Manager target added or removed"
   },
   "staticReading": "The bundle switches to the fallback model after three consecutive 529s on the main model (its consecutive-overload limit is 3) when a different fallback model is set; --fallback-model also accepts a comma-separated list.",
-  "multiProvider": "P10 requires that Ryuzi report a fallback instead of rerouting silently, and that it not offer an unsupported option as applied. The comparator's switch is silent on stdout and stderr in print mode and visible only in the session file and the JSON result's modelUsage. Its model names and the context-window text come from its built-in catalog; Ryuzi's fallback, if any, goes to a Provider and model of its own catalog (ADR 0001).",
+  "multiProvider": "An earlier ticket requires that Ryuzi report a fallback instead of rerouting silently, and that it not offer an unsupported option as applied. The comparator's switch is silent on stdout and stderr in print mode and visible only in the session file and the JSON result's modelUsage. Its model names and the context-window text come from its built-in catalog; Ryuzi's fallback, if any, goes to a Provider and model of its own catalog (ADR 0001).",
   "identity": "'Sonnet 4.6' and 'Opus 5.5' in the session record are the comparator's catalog display names. 'check your inference gateway' names no product.",
   "normalizations": [
     "{dummyKey} and {mockPort} are per run; JSON timing fields, session_id and uuid as in fixtures/print/json-result.json. The dash in the error text is U+2014.",

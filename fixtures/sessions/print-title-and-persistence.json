@@ -232,5 +232,5 @@
     "{S1} and {S2} name the two seed sessions. {S3} is the session reported by the nonpersistent launch. Recorded filenames are relative to {profile}/projects/{projectKey}/.",
     "Record, message and block indexes are zero-based. Request numbers start at 1 per mock. Lengths count Unicode characters before path substitution unless marked otherwise. Omitted descriptions, system and reminder texts contain no case markers."
   ],
-  "coverage": "C06:18. One run each of title-seed (two launches), title-resume-existing, title-resume-unnamed and title-ephemeral. One five-launch sequence, with no repeat for agreement. No lookup of TITLE_RENAMED after the rename was measured. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
+  "coverage": "F06. One run each of title-seed (two launches), title-resume-existing, title-resume-unnamed and title-ephemeral. One five-launch sequence, with no repeat for agreement. No lookup of TITLE_RENAMED after the rename was measured. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
 }

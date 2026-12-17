@@ -87,7 +87,7 @@
     "result": "'Bravo reply.'; num_turns 2; the Edit ran: notes.txt is 'line one\\nline 2 edited\\nline three\\n'",
     "files": "the profile has no file-history folder after the run",
     "sessionFile": "31 records, none of type file-history-snapshot or file-history-delta",
-    "confirms": "the clearance P22.json statement that print mode keeps no file-history backup"
+    "confirms": "the clearance an earlier clearance file statement that print mode keeps no file-history backup"
   },
   "layout": {
     "folder": "{profile}/file-history/{sessionId}/, created with the first backup file; a session that never edits a file has none",
@@ -139,7 +139,7 @@
   "identity": {
     "substitute": [],
     "undecided": {
-      "fileHistory": "the folder name file-history, its place under the comparator's profile directory and the '{hash}@v{n}' names are the comparator's layout; where Ryuzi keeps backups and whether it reads the comparator's is open (clearance P22.json, identity.undecided.fileHistory)",
+      "fileHistory": "the folder name file-history, its place under the comparator's profile directory and the '{hash}@v{n}' names are the comparator's layout; where Ryuzi keeps backups and whether it reads the comparator's is open (clearance an earlier clearance file, identity.undecided.fileHistory)",
       "recordTypes": "file-history-snapshot and file-history-delta are the comparator's transcript record types; Ryuzi's journal records for the same facts are not decided here"
     }
   },

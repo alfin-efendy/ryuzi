@@ -98,8 +98,8 @@
   "identity": {
     "undecided": {
       "toolResultText": "the not-granted text names the comparator ('Claude requested …'); Ryuzi's wording follows its identity rules",
-      "dotlessHosts": "whether Ryuzi refuses hosts without a dot after an allow, as the comparator does, is a decision for P25",
-      "httpUpgrade": "whether Ryuzi upgrades http:// to https:// on the same port, as the comparator does, is a decision for P25"
+      "dotlessHosts": "whether Ryuzi refuses hosts without a dot after an allow, as the comparator does, is a decision for an earlier ticket",
+      "httpUpgrade": "whether Ryuzi upgrades http:// to https:// on the same port, as the comparator does, is a decision for an earlier ticket"
     }
   },
   "normalizations": [

@@ -127,7 +127,7 @@
           "terminal": "nothing is restored: the alternate screen, mouse modes, bracketed paste, kitty keyboard flags, modifyOtherKeys and the hidden cursor all stay set. The main screen under the alternate screen keeps the 45 shell lines. The wrapping cmd.exe is killed with the program, so no shell prompt follows",
           "files": "no compared file changes"
         },
-        "leftoversObserved": "ADR 0015 leaves to P03 whether these are compared: .claude.json keeps fullscreenBootPending[{pid}] = {startedAt, version, host, platform} for the killed process, and its sessions/{pid}.json and sessions/{pid}.{hash}.key remain",
+        "leftoversObserved": "ADR 0015 leaves to an earlier ticket whether these are compared: .claude.json keeps fullscreenBootPending[{pid}] = {startedAt, version, host, platform} for the killed process, and its sessions/{pid}.json and sessions/{pid}.{hash}.key remain",
         "observed": "the text was written 2.62 and 2.63 s after the composer's first frame; the termination was issued 3 and 4 ms after that write and the process had exited 24 ms later, before the text was drawn" }
       ]
     },

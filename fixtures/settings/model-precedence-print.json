@@ -137,6 +137,6 @@
       }
     },
     "negativePath": "No case fails or warns. An empty --model was not measured here.",
-    "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout, stderr, exit status, the request's model, tool count, identity headers and last user text, the settings files, the projects entry, the home excludes file and every directory entry added. Not measured: an empty user model alone, a model value that is only whitespace or null, an empty model over a user model with ANTHROPIC_MODEL set (P05's s18), and untrusted workspaces."
+    "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout, stderr, exit status, the request's model, tool count, identity headers and last user text, the settings files, the projects entry, the home excludes file and every directory entry added. Not measured: an empty user model alone, a model value that is only whitespace or null, an empty model over a user model with ANTHROPIC_MODEL set (an earlier ticket's s18), and untrusted workspaces."
   }
 }

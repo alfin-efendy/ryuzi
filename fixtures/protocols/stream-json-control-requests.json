@@ -17,7 +17,7 @@
     "a scripted client writes one JSON line at a time, each ending with LF. After a control_request it waits for the control_response with the same request_id; after a user message it reads for 0.3 s. Every stdin, stdout and stderr line is timestamped on one clock",
     "user messages are {\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":<text>},\"parent_tool_use_id\":null,\"session_id\":\"\"}",
     "held cases: the mock runs with --manual-ticks --target-model claude-opus-5-5 --respond reply:Hello world. The first reply's seven events are released only by the client's ticks; later replies are 'Mock reply.' (released by a tick of 7)",
-    "Write and Bash cases: the mock runs with one --queue-events script, a six-event tool_use turn (Write of {ws}\\note.txt with 'c11 note\\n', or the Bash call mkdir marker of C08), and answers later requests with 'Mock reply.'"
+    "Write and Bash cases: the mock runs with one --queue-events script, a six-event tool_use turn (Write of {ws}\\note.txt with 'c11 note\\n', or the Bash call mkdir marker of F08), and answers later requests with 'Mock reply.'"
   ],
   "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
   "stdinUtf8": "the lines of each case",

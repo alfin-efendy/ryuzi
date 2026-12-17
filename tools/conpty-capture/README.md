@@ -1,6 +1,6 @@
 # conpty-capture
 
-`conpty-capture` is the shared Windows pseudo-console harness for terminal characterization (C02). It runs a program unchanged under a fixed-size ConPTY, drives it with scripted input, and records what a terminal would show after each step. It runs the comparator and a Ryuzi binary with the same scenario file.
+`conpty-capture` is the shared Windows pseudo-console harness for terminal characterization. It runs a program unchanged under a fixed-size ConPTY, drives it with scripted input, and records what a terminal would show after each step. It runs the comparator and a Ryuzi binary with the same scenario file.
 
 REA's process capture is not used. On Windows it reports `capability_unavailable` because its adapter does not yet verify descendant cleanup.
 

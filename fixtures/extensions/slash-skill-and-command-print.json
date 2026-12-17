@@ -284,7 +284,7 @@
       "projectPaths": ".claude/skills/ and .claude/commands/ become .ryuzi/skills/ and .ryuzi/commands/ (ADR 0005)"
     },
     "undecided": {
-      "providerText": "the command-message, command-name and command-args tags, the base-directory line and the --disable-slash-commands reminder are provider-facing text; whether Ryuzi sends the same text is not decided (raised in ticket C10)",
+      "providerText": "the command-message, command-name and command-args tags, the base-directory line and the --disable-slash-commands reminder are provider-facing text; whether Ryuzi sends the same text is not decided (raised in the F10 characterization)",
       "attribution": "the attribution reminder as in every print request"
     }
   },

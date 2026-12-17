@@ -76,7 +76,7 @@
     }
   ],
   "static": "not located for the choice of Session; observed, not read: print -c continues the working directory's only Session although its records carry entrypoint 'cli' (print appends 'sdk-cli'). The removal message is rendered from the deferred_tools_delta and agent_listing_delta attachments the reopen stores",
-  "decisions": "P13's queue (ticket 27): whether print -c and --resume continue a Session made in the shell, and the request history they send",
+  "decisions": "An earlier ticket's queue (ticket 27): whether print -c and --resume continue a Session made in the shell, and the request history they send",
   "normalizations": [
     "Substitute {S1}, {keyA}, {profile}, {mockPort}, the dummy key and the workspace path.",
     "Compare each request message's role, content form, blocks and cache_control, and the removal message byte for byte; the reminder and the environment block's prose are not compared.",

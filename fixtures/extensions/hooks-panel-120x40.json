@@ -409,7 +409,7 @@
       "branding": "'ask Claude' names the assistant and the header follows Ryuzi's identity (ADR 0001, ADR 0003)"
     },
     "undecided": {
-      "hookEvents": "the event names and their descriptions are the comparator's hook vocabulary (raised in ticket C10)",
+      "hookEvents": "the event names and their descriptions are the comparator's hook vocabulary (raised in the F10 characterization)",
       "docsLink": "the 'Learn more' target is the vendor's documentation"
     }
   },

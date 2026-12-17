@@ -347,7 +347,7 @@
       "branding": "'restart Claude Code', the header and 'Claude' in the Built-in descriptions follow Ryuzi's identity (ADR 0001, ADR 0003)"
     },
     "undecided": {
-      "marketplace": "the official marketplace 'anthropic-plugin-directory' (Anthropic Directory), the hosts it is fetched from and the ten built-in plugins are the vendor's catalog; whether Ryuzi has a default marketplace or built-in plugins is not decided (raised in ticket C10)"
+      "marketplace": "the official marketplace 'anthropic-plugin-directory' (Anthropic Directory), the hosts it is fetched from and the ten built-in plugins are the vendor's catalog; whether Ryuzi has a default marketplace or built-in plugins is not decided (raised in the F10 characterization)"
     }
   },
   "normalizations": [

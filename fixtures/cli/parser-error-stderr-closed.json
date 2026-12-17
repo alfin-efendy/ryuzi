@@ -81,7 +81,7 @@
       "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
     }
   },
-  "staticReading": "The parser writes `error: <message>` and LF to stderr in one write and then exits with status 1 at once. Nothing waits for the write or checks it, so a stderr without a reader changes neither the status nor the other streams. The P01 Standards review reported that Ryuzi instead panics and exits 101 here (wave 3 report).",
+  "staticReading": "The parser writes `error: <message>` and LF to stderr in one write and then exits with status 1 at once. Nothing waits for the write or checks it, so a stderr without a reader changes neither the status nor the other streams. The an earlier ticket Standards review reported that Ryuzi instead panics and exits 101 here (wave 3 report).",
   "normalizations": [
     "Times are not compared; lifetime states only the order observed.",
     "processes.created counts every process in the job; with a console of the process's own the console host also joins (fixtures/cli/help-reader-closes-early.json)."

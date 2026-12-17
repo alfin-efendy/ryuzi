@@ -75,7 +75,7 @@
   "identity": "ADR 0022 settles Ryuzi's wording: 'an approved Anthropic endpoint' becomes 'an approved hosted endpoint' and \"Anthropic's backend\" becomes 'the hosted backend', in every reason. Every other word, the stream, the status and the entries stay as measured; the expected stderr here is the comparator's. A use that passes every check reports `Error: --sdk-url is not available in Ryuzi.` (ADR 0022; not measured).",
   "normalizations": [
     "{loggerPort} is the refusing logger's port, the node's assigned port (19150 in these runs). {ms} in a backup file name is a millisecond timestamp.",
-    "Profile entries and keys are the comparator's own layout under its configuration directory; they are recorded, not prescribed. P01-hidden-options.json clears these checks with Ryuzi writing nothing to its profile.",
+    "Profile entries and keys are the comparator's own layout under its configuration directory; they are recorded, not prescribed. an earlier clearance file clears these checks with Ryuzi writing nothing to its profile.",
     "Times are not compared."
   ],
   "coverage": "Four refused values and two different occurrences, twice each in fresh profiles. With fixtures/cli/hidden-options.json (ws://127.0.0.1) this covers the four reasons a loopback or malformed value can get. Not covered: the approved hosts and their scheme reason, a repeated identical value, values with quotes, backslashes or spaces, and stderr closed."

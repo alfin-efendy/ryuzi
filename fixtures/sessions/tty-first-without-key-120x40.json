@@ -189,5 +189,5 @@
     "Rows and cursor coordinates are zero-based. Ignore trailing spaces. The referenced refusal row has a space and a no-break space after ⎿. The composer uses a no-break space after ❯. {verb} and {clock} replace the completion verb and time of day.",
     "Record, message and block indexes are zero-based. Request numbers start at 1 per mock. Lengths count Unicode characters before path substitution unless marked otherwise. Omitted descriptions, system and reminder texts contain no case markers."
   ],
-  "coverage": "C06:22. One run each of tty-nokey-1 and tty-nokey-2-reopen, one two-launch sequence. The restored rows agree with the first refusal. No independent repeat, expiry measurement or interactive --resume by ID. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
+  "coverage": "F06. One run each of tty-nokey-1 and tty-nokey-2-reopen, one two-launch sequence. The restored rows agree with the first refusal. No independent repeat, expiry measurement or interactive --resume by ID. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
 }

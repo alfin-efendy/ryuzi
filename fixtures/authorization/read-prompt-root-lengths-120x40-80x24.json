@@ -9,7 +9,7 @@
   "size": [{ "columns": 120, "rows": 40 }, { "columns": 80, "rows": 24 }],
   "argv": ["--permission-mode", "default"],
   "stdinUtf8": null,
-  "extends": "settings/webfetch-read-ask-prompt-120x40.json (C09): its readOutsidePrompt and readAskRulePrompt, measured there at probe roots up to 93 and 90 characters at 120x40",
+  "extends": "settings/webfetch-read-ask-prompt-120x40.json (F09): its readOutsidePrompt and readAskRulePrompt, measured there at probe roots up to 93 and 90 characters at 120x40",
   "conditions": [
     "the conditions of authorization/grant-update-request-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19120, seeded onboarding and trust, tools/mock-provider --reply ok --target-model claude-opus-5-5 with one --queue-events script per queued turn), with two changes",
     "the probe root {home} is padded with 'x' to the case's length L (characters, counted with the drive letter and colon); it is the home directory and holds the workspace {workspace} = {home}\\ws, {home}\\outside\\notes.txt ('outside line 1' LF) and, for the ask cases, {workspace}\\src\\a.txt ('alpha' LF). {homePosix} is the same path with a lower-case drive letter after a leading '/' in place of 'X:' and forward slashes, also L characters",
@@ -29,9 +29,9 @@
     { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0 }
   ],
   "rules": {
-    "choice2": "Choice 2's label 'Yes, allow reading from {homePosix}/outside during this session' (L + 52 characters) wraps at words in the label column, columns 6 to 118 at 120 columns (113 cells) and 6 to 78 at 80 (73 cells), each further row six cells in (C09's rule 1). A folder longer than the column (L + 8 > 113, from L = 106) is not given a row of its own: it starts on the first row after 'from ' and is broken at column 118, so choice 2 takes two rows again. At 120 columns choice 2 took no fourth row at any length measured (93 to 120): three rows from L = 86 (C09) to 105, two from 106",
+    "choice2": "Choice 2's label 'Yes, allow reading from {homePosix}/outside during this session' (L + 52 characters) wraps at words in the label column, columns 6 to 118 at 120 columns (113 cells) and 6 to 78 at 80 (73 cells), each further row six cells in (F09's rule 1). A folder longer than the column (L + 8 > 113, from L = 106) is not given a row of its own: it starts on the first row after 'from ' and is broken at column 118, so choice 2 takes two rows again. At 120 columns choice 2 took no fourth row at any length measured (93 to 120): three rows from L = 86 (F09) to 105, two from 106",
     "readRow": "The Read row ' Read({path})', with ' · lines {a}-{b}' or ' · from line {a}' when the input has offset and limit or offset alone, is broken after column 118. Its continuation starts in column 1, mid-word. The outside Read ({path} L + 18 characters, row L + 25 cells) wraps from L = 95 and the ask-rule Read ({path} L + 13, row L + 20 cells) from L = 100. Each added row moves the rows above it up by one",
-    "blankRows": "At 120x40 the blank row after ' Read file' and the one before the question are left out once the input summary reaches the columns less 20 (100), and that summary counts offset and limit: 'file_path: \"{path}\"', then ', offset: {a}' and ', limit: {b}' (C09's rule 2, and Ryuzi's permission_rows since 627e923, count file_path alone). Measured: from L = 48 with offset 1 and limit 2 (47 keeps them), from L = 58 with offset 1 (57 keeps them); C09 measured L = 69 for the plain Read. At 80x24 both blank rows are absent at every length measured (28, 29, 33, 34, 41, 42), whatever the summary's length",
+    "blankRows": "At 120x40 the blank row after ' Read file' and the one before the question are left out once the input summary reaches the columns less 20 (100), and that summary counts offset and limit: 'file_path: \"{path}\"', then ', offset: {a}' and ', limit: {b}' (F09's rule 2, and Ryuzi's permission_rows since 627e923, count file_path alone). Measured: from L = 48 with offset 1 and limit 2 (47 keeps them), from L = 58 with offset 1 (57 keeps them); F09 measured L = 69 for the plain Read. At 80x24 both blank rows are absent at every length measured (28, 29, 33, 34, 41, 42), whatever the summary's length",
     "staticReading": "chunk-7efwbsvy.js sets the tool-line box's top and bottom margin to 0 when the text it measures, p1e's summary of the input (each present key among file_path, …, offset, limit written '{key}: {value}' and joined with ', '), is not shorter than the columns less 20. Otherwise it takes the size from chunk-kjvk014p.js ($Ht): 0 when the terminal had fewer than 28 rows when the dialog first rendered (or in a state Xh() reports, not traced), else 1. The 28-row bound is static reading; only 24 and 40 rows were measured. The summary lengths given here were computed with ', ' as the separator; the boundaries measured at 47|48 and 57|58 agree with that"
   },
   "screens": {
@@ -39,7 +39,7 @@
       {
         "L": [93],
         "rows": { "27": "{ruleFullWidth}", "28": " Read file", "29": "{dashedRuleFullWidth}", "30": " Read({home}\\outside\\notes.txt)", "31": "{dashedRuleFullWidth}", "32": " Do you want to proceed?", "33": " ❯ 1. Yes", "34": "   2. Yes, allow reading from", "35": "      {homePosix}/outside during this", "36": "      session", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
-        "note": "C09's last layout (86 to 93), measured again: the Read row is 118 cells and row 35 ends in column 118"
+        "note": "F09's last layout (86 to 93), measured again: the Read row is 118 cells and row 35 ends in column 118"
       },
       {
         "L": [94],
@@ -66,7 +66,7 @@
       {
         "L": [99],
         "rows": { "29": "{ruleFullWidth}", "30": " Read file", "31": "{dashedRuleFullWidth}", "32": " Read({workspace}\\src\\a.txt)", "33": "{dashedRuleFullWidth}", "34": " Do you want to proceed?", "35": " ❯ 1. Yes", "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
-        "note": "C09's layout from 74, measured there up to 90: the Read row is 119 cells"
+        "note": "F09's layout from 74, measured there up to 90: the Read row is 119 cells"
       },
       {
         "L": [100],

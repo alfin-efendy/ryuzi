@@ -509,7 +509,7 @@
     "substitute": [],
     "undecided": {
       "fileHistory": "as rewind-backups-120x40.json",
-      "partialBoth": "whether Ryuzi follows the comparator when the file restore of 'code and conversation' fails (conversation restored, files not) is a decision for P26's implementer and the owner; the fixture records what the comparator did"
+      "partialBoth": "whether Ryuzi follows the comparator when the file restore of 'code and conversation' fails (conversation restored, files not) is a decision for an earlier ticket's implementer and the owner; the fixture records what the comparator did"
     }
   },
   "normalizations": [

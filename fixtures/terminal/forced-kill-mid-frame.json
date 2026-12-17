@@ -55,7 +55,7 @@
           "profile": ["history.jsonl holds the prompt", "the session transcript holds the prompt and request records but no assistant message"],
           "workspace": "unchanged (empty)"
         },
-        "leftoversObserved": "ADR 0015 leaves to P03 whether these are compared: .claude.json keeps fullscreenBootPending[{pid}] = {startedAt, version, host, platform} for the killed process, written before its first frame, and its sessions/{pid}.json and sessions/{pid}.{hash}.key remain",
+        "leftoversObserved": "ADR 0015 leaves to an earlier ticket whether these are compared: .claude.json keeps fullscreenBootPending[{pid}] = {startedAt, version, host, platform} for the killed process, written before its first frame, and its sessions/{pid}.json and sessions/{pid}.{hash}.key remain",
         "provider": "the main request's stream is cut after 483 events (message_start, content_block_start, 480 deltas, content_block_stop): the mock logs the connection as closed and the response as not completed"
       }
     },
@@ -91,7 +91,7 @@
       "expect": {
         "terminal": "the same modes, title, main screen and exit code as the early kill"
       },
-      "leftoversObserved": "ADR 0015 leaves to P03 whether these are compared: .claude.json has no fullscreenBootPending entry for the killed process, and its sessions/{pid}.json and sessions/{pid}.{hash}.key remain"
+      "leftoversObserved": "ADR 0015 leaves to an earlier ticket whether these are compared: .claude.json has no fullscreenBootPending entry for the killed process, and its sessions/{pid}.json and sessions/{pid}.{hash}.key remain"
     },
     {
       "name": "relaunch after the late kill",
@@ -109,7 +109,7 @@
     "Placeholders as in first-run-120x40.json. {pid} and {hash} name the session files, {spinner} and {verb} are as in stream-two-chunks-120x40.json, {titleSpinner} is ◐ or ◑, {pad} pads the footer row to 118 cells, {reply} is the reply text above.",
     "The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0, in the classic frame as in the fullscreen one; the transcript echo '❯ Write the lines.' uses an ordinary space.",
     "Times are milliseconds measured by the harness from process start; chunk arrival and the kill call share that clock, the mock's release of a tick does not. Byte sequences other than the framing described above are not compared; of the framing, the reply frame's own empty 16-byte marker pair and its single content chunk are compared, not the content chunk's size.",
-    "'observed', 'transient' and 'leftoversObserved' values are recorded, not compared. Start-up and kill times, and the triggers' intervals, are observed values; the session files are transient under ADR 0015; whether a kill's leftovers (the pending entry and the session files) are compared is left to P03, which delivers forced-kill restoration."
+    "'observed', 'transient' and 'leftoversObserved' values are recorded, not compared. Start-up and kill times, and the triggers' intervals, are observed values; the session files are transient under ADR 0015; whether a kill's leftovers (the pending entry and the session files) are compared is left to an earlier ticket, which delivers forced-kill restoration."
   ],
   "coverage": "Two runs in separate fresh profiles for each trigger, each with an early and a late kill, agreed on every step's rows, modes, exit status, file changes and mock requests after the normalizations. Wave 4 re-read this capture without a new probe to move the start-up and kill times into observed fields and to restate the leftovers under ADR 0015 (325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/fk_reread.json); the capture shows every value stated, so nothing was re-measured. A wave 4 fix-up re-read the trigger steps and chunks again: it moved the triggers' intervals into observed fields and dropped the claim that nothing from the app follows a reply-frame kill, because one more spinner frame arrived after the late kill of run 2. A torn frame was not observed and could not be produced through conhost. Windows Terminal itself, which would keep the modes left set in its own state, is unverified; each launch here had a new pseudo console, so the next launch did not start in the modes the kill left set."
 }

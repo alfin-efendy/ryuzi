@@ -492,5 +492,5 @@
     "CLI line numbers start at 1. Lengths exclude LF. rawLen counts captured characters and len and zero-based offsets use the measurement’s five-character run placeholder, written {run} here. Expand {ws} to {run}\\ws for those counts. Keep separators, including a final backslash.",
     "{drive} stands for the literal uppercase U+0043 in the two synthetic marketplace entry strings. The colon is part of the input. A null updateSuffix denotes no suffix."
   ],
-  "coverage": "C10:30, C10:31 and C10:37. One completed run per variant, including the separate seed-check probe. The two dj-junction folders contain one blocked preparation and one outside run. No variant has a second completed run to compare. The two absent-folder runs agreed on the normalized diagnostic and empty cache. Not covered are a literal ... directory on disk or a comparator launch through the junction inside the sandbox."
+  "coverage": "F10. One completed run per variant, including the separate seed-check probe. The two dj-junction folders contain one blocked preparation and one outside run. No variant has a second completed run to compare. The two absent-folder runs agreed on the normalized diagnostic and empty cache. Not covered are a literal ... directory on disk or a comparator launch through the junction inside the sandbox."
 }

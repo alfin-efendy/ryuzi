@@ -187,5 +187,5 @@
     "{attributionReminder} replaces the 580-character text at messages[0].content[0].text in every request.",
     "Requests start at 1. Message and block indexes and character offsets start at 0. Lengths count Unicode characters before substitutions. Each tool script's message id is msg_ followed by its tool use id."
   ],
-  "coverage": "One run per case inside a command sandbox (C07:37 and C07:38). No repeat for comparison. The context case includes the final line of the five-line file. No larger file, further alias combinations or interactive rows were measured."
+  "coverage": "One run per case inside a command sandbox (F07). No repeat for comparison. The context case includes the final line of the five-line file. No larger file, further alias combinations or interactive rows were measured."
 }

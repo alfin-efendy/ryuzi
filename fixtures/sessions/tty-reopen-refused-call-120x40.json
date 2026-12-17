@@ -124,7 +124,7 @@
     }
   ],
   "static": "chunk-nts0thhf.js holds the synthetic reply 'No response requested.' (RO); chunk-apeq4vjx.js inserts it when a reopened chain ends on the user side (see print-torn-record.json and print-killed-action.json). The refusal text and the marker are the comparator's provider-facing strings of authorization/bash-prompt-deny-120x40.json",
-  "decisions": "P13's queue (ticket 27): how a reopened Session redraws a call refused at the permission prompt and what the next request carries",
+  "decisions": "An earlier ticket's queue (ticket 27): how a reopened Session redraws a call refused at the permission prompt and what the next request carries",
   "normalizations": [
     "Substitute {S1}, {productName}, {version}, {command}, {ruleFullWidth}, the workspace path, {verb} (the spinner's random past-tense verb) and {clockTime} (the local time of day). {productName}, {version}, {command}, {ruleFullWidth} and {padTo118} (spaces that make the row 118 cells wide) are as in fixtures/terminal/first-run-120x40.json.",
     "The first two cells of the tool row while the prompt is open ({blink}) alternate between '● ' and two spaces and are not compared.",

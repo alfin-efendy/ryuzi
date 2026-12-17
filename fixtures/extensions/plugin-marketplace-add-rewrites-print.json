@@ -547,5 +547,5 @@
     "{isoTime1} and {isoTime2} are distinct lastUpdated values. Reuse indicates equality. The paths under source and installLocation belong to c10-market in known_marketplaces.json. settingsSourcePath is extraKnownMarketplaces.c10-market.source.path.",
     "Watcher paths are relative to the profile. {pid}, {hex8} and {hex12} replace the process ID and hex suffixes. dtMs is elapsed time in milliseconds from the first matching event, rounded to three decimals. Only events on the two files and their locks and temporary files are shown."
   ],
-  "coverage": "C10 checklist 24 and 28. marketplace-add-rewrites had 5 variants with one run each. No cross-run comparison. Event order and delays describe the four observed writes. There are no timing bounds or observations of competing writers."
+  "coverage": "F10. marketplace-add-rewrites had 5 variants with one run each. No cross-run comparison. Event order and delays describe the four observed writes. There are no timing bounds or observations of competing writers."
 }

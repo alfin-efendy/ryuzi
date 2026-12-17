@@ -68,7 +68,7 @@
   "homeResolution": "by static reading the configuration directory is CLAUDE_CONFIG_DIR, else os.homedir() joined with .claude, and the global state file is CLAUDE_CONFIG_DIR, else os.homedir(), joined with .claude.json. The home git-ignore writer uses the same os.homedir(), and in every probe it followed USERPROFILE into the probe root, as here",
   "identity": {
     "undecided": {
-      "directoryName": "the comparator's user directory is .claude and its global state file .claude.json; Ryuzi's are .ryuzi and .ryuzi.json under ADR 0004, and P05-model-setting.json reads the user file from .ryuzi in the home directory without RYUZI_CONFIG_DIR"
+      "directoryName": "the comparator's user directory is .claude and its global state file .claude.json; Ryuzi's are .ryuzi and .ryuzi.json under ADR 0004, and an earlier clearance file reads the user file from .ryuzi in the home directory without RYUZI_CONFIG_DIR"
     }
   },
   "negativePath": "The file in the home directory itself is not an error: it is ignored without a notice and the default model is sent.",

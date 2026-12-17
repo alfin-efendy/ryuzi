@@ -142,5 +142,5 @@
     "stdoutLength includes LF. stdoutHead60 includes the observed duration, which is not compared.",
     "Record, message and block indexes are zero-based. Request numbers start at 1 per mock. Lengths count Unicode characters before path substitution unless marked otherwise. Omitted descriptions, system and reminder texts contain no case markers."
   ],
-  "coverage": "C06:22. One run each of nokey-first-1 and nokey-first-2-next. A single fresh refusal and continuation, with no repeat for agreement. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
+  "coverage": "F06. One run each of nokey-first-1 and nokey-first-2-next. A single fresh refusal and continuation, with no repeat for agreement. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
 }

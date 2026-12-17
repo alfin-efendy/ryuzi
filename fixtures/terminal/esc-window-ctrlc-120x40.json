@@ -39,5 +39,5 @@
   "normalizations": [
     "Placeholders as in fixtures/terminal/composer-editing-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N (counted from 0); the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored. The rows are compared in order; when each change happens is an observed value with evidenceId, not compared."
   ],
-  "coverage": "Two runs per case agreed on the rows of every snapshot. Not covered: Ctrl+C before the Esc's hold flushes, a second Esc after the window on a new draft, the classic renderer (P50), Esc and Ctrl+C in dialogs."
+  "coverage": "Two runs per case agreed on the rows of every snapshot. Not covered: Ctrl+C before the Esc's hold flushes, a second Esc after the window on a new draft, the classic renderer (an earlier ticket), Esc and Ctrl+C in dialogs."
 }

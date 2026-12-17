@@ -60,7 +60,7 @@
     "beforeSending": "with claude-opus-5-5, between 2,000,000 and 3,000,000 characters of this text; not narrowed further. 1,000,000 three-byte characters pass where 3,000,000 ASCII bytes do not, so the estimate follows characters, not UTF-8 bytes"
   },
   "staticReading": "The stdin reader decodes UTF-8 and adds each chunk to the text; when the text would pass 10485760 characters it stops listening and exits with the 10MB message (status 1). The pre-send check estimates the request's tokens from its length and the model's bytes-per-token figure and, when that estimate reaches the model's blocking limit, records an invalid-request error with the text 'Prompt is too long' instead of sending. The model's figures come from the comparator's built-in catalog.",
-  "forRyuzi": "P05's unverified stdin size limit (ticket 20): the comparator refuses stdin above 10,485,760 characters with the stderr line above and exit 1, before any session or temporary entry. The pre-send 'Prompt is too long' threshold depends on the comparator's model catalog, which ADR 0001 does not give Ryuzi; it is recorded, not prescribed.",
+  "forRyuzi": "An earlier ticket's unverified stdin size limit (ticket 20): the comparator refuses stdin above 10,485,760 characters with the stderr line above and exit 1, before any session or temporary entry. The pre-send 'Prompt is too long' threshold depends on the comparator's model catalog, which ADR 0001 does not give Ryuzi; it is recorded, not prescribed.",
   "identity": "Neither message names a product.",
   "normalizations": [
     "{epochMs} is the backup's time stamp in ms since the Unix epoch.",

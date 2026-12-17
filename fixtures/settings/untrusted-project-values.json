@@ -119,7 +119,7 @@
             "notice": "rows 5 to 8 hold the auto-mode notice"
           },
           "timedRows": {
-            "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). C03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch). Its rule agrees with these rows; it does not cover Ctrl+O, and the early end after Ctrl+O is this fixture's own observation (C03 reports a similar early end after a command panel)",
+            "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). F03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch). Its rule agrees with these rows; it does not cover Ctrl+O, and the early end after Ctrl+O is this fixture's own observation (F03 reports a similar early end after a command panel)",
             "35": "'{padTo118}● high · /effort' from the first frame until about 10 s later. Once the detailed transcript (Ctrl+O) has been shown, row 35 stays blank after the second Ctrl+O, even before 10 s",
             "39": "the footer ends with ' · ← for agents' while the draft is empty, until about 10 s after the first frame; then '  ⏵⏵ auto mode on (shift+tab to cycle)'",
             "observed": "both runs: both present at 0 and 0.4 s; Ctrl+O at 0.9 s, the second Ctrl+O at 2.2 s, and in snapshots at 2.2 and 3.0 s row 35 blank and the suffix present; at 13.5 s both gone"
@@ -210,7 +210,7 @@
       "requestModel": "claude-opus-5-5, the built-in default",
       "profileProjects": "untrusted: none, .claude.json created by the run; trusted: the seeded entry"
     },
-    "coverage": "Two runs per case in fresh profiles agreed on stdout (the JSON result without usage, cost, timing and identifiers), stderr, exit status, the request and every directory entry added. Not measured: an untrusted local file's allow entries (entry 13 of the C09 ticket: no notice), additionalDirectories, and stream-json output"
+    "coverage": "Two runs per case in fresh profiles agreed on stdout (the JSON result without usage, cost, timing and identifiers), stderr, exit status, the request and every directory entry added. Not measured: an untrusted local file's allow entries (entry 13 of the F09 ticket: no notice), additionalDirectories, and stream-json output"
   },
   "identity": {
     "undecided": {

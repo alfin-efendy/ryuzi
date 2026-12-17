@@ -810,7 +810,7 @@
   "expected": {
     "exitCode": "0, except user-bypass-decline (1)",
     "requests": "none",
-    "files": "only nudge-yes and the three accepted consent dialogs write the user file, once each, as two-space JSON with a final LF, keys in the order permissions, theme, skipDangerousModePermissionPrompt where present (key order on rewrite is P06's subject, entry 48); no project or local file is written and no excludes file appears"
+    "files": "only nudge-yes and the three accepted consent dialogs write the user file, once each, as two-space JSON with a final LF, keys in the order permissions, theme, skipDangerousModePermissionPrompt where present (key order on rewrite is an earlier ticket's subject, entry 48); no project or local file is written and no excludes file appears"
   },
   "negativePath": "the nudge's No, the consent dialog's 'No, exit' (exit 1) and Esc (exit 0), the three disableBypassPermissionsMode paths that drop bypass with a notice, and --allow-dangerously-skip-permissions with bypass disabled, where consent is still asked and written but bypass is not offered.",
   "staticReading": "The consent dialog is in chunk-5c4gfj76.js (accept writes skipDangerousModePermissionPrompt; decline exits 1; cancel exits 0). The nudge is in chunk-7efwbsvy.js. The 'disabled by settings' notice is in chunk-7n4mfxe1.js and chunk-wwpgbt9p.js.",

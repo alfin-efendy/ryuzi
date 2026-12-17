@@ -8,7 +8,7 @@
   "conditions": [
     "interactive cases: directories, environment, seeded profile, proxy guard at 127.0.0.1:19150 and endpoint sampling as in model-picker-effort-nondefault-120x40.json; one prompt ('Reply with one line.') after the composer settled, then Ctrl+C twice",
     "print cases (evidence 200bc685-57b2-4436-95ad-1cba6ef1e8b8): directories, environment and mock as in print-model-alias-and-unknown.json (fresh unseeded profile, no settings file, untrusted workspace, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, stdin at EOF), with the proxy guard at 127.0.0.1:19150; argv '-p --model haiku \"Reply with one line.\"' or '-p \"Reply with one line.\"'",
-    "each run has a fresh random dummy key in ANTHROPIC_API_KEY of one of three forms: 'api03' sk-ant-api03-{hex80}-{tag} ('api' at characters 7-9, the form every earlier C04 fixture used), 'ant-dummy' sk-ant-dummy-{hex80}-{tag} (sk-ant- without 'api' there), 'sk-dummy' sk-dummy-{hex80}-{tag} (not sk-ant-). In the interactive cases the seeded .claude.json approves the key's last 20 characters",
+    "each run has a fresh random dummy key in ANTHROPIC_API_KEY of one of three forms: 'api03' sk-ant-api03-{hex80}-{tag} ('api' at characters 7-9, the form every earlier F04 fixture used), 'ant-dummy' sk-ant-dummy-{hex80}-{tag} (sk-ant- without 'api' there), 'sk-dummy' sk-dummy-{hex80}-{tag} (not sk-ant-). In the interactive cases the seeded .claude.json approves the key's last 20 characters",
     "no ANTHROPIC_SMALL_FAST_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL, ANTHROPIC_MODEL or settings model"
   ],
   "size": { "columns": 120, "rows": 40 },

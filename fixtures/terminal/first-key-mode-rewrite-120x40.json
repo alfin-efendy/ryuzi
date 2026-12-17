@@ -27,5 +27,5 @@
   "normalizations": [
     "Sequences are matched in the output chunks between the key's write and the next write; their order within the chunk is not compared. Times are on the harness clock, observed values with evidenceId, not compared."
   ],
-  "coverage": "Two runs per case agreed. Not covered: keys between 2 s and 7 s after the first frame (the exact boundary relative to the screen), a gap of more than 5 s between two later keys (the same handler applies by reading), focus or resize events as the input, Windows Terminal. This settles the observation that P03's exit-paths clearance takes from 2d8c94ed-f4f8-445c-b4d5-cdec42111118 for the classic renderer, and adds the fullscreen one."
+  "coverage": "Two runs per case agreed. Not covered: keys between 2 s and 7 s after the first frame (the exact boundary relative to the screen), a gap of more than 5 s between two later keys (the same handler applies by reading), focus or resize events as the input, Windows Terminal. This settles the observation that an earlier ticket's exit-paths clearance takes from 2d8c94ed-f4f8-445c-b4d5-cdec42111118 for the classic renderer, and adds the fullscreen one."
 }

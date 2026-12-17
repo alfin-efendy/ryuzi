@@ -237,5 +237,5 @@
     "Requests start at 1. Message and block indexes and character offsets start at 0. Lengths count Unicode characters before substitutions. Each tool script's message id is msg_ followed by its tool use id.",
     "For contentRef, take the referenced text and apply the literal replacement where given. The root backslash is literal. The {home}\\outside and {ws}\\secret keys denote paths in the source fixtures."
   ],
-  "coverage": "One run per case inside a command sandbox (C07:39). No repeat for comparison. The setup records a directory symlink from alias to the relative target real. Both archived trees contain the same files under both names but retain no link metadata. The captures establish the returned spellings only. No internal rewrite steps, folder names containing * or ?, or interactive rows were measured."
+  "coverage": "One run per case inside a command sandbox (F07). No repeat for comparison. The setup records a directory symlink from alias to the relative target real. Both archived trees contain the same files under both names but retain no link metadata. The captures establish the returned spellings only. No internal rewrite steps, folder names containing * or ?, or interactive rows were measured."
 }
