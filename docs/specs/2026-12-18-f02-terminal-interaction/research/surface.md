@@ -4,9 +4,6 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 | Item | Kind | Reference evidence | Requirement |
 |---|---|---|---|
-| `--ax-screen-reader` | option | chunk-ht86dyvc.js: "new wi("--ax-screen-reader"" | R40 |
-| `--prefill-b64` | option | chunk-ht86dyvc.js: "new wi("--prefill-b64 <b64>"" | R51 |
-| `--prefill` | option | chunk-ht86dyvc.js: "new wi("--prefill <text>"" | R51 |
 | `/brief` | slash-command | chunk-q16xncwp.js: "type:"local-jsx",name:"brief"" | R19 |
 | `/color` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"color"" | R31 |
 | `/exit` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"exit"" | R60 |
@@ -181,6 +178,15 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `settings:retry` | keybinding-action | chunk-z0vtgbmd.js: "r:"settings:retry"" | R57 |
 | `settings:search` | keybinding-action | chunk-z0vtgbmd.js: ""/":"settings:search"" | R57 |
 | `settings:sortByTokens` | keybinding-action | chunk-z0vtgbmd.js: "t:"settings:sortByTokens"" | R57 |
+| `strip:jump1` | keybinding-action | chunk-z0vtgbmd.js: ""strip:jump1"" | R57 |
+| `strip:jump2` | keybinding-action | chunk-z0vtgbmd.js: ""strip:jump2"" | R57 |
+| `strip:jump3` | keybinding-action | chunk-z0vtgbmd.js: ""strip:jump3"" | R57 |
+| `strip:jump4` | keybinding-action | chunk-z0vtgbmd.js: ""strip:jump4"" | R57 |
+| `strip:jump5` | keybinding-action | chunk-z0vtgbmd.js: ""strip:jump5"" | R57 |
+| `strip:jump6` | keybinding-action | chunk-z0vtgbmd.js: ""strip:jump6"" | R57 |
+| `strip:jump7` | keybinding-action | chunk-z0vtgbmd.js: ""strip:jump7"" | R57 |
+| `strip:jump8` | keybinding-action | chunk-z0vtgbmd.js: ""strip:jump8"" | R57 |
+| `strip:jump9` | keybinding-action | chunk-z0vtgbmd.js: ""strip:jump9"" | R57 |
 | `strip:new` | keybinding-action | chunk-z0vtgbmd.js: ""strip:new"" | R57 |
 | `strip:next` | keybinding-action | chunk-z0vtgbmd.js: ""strip:next"" | R57 |
 | `strip:previous` | keybinding-action | chunk-z0vtgbmd.js: ""strip:previous"" | R57 |
@@ -232,6 +238,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `ALACRITTY_LOG` | env-var | chunk-gw03y702.js: "ALACRITTY_LOG:()=>NT" | R64 |
 | `ALACRITTY_WINDOW_ID` | env-var | chunk-gw03y702.js: "ALACRITTY_WINDOW_ID:()=>lT" | R64 |
 | `CLAUDE_AX_ANNOUNCEMENT_HOLD_MS` | env-var | chunk-gw03y702.js: "CLAUDE_AX_ANNOUNCEMENT_HOLD_MS:()=>ME" | R40 |
+| `CLAUDE_AX_PREPARK_MS` | env-var | chunk-gw03y702.js: "CLAUDE_AX_PREPARK_MS:()=>PE" | R40 |
 | `CLAUDE_AX_REWRITE_HELD_ANNOUNCEMENT` | env-var | chunk-gw03y702.js: "CLAUDE_AX_REWRITE_HELD_ANNOUNCEMENT:()=>aE" | R40 |
 | `CLAUDE_AX_SCREEN_READER_FROM_EDITOR` | env-var | chunk-gw03y702.js: "CLAUDE_AX_SCREEN_READER_FROM_EDITOR:()=>NE" | R40 |
 | `CLAUDE_AX_SCREEN_READER` | env-var | chunk-gw03y702.js: "CLAUDE_AX_SCREEN_READER:()=>xE" | R40 |
@@ -244,7 +251,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY:()=>Ne" | R39 |
 | `CLAUDE_CODE_DISABLE_MOUSE_CLICKS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MOUSE_CLICKS:()=>Ye" | R22 |
 | `CLAUDE_CODE_DISABLE_MOUSE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MOUSE:()=>We" | R22 |
-| `CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK:()=>we" | R36 |
+| `CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK:()=>we" | R35 |
 | `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_TERMINAL_TITLE:()=>Is" | R32 |
 | `CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL:()=>Ps" | R6 |
 | `CLAUDE_CODE_EXIT_AFTER_FIRST_RENDER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EXIT_AFTER_FIRST_RENDER:()=>zi" | R66 |
@@ -277,6 +284,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `FORCE_COLOR` | env-var | chunk-gw03y702.js: "FORCE_COLOR:()=>ET" | R5 |
 | `GNOME_TERMINAL_SERVICE` | env-var | chunk-gw03y702.js: "GNOME_TERMINAL_SERVICE:()=>iT" | R64 |
 | `INK_SCREEN_READER` | env-var | chunk-gw03y702.js: "INK_SCREEN_READER:()=>uE" | R40 |
+| `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED` | env-var | chunk-gw03y702.js: "INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED:()=>gT" | R64 |
+| `INTELLIJ_TERMINAL_COMMAND_BLOCKS` | env-var | chunk-gw03y702.js: "INTELLIJ_TERMINAL_COMMAND_BLOCKS:()=>YT" | R64 |
 | `ITERM_SESSION_ID` | env-var | chunk-gw03y702.js: "ITERM_SESSION_ID:()=>RT" | R64 |
 | `KITTY_WINDOW_ID` | env-var | chunk-gw03y702.js: "KITTY_WINDOW_ID:()=>pT" | R64 |
 | `KONSOLE_VERSION` | env-var | chunk-gw03y702.js: "KONSOLE_VERSION:()=>UT" | R64 |
@@ -311,12 +320,12 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 Searched on 2026-12-18, with the commands of the root spec's extraction method, from the reference's `modules` folder. Every count equals the root spec's count of that day:
 
-- `option`: 124 and 121 lines. F02 takes `--ax-screen-reader`, `--prefill` and `--prefill-b64` (spec D11). The other root options are F01's or belong to the families of their subjects; subcommand options belong to their subcommands' families.
+- `option`: 124 and 121 lines. None is F02's. Every root option is F01's, among them `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief`, whose screen and draft behaviour R40, R51 and R19 own (spec D11); subcommand options belong to their subcommands' families.
 - `subcommand`: 77 lines. None is F02's.
 - `slash-command`: 101 names. F02 takes `/brief`, `/color`, `/exit`, `/focus`, `/scroll-speed`, `/terminal-setup`, `/theme`, `/tui` and `/wellbeing`. Reading the 23 files that `rg -l 'type:"(local|local-jsx|prompt)"' .` lists added `/keybindings` and `/statusline`, whose `name` follows other fields. `/copy` (F13), `/btw` (F05), `/powerup` and `/clear` were read and left to their families.
-- `keybinding-action`: 178 lines, all F02's (spec D1). Each points to the row of the feature it serves, or to R57.
+- `keybinding-action`: 178 lines, all F02's (spec D1). Each points to the row of the feature it serves, or to R57. The search's `[a-zA-Z]+` misses the nine actions `strip:jump1` to `strip:jump9` of the same action list; `rg -o -N --no-filename '"[a-zA-Z]+:[a-zA-Z0-9]+"' chunk-z0vtgbmd.js | sort -u` returns 187 lines, and the nine are listed under R57. The item is written as the action list writes it, with a lowercase context (`chat:submit`, spec D3).
 - `setting-key`: 237 lines. F02 takes the 33 top-level keys whose effect is the screen's form (spec D10). `themes` is a member of the plugin manifest schema in the same file and was left to F10; the nested members of `statusLine`, `spinnerVerbs`, `spinnerTipsOverride`, `breakReminder`, `quietHours` and `spellcheck` are listed through their top-level key.
-- `env-var`: 1427 registry names and 390 `process.env` names (1547 distinct). F02 takes the 65 names of spec D9, chosen by reading every name that holds `TUI`, `THEME`, `SPINNER`, `STATUS`, `NOTIF`, `ACCESS`, `SCREEN`, `COLOR`, `TERM`, `VISUAL`, `EDITOR`, `ALT_`, `FLICKER`, `REPAINT`, `MOUSE`, `SCROLL`, `KITTY`, `TITLE`, `PASTE`, `EMOJI`, `FRAME`, `TMUX`, `ITERM`, `WT_`, `VTE`, `ZED`, `STRIKE`, `HIDE`, `SHOW`, `SURVEY` or `AX_`, and its call sites. `CLAUDE_CODE_ALTGR_AS_TEXT` is read in `chunk-ajg1nr7c.js` but is returned by neither search; it is listed because R56 owns it.
+- `env-var`: 1427 registry names and 390 `process.env` names (1547 distinct). F02 takes the 68 names of spec D9, chosen by reading every name that holds `TUI`, `THEME`, `SPINNER`, `STATUS`, `NOTIF`, `ACCESS`, `SCREEN`, `COLOR`, `TERM`, `VISUAL`, `EDITOR`, `ALT_`, `FLICKER`, `REPAINT`, `MOUSE`, `SCROLL`, `KITTY`, `TITLE`, `PASTE`, `EMOJI`, `FRAME`, `TMUX`, `ITERM`, `WT_`, `VTE`, `ZED`, `STRIKE`, `HIDE`, `SHOW`, `SURVEY` or `AX_`, and its call sites. `CLAUDE_CODE_ALTGR_AS_TEXT` is read in `chunk-ajg1nr7c.js` but is returned by neither search; it is listed because R56 owns it.
 - `hook-event`: 35 names. None is F02's; hook events are F10's.
 - `tool`: 52 files and 93 definitions. None is F02's; AskUserQuestion and Bash are F08's (spec, Ownership in this family). `tool-input-key` was not read, because F02 owns no tool.
 - `message-subtype`: 83 and 5. None is F02's; F01 owns them all (f01 D1).
@@ -327,6 +336,8 @@ Not reached:
 
 - The env-var names outside the filter of spec D9 were not read one by one. Names whose effect may be F02's without showing it in the name (for example `LANG`, `LC_ALL`, `LC_TIME` and `TZ`, which may change the times R23 draws, and `CLAUDE_CODE_RESUME_HINT_COMMAND`, the resume hint at exit, left to F06) are left to the families that read them.
 - `TERMINAL` and `TMUX_PANE` were read and left out: the first names a terminal program to launch (F13), the second a pane for teammates (F12).
+- The verification of 2026-12-18 read every name of the filter that this list did not hold. It added `CLAUDE_AX_PREPARK_MS` (R40) and `INTELLIJ_TERMINAL_COMMAND_BLOCKS` and `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED` (R64), and left `FORCE_CODE_TERMINAL` and `CLAUDE_CODE_NOTIFICATIONS_HOST` (hosts, F13), `CLAUDE_CODE_TMUX_SESSION`, `CLAUDE_CODE_TMUX_PREFIX` and `CLAUDE_CODE_TMUX_PREFIX_CONFLICTS` (the tmux session hint of background Sessions, F12), `CLAUDE_CODE_BRIEF` (brief mode, with `--brief`), `TERMUX_VERSION` (a temporary folder) and the names whose filter match is a coincidence (`MAX_`, `ACCESS_`, `STATUS_` and the like) to their families.
+- The `@internal` setting `clawdFileProgressEnabled` (the progress line of a file sent to or from a connector) was read and left to F14.
 - The keybinding contexts' descriptions and the per-action description table in `chunk-z0vtgbmd.js` and its neighbours were not listed as items; the action names are.
 - The exit codes of the interactive shell: the trust dialog's exit 1 belongs to F09, and the exit status of the double Ctrl+C is recorded in `fixtures/terminal/exit-paths.json`.
 - A `/vim` descriptor was searched (`name:"vim"`) and not found in this build; Vim editing is reached through `editorMode` (R50).

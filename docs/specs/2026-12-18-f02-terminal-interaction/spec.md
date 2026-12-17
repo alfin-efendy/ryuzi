@@ -1,11 +1,11 @@
 ---
 title: "F02 terminal interaction: the interactive screen, the composer, keybindings, themes, status and notifications, accessibility and terminal restoration"
 spec_id: f02-terminal-interaction
-status: draft
+status: approved
 size: standard
 created: 2026-12-18
-approved: ""
-approved_digest: ""
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:df374ad9fdb10be9add4eea2ff910945a080dc15b5f93faa0a7675fa35cf0354"
 language: id
 published: []
 tickets: ""
@@ -58,7 +58,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R16** | The `verbose` setting shows full tool output instead of truncated summaries, and `viewMode` chooses the transcript view a Session starts in. | chunk-w5hzhzjk.js: "describe("Show full tool output instead of truncated summaries")"; chunk-w5hzhzjk.js: "describe("Default transcript view mode on startup")" | in |
 | **R17** | Ctrl+O opens the detailed transcript, which shows everything (Ctrl+E) and closes on Esc, q or Ctrl+C while keeping the draft. | chunk-7efwbsvy.js: "Showing detailed transcript" | in |
 | **R18** | `/focus` toggles the focus view, which shows only the prompt, a summary and the reply. | chunk-apeq4vjx.js: "name:"focus",description:"Toggle focus view: just your prompt, summary, and response"" | in |
-| **R19** | `/brief` and Ctrl+Shift+B toggle the brief-only view. | chunk-q16xncwp.js: "name:"brief",description:"Toggle brief-only mode"" | in |
+| **R19** | When brief mode is on (F01's `--brief` root option or its variable), `/brief` and Ctrl+Shift+B toggle the brief-only view. | chunk-q16xncwp.js: "name:"brief",description:"Toggle brief-only mode"" | in |
 | **R20** | The fullscreen transcript scrolls by line, half page, page and to either end with the scroll keys and the mouse wheel, follows new output when `autoScrollEnabled` is on, and draws its top row as the reference does when an entry is cut there. | chunk-w5hzhzjk.js: "describe("Auto-scroll the conversation view to bottom (fullscreen mode only)" | in |
 | **R21** | The mouse wheel's speed is set by `/scroll-speed` and the scroll-speed variable, and ramps during fast scrolls when `wheelScrollAccelerationEnabled` is on. | chunk-apeq4vjx.js: "name:"scroll-speed",description:"Adjust mouse wheel scroll speed"" | in |
 | **R22** | In the fullscreen renderer the mouse selects text, the selection extends with Shift and the arrow keys and is copied, and the mouse variables turn mouse reporting or clicks off. | chunk-z0vtgbmd.js: ""ctrl+shift+c":"selection:copy"" | in |
@@ -79,7 +79,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R37** | `companyAnnouncements` shows one of its announcements at startup. | chunk-w5hzhzjk.js: "describe("Company announcements to display at startup" | in |
 | **R38** | `breakReminder` and `quietHours` show their nudges after sustained use and inside the quiet-hours window. | chunk-w5hzhzjk.js: "describe("Show a friendly nudge after sustained continuous use" | in |
 | **R39** | The session quality survey and its rating keys, whose answers go to the vendor's feedback service (product-parity/D5). | chunk-w5hzhzjk.js: "that the session quality survey appears when eligible" | deferred: server and web-app phase |
-| **R40** | `--ax-screen-reader` and the accessibility variables draw screen-reader output (flat text, no decorative borders or animations, the native cursor) and time its announcements. | chunk-ht86dyvc.js: "Render screen-reader friendly output (flat text, no decorative borders or animations" | in |
+| **R40** | The screen-reader mode (F01's `--ax-screen-reader` root option) and the accessibility variables draw screen-reader output (flat text, no decorative borders or animations, the native cursor) and time its announcements. | chunk-ht86dyvc.js: "Render screen-reader friendly output (flat text, no decorative borders or animations" | in |
 | **R41** | The composer edits a multiline draft: Enter submits, Ctrl+J, backslash and Enter, and Alt+Enter insert a newline, and the readline keys move and delete by character, word and line. | chunk-z0vtgbmd.js: ""ctrl+j":"chat:newline""; research/register.md, the composer editing rows | in |
 | **R42** | A long paste becomes a numbered `[Pasted text #N +M lines]` placeholder past the threshold, with its hint, its expansion on a second paste and its edges, and a shorter paste is inserted whole. | chunk-19h2agpx.js: "D.match.startsWith("[Pasted text #")"; research/register.md, the paste rows | in |
 | **R43** | Ctrl+V pastes an image from the clipboard as an attachment, and the attachments row is browsed and edited with the arrow keys, Backspace and Delete. | chunk-z0vtgbmd.js: ""ctrl+v":"chat:imagePaste"" | in |
@@ -90,7 +90,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R48** | Ctrl+L clears the draft, Esc twice clears it into the history, and Cmd+K clears the screen. | chunk-z0vtgbmd.js: ""ctrl+l":"chat:clearInput","cmd+k":"chat:clearScreen"" | in |
 | **R49** | Ctrl+G edits the draft in the external editor that `VISUAL` or `EDITOR` names, and the newline hint names that editor as the reference names it. | chunk-z0vtgbmd.js: ""ctrl+g":"chat:externalEditor""; research/register.md, the editor name rows | in |
 | **R50** | `editorMode` `vim` turns on Vim editing of the draft (NORMAL, INSERT and VISUAL modes, motions, operators and the mode indicator), with the INSERT-mode remaps of `vimInsertModeRemaps`. | chunk-w5hzhzjk.js: "describe("Key binding mode for the prompt input"; chunk-w5hzhzjk.js: "Vim INSERT-mode key-sequence remaps" | in |
-| **R51** | `--prefill` and `--prefill-b64` put text in the draft at launch without submitting it. | chunk-ht86dyvc.js: "new wi("--prefill <text>","Pre-fill the prompt input with text without submitting it"" | in |
+| **R51** | The text of F01's `--prefill` and `--prefill-b64` root options is put in the draft at launch without being submitted. | chunk-ht86dyvc.js: "new wi("--prefill <text>","Pre-fill the prompt input with text without submitting it"" | in |
 | **R52** | Typing `:name` offers emoji shortcodes and replaces a complete `:name:`, unless `emojiCompletionEnabled` is false. | chunk-w5hzhzjk.js: "describe("When false, the :emoji: shortcode typeahead" | in |
 | **R53** | `spellcheck` turns on spell checking of the draft. | chunk-w5hzhzjk.js: "describe("Turn on spell checking of the prompt input" | in |
 | **R54** | The hidden-characters variable shows invisible characters of the draft and the transcript. | chunk-wt4btwz5.js: "r.CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS" | in |
@@ -134,7 +134,7 @@ Notes on the rows:
 The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the run's research folder of the main checkout, `ref-f02-f03.md` and its detail file). For F02:
 
 - The screen, its two renderers, the header, the composer's editing and paste rules, the Esc hold and the exit paths are characterized on conhost by about 150 terminal fixtures, and most of them are compared by `tests/terminal_composer.rs`, `tests/terminal_default_renderer.rs`, `tests/terminal_exit.rs` and the unit tests under `src/adapters/input/tui/`.
-- Ryuzi parses a fixed set of keys (`src/adapters/input/tui/keys.rs`) and has no keybinding action table and no keybindings file. The reference's action list has 178 names, bound in its context blocks.
+- Ryuzi parses a fixed set of keys (`src/adapters/input/tui/keys.rs`) and has no keybinding action table and no keybindings file. The reference's action list has 187 names, bound in its context blocks.
 - Ryuzi has no theme, status line, Vim mode, history search, draft stash, undo, image paste, notifications or screen-reader output. It knows the names of their settings only.
 - Ryuzi lists `/theme`, `/focus`, `/keybindings`, `/statusline`, `/terminal-setup`, `/scroll-speed` and `/color` and does nothing on Enter for them. `/tui` and `/exit` run.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
@@ -149,8 +149,8 @@ The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the r
 
 ## Approaches considered
 
-1. **One row per observable capability, with the keybinding actions owned through the rows of the features they serve and a default-key row for the rest (chosen).** The 178 actions are listed one by one in the surface list. An action that is a composer or screen feature (history search, stash, undo, scrolling, selection) points to that feature's row; the others point to R57, which owns their default keys.
-2. One row per keybinding action. Rejected: 178 rows that differ only in a key, and tickets that cut the key table 178 ways.
+1. **One row per observable capability, with the keybinding actions owned through the rows of the features they serve and a default-key row for the rest (chosen).** The 187 actions are listed one by one in the surface list. An action that is a composer or screen feature (history search, stash, undo, scrolling, selection) points to that feature's row; the others point to R57, which owns their default keys.
+2. One row per keybinding action. Rejected: 187 rows that differ only in a key, and tickets that cut the key table 187 ways.
 3. Leaving each action to the family of its effect. Rejected: keybindings and their actions are F02's subject, F02 comes before every family whose effect an action triggers, and the key table and its contexts are one mechanism.
 
 ## Design
@@ -161,8 +161,8 @@ The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the r
 - A setting key or environment variable belongs to F02 when its effect is the screen's form: layout, colour, animation, keys, notifications or the terminal's state. A key that switches on another family's feature belongs to that family, even when the feature is drawn on the screen (for example `showThinkingSummaries`, F05).
 - The question dialog's screen (R65) is F02's. The AskUserQuestion tool is F08's (product-parity, the tool rule).
 - The composer's shell mode (R67) is F02's. The Bash tool it runs is F08's.
-- `/copy` and the clipboard belong to F13 (local terminal and clipboard integration), and `/btw` to F05. `--brief` and its variable turn on a tool, and belong to F08; the brief-only view (R19) is F02's.
-- Root options and message subtypes are not listed here: F01 owns them (f01/R1 to f01/R50), except `--ax-screen-reader`, `--prefill` and `--prefill-b64`, whose whole effect is the screen or the draft.
+- `/copy` and the clipboard belong to F13 (local terminal and clipboard integration), and `/btw` to F05. `--brief` is a root option and F01's; `/brief`, Ctrl+Shift+B and the brief-only view (R19) are F02's.
+- Root options and message subtypes are not listed here: F01 owns every root option and every message subtype and stream record (the run's ownership rules; f01 D1). `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief` are F01's items; the screen and draft behaviour they start is owned by R40, R51 and R19.
 
 ### Files of the family
 
@@ -195,8 +195,8 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | # | Decision | Options | Recommended | Decided by |
 |---|---|---|---|---|
 | D1 | Every keybinding action is an F02 item; its effect belongs to the family of its subject | F02 owns all; each action goes to the family of its effect | F02 owns all | agent's call |
-| D2 | The 178 actions point to the rows of the features they serve, and the rest to one default-key row (R57) | feature rows and one default row; one row per context; one row per action | feature rows and one default row | agent's call |
-| D3 | A keybinding action is written as the reference writes it, `<context>:<action>` with a lowercase context (`chat:submit`), which is how the reference names it in its action list | as written; the capitalized context of the binding blocks | as written | agent's call |
+| D2 | The 187 actions point to the rows of the features they serve, and the rest to one default-key row (R57) | feature rows and one default row; one row per context; one row per action | feature rows and one default row | agent's call |
+| D3 | A keybinding action is written as the reference writes it, `<context>:<action>` with a lowercase context (`chat:submit`), which is how the reference names it in its action list (product-parity/D42); the root spec's example cell `Chat:submit` differs and is reported, not changed here (the orchestrator's ruling under the owner's delegation) | as written; the capitalized context of the binding blocks | as written | agent's call |
 | D4 | Mobile push notifications (R36), the feedback survey (R39), push-to-talk (R68) and cloud artifacts (R69) are `deferred: server and web-app phase` under product-parity/D5 and product-parity/D19 | deferred; in; not-copied | deferred | agent's call |
 | D5 | `/wellbeing` (R70), registered with `isEnabled:()=>!1`, and the deprecated `keybindingFlavor` (R71), which has no effect, are withdrawn as not applicable (product-parity/D23, product-parity/D46) | withdrawn; in | withdrawn | agent's call |
 | D6 | The rows below a combining-mark header (R11) carry `Deviates: ADR 0051` | mark it; leave `in` | mark it | agent's call |
@@ -204,7 +204,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D8 | The composer's shell mode (R67) is F02's and the Bash tool it runs F08's | split; all F08 | split | agent's call |
 | D9 | F02's environment variables are the names of the two env-var searches whose effect is the screen, the renderer, colours, the terminal's identity, accessibility, the editor or screen diagnostics; the terminal identity variables share one row (R64) | this reading; every name read one by one | this reading | agent's call |
 | D10 | A setting key that switches on another family's feature belongs to that family even when the feature is drawn (`showThinkingSummaries` to F05, `todoFeatureEnabled` to F12) | that family; F02 because the screen draws it | that family | agent's call |
-| D11 | `--ax-screen-reader`, `--prefill` and `--prefill-b64` are F02's, because their whole effect is the screen or the draft; F01 lists every other root option it owns | F02; F01 | F02 | agent's call |
+| D11 | `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief` are root options and F01's items; R40, R51 and R19 own the screen and draft behaviour they start (the orchestrator's ruling under the owner's delegation) | F01; F02 | F01 | agent's call |
 | D12 | The screen diagnostic variables (R66) are `in`, because each has an effect a user can observe (a log file, a recording, an early exit) | in; not-copied under product-parity/D23 | in | agent's call |
 
 ## Left to the builder
