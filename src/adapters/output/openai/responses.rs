@@ -690,16 +690,20 @@ pub(in crate::adapters::output) fn answered(
     answer.message = access.redact(&message);
     // A service restriction says so itself; it never reads as a refused account. Neither does
     // a typed denial, which is final as it stands.
-    if matches!(access, Access::Codex(..)) && !answer.is_service_restriction() {
-        if denial::typed(error_json.as_deref(), &json, access, model, &mut answer) {
+    if matches!(access, Access::Codex(..)) {
+        if super::super::catalog::zen_refusal(&json).is_none()
+            && denial::typed(error_json.as_deref(), &json, access, model, &mut answer)
+        {
             return TurnError::Answered(Box::new(answer));
         }
-        let error = &json["error"];
-        answer.account_refused = super::super::credentials::refused(
-            answer.status,
-            error["type"].as_str(),
-            error["code"].as_str(),
-        );
+        if !answer.is_service_restriction() {
+            let error = &json["error"];
+            answer.account_refused = super::super::credentials::refused(
+                answer.status,
+                error["type"].as_str(),
+                error["code"].as_str(),
+            );
+        }
     }
     if matches!(answer.status, 401 | 403)
         || answer.account_refused

@@ -2179,8 +2179,9 @@ fn codex_workspace_denial_is_typed_from_the_body() {
         assert_eq!(answer.message, DENIED_WORKSPACE, "{body}");
         assert!(!answer.account_refused, "{body}");
         assert_eq!(answer.limit, None, "{body}");
+        assert!(!answer.message.contains("upstream detail"), "{body}");
+        assert!(!answer.message.contains(TOKEN), "{body}");
     }
-    assert!(!DENIED_WORKSPACE.contains("upstream detail") && !DENIED_WORKSPACE.contains(TOKEN));
 }
 
 #[test]
@@ -2226,6 +2227,180 @@ fn codex_error_header_without_a_readable_code_types_nothing() {
 }
 
 #[test]
+fn codex_bare_restriction_text_leaves_the_header_its_denial() {
+    // A body that is only the text of a restriction's name is none as the catalog reads one.
+    let body = r#""FreeUsageLimitError""#;
+    let answer = codex_denial(&format!("{FORBIDDEN}\r\n{WORKSPACE_HEADER}"), body);
+    assert_eq!(answer.kind.as_deref(), Some("workspace_access_denied"));
+    assert_eq!(answer.message, DENIED_WORKSPACE);
+    assert!(!answer.account_refused);
+    let plain = codex_denial(FORBIDDEN, body);
+    assert_eq!(plain.kind.as_deref(), Some("FreeUsageLimitError"));
+    assert_eq!(plain.message, "FreeUsageLimitError");
+    assert!(!plain.account_refused);
+}
+
+/// A head whose `x-error-json` value is the base64 of an `error.code`.
+fn error_header(status: &str, code: &str) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let value = STANDARD.encode(json!({"error":{"code":code}}).to_string());
+    format!("{status}\r\nX-Error-Json: {value}")
+}
+
+/// The text of the typed denial a reply became, read without the retry engine.
+fn codex_typed(head: &str, body: &str) -> Option<String> {
+    let key = Credential::api_key(TOKEN);
+    let TurnError::Answered(answer) = codex_answer(head, body, Access::Codex(&key, None)) else {
+        panic!("{head} {body}")
+    };
+    let typed =
+        [DENIED_WORKSPACE, STRONGER_SESSION, UNAVAILABLE_MODEL].contains(&answer.message.as_str());
+    let kind = matches!(
+        answer.kind.as_deref(),
+        Some("workspace_access_denied" | "strong_session_required" | "model_not_found")
+    );
+    assert_eq!(typed, kind, "{head} {body}");
+    if typed {
+        assert_eq!(answer.should_retry.as_deref(), Some("false"), "{body}");
+    }
+    typed.then(|| answer.message.clone())
+}
+
+#[test]
+fn codex_denial_codes_are_compared_exactly() {
+    for code in [
+        "INVALID_WORKSPACE_SELECTED",
+        " invalid_workspace_selected ",
+        "Codex_Workspace_Access_Denied",
+        "codex_workspace_access_denied\n",
+        "Daybreak_Red_Strong_Session_Required",
+        " daybreak_red_strong_session_required",
+    ] {
+        for body in [
+            json!({"detail":{"code":code}}),
+            json!({"error":{"code":code}}),
+        ] {
+            assert_eq!(codex_typed(FORBIDDEN, &body.to_string()), None, "{body}");
+        }
+        let head = error_header(FORBIDDEN, code);
+        assert_eq!(codex_typed(&head, ""), None, "{code}");
+    }
+    for code in ["MODEL_NOT_FOUND", " model_not_found", "model_not_found "] {
+        let body = json!({"error":{"code":code}}).to_string();
+        for head in ["400 Bad Request", FORBIDDEN, NO_SUCH] {
+            assert_eq!(codex_typed(head, &body), None, "{head} {body}");
+        }
+    }
+}
+
+#[test]
+fn codex_denial_reads_the_detail_code_before_the_error_code() {
+    const OTHER: &str = "route_rate_limited";
+    const WORKSPACE: &str = "invalid_workspace_selected";
+    const SESSION: &str = "daybreak_red_strong_session_required";
+    let both = |detail: Value, error: Value| {
+        json!({"detail":{"code":detail},"error":{"code":error}}).to_string()
+    };
+    let workspace = Some(DENIED_WORKSPACE.to_owned());
+    let session = Some(STRONGER_SESSION.to_owned());
+    // The first code that is a string is the code, also when it is none of the typed ones.
+    for typed in [WORKSPACE, "codex_workspace_access_denied", SESSION] {
+        let body = both(json!(OTHER), json!(typed));
+        assert_eq!(codex_typed(FORBIDDEN, &body), None, "{body}");
+        assert_eq!(codex_denial(FORBIDDEN, &body).message, typed, "{body}");
+    }
+    let body = both(json!(WORKSPACE), json!(OTHER));
+    assert_eq!(codex_typed(FORBIDDEN, &body), workspace);
+    let body = both(json!(WORKSPACE), json!(SESSION));
+    assert_eq!(codex_typed(FORBIDDEN, &body), workspace);
+    let body = both(json!(SESSION), json!(WORKSPACE));
+    assert_eq!(codex_typed(FORBIDDEN, &body), session);
+    // A detail code that is no string is passed over for the error's.
+    for detail in [json!(7), json!(null), json!([WORKSPACE])] {
+        let body = both(detail, json!(SESSION));
+        assert_eq!(codex_typed(FORBIDDEN, &body), session, "{body}");
+    }
+    // The header counts only when neither code of the body is a string.
+    let head = format!("{FORBIDDEN}\r\n{WORKSPACE_HEADER}");
+    assert_eq!(codex_typed(&head, &both(json!(7), json!(8))), workspace);
+    assert_eq!(codex_typed(&head, &both(json!(7), json!(OTHER))), None);
+    assert_eq!(codex_typed(&head, &both(json!(7), json!(SESSION))), session);
+}
+
+#[test]
+fn codex_unavailable_model_outranks_a_workspace_or_session_code() {
+    let model = Some(UNAVAILABLE_MODEL.to_owned());
+    for code in [
+        "invalid_workspace_selected",
+        "codex_workspace_access_denied",
+        "daybreak_red_strong_session_required",
+    ] {
+        let body = json!({"detail":{"code":code},"error":{"code":"model_not_found"}});
+        assert_eq!(codex_typed(FORBIDDEN, &body.to_string()), model, "{body}");
+        let head = error_header(FORBIDDEN, code);
+        let body = r#"{"error":{"code":"model_not_found"}}"#;
+        assert_eq!(codex_typed(&head, body), model, "{code}");
+    }
+}
+
+#[test]
+fn codex_error_header_types_no_model_and_nothing_outside_a_403() {
+    for status in ["400 Bad Request", FORBIDDEN, NO_SUCH] {
+        let head = error_header(status, "model_not_found");
+        for body in ["", r#"{"detail":"Not found"}"#] {
+            assert_eq!(codex_typed(&head, body), None, "{status} {body}");
+        }
+    }
+    for status in ["400 Bad Request", NO_SUCH] {
+        for code in [
+            "invalid_workspace_selected",
+            "codex_workspace_access_denied",
+            "daybreak_red_strong_session_required",
+        ] {
+            let head = error_header(status, code);
+            assert_eq!(codex_typed(&head, ""), None, "{status} {code}");
+        }
+    }
+}
+
+#[test]
+fn codex_error_header_is_decoded_up_to_4096_characters() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let text = |pad: usize| {
+        json!({"error":{"code":"invalid_workspace_selected"},"pad":"p".repeat(pad)}).to_string()
+    };
+    let sized = |bytes: usize| STANDARD.encode(text(bytes - text(0).len()));
+    // A padded value's length is a multiple of four: 4100 is the first one past the bound.
+    let (longest, longer) = (sized(3072), sized(3073));
+    assert_eq!((longest.len(), longer.len()), (4096, 4100));
+    let head = |value: &str| format!("{FORBIDDEN}\r\nX-Error-Json: {value}");
+    assert_eq!(
+        codex_typed(&head(&longest), ""),
+        Some(DENIED_WORKSPACE.to_owned())
+    );
+    assert_eq!(codex_typed(&head(&longer), ""), None);
+}
+
+#[test]
+fn codex_error_header_is_padded_base64_of_the_standard_alphabet() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let head = |value: &str| format!("{FORBIDDEN}\r\nX-Error-Json: {value}");
+    let padded = WORKSPACE_HEADER.rsplit(' ').next().unwrap();
+    assert!(padded.ends_with('='));
+    assert_eq!(codex_typed(&head(padded.trim_end_matches('=')), ""), None);
+    // Four `?` in a row always give a `/` in the standard alphabet.
+    let json = json!({"error":{"code":"invalid_workspace_selected"},"pad":"????"});
+    let standard = STANDARD.encode(json.to_string());
+    assert!(standard.contains('/'), "{standard}");
+    assert_eq!(
+        codex_typed(&head(&standard), ""),
+        Some(DENIED_WORKSPACE.to_owned())
+    );
+    let url_safe = standard.replace('+', "-").replace('/', "_");
+    assert_eq!(codex_typed(&head(&url_safe), ""), None);
+}
+
+#[test]
 fn codex_demand_for_a_stronger_session_is_typed_and_final() {
     const CODE: &str = "daybreak_red_strong_session_required";
     let waiting = format!("{FORBIDDEN}\r\nRetry-After: 300");
@@ -2267,8 +2442,8 @@ fn codex_demand_for_a_stronger_session_is_typed_and_final() {
         assert_eq!(answer.message, STRONGER_SESSION, "{body}");
         assert!(!answer.account_refused, "{body}");
         assert_eq!(answer.retry_after.as_deref(), retry_after, "{body}");
+        assert!(!answer.message.contains("SSO."), "{body}");
     }
-    assert!(!STRONGER_SESSION.contains("SSO."));
 }
 
 #[test]
