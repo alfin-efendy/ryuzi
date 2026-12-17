@@ -8,8 +8,6 @@
 mod common;
 #[path = "print/hooks.rs"]
 mod hooks;
-#[path = "common/mcp_peer.rs"]
-mod mcp_peer;
 #[path = "print/mcp_scopes.rs"]
 mod mcp_scopes;
 

@@ -2,7 +2,8 @@
 //! and rule replays still install their project scripts in the user's file.
 use super::*;
 use crate::common::mock::tool_use_script;
-use crate::mcp_peer;
+#[path = "../common/mcp_peer.rs"]
+mod mcp_peer;
 
 pub(super) const ID: &str = "toolu_c10_000001";
 pub(super) const ALLOWED: &[&str] = &["--allowedTools", "Bash(mkdir marker)"];

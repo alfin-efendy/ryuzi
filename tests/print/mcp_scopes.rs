@@ -7,11 +7,16 @@ use super::{
 };
 use crate::common::json::Json;
 use crate::common::mock::{text_script, tool_use_script};
-use crate::mcp_peer::peer;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Output, Stdio};
+
+// The hook replays of this suite load the same file for themselves.
+#[allow(clippy::duplicate_mod)]
+#[path = "../common/mcp_peer.rs"]
+mod mcp_peer;
+use mcp_peer::peer;
 
 const SCOPES: &str = include_str!("../../fixtures/protocols/mcp-scopes-print.json");
 const SEEDED: [&str; 4] = [
@@ -240,6 +245,16 @@ impl Launch {
         Some(methods.map(str::to_owned).collect())
     }
 
+    /// When the declaration that logs to the file `log` was started and when its tool list was
+    /// asked for, in milliseconds of the test server's clock.
+    fn handshake(&self, log: &str) -> (u64, u64) {
+        let records = lines(&fs::read_to_string(self.dirs.harness().join(log)).unwrap());
+        let start = records[0]["epochMs"].as_u64().unwrap();
+        let listed = |record: &&Value| record["msg"]["method"] == "tools/list";
+        let listed = records.iter().find(listed).unwrap();
+        (start, start + listed["tMs"].as_u64().unwrap())
+    }
+
     /// Whether the declaration of [`server`] with `name` was started.
     fn started(&self, name: &str) -> bool {
         self.methods(&format!("{name}.jsonl")).is_some()
@@ -385,6 +400,24 @@ fn replay(name: &str) {
         assert_eq!(run.methods(log), None, "{log}");
     }
     assert_eq!(json!(probe_logs(&run)), logs["startedProcesses"]);
+    // The recorded order of the logs' first lines is the order of the starts: a server is
+    // started only after the one before it was started and was asked for its tools.
+    let order = strings(&logs["firstLineOrder"]);
+    assert_eq!(json!(order.len()), logs["startedProcesses"]);
+    let mut before: Option<(u64, u64)> = None;
+    for place in &order {
+        let (scope, server) = place.split_once('/').unwrap();
+        let mut started = logs["started"].as_array().unwrap().iter();
+        let started = started.find(|log| log["scope"] == scope && log["name"] == server);
+        let (start, listed) = run.handshake(started.unwrap()["log"].as_str().unwrap());
+        if let Some((earlier, asked)) = before {
+            assert!(
+                start > earlier && start >= asked,
+                "{place} started too early"
+            );
+        }
+        before = Some((start, listed));
+    }
     let kinds: Vec<_> = run.records.iter().map(|r| r["type"].clone()).collect();
     assert_eq!(
         json!(kinds),
@@ -517,6 +550,34 @@ fn the_settings_that_disable_project_servers_do_not_concern_the_user_scope() {
         .to_string()
     );
     assert!(run.started("user") && run.started("solo") && !run.started("project"));
+}
+
+#[test]
+fn the_setting_that_enables_project_servers_does_not_concern_the_two_scopes() {
+    // Whether the list holds a name or not, a user or local server starts.
+    let dirs = FreshDirs::new();
+    let settings = settings_file(&dirs, "local");
+    fs::create_dir(settings.parent().unwrap()).unwrap();
+    fs::write(settings, r#"{"enabledMcpjsonServers":["named","held"]}"#).unwrap();
+    let user = json!({"named": server(&dirs, "named"), "solo": server(&dirs, "solo")});
+    let local = json!({"held": server(&dirs, "held"), "free": server(&dirs, "free")});
+    seed(&dirs, true, user, local);
+    let run = launch(dirs, &argv(&[]), &one_line());
+    assert_eq!(run.stderr(), "");
+    run.ended(1);
+    assert_eq!(
+        run.servers(),
+        json!([
+            {"name": "named", "status": "connected", "source": "user"},
+            {"name": "solo", "status": "connected", "source": "user"},
+            {"name": "held", "status": "connected", "source": "local"},
+            {"name": "free", "status": "connected", "source": "local"}
+        ])
+        .to_string()
+    );
+    for name in ["named", "solo", "held", "free"] {
+        assert!(run.started(name), "{name}");
+    }
 }
 
 #[test]
