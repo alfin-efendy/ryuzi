@@ -33,7 +33,7 @@ The second agent's check of the draft (docs-restructure-parity-audit R10, AC4 of
 | R18 | `/restart` is enabled only on macOS and Linux and only when the vendor's flag `tengu_fancy_wand` is on (`W9n`, `cTs`); no setting or variable turns it on (the flag override variable is read only in internal builds) | mismatch: deferred to the further platforms phase, where the run's vendor-flag rule withdraws it | Withdrawn under product-parity/D46; D8 and the notes say why |
 | R19 | the `/release-notes` descriptor; Ryuzi lists the command without a panel | holds | none |
 | R20 | `/import` has `isEnabled:cRt`, `cRt` reads the vendor flag `tengu_import` (default off); without it `claude import` prints that the import is not yet available, and the `import` options parse | mismatch: the draft's quote of the refusal had straight quotes where the reference has backticks and is not in the chunk; the flagged import was deferred where the vendor-flag rule withdraws it | R20 keeps the subcommand's answer without the flag (deferred, D15); the new R26 withdraws `/import` and the import itself under product-parity/D46; the refusal item and its quote are corrected; D9 is rewritten |
-| former R22 | `/feedback`, `/bug`, `CLAUDE_CODE_SEND_FEEDBACK`, `DISABLE_BUG_COMMAND`, `DISABLE_FEEDBACK_COMMAND` | mismatch: the orchestrator's ruling gives them to F14 | the row and its five surface items are removed and the number not reused; D7, the Summary, the notes and the completeness statement say so; `migration\f15.md` P47#1 points to F14 |
+| former R22 | `/feedback`, `/bug`, `CLAUDE_CODE_SEND_FEEDBACK`, `DISABLE_BUG_COMMAND`, `DISABLE_FEEDBACK_COMMAND` | mismatch: the orchestrator's ruling gives them to F14 | the row and its five surface items are removed and the number not reused; D7, the Summary, the notes and the completeness statement say so; the migration file's row for the old feedback ticket points to F14 |
 | R23 | `WT_SESSION` detection; no harness drives Windows Terminal | holds | none |
 | R24 | the native build targets of `chunk-48dbct1s.js` | holds | none |
 | R25 | `ENABLE_LOCKLESS_UPDATES`, `ENABLE_PID_BASED_VERSION_LOCKING`, `CLAUDE_CODE_DOWNLOAD_DEADLINE_MS_FOR_TESTING`, `CLAUDE_CODE_DEV_RAW_CHANGELOG_URL` change nothing a user observes | holds | none |
@@ -51,6 +51,21 @@ Checked and left as they are:
 - D45: every option of the family is a subcommand option and is written with its subcommand path.
 - D46: `/heapdump` and `purge` are hidden, not disabled, so their rows stay deferred.
 - The two Ryuzi behaviours that no ADR records (the refusal lines of `install`, `update` and `upgrade`, and the format of `ryuzi doctor`) stay under Current state and Behaviour, as the draft has them.
+
+## Rerun of the searches
+
+After the fixes above, the searches of the root spec's extraction method were run again on 2026-12-18 in Git Bash from the reference's `modules` folder, with the root spec's commands unchanged.
+
+| Kind | Root spec's count | Rerun | F15's items in the rerun |
+|---|---|---|---|
+| `option` | 124 registrations, 121 option-class lines | 124, 121 | the 11 subcommand options of the surface list |
+| `subcommand` | 77 | 77 | the 7 subcommands of the surface list |
+| `slash-command` | 101 | 101 | `heapdump`, `import`, `install` and `restart` are among the 101; `bug` and `feedback` are too and stay F14's; `upgrade` stays F04's. `/release-notes` and `/doctor` are not matched by the pattern and come from reading `chunk-apeq4vjx.js` and `chunk-qz62vwve.js` / `chunk-q28p4etq.js`, as the completeness statement says |
+| `setting-key` | 237 | 237 | the 5 keys of the surface list |
+| `env-var` | 1427 registry names, 390 `process.env` names, 1547 distinct | 1427, 390, 1547 | the filter words of the completeness statement list 118 names. 11 of the 12 F15 names are among them; `CLAUDE_CODE_DEV_RAW_CHANGELOG_URL` is in the registry but no filter word matches it. The three F14 names `CLAUDE_CODE_SEND_FEEDBACK`, `DISABLE_BUG_COMMAND` and `DISABLE_FEEDBACK_COMMAND` are among the 118 |
+| `other` | no count (read by hand) | every quote of `spec.md` and `research/surface.md` searched as a literal string in its chunk | 116 quotes, 0 missing |
+
+The draft's completeness statement said "about 140" names for the env-var filter; the rerun counts 118, and the statement now says so.
 
 ## Boundary items
 
