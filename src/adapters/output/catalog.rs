@@ -517,7 +517,7 @@ impl Provider {
             Self::Anthropic => ("ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
             Self::OpenAi => ("OPENAI_BASE_URL", "https://api.openai.com/v1"),
             Self::Zen => ("", "https://opencode.ai/zen/v1"),
-            Self::Antigravity => ("", "https://daily-cloudcode-pa.googleapis.com"),
+            Self::Antigravity => ("", super::antigravity::identity::BASE_URL),
         }
     }
 
@@ -541,7 +541,7 @@ impl Provider {
         match self {
             Self::Anthropic => "/v1/models",
             Self::OpenAi | Self::Zen => "/models",
-            Self::Antigravity => "/v1internal:fetchAvailableModels",
+            Self::Antigravity => super::antigravity::identity::MODELS_PATH,
         }
     }
 

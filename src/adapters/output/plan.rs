@@ -353,7 +353,7 @@ impl Client {
         let origin = match provider {
             "openai" => "https://chatgpt.com",
             "anthropic" => "https://api.anthropic.com",
-            "antigravity" => "https://daily-cloudcode-pa.googleapis.com",
+            "antigravity" => super::antigravity::identity::BASE_URL,
             _ => return Err("Subscription quota unsupported.".into()),
         };
         if key.secret().is_empty() || !key.secret().bytes().all(|b| b.is_ascii_graphic()) {

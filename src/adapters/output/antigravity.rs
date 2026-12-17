@@ -3,6 +3,8 @@
 //! envelope the desktop client speaks (ADR 0017 amendment). Ryuzi signs in
 //! with its own PKCE flow and stores tokens only in the DPAPI store; it never
 //! reads the desktop app's stored credentials.
+pub(super) mod identity;
+
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     io::Read,
@@ -26,11 +28,10 @@ use crate::domain::{
     turn::{reminder, Answer, Block, Event, Part, Reply, Timeline, TurnError, Usage},
 };
 
-const BASE_URL: &str = "https://daily-cloudcode-pa.googleapis.com";
-const LOAD_BASE_URL: &str = "https://cloudcode-pa.googleapis.com";
-/// The installed Antigravity CLI (`agy`) build. Bump it with the CLI; the
-/// `cl` changelist is omitted because it is not derivable from the version.
-const CLI_VERSION: &str = "1.5.30";
+#[cfg(test)]
+use identity::{cli_user_agent, go_os_arch};
+use identity::{client_metadata, BASE_URL, LOAD_BASE_URL};
+
 const MAX_OUTPUT_TOKENS: u64 = 64000;
 const DEFAULT_SYSTEM: &str = "You are Antigravity Agent, a powerful agentic AI coding assistant designed by the Google engineering team.\nYou are pair programming with a USER to solve their coding task. The task may require creating a new codebase, modifying or debugging an existing codebase, or simply answering a question.\nThe USER will send you requests, which you must always prioritize addressing. User requests are enclosed within <USER_REQUEST> tags.";
 const DEFAULT_THINKING_SIGNATURE: &str = "EuwGCukGAXLI2nxwZIq54WWSoL/YN0P3TsDZ7zRnLi8g0S4aVr2HUGxvaHKySuY6HAVzcE0GPGjXrytLIldxthSvfxgUlJh6Qa9Z+Oj5QZBlYdg6HaJ6yuY5R7waE6rdwBsRf7Ft2j3DJ9rMi9qhWFqApewYtPhls3VHtuvND3l8Rm09+lbAXQs6KKWEWrxNLKTBkfpMgXhRERc/TQRMZu1twAablm6/Zk1tsYRvfWKLsNbeKF+CCojJdXJKvnR/8Ouuoa+Y2Ti20hcW7aZIIjZDFYPU//k6Ybmhg69J/imbFai2ckhfLaisqdDkdoIiBJScTOUvYqP6AE9d4MsydSC+UlhIMk4hoP76R8vUSCZRMkjOaDXstf/QoVZKbt94wyRZgAJ1G0BqI8L5ow86kLpA4wJEtxsRGymOE4bKUvApveBakYDNM9APkf+LbtbzWSseGjoZcSlycF9iN8Q2XNYKRrHbv3Lr5Y8JjdH/5y/6SHkNehTEZugaeGnSPSyCTWto1kQgHpxdWmhkLfJGNUGLmue7Mesj4TSms4J33mRpYVhNB/J333FCqIP0hr/E7BkkjEn7yZ4X7SQlh+xKPurapsnHRwiKmtsilmEFrnTE9iQr+pMr6M29qqFNv1tr5yumbaJw8JW9sB15tNsRv+dW6BjNanbsKz7HCgKUBc8tGy+7YuhXzAfViyRefcjK7eZW0Fbyt7AbybJTKz78W8NH7ye6LAwzOebXpeZ4D43fNIt8bKh26qgduSQv/7o+pAflkuqHZ99YWgHQ8h8OkZFi3eOiSYjsjhdZ/czWOdoPI/OnqIldzMPF5YlrKBLFX8VhRKVmqgsmWf5PHGulHhMkVlS+XG2UIseGy69ARa93D78Gsa+1n1kJr7EEB7Rh+27vUMxVYLdz1yMSvE5nalTAlg/ZeG8+XQ0cHuAI3KbQpHW2Q++RdXfm5JzD5WdJZUU+Zn8t8UUn85BH4RxZLeE0qJikgSsKoYVBc6YhiMjhPgkR95ReimY4Z0xCJdRo1gjexOFeODZMpQF6Yxnoic7IrdgsFA3iePTbFnPp3IAM1fAThWhXJUn3QInUOTd5o1qmTmn6REbL15g/JQNl+dqUoPkhleeb2V3kjqp1okmO3wMZbPknR3S1LZNmlS72/iBQUm+n2b/RCn4PjmM2";
@@ -39,6 +40,14 @@ const DEFAULT_THINKING_SIGNATURE: &str = "EuwGCukGAXLI2nxwZIq54WWSoL/YN0P3TsDZ7z
 pub struct Antigravity {
     endpoint: Endpoint,
     pub effort: super::catalog::Effort,
+}
+
+fn endpoint(url: &str) -> Option<Endpoint> {
+    #[cfg(test)]
+    if let port @ 1.. = identity::tests::PORT.get() {
+        return Endpoint::parse(&format!("http://127.0.0.1:{port}"));
+    }
+    Endpoint::parse(url)
 }
 
 impl Default for Antigravity {
@@ -52,39 +61,10 @@ impl Antigravity {
 
     pub fn new() -> Antigravity {
         Antigravity {
-            endpoint: Endpoint::parse(BASE_URL).expect("fixed Antigravity endpoint"),
+            endpoint: endpoint(BASE_URL).expect("fixed Antigravity endpoint"),
             effort: super::catalog::Effort::default(),
         }
     }
-}
-
-fn go_os_arch<'a>(os: &'a str, arch: &'a str) -> (&'a str, &'a str) {
-    let os = match os {
-        "macos" => "darwin",
-        other => other,
-    };
-    let arch = match arch {
-        "x86_64" => "amd64",
-        "aarch64" => "arm64",
-        "x86" => "386",
-        other => other,
-    };
-    (os, arch)
-}
-
-/// The CLI's User-Agent, with the real host OS and architecture in the Go
-/// client's dialect (the shipped `agy` reports `windows`/`amd64`, not Node's
-/// `win32`/`x64`). The CLI is the shipped first-party client, so Ryuzi
-/// presents the same shape instead of the IDE/hub identity.
-pub(super) fn cli_user_agent() -> &'static str {
-    static AGENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    AGENT.get_or_init(|| {
-        let (os, arch) = go_os_arch(std::env::consts::OS, std::env::consts::ARCH);
-        format!(
-            "antigravity/cli/{CLI_VERSION} (aidev_client; os_type={os}; arch={arch}; \
-             auth_method=consumer)"
-        )
-    })
 }
 
 impl Provider for Antigravity {
@@ -250,20 +230,13 @@ fn exchange(
     let streaming = streaming == Streaming::On;
     let body = build_body(request, follow_up, project, seed);
     let action = if streaming {
-        "/v1internal:streamGenerateContent?alt=sse"
+        identity::STREAM_PATH
     } else {
-        "/v1internal:generateContent"
+        identity::GENERATE_PATH
     };
     let path = endpoint.target(action);
-    let authorization = format!("Bearer {token}");
-    let mut headers = vec![
-        ("Content-Type", "application/json"),
-        ("Authorization", authorization.as_str()),
-        ("User-Agent", cli_user_agent()),
-    ];
-    if streaming {
-        headers.push(("Accept", "text/event-stream"));
-    }
+    let authorization = identity::authorization(token);
+    let headers = identity::generation_headers(&authorization, streaming);
     let sent = Instant::now();
     let mut connected = |stream: &std::net::TcpStream| {
         if let Ok(stream) = stream.try_clone() {
@@ -1053,7 +1026,7 @@ fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &
         "requestId": request_id,
         "request": Value::Object(inner),
         "model": request.model,
-        "userAgent": "antigravity",
+        "userAgent": identity::BODY_USER_AGENT,
     })
     .to_string()
 }
@@ -1401,12 +1374,6 @@ fn discovery_post(
     http::discovery(endpoint, path, headers, Some(body), interrupt)
 }
 
-fn client_metadata() -> Value {
-    // The Go CLI sends the bare string form; the IDE's numeric enums belong
-    // to a different client identity, so the whole shape follows the CLI.
-    json!({"ideType": "ANTIGRAVITY"})
-}
-
 fn project_from(data: &Value) -> String {
     match &data["cloudaicompanionProject"] {
         Value::String(project) => project.trim().to_owned(),
@@ -1430,7 +1397,7 @@ fn default_tier(data: &Value) -> String {
 /// `loadCodeAssist`: the project and default tier for this token. An empty
 /// project in an `Ok` is the server's answer, not a transport failure.
 fn load_project(token: &str, interrupt: Option<&Interrupt>) -> Result<(String, String), TurnError> {
-    let endpoint = Endpoint::parse(LOAD_BASE_URL)
+    let endpoint = endpoint(LOAD_BASE_URL)
         .ok_or_else(|| TurnError::Invalid("Invalid loadCodeAssist endpoint.".into()))?;
     load_project_at(&endpoint, token, interrupt)
 }
@@ -1440,17 +1407,12 @@ fn load_project_at(
     token: &str,
     interrupt: Option<&Interrupt>,
 ) -> Result<(String, String), TurnError> {
-    let authorization = format!("Bearer {token}");
+    let authorization = identity::authorization(token);
     let body = json!({"metadata": client_metadata()}).to_string();
     let response = discovery_post(
         endpoint,
-        "/v1internal:loadCodeAssist",
-        &[
-            ("Authorization", authorization.as_str()),
-            ("Content-Type", "application/json"),
-            ("User-Agent", cli_user_agent()),
-            ("x-request-source", "local"),
-        ],
+        identity::LOAD_PATH,
+        &identity::project_headers(&authorization),
         body.as_bytes(),
         interrupt,
     )
@@ -1479,18 +1441,13 @@ fn load_project_at(
 }
 
 fn onboard_project(token: &str, tier: &str, interrupt: Option<&Interrupt>) -> Option<String> {
-    let endpoint = Endpoint::parse(LOAD_BASE_URL)?;
-    let authorization = format!("Bearer {token}");
+    let endpoint = endpoint(LOAD_BASE_URL)?;
+    let authorization = identity::authorization(token);
     let body = json!({"tierId": tier, "metadata": client_metadata()}).to_string();
     let response = discovery_post(
         &endpoint,
-        "/v1internal:onboardUser",
-        &[
-            ("Authorization", authorization.as_str()),
-            ("Content-Type", "application/json"),
-            ("User-Agent", cli_user_agent()),
-            ("x-request-source", "local"),
-        ],
+        identity::ONBOARD_PATH,
+        &identity::project_headers(&authorization),
         body.as_bytes(),
         interrupt,
     )
@@ -1520,16 +1477,12 @@ pub(super) fn bootstrap(grant: &mut Value, stop: &Interrupt) -> Result<(), Strin
     if stop.is_set() {
         return Err("Sign-in cancelled.".into());
     }
-    if let Some(endpoint) = Endpoint::parse("https://www.googleapis.com") {
-        let authorization = format!("Bearer {token}");
+    if let Some(endpoint) = endpoint(identity::USERINFO_BASE_URL) {
+        let authorization = identity::authorization(&token);
         if let Ok(response) = http::discovery(
             &endpoint,
-            "/oauth2/v1/userinfo?alt=json",
-            &[
-                ("Authorization", authorization.as_str()),
-                ("User-Agent", cli_user_agent()),
-                ("x-request-source", "local"),
-            ],
+            identity::USERINFO_PATH,
+            &identity::userinfo_headers(&authorization),
             None,
             Some(stop),
         ) {
@@ -1665,17 +1618,13 @@ fn models_request(
     project: &str,
     interrupt: &Interrupt,
 ) -> Result<http::Response, String> {
-    let endpoint = Endpoint::parse(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
-    let authorization = format!("Bearer {token}");
+    let endpoint = endpoint(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
+    let authorization = identity::authorization(token);
     let body = json!({"project": project}).to_string();
     discovery_post(
         &endpoint,
-        "/v1internal:fetchAvailableModels",
-        &[
-            ("Content-Type", "application/json"),
-            ("Authorization", authorization.as_str()),
-            ("User-Agent", cli_user_agent()),
-        ],
+        identity::MODELS_PATH,
+        &identity::json_headers(&authorization),
         body.as_bytes(),
         Some(interrupt),
     )
@@ -1712,12 +1661,12 @@ pub(super) fn probe(
     model: &str,
     stop: &Interrupt,
 ) -> Result<(), String> {
-    let endpoint = Endpoint::parse(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
-    let authorization = format!("Bearer {token}");
+    let endpoint = endpoint(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
+    let authorization = identity::authorization(token);
     let body = json!({
         "project": project,
         "model": model,
-        "userAgent": "antigravity",
+        "userAgent": identity::BODY_USER_AGENT,
         "request": {
             "contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
             "systemInstruction": {"parts": [{"text": DEFAULT_SYSTEM}]},
@@ -1728,12 +1677,8 @@ pub(super) fn probe(
     .to_string();
     let response = discovery_post(
         &endpoint,
-        "/v1internal:generateContent",
-        &[
-            ("Content-Type", "application/json"),
-            ("Authorization", authorization.as_str()),
-            ("User-Agent", cli_user_agent()),
-        ],
+        identity::GENERATE_PATH,
+        &identity::json_headers(&authorization),
         body.as_bytes(),
         Some(stop),
     )
@@ -1806,17 +1751,13 @@ pub(crate) fn quota_report(
             }
         }
     }
-    let endpoint = Endpoint::parse(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
-    let authorization = format!("Bearer {token}");
+    let endpoint = endpoint(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
+    let authorization = identity::authorization(token);
     let body = json!({"project": project}).to_string();
     if let Ok(response) = discovery_post(
         &endpoint,
-        "/v1internal:retrieveUserQuotaSummary",
-        &[
-            ("Content-Type", "application/json"),
-            ("Authorization", authorization.as_str()),
-            ("User-Agent", cli_user_agent()),
-        ],
+        identity::QUOTA_PATH,
+        &identity::json_headers(&authorization),
         body.as_bytes(),
         Some(stop),
     ) {

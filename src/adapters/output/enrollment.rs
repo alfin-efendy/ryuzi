@@ -1,6 +1,7 @@
 //! Public-client PKCE grants for Ryuzi's registered subscription integrations.
 //! Registration metadata belongs to the build. A Workspace cannot choose a client,
 //! expand scopes, redirect callbacks, or change the destination of a token.
+use super::antigravity::identity as antigravity;
 use super::{
     credentials::{Change, Protect, Protected},
     http::{self, Endpoint},
@@ -49,10 +50,8 @@ const CLAUDE_MANUAL_REDIRECT: &str = "https://platform.claude.com/oauth/code/cal
 const REVOKE_TIMEOUT: Duration = Duration::from_secs(5);
 const CODEX_CLIENT: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 const CODEX_SCOPES: &str = "openid profile email offline_access";
-const ANTIGRAVITY_CLIENT: &str =
-    "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
-const ANTIGRAVITY_SECRET: &str = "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";
-const ANTIGRAVITY_SCOPES: &str = "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs";
+#[cfg(test)]
+use antigravity::{ANTIGRAVITY_CLIENT, ANTIGRAVITY_SECRET};
 
 fn registration(provider: &str) -> Result<Registration<'_>, String> {
     let (id, secret, scope, authorize, issuer, path, port, callback) = match provider {
@@ -77,14 +76,14 @@ fn registration(provider: &str) -> Result<Registration<'_>, String> {
             "auth/callback",
         ),
         "antigravity" => (
-            ANTIGRAVITY_CLIENT,
-            ANTIGRAVITY_SECRET,
-            ANTIGRAVITY_SCOPES,
-            "https://accounts.google.com/o/oauth2/v2/auth",
-            "https://oauth2.googleapis.com",
-            "/token",
-            0,
-            "",
+            antigravity::ANTIGRAVITY_CLIENT,
+            antigravity::ANTIGRAVITY_SECRET,
+            antigravity::ANTIGRAVITY_SCOPES,
+            antigravity::AUTHORIZE,
+            antigravity::ISSUER,
+            antigravity::TOKEN_PATH,
+            antigravity::PORT,
+            antigravity::CALLBACK,
         ),
         _ => return Err("Unknown subscription provider.".into()),
     };
@@ -105,6 +104,17 @@ fn registration(provider: &str) -> Result<Registration<'_>, String> {
         port,
         callback,
     })
+}
+
+#[cfg(test)]
+pub(super) fn antigravity_test_grants(issuer: &str) {
+    let cfg = Registration {
+        issuer,
+        ..registration("antigravity").unwrap()
+    };
+    for grant in ["authorization_code", "refresh_token"] {
+        let _ = cfg.exchange(&[("grant_type", grant)], None, None);
+    }
 }
 
 fn field<'a>(data: &'a Value, name: &str) -> Result<&'a str, String> {
@@ -367,7 +377,7 @@ impl Registration<'_> {
         let required: Vec<&str> = if self.provider == "anthropic" {
             vec!["user:inference"]
         } else if self.provider == "antigravity" {
-            vec!["https://www.googleapis.com/auth/cloud-platform"]
+            vec![antigravity::REQUIRED_SCOPE]
         } else {
             self.scopes.split_ascii_whitespace().collect()
         };
@@ -467,7 +477,7 @@ impl Registration<'_> {
     /// same identity as its Model requests do.
     fn user_agent(&self) -> String {
         match self.provider {
-            "antigravity" => super::antigravity::cli_user_agent().to_owned(),
+            "antigravity" => antigravity::cli_user_agent().to_owned(),
             "openai" => super::openai::codex_user_agent(),
             _ => super::anthropic::PLAN_USER_AGENT.to_owned(),
         }
@@ -503,12 +513,17 @@ impl Registration<'_> {
         } else {
             ("application/x-www-form-urlencoded", loopback::form(fields))
         };
-        let agent = self.user_agent();
-        let mut headers = vec![
-            ("Accept", "application/json"),
-            ("Content-Type", kind),
-            ("User-Agent", agent.as_str()),
-        ];
+        let agent;
+        let mut headers = if self.provider == "antigravity" {
+            antigravity::token_headers(kind)
+        } else {
+            agent = self.user_agent();
+            vec![
+                ("Accept", "application/json"),
+                ("Content-Type", kind),
+                ("User-Agent", agent.as_str()),
+            ]
+        };
         if self.provider == "openai" {
             headers.push(("originator", "codex_cli_rs"));
         }
@@ -970,13 +985,13 @@ fn authorize(
         authorize.push((
             "prompt",
             if provider == "antigravity" {
-                "consent"
+                antigravity::PROMPT
             } else {
                 "login"
             },
         ));
         if provider == "antigravity" {
-            authorize.push(("access_type", "offline"));
+            authorize.push(antigravity::ACCESS_TYPE);
         } else if provider == "anthropic" {
             // Asks Anthropic to show the code on its page, for manual entry.
             authorize.push(("code", "true"));
