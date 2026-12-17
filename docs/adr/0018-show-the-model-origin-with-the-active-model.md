@@ -33,7 +33,7 @@ None recorded.
 - The billing label beside the header's model label needs Provider access, so it moves with this entry.
 - Ryuzi shows the Active Model's ID unchanged (ADR 0001) where the comparator shows a catalog label, and the origin notice names Ryuzi's project file `.ryuzi/settings.json` ([ADR 0005](0005-project-settings-under-ryuzi-directory.md)). The label wording is fixed by the offline routing work's clearance.
 - The fixture's `/status` and `/config` rows are delivered by the entries that deliver those commands. Its `/model` rows are the offline routing work's.
-- The other the trust dialog work candidates named in the wave 4 report are outside the scope that completes the trust dialog work for M1, and each needs its own scoped cycle: fresh-profile onboarding ([ADR 0021](0021-no-start-up-reachability-check.md)), print-mode untrusted values ([ADR 0006](0006-ignore-untrusted-routing-settings-in-print-mode.md)) and settings schema errors.
+- The other candidates of the trust dialog work named in the wave 4 report are outside the scope that completes the trust dialog work for M1, and each needs its own scoped cycle: fresh-profile onboarding ([ADR 0021](0021-no-start-up-reachability-check.md)), print-mode untrusted values ([ADR 0006](0006-ignore-untrusted-routing-settings-in-print-mode.md)) and settings schema errors.
 - The offline routing work's prerequisites are unchanged: it still requires M1 and the F04–F05 contracts. Its contract tracks gain the settings and policy run for this entry.
 
 ## Evidence

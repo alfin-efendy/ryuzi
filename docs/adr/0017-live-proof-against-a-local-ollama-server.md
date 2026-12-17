@@ -65,7 +65,7 @@ None recorded.
 - ADR 0014's allowance for "client headers required by the lane" and its Live testing bullets are replaced by this decision. Its other rules (Providers, subscription login, the Claude subscription warning) stand.
 - Ollama's compatibility endpoints are not Anthropic's or OpenAI's services. Live proof against them shows that each adapter streams and routes against a real server speaking its format, not that a hosted Provider accepts Ryuzi's requests. The orchestrator's end-of-parity subscription checks cover that limit.
 - Tests use the container as they find it and never stop, remove or reconfigure it.
-- The Anthropic reply work, the OpenAI reply work and the live route work follow this decision; the live route work no longer needs a subscription account or network access to OpenCode. the account sign-in work's live checks stay at login plus one reply and run at the end. The multi-provider scenario and the S6 wording of the acceptance spec follow it too.
+- The Anthropic reply work, the OpenAI reply work and the live route work follow this decision; the live route work no longer needs a subscription account or network access to OpenCode. The account sign-in work's live checks stay at login plus one reply and run at the end. The multi-provider scenario and the S6 wording of the acceptance spec follow it too.
 
 ## Evidence
 

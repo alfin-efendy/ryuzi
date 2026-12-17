@@ -1,7 +1,7 @@
 # 0002. Bind saved provider credentials to the Windows user
 
 - Status: accepted
-- Date: 2026-12-06
+- Date: 2026-12-06 (date of the first commit)
 - Decided by: not recorded
 - Kind: deliberate difference (agent's call)
 - Deviates from reference: yes: saved credentials are bound to the Windows user and never fall back to plaintext

@@ -12,7 +12,7 @@
 
 ## Context
 
-It answers the live-proof blocker under "To open M2" in the wave 1 and wave 2 reports.
+This decision answers the live-proof blocker under "To open M2" in the wave 1 and wave 2 reports.
 
 Amended on 2026-12-07 by [ADR 0017](0017-live-proof-against-a-local-ollama-server.md), which replaces the live-proof lane and the client-header allowance for OpenCode.
 

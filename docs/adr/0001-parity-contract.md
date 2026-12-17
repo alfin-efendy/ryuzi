@@ -1,7 +1,7 @@
 # 0001. Measure parity by observable behavior
 
 - Status: accepted
-- Date: 2026-12-06
+- Date: 2026-12-06 (date of the first commit)
 - Decided by: not recorded
 - Kind: parity (agent's call)
 - Deviates from reference: yes: multi-provider authentication and Model selection are the functional exception

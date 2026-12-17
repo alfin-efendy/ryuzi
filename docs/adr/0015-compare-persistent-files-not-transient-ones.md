@@ -12,7 +12,7 @@
 
 ## Context
 
-Its timing values were restated from wave 4 evidence on 2026-12-07 as an owner edit; the decision and the comparison are unchanged.
+The decision's timing values were restated from wave 4 evidence on 2026-12-07 as an owner edit; the decision and the comparison are unchanged.
 
 The comparator creates and removes files during a launch:
 
