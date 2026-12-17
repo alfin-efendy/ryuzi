@@ -41,6 +41,7 @@ mod escape;
 mod help;
 mod help_recordings;
 mod hooks;
+mod mention_recordings;
 mod menu_recordings;
 mod model_picker;
 mod panel;
@@ -51,6 +52,7 @@ mod shell_hooks;
 mod shortcuts;
 mod skill_panel;
 mod skill_tool;
+mod slash_recordings;
 mod status;
 
 const WIDTH: usize = 120;

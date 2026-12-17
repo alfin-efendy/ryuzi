@@ -5,14 +5,16 @@
 //! measured Anthropic keys, a Bearer value, a GitHub token, an AWS key id, a key after 'key=' and
 //! a short 'sk-' word that stays as typed.
 
-//!
-//! Exports also mask Slack tokens and webhooks, and Square and Facebook tokens.
+//! Slash arguments and history also cover Slack and Square
+//! (fixtures/discovery/slash-args-masking-and-history-120x40.json).
+//! Exports additionally mask Facebook tokens and hide the entire webhook.
 
 /// A rule that may match at a position of the text: where the match ends and what replaces it.
 type Rule = fn(&[char], usize) -> Option<(usize, String)>;
 
 /// The replacements, in the order the comparator applies them, each to the whole text.
-const MASKS: [Rule; 13] = [
+const MASKS: [Rule; 14] = [
+    slack_or_square,
     bearer,
     basic,
     anthropic_key,
@@ -31,7 +33,8 @@ const MASKS: [Rule; 13] = [
 /// What counts as secret-like when deciding whether a line is kept: the same families, with
 /// the comparator's stricter detection for Bearer and Basic values, 'sk-' keys and tokens that
 /// start with 'eyJ'.
-const DETECTIONS: [Rule; 13] = [
+const DETECTIONS: [Rule; 14] = [
+    slack_or_square,
     bearer_seen,
     basic_seen,
     sk_seen,
@@ -66,7 +69,7 @@ const EXPORT_MASKS: [Rule; 15] = [
 ];
 
 /// `text` with each secret-like span replaced by `<token>`, `Bearer <token>`, `Basic <token>` or
-/// `<jwt>`.
+/// `<jwt>`, and Slack webhook paths replaced by `/<redacted>`.
 pub fn masked(text: &str) -> String {
     MASKS
         .iter()
@@ -118,7 +121,7 @@ pub fn exported(text: &str) -> String {
     out
 }
 
-fn export_service(chars: &[char], at: usize) -> Option<(usize, String)> {
+fn slack_or_square(chars: &[char], at: usize) -> Option<(usize, String)> {
     const PREFIXES: [&str; 8] = [
         "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "xapp-", "sq0atp-", "sq0csp-",
     ];
@@ -132,9 +135,19 @@ fn export_service(chars: &[char], at: usize) -> Option<(usize, String)> {
             if starts(chars, at, scheme) && starts(chars, at + scheme.len(), host) {
                 let start = at + scheme.len() + host.len();
                 let length = run(chars, start, |c| key(c) || c == '/');
-                return (length >= 16).then(|| (start + length, TOKEN.into()));
+                return (length >= 16).then(|| {
+                    let origin: String = chars[at..start - "/services/".len()].iter().collect();
+                    (start + length, format!("{origin}/<redacted>"))
+                });
             }
         }
+    }
+    None
+}
+
+fn export_service(chars: &[char], at: usize) -> Option<(usize, String)> {
+    if let Some((end, _)) = slack_or_square(chars, at) {
+        return Some((end, TOKEN.into()));
     }
     if starts(chars, at, "EAA") {
         let length = run(chars, at, alphanumeric);
