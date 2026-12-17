@@ -26,18 +26,19 @@ use super::plugin_panel;
 use super::question::Dialog;
 use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
+use super::status::{self, Tab};
 use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, failure, selection};
 use crate::adapters::output::catalog::{codex_account, Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
+use crate::adapters::output::plan::{render_account_usage, AccountUsage};
 use crate::adapters::output::settings::ModelEdit;
 use crate::adapters::output::{enrollment, mcp, plan, process};
 use crate::application::chat::{
     replacement, BareLogout, Chat, Credential, Delta, LoginError, LogoutError, Outgoing, Source,
     USER_INTERRUPT,
 };
-use crate::application::combo::QuotaSnapshot;
 use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
@@ -231,8 +232,6 @@ impl SessionUsage {
             "unavailable"
         };
         let mut rows = vec![
-            "  Settings  Status   Config   Usage   Stats".into(),
-            String::new(),
             "  Session".into(),
             format!("  Estimated cost:         {cost}"),
             format!("  Total duration (API):   {}", duration(self.api)),
@@ -263,49 +262,37 @@ impl SessionUsage {
 
 fn read_plan(
     store: &Protected,
-    provider: &str,
+    account: AccountUsage,
     saved: &Credential,
     stop: &Interrupt,
-    quota: impl FnOnce(&str, &Credential, &Interrupt) -> Result<String, String>,
-) -> Result<String, String> {
-    let key = store.plan_key(provider, saved, stop)?;
-    quota(provider, &key, stop)
+    fetch: impl FnOnce(AccountUsage, &Credential, &Interrupt) -> Result<AccountUsage, String>,
+) -> Result<PlanReply, String> {
+    let key = store.plan_key(&account.provider, saved, stop)?;
+    fetch(account, &key, stop).map(PlanReply::Reading)
 }
 
-// The comparator has no recorded signed-in panel. This section is Ryuzi's own.
-type PlanRequest = dyn Fn(Option<&str>, &Interrupt) -> Result<String, String> + Send + Sync;
+enum PlanReply {
+    Reading(AccountUsage),
+    Redeemed(String),
+}
+
+type PlanRequest = dyn Fn(Option<&str>, &Interrupt) -> Result<PlanReply, String> + Send + Sync;
 struct PlanUsage {
-    heading: String,
-    codex: bool,
-    label: String,
-    windows: Vec<String>,
-    choices: Vec<(String, String)>,
+    account: AccountUsage,
     request: Arc<PlanRequest>,
     interrupt: Interrupt,
-    pending: Option<Receiver<Result<String, String>>>,
+    pending: Option<Receiver<Result<PlanReply, String>>>,
     redeeming: bool,
     result: Option<String>,
 }
 
 impl PlanUsage {
     fn start(
-        name: &str,
-        label: &str,
-        active: bool,
-        saved: Option<Vec<String>>,
-        request: impl Fn(Option<&str>, &Interrupt) -> Result<String, String> + Send + Sync + 'static,
+        account: AccountUsage,
+        request: impl Fn(Option<&str>, &Interrupt) -> Result<PlanReply, String> + Send + Sync + 'static,
     ) -> Self {
-        let mark = if active { '*' } else { ' ' };
-        let mut windows = saved.unwrap_or_default();
-        if windows.is_empty() {
-            windows.push("loading…".into());
-        }
         let mut plan = Self {
-            heading: format!("  {mark} {name} · {label}"),
-            codex: name == "OpenAI",
-            label: label.to_owned(),
-            windows,
-            choices: Vec::new(),
+            account,
             request: Arc::new(request),
             interrupt: Interrupt::default(),
             pending: None,
@@ -322,7 +309,7 @@ impl PlanUsage {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         self.redeeming = choice.is_some();
-        self.choices.clear();
+        self.account.loading();
         thread::Builder::new()
             .spawn(move || {
                 if !stop.is_set() {
@@ -342,50 +329,43 @@ impl PlanUsage {
             Ok(reply) => reply,
         };
         self.pending = None;
-        if self.redeeming {
-            self.result = Some(reply.unwrap_or_else(|error| error));
-            self.send(None);
-            return true;
-        }
-
-        let report = reply.unwrap_or_default();
-        let mut windows = Vec::new();
-        for line in report
-            .lines()
-            .filter(|line| !line.contains(char::is_control))
-        {
-            if let Some((token, description)) = line
-                .strip_prefix("choice ")
-                .and_then(|row| row.split_once(' '))
-            {
-                if self.codex && !token.is_empty() && !description.is_empty() {
-                    self.choices
-                        .push((token.to_owned(), description.to_owned()));
-                }
-            } else if (self.codex && line.starts_with("Credits: "))
-                || line.split(" · ").any(|field| {
-                    field == "usage unknown"
-                        || field
-                            .strip_suffix("% remaining")
-                            .and_then(|n| n.parse::<f64>().ok())
-                            .is_some_and(|n| (0.0..=100.0).contains(&n))
-                })
-            {
-                windows.push(line.to_owned());
+        match reply {
+            Ok(PlanReply::Reading(account)) => self.account = account,
+            Err(_) if !self.redeeming => self.account.failed(),
+            Ok(PlanReply::Redeemed(message)) | Err(message) => {
+                self.result = Some(message);
+                self.send(None);
             }
-        }
-        if windows
-            .iter()
-            .any(|row| !row.contains(" · usage unknown · "))
-        {
-            self.windows = windows;
-        } else if matches!(self.windows[0].as_str(), "loading…" | "unavailable") {
-            self.windows[0] = "unavailable".into();
-        } else if self.windows[0] != "Last usage (stale)" {
-            self.windows.insert(0, "Last usage (stale)".into());
         }
         true
     }
+}
+
+fn plan_rows(plans: &[PlanUsage], width: usize) -> Vec<String> {
+    let mut rows = Vec::new();
+    let mut number = 0;
+    for plan in plans {
+        rows.push(String::new());
+        for line in render_account_usage(&plan.account, false) {
+            rows.extend(wrap::hard(&format!("  {line}"), width));
+        }
+        for credit in &plan.account.choices {
+            number += 1;
+            rows.extend(wrap::hard(
+                &format!("    {number}. {}", credit.description()),
+                width,
+            ));
+        }
+        if plan.redeeming {
+            rows.extend(wrap::hard("    redeeming…", width));
+        }
+        if let Some(result) = &plan.result {
+            for line in result.lines() {
+                rows.extend(wrap::hard(&format!("    {line}"), width));
+            }
+        }
+    }
+    rows
 }
 
 // Ryuzi's reset picker freezes the order so late reads cannot shift the selection.
@@ -401,7 +381,7 @@ impl CreditPicker {
             .iter()
             .enumerate()
             .flat_map(|(account, plan)| {
-                (0..plan.choices.len()).map(move |credit| (account, credit))
+                (0..plan.account.choices.len()).map(move |credit| (account, credit))
             })
             .collect();
         (!choices.is_empty()).then_some(Self {
@@ -434,7 +414,7 @@ impl CreditPicker {
         let mut rows = vec!["▔".repeat(width)];
         rows.extend(wrap::hard("  Plan usage", width));
         if let Some(plan) = plans.iter().find(|plan| plan.redeeming) {
-            rows.extend(wrap::hard(&plan.heading, width));
+            rows.extend(wrap::hard(&format!("  {}", plan.account.header()), width));
             rows.extend(wrap::hard("    redeeming…", width));
             rows.push(String::new());
             rows.extend(wrap::hard("  Esc to go back", width));
@@ -443,16 +423,20 @@ impl CreditPicker {
         for (i, &(account, credit)) in self.choices.iter().enumerate() {
             let plan = &plans[account];
             if credit == 0 {
-                rows.extend(wrap::hard(&plan.heading, width));
+                rows.extend(wrap::hard(&format!("  {}", plan.account.header()), width));
             }
             let mark = if i == self.focus { '❯' } else { ' ' };
             rows.extend(wrap::hard(
-                &format!("  {mark} {}. {}", i + 1, plan.choices[credit].1),
+                &format!(
+                    "  {mark} {}. {}",
+                    i + 1,
+                    plan.account.choices[credit].description()
+                ),
                 width,
             ));
         }
         let action = if self.confirm {
-            let label = &plans[self.choices[self.focus].0].label;
+            let label = &plans[self.choices[self.focus].0].account.label;
             rows.extend(wrap::hard(
                 &format!("  Redeem this reset credit for {label}? It cannot be undone."),
                 width,
@@ -474,33 +458,6 @@ impl Drop for PlanUsage {
     fn drop(&mut self) {
         self.interrupt.set();
     }
-}
-
-fn saved_windows(name: &str, snapshot: QuotaSnapshot) -> Vec<String> {
-    let labels = accounts::window_labels(&name.to_ascii_lowercase());
-    let mut rows = Vec::new();
-    for (label, window) in labels.into_iter().zip([snapshot.session, snapshot.weekly]) {
-        let Some(window) = window else { continue };
-        let Some(left) = window.remaining else {
-            continue;
-        };
-        let remaining = (left * 10000.).round() / 100.;
-        let used = ((1. - left) * 10000.).round() / 100.;
-        let reset = window.reset_at.map_or_else(
-            || "unknown".into(),
-            |at| {
-                let d = time::OffsetDateTime::from(at);
-                format!("{} {:02}:{:02} UTC", d.date(), d.hour(), d.minute())
-            },
-        );
-        rows.push(format!(
-            "{label} · {used}% used · {remaining}% remaining · reset {reset}"
-        ));
-    }
-    if snapshot.stale && !rows.is_empty() {
-        rows.insert(0, "Last usage (stale)".into());
-    }
-    rows
 }
 
 /// Background provider work that can be dismissed without saving a late result.
@@ -3124,8 +3081,8 @@ struct Submission {
 enum Panel {
     Background(super::background_panel::Panel),
     BackgroundExit(super::background_exit::Dialog),
-    Usage {
-        snapshot: Vec<String>,
+    Status {
+        panel: Box<status::Panel>,
         plans: Vec<PlanUsage>,
         picker: Option<CreditPicker>,
         drawn: bool,
@@ -3140,7 +3097,6 @@ enum Panel {
     Effort(effort_panel::Panel),
     Hooks(hooks_panel::Panel),
     Mcp(mcp_panel::Panel),
-    Status(super::status::Panel),
     Transfer {
         drawn: PromptFrame,
         submission: Box<Submission>,
@@ -3222,7 +3178,7 @@ impl Conversation {
     }
 
     pub fn usage_open(&self) -> bool {
-        matches!(self.panel, Some(Panel::Usage { .. }))
+        matches!(&self.panel, Some(Panel::Status { panel, .. }) if panel.tab == Tab::Usage)
     }
 
     fn context_notice(&self, line: String, notice: String, transcript: &mut Vec<Entry>) {
@@ -4062,7 +4018,7 @@ impl Conversation {
             Some(Panel::Rewind(picker)) => !picker.drawn,
             Some(Panel::Permission(prompt)) => !prompt.drawn,
             Some(Panel::Collect(dialog)) => !dialog.drawn,
-            Some(Panel::Usage { drawn, .. }) => !drawn,
+            Some(Panel::Status { drawn, .. }) => !drawn,
             Some(Panel::Plan(dialog)) => !dialog.drawn,
             _ => matches!(
                 self.history_frame(),
@@ -4120,7 +4076,7 @@ impl Conversation {
             Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => *drawn = value,
             Some(Panel::Switch(switch)) => switch.drawn = value,
             Some(Panel::Plan(dialog)) => dialog.invalidate(),
-            Some(Panel::Usage { drawn, .. }) => *drawn = value == PromptFrame::Visible,
+            Some(Panel::Status { drawn, .. }) => *drawn = value == PromptFrame::Visible,
             _ => {}
         }
     }
@@ -4173,7 +4129,7 @@ impl Conversation {
                 dialog.first_frame.get_or_insert(frame);
                 dialog.drawn = true;
             }
-            Some(Panel::Usage { drawn, .. }) => *drawn = true,
+            Some(Panel::Status { drawn, .. }) => *drawn = true,
             _ => {}
         }
     }
@@ -4232,14 +4188,15 @@ impl Conversation {
                     self.panel = None;
                 }
             }
-            Some(Panel::Usage {
+            Some(Panel::Status {
+                panel,
                 drawn,
                 notify_on_close,
                 plans,
                 picker,
-                ..
             }) => {
-                if !*drawn {
+                let was_usage = panel.tab == Tab::Usage;
+                if was_usage && !*drawn {
                     return true;
                 }
                 if picker.is_some() && plans.iter().any(|plan| plan.redeeming) {
@@ -4255,21 +4212,30 @@ impl Conversation {
                         let plan = &mut plans[account];
                         plan.result = None;
                         // The worker outlives a dismissed panel. Guard a reopened panel too.
-                        self.redemption = plan.send(Some(plan.choices[credit].0.clone()));
+                        self.redemption =
+                            plan.send(Some(plan.account.choices[credit].choice.clone()));
                     } else if key == Key::Enter {
                         // Publish the irreversible-action prompt before accepting confirmation.
                         *drawn = false;
                     }
-                } else if key == Key::Char('r')
+                } else if was_usage
+                    && key == Key::Char('r')
                     && !plans.iter().any(|p| p.redeeming)
                     && self.redemption.is_none()
                 {
                     *picker = CreditPicker::open(plans);
-                } else if key == Key::Esc {
+                    if picker.is_none() {
+                        for plan in plans.iter_mut().filter(|plan| plan.pending.is_none()) {
+                            plan.send(None);
+                        }
+                    }
+                } else if panel.key(key) {
                     if *notify_on_close {
                         self.usage.dismissed_until = Some(Instant::now() + Duration::from_secs(3));
                     }
                     self.panel = None;
+                } else if !was_usage && panel.tab == Tab::Usage && plans.is_empty() {
+                    *plans = Self::plan_usage(&self.chat);
                 }
             }
             Some(Panel::Rewind(picker)) if picker.pending && key == Key::Esc => {
@@ -4425,11 +4391,6 @@ impl Conversation {
                 }
             }
             Some(Panel::Mcp(panel)) => {
-                if panel.key(key) {
-                    self.panel = None;
-                }
-            }
-            Some(Panel::Status(panel)) => {
                 if panel.key(key) {
                     self.panel = None;
                 }
@@ -6256,7 +6217,7 @@ impl Conversation {
         if let Some(Panel::Accounts(panel)) = &mut self.panel {
             took |= panel.poll();
         }
-        if let Some(Panel::Usage {
+        if let Some(Panel::Status {
             drawn: true,
             plans,
             picker,
@@ -6678,7 +6639,7 @@ impl Conversation {
         }
         if self.busy()
             || matches!(&self.panel, Some(Panel::Accounts(panel)) if panel.checking())
-            || matches!(&self.panel, Some(Panel::Usage { plans, .. })
+            || matches!(&self.panel, Some(Panel::Status { plans, .. })
                 if self.redemption.is_some() || plans.iter().any(|plan| plan.pending.is_some()))
         {
             return Some(now + POLL);
@@ -6850,7 +6811,7 @@ impl Conversation {
         match self.panel.as_ref()? {
             Panel::Background(panel) => Some(panel.rows(width)),
             Panel::BackgroundExit(dialog) => Some(dialog.rows(width, &self.footer_shells)),
-            Panel::Usage {
+            Panel::Status {
                 picker: Some(picker),
                 plans,
                 ..
@@ -6859,46 +6820,20 @@ impl Conversation {
                 rows.resize(rows.len().max(height.saturating_sub(2)), String::new());
                 Some(rows)
             }
-            Panel::Usage {
-                snapshot, plans, ..
-            } => {
-                let mut rows = vec!["▔".repeat(width)];
-                rows.extend(snapshot.iter().cloned());
-                let mut number = 0;
-                if !plans.is_empty() {
-                    rows.push(String::new());
-                    rows.extend(wrap::hard("  Plan usage", width));
-                    for plan in plans {
-                        rows.extend(wrap::hard(&plan.heading, width));
-                        for window in &plan.windows {
-                            rows.extend(wrap::hard(&format!("    {window}"), width));
-                        }
-                        for (_, description) in &plan.choices {
-                            number += 1;
-                            rows.extend(wrap::hard(&format!("    {number}. {description}"), width));
-                        }
-                        if plan.redeeming {
-                            rows.extend(wrap::hard("    redeeming…", width));
-                        }
-                        if let Some(result) = &plan.result {
-                            for line in result.lines() {
-                                rows.extend(wrap::hard(&format!("    {line}"), width));
-                            }
+            Panel::Status { panel, plans, .. } => {
+                let mut rows = Vec::new();
+                let mut action = None;
+                if panel.tab == Tab::Usage && !plans.is_empty() {
+                    rows = plan_rows(plans, width);
+                    if !plans.iter().any(|p| p.redeeming) && self.redemption.is_none() {
+                        if plans.iter().any(|p| !p.account.choices.is_empty()) {
+                            action = Some("r to redeem a reset credit");
+                        } else if plans.iter().all(|p| p.pending.is_none()) {
+                            action = Some("r to refresh");
                         }
                     }
                 }
-                rows.push(String::new());
-                let hint = if number > 0
-                    && !plans.iter().any(|p| p.redeeming)
-                    && self.redemption.is_none()
-                {
-                    "  r to redeem a reset credit · Esc to close"
-                } else {
-                    "  Esc to close"
-                };
-                rows.extend(wrap::hard(hint, width));
-                rows.resize(rows.len().max(height.saturating_sub(2)), String::new());
-                Some(rows)
+                Some(panel.rows(width, height, rows, action))
             }
             Panel::Rewind(picker) => Some(picker.rows(&self.points, width)),
             Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
@@ -6906,7 +6841,6 @@ impl Conversation {
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
             Panel::Mcp(panel) => Some(panel.rows(width, height)),
-            Panel::Status(panel) => Some(panel.rows(width, height)),
             Panel::Accounts(panel) => Some(panel.rows(width, height)),
             Panel::Skills(panel) => Some(panel.rows(width, height)),
             Panel::ModelPicker(picker) => Some(picker.rows(width, height)),
@@ -6955,11 +6889,14 @@ impl Conversation {
     /// first column and their number, for example the active tab of /help.
     pub fn panel_inverse(&self, width: usize) -> Option<(usize, usize, usize)> {
         match self.panel.as_ref()? {
-            Panel::Usage { picker: None, .. } => Some((1, 29, 7)),
+            Panel::Status {
+                panel,
+                picker: None,
+                ..
+            } => Some(panel.inverse()),
             Panel::Permissions { panel, .. } => panel.inverse(),
             Panel::Plugins(panel) => Some(panel.inverse(width)),
             Panel::Help(panel) => Some(panel.inverse()),
-            Panel::Status(panel) => Some(panel.inverse()),
             _ => None,
         }
     }
@@ -6976,15 +6913,33 @@ impl Conversation {
         self.panel = Some(Panel::Mcp(panel));
     }
 
-    /// Opens the read-only `/status` overview; it builds its snapshot once and sends nothing.
-    pub fn show_status(
+    pub fn show_status(&mut self, snapshot: status::Snapshot) {
+        self.open_status(snapshot, Tab::Status, Vec::new(), false);
+    }
+
+    pub fn show_usage(&mut self, snapshot: status::Snapshot, effort_notice: bool) {
+        self.open_status(
+            snapshot,
+            Tab::Usage,
+            Self::plan_usage(&self.chat),
+            self.turn_running() || !effort_notice,
+        );
+    }
+
+    fn open_status(
         &mut self,
-        workspace: &std::path::Path,
-        session: &str,
-        data_dir: Option<&std::path::Path>,
+        snapshot: status::Snapshot,
+        tab: Tab,
+        plans: Vec<PlanUsage>,
+        notify_on_close: bool,
     ) {
-        let snapshot = self.status_snapshot(workspace, session, data_dir, Instant::now());
-        self.panel = Some(Panel::Status(super::status::Panel::new(snapshot)));
+        self.panel = Some(Panel::Status {
+            panel: Box::new(status::Panel::new(snapshot, tab)),
+            plans,
+            picker: None,
+            drawn: tab != Tab::Usage,
+            notify_on_close,
+        });
     }
 
     /// The `/status` snapshot for the Session, its active route and its saved configuration.
@@ -7051,7 +7006,6 @@ impl Conversation {
         if active.is_none() && self.chat.model_id().is_none() {
             warnings.push("No model selected · Run /model to choose one".into());
         }
-        let usage = self.usage.rows(now).into_iter().skip(2).collect::<Vec<_>>();
         let mut snapshot = super::status::Snapshot::empty();
         snapshot.session_id = session.to_owned();
         snapshot.cwd = workspace.to_string_lossy().into_owned();
@@ -7066,7 +7020,7 @@ impl Conversation {
             .map(|server| server.name.clone())
             .collect();
         snapshot.warnings = warnings;
-        snapshot.usage = usage;
+        snapshot.usage = self.usage.rows(now);
         snapshot
     }
 
@@ -7108,72 +7062,54 @@ impl Conversation {
         self.panel = Some(Panel::Skills(panel));
     }
 
-    pub fn show_usage(&mut self, now: Instant, effort_notice: bool) {
+    fn plan_usage(chat: &Chat) -> Vec<PlanUsage> {
         let store = Protected::open();
         let mut plans = Vec::new();
-        for (provider, name) in self.chat.providers() {
+        for (provider, _) in chat.providers() {
             let accounts = accounts::subscriptions(store.accounts(&provider).unwrap_or_default());
             if accounts.is_empty() {
                 continue;
             }
             // A Combo can dispatch through a different account than this Provider's default.
-            let selected = self
-                .chat
+            let selected = chat
                 .active()
-                .filter(|model| !self.chat.is_combo() && model.provider == provider)
-                .and_then(|_| self.chat.credential(&provider).ok()?)
+                .filter(|model| !chat.is_combo() && model.provider == provider)
+                .and_then(|_| chat.credential(&provider).ok()?)
                 .and_then(|(key, _)| key.account_id);
             for account in accounts {
                 let saved = store
                     .by_id(&provider, &account.id)
                     .ok()
                     .filter(Credential::is_plan);
-                let rows = saved.as_ref().and_then(|key| {
-                    if provider == "openai" {
-                        plan::saved_codex(key, false)
-                            .map(|text| text.lines().map(str::to_owned).collect())
-                    } else {
-                        plan::snapshot(&provider, key)
-                            .map(|snapshot| saved_windows(&name, snapshot))
-                    }
-                });
-                let provider = provider.clone();
-                let label = account.label.clone();
-                plans.push(PlanUsage::start(
-                    &name,
+                let usage = AccountUsage::new(
+                    &provider,
                     &account.label,
                     selected.as_ref() == Some(&account.id),
-                    rows,
+                );
+                let initial = saved
+                    .as_ref()
+                    .and_then(|key| plan::cached(usage.clone(), key))
+                    .unwrap_or_else(|| usage.clone());
+                plans.push(PlanUsage::start(
+                    initial,
                     move |choice, stop| match choice {
                         None => read_plan(
                             &Protected::open(),
-                            &provider,
+                            usage.clone(),
                             saved.as_ref().ok_or("unavailable")?,
                             stop,
-                            plan::quota,
+                            plan::fetch,
                         ),
-                        Some(choice) if provider == "openai" => {
-                            let key = accounts::codex_key(&Protected::open(), &label, stop)?;
-                            plan::redeem(&key, choice)
+                        Some(choice) if usage.provider == "openai" => {
+                            let key = accounts::codex_key(&Protected::open(), &usage.label, stop)?;
+                            plan::redeem(&key, choice, false).map(PlanReply::Redeemed)
                         }
                         Some(_) => Err("Reset credits require a Codex subscription.".into()),
                     },
                 ));
             }
         }
-        self.open_usage(now, effort_notice, plans);
-    }
-
-    fn open_usage(&mut self, now: Instant, effort_notice: bool, plans: Vec<PlanUsage>) {
-        self.panel = Some(Panel::Usage {
-            snapshot: self.usage.rows(now),
-            plans,
-            picker: None,
-            drawn: false,
-            // Idle /usage leaves the launch row blank (slash-menu-120x40.json).
-            // During a Turn, /cost reports dismissal (waiting-prompts-120x40.json).
-            notify_on_close: self.turn_running() || !effort_notice,
-        });
+        plans
     }
 
     pub fn dismissal(&self) -> Option<String> {
@@ -8727,7 +8663,6 @@ mod tests {
     use super::*;
     use crate::adapters::input::accounts::subscriptions;
     use crate::adapters::output::credentials::{Account, Memory};
-    use crate::application::combo::QuotaWindow;
     use crate::domain::permission::Ask;
     use std::path::PathBuf;
 
@@ -8783,6 +8718,11 @@ mod tests {
         );
     }
 
+    fn open_usage(view: &mut Conversation, now: Instant, plans: Vec<PlanUsage>) {
+        let snapshot = view.status_snapshot(std::path::Path::new("."), "", None, now);
+        view.open_status(snapshot, Tab::Usage, plans, false);
+    }
+
     fn usage_panel() -> Conversation {
         let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
         Conversation::new(chat, None, Box::new(|_| Ok(())))
@@ -8808,12 +8748,29 @@ mod tests {
 
         let mut view = usage_panel();
         let now = Instant::now();
-        view.show_usage(now, true);
-        let rows = view.panel_at(120, 0).unwrap();
+        view.show_usage(
+            view.status_snapshot(std::path::Path::new("."), "", None, now),
+            true,
+        );
+        let rows = panel_content(&view);
         let mut expected = view.usage.rows(now);
-        expected.extend([String::new(), "  Esc to close".into()]);
-        assert_eq!(rows[1..], expected);
+        expected.extend([String::new(), "  ←/→ to switch · Esc to close".into()]);
+        assert_eq!(rows[3..], expected);
         assert!(view.deadline(now).is_none());
+    }
+
+    fn reading(label: &str, used: u64, offer: Option<String>) -> AccountUsage {
+        let mut account = AccountUsage::new("openai", label, false).with_row(&serde_json::json!({
+            "at": std::time::UNIX_EPOCH.elapsed().unwrap().as_secs(), "session":{"used":used}
+        }));
+        if let Some(choice) = offer {
+            account.choices.push(plan::ResetCredit {
+                choice,
+                granted: None,
+                expires: None,
+            });
+        }
+        account
     }
 
     fn usage_key(view: &mut Conversation, key: Key) {
@@ -8827,6 +8784,14 @@ mod tests {
         view.drawn();
     }
 
+    fn panel_content(view: &Conversation) -> Vec<String> {
+        let mut rows = view.panel(120).unwrap();
+        while rows.last().is_some_and(String::is_empty) {
+            rows.pop();
+        }
+        rows
+    }
+
     fn wait_for_usage(view: &mut Conversation) -> Vec<String> {
         let now = Instant::now();
         view.drawn();
@@ -8835,7 +8800,7 @@ mod tests {
             view.poll(now, &mut Vec::new(), &mut Default::default(), false);
             thread::yield_now();
         }
-        view.panel_at(120, 0).unwrap()
+        panel_content(view)
     }
 
     #[cfg(windows)]
@@ -8862,29 +8827,38 @@ mod tests {
             .change("anthropic", Change::Add("Home", &expired, false))
             .unwrap();
         let saved = store.named("anthropic", "Home").unwrap();
-        let plan = PlanUsage::start("Anthropic", "Home", true, None, move |_, stop| {
-            // Script a completed rotation while the panel still holds the expired grant.
-            store
-                .update_authorization("anthropic", &saved, |grant| {
-                    grant.insert("access_token".into(), json!("synthetic-renewed"));
-                    grant.insert("expires_at".into(), json!(u64::MAX));
-                })
-                .unwrap();
-            read_plan(&store, "anthropic", &saved, stop, |_, key, _| {
-                assert!(key.secret() == "synthetic-renewed");
-                Ok("Claude 5 hour · 30% used · 70% remaining · reset unknown".into())
-            })
-        });
+        let plan = PlanUsage::start(
+            AccountUsage::new("anthropic", "Home", true),
+            move |_, stop| {
+                // Script a completed rotation while the panel still holds the expired grant.
+                store
+                    .update_authorization("anthropic", &saved, |grant| {
+                        grant.insert("access_token".into(), json!("synthetic-renewed"));
+                        grant.insert("expires_at".into(), json!(u64::MAX));
+                    })
+                    .unwrap();
+                read_plan(
+                    &store,
+                    AccountUsage::new("anthropic", "Home", true),
+                    &saved,
+                    stop,
+                    |account, key, _| {
+                        assert!(key.secret() == "synthetic-renewed");
+                        Ok(account.with_row(&json!({"session":{"used":30}})))
+                    },
+                )
+            },
+        );
         let mut view = usage_panel();
-        view.open_usage(Instant::now(), true, vec![plan]);
+        open_usage(&mut view, Instant::now(), vec![plan]);
         assert!(wait_for_usage(&mut view)
             .iter()
-            .any(|row| row.contains("70% remaining")));
+            .any(|row| row.contains("30% used")));
     }
 
     #[test]
     fn plan_usage_redeems_only_on_second_enter_then_reads_again() {
-        const WINDOW: &str = "Codex primary · 25% used · 75% remaining · reset unknown";
+        const WINDOW: &str = "Primary · 25% used";
         const CREDIT: &str =
             "Codex rate limits (5 hour + weekly) · available · granted unknown · expires unknown";
         let (tx, calls) = mpsc::channel();
@@ -8892,45 +8866,51 @@ mod tests {
         let wait = Mutex::new(wait);
         let applied = std::sync::atomic::AtomicBool::new(false);
         let main = thread::current().id();
-        let plan = PlanUsage::start("OpenAI", "Work.A", true, None, move |choice, stop| {
-            assert_ne!(thread::current().id(), main);
-            assert!(!stop.is_set());
-            tx.send(choice.map(str::to_owned)).unwrap();
-            if choice.is_some() {
-                wait.lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(5))
-                    .unwrap();
-                applied.store(true, std::sync::atomic::Ordering::Relaxed);
-                Ok("Reset credit applied.\nUpdated report\n".into())
-            } else if applied.load(std::sync::atomic::Ordering::Relaxed) {
-                Ok("Codex primary · 0% used · 100% remaining · reset unknown".into())
-            } else {
-                Ok(format!("{WINDOW}\nchoice offer {CREDIT}\n"))
-            }
-        });
+        let plan = PlanUsage::start(
+            AccountUsage::new("openai", "Work.A", true),
+            move |choice, stop| {
+                assert_ne!(thread::current().id(), main);
+                assert!(!stop.is_set());
+                tx.send(choice.map(str::to_owned)).unwrap();
+                if choice.is_some() {
+                    wait.lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(5))
+                        .unwrap();
+                    applied.store(true, std::sync::atomic::Ordering::Relaxed);
+                    Ok(PlanReply::Redeemed("Reset credit applied.".into()))
+                } else if applied.load(std::sync::atomic::Ordering::Relaxed) {
+                    Ok(PlanReply::Reading(reading("Work.A", 0, None)))
+                } else {
+                    Ok(PlanReply::Reading(reading(
+                        "Work.A",
+                        25,
+                        Some("offer".into()),
+                    )))
+                }
+            },
+        );
         let mut view = usage_panel();
-        view.open_usage(Instant::now(), true, vec![plan]);
+        open_usage(&mut view, Instant::now(), vec![plan]);
         let rest = wait_for_usage(&mut view);
         assert_eq!(calls.try_recv().unwrap(), None);
         assert_eq!(
             &rest[11..],
             [
-                "  Plan usage",
-                "  * OpenAI · Work.A",
-                &format!("    {WINDOW}"),
+                "  openai subscription · Work.A",
+                &format!("  {WINDOW}"),
                 &format!("    1. {CREDIT}"),
                 "",
-                "  r to redeem a reset credit · Esc to close"
+                "  ←/→ to switch · r to redeem a reset credit · Esc to close"
             ]
         );
         usage_key(&mut view, Key::Char('r'));
-        let pick = view.panel_at(120, 0).unwrap();
+        let pick = panel_content(&view);
         assert_eq!(
             &pick[1..],
             [
                 "  Plan usage",
-                "  * OpenAI · Work.A",
+                "  openai subscription · Work.A",
                 &format!("  ❯ 1. {CREDIT}"),
                 "",
                 "  Enter to redeem · Esc to go back"
@@ -8938,7 +8918,7 @@ mod tests {
         );
         usage_key(&mut view, Key::Enter);
         assert_eq!(
-            &view.panel_at(120, 0).unwrap()[4..],
+            &panel_content(&view)[4..],
             [
                 "  Redeem this reset credit for Work.A? It cannot be undone.",
                 "",
@@ -8946,9 +8926,9 @@ mod tests {
             ]
         );
         usage_key(&mut view, Key::Esc);
-        assert_eq!(view.panel_at(120, 0).unwrap(), pick);
+        assert_eq!(panel_content(&view), pick);
         usage_key(&mut view, Key::Esc);
-        assert_eq!(view.panel_at(120, 0).unwrap(), rest);
+        assert_eq!(panel_content(&view), rest);
         assert!(calls.try_recv().is_err());
         for key in [Key::Char('r'), Key::Char('1'), Key::Enter, Key::Enter] {
             usage_key(&mut view, key);
@@ -8964,10 +8944,10 @@ mod tests {
             usage_key(&mut view, key);
         }
         assert_eq!(
-            &view.panel_at(120, 0).unwrap()[1..],
+            &panel_content(&view)[1..],
             [
                 "  Plan usage",
-                "  * OpenAI · Work.A",
+                "  openai subscription · Work.A",
                 "    redeeming…",
                 "",
                 "  Esc to go back"
@@ -8980,45 +8960,52 @@ mod tests {
         assert_eq!(calls.try_recv().unwrap(), None);
         assert!(calls.try_recv().is_err());
         assert_eq!(
-            &done[13..],
+            &done[12..],
             [
-                "    Codex primary · 0% used · 100% remaining · reset unknown",
+                "  Primary · 0% used",
                 "    Reset credit applied.",
-                "    Updated report",
                 "",
-                "  Esc to close"
+                "  ←/→ to switch · r to refresh · Esc to close"
             ]
         );
         usage_key(&mut view, Key::Char('r'));
-        assert_eq!(view.panel_at(120, 0).unwrap(), done);
+        assert_eq!(wait_for_usage(&mut view), done);
+        assert_eq!(calls.try_recv().unwrap(), None);
     }
 
     #[test]
     fn plan_usage_selects_across_accounts_and_preserves_a_redeem_error() {
         let mut view = usage_panel();
         let plans = ["Home", "Work.B"].map(|label| {
-            PlanUsage::start("OpenAI", label, false, None, move |choice, _| {
-                if let Some(choice) = choice {
-                    assert_eq!(choice, "Work.B-offer");
-                    return Err("Cannot verify reset credit.".into());
-                }
-                Ok(format!("Codex primary · 50% used · 50% remaining · reset unknown\nchoice {label}-offer Codex rate limits (5 hour + weekly) · available · granted unknown · expires unknown\n"))
-            })
+            PlanUsage::start(
+                AccountUsage::new("openai", label, false),
+                move |choice, _| {
+                    if let Some(choice) = choice {
+                        assert_eq!(choice, "Work.B-offer");
+                        return Err("Cannot verify reset credit.".into());
+                    }
+                    Ok(PlanReply::Reading(reading(
+                        label,
+                        50,
+                        Some(format!("{label}-offer")),
+                    )))
+                },
+            )
         });
-        view.open_usage(Instant::now(), true, plans.into());
+        open_usage(&mut view, Instant::now(), plans.into());
         wait_for_usage(&mut view);
         usage_key(&mut view, Key::Char('r'));
         for (key, number) in [(Key::Down, 2), (Key::Up, 1), (Key::Char('2'), 2)] {
             usage_key(&mut view, key);
             assert!(view
-                .panel_at(120, 0)
+                .panel(120)
                 .unwrap()
                 .iter()
                 .any(|line| line.starts_with(&format!("  ❯ {number}."))));
         }
         usage_key(&mut view, Key::Enter);
         assert!(view
-            .panel_at(120, 0)
+            .panel(120)
             .unwrap()
             .iter()
             .any(|line| line.contains("for Work.B?")));
@@ -9029,31 +9016,24 @@ mod tests {
     #[test]
     fn plan_usage_keeps_saved_windows_on_failure() {
         for stale in [false, true] {
-            let saved = QuotaSnapshot {
-                session: Some(QuotaWindow {
-                    remaining: Some(0.75),
-                    ..Default::default()
-                }),
-                stale,
-                ..Default::default()
-            };
-            let mut rows = saved_windows("OpenAI", saved);
-            rows.push("Fast requests primary · 10% used · 90% remaining · reset unknown".into());
-            rows.push("Credits: unlimited".into());
-            let mut plan = PlanUsage::start("OpenAI", "Work.A", true, Some(rows), |_, _| {
-                Err("private error".into())
-            });
+            let saved = AccountUsage::new("openai", "Work.A", true).with_row(&serde_json::json!({
+                "at": std::time::UNIX_EPOCH.elapsed().unwrap().as_secs(),
+                "session":{"used":25}, "stale":stale, "credits":{"has_credits":true,"unlimited":true},
+                "additional":[{"name":"Fast requests","session":{"used":10}}]
+            }));
+            let mut plan = PlanUsage::start(saved, |_, _| Err("private error".into()));
             let now = Instant::now();
             while !plan.poll() {
                 assert!(now.elapsed() < Duration::from_secs(5));
                 thread::yield_now();
             }
             assert_eq!(
-                plan.windows,
+                render_account_usage(&plan.account, false),
                 [
+                    "openai subscription · Work.A",
                     "Last usage (stale)",
-                    "Codex primary · 25% used · 75% remaining · reset unknown",
-                    "Fast requests primary · 10% used · 90% remaining · reset unknown",
+                    "Primary · 25% used",
+                    "Fast requests primary · 10% used",
                     "Credits: unlimited"
                 ]
             );
@@ -9064,27 +9044,20 @@ mod tests {
     fn plan_usage_draws_saved_windows_before_fresh_answers_and_hides_errors() {
         let mut view = usage_panel();
         let now = Instant::now();
-        let saved = QuotaSnapshot {
-            session: Some(QuotaWindow {
-                remaining: Some(0.9),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let rows = saved_windows("OpenAI", saved);
-        let first = PlanUsage::start("OpenAI", "Work.A", true, Some(rows), |_, _| {
-            Ok("Codex subscription · plan plus\n\
-                Codex primary · 25% used · 75% remaining · reset 2030-01-02 03:04 local\n\
-                Codex secondary · 40% used · 60% remaining · reset 2030-01-06 09:30 local\n\
-                Fast requests primary · 10% used · 90% remaining · reset unknown\n\
-                Credits: 12.50\n\
-                choice private-token\n"
-                .into())
+        let first = PlanUsage::start(reading("Work.A", 10, None), |_, _| {
+            Ok(PlanReply::Reading(
+                AccountUsage::new("openai", "Work.A", true).with_row(&serde_json::json!({
+                    "at": std::time::UNIX_EPOCH.elapsed().unwrap().as_secs(),
+                    "plan":"plus", "session":{"used":25}, "weekly":{"used":40},
+                    "additional":[{"name":"Fast requests","session":{"used":10}}],
+                    "credits":{"has_credits":true,"balance":"12.50"}
+                })),
+            ))
         });
-        let second = PlanUsage::start("Antigravity", "home", false, None, |_, _| {
+        let second = PlanUsage::start(AccountUsage::new("antigravity", "home", false), |_, _| {
             Err("private error".into())
         });
-        view.open_usage(now, true, vec![first, second]);
+        open_usage(&mut view, now, vec![first, second]);
         let mut transcript = Vec::new();
         let mut queue = Default::default();
         view.poll(now, &mut transcript, &mut queue, false);
@@ -9098,21 +9071,21 @@ mod tests {
             view.poll(now, &mut transcript, &mut queue, false);
             thread::yield_now();
         }
-        let rows = view.panel_at(120, 0).unwrap();
+        let rows = panel_content(&view);
         assert_eq!(
             &rows[10..],
             [
                 "",
-                "  Plan usage",
-                "  * OpenAI · Work.A",
-                "    Codex primary · 25% used · 75% remaining · reset 2030-01-02 03:04 local",
-                "    Codex secondary · 40% used · 60% remaining · reset 2030-01-06 09:30 local",
-                "    Fast requests primary · 10% used · 90% remaining · reset unknown",
-                "    Credits: 12.50",
-                "    Antigravity · home",
-                "    unavailable",
+                "  openai subscription · Work.A · plus",
+                "  Primary · 25% used",
+                "  Secondary · 40% used",
+                "  Fast requests primary · 10% used",
+                "  Credits: 12.50",
                 "",
-                "  Esc to close",
+                "  antigravity subscription · home",
+                "  unavailable",
+                "",
+                "  ←/→ to switch · r to refresh · Esc to close",
             ]
         );
         assert!(view.panel(32).unwrap()[10..]
@@ -9122,23 +9095,84 @@ mod tests {
     }
 
     #[test]
+    fn usage_tabs_redraw_independently_and_scroll_while_an_account_is_pending() {
+        let mut view = usage_panel();
+        let now = Instant::now();
+        let snapshot = view.status_snapshot(std::path::Path::new("."), "", None, now);
+        let first = || {
+            PlanUsage::start(AccountUsage::new("openai", "Home", false), |_, _| {
+                Ok(PlanReply::Reading(reading("Home", 15, None)))
+            })
+        };
+        let (release, wait) = mpsc::channel();
+        let wait = Mutex::new(wait);
+        let second = PlanUsage::start(AccountUsage::new("openai", "Work", true), move |_, _| {
+            wait.lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            Ok(PlanReply::Reading(reading("Work", 32, None)))
+        });
+        view.open_status(snapshot.clone(), Tab::Status, vec![first(), second], false);
+        usage_key(&mut view, Key::Right);
+        usage_key(&mut view, Key::Tab);
+        while !panel_content(&view)
+            .iter()
+            .any(|row| row.contains("15% used"))
+        {
+            assert!(now.elapsed() < Duration::from_secs(5));
+            view.poll(now, &mut Vec::new(), &mut Default::default(), false);
+            thread::yield_now();
+        }
+        assert!(panel_content(&view).contains(&"  loading…".into()));
+        let top = view.panel_at(120, 12).unwrap();
+        for _ in 0..20 {
+            usage_key(&mut view, Key::Down);
+        }
+        let bottom = view.panel_at(120, 12).unwrap();
+        assert_eq!(top[1], bottom[1]);
+        assert!(bottom.contains(&"  loading…".into()));
+        usage_key(&mut view, Key::Left);
+        assert!(!view.usage_open());
+        release.send(()).unwrap();
+        usage_key(&mut view, Key::Right);
+        let from_status = wait_for_usage(&mut view);
+        assert!(from_status.contains(&"  Primary · 32% used".into()));
+        usage_key(&mut view, Key::Esc);
+        assert!(!view.modal());
+
+        let second = PlanUsage::start(AccountUsage::new("openai", "Work", true), |_, _| {
+            Ok(PlanReply::Reading(reading("Work", 32, None)))
+        });
+        view.open_status(snapshot, Tab::Usage, vec![first(), second], false);
+        assert_eq!(wait_for_usage(&mut view), from_status);
+    }
+
+    #[test]
     fn plan_usage_escape_interrupts_and_a_late_result_cannot_reach_a_reopened_panel() {
         let mut view = usage_panel();
         let (started, stop) = mpsc::channel();
         let (release, wait) = mpsc::channel();
         let (finished, done) = mpsc::channel();
         let wait = Mutex::new(wait);
-        let plan = PlanUsage::start("Anthropic", "home", true, None, move |_, interrupt| {
-            started.send(interrupt.clone()).unwrap();
-            wait.lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap();
-            finished.send(()).unwrap();
-            Ok("Claude 5 hour · 30% used · 70% remaining · reset unknown".into())
-        });
+        let plan = PlanUsage::start(
+            AccountUsage::new("anthropic", "home", true),
+            move |_, interrupt| {
+                started.send(interrupt.clone()).unwrap();
+                wait.lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+                finished.send(()).unwrap();
+                Ok(PlanReply::Reading(AccountUsage::new(
+                    "anthropic",
+                    "home",
+                    true,
+                )))
+            },
+        );
         let now = Instant::now();
-        view.open_usage(now, true, vec![plan]);
+        open_usage(&mut view, now, vec![plan]);
         view.drawn();
         let interrupt = stop.recv_timeout(Duration::from_secs(5)).unwrap();
         let mut transcript = Vec::new();
@@ -9152,7 +9186,10 @@ mod tests {
         );
         assert!(!view.modal());
         assert!(interrupt.is_set());
-        view.show_usage(now, true);
+        view.show_usage(
+            view.status_snapshot(std::path::Path::new("."), "", None, now),
+            true,
+        );
         view.drawn();
         let before = view.panel(120);
         release.send(()).unwrap();
@@ -9186,7 +9223,7 @@ mod tests {
         for rows in [&case["held"], &case["steps"][0]["rows"]] {
             let measured = rows["11"].as_str().unwrap();
             assert_eq!(
-                usage.rows(Instant::now())[8],
+                usage.rows(Instant::now())[6],
                 measured.replace("($0.0000)", "(cost unavailable)")
             );
         }

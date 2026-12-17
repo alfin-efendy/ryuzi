@@ -1,9 +1,10 @@
-use super::super::antigravity::{append_summary, AntigravityWindows};
+use super::super::antigravity::{quota_summary, AntigravityWindows};
 use super::*;
 use crate::adapters::output::profile::tests::Scratch;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::thread;
+use usage::date;
 
 fn key() -> Credential {
     let mut key = Credential::api_key("synthetic-access");
@@ -69,6 +70,17 @@ fn fake(provider: &str, replies: Vec<Value>) -> (Client, thread::JoinHandle<Vec<
     (client, server)
 }
 
+fn sample(provider: &str) -> AccountUsage {
+    AccountUsage::new(provider, "Work", true)
+}
+
+fn report_for(client: &Client) -> Result<String, String> {
+    let provider = if client.codex { "openai" } else { "anthropic" };
+    client
+        .quota(sample(provider))
+        .map(|account| render_account_usage(&account, true).join("\n") + "\n")
+}
+
 fn usage(used: u64) -> Value {
     json!({"plan_type":"plus","rate_limit":{"primary_window":{"used_percent":used,"reset_at":4102444800u64},
         "secondary_window":{"used_percent":50}},"code_review_rate_limit":{"limit_reached":true,"primary_window":{"used_percent":100}}})
@@ -96,16 +108,9 @@ fn rich_usage() -> Value {
 #[test]
 fn codex_usage_keeps_window_lengths_models_and_ordinary_credits() {
     let (client, server) = fake("openai", vec![rich_usage(), json!({"available_count": 0})]);
-    let text = client.quota().unwrap();
+    let text = report_for(&client).unwrap();
     server.join().unwrap();
-    assert!(text.contains("Fast requests primary · 10% used · 90% remaining · reset unknown"));
-    assert!(text.contains(&format!(
-        "Fast requests secondary · 65% used · 35% remaining · reset {}",
-        date(Some(4102444800))
-    )));
-    assert!(text.contains("Deep review primary · 20% used · 80% remaining · reset unknown"));
-    assert!(!text.contains("88%") && !text.contains("private"));
-    assert!(text.contains("Credits: 12.50\nReset credits available: 0\n"));
+    assert_eq!(text, format!("openai subscription · Work · plus\n5 hour · 25% used · resets {}\nWeekly · 50% used · resets {}\nFast requests 0.02 hour · 10% used\nFast requests secondary · 65% used · resets {}\nDeep review primary · 20% used\nCredits: 12.50\n", date(Some(4102444800)), date(Some(4102531200)), date(Some(4102444800))));
     let row = usage::load(&client.path).unwrap();
     assert_eq!(row["plan"], "plus");
     assert_eq!(row["session"]["minutes"], 300);
@@ -131,7 +136,7 @@ fn ordinary_credits_require_an_entitlement_and_unlimited_takes_precedence() {
         data["credits"]["has_credits"] = json!(has_credits);
         data["credits"]["unlimited"] = json!(true);
         let (client, server) = fake("openai", vec![data, json!({})]);
-        let text = client.quota().unwrap();
+        let text = report_for(&client).unwrap();
         server.join().unwrap();
         assert_eq!(text.contains("Credits: unlimited\n"), has_credits);
         assert_eq!(text.matches("Credits: ").count(), usize::from(has_credits));
@@ -179,9 +184,8 @@ fn codex_usage_only_falls_back_in_text_and_preserves_failure_status() {
         usage_with(
             args,
             &store,
-            |_, _, _| client.quota(),
-            |_, _| read_snapshot(&client.path),
-            |_| usage::saved_codex(&client.path, true),
+            |account, _, _| client.quota(account),
+            |account, _| Some(account.with_row(&usage::load(&client.path)?)),
             |_, _| unreachable!(),
         )
         .unwrap()
@@ -206,7 +210,7 @@ fn codex_usage_only_falls_back_in_text_and_preserves_failure_status() {
     );
     let (stale, status) = run(&[]);
     assert_eq!(status, 1);
-    assert!(stale.contains("Last usage (stale)\nCodex primary"));
+    assert!(stale.contains("Last usage (stale)\n5 hour"));
     for line in fresh
         .lines()
         .filter(|s| s.contains("% used") || s.starts_with("Credits: "))
@@ -218,6 +222,66 @@ fn codex_usage_only_falls_back_in_text_and_preserves_failure_status() {
     expected[0]["windows"] = json!([]);
     assert_eq!(json(), (expected, 1));
     server.join().unwrap();
+}
+
+#[test]
+fn compact_usage_distinguishes_empty_missing_and_saved_windows() {
+    let mut account = sample("anthropic");
+    let rows = |a: &AccountUsage| render_account_usage(a, false);
+    assert_eq!(
+        rows(&account),
+        ["anthropic subscription · Work", "usage unknown"]
+    );
+    account.loading();
+    assert_eq!(rows(&account)[1], "loading…");
+    account.failed();
+    assert_eq!(rows(&account)[1], "unavailable");
+    let row = usage::parse(
+        &json!({"seven_day":{"utilization":0},"plan":"unknown"}),
+        false,
+    );
+    let mut account = sample("anthropic").with_row(&row);
+    assert_eq!(
+        rows(&account),
+        ["anthropic subscription · Work", "Weekly · 0% used"]
+    );
+    account.failed();
+    assert_eq!(
+        rows(&account),
+        [
+            "anthropic subscription · Work",
+            "Last usage (stale)",
+            "Weekly · 0% used"
+        ]
+    );
+}
+
+#[test]
+fn chatgpt_names_windows_by_length_even_when_reversed() {
+    let data = json!({
+        "rate_limit": {
+            "primary_window":{"used_percent":2,"limit_window_seconds":604800},
+            "secondary_window":{"used_percent":0,"limit_window_seconds":18000}
+        },
+        "code_review_rate_limit":{"primary_window":{"used_percent":100},"limit_reached":true},
+        "additional_rate_limits":[{"limit_name":"Fast","primary":{"used_percent":15,"limit_window_seconds":7200},
+            "secondary":{"used_percent":25,"limit_window_seconds":172800}}, {"limit_name":"Empty"}],
+        "credits":{"has_credits":true,"balance":"1.25"}
+    });
+    let account = sample("openai").with_row(&usage::parse(&data, true));
+    assert_eq!(
+        render_account_usage(&account, false),
+        [
+            "openai subscription · Work",
+            "Weekly · 2% used",
+            "5 hour · 0% used",
+            "Code review primary · 100% used",
+            "Fast 2 hour · 15% used",
+            "Fast 2 day · 25% used",
+            "Limit reached.",
+            "Credits: 1.25",
+        ]
+    );
 }
 
 fn credits() -> Value {
@@ -240,9 +304,9 @@ fn second(report: &str) -> &str {
 #[test]
 fn missing_antigravity_summary_keeps_exhaustion_until_a_new_reading() {
     let mut windows = AntigravityWindows {
-        groups: Default::default(),
         session: Some((0.75, None)),
         weekly: Some((0.0, Some("2100-01-01T00:00:00Z".into()))),
+        ..Default::default()
     };
     let (row, _) = antigravity_snapshot(None, &windows);
     assert!(usage::fresh(&row));
@@ -253,7 +317,7 @@ fn missing_antigravity_summary_keeps_exhaustion_until_a_new_reading() {
     assert!(stale_summary);
     assert!(!usage::fresh(&partial));
     assert_eq!(partial["exhausted"], true);
-    assert!(usage::windows(&partial).contains("Antigravity weekly"));
+    assert_eq!(partial["weekly"]["used"], 100.0);
     windows.weekly = Some((0.5, None));
     let (recovered, _) = antigravity_snapshot(Some(&partial), &windows);
     assert!(usage::fresh(&recovered));
@@ -277,19 +341,34 @@ fn antigravity_summary() -> Value {
 fn antigravity_reads_both_windows_of_the_target_group() {
     let root = Scratch::new("plan-groups");
     let path = root.0.join("plan.json");
-    let mut report = String::new();
-    let windows = append_summary(&mut report, &antigravity_summary());
-    assert_eq!(
-        report,
-        concat!(
-            "Gemini Models weekly · 75% remaining · reset 2100-01-02T00:00:00Z\n",
-            "Gemini Models 5h · 96% remaining · reset 2100-01-01T00:00:00Z\n",
-            "Claude and GPT models weekly · 0% remaining · reset 2100-01-02T00:00:00Z\n",
-            "Claude and GPT models 5h · 0% remaining · reset 2100-01-01T00:00:00Z\n",
-        )
-    );
+    let mut summary = antigravity_summary();
+    summary["groups"].as_array_mut().unwrap().push(json!({
+        "displayName":"Other models","buckets":[{"window":"weekly"}]
+    }));
+    let mut windows = quota_summary(&summary);
+    for model in ["gemini-pro", "gpt-5", "Claude-test", "other-1"] {
+        windows.models.insert(model.into(), (0.5, None));
+    }
     let (row, _) = antigravity_snapshot(None, &windows);
     assert!(row.get("models").is_none());
+    let account = sample("antigravity").with_row(&row);
+    let session = date(Some(4102444800));
+    let week = date(Some(4102531200));
+    assert_eq!(
+        render_account_usage(&account, false),
+        [
+            "antigravity subscription · Work",
+            &format!("Claude and GPT models 5 hour · 100% used · resets {session}"),
+            &format!("Claude and GPT models weekly · 100% used · resets {week}"),
+            &format!("Gemini Models 5 hour · 4% used · resets {session}"),
+            &format!("Gemini Models weekly · 25% used · resets {week}"),
+            "Limit reached.",
+        ]
+    );
+    windows.models.insert("mini-1".into(), (0.85, None));
+    let (other, _) = antigravity_snapshot(None, &windows);
+    let other = sample("antigravity").with_row(&other);
+    assert_eq!(render_account_usage(&other, false)[5], "mini-1 · 15% used");
     fs::write(&path, row.to_string()).unwrap();
     let session_reset = Some(UNIX_EPOCH + Duration::from_secs(4102444800));
     let weekly_reset = Some(UNIX_EPOCH + Duration::from_secs(4102531200));
@@ -327,7 +406,7 @@ fn antigravity_ambiguous_family_uses_account_windows() {
             {"window": "daily", "remainingFraction": 0.0}
         ]}
     ]}});
-    let windows = append_summary(&mut String::new(), &summary);
+    let windows = quota_summary(&summary);
     let (row, _) = antigravity_snapshot(None, &windows);
     fs::write(&path, row.to_string()).unwrap();
     let quota = read_antigravity_snapshot(&path, "gemini-pro").unwrap();
@@ -354,7 +433,7 @@ fn antigravity_exhaustion_needs_both_reset_times() {
     for bucket in [0, 1] {
         let mut summary = antigravity_summary();
         summary["groups"][1]["buckets"][bucket]["remaining"]["resetTime"] = Value::Null;
-        let windows = append_summary(&mut String::new(), &summary);
+        let windows = quota_summary(&summary);
         let (row, _) = antigravity_snapshot(None, &windows);
         fs::write(&path, row.to_string()).unwrap();
         let quota = read_antigravity_snapshot(&path, "claude-opus").unwrap();
@@ -368,12 +447,12 @@ fn antigravity_missing_bucket_keeps_only_the_previous_weekly_window() {
     let root = Scratch::new("plan-missing-bucket");
     let path = root.0.join("plan.json");
     let mut summary = antigravity_summary();
-    let windows = append_summary(&mut String::new(), &summary);
+    let windows = quota_summary(&summary);
     let (row, _) = antigravity_snapshot(None, &windows);
     summary["groups"][1]["buckets"] = json!([
         {"window": "5h", "remainingFraction": 0.9, "resetTime": "2100-01-01T02:00:00+02:00"}
     ]);
-    let partial = append_summary(&mut String::new(), &summary);
+    let partial = quota_summary(&summary);
     let (cached, stale_summary) = antigravity_snapshot(Some(&row), &partial);
     assert!(!stale_summary);
     fs::write(&path, cached.to_string()).unwrap();
@@ -394,7 +473,7 @@ fn antigravity_missing_bucket_keeps_only_the_previous_weekly_window() {
 fn antigravity_discards_group_windows_after_their_reset() {
     let root = Scratch::new("plan-resets");
     let path = root.0.join("plan.json");
-    let windows = append_summary(&mut String::new(), &antigravity_summary());
+    let windows = quota_summary(&antigravity_summary());
     let (mut row, _) = antigravity_snapshot(None, &windows);
     row["groups"]["Claude and GPT models"]["session"]["reset"] = json!(1);
     fs::write(&path, row.to_string()).unwrap();
@@ -419,9 +498,10 @@ fn missing_antigravity_group_is_carried_over_without_changing_the_report() {
     let root = Scratch::new("plan-missing-group");
     let client = Client::new("antigravity", &key(), root.0.clone()).unwrap();
     let report = |summary: &Value| {
-        let mut text = String::new();
-        let windows = append_summary(&mut text, summary);
-        finish_antigravity_quota(&client, text, &windows).unwrap()
+        let account =
+            finish_antigravity_quota(&client, sample("antigravity"), &quota_summary(summary))
+                .unwrap();
+        render_account_usage(&account, false)
     };
     let full = antigravity_summary();
     let mut gemini_only = full.clone();
@@ -438,6 +518,27 @@ fn missing_antigravity_group_is_carried_over_without_changing_the_report() {
     assert!(claude.stale && claude.exhausted);
     let gemini = read_antigravity_snapshot(&client.path, "gemini-pro").unwrap();
     assert!(gemini.stale);
+
+    // Another group still has a weekly reading. Don't show a carried window as live.
+    let mut missing_week = full.clone();
+    missing_week["groups"][1]["buckets"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    let lines = report(&missing_week);
+    assert!(!lines.iter().any(|line| line.contains("GPT models weekly")));
+    assert!(read_antigravity_snapshot(&client.path, "claude-opus")
+        .unwrap()
+        .weekly
+        .is_some());
+
+    // A failed summary can leave fresh model data beside saved groups.
+    let mut models = AntigravityWindows::default();
+    models.models.insert("gemini-pro".into(), (0.5, None));
+    let saved = finish_antigravity_quota(&client, sample("antigravity"), &models).unwrap();
+    let lines = render_account_usage(&saved, false);
+    assert!(lines.iter().any(|line| line.contains("Last usage (stale)")));
+    assert!(!lines.iter().any(|line| line.contains("gemini-pro")));
     report(&full);
     assert!(usage::fresh(&usage::load(&client.path).unwrap()));
 }
@@ -465,7 +566,7 @@ fn only_antigravity_plan_stores_select_model_groups() {
         return;
     }
 
-    let windows = append_summary(&mut String::new(), &antigravity_summary());
+    let windows = quota_summary(&antigravity_summary());
     let (row, _) = antigravity_snapshot(None, &windows);
     let memory = Memory::default();
     let protected = Protected::open();
@@ -511,12 +612,12 @@ fn claude_windows_are_scoped_and_reused_from_cache() {
         "seven_day":{"utilization":37.5},"seven_day_sonnet":{"utilization":100}}),
         ],
     );
-    let report = client.quota().unwrap();
-    assert!(report.contains("80% remaining") && report.contains("sonnet"));
+    let report = report_for(&client).unwrap();
+    assert!(report.contains("20% used") && report.contains("Sonnet weekly"));
     let snapshot = read_snapshot(&client.path).unwrap();
     assert_eq!(snapshot.weekly.unwrap().remaining, Some(0.625));
     assert!(!snapshot.exhausted);
-    assert_eq!(client.quota().unwrap(), report);
+    assert_eq!(report_for(&client).unwrap(), report);
     let requests = server.join().unwrap();
     assert_eq!(requests.len(), 1);
     assert!(requests[0].starts_with("GET /api/oauth/usage?cedar_ember=1 "));
@@ -528,6 +629,8 @@ fn claude_usage_parses_scoped_limits_and_reset_credits() {
         "anthropic",
         vec![json!({
             "five_hour": {"utilization": 10},
+            "seven_day_fable":{"utilization":33.5},"seven_day_other":{"utilization":9},
+            "seven_day_haiku":{}, "extra_usage":{"is_enabled":true},
             "seven_day": {"utilization": 20},
             "limits": [
                 {"kind": "weekly_scoped", "percent": 33.5,
@@ -540,9 +643,8 @@ fn claude_usage_parses_scoped_limits_and_reset_credits() {
             ]}
         })],
     );
-    let report = client.quota().unwrap();
-    assert!(report.contains("Claude 7 day fable") && report.contains("66.5% remaining"));
-    assert!(report.contains("Reset credits available: 2"));
+    let report = report_for(&client).unwrap();
+    assert_eq!(report, format!("anthropic subscription · Work\nFable weekly · 33.5% used · resets {}\n5 hour · 10% used\nWeekly · 20% used\nReset credits available: 2\nExtra usage enabled.\n", date(Some(4102444800))));
     server.join().unwrap();
 }
 
@@ -556,8 +658,8 @@ fn claude_429_cools_down_and_falls_back_to_legacy() {
             json!({"_status": 403, "message": "private"}),
         ],
     );
-    assert!(client.quota().is_err());
-    assert!(client.quota().is_err());
+    assert!(report_for(&client).is_err());
+    assert!(report_for(&client).is_err());
     let requests = server.join().unwrap();
     assert_eq!(requests.len(), 3);
     assert!(requests[0].starts_with("GET /api/oauth/usage?cedar_ember=1 "));
@@ -576,8 +678,8 @@ fn claude_legacy_usage_reads_the_organization_endpoint() {
             json!({"five_hour": {"utilization": 40}, "seven_day": {"utilization": 20}}),
         ],
     );
-    let report = client.quota().unwrap();
-    assert!(report.contains("plan max") && report.contains("60% remaining"));
+    let report = report_for(&client).unwrap();
+    assert!(report.contains("· max") && report.contains("40% used"));
     let requests = server.join().unwrap();
     assert!(requests[2].starts_with("GET /v1/organizations/org-1/usage "));
 }
@@ -606,17 +708,17 @@ fn exact_credit_once_then_refresh_for_each_outcome() {
                 json!({"available_count":0,"credits":[]}),
             ],
         );
-        let report = client.quota().unwrap();
+        let report = report_for(&client).unwrap();
         assert!(
             report.contains("plus")
                 && report.contains("Code review")
                 && !report.contains("private")
         );
-        assert!(client.redeem("").is_err());
+        assert!(client.redeem("", true).is_err());
         let token = second(&report);
         let results = thread::scope(|s| {
-            let first = s.spawn(|| client.redeem(token));
-            let other = client.redeem(token);
+            let first = s.spawn(|| client.redeem(token, true));
+            let other = client.redeem(token, true);
             [first.join().unwrap(), other]
         });
         assert!(
@@ -625,7 +727,7 @@ fn exact_credit_once_then_refresh_for_each_outcome() {
                 .any(|r| r.as_ref().unwrap_or_else(|e| e).contains(expected)),
             "{results:?}"
         );
-        assert!(client.redeem(token).is_err());
+        assert!(client.redeem(token, true).is_err());
         let requests = server.join().unwrap();
         assert_eq!(requests.len(), 6);
         assert!(requests[0].starts_with("GET /backend-api/wham/usage "));
@@ -653,8 +755,8 @@ fn changed_credit_never_falls_back_to_another() {
     let mut changed = credits();
     changed["credits"][1]["id"] = json!("replacement");
     let (client, server) = fake("openai", vec![usage(50), credits(), changed]);
-    let report = client.quota().unwrap();
-    assert!(client.redeem(second(&report)).is_err());
+    let report = report_for(&client).unwrap();
+    assert!(client.redeem(second(&report), true).is_err());
     assert!(server.join().unwrap().iter().all(|r| r.starts_with("GET ")));
 }
 
@@ -663,17 +765,21 @@ fn unavailable_zero_and_unsupported_credits_never_offer_a_reset() {
     let mut unsupported = credits();
     unsupported["credits"][0]["reset_type"] = json!("unknown");
     unsupported["credits"][1]["expires_at"] = json!("2001-01-01T00:00:00Z");
-    for (details, expected) in [
-        (json!({"_status":404}), "unavailable"),
-        (json!({"available_count":0,"credits":[]}), "available: 0"),
-        (unsupported, "Unknown reset type"),
+    for details in [
+        json!({"_status":404}),
+        json!({"available_count":0,"credits":[]}),
+        unsupported,
     ] {
         let (client, server) = fake(
             "openai",
             vec![json!({"rate_limit":{"primary_window":{}}}), details],
         );
-        let report = client.quota().unwrap();
-        assert!(report.contains(expected) && !report.contains("choice "));
+        let report = report_for(&client).unwrap();
+        assert!(
+            report.contains("usage unknown")
+                && !report.contains("choice ")
+                && !report.contains("available: 0")
+        );
         assert!(read_snapshot(&client.path).unwrap().session.is_none());
         assert_eq!(server.join().unwrap().len(), 2);
     }
@@ -682,7 +788,7 @@ fn unavailable_zero_and_unsupported_credits_never_offer_a_reset() {
 #[test]
 fn changing_account_or_revision_invalidates_the_offer() {
     let (client, server) = fake("openai", vec![usage(100), credits()]);
-    let report = client.quota().unwrap();
+    let report = report_for(&client).unwrap();
     server.join().unwrap();
     for change_revision in [true, false] {
         let mut other = key();
@@ -717,8 +823,8 @@ fn redemption_in_flight_keeps_replies_out_until_usage_is_read_again() {
             json!({"available_count":0,"credits":[]}),
         ],
     );
-    let report = client.quota().unwrap();
-    let applied = client.redeem(second(&report)).unwrap();
+    let report = report_for(&client).unwrap();
+    let applied = client.redeem(second(&report), true).unwrap();
     assert!(applied.contains("applied") && applied.contains("Last usage (stale)"));
     // The failed refresh keeps the mark.
     let kept = fs::read(&client.path).unwrap();
@@ -737,7 +843,7 @@ fn redemption_in_flight_keeps_replies_out_until_usage_is_read_again() {
     observe_at(&client.path, "openai", true, None, None);
     assert_eq!(fs::read(&client.path).unwrap(), kept);
     // A successful refresh saves a whole new row.
-    client.quota().unwrap();
+    report_for(&client).unwrap();
     let row = usage::load(&client.path).unwrap();
     assert!(row.get("redeeming").is_none() && usage::fresh(&row));
     let requests = server.join().unwrap();
@@ -822,16 +928,16 @@ fn claude_replies_keep_the_claude_row_and_its_labels() {
     let window = |used: f64| json!({"used": used, "reset": reset});
     let usage_reply = json!({"five_hour": {"utilization": 20, "resets_at": reset},
         "seven_day": {"utilization": 40}});
-    let (row, _) = usage::parse(&usage_reply, false);
+    let row = usage::parse(&usage_reply, false);
     fs::write(&path, row.to_string()).unwrap();
     observe_at(&path, "anthropic", true, Some(window(25.0)), None);
     let row = usage::load(&path).unwrap();
     assert_eq!(row["codex"], false);
     assert_eq!(row["session"], window(25.0));
     assert_eq!(row["weekly"]["used"], 40.0);
-    let text = usage::windows(&row);
-    assert!(text.starts_with("Claude 5 hour · 25% used"), "{text}");
-    assert!(text.contains("\nClaude 7 day · 40% used"), "{text}");
+    let text = body(&sample("anthropic").with_row(&row));
+    assert!(text.starts_with("5 hour · 25% used"), "{text}");
+    assert!(text.contains("\nWeekly · 40% used"), "{text}");
     // A refusal's full window exhausts the account until the next answer.
     observe_at(&path, "anthropic", false, Some(window(100.0)), None);
     let snapshot = read_snapshot(&path).unwrap();
@@ -882,8 +988,9 @@ fn an_answer_at_the_limit_is_not_an_exhaustion() {
         let below = read_snapshot(&path).unwrap();
         assert!(!below.exhausted && below.weekly.unwrap().remaining > Some(0.0));
     }
-    let text = usage::windows(&usage::load(&root.0.join("anthropic.json")).unwrap());
-    assert!(text.starts_with("Claude 5 hour · 0% used"), "{text}");
+    let text =
+        body(&sample("anthropic").with_row(&usage::load(&root.0.join("anthropic.json")).unwrap()));
+    assert!(text.starts_with("5 hour · 0% used"), "{text}");
 
     // An answer without windows leaves a Claude row a redemption marked as it is, and writes no
     // row for an account that has none.
@@ -902,7 +1009,7 @@ fn an_answer_at_the_limit_is_not_an_exhaustion() {
 fn an_offer_expires_by_its_own_time_and_a_burned_offer_stays_burned() {
     let reading = json!({"used": 50.0, "minutes": 300, "reset": now() + 3600});
     let (client, server) = fake("openai", vec![usage(50), credits()]);
-    let report = client.quota().unwrap();
+    let report = report_for(&client).unwrap();
     let mut row = usage::load(&client.path).unwrap();
     row["at"] = json!(now() - 301);
     fs::write(&client.path, row.to_string()).unwrap();
@@ -910,19 +1017,19 @@ fn an_offer_expires_by_its_own_time_and_a_burned_offer_stays_burned() {
     observe_at(&client.path, "openai", true, Some(reading.clone()), None);
     let row = usage::load(&client.path).unwrap();
     assert!(usage::fresh(&row) && row["choices"].is_array());
-    assert_eq!(client.redeem(second(&report)).unwrap_err(), CHANGED);
+    assert_eq!(client.redeem(second(&report), true).unwrap_err(), CHANGED);
     assert_eq!(server.join().unwrap().len(), 2);
 
     let (client, server) = fake("openai", vec![usage(50), credits(), json!({"_status":500})]);
-    let report = client.quota().unwrap();
+    let report = report_for(&client).unwrap();
     let token = second(&report);
     assert_eq!(
-        client.redeem(token).unwrap_err(),
+        client.redeem(token, true).unwrap_err(),
         "Cannot verify reset credit."
     );
     observe_at(&client.path, "openai", true, Some(reading), None);
     let row = usage::load(&client.path).unwrap();
     assert!(usage::fresh(&row) && row["choices"].is_null());
-    assert_eq!(client.redeem(token).unwrap_err(), CHANGED);
+    assert_eq!(client.redeem(token, true).unwrap_err(), CHANGED);
     assert_eq!(server.join().unwrap().len(), 3);
 }

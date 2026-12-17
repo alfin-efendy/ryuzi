@@ -12225,8 +12225,7 @@ fn waiting_usage_needs_a_frame() {
     shell.key(Key::Esc);
     assert!(shell.conversation.undrawn_prompt());
     let rows = shell.screen();
-    assert!(rows.iter().any(|r| r == "  Esc to close"));
-    assert!(!rows.iter().any(|r| r.contains("to switch")));
+    assert!(rows.iter().any(|r| r == "  ←/→ to switch · Esc to close"));
     shell.conversation.drawn();
     shell.key(Key::Esc);
     assert!(!shell.conversation.modal());
@@ -12241,6 +12240,8 @@ fn waiting_usage_is_a_snapshot() {
     let rows = shell.screen();
     shell.conversation.drawn();
     shell.key(Key::Right);
+    assert_ne!(shell.screen(), rows);
+    shell.key(Key::Left);
     assert_eq!(shell.screen(), rows);
     assert!(rows.iter().any(
         |row| row.starts_with("  anthropic-default:     ") && row.contains("0 input, 0 output")

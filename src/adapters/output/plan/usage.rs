@@ -62,71 +62,275 @@ fn window(v: &Value) -> Value {
     json!({"used":used,"reset":reset})
 }
 
-fn line(label: &str, w: &Value) -> String {
-    let usage = w["used"].as_f64().map_or_else(
-        || "usage unknown".into(),
-        |p| {
-            format!(
-                "{p}% used · {}% remaining",
-                ((100. - p) * 100.0).round() / 100.0
-            )
-        },
-    );
-    format!(
-        "{label} · {usage} · reset {}\n",
-        date(timestamp(&w["reset"]))
-    )
+#[derive(Clone, Default)]
+pub struct AccountUsage {
+    pub provider: String,
+    pub label: String,
+    pub active: bool,
+    plan: Option<String>,
+    windows: Vec<UsageWindow>,
+    stale: bool,
+    state: ReadState,
+    exhausted: bool,
+    credit_count: u64,
+    balance: Option<String>,
+    extra_usage: bool,
+    pub choices: Vec<ResetCredit>,
 }
 
-pub(super) fn windows(row: &Value) -> String {
-    let labels = if row["codex"] == true {
-        ["Codex primary", "Codex secondary"]
-    } else if row["antigravity"] == true {
-        ["Antigravity session", "Antigravity weekly"]
-    } else {
-        ["Claude 5 hour", "Claude 7 day"]
-    };
-    let mut text = line(labels[0], &row["session"]) + &line(labels[1], &row["weekly"]);
-    if row["exhausted"] == true {
-        text.push_str("Subscription limit reached.\n");
+#[derive(Clone, Default)]
+enum ReadState {
+    Loading,
+    #[default]
+    Ready,
+    Failed,
+}
+
+#[derive(Clone)]
+struct UsageWindow {
+    name: String,
+    used: f64,
+    reset: Option<u64>,
+    slot: Slot,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Slot {
+    Session,
+    Weekly,
+    Detail,
+}
+
+#[derive(Clone)]
+pub struct ResetCredit {
+    pub choice: String,
+    pub granted: Option<u64>,
+    pub expires: Option<u64>,
+}
+
+impl ResetCredit {
+    pub fn description(&self) -> String {
+        format!(
+            "Codex rate limits (5 hour + weekly) · available · granted {} · expires {}",
+            date(self.granted),
+            date(self.expires)
+        )
     }
-    if row["codex"] == true {
+}
+
+impl AccountUsage {
+    pub fn new(provider: &str, label: &str, active: bool) -> Self {
+        Self {
+            provider: provider.into(),
+            label: label.into(),
+            active,
+            ..Default::default()
+        }
+    }
+
+    pub fn header(&self) -> String {
+        let mut header = format!("{} subscription · {}", self.provider, self.label);
+        if let Some(plan) = &self.plan {
+            header += &format!(" · {plan}");
+        }
+        header
+    }
+
+    pub fn loading(&mut self) {
+        self.state = ReadState::Loading;
+        self.choices.clear();
+    }
+
+    pub fn failed(&mut self) {
+        self.state = ReadState::Failed;
+        self.choices.clear();
+        self.stale = true;
+    }
+
+    fn push(&mut self, name: String, window: &Value, slot: Slot) {
+        if let Some(used) = window["used"]
+            .as_f64()
+            .filter(|p| (0.0..=100.0).contains(p))
+        {
+            self.windows.push(UsageWindow {
+                name,
+                used,
+                reset: timestamp(&window["reset"]),
+                slot,
+            });
+        }
+    }
+
+    pub(crate) fn with_row(mut self, row: &Value) -> Self {
+        self.plan = label(&row["plan"]).map(str::to_owned);
+        self.stale = !fresh(row);
+        self.exhausted = row["exhausted"] == true;
+        self.credit_count = row["credit_count"].as_u64().unwrap_or_default();
+        self.extra_usage = row["extra_usage"] == true;
+        let credits = &row["credits"];
+        if credits["has_credits"] == true {
+            self.balance = Some(if credits["unlimited"] == true {
+                "unlimited".into()
+            } else {
+                balance(credits).unwrap_or("unknown").into()
+            });
+        }
+        if let Some(scopes) = row["scopes"].as_object() {
+            for (model, window) in scopes {
+                self.push(format!("{model} weekly"), window, Slot::Detail);
+            }
+        }
+        let codex = self.provider == "openai";
+        for (key, slot, name, fallback) in [
+            ("session", Slot::Session, "5 hour", "Primary"),
+            ("weekly", Slot::Weekly, "Weekly", "Secondary"),
+        ] {
+            let window = &row[key];
+            let name = if codex {
+                length(window).unwrap_or_else(|| fallback.into())
+            } else {
+                name.into()
+            };
+            self.push(name, window, slot);
+        }
         for limit in row["additional"].as_array().into_iter().flatten() {
             let Some(name) = label(&limit["name"]) else {
                 continue;
             };
-            if limit["session"].is_object() || !limit["weekly"].is_object() {
-                text += &line(&format!("{name} primary"), &limit["session"]);
+            for (key, fallback) in [("session", "primary"), ("weekly", "secondary")] {
+                let suffix = length(&limit[key]).unwrap_or_else(|| fallback.into());
+                self.push(format!("{name} {suffix}"), &limit[key], Slot::Detail);
             }
-            if limit["weekly"].is_object() {
-                text += &line(&format!("{name} secondary"), &limit["weekly"]);
-            }
-            if limit["exhausted"] == true {
-                text += &format!("{name} limit reached.\n");
+            self.exhausted |= limit["exhausted"] == true;
+        }
+        if let Some(groups) = row["groups"].as_object() {
+            for (key, group) in groups {
+                let name = label(&group["label"]).unwrap_or(key);
+                if !display_name(name) {
+                    continue;
+                }
+                self.push(format!("{name} 5 hour"), &group["session"], Slot::Detail);
+                self.push(format!("{name} weekly"), &group["weekly"], Slot::Detail);
             }
         }
-        let credits = &row["credits"];
-        if credits["has_credits"] == true {
-            let balance = if credits["unlimited"] == true {
-                "unlimited"
-            } else {
-                balance(credits).unwrap_or("unknown")
-            };
-            text += &format!("Credits: {balance}\n");
+        if let Some(models) = row["models"].as_object() {
+            for (model, window) in models {
+                if display_name(model) {
+                    self.push(model.clone(), window, Slot::Detail);
+                }
+            }
         }
+        self
     }
-    text
+
+    pub fn json(&self) -> Value {
+        let names = match self.provider.as_str() {
+            "openai" => ["Codex primary", "Codex secondary"],
+            "antigravity" => ["Antigravity session", "Antigravity weekly"],
+            _ => ["Claude 5 hour", "Claude 7 day"],
+        };
+        let windows: Vec<_> = self
+            .windows
+            .iter()
+            .filter_map(|w| {
+                let name = match w.slot {
+                    Slot::Session => names[0],
+                    Slot::Weekly => names[1],
+                    Slot::Detail => return None,
+                };
+                if matches!(self.state, ReadState::Failed) || w.reset.is_some_and(|t| t <= now()) {
+                    return None;
+                }
+                let left = (100. - w.used) / 100.;
+                let resets_at = w.reset.and_then(|t| {
+                    let d = OffsetDateTime::from_unix_timestamp(t as i64).ok()?;
+                    Some(format!(
+                        "{}T{:02}:{:02}:{:02}Z",
+                        d.date(),
+                        d.hour(),
+                        d.minute(),
+                        d.second()
+                    ))
+                });
+                Some(json!({
+                    "name": name, "usedPercent": ((1. - left) * 10000.).round() / 100.,
+                    "remainingPercent": (left * 10000.).round() / 100., "resetsAt": resets_at,
+                }))
+            })
+            .collect();
+        json!({"provider":self.provider,"label":self.label,"active":self.active,"windows":windows})
+    }
 }
 
-// Only single-line display names belong in the report. The panel reserves
-// lines starting with "choice " for reset offers.
-fn label(value: &Value) -> Option<&str> {
-    value.as_str().map(str::trim).filter(|s| {
-        !s.is_empty()
-            && !s.contains(char::is_control)
-            && !s.contains('@')
-            && !s.starts_with("choice ")
+fn length(window: &Value) -> Option<String> {
+    let minutes = window["minutes"].as_u64().filter(|&n| n > 0)?;
+    Some(match minutes {
+        10080 => "Weekly".into(),
+        n if n % 1440 == 0 => format!("{} day", n / 1440),
+        n => format!("{} hour", (n as f64 / 60. * 100.).round() / 100.),
     })
+}
+
+pub fn render_account_usage(account: &AccountUsage, include_choices: bool) -> Vec<String> {
+    let mut lines = vec![account.header()];
+    // The Antigravity account-wide minima belong to JSON and routing only.
+    let mut windows = account
+        .windows
+        .iter()
+        .filter(|w| account.provider != "antigravity" || w.slot == Slot::Detail)
+        .peekable();
+    if windows.peek().is_none() && account.balance.is_none() {
+        match account.state {
+            ReadState::Loading => {
+                lines.push("loading…".into());
+                return lines;
+            }
+            ReadState::Failed => {
+                lines.push("unavailable".into());
+                return lines;
+            }
+            ReadState::Ready => lines.push("usage unknown".into()),
+        }
+    } else if account.stale {
+        lines.push("Last usage (stale)".into());
+    }
+    for window in windows {
+        let mut line = format!(
+            "{} · {}% used",
+            window.name,
+            (window.used * 100.).round() / 100.
+        );
+        if window.reset.is_some() {
+            line += &format!(" · resets {}", date(window.reset));
+        }
+        lines.push(line);
+    }
+    if account.exhausted {
+        lines.push("Limit reached.".into());
+    }
+    if account.credit_count > 0 {
+        lines.push(format!("Reset credits available: {}", account.credit_count));
+    }
+    if let Some(balance) = &account.balance {
+        lines.push(format!("Credits: {balance}"));
+    }
+    if account.extra_usage {
+        lines.push("Extra usage enabled.".into());
+    }
+    if include_choices {
+        for credit in &account.choices {
+            lines.push(format!("choice {} {}", credit.choice, credit.description()));
+        }
+    }
+    lines
+}
+
+fn display_name(s: &str) -> bool {
+    !s.is_empty() && !s.contains(char::is_control) && !s.contains('@') && !s.starts_with("choice ")
+}
+
+fn label(value: &Value) -> Option<&str> {
+    value.as_str().map(str::trim).filter(|s| display_name(s))
 }
 
 fn balance(credits: &Value) -> Option<&str> {
@@ -203,7 +407,7 @@ fn additional_limits(data: &Value) -> Vec<Value> {
     extra
 }
 
-pub(super) fn parse(data: &Value, codex: bool) -> (Value, String) {
+pub(super) fn parse(data: &Value, codex: bool) -> Value {
     let normal = data
         .get("rate_limit")
         .or_else(|| data.get("rate_limits"))
@@ -233,10 +437,10 @@ pub(super) fn parse(data: &Value, codex: bool) -> (Value, String) {
         "edu_plus" | "edu_pro" | "sci" | "sci_plus" if codex => plan,
         _ => "unknown",
     };
+    if name != "unknown" {
+        row["plan"] = json!(name);
+    }
     if codex {
-        if name != "unknown" {
-            row["plan"] = json!(name);
-        }
         row["additional"] = json!(additional_limits(data));
         let credits = &data["credits"];
         if credits.is_object() {
@@ -246,49 +450,45 @@ pub(super) fn parse(data: &Value, codex: bool) -> (Value, String) {
                 "balance": balance(credits)
             });
         }
-        let text = format!("Codex subscription · plan {name}\n{}", windows(&row));
-        return (row, text);
+        return row;
     }
-    let mut text = format!("Claude subscription · plan {name}\n{}", windows(&row));
     if let Some(fields) = data.as_object() {
-        for (key, v) in fields {
-            if let Some(model) = key.strip_prefix("seven_day_").filter(|_| v.is_object()) {
-                let model = match model {
-                    "opus" | "sonnet" | "haiku" | "oauth_apps" | "cowork" => model,
-                    _ => "other",
-                };
-                text += &line(&format!("Claude 7 day {model}"), &window(v));
-            }
+        let mut scopes = serde_json::Map::new();
+        for (key, value) in fields {
+            let model = match key.as_str() {
+                "seven_day_fable" => "Fable",
+                "seven_day_opus" => "Opus",
+                "seven_day_sonnet" => "Sonnet",
+                "seven_day_haiku" => "Haiku",
+                _ => continue,
+            };
+            scopes.insert(model.into(), window(value));
         }
-        if let Some(limits) = data["limits"].as_array() {
-            for limit in limits {
-                if limit["kind"].as_str() != Some("weekly_scoped") {
-                    continue;
-                }
-                let Some(model) = limit["scope"]["model"]["display_name"]
-                    .as_str()
-                    .or_else(|| limit["name"].as_str())
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                    .map(str::to_ascii_lowercase)
-                else {
-                    continue;
-                };
-                let Some(percent) = limit["percent"]
-                    .as_f64()
-                    .filter(|percent| (0.0..=100.0).contains(percent))
-                else {
-                    continue;
-                };
-                let reset = ["resets_at", "reset_at"]
-                    .iter()
-                    .find_map(|key| timestamp(&limit[*key]));
-                text += &line(
-                    &format!("Claude 7 day {model}"),
-                    &json!({"used": percent, "reset": reset}),
-                );
+        for limit in data["limits"].as_array().into_iter().flatten() {
+            if limit["kind"] != "weekly_scoped" {
+                continue;
             }
+            let Some(model) = label(&limit["scope"]["model"]["display_name"])
+                .or_else(|| label(&limit["name"]))
+                .filter(|name| !name.eq_ignore_ascii_case("other"))
+            else {
+                continue;
+            };
+            let Some(percent) = limit["percent"]
+                .as_f64()
+                .filter(|p| (0.0..=100.0).contains(p))
+            else {
+                continue;
+            };
+            let reset = timestamp(&limit["resets_at"]).or_else(|| timestamp(&limit["reset_at"]));
+            let name = scopes
+                .keys()
+                .find(|key| key.eq_ignore_ascii_case(model))
+                .cloned()
+                .unwrap_or_else(|| model.to_owned());
+            scopes.insert(name, json!({"used":percent,"reset":reset}));
         }
+        row["scopes"] = Value::Object(scopes);
         if data["cedar_ember"]["eligible"].as_bool() == Some(true) {
             let available: u64 = data["cedar_ember"]["grants"]
                 .as_array()
@@ -304,44 +504,16 @@ pub(super) fn parse(data: &Value, codex: bool) -> (Value, String) {
                         .sum()
                 })
                 .unwrap_or(0);
-            text += &format!("Reset credits available: {available}\n");
+            row["credit_count"] = json!(available);
         }
-        if data["extra_usage"]["is_enabled"] == true {
-            text.push_str("Extra usage enabled. Additional charges may apply.\n");
-        }
+        row["extra_usage"] = json!(data["extra_usage"]["is_enabled"] == true);
     }
-    (row, text)
+    row
 }
 
 pub(super) fn load(path: &Path) -> Option<Value> {
     let row: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
     row.is_object().then_some(row)
-}
-
-// Text can show the last observation even after a reset time has passed.
-// Keep expired windows out of the snapshot used by Combo and --json.
-pub(super) fn saved_codex(path: &Path, failed: bool) -> Option<String> {
-    let row = load(path)?;
-    let has_reading = |limit: &Value| {
-        ["session", "weekly"].iter().any(|&key| {
-            let w = &limit[key];
-            w["used"].is_number() || w["reset"].is_number() || w["minutes"].is_number()
-        })
-    };
-    if row["codex"] != true
-        || !(has_reading(&row)
-            || row["additional"]
-                .as_array()
-                .is_some_and(|v| v.iter().any(has_reading))
-            || row["credits"]["has_credits"] == true)
-    {
-        return None;
-    }
-    let mut text = windows(&row);
-    if failed || !fresh(&row) {
-        text.insert_str(0, "Last usage (stale)\n");
-    }
-    Some(text)
 }
 
 pub(super) fn fresh(row: &Value) -> bool {

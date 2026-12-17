@@ -237,8 +237,6 @@ fn replay(id: &str) {
                 .replace("{home}", &home)
                 .replace("{upperRuleFullWidth}", &"▔".repeat(120))
                 .replace("{dashedRuleFullWidth}", &"╌".repeat(120))
-                // Ryuzi has no switchable tabs in the q-slash Usage panel.
-                .replace("←/→ to switch · ", "")
                 .replace(" · ← for agents", "");
             if ran {
                 expected = expected.replace(" · 1 failed", "");

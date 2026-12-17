@@ -222,6 +222,13 @@ fn status_panel_traversal_back_and_escape_from_every_tab() {
     let usage = (29..36).map(|col| (3, col)).collect::<Vec<_>>();
     let stats = (37..44).map(|col| (3, col)).collect::<Vec<_>>();
     assert_eq!(shell.inverse(), status);
+    shell.key(Key::Esc);
+    shell.enter("/usage");
+    assert_eq!(shell.inverse(), usage);
+    shell.conversation.drawn();
+    shell.key(Key::Left);
+    shell.key(Key::Left);
+    assert_eq!(shell.inverse(), status);
     shell.key(Key::Right);
     assert_eq!(shell.inverse(), config);
     shell.key(Key::Right);
@@ -395,8 +402,8 @@ fn status_panel_shows_account_label_kind_model_effort_servers_and_warnings() {
     let mut snapshot = super::super::status::Snapshot::empty();
     snapshot.mcp_servers = vec!["probe".into(), "other".into()];
     snapshot.warnings = vec!["First setup warning".into()];
-    let panel = super::super::status::Panel::new(snapshot);
-    let rows = panel.rows(WIDTH, HEIGHT);
+    let panel = super::super::status::Panel::new(snapshot, super::super::status::Tab::Status);
+    let rows = panel.rows(WIDTH, HEIGHT, Vec::new(), None);
     assert!(rows.contains(&pad_to_value("MCP servers", "probe, other")));
     let diagnostics = rows
         .iter()
@@ -419,27 +426,27 @@ fn status_panel_up_and_down_scroll_overflow() {
     snapshot.model = Some("probe".into());
     snapshot.setting_sources = vec!["User settings".into()];
     snapshot.warnings = (0..20).map(|i| format!("warning {i}")).collect();
-    let mut panel = super::super::status::Panel::new(snapshot);
-    let top = panel.rows(WIDTH, 10);
+    let mut panel = super::super::status::Panel::new(snapshot, super::super::status::Tab::Status);
+    let top = panel.rows(WIDTH, 10, Vec::new(), None);
     // The screen holds 3 body rows between the 3 fixed header rows and the 2-row hint.
     assert!(top[3].starts_with("  Version:"));
     assert!(top[5].starts_with("  Session ID:"));
     assert_eq!(top[7], "  ←/→ to switch · Esc to close");
     panel.key(Key::Down);
-    let down = panel.rows(WIDTH, 10);
+    let down = panel.rows(WIDTH, 10, Vec::new(), None);
     assert!(down[3].starts_with("  Session name:"));
     assert_ne!(top, down);
     panel.key(Key::Up);
-    assert_eq!(panel.rows(WIDTH, 10), top);
+    assert_eq!(panel.rows(WIDTH, 10, Vec::new(), None), top);
     for _ in 0..100 {
         panel.key(Key::Down);
     }
-    let bottom = panel.rows(WIDTH, 10);
+    let bottom = panel.rows(WIDTH, 10, Vec::new(), None);
     assert!(bottom[5].contains("warning 19"), "{bottom:#?}");
     panel.key(Key::Down);
-    assert_eq!(panel.rows(WIDTH, 10), bottom);
+    assert_eq!(panel.rows(WIDTH, 10, Vec::new(), None), bottom);
     panel.key(Key::Up);
-    assert_ne!(panel.rows(WIDTH, 10), bottom);
+    assert_ne!(panel.rows(WIDTH, 10, Vec::new(), None), bottom);
 }
 
 #[test]

@@ -20,7 +20,8 @@ use std::{
 };
 
 mod usage;
-use usage::{date, read_snapshot, timestamp};
+use usage::{read_snapshot, timestamp};
+pub use usage::{render_account_usage, AccountUsage, ResetCredit};
 #[cfg(test)]
 mod tests;
 
@@ -140,9 +141,9 @@ pub fn snapshot(provider: &str, key: &Credential) -> Option<QuotaSnapshot> {
     read_snapshot(&profile::data_dir()?.join(scope(provider, key)?))
 }
 
-pub fn saved_codex(key: &Credential, failed: bool) -> Option<String> {
-    let path = profile::data_dir()?.join(scope("openai", key)?);
-    usage::saved_codex(&path, failed)
+pub fn cached(account: AccountUsage, key: &Credential) -> Option<AccountUsage> {
+    let path = profile::data_dir()?.join(scope(&account.provider, key)?);
+    Some(account.with_row(&usage::load(&path)?))
 }
 
 pub fn snapshot_for(provider: &str, key: &Credential, model: &str) -> Option<QuotaSnapshot> {
@@ -154,15 +155,8 @@ pub fn snapshot_for(provider: &str, key: &Credential, model: &str) -> Option<Quo
 
 pub(crate) fn read_antigravity_snapshot(path: &Path, model: &str) -> Option<QuotaSnapshot> {
     let row = usage::load(path)?;
-    let family = model.split('-').next()?.to_lowercase();
     let group = row["groups"].as_object().and_then(|groups| {
-        let mut matches = groups.iter().filter(|(name, _)| {
-            !family.is_empty()
-                && name
-                    .to_lowercase()
-                    .split(|c: char| !c.is_alphanumeric())
-                    .any(|word| word == family)
-        });
+        let mut matches = groups.iter().filter(|(name, _)| covers(name, model));
         let (_, group) = matches.next()?;
         matches.next().is_none().then_some(group)
     });
@@ -214,11 +208,32 @@ pub(crate) fn read_antigravity_snapshot(path: &Path, model: &str) -> Option<Quot
     })
 }
 
-pub fn quota(provider: &str, key: &Credential, stop: &Interrupt) -> Result<String, String> {
-    let mut client = Client::new(provider, key, profile::data_dir().ok_or(CACHE_ERROR)?)?;
+fn covers(name: &str, model: &str) -> bool {
+    let family = model.split('-').next().unwrap_or_default().to_lowercase();
+    !family.is_empty()
+        && name
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word == family)
+}
+
+fn body(account: &AccountUsage) -> String {
+    render_account_usage(account, true)[1..].join("\n") + "\n"
+}
+
+pub fn fetch(
+    account: AccountUsage,
+    key: &Credential,
+    stop: &Interrupt,
+) -> Result<AccountUsage, String> {
+    let mut client = Client::new(
+        &account.provider,
+        key,
+        profile::data_dir().ok_or(CACHE_ERROR)?,
+    )?;
     client.interrupt = stop.clone();
-    if provider != "antigravity" {
-        return client.quota();
+    if account.provider != "antigravity" {
+        return client.quota(account);
     }
     let _guard = client.lock()?;
     let result = super::antigravity::project_for(key, stop)
@@ -226,26 +241,26 @@ pub fn quota(provider: &str, key: &Credential, stop: &Interrupt) -> Result<Strin
     if stop.is_set() {
         return Err("Cancelled.".into());
     }
-    let (report, windows) = match result {
+    let windows = match result {
         Ok(result) => result,
         Err(error) => return Err(client.stale(error)?),
     };
-    finish_antigravity_quota(&client, report, &windows)
+    finish_antigravity_quota(&client, account, &windows)
 }
 
 fn finish_antigravity_quota(
     client: &Client,
-    mut report: String,
+    account: AccountUsage,
     windows: &super::antigravity::AntigravityWindows,
-) -> Result<String, String> {
+) -> Result<AccountUsage, String> {
     let previous = usage::load(&client.path);
-    let (snapshot, stale_summary) = antigravity_snapshot(previous.as_ref(), windows);
-    if stale_summary {
-        report.push_str("Last usage (stale)\n");
-        report.push_str(&usage::windows(&snapshot));
-    }
+    let (mut snapshot, stale_summary) = antigravity_snapshot(previous.as_ref(), windows);
     client.save(&snapshot)?;
-    Ok(report)
+    // Combo retains absent groups. A successful report shows the groups in this answer.
+    if !stale_summary && snapshot["stale"] == true {
+        snapshot = antigravity_snapshot(None, windows).0;
+    }
+    Ok(account.with_row(&snapshot))
 }
 
 fn antigravity_snapshot(
@@ -276,14 +291,20 @@ fn antigravity_snapshot(
     for (name, group) in &windows.groups {
         let last = &previous["groups"][name];
         let value = json!({
+            "label": windows.names.get(name),
             "session": window(&group.session, &last["session"], &mut stale),
             "weekly": window(&group.weekly, &last["weekly"], &mut stale),
         });
         groups.insert(name, value);
     }
+    let mut names = windows.names.clone();
     if let Some(last) = previous["groups"].as_object() {
         for (name, value) in last {
             if !groups.contains_key(name) && value.is_object() {
+                names.insert(
+                    name.clone(),
+                    value["label"].as_str().unwrap_or(name).to_owned(),
+                );
                 groups.insert(name, value.clone());
                 stale = true;
             }
@@ -292,7 +313,7 @@ fn antigravity_snapshot(
     let exhausted = [&session, &weekly]
         .iter()
         .any(|w| w["used"].as_f64().is_some_and(|used| used >= 100.0));
-    let snapshot = json!({
+    let mut snapshot = json!({
         "at": now(),
         "antigravity": true,
         "groups": groups,
@@ -302,11 +323,20 @@ fn antigravity_snapshot(
         "weekly": weekly,
         "exhausted": exhausted,
     });
+    for (model, value) in &windows.models {
+        if !names
+            .iter()
+            .any(|(key, name)| covers(name, model) || covers(key, model))
+        {
+            snapshot["models"][model] = reading(value);
+        }
+    }
     (snapshot, stale_summary)
 }
 
-pub fn redeem(key: &Credential, confirmation: &str) -> Result<String, String> {
-    Client::new("openai", key, profile::data_dir().ok_or(CACHE_ERROR)?)?.redeem(confirmation)
+pub fn redeem(key: &Credential, confirmation: &str, include_usage: bool) -> Result<String, String> {
+    Client::new("openai", key, profile::data_dir().ok_or(CACHE_ERROR)?)?
+        .redeem(confirmation, include_usage)
 }
 
 struct Client {
@@ -516,12 +546,12 @@ impl Client {
         Ok(())
     }
 
-    fn quota(&self) -> Result<String, String> {
+    fn quota(&self, account: AccountUsage) -> Result<AccountUsage, String> {
         let _guard = self.lock()?;
-        self.refresh(true)
+        self.refresh(account, true)
     }
 
-    fn stale(&self, mut error: String) -> Result<String, String> {
+    fn stale(&self, error: String) -> Result<String, String> {
         if self.interrupt.is_set() {
             return Ok("Cancelled.".into());
         }
@@ -529,13 +559,11 @@ impl Client {
             previous["stale"] = json!(true);
             previous["choices"] = Value::Null;
             self.save(&previous)?;
-            error.push_str("\nLast usage (stale)\n");
-            error.push_str(&usage::windows(&previous));
         }
         Ok(error)
     }
 
-    fn refresh(&self, offer: bool) -> Result<String, String> {
+    fn refresh(&self, mut account: AccountUsage, offer: bool) -> Result<AccountUsage, String> {
         let data = if self.codex {
             let Some(data) = self
                 .request("/backend-api/wham/usage", None)
@@ -550,43 +578,26 @@ impl Client {
             };
             data
         };
-        let (mut row, mut report) = usage::parse(&data, self.codex);
+        let mut row = usage::parse(&data, self.codex);
         if self.codex {
             let details = self.request(CREDITS, None).unwrap_or_default();
             let summary = count(&data["rate_limit_reset_credits"]);
             let available = count(&details);
-            let total = available
-                .or(summary)
-                .map_or_else(|| "unavailable".into(), |n| n.to_string());
-            report.push_str(&format!("Reset credits available: {total}\n"));
+            row["credit_count"] = json!(available.or(summary));
             let nonce = history::new_session_id();
             let mut choices = Vec::new();
             if let Some(items) = details["credits"].as_array() {
                 for item in items {
-                    let kind = if item["reset_type"] == "codex_rate_limits" {
-                        "Codex rate limits (5 hour + weekly)"
-                    } else {
-                        "Unknown reset type"
-                    };
-                    let status = item["status"]
-                        .as_str()
-                        .filter(|s| {
-                            matches!(*s, "available" | "redeemed" | "redeeming" | "expired")
-                        })
-                        .unwrap_or("unknown");
                     if offer && summary != Some(0) && eligible(&details, item) {
-                        let token = self.token(&nonce, item);
-                        report.push_str(&format!("choice {token} "));
-                        choices.push(token);
+                        let choice = self.token(&nonce, item);
+                        choices.push(choice.clone());
+                        account.choices.push(ResetCredit {
+                            choice,
+                            granted: timestamp(&item["granted_at"]),
+                            expires: timestamp(&item["expires_at"]),
+                        });
                     }
-                    report.push_str(&format!(
-                        "{kind} · {status} · granted {} · expires {}\n",
-                        date(timestamp(&item["granted_at"])),
-                        date(timestamp(&item["expires_at"]))
-                    ));
                 }
-            } else {
-                report.push_str("Reset credit details unavailable.\n");
             }
             row["nonce"] = json!(nonce);
             row["choices"] = json!(choices);
@@ -595,7 +606,7 @@ impl Client {
             return Err("Cancelled.".into());
         }
         self.save(&row)?;
-        Ok(report)
+        Ok(account.with_row(&row))
     }
 
     fn token(&self, nonce: &str, item: &Value) -> String {
@@ -611,7 +622,7 @@ impl Client {
         ]))
     }
 
-    fn redeem(&self, choice: &str) -> Result<String, String> {
+    fn redeem(&self, choice: &str, include_usage: bool) -> Result<String, String> {
         if !self.codex || choice.is_empty() {
             return Err(CHANGED.into());
         }
@@ -646,7 +657,20 @@ impl Client {
             CONSUME,
             Some(json!({"credit_id":credit["id"],"redeem_request_id":history::new_session_id()})),
         );
-        let refreshed = self.refresh(false).unwrap_or_else(|e| e);
+        let account = AccountUsage::new("openai", "", false);
+        // The panel starts its own read for new choices after a redemption.
+        let refreshed = self.refresh(account.clone(), false);
+        let report = if include_usage {
+            let rows = match refreshed {
+                Ok(updated) => body(&updated),
+                Err(error) => {
+                    usage::load(&self.path).map_or(error, |row| body(&account.with_row(&row)))
+                }
+            };
+            format!("\n{rows}")
+        } else {
+            String::new()
+        };
         let message = match result.as_ref().and_then(|v| v["code"].as_str()) {
             Some("reset") => "Reset credit applied.",
             Some("already_redeemed") => "Reset credit already redeemed.",
@@ -654,11 +678,11 @@ impl Client {
             Some("nothing_to_reset") => "Nothing to reset.",
             _ => {
                 return Err(format!(
-                    "Redemption uncertain. Check usage before confirming again.\n{refreshed}"
+                    "Redemption uncertain. Check usage before confirming again.{report}"
                 ))
             }
         };
-        Ok(format!("{message}\n{refreshed}"))
+        Ok(format!("{message}{report}"))
     }
 }
 

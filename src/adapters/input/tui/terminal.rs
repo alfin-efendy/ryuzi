@@ -2344,7 +2344,13 @@ mod mode {
             let mut boot = Boot::default();
             let mut shell = permission_shell(&mut boot);
             shell.conversation.defer_prompt();
-            shell.conversation.show_usage(Instant::now(), false);
+            let snapshot = shell.conversation.status_snapshot(
+                &shell.workspace,
+                &shell.session,
+                None,
+                Instant::now(),
+            );
+            shell.conversation.show_usage(snapshot, false);
             let mut console = console();
             let send = console.wake.clone();
             assert!(console

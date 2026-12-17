@@ -1769,6 +1769,8 @@ pub(crate) struct AntigravityWindows {
     pub session: Option<(f64, Option<String>)>,
     pub weekly: Option<(f64, Option<String>)>,
     pub groups: BTreeMap<String, GroupWindows>,
+    pub models: BTreeMap<String, (f64, Option<String>)>,
+    pub names: BTreeMap<String, String>,
 }
 
 #[derive(Default)]
@@ -1781,11 +1783,12 @@ pub(crate) fn quota_report(
     token: &str,
     project: &str,
     stop: &Interrupt,
-) -> Result<(String, AntigravityWindows), String> {
-    let mut out = String::new();
+) -> Result<AntigravityWindows, String> {
+    let mut answered = false;
     let mut windows = AntigravityWindows::default();
     if let Ok((200, data)) = models_request(token, project, stop).and_then(read_json) {
         if let Some(models) = data["models"].as_object() {
+            answered = true;
             for (id, info) in models {
                 let Some(quota) = info.get("quotaInfo").filter(|q| q.is_object()) else {
                     continue;
@@ -1796,15 +1799,10 @@ pub(crate) fn quota_report(
                 else {
                     continue;
                 };
-                let percent = (fraction * 100.0).round() as i64;
-                out.push_str(&format!(
-                    "{id} · {percent}% remaining{}",
-                    quota["resetTime"]
-                        .as_str()
-                        .map(|reset| format!(" · reset {reset}"))
-                        .unwrap_or_default()
-                ));
-                out.push('\n');
+                windows.models.insert(
+                    id.clone(),
+                    (fraction, quota["resetTime"].as_str().map(str::to_owned)),
+                );
             }
         }
     }
@@ -1823,16 +1821,19 @@ pub(crate) fn quota_report(
         Some(stop),
     ) {
         if let Ok((200, summary)) = read_json(response) {
-            windows = append_summary(&mut out, &summary);
+            answered = true;
+            let mut groups = quota_summary(&summary);
+            groups.models = windows.models;
+            windows = groups;
         }
     }
-    if out.is_empty() {
+    if !answered {
         return Err("Antigravity usage unavailable.".into());
     }
-    Ok((out, windows))
+    Ok(windows)
 }
 
-pub(super) fn append_summary(out: &mut String, summary: &Value) -> AntigravityWindows {
+pub(super) fn quota_summary(summary: &Value) -> AntigravityWindows {
     let mut windows = AntigravityWindows::default();
     let groups = summary["groups"]
         .as_array()
@@ -1843,6 +1844,8 @@ pub(super) fn append_summary(out: &mut String, summary: &Value) -> AntigravityWi
                 .as_str()
                 .or_else(|| group["displayName"].as_str())
                 .unwrap_or("quota");
+            let display = group["displayName"].as_str().unwrap_or(name);
+            windows.names.insert(name.into(), display.into());
             let Some(buckets) = group["buckets"].as_array() else {
                 continue;
             };
@@ -1857,17 +1860,11 @@ pub(super) fn append_summary(out: &mut String, summary: &Value) -> AntigravityWi
                 let Some(fraction) = fraction.filter(|v| (0.0..=1.0).contains(v)) else {
                     continue;
                 };
-                let percent = (fraction * 100.0).round() as i64;
                 let reset_raw = bucket["resetTime"]
                     .as_str()
                     .or_else(|| bucket["remaining"]["resetTime"].as_str())
                     .map(str::to_owned);
-                let reset = reset_raw
-                    .as_deref()
-                    .map(|reset| format!(" · reset {reset}"))
-                    .unwrap_or_default();
                 let lowered = window.to_ascii_lowercase();
-                out.push_str(&format!("{name} {window} · {percent}% remaining{reset}\n"));
                 let weekly = lowered.contains("weekly");
                 if !weekly && !lowered.contains("5h") && !lowered.contains("session") {
                     continue;

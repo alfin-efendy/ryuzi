@@ -1671,14 +1671,20 @@ impl Shell<'_> {
                     self.refuse_busy(line)
                 }
                 Effect::Export { line, filename } => self.export(line, &filename),
-                Effect::Usage => self
-                    .conversation
-                    .show_usage(now, self.composer.has_effort_notice()),
-                Effect::Status => self.conversation.show_status(
-                    &self.workspace,
-                    &self.session,
-                    self.session_data.as_deref(),
-                ),
+                Effect::Usage | Effect::Status => {
+                    let snapshot = self.conversation.status_snapshot(
+                        &self.workspace,
+                        &self.session,
+                        self.session_data.as_deref(),
+                        now,
+                    );
+                    if matches!(effect, Effect::Usage) {
+                        self.conversation
+                            .show_usage(snapshot, self.composer.has_effort_notice());
+                    } else {
+                        self.conversation.show_status(snapshot);
+                    }
+                }
                 Effect::Model { selector, line }
                     if self.queue.is_empty()
                         && !self.checking_skills()

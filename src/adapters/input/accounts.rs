@@ -1,8 +1,8 @@
 //! Account management for the terminal. Secrets never come from arguments.
 use crate::adapters::output::credentials::{Account, Change, Protected};
 use crate::adapters::output::plan;
+use crate::adapters::output::plan::{render_account_usage, AccountUsage};
 use crate::application::chat::Credential;
-use crate::application::combo::QuotaSnapshot;
 use crate::application::retry::Interrupt;
 use crossterm::{
     event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
@@ -10,7 +10,6 @@ use crossterm::{
 };
 use serde_json::json;
 use std::io::{self, IsTerminal, Write};
-use time::OffsetDateTime;
 
 fn prompt(label: &str, secret: bool) -> Result<String, String> {
     let tty = io::stdin().is_terminal();
@@ -340,41 +339,6 @@ pub(super) fn subscriptions(mut accounts: Vec<Account>) -> Vec<Account> {
     accounts
 }
 
-pub(super) fn window_labels(provider: &str) -> [&'static str; 2] {
-    match provider {
-        "openai" => ["Codex primary", "Codex secondary"],
-        "antigravity" => ["Antigravity session", "Antigravity weekly"],
-        _ => ["Claude 5 hour", "Claude 7 day"],
-    }
-}
-
-fn json_windows(provider: &str, snapshot: QuotaSnapshot) -> Vec<serde_json::Value> {
-    window_labels(provider)
-        .into_iter()
-        .zip([snapshot.session, snapshot.weekly])
-        .filter_map(|(name, window)| {
-            let window = window?;
-            let left = window.remaining?;
-            let resets_at = window.reset_at.map(|at| {
-                let d = OffsetDateTime::from(at);
-                format!(
-                    "{}T{:02}:{:02}:{:02}Z",
-                    d.date(),
-                    d.hour(),
-                    d.minute(),
-                    d.second()
-                )
-            });
-            Some(json!({
-                "name": name,
-                "usedPercent": ((1. - left) * 10000.).round() / 100.,
-                "remainingPercent": (left * 10000.).round() / 100.,
-                "resetsAt": resets_at,
-            }))
-        })
-        .collect()
-}
-
 pub(super) fn codex_key(
     store: &Protected,
     label: &str,
@@ -396,19 +360,17 @@ pub fn usage(args: &[String]) -> Result<(String, u8), String> {
     usage_with(
         args,
         &Protected::open(),
-        plan::quota,
-        plan::snapshot,
-        |key| plan::saved_codex(key, true),
-        plan::redeem,
+        plan::fetch,
+        plan::cached,
+        |key, choice| plan::redeem(key, choice, true),
     )
 }
 
 pub(crate) fn usage_with(
     args: &[String],
     store: &Protected,
-    quota: impl Fn(&str, &Credential, &Interrupt) -> Result<String, String>,
-    snapshot: impl Fn(&str, &Credential) -> Option<QuotaSnapshot>,
-    saved_codex: impl Fn(&Credential) -> Option<String>,
+    fetch: impl Fn(AccountUsage, &Credential, &Interrupt) -> Result<AccountUsage, String>,
+    cached: impl Fn(AccountUsage, &Credential) -> Option<AccountUsage>,
     redeem: impl Fn(&Credential, &str) -> Result<String, String>,
 ) -> Result<(String, u8), String> {
     let stop = &Interrupt::default();
@@ -455,8 +417,9 @@ pub(crate) fn usage_with(
             return Err("Reset credits require a Codex subscription.".into());
         }
         let key = codex_key(store, label, stop)?;
-        let report = quota(p, &key, stop)?;
-        return Ok((format!("{p} subscription · {label}\n{report}\nNo credit was spent. To redeem one listed reset for {label}, append --confirm CHOICE to this command.\n"), 0));
+        let usage = fetch(AccountUsage::new(p, label, row.default), &key, stop)?;
+        let report = render_account_usage(&usage, true).join("\n");
+        return Ok((format!("{report}\n\nNo credit was spent. To redeem one listed reset for {label}, append --confirm CHOICE to this command.\n"), 0));
     }
 
     let (words, json) = match words {
@@ -487,42 +450,42 @@ pub(crate) fn usage_with(
     let mut objects = Vec::new();
     let mut success = false;
     for (p, account) in selected {
-        let label = account.label;
-        let mut windows = Vec::new();
-        let report = store
-            .by_id(p, &account.id)
-            .map_err(|_| None)
-            .and_then(|saved| {
-                if account.method != "plan" {
-                    return Ok(crate::adapters::output::quota::report(p, &label, &saved));
+        let mut usage = AccountUsage::new(p, &account.label, account.default);
+        match store.by_id(p, &account.id) {
+            Ok(saved) if account.method != "plan" => {
+                success = true;
+                if !json {
+                    reports.push(crate::adapters::output::quota::report(
+                        p,
+                        &account.label,
+                        &saved,
+                    ));
+                    continue;
                 }
-                store
+            }
+            Ok(saved) => {
+                match store
                     .plan_key(p, &saved, stop)
-                    .and_then(|key| {
-                        let report = quota(p, &key, stop)?;
-                        if json {
-                            windows = json_windows(p, snapshot(p, &key).unwrap_or_default());
+                    .and_then(|key| fetch(usage.clone(), &key, stop))
+                {
+                    Ok(fresh) => {
+                        success = true;
+                        usage = fresh;
+                    }
+                    Err(_) => {
+                        if !json {
+                            usage = cached(usage.clone(), &saved).unwrap_or(usage);
                         }
-                        Ok(format!("{p} subscription · {label}\n{report}"))
-                    })
-                    .map_err(|_| {
-                        if p == "openai" && !json {
-                            saved_codex(&saved)
-                        } else {
-                            None
-                        }
-                    })
-            });
-        success |= report.is_ok();
+                        usage.failed();
+                    }
+                }
+            }
+            Err(_) => usage.failed(),
+        }
         if json {
-            objects.push(
-                json!({"provider":p,"label":label,"active":account.default,"windows":windows}),
-            );
+            objects.push(usage.json());
         } else {
-            reports.push(report.unwrap_or_else(|fallback| {
-                let rows = fallback.as_deref().unwrap_or("unavailable\n");
-                format!("{p} subscription · {label}\n{rows}")
-            }));
+            reports.push(render_account_usage(&usage, true).join("\n") + "\n");
         }
     }
     let text = if json {
@@ -539,9 +502,7 @@ pub(crate) fn usage_with(
 #[test]
 fn usage_reports_and_resets_only_the_selected_subscription() {
     use crate::adapters::output::{credentials::Dpapi, profile::tests::Scratch};
-    use crate::application::combo::QuotaWindow;
     use std::cell::Cell;
-    use std::time::{Duration, UNIX_EPOCH};
 
     let scratch = Scratch::new("usage-accounts");
     let mut store = Protected::at(Some(scratch.0.join("credentials.json")), Dpapi);
@@ -564,29 +525,48 @@ fn usage_reports_and_resets_only_the_selected_subscription() {
     }
     let spent = Cell::new(0);
     let failed = Cell::new(false);
+    let example = |mut account: AccountUsage| {
+        account.choices.push(plan::ResetCredit {
+            choice: "offer".into(),
+            granted: None,
+            expires: None,
+        });
+        account.with_row(&json!({
+            "at": std::time::UNIX_EPOCH.elapsed().unwrap().as_secs(),
+            "session":{"used":25}, "weekly":{"used":37.5,"reset":4102444800u64}
+        }))
+    };
     let run = |args: &[&str]| {
         let args: Vec<_> = args.iter().map(|s| s.to_string()).collect();
-        usage_with(&args, &store, |provider, key, stop| {
-            assert_eq!(provider, "openai");
-            assert!(!stop.is_set());
-            if key.secret() == "synthetic-Home" || failed.get() {
-                return Err("private error".into());
-            }
-            Ok("Codex primary · 25% used · 75% remaining · reset unknown\nchoice offer Codex rate limits (5 hour + weekly) · available · granted unknown · expires unknown\n".into())
-        }, |_, _| Some(QuotaSnapshot {
-            session: Some(QuotaWindow {remaining: Some(0.75), ..Default::default()}),
-            weekly: Some(QuotaWindow {remaining: Some(0.625), reset_at: Some(UNIX_EPOCH + Duration::from_secs(4102444800)), ..Default::default()}),
-            ..Default::default()
-        }), |_| None, |key, choice| {
-            assert!(key.secret() == "synthetic-Work.B");
-            assert_eq!(choice, "offer");
-            spent.set(spent.get()+1);
-            Ok("Reset credit applied.\n".into())
-        }).unwrap()
+        usage_with(
+            &args,
+            &store,
+            |account, key, stop| {
+                assert_eq!(account.provider, "openai");
+                assert!(!stop.is_set());
+                if key.secret() == "synthetic-Home" || failed.get() {
+                    return Err("private error".into());
+                }
+                Ok(example(account))
+            },
+            |_, _| None,
+            |key, choice| {
+                assert!(key.secret() == "synthetic-Work.B");
+                assert_eq!(choice, "offer");
+                spent.set(spent.get() + 1);
+                Ok("Reset credit applied.\n".into())
+            },
+        )
+        .unwrap()
     };
     let (single, status) = run(&["openai", "--account", "Work.B"]);
     assert_eq!(status, 0);
-    assert!(single.starts_with("openai subscription · Work.B\nCodex primary"));
+    assert_eq!(
+        single,
+        render_account_usage(&example(AccountUsage::new("openai", "Work.B", true)), true)
+            .join("\n")
+            + "\n"
+    );
     assert_eq!(
         run(&[]),
         (

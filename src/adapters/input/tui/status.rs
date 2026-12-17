@@ -1,4 +1,4 @@
-//! Read-only `/status` overview. The frame and navigation follow the comparator's recording
+//! Shared `/status` and `/usage` panel. The frame and navigation follow the comparator's recording
 //! (fixtures/access/status-and-logout-interactive-120x40.json and
 //! fixtures/settings/status-config-and-cost-120x40.json); the rows are Ryuzi's applicable ones
 //! plus the Provider/account, Model or Combo and tool-server summaries (DECISIONS.md section 4).
@@ -31,7 +31,7 @@ pub struct Snapshot {
     pub setting_sources: Vec<String>,
     pub mcp_servers: Vec<String>,
     pub warnings: Vec<String>,
-    /// The `/usage` panel's session rows, without its own strip and blank row.
+    /// Session rows captured when the panel opens.
     pub usage: Vec<String>,
 }
 
@@ -105,16 +105,16 @@ impl Tab {
 
 pub struct Panel {
     snapshot: Snapshot,
-    tab: Tab,
+    pub(super) tab: Tab,
     scroll: usize,
     max_scroll: Cell<usize>,
 }
 
 impl Panel {
-    pub fn new(snapshot: Snapshot) -> Panel {
+    pub fn new(snapshot: Snapshot, tab: Tab) -> Panel {
         Panel {
             snapshot,
-            tab: Tab::Status,
+            tab,
             scroll: 0,
             max_scroll: Cell::new(0),
         }
@@ -151,16 +151,29 @@ impl Panel {
 
     /// The panel's rows on a screen `width` columns wide and `height` rows high, padded to the
     /// frame's height; an overflowing body scrolls between the fixed strip and hint.
-    pub fn rows(&self, width: usize, height: usize) -> Vec<String> {
-        let body = self.body(width);
+    pub fn rows(
+        &self,
+        width: usize,
+        height: usize,
+        plans: Vec<String>,
+        action: Option<&str>,
+    ) -> Vec<String> {
+        let mut body = self.body(width);
+        body.extend(plans);
+        let hint = match action {
+            Some(action) => format!("  ←/→ to switch · {action} · Esc to close"),
+            None => HINT.to_owned(),
+        };
+        let hints = wrap::hard(&hint, width);
         let total = height.saturating_sub(2).max(1);
-        let viewport = total.saturating_sub(5).max(1);
+        let viewport = total.saturating_sub(4 + hints.len()).max(1);
         let max_scroll = body.len().saturating_sub(viewport);
         self.max_scroll.set(max_scroll);
         let start = self.scroll.min(max_scroll);
         let mut rows = vec!["▔".repeat(width), TABS.to_owned(), String::new()];
         rows.extend(body.into_iter().skip(start).take(viewport));
-        rows.extend([String::new(), HINT.to_owned()]);
+        rows.push(String::new());
+        rows.extend(hints);
         if rows.len() < total {
             rows.resize(total, String::new());
         } else {
@@ -173,7 +186,12 @@ impl Panel {
         match self.tab {
             Tab::Status => self.status_rows(width),
             Tab::Config | Tab::Stats => wrap::hard(UNAVAILABLE, width),
-            Tab::Usage => self.snapshot.usage.clone(),
+            Tab::Usage => self
+                .snapshot
+                .usage
+                .iter()
+                .flat_map(|line| wrap::hard(line, width))
+                .collect(),
         }
     }
 
