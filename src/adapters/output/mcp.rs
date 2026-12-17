@@ -406,8 +406,8 @@ pub struct StartupServer {
 }
 
 /// Drops from the entries of a scope every server whose name a command-line (`--mcp-config`)
-/// server holds, so the shadowed server is never asked about or started. Both print mode and
-/// the shell read project entries through this.
+/// server holds, so the shadowed server is never asked about or started. The shell reads the
+/// project entries through this before it asks about them.
 pub fn without_dynamic<C>(
     mut project: Map<String, Value>,
     dynamic: &[(String, C)],
@@ -438,21 +438,29 @@ impl Scopes {
     /// name several of them declare keeps the place of the first, which is read from the
     /// comparator's code and is not recorded.
     fn selected<C>(self, dynamic: &[(String, C)]) -> Vec<(String, &'static str, Value)> {
-        let mut selected: Vec<(String, &'static str, Value)> = Vec::new();
-        for (source, entries) in [
-            ("user", self.user),
-            ("project", self.project),
-            ("local", self.local),
-        ] {
-            for (name, entry) in without_dynamic(entries, dynamic) {
-                match selected.iter_mut().find(|(earlier, ..)| *earlier == name) {
-                    Some(declared) => *declared = (name, source, entry),
-                    None => selected.push((name, source, entry)),
-                }
+        one_per_name([self.user, self.project, self.local], dynamic)
+    }
+}
+
+/// The choice by name `Scopes::selected` describes, over the user, project and local scopes in
+/// that order, for whatever form the caller holds a scope's entries in.
+fn one_per_name<S: IntoIterator<Item = (String, E)>, E, C>(
+    scopes: [S; 3],
+    dynamic: &[(String, C)],
+) -> Vec<(String, &'static str, E)> {
+    let mut selected: Vec<(String, &'static str, E)> = Vec::new();
+    for (source, entries) in ["user", "project", "local"].into_iter().zip(scopes) {
+        for (name, entry) in entries {
+            if dynamic.iter().any(|(held, _)| *held == name) {
+                continue;
+            }
+            match selected.iter_mut().find(|(earlier, ..)| *earlier == name) {
+                Some(declared) => *declared = (name, source, entry),
+                None => selected.push((name, source, entry)),
             }
         }
-        selected
     }
+    selected
 }
 
 impl From<(String, StdioConfig)> for StartupServer {
@@ -460,16 +468,6 @@ impl From<(String, StdioConfig)> for StartupServer {
         Self {
             name,
             source: "dynamic",
-            config,
-        }
-    }
-}
-
-impl From<(String, &'static str, StdioConfig)> for StartupServer {
-    fn from((name, source, config): (String, &'static str, StdioConfig)) -> Self {
-        Self {
-            name,
-            source,
             config,
         }
     }
@@ -489,6 +487,42 @@ pub struct Startup {
 }
 
 impl Startup {
+    /// The servers of an interactive launch: one declaration per name as `Scopes::selected`
+    /// chooses it, then the command line's. `user` and `local` are the state file's entries as
+    /// they stand, `project` the `.mcp.json` servers the launch may start. The choice between the
+    /// user and the local declaration of a name is made before either is interpreted, so a local
+    /// entry the shell cannot start still hides the user's (the comparator merges the
+    /// declarations as they are); an entry that is not a stdio server is left out without a word,
+    /// as `project_stdio_servers` leaves it out.
+    pub fn servers(
+        user: Map<String, Value>,
+        project: Vec<(String, StdioConfig)>,
+        local: Map<String, Value>,
+        dynamic: Vec<(String, StdioConfig)>,
+    ) -> Vec<StartupServer> {
+        let saved = |entries: Map<String, Value>| -> Vec<(String, Option<StdioConfig>)> {
+            let read = |(name, entry): (String, Value)| {
+                let config = file_config::<StdioConfig>(&name, entry);
+                (name, config)
+            };
+            entries.into_iter().map(read).collect()
+        };
+        let approved = |(name, config)| (name, Some(config));
+        let project = project.into_iter().map(approved).collect();
+        let scopes = one_per_name([saved(user), project, saved(local)], &dynamic).into_iter();
+        let scopes = scopes.filter_map(|(name, source, config)| {
+            let config = config?;
+            Some(StartupServer {
+                name,
+                source,
+                config,
+            })
+        });
+        scopes
+            .chain(dynamic.into_iter().map(StartupServer::from))
+            .collect()
+    }
+
     pub fn begin<S: Into<StartupServer>>(servers: Vec<S>, workspace: &Path) -> (Self, Shutdown) {
         Self::begin_until(
             servers,
@@ -1754,6 +1788,113 @@ mod tests {
             ),
             named(&[("u", "user"), ("l", "local")])
         );
+    }
+
+    /// A stdio declaration whose command names the scope it came from.
+    fn declared(scope: &str) -> Value {
+        json!({"type": "stdio", "command": scope, "args": [], "env": {}})
+    }
+
+    /// The servers of a shell launch: each name with its source and the command that was kept.
+    fn launched(
+        user: &[&str],
+        project: &[&str],
+        local: &[&str],
+        dynamic: &[&str],
+    ) -> Vec<(String, &'static str, String)> {
+        let saved = |scope: &str, names: &[&str]| -> Map<String, Value> {
+            let entry = |name: &&str| (name.to_string(), declared(scope));
+            names.iter().map(entry).collect()
+        };
+        let read = |scope: &str, names: &[&str]| -> Vec<(String, StdioConfig)> {
+            let entry = |name: &&str| {
+                let config = file_config(name, declared(scope)).unwrap();
+                (name.to_string(), config)
+            };
+            names.iter().map(entry).collect()
+        };
+        started(Startup::servers(
+            saved("user", user),
+            read("project", project),
+            saved("local", local),
+            read("dynamic", dynamic),
+        ))
+    }
+
+    fn started(servers: Vec<StartupServer>) -> Vec<(String, &'static str, String)> {
+        let kept = |server: StartupServer| (server.name, server.source, server.config.command);
+        servers.into_iter().map(kept).collect()
+    }
+
+    #[test]
+    fn a_shell_launch_orders_its_servers_user_project_local_command_line() {
+        assert_eq!(
+            launched(&["z", "u"], &["x"], &["y", "a"], &["w"]),
+            named(&[
+                ("z", "user"),
+                ("u", "user"),
+                ("x", "project"),
+                ("y", "local"),
+                ("a", "local"),
+                ("w", "dynamic")
+            ])
+        );
+        assert!(launched(&[], &[], &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn a_shell_launch_starts_one_declaration_of_a_name() {
+        for (user, project, local, winner) in [
+            (&["dup"][..], &[][..], &["dup"][..], "local"),
+            (&[], &["dup"], &["dup"], "local"),
+            (&["dup"], &["dup"], &[], "project"),
+            (&["dup"], &["dup"], &["dup"], "local"),
+        ] {
+            assert_eq!(
+                launched(user, project, local, &[]),
+                named(&[("dup", winner)])
+            );
+        }
+        assert_eq!(
+            launched(&["a", "dup", "b"], &["dup", "c"], &["d", "dup"], &[]),
+            named(&[
+                ("a", "user"),
+                ("dup", "local"),
+                ("b", "user"),
+                ("c", "project"),
+                ("d", "local")
+            ])
+        );
+        assert_eq!(
+            launched(&["dup", "u"], &["dup"], &["dup"], &["dup"]),
+            named(&[("u", "user"), ("dup", "dynamic")])
+        );
+    }
+
+    #[test]
+    fn a_shell_launch_leaves_out_what_it_cannot_start() {
+        let user = json!({
+            "remote": {"type": "http", "url": "http://127.0.0.1:9/mcp"},
+            "old": {"type": "sse", "url": "http://127.0.0.1:9/sse"},
+            "nocmd": {"type": "stdio", "args": []},
+            "extra": {"command": "x", "args": [], "unknown": 1},
+            "bad name": {"command": "x", "args": []},
+            "ok": {"type": "stdio", "command": "x", "args": [], "env": {}}
+        });
+        let Value::Object(user) = user else {
+            unreachable!()
+        };
+        let servers = Startup::servers(user, Vec::new(), Map::new(), Vec::new());
+        assert_eq!(
+            started(servers),
+            [("ok".to_owned(), "user", "x".to_owned())]
+        );
+
+        // The local declaration wins before it is interpreted, so neither starts.
+        let user = Map::from_iter([("dup".to_owned(), declared("user"))]);
+        let local = json!({"type": "http", "url": "http://127.0.0.1:9/mcp"});
+        let local = Map::from_iter([("dup".to_owned(), local)]);
+        assert!(Startup::servers(user, Vec::new(), local, Vec::new()).is_empty());
     }
 
     #[test]

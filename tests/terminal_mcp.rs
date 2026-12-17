@@ -5,10 +5,11 @@ mod common;
 #[path = "common/mcp_peer.rs"]
 mod mcp_peer;
 
+use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, keys, keys_apart, row, sleep, text, wait_exit, wait_for,
-    wait_for_within, Capture, Probe, Step, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, fixture_rows, forward, keys, keys_apart, row, sleep, text, wait_exit,
+    wait_for, wait_for_within, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -89,6 +90,7 @@ fn composer() -> String {
 fn check_peers_at(
     probe: &Probe,
     ws: &Path,
+    argv: &[&str],
     mut steps: Vec<Step>,
     after: impl IntoIterator<Item = Step>,
     check: impl FnOnce(),
@@ -104,7 +106,7 @@ fn check_peers_at(
     steps.push(common::shell::post("checked", &url));
     steps.extend(after);
     thread::scope(|scope| {
-        let launch = scope.spawn(|| probe.launch_with(ARGS, ws, (120, 40), &steps, &[]));
+        let launch = scope.spawn(|| probe.launch_with(argv, ws, (120, 40), &steps, &[]));
         let mut stream = loop {
             match listener.accept() {
                 Ok((stream, _)) => break stream,
@@ -187,7 +189,7 @@ fn mcp_stalled_lists_share_deadline() {
         wait_for_within("ready", &composer(), 5_000),
         wait_for_within("timeout", "MCP server \"second\" failed", 35_000),
     ];
-    let cap = check_peers_at(&probe, &ws, steps, exit_by_ctrl_c_twice(), || {
+    let cap = check_peers_at(&probe, &ws, ARGS, steps, exit_by_ctrl_c_twice(), || {
         for file in ["peer.jsonl", "second.jsonl"] {
             assert_eq!(
                 stopped_peer(&ws, file).last().unwrap()["msg"]["method"],
@@ -227,7 +229,7 @@ fn mcp_interrupt_start_ends_both_trees() {
     add_peer(&ws, &[], true);
     let mut steps = vec![sleep("started", 1500)];
     steps.extend(exit_by_ctrl_c_twice());
-    let cap = check_peers_at(&probe, &ws, steps, [], || {
+    let cap = check_peers_at(&probe, &ws, ARGS, steps, [], || {
         assert_eq!(stopped(&ws).last().unwrap()["msg"]["method"], "tools/list");
         assert!(stopped_peer(&ws, "second.jsonl")
             .iter()
@@ -1305,6 +1307,618 @@ fn project_mcp_url_entry_is_skipped_without_dialog() {
         .str()
         .contains("New MCP server found in this project: local"));
     assert_eq!(project_starts(&ws), 0);
+}
+
+// The user scope and the local scope in the shell: replays of the nine
+// fixtures/protocols/ms-*-120x40.json recordings. The test server stands in for the recordings'
+// probe, with one log per declaration, so a log tells that its declaration was started. The
+// recorded /mcp steps are not replayed: the panel still lists the command line's servers only.
+
+const STARTUP: [&str; 4] = [
+    "server/discover",
+    "initialize",
+    "notifications/initialized",
+    "tools/list",
+];
+
+/// No server was started.
+const NONE: [&str; 0] = [];
+
+fn scope_log(scope: &str, name: &str) -> String {
+    format!("{scope}-{name}.jsonl")
+}
+
+/// A declaration as `mcp add` saves one, of the test server: its log is `<scope>-<name>.jsonl`
+/// in its working folder, and it takes `marker` as its name.
+fn scope_peer(scope: &str, name: &str, marker: &str) -> Value {
+    json!({
+        "type": "stdio",
+        "command": mcp_peer::peer(),
+        "args": ["--log", scope_log(scope, name), "--name", marker],
+        "env": {}
+    })
+}
+
+/// The declarations a recording seeded in `scope`, each with the test server in the probe's
+/// place under the recorded marker.
+fn recorded_scope(fixture: &Json, scope: &str) -> Value {
+    let Json::Object(entries) = &fixture["seeded"][scope] else {
+        panic!("seeded.{scope} is not an object")
+    };
+    let stand_in = |(name, entry): &(String, Json)| {
+        let marker = entry["args"].array().last().unwrap().str();
+        (name.clone(), scope_peer(scope, name, marker))
+    };
+    Value::Object(entries.iter().map(stand_in).collect())
+}
+
+/// Writes `user` as the user scope and `local` as the local scope of `ws` into the seeded
+/// state file.
+fn seed_scopes(probe: &Probe, ws: &Path, user: &Value, local: &Value) {
+    let file = probe.global_state_path();
+    let mut state: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    state["mcpServers"] = user.clone();
+    state["projects"][forward(ws)]["mcpServers"] = local.clone();
+    fs::write(file, format!("{state:#}\n")).unwrap();
+}
+
+/// The user scope and the local scope of `ws` as the state file holds them.
+fn saved_scopes(probe: &Probe, ws: &Path) -> (Value, Value) {
+    let state: Value =
+        serde_json::from_slice(&fs::read(probe.global_state_path()).unwrap()).unwrap();
+    let local = &state["projects"][forward(ws)]["mcpServers"];
+    (state["mcpServers"].clone(), local.clone())
+}
+
+fn write_local_settings(ws: &Path, settings: Value) {
+    fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    fs::write(ws.join(".ryuzi/settings.local.json"), settings.to_string()).unwrap();
+}
+
+/// A probe with a Workspace that holds a recording's `seeded` declarations and is trusted
+/// unless the recording removed the trust record.
+fn seeded(fixture: &Json) -> (Probe, PathBuf) {
+    let probe = Probe::new();
+    let project = recorded_scope(fixture, "project");
+    let ws = if project == json!({}) {
+        probe.dir(r"home\ws")
+    } else {
+        project_workspace_with(&probe, project)
+    };
+    if fixture["seeded"]["removed"].array().is_empty() {
+        probe.seed_profile(&[&ws]);
+    } else {
+        probe.seed_profile(&[]);
+    }
+    let user = recorded_scope(fixture, "user");
+    seed_scopes(&probe, &ws, &user, &recorded_scope(fixture, "local"));
+    (probe, ws)
+}
+
+/// The argv of the scope recordings, which names no server.
+fn recorded_argv() -> Vec<String> {
+    common::fixture("protocols/ms-user-120x40.json")["argv"].strings()
+}
+
+/// Waits for the composer after `before`, gives the servers the recordings' 1500 ms and leaves
+/// with Ctrl+C twice.
+fn settle_and_exit<S: AsRef<str>>(
+    probe: &Probe,
+    ws: &Path,
+    argv: &[S],
+    before: Vec<Step>,
+) -> Capture {
+    let argv: Vec<&str> = argv.iter().map(AsRef::as_ref).collect();
+    let mut steps = before;
+    steps.extend([wait_for("composer", &composer()), sleep("settled", 1500)]);
+    steps.extend(exit_by_ctrl_c_twice());
+    probe.launch_with(&argv, ws, (120, 40), &steps, &[])
+}
+
+fn screen_text(cap: &Capture, label: &str) -> String {
+    screen_rows(cap.screen(label))
+}
+
+fn screen_rows(screen: &Json) -> String {
+    let rows: Vec<String> = (0..40).map(|i| row(screen, i)).collect();
+    rows.join("\n")
+}
+
+/// Whether a snapshot of the launch holds `text`. The snapshots are asked, not the raw output,
+/// which holds a cursor move where a dialog's row has a space.
+fn shown(cap: &Capture, text: &str) -> bool {
+    cap.screens()
+        .any(|screen| screen_rows(screen).contains(text))
+}
+
+/// No snapshot of the launch holds a trust dialog, a server dialog or a notice about a server.
+/// A dialog waits for a key, so a composer that opened without one tells the same.
+fn assert_no_dialog_or_notice(cap: &Capture) {
+    for text in [
+        "Accessing workspace:",
+        "New MCP server found in this project",
+        "another server already has that name",
+        "MCP server \"",
+    ] {
+        assert!(!shown(cap, text), "{text}");
+    }
+}
+
+/// The logs in the Workspace: one per declaration that was started.
+fn peer_logs(ws: &Path) -> Vec<String> {
+    let names = fs::read_dir(ws).unwrap();
+    let names = names.map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned());
+    let mut logs: Vec<String> = names.filter(|name| name.ends_with(".jsonl")).collect();
+    logs.sort();
+    logs
+}
+
+/// The methods a started server received. Its log is in the Workspace, its working folder, and
+/// holds one start with the session names; its last record is the end of its input and its
+/// process is gone.
+fn started_methods(ws: &Path, log: &str) -> Vec<String> {
+    let records = stopped_peer(ws, log);
+    let names: Vec<&str> = records[0]["envNames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap())
+        .collect();
+    for name in ["RYUZI", "RYUZI_ENTRYPOINT", "RYUZI_PROJECT_DIR"] {
+        assert!(names.contains(&name), "{log}: no {name}");
+    }
+    assert_eq!(records.last().unwrap()["type"], "eof", "{log}");
+    let methods = records.iter().filter_map(|r| r["msg"]["method"].as_str());
+    methods.map(str::to_owned).collect()
+}
+
+/// Every server of a recording's `expected.servers`: a started one received the recorded
+/// methods and ended with the shell, any other was never spawned, and no further process ran.
+fn assert_recorded_servers(ws: &Path, fixture: &Json) {
+    for server in fixture["expected"]["servers"].array() {
+        let log = scope_log(server["scope"].str(), server["name"].str());
+        if server["started"].bool() {
+            assert_eq!(
+                started_methods(ws, &log),
+                server["methods"].strings(),
+                "{log}"
+            );
+        } else {
+            assert!(!ws.join(&log).exists(), "{log} was started");
+        }
+    }
+    assert_eq!(
+        peer_logs(ws).len() as i64,
+        fixture["expected"]["startedProcesses"].integer()
+    );
+}
+
+/// A trusted recording without a waiting server: the composer opens with no dialog, notice or
+/// Provider request, the recorded servers start, and the two scopes stay as seeded.
+fn replay_scopes(name: &str, local_settings: Option<Value>) {
+    let fixture = common::fixture(&format!("protocols/{name}.json"));
+    let (probe, ws) = seeded(&fixture);
+    if let Some(settings) = local_settings {
+        write_local_settings(&ws, settings);
+    }
+    let scopes = saved_scopes(&probe, &ws);
+    let cap = settle_and_exit(&probe, &ws, &fixture["argv"].strings(), Vec::new());
+    assert_eq!(
+        cap.exit_code(),
+        fixture["expected"]["exitCode"].integer(),
+        "{name}"
+    );
+    probe.assert_no_provider_request();
+    assert_no_dialog_or_notice(&cap);
+    assert_recorded_servers(&ws, &fixture);
+    assert_eq!(saved_scopes(&probe, &ws), scopes, "{name}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn scope_servers_start_at_launch_without_dialog_replay_recordings() {
+    replay_scopes("ms-user-120x40", None);
+    replay_scopes("ms-local-120x40", None);
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn scope_servers_beside_an_approved_project_server_replay_recording() {
+    // The recording's start order by first log line is not compared: the shell connects its
+    // servers at the same time. The order of the list is pinned by the unit tests of
+    // Startup::servers.
+    replay_scopes(
+        "ms-three-120x40",
+        Some(json!({"enabledMcpjsonServers": ["xproject"]})),
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn scope_servers_same_name_starts_the_local_one_replays_recording() {
+    replay_scopes("ms-same-name-120x40", None);
+}
+
+/// An untrusted recording up to the trust dialog, then `answer`: no server is started while
+/// the dialog is shown.
+fn replay_untrusted(name: &str, answer: &[&str], after: Vec<Step>) -> (Probe, PathBuf, Capture) {
+    let fixture = common::fixture(&format!("protocols/{name}.json"));
+    let (probe, ws) = seeded(&fixture);
+    let argv = fixture["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let steps = vec![
+        wait_for("trust", "Accessing workspace:"),
+        sleep("shown", 1500),
+    ];
+    let mut then = vec![keys("answer", answer)];
+    then.extend(after);
+    let cap = check_peers_at(&probe, &ws, &argv, steps, then, || {
+        assert_eq!(peer_logs(&ws), NONE, "{name}: before the trust answer");
+    });
+    (probe, ws, cap)
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn scope_servers_never_start_when_trust_is_declined_replay_recordings() {
+    // Esc is not recorded for these launches: Ryuzi ends as it does for a command-line server
+    // (mcp_refused_trust_never_starts_peer).
+    for name in [
+        "ms-untrusted-user-no-120x40",
+        "ms-untrusted-local-no-120x40",
+    ] {
+        let fixture = common::fixture(&format!("protocols/{name}.json"));
+        let recorded = fixture["expected"]["exitCode"].integer();
+        for (choice, code) in [("Enter", recorded), ("Esc", 0)] {
+            let seeded_scopes = (
+                recorded_scope(&fixture, "user"),
+                recorded_scope(&fixture, "local"),
+            );
+            let (probe, ws, cap) = replay_untrusted(name, &[choice], vec![wait_exit("exit")]);
+            assert_eq!(cap.exit_code(), code, "{name} {choice}");
+            let rows = screen_text(&cap, "exit");
+            assert!(
+                rows.contains("didn't start because this folder isn't trusted."),
+                "{name} {choice}: {rows}"
+            );
+            assert_recorded_servers(&ws, &fixture);
+            assert!(probe.trusted_projects().is_empty(), "{name} {choice}");
+            assert_eq!(saved_scopes(&probe, &ws), seeded_scopes, "{name} {choice}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn scope_servers_start_after_trust_is_accepted_replay_recordings() {
+    for name in [
+        "ms-untrusted-user-yes-120x40",
+        "ms-untrusted-local-yes-120x40",
+    ] {
+        let fixture = common::fixture(&format!("protocols/{name}.json"));
+        let seeded_scopes = (
+            recorded_scope(&fixture, "user"),
+            recorded_scope(&fixture, "local"),
+        );
+        let mut after = vec![wait_for("composer", &composer()), sleep("settled", 1500)];
+        after.extend(exit_by_ctrl_c_twice());
+        let (probe, ws, cap) = replay_untrusted(name, &["Down", "Enter"], after);
+        assert_eq!(
+            cap.exit_code(),
+            fixture["expected"]["exitCode"].integer(),
+            "{name}"
+        );
+        probe.assert_no_provider_request();
+        for text in ["New MCP server found in this project", "MCP server \""] {
+            assert!(!shown(&cap, text), "{name}: {text}");
+        }
+        assert_recorded_servers(&ws, &fixture);
+        assert_eq!(probe.trusted_projects(), [forward(&ws)], "{name}");
+        assert_eq!(saved_scopes(&probe, &ws), seeded_scopes, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn scope_server_tools_are_offered_and_called_in_the_turn() {
+    // Not recorded for the shell: a call takes the path of a command-line server's tool
+    // (fixtures/protocols/mcp-stdio-tool-permission-120x40.json) and lands in the scope's
+    // server as in print mode (fixtures/protocols/mcp-scopes-print.json, sc-user and sc-local).
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    seed_scopes(
+        &probe,
+        &ws,
+        &json!({"puser": scope_peer("user", "puser", "from-user")}),
+        &json!({"plocal": scope_peer("local", "plocal", "from-local")}),
+    );
+    let call = |id: &str, tool: &str, value: &str| {
+        tool_use_script(
+            &format!("msg_{id}"),
+            id,
+            tool,
+            &json!({"text": value}).to_string(),
+        )
+    };
+    let scripts = [
+        call("toolu_scope_user", "mcp__puser__echo", "one"),
+        text_script("msg_user_done", "USER_DONE"),
+        call("toolu_scope_local", "mcp__plocal__echo", "two"),
+        text_script("msg_local_done", "LOCAL_DONE"),
+    ];
+    let mock = scripted_provider(&probe.dir("mock"), &scripts, false);
+    let mut steps = vec![
+        wait_for("ready", &composer()),
+        text("prompt", "Call the first echo."),
+        keys("submit", &["Enter"]),
+        wait_for("question", "Do you want to proceed?"),
+        keys("yes", &["Enter"]),
+        wait_for("first", "USER_DONE"),
+        text("next", "Call the second echo."),
+        keys("enter", &["Enter"]),
+        wait_for("again", "Do you want to proceed?"),
+        keys("yes-again", &["Enter"]),
+        wait_for("done", "LOCAL_DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let argv = recorded_argv();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let cap = probe.launch_with(
+        &argv,
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    let requests = model_requests(mock);
+    assert_eq!(requests.len(), 4);
+    let content = &requests[0]["messages"][1]["content"];
+    let announcement = content
+        .as_str()
+        .unwrap_or_else(|| content[0]["text"].as_str().unwrap());
+    let mut offered: Vec<&str> = announcement
+        .lines()
+        .filter(|line| line.starts_with("mcp__"))
+        .collect();
+    offered.sort();
+    assert_eq!(offered, ["mcp__plocal__echo", "mcp__puser__echo"]);
+    assert!(!requests[0]["tools"].to_string().contains("mcp__"));
+    for (request, scope, name, id, value) in [
+        (1, "user", "puser", "toolu_scope_user", "one"),
+        (3, "local", "plocal", "toolu_scope_local", "two"),
+    ] {
+        let log = stopped_peer(&ws, &scope_log(scope, name));
+        assert_eq!(log.last().unwrap()["type"], "eof", "{name}");
+        let calls: Vec<_> = log
+            .iter()
+            .filter(|r| r["msg"]["method"] == "tools/call")
+            .collect();
+        assert_eq!(calls.len(), 1, "{name}");
+        assert_eq!(
+            calls[0]["msg"]["params"]["arguments"],
+            json!({"text": value})
+        );
+        let messages = requests[request]["messages"].as_array().unwrap();
+        let result = &messages.last().unwrap()["content"][0];
+        assert_eq!(result["tool_use_id"], id);
+        assert_eq!(result["content"], format!("echo: {value}"));
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn scope_servers_one_name_in_two_places_starts_one_declaration() {
+    // Recorded for print mode only (fixtures/protocols/mcp-scopes-print.json, sc-same-*): local
+    // over project, project over user, the command line's over the user's and the local one.
+    let probe = Probe::new();
+    let ws = project_workspace_with(
+        &probe,
+        json!({
+            "lp": scope_peer("project", "lp", "from-project"),
+            "up": scope_peer("project", "up", "from-project")
+        }),
+    );
+    fs::write(
+        ws.join("mcp-config.json"),
+        json!({"mcpServers": {
+            "cu": project_peer("cli-cu.jsonl"),
+            "cl": project_peer("cli-cl.jsonl")
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    write_local_settings(&ws, json!({"enabledMcpjsonServers": ["lp", "up"]}));
+    probe.seed_profile(&[&ws]);
+    seed_scopes(
+        &probe,
+        &ws,
+        &json!({
+            "ul": scope_peer("user", "ul", "from-user"),
+            "up": scope_peer("user", "up", "from-user"),
+            "cu": scope_peer("user", "cu", "from-user")
+        }),
+        &json!({
+            "ul": scope_peer("local", "ul", "from-local"),
+            "lp": scope_peer("local", "lp", "from-local"),
+            "cl": scope_peer("local", "cl", "from-local")
+        }),
+    );
+    let cap = settle_and_exit(&probe, &ws, ARGS, Vec::new());
+    assert_eq!(cap.exit_code(), 0);
+    assert_no_dialog_or_notice(&cap);
+    let started = [
+        "cli-cl.jsonl",
+        "cli-cu.jsonl",
+        "local-lp.jsonl",
+        "local-ul.jsonl",
+        "project-up.jsonl",
+    ];
+    assert_eq!(peer_logs(&ws), started);
+    for log in started {
+        assert_eq!(started_methods(&ws, log), STARTUP, "{log}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn scope_server_starts_when_the_project_server_of_its_name_does_not() {
+    // Read from the comparator's code, not recorded: only an approved .mcp.json server takes
+    // part in the choice by name, the settings that name .mcp.json servers do not concern the
+    // user scope, and a waiting project server is asked about also when the user scope holds
+    // its name.
+    let dialog = "New MCP server found in this project: dup";
+    for (case, answer, started) in [
+        ("disabled", None, ["user-dup.jsonl", "user-solo.jsonl"]),
+        (
+            "continue",
+            Some(&["Enter"][..]),
+            ["user-dup.jsonl", "user-solo.jsonl"],
+        ),
+        (
+            "use",
+            Some(&["Up", "Up", "Enter"][..]),
+            ["project-dup.jsonl", "user-solo.jsonl"],
+        ),
+    ] {
+        let probe = Probe::new();
+        let ws = project_workspace_with(
+            &probe,
+            json!({"dup": scope_peer("project", "dup", "from-project")}),
+        );
+        if answer.is_none() {
+            write_local_settings(&ws, json!({"disabledMcpjsonServers": ["dup", "solo"]}));
+        }
+        probe.seed_profile(&[&ws]);
+        seed_scopes(
+            &probe,
+            &ws,
+            &json!({
+                "dup": scope_peer("user", "dup", "from-user"),
+                "solo": scope_peer("user", "solo", "from-user")
+            }),
+            &json!({}),
+        );
+        let before = match answer {
+            Some(answer) => vec![wait_for("mcp", dialog), keys("answer", answer)],
+            None => Vec::new(),
+        };
+        let cap = settle_and_exit(&probe, &ws, &recorded_argv(), before);
+        assert_eq!(cap.exit_code(), 0, "{case}");
+        assert_eq!(shown(&cap, dialog), answer.is_some(), "{case}");
+        assert!(
+            !shown(&cap, "New MCP server found in this project: solo"),
+            "{case}"
+        );
+        assert!(!shown(&cap, "MCP server \""), "{case}");
+        assert_eq!(peer_logs(&ws), started, "{case}");
+        for log in started {
+            assert_eq!(started_methods(&ws, log), STARTUP, "{case}: {log}");
+        }
+        if case == "continue" {
+            let settings: Value = serde_json::from_str(&project_local_settings(&ws)).unwrap();
+            assert_eq!(settings, json!({"disabledMcpjsonServers": ["dup"]}));
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn project_mcp_two_new_servers_rejected_replays_recording() {
+    // fixtures/protocols/ms-two-new-120x40.json in Ryuzi's own form of the dialog: the
+    // comparator lists both servers in one dialog and one Escape rejects both, Ryuzi asks once
+    // per waiting server. The recorded rows are not compared.
+    let fixture = common::fixture("protocols/ms-two-new-120x40.json");
+    let (probe, ws) = seeded(&fixture);
+    let before = vec![
+        wait_for("newa", "New MCP server found in this project: newa"),
+        keys("reject-newa", &["Esc"]),
+        wait_for("newb", "New MCP server found in this project: newb"),
+        keys("reject-newb", &["Esc"]),
+    ];
+    let cap = settle_and_exit(&probe, &ws, &fixture["argv"].strings(), before);
+    assert_eq!(cap.exit_code(), fixture["expected"]["exitCode"].integer());
+    assert_recorded_servers(&ws, &fixture);
+    let settings: Value = serde_json::from_str(&project_local_settings(&ws)).unwrap();
+    assert_eq!(
+        settings,
+        json!({"disabledMcpjsonServers": ["newa", "newb"]})
+    );
+    let state = fs::read_to_string(probe.global_state_path()).unwrap();
+    assert!(
+        !state.contains("newa") && !state.contains("newb"),
+        "{state}"
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn scope_servers_strict_config_starts_none() {
+    // Read from the comparator's code, not recorded for the shell.
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    seed_scopes(
+        &probe,
+        &ws,
+        &json!({"puser": scope_peer("user", "puser", "from-user")}),
+        &json!({"plocal": scope_peer("local", "plocal", "from-local")}),
+    );
+    let mut argv = recorded_argv();
+    argv.push("--strict-mcp-config".into());
+    let cap = settle_and_exit(&probe, &ws, &argv, Vec::new());
+    assert_eq!(cap.exit_code(), 0);
+    assert_no_dialog_or_notice(&cap);
+    assert_eq!(peer_logs(&ws), NONE);
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn scope_entries_the_shell_cannot_start_are_skipped_without_notice() {
+    // The local declaration of dup wins before it is interpreted, so neither dup starts.
+    let remote = json!({"type": "http", "url": "http://127.0.0.1:1/mcp"});
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    seed_scopes(
+        &probe,
+        &ws,
+        &json!({
+            "remote": remote,
+            "nocmd": {"type": "stdio", "args": []},
+            "dup": scope_peer("user", "dup", "from-user"),
+            "ok": scope_peer("user", "ok", "from-user")
+        }),
+        &json!({"dup": remote}),
+    );
+    let cap = settle_and_exit(&probe, &ws, &recorded_argv(), Vec::new());
+    assert_eq!(cap.exit_code(), 0);
+    assert_no_dialog_or_notice(&cap);
+    assert_eq!(peer_logs(&ws), ["user-ok.jsonl"]);
+    assert_eq!(started_methods(&ws, "user-ok.jsonl"), STARTUP);
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
+fn scope_server_that_cannot_start_leaves_a_notice_and_the_others_running() {
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let mut gone = scope_peer("user", "gone", "from-user");
+    gone["command"] = json!(ws.join("no-such-server.exe"));
+    seed_scopes(
+        &probe,
+        &ws,
+        &json!({"gone": gone, "ok": scope_peer("user", "ok", "from-user")}),
+        &json!({}),
+    );
+    let before = vec![wait_for("notice", "MCP server \"gone\" failed")];
+    let cap = settle_and_exit(&probe, &ws, &recorded_argv(), before);
+    assert_eq!(cap.exit_code(), 0);
+    assert!(cap.waited("composer"));
+    assert_eq!(peer_logs(&ws), ["user-ok.jsonl"]);
+    assert_eq!(started_methods(&ws, "user-ok.jsonl"), STARTUP);
 }
 
 #[test]

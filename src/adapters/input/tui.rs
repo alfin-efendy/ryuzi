@@ -51,8 +51,8 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::session::{self as sessions, Opened, Opener};
 use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, instructions, mcp, plugins, process,
-    profile, settings, temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, instructions, mcp, peers, plugins,
+    process, profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
@@ -825,17 +825,17 @@ fn session<P: Profile>(
     }
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
     transcript.extend(mcp_notices.into_iter().map(Entry::Notice));
-    // The project's servers stand before the command line's, as in Client::start.
-    let mut servers: Vec<(String, &'static str, mcp::StdioConfig)> = project_servers
-        .into_iter()
-        .map(|(name, config)| (name, "project", config))
-        .collect();
-    servers.extend(
-        launch
-            .servers
-            .into_iter()
-            .map(|(name, config)| (name, "dynamic", config)),
-    );
+    // The servers saved in the user scope and the local scope start with no dialog once the
+    // Workspace is trusted (fixtures/protocols/ms-user-120x40.json, ms-local-120x40.json and
+    // ms-untrusted-user-yes-120x40.json); with --strict-mcp-config only the command line's do.
+    // The scopes stand before the command line's servers, one declaration per name, as in
+    // Client::start.
+    let saved = if launch.strict_mcp_config {
+        peers::Saved::default()
+    } else {
+        peers::saved(&workspace)
+    };
+    let servers = mcp::Startup::servers(saved.user, project_servers, saved.local, launch.servers);
     let has_mcp = !servers.is_empty();
     if has_mcp {
         let (startup, shutdown) = mcp::Startup::begin(servers, &workspace);
