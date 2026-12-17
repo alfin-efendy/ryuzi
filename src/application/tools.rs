@@ -201,7 +201,8 @@ pub const REJECTED: &str = "The user doesn't want to proceed with this tool use.
 const DECLINED: &str = "The user doesn't want to proceed with this tool use. The tool use was \
                         rejected (eg. if it was a file edit, the new_string was NOT written to \
                         the file). To tell you how to proceed, the user said:\n";
-/// The result each later call of the same reply gets once a call was refused or interrupted: the
+/// The result a later call gets once a call was refused or interrupted, except for Writes
+/// refused together (batch-no-escape-120x40.json). This is the
 /// comparator's cancellation text for a tool use that did not start (static reading of its
 /// bundle, chunk-apeq4vjx.js; not measured, queued for C08).
 pub const CANCELLED: &str = "The user doesn't want to take this action right now. STOP what you \
@@ -4934,13 +4935,23 @@ pub fn run_with_hooks<E: Effects>(
         let mut exited_plan = None;
         let mut said = Vec::new();
         let mut stopped = false;
+        let mut rejected_write = false;
         let mut plan_rejected = false;
         #[cfg(test)]
         cancel.pause_step(ToolStep::Ready);
         for call in &mut calls {
             if stopped {
-                let cancelled = ToolResult::not_run(&call.id, CANCELLED);
-                record(&result(&cancelled), None)?;
+                let write = rejected_write && call.name == "Write";
+                let reason = if write { REJECTED } else { CANCELLED };
+                let cancelled = ToolResult::not_run(&call.id, reason);
+                let detail = write.then_some(RecordDetail::Tool(ToolRecord::RejectedWrite));
+                record(&result(&cancelled), detail)?;
+                if write {
+                    observe(
+                        Step::Answered(call, &cancelled, &Report::Rejected),
+                        Meta::Ordinary,
+                    );
+                }
                 results.push(Content::ToolResult(cancelled));
                 continue;
             }
@@ -5021,6 +5032,15 @@ pub fn run_with_hooks<E: Effects>(
                     continue;
                 }
                 let automatic = matches!(decision, Check::Run(_));
+                let bash_rule_prompt = call.name == "Bash"
+                    && matches!(
+                        &decision,
+                        Check::Ask(Question {
+                            ask: Ask::Command(_),
+                            offer: Offer::Rule(_),
+                            ..
+                        })
+                    );
                 if cancel.stopped() || (call.name == "ToolSearch" && cancel.is_cancelled()) {
                     break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                 }
@@ -5169,6 +5189,11 @@ pub fn run_with_hooks<E: Effects>(
                             directories.extend(added);
                             grant
                         }
+                        Answer::No if call.name == "Write" => {
+                            rejected_write = true;
+                            tool_record = Some(ToolRecord::RejectedWrite);
+                            break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                        }
                         Answer::No
                         | Answer::PlanEntered
                         | Answer::Selected(_)
@@ -5292,6 +5317,25 @@ pub fn run_with_hooks<E: Effects>(
                     let capture = after.as_ref().filter(|_| !child).map(|_| &mut selection);
                     actions.run_with_plan(call, grant, cancel, &plan, protect_result, capture)
                 };
+                if let (
+                    Report::Ran {
+                        grant: Grant::Rule(source),
+                        shell: Some(_),
+                        ..
+                    },
+                    crate::domain::action::Outcome::Ran(Some(false)),
+                ) = (&outcome.1, outcome.0.outcome)
+                {
+                    if bash_rule_prompt || *source == Source::CliArg && actions.judged().interactive
+                    {
+                        tool_record = Some(ToolRecord::Bash {
+                            source: *source,
+                            no_output_expected: bash::no_output_expected(
+                                call.text("command").unwrap_or_default(),
+                            ),
+                        });
+                    }
+                }
                 if let Some(started) = started {
                     duration = started.elapsed();
                 }

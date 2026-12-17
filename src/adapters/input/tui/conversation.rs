@@ -913,6 +913,12 @@ impl Running {
                     .take_if(|call| call.phase == Phase::Streaming)
                     .unwrap_or_else(|| Call::streaming(call.name.clone(), now, context.mcp));
                 shown.describe(&call, context.places, context.mode);
+                // A pending Write can be rejected before it gets a prompt of its own.
+                if call.name == "Write" {
+                    if let Some(path) = call.file_path() {
+                        shown.change = tools::Change::recorded(&call, path.into(), None);
+                    }
+                }
                 shown.phase = Phase::Stopped;
                 self.pending.push(shown);
             }
@@ -1055,7 +1061,10 @@ impl Running {
                 self.call = None;
                 return;
             }
-            (Report::Rejected, Some(header)) if call.phase == Phase::Asking => {
+            (Report::Rejected, Some(header))
+                if call.phase == Phase::Asking
+                    || call.phase == Phase::Stopped && call.tool == "Write" =>
+            {
                 if let Some(rejected) = call.rejected() {
                     let mut rows = vec![format!("● {header}")];
                     rows.extend(rejected);
@@ -1397,7 +1406,7 @@ impl Call {
 
     /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json).
-    fn rows(&self, now: Instant, cancel: &Cancel, width: usize) -> Vec<String> {
+    fn rows(&self, now: Instant, cancel: &Cancel, width: usize, batch: bool) -> Vec<String> {
         let shown = now.saturating_duration_since(self.started);
         let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
             0 => "● ",
@@ -1462,7 +1471,11 @@ impl Call {
                 .and_then(|shell| shell.progress(now));
             if let Some((elapsed, lines)) = progress {
                 let time = duration(elapsed);
-                rows[0].push_str(&format!(" · {time}"));
+                if batch {
+                    rows[0] = format!("{blink}Running 1 shell command · {time}…");
+                } else {
+                    rows[0].push_str(&format!(" · {time}"));
+                }
                 let count = match lines {
                     0 => String::new(),
                     1 => " · 1 line".to_owned(),
@@ -2301,10 +2314,7 @@ impl Prompt {
             )
     }
 
-    /// Whether choice `index`, from 0, is the rule's input: the comparator's holds the rule's
-    /// words, whose cursor cell it draws after them while it has focus (P20 differential, evidence
-    /// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40). Editing those words is
-    /// not offered yet.
+    /// The Bash rule is edited at its end (edit-saved-bash-rule-120x40.json).
     fn is_rule(&self, index: usize) -> bool {
         index == 1 && self.call.name == "Bash" && matches!(self.question.offer, Offer::Rule(_))
     }
@@ -4727,6 +4737,25 @@ impl Conversation {
                     key => key,
                 };
                 let count = prompt.choices().len();
+                if prompt.is_rule(prompt.focus) {
+                    if let Offer::Rule(Rule {
+                        content: Some(words),
+                        ..
+                    }) = &mut prompt.question.offer
+                    {
+                        match key {
+                            Key::Char(c) => {
+                                words.push(c);
+                                return true;
+                            }
+                            Key::Backspace => {
+                                words.pop();
+                                return true;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 let slot = prompt.slot(prompt.focus);
                 if let Some(open) = slot.map(|slot| &mut prompt.amend[slot]) {
                     if key == Key::Tab && open.is_some() {
@@ -4988,6 +5017,12 @@ impl Conversation {
                 self.record_mode(Mode::Plan, ModeOrigin::Key);
             }
             Answer::PlanEntered
+        } else if prompt.is_rule(index)
+            && matches!(&prompt.question.offer, Offer::Rule(rule)
+                if rule.content.as_ref().is_some_and(|s| s.trim().is_empty()))
+        {
+            // Empty parentheses would grant the entire tool on reload.
+            Answer::Yes
         } else if index == 0 {
             words.map_or(Answer::Yes, Answer::YesWith)
         } else if index + 1 == choices.len() {
@@ -7143,7 +7178,28 @@ impl Conversation {
                         "ToolSearch" | "AskUserQuestion" | "ExitPlanMode" | "EnterPlanMode"
                     )
                 })
-                .map(|call| call.rows(now, &running.cancel, width));
+                .map(|call| {
+                    let mut writes = running
+                        .pending
+                        .iter()
+                        .filter(|c| c.tool == "Write")
+                        .peekable();
+                    let batch = matches!(
+                        (call.phase, call.tool.as_str()),
+                        (Phase::Asking, "Write") | (Phase::Running, "Bash")
+                    ) && writes.peek().is_some();
+                    let mut rows = call.rows(now, &running.cancel, width, batch);
+                    if batch {
+                        // The move shortcut belongs below the whole group.
+                        let hint = rows.pop_if(|row| row == MOVE_HINT);
+                        for next in writes {
+                            rows.push(String::new());
+                            rows.extend(next.rows(now, &running.cancel, width, false));
+                        }
+                        rows.extend(hint);
+                    }
+                    rows
+                });
         };
         let stopped = thinking.stopped?;
         let shown = now.saturating_duration_since(running.started + stopped);
@@ -8489,6 +8545,14 @@ fn choice_layout(
     };
     if let Some(rule) = rule {
         let column = CHOICE_INDENT + wrap::cells(RULE_LABEL);
+        if rule.is_empty() {
+            return (
+                vec![format!(
+                    "{first}{RULE_LABEL}command prefix (e.g., npm run *)"
+                )],
+                Some((0, column)),
+            );
+        }
         let room = width.saturating_sub(column).max(1);
         let mut lines: Vec<String> = wrap::hard(rule, room)
             .into_iter()

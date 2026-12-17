@@ -25,6 +25,11 @@ pub enum SkillDecision {
 
 /// Additional fields on ordinary user records. Replay needs only the original message blocks.
 pub enum ToolRecord<'a> {
+    /// A foreground command approved at a Bash rule prompt or by --allowedTools.
+    Bash {
+        source: Source,
+        no_output_expected: bool,
+    },
     Mcp(Option<Grant>, Option<serde_json::Value>),
     Task {
         task: serde_json::Value,
@@ -35,6 +40,8 @@ pub enum ToolRecord<'a> {
     Disabled(&'a str),
     Unknown,
     Denied,
+    /// A Write rejected at its prompt or alongside another Write in the batch.
+    RejectedWrite,
     /// A refused removal of the working directory or one of its ancestors.
     DangerousRemoval,
     /// A call refused for a cause the journal records with the result.

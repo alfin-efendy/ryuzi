@@ -39,6 +39,7 @@ mod help;
 mod hooks;
 mod model_picker;
 mod panel;
+mod permission_recordings;
 mod project_mcp;
 mod question_recordings;
 mod shell_hooks;
