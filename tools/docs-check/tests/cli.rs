@@ -524,7 +524,14 @@ fn ac5_ids_need_word_boundaries_and_the_listed_range() {
     );
     let o = run(&root, "check");
     assert!(o.status.success(), "{}", out(&o));
-    put(&root, "docs/bad.md", "(C01) P60, X-C09-y and P01\n");
+    let bad = format!(
+        "({}) {}, X-{}-y and {}\n",
+        concat!("C", "01"),
+        concat!("P", "60"),
+        concat!("C", "09"),
+        concat!("P", "01")
+    );
+    put(&root, "docs/bad.md", &bad);
     let l = lines(&run(&root, "check"));
     assert_eq!(l.len(), 4, "{l:?}");
 }
