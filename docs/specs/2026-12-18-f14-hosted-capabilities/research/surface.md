@@ -23,8 +23,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `--teleport` | option | chunk-ht86dyvc.js: "("--teleport [session]","Resume a teleport session, optionally specify session I" | R4 |
 | `--watch-artifact` | option | chunk-ht86dyvc.js: "("--watch-artifact <artifact>","Watch a Claude artifact (id or URL) in this sess" | R16 |
 | `--watch-artifact-no-autoreact` | option | chunk-ht86dyvc.js: "("--watch-artifact-no-autoreact <artifact>").hideHelp()).addOption(new wi("--pre" | R16 |
-| `design-login --json` | option | chunk-gj0z18zb.js: "requiredOption("--json","Write JSON lines to stdout").option("--status","Report" | R36 |
-| `design-login --status` | option | chunk-gj0z18zb.js: "option("--status","Report whether design-system access is authorized, and exit")" | R36 |
+| `design-login --json` | option | chunk-gj0z18zb.js: "requiredOption("--json","Write JSON lines to stdout").option("--status","Report" | R41 |
+| `design-login --status` | option | chunk-gj0z18zb.js: "option("--status","Report whether design-system access is authorized, and exit")" | R41 |
 | `edit-chrome-settings --json` | option | chunk-gj0z18zb.js: "requiredOption("--json","Read the edit as JSON from stdin").action(u(async(r)=>{" | R24 |
 | `gateway --check` | option | chunk-sk23fbq3.js: "option("--check <checks...>","Run these checks (comma or space-separated) and ex" | R15 |
 | `gateway --config` | option | chunk-sk23fbq3.js: "requiredOption("--config <path>","Path to gateway YAML config").option("--check" | R15 |
@@ -37,7 +37,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `ultrareview --review-md` | option | chunk-sk23fbq3.js: "new wi("--review-md <file>").hideHelp()).action(b(async(_,A,R,I,j)=>{let{ultrare" | R13 |
 | `ultrareview --timeout` | option | chunk-sk23fbq3.js: "option("--timeout <minutes>","Maximum minutes to wait for the review to finish (" | R13 |
 | `ultrareview --trust-workspace` | option | chunk-sk23fbq3.js: "option("--trust-workspace","Trust the current folder for this run only, without" | R13 |
-| `design-login` | subcommand | chunk-gj0z18zb.js: ".command("design-login",{hidden:!0}).allowExcessArguments(!1).description("Run the Claude" | R36 |
+| `design-login` | subcommand | chunk-gj0z18zb.js: ".command("design-login",{hidden:!0}).allowExcessArguments(!1).description("Run the Claude" | R41 |
 | `edit-chrome-settings` | subcommand | chunk-gj0z18zb.js: ".command("edit-chrome-settings",{hidden:!0}).allowExcessArguments(!1).description("Apply o" | R24 |
 | `gateway` | subcommand | chunk-sk23fbq3.js: ".command("gateway").description("Run the enterprise auth/telemetry gateway").requiredOptio" | R15 |
 | `remote-control` | subcommand | chunk-sk23fbq3.js: ".command("remote-control",{hidden:!0}).alias("rc").description("Control local sessions fro" | R1 |
@@ -68,7 +68,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `/slides` | slash-command | chunk-g2a83azm.js: "u={name:pfs,intent:"slides",typeTitle:"Slides",policyKey:"allow_cobalt_plinth_ju" | R16 |
 | `/stickers` | slash-command | chunk-apeq4vjx.js: "Yvt({name:"stickers",description:"Check Claude Code sticker availability"}),j1e," | R37 |
 | `/teleport` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"teleport",get description(){return"Resume a cloud session" | R4 |
-| `/ultraplan` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"ultraplan",get description(){return'Draft an editable pla" | R39 |
+| `/ultraplan` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"ultraplan",get description(){return" | R40 |
 | `/ultrareview` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"ultrareview",get description(){return aYn()},isEnabled:()" | R13 |
 | `/use-case` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"use-case",description:"Choose the Life Sciences use case" | R39 |
 | `/voice` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"voice",description:"Toggle voice mode",argumentHint:"[hold" | R27 |
@@ -209,11 +209,11 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_CHROME_SIDE_PANEL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CHROME_SIDE_PANEL:()=>jU" | R24 |
 | `CLAUDE_CODE_COWORK_FRAME_ARTIFACTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_COWORK_FRAME_ARTIFACTS:()=>Ar" | R16 |
 | `CLAUDE_CODE_DATADOG_FLUSH_INTERVAL_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DATADOG_FLUSH_INTERVAL_MS:()=>k_" | R38 |
-| `CLAUDE_CODE_DESIGN_OAUTH_CLIENT_ID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESIGN_OAUTH_CLIENT_ID:()=>bo" | R36 |
+| `CLAUDE_CODE_DESIGN_OAUTH_CLIENT_ID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESIGN_OAUTH_CLIENT_ID:()=>bo" | R41 |
 | `CLAUDE_CODE_DISABLE_ARTIFACT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ARTIFACT:()=>Vr" | R16 |
 | `CLAUDE_CODE_DISABLE_OTEL_EVENT_SKIP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_OTEL_EVENT_SKIP:()=>ke" | R32 |
 | `CLAUDE_CODE_DISABLE_ULTRAREVIEW_TRUST_CHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ULTRAREVIEW_TRUST_CHECK:()=>ps" | R13 |
-| `CLAUDE_CODE_ENABLE_DESIGN_SYNC` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_DESIGN_SYNC:()=>Fs" | R36 |
+| `CLAUDE_CODE_ENABLE_DESIGN_SYNC` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_DESIGN_SYNC:()=>Fs" | R41 |
 | `CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL:()=>fs" | R32 |
 | `CLAUDE_CODE_ENABLE_SHARE_BUNDLE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_SHARE_BUNDLE:()=>qs" | R16 |
 | `CLAUDE_CODE_ENABLE_TELEMETRY` | env-var | chunk-6jpmprpd.js: "process.env.CLAUDE_CODE_ENABLE_TELEMETRY)" | R32 |
@@ -371,15 +371,15 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `SELF_HOSTED_RUNNER_TRUST_WORKSPACE` | env-var | chunk-c5fsrrt5.js: "process.env.SELF_HOSTED_RUNNER_TRUST_WORKSPACE,Jc),removeSes" | R7 |
 | `SELF_HOSTED_RUNNER_USE_ANTHROPIC_GH` | env-var | chunk-c5fsrrt5.js: "process.env.SELF_HOSTED_RUNNER_USE_ANTHROPIC_GH,"default"),c" | R7 |
 | `SESSION_INGRESS_URL` | env-var | chunk-gw03y702.js: "SESSION_INGRESS_URL:()=>Oi" | R3 |
-| `ULTRAPLAN_PROMPT_FILE` | env-var | chunk-gw03y702.js: "ULTRAPLAN_PROMPT_FILE:()=>Ri" | R39 |
+| `ULTRAPLAN_PROMPT_FILE` | env-var | chunk-gw03y702.js: "ULTRAPLAN_PROMPT_FILE:()=>Ri" | R40 |
 | `VOICE_STREAM_BASE_URL` | env-var | chunk-gw03y702.js: "VOICE_STREAM_BASE_URL:()=>Ui" | R27 |
 | `AppifactRepl` | tool | chunk-d4xh1e67.js: "searchHint:"run appifact SDK JavaScript against an artifact",enablesCodeExe" | R17 |
 | `Artifact` | tool | chunk-yx0ap946.js: "searchHint:"render an HTML file to a claude.ai web page",briefStandalone:!0" | R17 |
-| `ArtifactCheck` | tool | chunk-z9depvrm.js: "name:DU,whenToUse:'When you are about to say that a page mad" | R17 |
+| `ArtifactCheck` | tool | chunk-z9depvrm.js: "_=m({addon:"check",name:DU,whenToUse:" | R17 |
 | `ArtifactComments` | tool | chunk-z9depvrm.js: "searchHint:"read and reply to comment threads on a published artifact; watc" | R17 |
 | `ArtifactData` | tool | chunk-z9depvrm.js: "searchHint:"read and write a published artifact's shared database",inputSch" | R17 |
-| `ClaudeDesign` | tool | chunk-gy5ybzep.js: "searchHint:"work with Claude Design (claude.ai/design) projects",background" | R36 |
-| `DesignSync` | tool | chunk-bg76cekt.js: "searchHint:"sync local design system components to a claude.ai/design proje" | R36 |
+| `ClaudeDesign` | tool | chunk-gy5ybzep.js: "searchHint:"work with Claude Design (claude.ai/design) projects",background" | R41 |
+| `DesignSync` | tool | chunk-bg76cekt.js: "searchHint:"sync local design system components to a claude.ai/design proje" | R41 |
 | `FetchInboxMessage` | tool | chunk-venzgyty.js: "searchHint:"read a relayed inbox message from a linked thread",backgroundin" | R12 |
 | `ListConnectors` | tool | chunk-ektfr72p.js: "searchHint:"list the user's installed MCP connectors",backgrounding:"never" | R23 |
 | `memory_list` | tool | chunk-706v46py.js: "searchHint:"list the memory stores and the documents in them",shouldDefer:!" | R19 |
@@ -414,32 +414,69 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `AppifactRepl.artifact` | tool-input-key | chunk-d4xh1e67.js: "artifact:n().refine(iH,ve).refine(vFi,{error:" | R17 |
 | `AppifactRepl.code` | tool-input-key | chunk-d4xh1e67.js: "code:n().refine(iH,ve).refine(vFi,{error:(e)=" | R17 |
 | `AppifactRepl.skill` | tool-input-key | chunk-d4xh1e67.js: "skill:n().min(1).refine(iH,ve).refine(vFi,{er" | R17 |
-| `ClaudeDesign.arguments` | tool-input-key | chunk-gy5ybzep.js: "arguments:Te(n(),ce()).default({}).describe(" | R36 |
-| `ClaudeDesign.operation` | tool-input-key | chunk-gy5ybzep.js: "operation:n().regex(/^[\w.-]{1,64}$/).describ" | R36 |
-| `DesignSync.assets` | tool-input-key | chunk-bg76cekt.js: "assets:P(It()).max(256).optional().describe(" | R36 |
-| `DesignSync.counts` | tool-input-key | chunk-bg76cekt.js: "counts:u({total:T().int().nonnegative(),bad:T" | R36 |
-| `DesignSync.deletes` | tool-input-key | chunk-bg76cekt.js: "deletes:P(n().min(1).max(Wtn)).max(256).optio" | R36 |
-| `DesignSync.files` | tool-input-key | chunk-bg76cekt.js: "files:P(jt()).max(256).optional().describe("w" | R36 |
-| `DesignSync.localDir` | tool-input-key | chunk-bg76cekt.js: "localDir:n().min(1).optional().describe("fina" | R36 |
-| `DesignSync.method` | tool-input-key | chunk-bg76cekt.js: "method:B(Ufo),projectId:n().min(1).optional()" | R36 |
-| `DesignSync.name` | tool-input-key | chunk-bg76cekt.js: "name:n().min(1).max(200).optional().describe(" | R36 |
-| `DesignSync.path` | tool-input-key | chunk-bg76cekt.js: "path:n().min(1).optional().describe("get_file" | R36 |
-| `DesignSync.paths` | tool-input-key | chunk-bg76cekt.js: "paths:P(n().min(1).max(Wtn)).max(256).optiona" | R36 |
-| `DesignSync.planId` | tool-input-key | chunk-bg76cekt.js: "planId:n().min(1).optional().describe("write_" | R36 |
-| `DesignSync.projectId` | tool-input-key | chunk-bg76cekt.js: "projectId:n().min(1).optional().describe("Req" | R36 |
-| `DesignSync.writes` | tool-input-key | chunk-bg76cekt.js: "writes:P(n().min(1).max(Wtn)).max(256).option" | R36 |
+| `Artifact.action` | tool-input-key | chunk-ce30gv6s.js: "artifact:{action:"read",url:e,prompt:o,...t!==void 0&&{page:t}" | R17 |
+| `Artifact.page` | tool-input-key | chunk-ce30gv6s.js: "...t!==void 0&&{page:t},...r!==void 0&&{version:r}" | R17 |
+| `Artifact.prompt` | tool-input-key | chunk-ce30gv6s.js: "artifact:{action:"read",url:e,prompt:o," | R17 |
+| `Artifact.url` | tool-input-key | chunk-qg1mcwy3.js: "p={input:{action:"open",url:_},unread:!1,known:!0}" | R17 |
+| `Artifact.version` | tool-input-key | chunk-ce30gv6s.js: "...r!==void 0&&{version:r}}}}" | R17 |
+| `ArtifactCheck.action` | tool-input-key | chunk-68anj0wf.js: "function ne(e){return Le({action:B(["verify"])" | R17 |
+| `ArtifactCheck.url` | tool-input-key | chunk-68anj0wf.js: "url:n().optional().describe("verify: the artifact's claude.ai URL" | R17 |
+| `ArtifactComments.acknowledge_duplicate` | tool-input-key | chunk-68anj0wf.js: "acknowledge_duplicate:i.acknowledge_duplicate,on:M().optiona" | R17 |
+| `ArtifactComments.action` | tool-input-key | chunk-68anj0wf.js: "action:B(["read","reply","resolve","watch"]).describe(" | R17 |
+| `ArtifactComments.cursor` | tool-input-key | chunk-68anj0wf.js: "cursor:y(i.cursor,[["comments only:","read only:"]])" | R17 |
+| `ArtifactComments.on` | tool-input-key | chunk-68anj0wf.js: "on:M().optional().describe("watch only: false stops watching" | R17 |
+| `ArtifactComments.replies` | tool-input-key | chunk-68anj0wf.js: "replies:M().optional().describe("watch only: true re-enables" | R17 |
+| `ArtifactComments.text` | tool-input-key | chunk-68anj0wf.js: "text:i.text,cursor:y(i.cursor," | R17 |
+| `ArtifactComments.thread_id` | tool-input-key | chunk-68anj0wf.js: "thread_id:y(i.thread_id,[["comments: read just"" | R17 |
+| `ArtifactComments.url` | tool-input-key | chunk-68anj0wf.js: "url:n().optional().describe("The artifact's claude.ai URL." | R17 |
+| `ArtifactData.action` | tool-input-key | chunk-68anj0wf.js: "action:B([...Ofn,...not,...t?[QL]:[],A1,xfn]).describe(" | R17 |
+| `ArtifactData.as_level` | tool-input-key | chunk-68anj0wf.js: "as_level:y(s.as_level,[["read_db and write_db only:" | R17 |
+| `ArtifactData.collection` | tool-input-key | chunk-68anj0wf.js: "collection:y(s.collection,[["Required for read_db and write_" | R17 |
+| `ArtifactData.data` | tool-input-key | chunk-68anj0wf.js: "data:Te(n(),ce()).optional().describe('set and update:" | R17 |
+| `ArtifactData.doc_id` | tool-input-key | chunk-68anj0wf.js: "doc_id:y(s.doc_id,[["Required for db_op"" | R17 |
+| `ArtifactData.field` | tool-input-key | chunk-68anj0wf.js: "field:y(s.field,[["write_db with db_op 'str_replace' only:"" | R17 |
+| `ArtifactData.file_path` | tool-input-key | chunk-68anj0wf.js: "file_path:n().optional().describe("set and update: a local" | R17 |
+| `ArtifactData.ids` | tool-input-key | chunk-68anj0wf.js: "ids:P(n()).min(1).max(YAn).optional().describe(" | R17 |
+| `ArtifactData.out_dir` | tool-input-key | chunk-68anj0wf.js: "out_dir:i.out_dir.describe("get, list and query: when given," | R17 |
+| `ArtifactData.query` | tool-input-key | chunk-68anj0wf.js: "query:y(s.query,[["Options for db_op","Options for action"]]" | R17 |
+| `ArtifactData.url` | tool-input-key | chunk-68anj0wf.js: "url:n().optional().describe("The artifact's claude.ai URL." | R17 |
+| `ArtifactData.writes` | tool-input-key | chunk-68anj0wf.js: "writes:y(s.writes,[["write_db with db_op 'batch' only:"" | R17 |
+| `ClaudeDesign.arguments` | tool-input-key | chunk-gy5ybzep.js: "arguments:Te(n(),ce()).default({}).describe(" | R41 |
+| `ClaudeDesign.operation` | tool-input-key | chunk-gy5ybzep.js: "operation:n().regex(/^[\w.-]{1,64}$/).describ" | R41 |
+| `DesignSync.assets` | tool-input-key | chunk-bg76cekt.js: "assets:P(It()).max(256).optional().describe(" | R41 |
+| `DesignSync.counts` | tool-input-key | chunk-bg76cekt.js: "counts:u({total:T().int().nonnegative(),bad:T" | R41 |
+| `DesignSync.deletes` | tool-input-key | chunk-bg76cekt.js: "deletes:P(n().min(1).max(Wtn)).max(256).optio" | R41 |
+| `DesignSync.files` | tool-input-key | chunk-bg76cekt.js: "files:P(jt()).max(256).optional().describe("w" | R41 |
+| `DesignSync.localDir` | tool-input-key | chunk-bg76cekt.js: "localDir:n().min(1).optional().describe("fina" | R41 |
+| `DesignSync.method` | tool-input-key | chunk-bg76cekt.js: "method:B(Ufo),projectId:n().min(1).optional()" | R41 |
+| `DesignSync.name` | tool-input-key | chunk-bg76cekt.js: "name:n().min(1).max(200).optional().describe(" | R41 |
+| `DesignSync.path` | tool-input-key | chunk-bg76cekt.js: "path:n().min(1).optional().describe("get_file" | R41 |
+| `DesignSync.paths` | tool-input-key | chunk-bg76cekt.js: "paths:P(n().min(1).max(Wtn)).max(256).optiona" | R41 |
+| `DesignSync.planId` | tool-input-key | chunk-bg76cekt.js: "planId:n().min(1).optional().describe("write_" | R41 |
+| `DesignSync.projectId` | tool-input-key | chunk-bg76cekt.js: "projectId:n().min(1).optional().describe("Req" | R41 |
+| `DesignSync.writes` | tool-input-key | chunk-bg76cekt.js: "writes:P(n().min(1).max(Wtn)).max(256).option" | R41 |
 | `FetchInboxMessage.file_id` | tool-input-key | chunk-venzgyty.js: "file_id:n().regex(KPn,"must be the file_id fr" | R12 |
 | `ListConnectors.keywords` | tool-input-key | chunk-ektfr72p.js: "keywords:P(n().min(1).max(64)).max(8).optiona" | R23 |
 | `memory_list.cursor` | tool-input-key | chunk-706v46py.js: "cursor:n().optional().describe("Path of the l" | R19 |
 | `memory_list.path_prefix` | tool-input-key | chunk-706v46py.js: "path_prefix:n().optional().describe("Optional" | R19 |
 | `memory_list.store` | tool-input-key | chunk-706v46py.js: "store:n().optional().describe("Id of the memo" | R19 |
 | `memory_read.path` | tool-input-key | chunk-apeq4vjx.js: "path:n().describe("Path of the memory documen" | R19 |
-| `memory_read.store` | tool-input-key | chunk-apeq4vjx.js: "store:n().describe('Id of the memory store to" | R19 |
+| `memory_read.store` | tool-input-key | chunk-apeq4vjx.js: "store:n().describe(" | R19 |
 | `memory_write.content` | tool-input-key | chunk-3xbbwbcr.js: "content:n().describe("Full text content to wr" | R19 |
-| `memory_write.if_version` | tool-input-key | chunk-3xbbwbcr.js: "if_version:n().max(64).describe('Pass the 12-" | R19 |
+| `memory_write.if_version` | tool-input-key | chunk-3xbbwbcr.js: "if_version:n().max(64).describe(" | R19 |
 | `memory_write.path` | tool-input-key | chunk-3xbbwbcr.js: "path:n().describe("Path of the document to cr" | R19 |
-| `memory_write.store` | tool-input-key | chunk-3xbbwbcr.js: "store:n().describe('Id of the memory store to" | R19 |
+| `memory_write.store` | tool-input-key | chunk-3xbbwbcr.js: "store:n().describe(" | R19 |
 | `OfferChromeSetup.reason` | tool-input-key | chunk-706v46py.js: "reason:n().max(200).optional().describe("A sh" | R24 |
+| `Projects.content` | tool-input-key | chunk-pd563078.js: "content:n().optional().describe(e),local_path:n().min(1).opt" | R18 |
+| `Projects.edits` | tool-input-key | chunk-pd563078.js: "To=(e)=>e.extend({edits:n().min(1).optional().describe(" | R18 |
+| `Projects.if_version` | tool-input-key | chunk-pd563078.js: "if_version:n().optional().describe("project_write to an exis" | R18 |
+| `Projects.local_path` | tool-input-key | chunk-pd563078.js: "local_path:n().min(1).optional().describe(o),present_to_user" | R18 |
+| `Projects.method` | tool-input-key | chunk-pd563078.js: "var bo=(e,o)=>Le({method:B(["project_info","project_read"," | R18 |
+| `Projects.n` | tool-input-key | chunk-pd563078.js: "n:T().int().min(1).max(15).optional().describe("project_sear" | R18 |
+| `Projects.original` | tool-input-key | chunk-pd563078.js: "original:M().optional().describe("project_read: true saves t" | R18 |
+| `Projects.path` | tool-input-key | chunk-pd563078.js: "path:n().min(1).max(bQi).optional().describe(" | R18 |
+| `Projects.present_to_user` | tool-input-key | chunk-pd563078.js: "present_to_user:M().optional().describe("project_write: true" | R18 |
+| `Projects.query` | tool-input-key | chunk-pd563078.js: "query:n().min(1).optional().describe("project_search: knowle" | R18 |
 | `propose_skills.proposals` | tool-input-key | chunk-5gpk7yzd.js: "proposals:P(u({name:n().min(1).describe('keba" | R22 |
 | `PublishPlugin.description` | tool-input-key | chunk-qt883htc.js: "description:n().max(YKl).optional().describe(" | R21 |
 | `PublishPlugin.destination` | tool-input-key | chunk-qt883htc.js: "destination:x("organization").optional().desc" | R21 |
@@ -463,19 +500,19 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `self_hosted_runner_list_secrets.pool_id` | tool-input-key | chunk-gv6z86c7.js: "pool_id:fEt().describe("Tagged environment id" | R7 |
 | `self_hosted_runner_list_sessions.pool_id` | tool-input-key | chunk-gv6z86c7.js: "pool_id:fEt().describe("Tagged environment id" | R7 |
 | `self_hosted_runner_list_sessions.status_filter` | tool-input-key | chunk-gv6z86c7.js: "status_filter:Nzs().optional().describe('Opti" | R7 |
-| `self_hosted_runner_read_health.health_port` | tool-input-key | chunk-gv6z86c7.js: "health_port:T().int().optional().describe('De" | R7 |
-| `self_hosted_runner_read_metrics.health_port` | tool-input-key | chunk-gv6z86c7.js: "health_port:T().int().optional().describe('De" | R7 |
+| `self_hosted_runner_read_health.health_port` | tool-input-key | chunk-gv6z86c7.js: "health_port:T().int().optional().describe(" | R7 |
+| `self_hosted_runner_read_metrics.health_port` | tool-input-key | chunk-gv6z86c7.js: "health_port:T().int().optional().describe(" | R7 |
 | `self_hosted_runner_requeue_session.runner_id` | tool-input-key | chunk-gv6z86c7.js: "runner_id:fEt().describe("Tagged runner id (c" | R7 |
 | `self_hosted_runner_requeue_session.session_id` | tool-input-key | chunk-gv6z86c7.js: "session_id:fEt().describe("Tagged session id" | R7 |
 | `self_hosted_runner_spawn_local.base_dir` | tool-input-key | chunk-gv6z86c7.js: "base_dir:n().refine(z,x).optional().describe(" | R7 |
 | `self_hosted_runner_spawn_local.capacity` | tool-input-key | chunk-gv6z86c7.js: "capacity:T().int().positive().optional().desc" | R7 |
-| `self_hosted_runner_spawn_local.health_port` | tool-input-key | chunk-gv6z86c7.js: "health_port:T().int().optional().describe('De" | R7 |
+| `self_hosted_runner_spawn_local.health_port` | tool-input-key | chunk-gv6z86c7.js: "health_port:T().int().optional().describe(" | R7 |
 | `self_hosted_runner_spawn_local.log_path` | tool-input-key | chunk-gv6z86c7.js: "log_path:n().refine(z,x).optional().describe(" | R7 |
 | `self_hosted_runner_spawn_local.secret_file_path` | tool-input-key | chunk-gv6z86c7.js: "secret_file_path:n().refine(z,x).describe("Pa" | R7 |
 | `self_hosted_runner_tail_log.bytes` | tool-input-key | chunk-e373c4n5.js: "bytes:T().int().positive().optional().describ" | R7 |
 | `self_hosted_runner_tail_log.log_path` | tool-input-key | chunk-e373c4n5.js: "log_path:Nzs().max(gIe).describe("Path to the" | R7 |
 | `SendFeedback.area` | tool-input-key | chunk-706v46py.js: "area:n().optional().describe('Optional short" | R29 |
-| `SendFeedback.details` | tool-input-key | chunk-706v46py.js: "details:n().min(1).describe('Labeled bullets," | R29 |
+| `SendFeedback.details` | tool-input-key | chunk-706v46py.js: "details:n().min(1).describe(" | R29 |
 | `SendFeedback.failure_mode` | tool-input-key | chunk-706v46py.js: "failure_mode:B(vZn).optional().describe("When" | R29 |
 | `SendFeedback.task_category` | tool-input-key | chunk-706v46py.js: "task_category:B(EZn).optional().describe("Wha" | R29 |
 | `SendFeedback.title` | tool-input-key | chunk-706v46py.js: "title:n().min(1).describe("Short, specific on" | R29 |
@@ -483,7 +520,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `SendToProject.attach_git_remote` | tool-input-key | chunk-56zj0e8g.js: "attach_git_remote:M().describe("Add this fold" | R18 |
 | `SendToProject.project_id` | tool-input-key | chunk-56zj0e8g.js: "project_id:n().max(160).optional().describe(" | R18 |
 | `SendToProject.project_name` | tool-input-key | chunk-56zj0e8g.js: "project_name:n().min(1).max(An).describe("Nam" | R18 |
-| `SendToProject.proposal` | tool-input-key | chunk-56zj0e8g.js: "proposal:Nen().describe('Where this tool" | R18 |
+| `SendToProject.proposal` | tool-input-key | chunk-56zj0e8g.js: "proposal:Nen().describe(" | R18 |
 | `ShareOnboardingGuide.mode` | tool-input-key | chunk-706v46py.js: "mode:B(["check","update","create","delete"])." | R20 |
 | `ShareOnboardingGuide.short_code` | tool-input-key | chunk-706v46py.js: "short_code:n().regex(/^[A-Za-z0-9_-]{1,64}$/)" | R20 |
 | `SuggestConnectors.uuids` | tool-input-key | chunk-yc83x6z9.js: "uuids:P(n().min(1).max(64)).min(1).max(32).de" | R23 |
@@ -506,14 +543,14 @@ Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modu
 - `env-var`: 1427 registry names and 390 `process.env` names. F14 takes 284 names by the filter of spec D8: 233 registry names and 51 names found only by the second command.
 - `hook-event`: 35 names. None is F14's.
 - `tool`: 52 files and 93 definitions. F14 takes 37 of them, the tools of the vendor's hosted services with PushNotification and propose_skills (spec, "Ownership in this family"). Their names were resolved from the `name:` variable of each definition. ArtifactCheck is a 38th: its `searchHint` is a function, so the search does not return it, and it was found by the tool list of `chunk-apeq4vjx.js` (`[DU,w("tools:ArtifactCheck")]`) and its definition in `chunk-z9depvrm.js`.
-- `tool-input-key`: read from the input schema (the strict object `Le({...})` defined before each tool definition in its chunk) of 30 of the 38 tools, 82 keys. The reader took the last definition of the schema variable before the tool, because minified chunks reuse variable names.
+- `tool-input-key`: read from the input schema (the strict object `Le({...})` defined before each tool definition in its chunk) of 30 of the 38 tools, 82 keys. The reader took the last definition of the schema variable before the tool, because minified chunks reuse variable names. The R10 verification added 37 keys of five more tools, 119 keys in all: Projects (10, from the builder `bo` and its `edits` extension in `chunk-pd563078.js`), ArtifactComments (8), ArtifactData (12) and ArtifactCheck (2), from the builders `te`, `se` and `ne` of `chunk-68anj0wf.js` that their `inputSchema` variables `rKl`, `sKl` and `iKl` call, and Artifact (5, from the inputs the reference builds for it in `chunk-ce30gv6s.js` and `chunk-qg1mcwy3.js`). The keys that a builder adds only under a condition (`ArtifactComments.replies`, `ArtifactData.field`, `ArtifactData.out_dir`, `ArtifactCheck.url`) are listed.
 - `message-subtype`: 83 and 5. None is F14's; they are F01's (the hosted records are f01/R39).
 - `control-subtype`: 111 and 177. None is F14's; they are F11's.
 - `other`: not read for F14 (see below).
 
 Not reached:
 
-- The input keys of Projects, Artifact, ArtifactComments, ArtifactData and ArtifactCheck: their input schemas are built by functions in other chunks (`chunk-68anj0wf.js`) and were not resolved. SendToProjectContext, ReadNotifications and ShowOnboardingRolePicker showed no input key. The reader's choice of schema was checked by eye for DesignSync, memory_write, SendToProject, SuggestPluginInstall, RemoteTrigger, AppifactRepl and ReadCloudSession, whose schema sits far from the definition; the others were not checked one by one.
+- The whole input schema of Artifact: the tool registered in `chunk-yx0ap946.js` has no `inputSchema`, and its actions map to the tools of an artifacts tool server that the reference adds at start (`chunk-d543djkz.js`: "Artifacts MCP server not added"), so the reference states only the five keys it builds itself. SendToProjectContext, ReadNotifications and ShowOnboardingRolePicker showed no input key. The reader's choice of schema was checked by eye for DesignSync, memory_write, SendToProject, SuggestPluginInstall, RemoteTrigger, AppifactRepl and ReadCloudSession, whose schema sits far from the definition; the others were not checked one by one.
 - The env-var names outside the filter of spec D8 were not read one by one. Left out on purpose: the names of the host-program candidates of F13 (`CLAUDE_CODE_HOST_*`, `CLAUDE_ARTIFACT_HOST_GRANT`), except the gateway and remote-tools names that F14's groups hold; the names in other families' drafts (`ENABLE_CLAUDEAI_MCP_SERVERS` and `CLAUDE_CODE_MCP_CONNECTOR_PREWAIT_MS`, F11; `CLAUDE_BG_GATEWAY_WITHHELD`, `CLAUDE_CODE_SPAWNED_BY_SERVER`, `CLAUDE_CODE_HOLD_REPORT_PARK_AT_INIT`, F12); and fourteen names whose effect was not traced: `CLAUDE_CODE_BRIEF_UPLOAD`, `CLAUDE_CODE_GATEWAY_HINT_HEADERS`, `CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE`, `CLAUDE_CODE_TOOL_PICTURE_SERVERS`, `CLAUDE_CODE_UPLOADS_KEPT_IN`, `CLAUDE_SERVE_DRAIN_TIMEOUT_MS`, `CLAUDE_CODE_REPORT_FINDINGS`, `CLAUDE_CODE_FETCH_PERSONAL_CLOUD_CONFIGURATION` and the six `CLAUDE_CODE_USER_DELEGATED_SESSION*` names.
 - The gates of the `deferred` commands were read only far enough to tell a vendor-only flag (spec D5) from a sign-in or policy gate; the commands behind a policy key of the vendor's account were kept `deferred`.
 - The `other` kind: the dialog and result strings of the hosted commands, the gateway's messages and the cloud Session's error texts were not listed. The bundled skills that serve artifacts and the design product (`artifact-capabilities`, `artifact-diagramming`, `artifact-design`, `design-sync`) are not command descriptors and were not listed; they are bundled skills, the subject of F10's search.

@@ -1,11 +1,11 @@
 ---
 title: "F14 Hosted capabilities: remotely owned Sessions, hosted review, gateway and sharing, browser, mobile and voice, and the vendor's account services"
 spec_id: f14-hosted-capabilities
-status: draft
+status: approved
 size: standard
 created: 2026-12-18
-approved: ""
-approved_digest: ""
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:72135960426c32c391866f37b5d55ad177740468adc822cb53ab297654e24161"
 language: id
 published: []
 tickets: ""
@@ -75,10 +75,12 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R33** | `/privacy-settings` shows and updates the privacy settings of the vendor's account. | chunk-apeq4vjx.js: "type:"local-jsx",name:"privacy-settings",description:"View and update your priva" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 | **R34** | `/passes` shares a free week of the vendor's product with friends and earns usage credits. | chunk-apeq4vjx.js: "type:"local-jsx",name:"passes",get description(){if(ean())return"Share a free we" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 | **R35** | `/install-github-app` sets up the vendor's GitHub Actions for a repository, unless its variable turns it off, and `/install-slack-app` installs the vendor's Slack app. | chunk-apeq4vjx.js: "type:"local-jsx",name:"install-github-app",description:"Set up Claude GitHub Act" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
-| **R36** | The vendor's design product: `/design-login`, `/design-consent`, `/design-revoke` and the hidden `design-login` subcommand authorize access to its design projects, and the ClaudeDesign and DesignSync tools work with them. | chunk-apeq4vjx.js: "type:"local-jsx",name:"design-login",description:"Authorize design-system access" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
+| **R36** | The vendor's design product: `/design-login`, `/design-consent` and `/design-revoke` authorize or revoke access to its design projects. | chunk-apeq4vjx.js: "type:"local-jsx",name:"design-login",description:"Authorize design-system access" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 | **R37** | `/stickers` and `/radio`, which point at the vendor's sticker offer and its radio stream. | chunk-apeq4vjx.js: "Yvt({name:"radio",description:"Listen to Claude FM lo-fi radio"}),...s5?[s5]:[]," | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 | **R38** | The vendor's own telemetry and error reporting (its event logging, its metrics and log services, its internal OpenTelemetry endpoints and their switches), which report to the vendor and not to the user. | chunk-gw03y702.js: "DISABLE_ERROR_REPORTING:()=>YO" | Withdrawn (2026-12-18: not-copied: identity, product-parity/D1) |
-| **R39** | `/access`, `/use-case` and `/ultraplan` (with `ULTRAPLAN_PROMPT_FILE`), which this build turns on only through the vendor's own flags, so that no user or script can reach them. | chunk-apeq4vjx.js: "isEnabled:()=>S("tengu_rustling_rainbow",!1)===!0&&!gt()" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D46) |
+| **R39** | The vendor's account programs: `/access` shows the verification programs the account is in, and `/use-case` chooses the account's Life Sciences use case. | chunk-apeq4vjx.js: "name:"access",description:"View the verification programs your account is in"" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
+| **R40** | `/ultraplan` drafts an editable plan in a cloud Session, with the prompt file that `ULTRAPLAN_PROMPT_FILE` names (product-parity/D17). | chunk-apeq4vjx.js: "type:"local-jsx",name:"ultraplan",get description(){return" | deferred: server and web-app phase |
+| **R41** | The design product's tools: the hidden `design-login` subcommand and its options authorize access from a script, the ClaudeDesign and DesignSync tools work with the account's design projects, and the design variables set the sign-in client and turn the sync on (product-parity/D19). | chunk-gy5ybzep.js: "searchHint:"work with Claude Design (claude.ai/design) projects",background" | deferred: server and web-app phase |
 
 Acceptance examples:
 
@@ -126,7 +128,7 @@ The survey of 2026-12-17 traced 12 hosted capabilities for this family (notes in
 - The options of a subcommand of this family are written `<subcommand path> <flag>` (product-parity/D45). The root options here are those whose effect is a hosted capability.
 - A variable or setting that a host program sets for its own launch (`CLAUDE_CODE_HOST_*`, `CLAUDE_ARTIFACT_HOST_GRANT`) is F13's, which comes first in family order (product-parity/D24). A variable of a cloud Session's runtime is F14's.
 - The not-available refusals (F03, f01/R9), the records (F01), the control subtypes (F11), the keybinding actions (F02) and the connector settings of the tool server client (F11) are cited, not listed.
-- Each scope follows the root spec: a capability that Ryuzi's own server, web app or mobile app can serve is `deferred: server and web-app phase` (product-parity R4); a capability that only serves the vendor's own service is withdrawn as `vendor-hosted` under ADR 0038 (D3); the vendor's own telemetry is withdrawn as `identity` (D4); a command that only the vendor's flags turn on is withdrawn under product-parity/D46 (D5).
+- Each scope follows the root spec: a capability that Ryuzi's own server, web app or mobile app can serve is `deferred: server and web-app phase` (product-parity R4); a command that only serves the vendor's own service is withdrawn as `vendor-hosted` under ADR 0038, which covers commands only (D3, D9); the vendor's own telemetry is withdrawn as `identity` (D4); a command behind a flag of the vendor's service is not withdrawn under product-parity/D46, because that service can turn the flag on for some accounts (D5).
 
 ### Files of the family
 
@@ -158,12 +160,13 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 |---|---|---|---|---|
 | D1 | The export of telemetry to the user's own OpenTelemetry collector belongs to F14, as an account and organization service that no other family's subject names; the survey of 2026-12-17 placed it here | F14; F15; F02 | F14 | agent's call |
 | D2 | OpenTelemetry export (R32) is `in`, because it needs no vendor service: the user's own collector receives the data, and a user or script turns it on locally | in; deferred | in | agent's call |
-| D3 | The vendor's own account services with no counterpart a Ryuzi host could serve (privacy settings, passes, the GitHub and Slack apps, the design product, stickers and radio) are withdrawn as `vendor-hosted` under ADR 0038, as f04/R43 does for the plan commands | withdrawn; deferred | withdrawn | agent's call |
+| D3 | The commands of the vendor's own account services with no counterpart a Ryuzi host could serve (privacy settings, passes, the GitHub and Slack apps, the design product's sign-in, stickers and radio, the account programs) are withdrawn as `vendor-hosted` under ADR 0038, as f04/R43 does for the plan commands. ADR 0038 covers commands only: a visible or hidden built-in command that serves the vendor's hosted service is reported unavailable. The variable that only turns a withdrawn command off goes with it, as f04/R43's does | withdrawn; deferred | withdrawn | agent's call (R10 verification, 2026-12-18) |
 | D4 | The vendor's own telemetry and error reporting (R38) is withdrawn as `identity` under product-parity/D1: it reports to the vendor, which Ryuzi never does under its own identity | withdrawn as identity; vendor-hosted | identity | agent's call |
-| D5 | `/access`, `/use-case` and `/ultraplan`, whose `isEnabled` needs a flag that only the vendor's service sets, are withdrawn under product-parity/D46 (the run notes' rule on vendor flags) | withdrawn; deferred | withdrawn | agent's call |
+| D5 | `/access`, `/use-case` and `/ultraplan` are not withdrawn under product-parity/D46: each `isEnabled` reads a flag of the vendor's service (`tengu_rustling_rainbow`, `tengu_federated_possum`, `tengu_ultraplan_config`), which that service can turn on for some accounts, so the reference does not disable them for every user (no local override: this build's flag client returns no environment or configuration overrides). `/access` and `/use-case` serve only the vendor's account and are withdrawn with D3 (R39); `/ultraplan` drafts a plan in a cloud Session and is deferred with the cloud Sessions (R40) | R39 and R40; every one under D46 | R39 and R40 | agent's call (R10 verification, 2026-12-18) |
 | D6 | Feedback to the vendor (R28, R29) is `deferred`, like the session quality survey (f02/R39), because Ryuzi's own server can receive reports | deferred; withdrawn | deferred | agent's call |
 | D7 | The bundled commands `/design`, `/slides` and `/claude-in-chrome`, which serve artifacts and the browser, are listed here and not with the bundled skills of F10 | F14; F10 | F14 | agent's call |
 | D8 | The env-var items of F14 are the names whose prefix or name names a cloud Session, Remote Control or its bridge, a self-hosted runner, hosted review, the gateway, artifacts, the design product, the browser, voice, feedback or telemetry; the host-program names that F13 lists, the names of other families' drafts and fourteen names whose effect was not traced are left out (research/surface.md, Completeness) | this filter; every name read one by one | this filter | agent's call |
+| D9 | The non-command items of the design product (the hidden `design-login` subcommand and its options, the ClaudeDesign and DesignSync tools and the design variables) are deferred in R41 and not withdrawn with R36, because ADR 0038 covers commands only and no other ADR withdraws them; like every other tool of the vendor's hosted services here, they wait for Ryuzi's own hosts (product-parity/D19) | deferred; withdrawn with R36 | deferred | agent's call (R10 verification, 2026-12-18) |
 
 ## Left to the builder
 
