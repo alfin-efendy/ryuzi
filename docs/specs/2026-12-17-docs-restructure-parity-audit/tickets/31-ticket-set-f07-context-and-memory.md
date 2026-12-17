@@ -52,7 +52,7 @@ Out of scope: building any of the family's tickets, changing the approved family
 ## Hints (may be stale)
 
 - Run the `to-ticket` skill on the family spec, with the tickets beside it as local files.
-- `C:\Users\alfin\agent-plugins-main\plugins\dev\skills\to-ticket\scripts\tickets.mjs`.
+- `scripts/tickets.mjs` of the `to-ticket` skill.
 
 ## Open questions
 

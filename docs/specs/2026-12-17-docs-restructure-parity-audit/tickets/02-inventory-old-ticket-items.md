@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-`D:\Documents\repo\project\ryuzi\.agent-work\docs-restructure-parity-audit\migration\inventory.md` lists every item of every old ticket in `.scratch/`, counted as R23 says, with the family it most likely belongs to. `D:\Documents\repo\project\ryuzi\.agent-work\docs-restructure-parity-audit\migration\scratch-files.md` lists every file under `.scratch/` with its SHA-256. Nothing is committed. Demo path: recount the Delivery boxes of the old tickets and compare with the inventory's total.
+`.agent-work\docs-restructure-parity-audit\migration\inventory.md` of the main checkout lists every item of every old ticket in `.scratch/`, counted as R23 says, with the family it most likely belongs to. `.agent-work\docs-restructure-parity-audit\migration\scratch-files.md` of the main checkout lists every file under `.scratch/` with its SHA-256. Nothing is committed. Demo path: recount the Delivery boxes of the old tickets and compare with the inventory's total.
 
 ## Why
 
@@ -28,7 +28,7 @@ The count that SC3 compares against, frozen before any family maps its items. Sp
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The old tickets under `D:\Documents\repo\project\ryuzi\.scratch\` (existing, untracked).
+- The old tickets under `.scratch\` of the main checkout (existing, untracked).
 Produces (exact, because 07 to 21 and 43 build on it):
 - `migration\inventory.md`: one row per item, `| <item id> | <old ticket file> | <Delivery box text, or whole ticket> | <family FNN> |`, where the item id is `<old ticket id>#<n>`.
 - `migration\scratch-files.md`: one row per file, `| <path under .scratch> | <SHA-256> |`.
@@ -51,7 +51,7 @@ Out of scope: mapping items to requirements (07 to 21), changing anything under 
 
 ## Hints (may be stale)
 
-- The old checklists were read by the survey: `D:\Documents\repo\project\ryuzi\.agent-work\docs-restructure-parity-audit\research\chk-*.md` and `02-chk-method.md`.
+- The old checklists were read by the survey: `.agent-work\docs-restructure-parity-audit\research\chk-*.md` of the main checkout and `02-chk-method.md`.
 
 ## Open questions
 

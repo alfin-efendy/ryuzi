@@ -58,9 +58,9 @@ Out of scope: the family's tickets (33), the replacement of old ids in the regis
 
 ## Hints (may be stale)
 
-- The survey's note for this family: `D:\Documents\repo\project\ryuzi\.agent-work\docs-restructure-parity-audit\research\ref-f07-f09.md`, with its `.detail.md` beside it. The old checklists: `D:\Documents\repo\project\ryuzi\.agent-work\docs-restructure-parity-audit\research\chk-*.md`.
-- The reference modules are minified chunks under `D:\Documents\repo\reference\claude-code-2.1.337\modules\`. Search them with bounded patterns and never run the reference binary. Evidence folders: `D:\Documents\repo\reference\claude-code-2.1.337\evidence\`.
-- The old tickets: `D:\Documents\repo\project\ryuzi\.scratch\`. Read them in place and never copy them into the worktree.
+- The survey's note for this family: `.agent-work\docs-restructure-parity-audit\research\ref-f07-f09.md` of the main checkout, with its `.detail.md` beside it. The old checklists: `.agent-work\docs-restructure-parity-audit\research\chk-*.md` of the main checkout.
+- The reference modules are minified chunks under the `modules/` folder of the reference build 2.1.337. Search them with bounded patterns and never run the reference binary. Evidence folders: the `evidence/` folder of the reference build 2.1.337.
+- The old tickets: `.scratch\` of the main checkout. Read them in place and never copy them into the worktree.
 - The second agent of AC4 starts with a fresh context and reads only the family folder, the reference and the code.
 
 ## Open questions
