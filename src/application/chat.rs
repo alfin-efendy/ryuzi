@@ -500,6 +500,15 @@ fn dispatch(
 }
 
 impl Outgoing {
+    /// Count a saved result only on the account and model that made the call.
+    pub fn count_mcp_result(&self, text: String, interrupt: &Interrupt) {
+        if let Some((provider, credential, model)) = self.responder() {
+            let messages = [Message::UserBlocks(vec![Content::Text(text)])];
+            // A failed estimate need not discard the already saved result.
+            let _ = provider.count_tokens(model, &messages, &[], credential, interrupt);
+        }
+    }
+
     fn helper_turn(&self, role: &'static str) -> Option<Arc<RequestTurn>> {
         self.turn
             .as_ref()

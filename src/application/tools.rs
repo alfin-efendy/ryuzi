@@ -498,6 +498,12 @@ pub trait Effects {
     fn save_output(&mut self, _folder: &Path, _output: &str) -> io::Result<PathBuf> {
         Err(io::ErrorKind::Unsupported.into())
     }
+    fn save_mcp_png(&mut self, _folder: &Path, _server: &str, _data: &[u8]) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn save_mcp_json(&mut self, _folder: &Path, _id: &str, _data: &[u8]) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// The bytes of the file at `path`.
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>>;
     /// The size and reader for the same open file, for a bounded Read.
@@ -880,6 +886,12 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
         (**self).save_output(folder, output)
+    }
+    fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
+        (**self).save_mcp_png(folder, server, data)
+    }
+    fn save_mcp_json(&mut self, folder: &Path, id: &str, data: &[u8]) -> io::Result<PathBuf> {
+        (**self).save_mcp_json(folder, id, data)
     }
 
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
@@ -4775,8 +4787,14 @@ pub type EndsNow<'a> = dyn FnMut() -> Vec<Notification> + 'a;
 
 pub enum TurnRequest<'a> {
     /// History to send, denials to retain if a limit stops this round, and what takes up the
-    /// background commands' ends while the request is out.
-    Conversation(&'a [Message], &'a [ToolUse], &'a mut EndsNow<'a>),
+    /// background commands' ends while the request is out, followed by the full text
+    /// of newly persisted MCP results to count before the next print request.
+    Conversation(
+        &'a [Message],
+        &'a [ToolUse],
+        &'a mut EndsNow<'a>,
+        Vec<String>,
+    ),
     WebFetch(&'a str),
     /// A separate conversation pinned to this Turn's actual responder: a helper's, or a
     /// sub-agent's with its turn, and whether that sub-agent runs apart from the Turn, launched
@@ -4893,6 +4911,7 @@ pub fn run_with_hooks<E: Effects>(
     let mut wire = messages.to_vec();
     let mut added = Vec::new();
     let mut denials = Vec::new();
+    let mut count_results = Vec::new();
     let mut total: Option<Reply> = None;
     // The shell manages its own queue across Stop continuations. Otherwise we
     // discard unfinished launches here and run new ones after the final reply.
@@ -4941,9 +4960,12 @@ pub fn run_with_hooks<E: Effects>(
                 plan_rejected: false,
             });
         }
-        let reply = send(TurnRequest::Conversation(&wire, &denials, &mut || {
-            actions.ended_now()
-        }))?;
+        let reply = send(TurnRequest::Conversation(
+            &wire,
+            &denials,
+            &mut || actions.ended_now(),
+            std::mem::take(&mut count_results),
+        ))?;
         let model = reply.model.clone();
         let mut calls: Vec<ToolUse> = reply
             .content
@@ -5402,7 +5424,7 @@ pub fn run_with_hooks<E: Effects>(
                         ask,
                     )?
                 } else if call.name.starts_with("mcp__") {
-                    actions.run_mcp(call, grant, &model, &mut announcements)
+                    actions.run_mcp(call, grant, &model, &mut announcements, &mut count_results)
                 } else if call.name == "WebSearch" {
                     web_search::run(call, grant, cancel, |search, interrupt| {
                         let reply = actions.effects.web_search(search, interrupt);

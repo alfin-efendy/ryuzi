@@ -26,7 +26,9 @@ pub(super) fn reason(error: &Error) -> String {
             "connection timed out after {}ms",
             super::START_LIMIT.as_millis()
         ),
-        Error::Failed(reason) | Error::StdioTimeout(reason) => reason.clone(),
+        Error::Failed(reason) | Error::StdioTimeout(reason) | Error::StdioClosed(reason) => {
+            reason.clone()
+        }
         Error::Rpc(error) => {
             let message = error["message"].as_str().unwrap_or("missing message");
             match error["code"].as_i64() {
@@ -420,6 +422,8 @@ impl Process {
         let message = format!("{step}: {reason} ({status}), stderr: {stderr}");
         if error == Error::Timeout {
             Error::StdioTimeout(message)
+        } else if matches!(error, Error::StdioClosed(_)) {
+            Error::StdioClosed(message)
         } else {
             Error::Failed(message)
         }

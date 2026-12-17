@@ -63,7 +63,7 @@ impl Entry for StdioConfig {
 
 impl Entry for Config {
     fn parse(name: &str, entry: &Value) -> Result<Self, String> {
-        if entry.get("type").is_some_and(|kind| kind == "http") {
+        if matches!(entry["type"].as_str(), Some("http" | "sse")) {
             check_name(name)?;
             http::Config::parse(name, entry)
         } else {
@@ -150,6 +150,10 @@ fn plain_name(name: &str) -> bool {
 
 // Files can specify stdio explicitly. Other transports and unknown fields fail per entry.
 fn file_config<C: Entry>(name: &str, mut entry: Value) -> Option<C> {
+    // Only an explicit --mcp-config is recorded for legacy SSE.
+    if entry["type"] == "sse" {
+        return None;
+    }
     if entry.get("type").is_some_and(|kind| kind == "stdio") {
         entry.as_object_mut().unwrap().remove("type");
     }
@@ -841,6 +845,10 @@ impl Client {
                         format!("MCP server {name:?} failed: invalid character in {field}."),
                     ),
                     Err(error) => {
+                        if matches!(error, Error::StdioClosed(_)) {
+                            server.instructions =
+                                Some(format!("{name} (CONNECTION_CLOSED): \"Connection closed\""));
+                        }
                         if !matches!(error, Error::Http(_)) {
                             stdio::record(name, &error);
                         }
@@ -923,6 +931,12 @@ pub struct StartedServer {
 }
 
 impl Mcp for Client {
+    fn is_stdio(&self, server: &str) -> bool {
+        self.peers
+            .get(server)
+            .is_some_and(|peer| matches!(peer.transport, Transport::Stdio { .. }))
+    }
+
     fn servers(&self) -> &[Server] {
         &self.servers
     }
@@ -976,7 +990,7 @@ impl Mcp for Client {
             self.added.extend(added);
         }
         result.map_err(|error| match error {
-            Error::Failed(text) => text,
+            Error::Failed(text) | Error::StdioClosed(text) => text,
             Error::Timeout | Error::StdioTimeout(_) => "MCP request timed out".into(),
             Error::Http(_) => format!("MCP server {server:?} request failed"),
             Error::Rpc(error) => error["message"]
@@ -1003,6 +1017,7 @@ impl Drop for Client {
 pub enum Error {
     Timeout,
     StdioTimeout(String),
+    StdioClosed(String),
     Failed(String),
     Rpc(Value),
     Http(http::Fault),
@@ -1143,7 +1158,9 @@ impl Peer {
             .map_err(|e| process.failure(e.into(), deadline))?;
             protocol.io.step = process.step.clone();
             protocol.io.retry = retry;
+            protocol.io.starting = true;
             let result = protocol.handshake(deadline);
+            protocol.io.starting = false;
             if !retry && protocol.io.restart {
                 process.end_tree();
                 continue;
@@ -1315,6 +1332,7 @@ struct Pipes<W> {
     /// A listing after a change runs: it gives the pipe up when the mark says so.
     yielding: bool,
     list_page: usize,
+    starting: bool,
     retry: bool,
     unanswered: bool,
     restart: bool,
@@ -1399,6 +1417,7 @@ impl<W: Write> Protocol<Pipes<W>> {
                 mark,
                 yielding: false,
                 list_page: 0,
+                starting: false,
                 retry: false,
                 unanswered: false,
                 restart: false,
@@ -1618,6 +1637,14 @@ impl<W: Write> Pipes<W> {
     fn close(&mut self, error: io::Error) -> Error {
         // Release a reader waiting to deliver a frame even if the peer is retained.
         self.frames = None;
+        if self.starting
+            && matches!(
+                error.kind(),
+                io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
+            )
+        {
+            return Error::StdioClosed(error.to_string());
+        }
         error.into()
     }
 

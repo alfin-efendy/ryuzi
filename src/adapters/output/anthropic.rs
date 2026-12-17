@@ -2052,10 +2052,18 @@ fn tool_result(result: &ToolResult) -> Value {
         outcome,
     } = result;
     let content = match image {
-        Some(image) => json!([{
-            "type": "image",
-            "source": {"type": "base64", "data": image.data, "media_type": image.media_type},
-        }]),
+        Some(image) => {
+            let block = json!({
+                "type": "image",
+                "source": {"type": "base64", "data": image.data, "media_type": image.media_type},
+            });
+            match content.rsplit_once('\n') {
+                Some((caption, source)) => json!([
+                    {"type":"text","text":caption}, block, {"type":"text","text":source}
+                ]),
+                None => json!([block]),
+            }
+        }
         None => Value::from(content.as_str()),
     };
     // An error result that ran, such as a command's nonzero exit, has the members of one that

@@ -258,7 +258,12 @@ impl<P: FnOnce()> Configured<P> {
                     let metered = spending.limit.is_some()
                         && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
                     let (wire, denials, ends) = match request {
-                        TurnRequest::Conversation(wire, denials, ends) => (wire, denials, ends),
+                        TurnRequest::Conversation(wire, denials, ends, counts) => {
+                            for text in counts {
+                                outgoing.count_mcp_result(text, &self.interrupt);
+                            }
+                            (wire, denials, ends)
+                        }
                         TurnRequest::Isolated(request, agent, apart) => {
                             // A sub-agent launched in the background spends for the run, not for
                             // the Turn that launched it

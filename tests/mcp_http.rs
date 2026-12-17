@@ -433,6 +433,240 @@ fn stateless() {
     .lifecycle(true, &[]);
 }
 
+#[test]
+fn mcp_sse_legacy_print() {
+    let f: Value = serde_json::from_str(include_str!(
+        "../fixtures/protocols/mcp-sse-legacy-print.json"
+    ))
+    .unwrap();
+    let run = launch(&f["peer"], true);
+    run.connected();
+    let kinds: Vec<_> = run
+        .records
+        .iter()
+        .map(|record| {
+            let kind = record["type"].as_str().unwrap();
+            record["subtype"]
+                .as_str()
+                .map_or_else(|| kind.to_owned(), |subtype| format!("{kind}/{subtype}"))
+        })
+        .collect();
+    assert_eq!(json!(kinds), f["expected"]["records"]);
+    assert_eq!(run.bodies.len(), 2);
+    assert_eq!(roles(&run.bodies[0]), ["user", "system"]);
+    assert_eq!(
+        roles(&run.bodies[1]),
+        ["user", "system", "assistant", "user"]
+    );
+    assert_eq!(run.bodies[0]["tools"], run.bodies[1]["tools"]);
+    let expected = &f["expected"];
+    assert_eq!(run.result(1)["content"], expected["toolResult"][0]["text"]);
+    assert_eq!(run.records[2]["tool_use_result"], expected["toolResult"]);
+    for (key, value) in expected["result"].as_object().unwrap() {
+        assert_eq!(&run.records.last().unwrap()[key], value);
+    }
+    let lifecycle: Value = serde_json::from_str(LIFECYCLE).unwrap();
+    let wire = f["wire"]["exchanges"].as_array().unwrap();
+    assert_eq!(run.requests.len(), wire.len());
+    for (i, (actual, exchange)) in run.requests.iter().zip(wire).enumerate() {
+        let body = if i == 1 {
+            recorded_body(&lifecycle["wire"]["exchanges"][1])
+        } else {
+            recorded_body(exchange)
+        };
+        assert_eq!(actual["conn"], exchange["conn"]);
+        assert_eq!(actual["bodyUtf8"], body);
+        let (method, path) = exchange["request"]
+            .as_str()
+            .unwrap()
+            .split_once(' ')
+            .unwrap();
+        assert_eq!(actual["method"], method);
+        assert_eq!(actual["target"], path);
+        let mut headers = Vec::new();
+        for line in wire[i.min(2)]["headers"].as_array().unwrap() {
+            let (key, value) = line.as_str().unwrap().split_once(": ").unwrap();
+            let value = match key {
+                "User-Agent" => format!("ryuzi/{}", env!("CARGO_PKG_VERSION")),
+                "Content-Length" => body.len().to_string(),
+                _ => value.replace("{peerPort}", &run.port),
+            };
+            headers.push((key, value));
+        }
+        assert_eq!(actual["headers"], json!(headers));
+    }
+}
+
+fn recorded_print(f: &Value, port: u16) -> Vec<Value> {
+    let dirs = FreshDirs::new();
+    let root = dirs.harness();
+    let config = f["peer"]["config"]
+        .to_string()
+        .replace("{peerPort}", &port.to_string());
+    fs::write(dirs.workspace.join("mcp-config.json"), config).unwrap();
+    let key = dirs.workspace.to_string_lossy().replace('\\', "/");
+    fs::write(
+        dirs.dir("config").join(".ryuzi.json"),
+        json!({"projects":{key:{"hasTrustDialogAccepted":true}}}).to_string(),
+    )
+    .unwrap();
+    let mut queue = Vec::new();
+    for item in f["provider"]["scripts"].as_array().unwrap() {
+        let file = root.join(format!("queue-{}.sse", queue.len()));
+        let id = item["messageId"].as_str().unwrap();
+        let script = match item["tool"].as_str() {
+            Some(tool) => tool_use_script(
+                id,
+                item["id"].as_str().unwrap(),
+                tool,
+                &item["input"].to_string(),
+            ),
+            None => common::mock::text_script(id, item["text"].as_str().unwrap()),
+        };
+        fs::write(&file, script).unwrap();
+        queue.extend(["--queue-events".to_owned(), file.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(root, &queue.iter().map(String::as_str).collect::<Vec<_>>());
+    let argv: Vec<String> = serde_json::from_value(f["argv"].clone()).unwrap();
+    let output = dirs
+        .command(&argv)
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("ANTHROPIC_API_KEY", "sk-ant-mock-not-a-real-key")
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let expected = &f["expected"];
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        expected["stderrUtf8"]
+    );
+    assert_eq!(json!(output.status.code()), expected["exitCode"]);
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    for (key, value) in expected["result"].as_object().unwrap() {
+        assert_eq!(&result[key], value, "{key}");
+    }
+    let requests = mock.finish();
+    assert_eq!(json!(requests.len()), expected["providerRequests"]);
+    requests
+        .iter()
+        .map(|r| serde_json::from_str(r["bodyUtf8"].str()).unwrap())
+        .collect()
+}
+
+fn accept_peer(listener: &TcpListener) -> BufReader<std::net::TcpStream> {
+    listener.set_nonblocking(true).unwrap();
+    let start = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(10)))
+                    .unwrap();
+                return BufReader::new(stream);
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock && start.elapsed().as_secs() < 15 =>
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(e) => panic!("accept: {e}"),
+        }
+    }
+}
+
+fn read_request(peer: &mut impl BufRead) -> (Vec<String>, String) {
+    let head: Vec<_> = peer
+        .lines()
+        .map(Result::unwrap)
+        .take_while(|s| !s.is_empty())
+        .collect();
+    let len = head
+        .iter()
+        .find_map(|s| s.strip_prefix("Content-Length: "))
+        .unwrap_or("0");
+    let mut body = vec![0; len.parse().unwrap()];
+    peer.read_exact(&mut body).unwrap();
+    (head, String::from_utf8(body).unwrap())
+}
+
+#[test]
+fn mcp_http_stateless_tool_print() {
+    let f: Value = serde_json::from_str(include_str!(
+        "../fixtures/protocols/mcp-http-stateless-tool-print.json"
+    ))
+    .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let wire: Value = serde_json::from_str(LIFECYCLE).unwrap();
+        let mut peer = accept_peer(&listener);
+        for (i, exchange) in wire["wire"]["exchanges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let (head, body) = read_request(&mut peer);
+            let wanted = recorded_body(exchange)
+                .replace("toolu_c11_000001", "toolu_m2_ht_1")
+                .replace("hello 1", "hi")
+                .replace("\"echo\"", "\"hecho\"");
+            assert_eq!(body, wanted);
+            let mut headers = vec![format!(
+                "{} HTTP/1.1",
+                exchange["request"].as_str().unwrap()
+            )];
+            for line in exchange["headers"].as_array().unwrap() {
+                let line = line.as_str().unwrap();
+                headers.push(match line.split_once(':').unwrap().0 {
+                    "mcp-session-id" => continue,
+                    "Content-Length" => format!("Content-Length: {}", wanted.len()),
+                    "User-Agent" => format!("User-Agent: ryuzi/{}", env!("CARGO_PKG_VERSION")),
+                    _ => line.replace("{peerPort}", &port.to_string()),
+                });
+            }
+            assert_eq!(head, headers);
+            let (status, reply) = match i {
+                0 | 1 => {
+                    let response = exchange["response"].as_str().unwrap();
+                    ("200 OK", &response[response.find('{').unwrap()..])
+                }
+                2 => ("202 Accepted", ""),
+                3 => ("405 Method Not Allowed", ""),
+                4 => (
+                    "200 OK",
+                    r#"{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"hecho","description":"Echo given text","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]}}"#,
+                ),
+                5 => (
+                    "200 OK",
+                    r#"{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"HECHO:hi"}]}}"#,
+                ),
+                _ => unreachable!(),
+            };
+            write!(peer.get_mut(), "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}", reply.len()).unwrap();
+        }
+    });
+    let requests = recorded_print(&f, port);
+    server.join().unwrap();
+    let system = message_text(&requests[0]["messages"][1]);
+    assert!(system.ends_with("mcp__hprobe__hecho"));
+    assert_eq!(requests[1]["messages"][1]["content"], system);
+    assert_eq!(roles(&requests[1]), ["user", "system", "assistant", "user"]);
+    let messages = &requests[1]["messages"];
+    let call = &f["provider"]["scripts"][0];
+    assert_eq!(messages[2]["content"][0]["name"], call["tool"]);
+    assert_eq!(messages[2]["content"][0]["input"], call["input"]);
+    let result = &messages[3]["content"][0];
+    let recorded = &f["expected"]["secondRequestToolResult"];
+    assert_eq!(result["type"], recorded["type"]);
+    assert_eq!(result["tool_use_id"], recorded["tool_use_id"]);
+    assert_eq!(result["content"], recorded["content"][0]["text"]);
+}
+
 fn headers(index: usize) {
     let cases: Value = serde_json::from_str(HEADERS).unwrap();
     let case = &cases["cases"][index];

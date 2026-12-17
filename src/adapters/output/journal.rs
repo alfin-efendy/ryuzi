@@ -982,7 +982,9 @@ impl Writer {
                     Message::UserBlocks(blocks) => {
                         let mut content = blocks_json(blocks);
                         if let Some(ToolRecord::Mcp(_, Some(result))) = &tool {
-                            content[0]["content"] = result.clone();
+                            if content[0].get("image").is_none() {
+                                content[0]["content"] = result.clone();
+                            }
                         }
                         if let Some(detail) = tool {
                             encode_tool(&mut object, blocks, detail, &self.assistant);

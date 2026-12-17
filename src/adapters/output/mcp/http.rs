@@ -1,6 +1,5 @@
-//! Streamable HTTP for print-mode MCP peers. Only the corresponding POST
-//! supplies a request's answer. The independent GET stays open until shutdown;
-//! it is read only for a server that declared tools.listChanged true.
+//! Streamable HTTP and legacy SSE for print-mode MCP peers. Streamable HTTP
+//! answers on the POST itself. Legacy SSE answers on the original GET stream.
 use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,12 +15,13 @@ use super::{
     CallResult, Connection, Error, Exchange, Mark, Peer, Protocol, Relisted, Transport, BODY_LIMIT,
     START_LIMIT,
 };
-use crate::adapters::output::http::{Endpoint, PageClock, Persistent};
+use crate::adapters::output::http::{Endpoint, MessageStream, PageClock, Persistent};
 use crate::application::tools::Cancel;
 use crate::identity::USER_AGENT;
 
 #[derive(Clone)]
 pub struct Config {
+    legacy: bool,
     url: String,
     headers: BTreeMap<String, String>,
     timeout: Duration,
@@ -53,24 +53,28 @@ fn expand(mut text: &str, var: impl Fn(&str) -> Option<String>) -> String {
 
 impl Config {
     pub(super) fn parse(name: &str, entry: &Value) -> Result<super::Config, String> {
+        let legacy = entry["type"] == "sse";
         for field in entry.as_object().unwrap().keys() {
-            if !matches!(field.as_str(), "type" | "url" | "headers" | "timeout") {
+            if !matches!(field.as_str(), "type" | "url")
+                && (legacy || !matches!(field.as_str(), "headers" | "timeout"))
+            {
                 return Err(format!("unsupported field {field} on server {name}"));
             }
         }
         let env = |key: &str| std::env::var(key).ok();
+        let kind = if legacy { "sse" } else { "http" };
         let url = entry["url"]
             .as_str()
-            .ok_or_else(|| format!("{name}.url must be a nonempty string for type http"))?;
+            .filter(|url| !url.trim().is_empty())
+            .ok_or_else(|| format!("{name}.url must be a nonempty string for type {kind}"))?;
         let invalid_char = |s: &str| s.contains(['\r', '\n', '\0']);
-        let expanded = expand(url, env);
+        let expanded = if legacy {
+            url.to_owned()
+        } else {
+            expand(url, env)
+        };
         if invalid_char(&expanded) {
             return Ok(super::Config::InvalidHttp("the URL"));
-        }
-        if url.trim().is_empty() {
-            return Err(format!(
-                "{name}.url must be a nonempty string for type http"
-            ));
         }
         let mut headers = BTreeMap::new();
         if let Some(fields) = entry.get("headers") {
@@ -122,6 +126,7 @@ impl Config {
             None => Duration::from_secs(60),
         };
         Ok(super::Config::Http(Self {
+            legacy,
             url: expanded,
             headers,
             timeout,
@@ -183,6 +188,7 @@ pub(super) struct Session {
 /// stream open until it is dropped.
 #[allow(dead_code)]
 enum Stream {
+    Legacy(MessageStream),
     Held(Persistent),
     Read(Watch),
 }
@@ -532,6 +538,45 @@ impl Session {
         Ok(request)
     }
 
+    fn open_legacy(&mut self, deadline: Instant) -> Result<(), Fault> {
+        let clock = self.clock(deadline);
+        let mut get = Persistent::connect(&self.endpoint, &clock)?;
+        let (status, headers) = get.request(self.request(None)?.as_bytes(), clock.clone())?;
+        let media = header(&headers, "content-type").unwrap_or_default();
+        if status != 200
+            || !media
+                .split(';')
+                .next()
+                .unwrap()
+                .trim()
+                .eq_ignore_ascii_case("text/event-stream")
+        {
+            return Err(Fault::Malformed);
+        }
+        let chunked = header(&headers, "transfer-encoding")
+            .is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
+        let mut stream = get.into_stream(content_length(&headers)?, chunked);
+        let target = read_events(stream.reader(clock), b"endpoint", |data| {
+            Some(
+                std::str::from_utf8(data)
+                    .ok()?
+                    .strip_suffix('\n')?
+                    .to_owned(),
+            )
+        })?;
+        // The recording gives an origin-relative path. Never follow a supplied authority.
+        if !target.starts_with('/')
+            || target.starts_with("//")
+            || target.contains(['\\', '#'])
+            || target.parse::<::http::uri::PathAndQuery>().is_err()
+        {
+            return Err(Fault::Malformed);
+        }
+        self.target = target;
+        self.stream = Some(Stream::Legacy(stream));
+        Ok(())
+    }
+
     fn send(&mut self, message: Option<&Value>, deadline: Instant) -> Result<Value, Fault> {
         let first = std::mem::take(&mut self.first_request);
         let clock = self.clock(deadline);
@@ -550,6 +595,13 @@ impl Session {
                     Fault::from(error)
                 }
             })?;
+        // Legacy POSTs only acknowledge delivery. In particular, do not run
+        // Streamable HTTP sign-in discovery or retries on this endpoint.
+        if self.config.legacy && status != 202 {
+            self.failed = true;
+            self.stream = None;
+            return Err(Fault::Status(status));
+        }
         let header = |name: &str| header(&headers, name);
         let probe =
             message.is_some_and(|m| m["method"] == "server/discover" && m.get("id").is_some());
@@ -598,7 +650,7 @@ impl Session {
         }
         // Only a received HTTP response can trigger fallback. A lost connection
         // before the response head or a timeout is a transport failure.
-        match self.response(connection, status, &headers, message, probe) {
+        match self.response(connection, status, &headers, message, probe, deadline) {
             Err(Fault::Malformed | Fault::Dropped) if probe => Ok(Value::Null),
             result => result,
         }
@@ -611,12 +663,13 @@ impl Session {
         headers: &[(String, String)],
         message: Option<&Value>,
         probe: bool,
+        deadline: Instant,
     ) -> Result<Value, Fault> {
         let header = |name: &str| header(headers, name);
         let length = content_length(headers)?;
         let chunked =
             header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
-        if message.is_none() && status == 200 {
+        if message.is_none() && status == 200 && !self.config.legacy {
             self.stream = Some(if self.list_changed {
                 self.watch(connection, length, chunked)
             } else {
@@ -637,7 +690,8 @@ impl Session {
         let bytes = if empty {
             Vec::new()
         } else if let Some(request) = request.filter(|_| {
-            (probe || (200..300).contains(&status))
+            !self.config.legacy
+                && (probe || (200..300).contains(&status))
                 && media.eq_ignore_ascii_case("text/event-stream")
         }) {
             let (reply, complete) = connection.read_stream(length, chunked, |reader| {
@@ -681,12 +735,22 @@ impl Session {
         let Some(request) = request else {
             return Ok(Value::Null);
         };
-        let answer = match event {
-            Some(reply) => reply,
-            None => answer(media, &bytes, &request["id"])?,
+        let answer = if self.config.legacy {
+            let clock = self.clock(deadline);
+            let Some(Stream::Legacy(stream)) = &mut self.stream else {
+                return Err(Fault::Dropped);
+            };
+            read_events(stream.reader(clock), b"message", |data| {
+                matching_reply(data, &request["id"])
+            })?
+        } else {
+            match event {
+                Some(reply) => reply,
+                None => answer(media, &bytes, &request["id"])?,
+            }
         };
         if request["method"] == "initialize" {
-            if let Some(id) = header("mcp-session-id") {
+            if let Some(id) = header("mcp-session-id").filter(|_| !self.config.legacy) {
                 HeaderValue::from_str(id).map_err(|_| Fault::Malformed)?;
                 self.id = Some(id.to_owned());
             }
@@ -821,13 +885,21 @@ fn event_answer(reader: impl Read, id: &Value) -> Result<Value, Fault> {
 }
 
 /// Passes the data of each message event to `dispatch` until it returns a value.
-fn events<T>(reader: impl Read, mut dispatch: impl FnMut(&[u8]) -> Option<T>) -> Result<T, Fault> {
+fn events<T>(reader: impl Read, dispatch: impl FnMut(&[u8]) -> Option<T>) -> Result<T, Fault> {
+    read_events(io::BufReader::new(reader), b"message", dispatch)
+}
+
+fn read_events<T>(
+    reader: impl io::BufRead,
+    kind: &[u8],
+    mut dispatch: impl FnMut(&[u8]) -> Option<T>,
+) -> Result<T, Fault> {
     let mut line = Vec::new();
     let mut data = Vec::new();
-    let mut message = true;
+    let mut message = kind == b"message";
     let mut first = true;
     let mut cr = false;
-    for byte in io::BufReader::new(reader).bytes() {
+    for byte in reader.bytes() {
         let byte = byte?;
         let skip = cr && byte == b'\n';
         cr = byte == b'\r';
@@ -854,7 +926,7 @@ fn events<T>(reader: impl Read, mut dispatch: impl FnMut(&[u8]) -> Option<T>) ->
                     return Ok(found);
                 }
             }
-            message = true;
+            message = kind == b"message";
             data.clear();
         } else {
             let mut parts = field.splitn(2, |&b| b == b':');
@@ -862,7 +934,7 @@ fn events<T>(reader: impl Read, mut dispatch: impl FnMut(&[u8]) -> Option<T>) ->
             let value = parts.next().unwrap_or_default();
             let value = value.strip_prefix(b" ").unwrap_or(value);
             match name {
-                b"event" => message = matches!(value, b"" | b"message"),
+                b"event" => message = value == kind || (value.is_empty() && kind == b"message"),
                 b"data" => {
                     data.extend_from_slice(value);
                     data.push(b'\n');
@@ -877,6 +949,15 @@ fn events<T>(reader: impl Read, mut dispatch: impl FnMut(&[u8]) -> Option<T>) ->
 }
 
 impl Exchange for Session {
+    fn probe(&mut self, probe: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
+        if !self.config.legacy {
+            return self.exchange(probe, deadline);
+        }
+        self.open_legacy(deadline.unwrap_or_else(|| Instant::now() + START_LIMIT))
+            .map_err(Error::Http)?;
+        Ok(Value::Null)
+    }
+
     // One counter for a session: the stream's listing takes IDs from it while a call waits
     // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1]: tools/list
     // id 3 during tools/call id 2).
@@ -889,7 +970,7 @@ impl Exchange for Session {
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
         let deadline = deadline.unwrap_or_else(|| Instant::now() + self.config.timeout);
         let result = self.send(Some(message), deadline).map_err(Error::Http)?;
-        if message["method"] == "notifications/initialized" {
+        if !self.config.legacy && message["method"] == "notifications/initialized" {
             self.send(None, deadline).map_err(Error::Http)?;
         }
         Ok(result)
@@ -987,7 +1068,7 @@ impl Protocol<Session> {
             }
             Err(Error::Http(Fault::Timeout)) => {
                 // A timed-out send already dropped its SSE response socket.
-                if self.meta.is_none() {
+                if self.meta.is_none() && !self.io.config.legacy {
                     let _ = self.io.exchange(
                         &json!({"jsonrpc":"2.0","method":"notifications/cancelled",
                             "params":{"requestId":id,"reason":"SdkError: Request timed out"}}),
@@ -1010,6 +1091,11 @@ impl Protocol<Session> {
                 return Err(Error::Failed(format!("MCP server {server:?} session expired (HTTP 404)")));
             }
             Err(Error::Rpc(_)) => return Err(Error::Failed(format!("MCP server {server:?} returned a JSON-RPC error"))),
+            Err(_) if self.io.config.legacy => {
+                self.io.close();
+                self.io.failed = true;
+                return Err(Error::Failed(format!("MCP server {server:?} stream failed")));
+            }
             Err(_) => {
                 self.reconnect();
                 self.io.relist = true;
