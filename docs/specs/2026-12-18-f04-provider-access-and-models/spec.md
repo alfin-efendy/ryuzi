@@ -1,11 +1,11 @@
 ---
 title: "F04 Provider access and models: sign-in, credentials, Model selection, effort, usage and history consent"
 spec_id: f04-provider-access-and-models
-status: draft
+status: approved
 size: standard
 created: 2026-12-18
-approved: ""
-approved_digest: ""
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:c345902cd579f52e62865255f376923c46894183dda966cc8a1933e4ab2af4ca"
 language: id
 published: []
 tickets: ""
@@ -74,15 +74,15 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R32** | Print mode with no configured Model reports how to configure one before any request. | chunk-ht86dyvc.js: ".option("--model <model>","Model for the current session"; research/register.md, the multi-provider rows | in; Deviates: ADR 0020 |
 | **R33** | The picker's effort row: Left and Right step the level and clamp at both ends, and `s` keeps the changed effort for this Session. | chunk-7efwbsvy.js: "Et=At?"Switch model?":"Change effort level?""; research/register.md, the effort keys in the picker rows | in |
 | **R34** | `/effort` opens the Effort panel without an argument and sets a level with one; Ultracode is offered as the build allows. | chunk-apeq4vjx.js: "type:"local-jsx",name:"effort",description:"Set the model's effort level"" | in; Deviates: ADR 0061 |
-| **R35** | `--effort` and the effort variable set the level of the Session, warn about an unknown level, and leave effort out for a Model without it. | chunk-ht86dyvc.js: "new wi("--effort <level>",'Effort level for the current session" | in |
+| **R35** | `--effort` and the effort variable set the level of the Session, warn about an unknown level, and leave effort out for a Model without it. | chunk-ht86dyvc.js: "new wi("--effort <level>"" | in |
 | **R36** | A saved effort is kept per Model in the settings and comes back at the next launch. | chunk-w5hzhzjk.js: "effortLevel:()=>B(["low"" | in |
 | **R37** | `maxEffortLevel` clamps every effort above it, from any source, without a notice. | chunk-w5hzhzjk.js: "maxEffortLevel:()=>B(tl).optional().catch(void 0).describe("Maximum effort level." | in |
 | **R38** | Thinking is turned on, off or adaptive, and its token budget set, by option, setting and variables. | chunk-ht86dyvc.js: "new wi("--thinking <mode>","Thinking mode: enabled (equivalent to adaptive)" | in |
-| **R39** | `/fast`, `--fast-mode` and the fast-mode settings turn fast mode on or off, per Session or saved. | chunk-apeq4vjx.js: "type:"local-jsx",name:"fast",get description(){return'Toggle fast mode" | in |
+| **R39** | `/fast`, `--fast-mode` and the fast-mode settings turn fast mode on or off, per Session or saved. | chunk-apeq4vjx.js: "type:"local-jsx",name:"fast",get description(){return" | in |
 | **R40** | `--betas`, the beta variables and the custom header variable add headers to the Provider's requests. | chunk-ht86dyvc.js: ".option("--betas <betas...>","Beta headers to include in API requests" | in |
 | **R41** | `/usage` (aliases `/cost` and `/stats`) shows the Session's cost, plan usage and activity on the Usage tab of the Settings panel. | chunk-apeq4vjx.js: "type:"local-jsx",name:"usage",aliases:["cost","stats"]" | in; Deviates: ADR 0060 |
 | **R42** | `modelPricing` prices the reported spend at contracted rates. | chunk-w5hzhzjk.js: "modelPricing:()=>u({multiplier:Tyl(),overrides:Te(n(),Eyl()).optional()}).optional().describe("Price usage at your organization's contracted" | in |
-| **R43** | The vendor's plan and limit commands and settings: `/upgrade`, `/usage-credits`, `/extra-usage`, `/rate-limit-options`, `/pro-trial-expired`, `/low-priority`, `/limit-reset`, waiting at a usage limit and switching Models when safeguards flag a message. | chunk-apeq4vjx.js: "type:"local-jsx",name:"upgrade",description:"Upgrade your plan for higher rate limits" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
+| **R43** | The vendor's plan and limit commands: `/upgrade`, `/usage-credits`, `/extra-usage`, `/rate-limit-options`, `/pro-trial-expired`, `/low-priority` and `/limit-reset`, and the variable that turns `/extra-usage` off. | chunk-apeq4vjx.js: "type:"local-jsx",name:"upgrade",description:"Upgrade your plan for higher rate limits" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 | **R44** | The server-side advisor tool: `/advisor`, `--advisor`, `advisorModel` and its variables. | chunk-apeq4vjx.js: "type:"local-jsx",name:"advisor",description:"Let Claude consult a stronger model at key moments"" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 | **R45** | The vendor's own sign-in endpoints and client registrations (custom, local and staging OAuth). | chunk-gw03y702.js: "CLAUDE_CODE_CUSTOM_OAUTH_URL:()=>Go" | Withdrawn (2026-12-18: not-copied: identity, ADR 0014) |
 | **R46** | `/connect` (with `/login` as its alias, and `/login PROVIDER`) lists the Providers with their state and opens each Provider's accounts and sign-in methods, subscription first and API key last, without showing a credential. | none in the reference: Ryuzi's own (ADR 0061) | own: ADR 0061 |
@@ -93,6 +93,8 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R51** | Combos route a Turn over ordered Provider accounts and Models by a strategy, pass over a refused account, remember a confirmed limit, and are managed in the Model picker and with `ryuzi combo`. | none in the reference: Ryuzi's own (ADR 0061, ADR 0062) | own: ADR 0062 |
 | **R52** | The quota and reset credits of each signed-in subscription account are shown on the Usage tab and by `ryuzi usage`, and a reset credit is redeemed only after confirmation. | none in the reference: Ryuzi's own (ADR 0060) | own: ADR 0060 |
 | **R53** | `ryuzi auth` manages accounts from scripts (setup, login, accounts, use, rename, move, status, logout, models, test), and print mode takes `--account`. | none in the reference: Ryuzi's own (ADR 0061) | own: ADR 0061 |
+| **R54** | `autoContinueAtUsageLimit` waits for a subscription usage limit to reset and continues the task, and without it the limit dialog offers the wait as a choice. | chunk-w5hzhzjk.js: "autoContinueAtUsageLimit:()=>M().optional().describe("When a claude.ai usage limit stops your session" | in |
+| **R55** | `switchModelsOnFlag` switches to a different Model when safeguards flag a message, and without it the Session pauses. | chunk-w5hzhzjk.js: "switchModelsOnFlag:()=>M().optional().describe("When safeguards flag a message, automatically switch to a different model" | in |
 
 Acceptance examples:
 
@@ -107,6 +109,7 @@ Acceptance examples:
 Notes on the rows:
 
 - R1 to R8 and R22 to R25 carry `Deviates:` because Ryuzi serves several Providers where the reference serves one; the reference's own lines and frames stay wherever a single Provider is in use (ADR 0014, ADR 0035, ADR 0036, ADR 0061).
+- R43 withdraws commands only: ADR 0038 reports a hidden built-in that serves the vendor's hosted service, and names `/upgrade`, `/usage-credits` and `/rate-limit-options`; `/extra-usage`, `/pro-trial-expired`, `/low-priority` and `/limit-reset` are hidden built-ins of the same kind. The two settings R54 and R55 are behaviour of the client that a user signed in to a Claude subscription can reach, and no ADR withdraws them (D13).
 - The stream-json records that these rows cause (`auth_status`, `system/model_fallback`, `system/per_turn_effort_changed` and the others) are F01's shapes (f01/R34, f01/R44). The control subtypes that set a Model, a thinking budget or a sign-in over the control protocol (`set_model`, `set_max_thinking_tokens`, `claude_authenticate` and the others) are F11's.
 - The keybinding actions of the picker and the Effort panel (`modelPicker:*`, `effortSlider:*`, `chat:modelPicker`, `chat:fastMode`, `chat:thinkingToggle`) are F02's; R24, R33 and R34 own what they do.
 - `--fallback-model`, `fallbackModel` and `FALLBACK_FOR_ALL_PRIMARY_MODELS` (an overloaded Model) are F05's; R29 owns only the fallback when the account cannot use a Model.
@@ -120,7 +123,7 @@ The survey of 2026-12-17 traced 57 capabilities over F04, F05 and F06 (notes in 
 - The Login panel, the environment-key question, `/logout` and `/status` are compared at AS2 in `tests/terminal_access.rs` and the panel tests under `src/adapters/input/tui/tests/`.
 - The `/model` picker and the Effort panel replay their recordings in `src/adapters/input/tui/tests/model_picker.rs` and `effort_panel.rs`. Print mode's `--model` and `--effort` are compared in `tests/print.rs`.
 - Saved credentials use DPAPI (`src/adapters/output/credentials.rs`). The history-transfer consent, the one resolver, Combos and the subscription quota are built and tested offline (`src/application/chat/tests.rs`, `src/domain/model.rs`, `tests/provider_accounts.rs`), and the three-prompt route was run live against a local server (`tests/terminal_live.rs`).
-- Ryuzi accepts `availableModels`, `maxEffortLevel`, `alwaysThinkingEnabled`, `forceLoginMethod` and the other F04 settings as known keys only, parses `--thinking`, `--fast-mode` and `--enable-auth-status` without an effect, and reads none of the cloud-platform variables.
+- Ryuzi accepts `availableModels`, `maxEffortLevel`, `alwaysThinkingEnabled`, `forceLoginMethod` and the other F04 settings as known keys only, knows `--thinking`, `--max-thinking-tokens`, `--fast-mode` and `--enable-auth-status` only to refuse an invocation that uses them (`ryuzi: unsupported invocation`), and reads none of the cloud-platform variables.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
 
 ## Constraints
@@ -145,7 +148,7 @@ The survey of 2026-12-17 traced 57 capabilities over F04, F05 and F06 (notes in 
 - The `auth` subcommand, its subcommands and their options, and `setup-token`, are F04's. The `gateway` subcommand (running the enterprise gateway) and the `xaa` subcommand (an MCP identity provider) are not: they belong to F14 and F11.
 - Thinking mode and its budget belong to F04, beside effort, because they are request parameters of the Model; how thinking is shown (`--thinking-display`, `showThinkingSummaries`) is F05's thinking display.
 - `/status` belongs to F04, because it reports the account and the Model; the other tabs of the Settings panel (`/config`) belong to F09.
-- The vendor's plan, limit and credit commands belong to F04 (quota and usage), and are withdrawn (R43). `/privacy-settings` and `/passes` are account services of the vendor that are not access, and belong to F14.
+- The vendor's plan, limit and credit commands belong to F04 (quota and usage), and are withdrawn (R43). `/privacy-settings`, `/passes` and `/access` (the verification programs of the account) are account services of the vendor that are not access, and belong to F14.
 - Sign-in through an organization's cloud gateway belongs to F04 (R21); the gateway itself, its subcommand and its own variables (`CLAUDE_GATEWAY_*`) belong to F14.
 - Model variables of sub-agents, background classifiers, workflows and auto mode (`CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_BG_CLASSIFIER_MODEL`, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL`, `CLAUDE_CODE_AUTO_MODE_MODEL` and the like) belong to the families of those features (F12, F08).
 
@@ -162,7 +165,7 @@ The survey of 2026-12-17 traced 57 capabilities over F04, F05 and F06 (notes in 
 - An option Ryuzi parses without an effect is refused with `ryuzi: unsupported invocation` and exit 1 until its row is delivered (f01/R9 owns the parse).
 - A credential, a key fragment or an account's internal ID never appears on a screen, in a log, in a Session record or in an export (product-parity, "Data, recovery and trust").
 - Login and catalog discovery send no Session content; a cancelled selection and a confirmation alone send no history (R46, R50).
-- A Provider that is not one of Ryuzi's own Providers but that the reference supports (the cloud platforms of R17 and R18) stays `in` until a decision withdraws it; the ledger records it as `unmeasured`.
+- A Provider that is not one of Ryuzi's own Providers but that the reference supports (the cloud platforms of R17 and R18) stays `in` until a decision withdraws it (D3); the ledger records it as `unmeasured`.
 
 ## Testing decisions
 
@@ -180,16 +183,17 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 |---|---|---|---|---|
 | D1 | The rows that exist only for Provider-agnostic access (R46 to R53) are `own` rows of this family, each citing the ADR that allows it | `own` rows here; ADRs only | `own` rows here | agent's call |
 | D2 | The `auth` rows, the Login panel, `/logout`, `/status`, `--model`, `ANTHROPIC_MODEL` and `/model` carry `Deviates:`, because Ryuzi serves several Providers there (ADR 0014, ADR 0018, ADR 0035, ADR 0036, ADR 0061) | mark them; leave `in` | mark them | agent's call |
-| D3 | The cloud platforms (R17, R18) are `in`: no ADR or decision row withdraws them, and product-parity/D3 follows the reference. Whether Ryuzi's Provider-agnostic access replaces them is left to the owner, who can withdraw the rows with a new decision | `in` until withdrawn; withdrawn as `not-copied` without a source | `in` until withdrawn | agent's call |
+| D3 | The cloud platforms (R17, R18: Bedrock, Bedrock Mantle, Anthropic on AWS, Vertex AI, Anthropic on Google Cloud and Foundry) are `in`. Under product-parity/D1, D3 and D4 they are capabilities of the reference that a user can reach, and no ADR or owner ruling withdraws or defers them: a search of `docs/adr` and `docs/plans` on 2026-12-18 found only ADR 0003, which quotes the reference's `--bare` help, and the compatibility register, which lists `/setup-bedrock` and `/setup-vertex` as hidden. A later ruling that withdraws them amends this row | `in` until withdrawn; withdrawn as `not-copied` without a source | `in` until withdrawn | orchestrator, under the owner's delegation (2026-12-18) |
 | D4 | Host-supplied credentials (R19), gateway sign-in (R21) and the signed Model catalog document (R31) are `deferred: server and web-app phase` under product-parity/D5 and product-parity/D19 | deferred; in; not-copied | deferred | agent's call |
-| D5 | The vendor's plan and limit commands (R43) and the advisor tool (R44) are `not-copied: vendor-hosted` under ADR 0038, which reports them unavailable | not-copied; deferred | not-copied | agent's call |
+| D5 | The vendor's plan and limit commands (R43) and the advisor tool (R44) are `not-copied: vendor-hosted` under ADR 0038, which reports hidden built-ins that serve the vendor's hosted service unavailable | not-copied; deferred | not-copied | agent's call |
 | D6 | The vendor's own sign-in endpoints (R45) are `not-copied: identity` under ADR 0014, because Ryuzi's sign-in flows are its own | not-copied; in | not-copied | agent's call |
 | D7 | Thinking mode and its budget (R38) and fast mode (R39) belong to F04 beside effort; the thinking display stays with F05 | F04; F05 | F04 | agent's call |
 | D8 | `/status` belongs to F04 because it reports the account and the Model; `/config` stays with F09 | F04; F09 | F04 | agent's call |
-| D9 | `/privacy-settings` and `/passes` belong to F14 (account services of the vendor that are not access); the plan, limit and credit commands belong to F04 (quota and usage) | split; all to F04; all to F14 | split | agent's call |
+| D9 | `/privacy-settings`, `/passes` and `/access` belong to F14 (account services of the vendor that are not access); the plan, limit and credit commands belong to F04 (quota and usage) | split; all to F04; all to F14 | split | agent's call |
 | D10 | Gateway sign-in (R21) belongs to F04; the gateway, its subcommand and `CLAUDE_GATEWAY_*` belong to F14 | split; all to F14 | split | agent's call |
 | D11 | The env-var items of F04 are the names of the two env-var searches that name a credential, sign-in, a cloud platform's credential chain, a Model, effort, thinking, fast mode, betas or headers, read one by one; names of other features that merely contain such a word are left to their families (research/surface.md, Completeness) | this reading; every name of the searches | this reading | agent's call |
 | D12 | The Model-access fallback (R29) belongs to F04 (Model selection); the overload fallback (`--fallback-model`) stays with F05 | split; all to F05 | split | agent's call |
+| D13 | `autoContinueAtUsageLimit` (R54) and `switchModelsOnFlag` (R55) are `in`, apart from R43: ADR 0038 covers commands, not these settings, and both act in the client of a user signed in to a Claude subscription (R47), by the reasoning of D3 | `in`; withdrawn with R43 | `in` | agent's call (R10 verification, 2026-12-18) |
 
 ## Left to the builder
 
