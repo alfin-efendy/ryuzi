@@ -262,7 +262,7 @@ impl Records {
         self.ended_now(actions);
         let model = &run.model;
         let turn = Turn {
-            stats: actions.agents.stats,
+            stats: actions.agents.stats.clone(),
             model_usage: self.accumulate(model, usage, spending),
             total: spending.total,
             session: &self.session,
@@ -806,7 +806,7 @@ impl Records {
             ("terminal_reason", string("aborted_streaming")),
             ("fast_mode_state", string("off")),
             ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
-            ("subagent_stats", subagent_stats(Default::default())),
+            ("subagent_stats", subagent_stats(&Default::default())),
             ("safety_stops", zero()),
             ("is_error", "true".to_owned()),
             ("num_turns", "2".to_owned()),

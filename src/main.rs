@@ -21,8 +21,8 @@ use adapters::output::plugins::{Added, Installed};
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
-    commands, enrollment, files, git, git_ignore, instructions, mcp, peers, plugins, process,
-    repository, settings, temporary,
+    agents, commands, enrollment, files, git, git_ignore, instructions, mcp, peers, plugins,
+    process, repository, settings, temporary,
 };
 use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
 use application::model::{ModelSources, Origin};
@@ -311,7 +311,9 @@ fn main() -> ExitCode {
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));
             }
-            let mut launch = match print::Launch::new(options, &workspace) {
+            let file_agents =
+                domain::agent::merged(agents::user(), agents::project(&workspace));
+            let mut launch = match print::Launch::new(options, file_agents, &workspace) {
                 Ok(launch) => launch,
                 Err(code) => return code,
             };

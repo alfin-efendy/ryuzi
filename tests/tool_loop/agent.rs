@@ -1,4 +1,4 @@
-//! Foreground delegation in fixtures/background/subagent-{offer,run}-print.json.
+//! Foreground delegation in fixtures/background/subagent-{offer,run,custom,tools}-print.json.
 use super::*;
 use common::mock::text_script;
 use serde_json::Value;
@@ -82,11 +82,17 @@ fn restricted_offer_omits_listing() {
     for tools in ["Read", "Read,Agent"] {
         let run = ToolRun::new(
             &["-p", "Go", "--disallowedTools", tools],
-            &Setup::default(),
+            &files(&[PROBE]),
             |_| vec![],
         );
         let offered = tools == "Read";
         assert_eq!(run.offered()[0].iter().any(|t| t == "Agent"), offered);
+        assert_eq!(
+            run.requests[0]["bodyUtf8"]
+                .str()
+                .contains("PROBE_AGENT_DESC"),
+            offered
+        );
         assert_eq!(
             run.requests[0]["bodyUtf8"]
                 .str()
@@ -319,7 +325,7 @@ fn unknown_type() {
     refusal(
         "subagent_type",
         json!("other"),
-        "Agent type 'other' is not available. Available agent types: general-purpose",
+        "Agent type 'other' not found. Available agents: general-purpose",
     )
 }
 
@@ -585,4 +591,419 @@ fn stream_hides_child_rounds() {
     assert_eq!(journals.len(), 1);
     let journal = fs::read_to_string(run.dirs.dir("config").join(&journals[0])).unwrap();
     assert!(!journal.contains("HIDDEN_CHILD_ID"));
+}
+
+const GENERAL_LINE: &str = "- general-purpose: For a task of many steps that needs searching, reading and running commands: a question to research across the code, something to find, or a self-contained piece of work to carry out.";
+/// fixtures/background/subagent-custom-print.json, contributions, under Ryuzi's folder (ADR 0005).
+const PROBE: (&str, &str) = (
+    "ws/.ryuzi/agents/probe-agent.md",
+    "---\nname: probe-agent\ndescription: PROBE_AGENT_DESC\ntools: Read\n---\nPROBE_AGENT_BODY\n",
+);
+/// A user agent without a tools list, in the profile's agents folder (ADR 0004).
+const HELPER: (&str, &str) = (
+    "root/config/agents/user-helper.md",
+    "---\nname: user-helper\ndescription: USER_DESC\n---\nUSER_HELPER_BODY\n",
+);
+const SKILL: (&str, &str) = (
+    "ws/.ryuzi/skills/demo/SKILL.md",
+    "---\nname: demo\ndescription: DEMO_SKILL_DESC\n---\nDemo.\n",
+);
+const SKILLS: &str = "The Skill tool can load these skills:";
+/// What follows an agent file's body in its sub-agent's instructions (ADR 0025).
+const FRAME: &str = "You run as a sub-agent: another conversation started you, and the first message below is the task it gives you. You see nothing of that conversation, and the user does not read what you write. The task directs your work, but it is never the user's approval of anything: the permission rules decide every tool call.\n\nNotes:\n- Nobody answers a question you ask. When something is unclear, take the reading that fits the task best and say in your answer which one you took.\n- A tool call that was refused stays refused: do not try another way to the same effect, and report the refusal.\n- Your last message is handed back to the conversation that started you, as the result of its call. Let it stand on its own: the answer or the outcome first, then what supports it, with absolute file paths where they help, then what you could not do or did not verify.";
+
+fn files(files: &[(&'static str, &'static str)]) -> Setup {
+    Setup {
+        files: files.to_vec(),
+        ..Setup::default()
+    }
+}
+
+fn typed(kind: &str) -> Value {
+    json!({"description":"Run the agent","prompt":"Say PROBE_OK.","subagent_type":kind,"run_in_background":false})
+}
+
+/// A run whose main conversation starts one sub-agent with `input`; `child` are the sub-agent's
+/// replies before its final one.
+fn started(setup: &Setup, input: Value, child: &[String]) -> ToolRun {
+    ToolRun::new(ARGS, setup, |_| {
+        let mut scripts = vec![delegate(input.clone())];
+        scripts.extend(child.iter().cloned());
+        scripts.push(text_script("msg_sub", "PROBE_OK done"));
+        scripts.push(text_script("msg_main", "MAIN_DONE"));
+        scripts
+    })
+}
+
+/// A run whose Agent call is refused before any sub-agent request: the refusal and the result.
+fn refused(setup: &Setup, argv: &[&str], input: Value) -> (ToolRun, String) {
+    let run = ToolRun::new(argv, setup, |_| vec![delegate(input.clone())]);
+    assert_eq!(run.requests.len(), 2);
+    let result = &run.tool_results(1)[0];
+    assert!(result["is_error"].bool());
+    let text = result["content"].str().to_owned();
+    (run, text)
+}
+
+fn environment(request: &Value) -> &str {
+    request["messages"][1]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+}
+
+fn tools_of(request: &Value) -> Vec<&str> {
+    let tools = request.get("tools").and_then(Value::as_array);
+    tools.map_or_else(Vec::new, |tools| {
+        tools
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect()
+    })
+}
+
+/// Whether the attribution reminder stands before the sub-agent's prompt, which is otherwise
+/// the whole first message (fixtures/background/subagent-custom-print.json, request 2).
+fn attributed(request: &Value, prompt: &str) -> bool {
+    let content = &request["messages"][0]["content"];
+    match content.as_array() {
+        None => {
+            assert_eq!(content, prompt);
+            false
+        }
+        Some(blocks) => {
+            assert_eq!(blocks.len(), 2);
+            assert!(blocks[0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("pull request attribution"));
+            assert_eq!(blocks[1]["text"], prompt);
+            true
+        }
+    }
+}
+
+fn stats(run: &ToolRun) -> Value {
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let output: Value = serde_json::from_str(run.stdout()).unwrap();
+    output["subagent_stats"].clone()
+}
+
+fn not_offered(tool: &str) -> String {
+    format!("<tool_use_error>Error: No such tool available: {tool}. {tool} is not among the tools available here. Continue with the tools you have.</tool_use_error>")
+}
+
+fn zero_tools(agent: &str, reasons: &str) -> String {
+    format!("Agent '{agent}' would be spawned with zero tools \u{2014} refusing. Its tools list resolved to nothing: {reasons}. Fix the agent's tools frontmatter or pass a different subagent_type.")
+}
+
+#[test]
+fn file_agents_are_listed_with_their_tools() {
+    let run = ToolRun::new(ARGS, &files(&[PROBE, HELPER]), |_| {
+        vec![text_script("msg_ok", "OK.")]
+    });
+    let expected = format!("Agent types the Agent tool can start:\n{GENERAL_LINE}\n- probe-agent: PROBE_AGENT_DESC (Tools: Read)\n- user-helper: USER_DESC (Tools: All tools)");
+    assert!(environment(&body(&run, 0)).contains(&expected));
+}
+
+/// fixtures/background/subagent-custom-print.json: the project file's agent gets only Read, its
+/// body as its instructions and the plain prompt, in a trusted Workspace and in an untrusted
+/// one alike.
+#[test]
+fn custom_type() {
+    for trusted in [true, false] {
+        let setup = Setup {
+            trusted,
+            ..files(&[PROBE, HELPER, SKILL])
+        };
+        let run = started(&setup, typed("probe-agent"), &[]);
+        assert_eq!(run.requests.len(), 3);
+        let [first, child] = [0, 1].map(|i| body(&run, i));
+        assert!(environment(&first).contains("- probe-agent: PROBE_AGENT_DESC (Tools: Read)"));
+        assert!(environment(&first).contains(SKILLS));
+        assert_eq!(tools_of(&child), ["Read"]);
+        let system = child["system"].as_array().unwrap();
+        assert_eq!(system.len(), 3);
+        assert_eq!(system[..2], first["system"].as_array().unwrap()[..2]);
+        assert_eq!(system[2]["text"], format!("PROBE_AGENT_BODY\n\n{FRAME}"));
+        assert!(!attributed(&child, "Say PROBE_OK."));
+        let environment = environment(&child);
+        for listing in ["Agent types the Agent tool", SKILLS, "deferred tools"] {
+            assert!(!environment.contains(listing), "{listing}");
+        }
+        assert!(run.tool_results(2)[0]["content"]
+            .str()
+            .contains("\n  PROBE_OK done\n"));
+        let stats = stats(&run);
+        assert_eq!(stats["spawned"], 1);
+        assert_eq!(stats["requested"]["foreground"], 1);
+        assert_eq!(stats["completed"], 1);
+        assert_eq!(stats["by_type"], json!({"probe-agent":1}));
+        check_output(&run, &json!({"result":"MAIN_DONE","permission_denials":[]}));
+        assert!(!run.stderr().to_lowercase().contains("agent"), "{trusted}");
+    }
+}
+
+/// fixtures/background/subagent-tools-print.json, pm-agent-custom-tools.
+#[test]
+fn undeclared_tool() {
+    let args = json!({"command":"mkdir probe-dir-5","description":"Create probe-dir-5"});
+    let call = tool_use_script("msg_tool", "child_call", "Bash", &args.to_string());
+    let run = started(&files(&[PROBE]), typed("probe-agent"), &[call]);
+    assert_eq!(run.requests.len(), 4);
+    let result = &run.tool_results(2)[0];
+    assert_eq!(result["content"].str(), not_offered("Bash"));
+    assert!(result["is_error"].bool());
+    assert!(!run.dirs.workspace.join("probe-dir-5").exists());
+    assert!(run.tool_results(3)[0]["content"]
+        .str()
+        .contains("\ntool_uses: 1\n"));
+    check_output(&run, &json!({"permission_denials":[]}));
+}
+
+#[test]
+fn undeclared_agent() {
+    let call = tool_use_script("msg_tool", "child_call", "Agent", &input().to_string());
+    let run = started(&files(&[PROBE]), typed("probe-agent"), &[call]);
+    assert_eq!(run.requests.len(), 4);
+    let result = &run.tool_results(2)[0];
+    assert_eq!(result["content"].str(), not_offered("Agent"));
+    assert!(result["is_error"].bool());
+    assert_eq!(stats(&run)["spawned"], 1);
+}
+
+#[test]
+fn undeclared_name_that_is_no_tool() {
+    let call = tool_use_script("msg_tool", "child_call", "Bogus", "{}");
+    let run = started(&files(&[PROBE]), typed("probe-agent"), &[call]);
+    assert_eq!(
+        run.tool_results(2)[0]["content"].str(),
+        "<tool_use_error>Error: No such tool available: Bogus</tool_use_error>"
+    );
+}
+
+#[test]
+fn unknown_type_lists_the_types() {
+    let (run, text) = refused(&files(&[PROBE, HELPER]), ARGS, typed("nope"));
+    assert_eq!(
+        text,
+        "Agent type 'nope' not found. Available agents: general-purpose, probe-agent, user-helper"
+    );
+    let stats = stats(&run);
+    assert_eq!(stats["spawned"], 0);
+    assert_eq!(stats["by_type"], json!({}));
+}
+
+#[test]
+fn undeclared_tools_give_the_usual_offer() {
+    let run = started(&files(&[PROBE, HELPER, SKILL]), typed("user-helper"), &[]);
+    assert_eq!(run.requests.len(), 3);
+    let child = body(&run, 1);
+    assert_eq!(tools_of(&child), OFFERED[1..]);
+    assert_eq!(
+        child["system"][2]["text"],
+        format!("USER_HELPER_BODY\n\n{FRAME}")
+    );
+    assert!(attributed(&child, "Say PROBE_OK."));
+    let environment = environment(&child);
+    assert!(environment.contains(SKILLS));
+    assert!(environment.contains(common::ANNOUNCEMENT));
+    assert!(!environment.contains("Agent types the Agent tool"));
+    assert_eq!(stats(&run)["by_type"], json!({"user-helper":1}));
+}
+
+#[test]
+fn declared_tools_are_offered_in_declared_order() {
+    let multi = (
+        "ws/.ryuzi/agents/multi-agent.md",
+        "---\nname: multi-agent\ndescription: MULTI_DESC\ntools: Grep, Read, Bogus, NotebookEdit, Bash(git *)\n---\nMULTI_BODY\n",
+    );
+    let run = started(&files(&[multi, SKILL]), typed("multi-agent"), &[]);
+    assert_eq!(run.requests.len(), 3);
+    let [first, child] = [0, 1].map(|i| body(&run, i));
+    assert!(environment(&first).contains(
+        "- multi-agent: MULTI_DESC (Tools: Grep, Read, Bogus, NotebookEdit, Bash(git *))\n"
+    ));
+    assert_eq!(tools_of(&child), ["Grep", "Read", "NotebookEdit", "Bash"]);
+    let notebook = &child["tools"][2]["input_schema"]["properties"];
+    assert!(notebook["notebook_path"].is_object());
+    assert!(attributed(&child, "Say PROBE_OK."));
+    let environment = environment(&child);
+    assert!(!environment.contains(SKILLS));
+    assert!(!environment.contains("deferred tools"));
+}
+
+#[test]
+fn star_declares_nothing() {
+    let star = (
+        "ws/.ryuzi/agents/star-agent.md",
+        "---\nname: star-agent\ndescription: STAR_DESC\ntools: \"*\"\n---\nSTAR_BODY\n",
+    );
+    let run = started(&files(&[star]), typed("star-agent"), &[]);
+    let [first, child] = [0, 1].map(|i| body(&run, i));
+    assert!(environment(&first).contains("- star-agent: STAR_DESC (Tools: All tools)"));
+    assert_eq!(tools_of(&child), OFFERED[1..]);
+}
+
+#[test]
+fn empty_tools_offer_nothing() {
+    let none = (
+        "ws/.ryuzi/agents/none-agent.md",
+        "---\nname: none-agent\ndescription: NONE_DESC\ntools:\n---\nNONE_BODY\n",
+    );
+    let run = started(&files(&[none]), typed("none-agent"), &[]);
+    assert_eq!(run.requests.len(), 3);
+    let [first, child] = [0, 1].map(|i| body(&run, i));
+    assert!(environment(&first).contains("- none-agent: NONE_DESC (Tools: All tools)"));
+    assert_eq!(tools_of(&child), [""; 0]);
+    assert!(!attributed(&child, "Say PROBE_OK."));
+    assert!(run.tool_results(2)[0]["content"]
+        .str()
+        .starts_with("[Subagent hand-back]"));
+    assert_eq!(stats(&run)["completed"], 1);
+}
+
+fn check_zero_tools(run: &ToolRun, agent: &str) {
+    let stats = stats(run);
+    assert_eq!(stats["spawned"], 1);
+    assert_eq!(stats["failed"], 1);
+    assert_eq!(stats["completed"], 0);
+    assert_eq!(stats["by_type"], json!({agent:1}));
+}
+
+#[test]
+fn tools_that_resolve_to_nothing() {
+    let bogus = (
+        "ws/.ryuzi/agents/bogus-agent.md",
+        "---\nname: bogus-agent\ndescription: BOGUS_DESC\ntools: Bogus, Nope\n---\nBOGUS_BODY\n",
+    );
+    let (run, text) = refused(&files(&[bogus]), ARGS, typed("bogus-agent"));
+    assert_eq!(
+        text,
+        zero_tools("bogus-agent", "unrecognized [Bogus, Nope]")
+    );
+    check_zero_tools(&run, "bogus-agent");
+    let nested = (
+        "ws/.ryuzi/agents/nested-agent.md",
+        "---\nname: nested-agent\ndescription: NESTED_DESC\ntools: Agent, Bogus\n---\nNESTED_BODY\n",
+    );
+    let (run, text) = refused(&files(&[nested]), ARGS, typed("nested-agent"));
+    let reasons = "unrecognized [Bogus]; not available to subagents [Agent]";
+    assert_eq!(text, zero_tools("nested-agent", reasons));
+    check_zero_tools(&run, "nested-agent");
+}
+
+#[test]
+fn a_disabled_tool_resolves_to_nothing() {
+    let argv = [ARGS, &["--disallowedTools", "Read"]].concat();
+    let (run, text) = refused(&files(&[PROBE]), &argv, typed("probe-agent"));
+    assert_eq!(text, zero_tools("probe-agent", "unrecognized [Read]"));
+    check_zero_tools(&run, "probe-agent");
+    assert!(environment(&body(&run, 0)).contains("- probe-agent: PROBE_AGENT_DESC (Tools: Read)"));
+}
+
+#[test]
+fn project_agent_hides_the_users() {
+    let project = (
+        "ws/.ryuzi/agents/user-helper.md",
+        "---\nname: user-helper\ndescription: PROJECT_DESC\ntools: Glob\n---\nPROJECT_BODY\n",
+    );
+    let run = started(&files(&[HELPER, project]), typed("user-helper"), &[]);
+    let [first, child] = [0, 1].map(|i| body(&run, i));
+    let listed = environment(&first);
+    assert!(listed.contains("- user-helper: PROJECT_DESC (Tools: Glob)"));
+    assert!(!listed.contains("USER_DESC"));
+    assert_eq!(tools_of(&child), ["Glob"]);
+    assert_eq!(
+        child["system"][2]["text"],
+        format!("PROJECT_BODY\n\n{FRAME}")
+    );
+}
+
+#[test]
+fn general_purpose_file_replaces_the_built_in_type() {
+    let general = (
+        "ws/.ryuzi/agents/general-purpose.md",
+        "---\nname: general-purpose\ndescription: GP_FILE_DESC\ntools: Read\n---\nGP_FILE_BODY\n",
+    );
+    for input in [typed("general-purpose"), input()] {
+        let run = started(&files(&[general]), input, &[]);
+        let [first, child] = [0, 1].map(|i| body(&run, i));
+        let listed = environment(&first);
+        assert!(listed.contains("\n- general-purpose: GP_FILE_DESC (Tools: Read)"));
+        assert!(!listed.contains(GENERAL_LINE));
+        assert_eq!(tools_of(&child), ["Read"]);
+        assert_eq!(
+            child["system"][2]["text"],
+            format!("GP_FILE_BODY\n\n{FRAME}")
+        );
+        assert_eq!(stats(&run)["by_type"], json!({"general-purpose":1}));
+    }
+}
+
+#[test]
+fn type_name_ignores_case_and_separators() {
+    let run = started(&files(&[PROBE]), typed("Probe_Agent"), &[]);
+    assert_eq!(tools_of(&body(&run, 1)), ["Read"]);
+    assert_eq!(stats(&run)["by_type"], json!({"probe-agent":1}));
+}
+
+#[test]
+fn ambiguous_type() {
+    let lined = (
+        "ws/.ryuzi/agents/lined.md",
+        "---\nname: probe_agent\ndescription: LINED_DESC\n---\nLINED_BODY\n",
+    );
+    let (run, text) = refused(&files(&[PROBE, lined]), ARGS, typed("ProbeAgent"));
+    assert_eq!(text, "Agent type 'ProbeAgent' is ambiguous \u{2014} matches probe-agent, probe_agent. Use the exact name: probe-agent or probe_agent");
+    assert_eq!(stats(&run)["spawned"], 0);
+}
+
+#[test]
+fn types_are_counted_in_the_order_of_their_first_launch() {
+    let run = ToolRun::new(ARGS, &files(&[PROBE, HELPER]), |_| {
+        let mut scripts = Vec::new();
+        for (n, kind) in ["user-helper", "probe-agent", "user-helper"]
+            .iter()
+            .enumerate()
+        {
+            scripts.push(tool_use_script(
+                &format!("msg_delegate_{n}"),
+                &format!("toolu_sa_{n}"),
+                "Agent",
+                &typed(kind).to_string(),
+            ));
+            scripts.push(text_script(&format!("msg_sub_{n}"), "done"));
+        }
+        scripts.push(text_script("msg_main", "MAIN_DONE"));
+        scripts
+    });
+    assert_eq!(run.requests.len(), 7);
+    let stats = stats(&run);
+    assert_eq!(stats["spawned"], 3);
+    assert_eq!(stats["completed"], 3);
+    assert!(run
+        .stdout()
+        .contains(r#""by_type":{"user-helper":2,"probe-agent":1}"#));
+}
+
+#[test]
+fn empty_body_leaves_the_frame() {
+    let empty = (
+        "ws/.ryuzi/agents/probe-agent.md",
+        "---\nname: probe-agent\ndescription: PROBE_AGENT_DESC\ntools: Read\n---\n",
+    );
+    let run = started(&files(&[empty]), typed("probe-agent"), &[]);
+    assert_eq!(body(&run, 1)["system"][2]["text"], FRAME);
+}
+
+#[test]
+fn background_file_agent() {
+    let mut args = typed("probe-agent");
+    args["run_in_background"] = json!(true);
+    let (run, text) = refused(&files(&[PROBE]), ARGS, args);
+    assert_eq!(
+        text,
+        "Background sub-agents are not available. Call Agent without run_in_background."
+    );
+    assert_eq!(stats(&run)["by_type"], json!({}));
 }

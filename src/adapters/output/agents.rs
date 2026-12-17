@@ -2,7 +2,8 @@
 //! `.ryuzi/agents` in the Workspace and each folder above it up to the repository root
 //! (ADR 0005), read as the comparator reads its own agent folders
 //! (fixtures/discovery/agent-mentions-120x40.json). A file whose front matter lacks a name or a
-//! description holds no agent.
+//! description holds no agent. Print mode's Agent tool starts these agents
+//! (fixtures/background/subagent-custom-print.json).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -47,7 +48,8 @@ pub(super) fn read_folder(folder: &Path, source: Source) -> Vec<Agent> {
 }
 
 /// The instructions start at offset zero of the system block and lose the final newline
-/// (fixtures/background/subagent-custom-print.json, request 2).
+/// (fixtures/background/subagent-custom-print.json, request 2). A tools list that holds `*`
+/// declares nothing: the agent keeps every tool.
 fn agent(text: &str, source: Source) -> Option<Agent> {
     let text = text.replace("\r\n", "\n");
     let front = front_matter::parse(&text);
@@ -56,7 +58,10 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
         name: field("name")?.to_owned(),
         description: field("description")?.to_owned(),
         instructions: front.body.trim().to_owned(),
-        tools: front.tool_list("tools"),
+        tools: match front.lists("tools", "*") {
+            true => None,
+            false => front.tool_list("tools"),
+        },
         source,
     })
 }
@@ -115,6 +120,14 @@ mod tests {
     fn tools_in_a_yaml_list_keep_their_order() {
         assert_eq!(tools("\n  - Read\n  - 'Grep'").unwrap(), ["Read", "Grep"]);
         assert_eq!(tools(" [Read, Grep]").unwrap(), ["Read", "Grep"]);
+    }
+
+    #[test]
+    fn a_star_among_the_tools_leaves_the_agent_unrestricted() {
+        for value in [" \"*\"", " Read, \"*\"", "\n  - Read\n  - '*'"] {
+            assert_eq!(tools(value), None, "{value:?}");
+        }
+        assert_eq!(tools(" Bash(git *)").unwrap(), ["Bash(git *)"]);
     }
 
     #[test]

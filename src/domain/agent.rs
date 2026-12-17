@@ -1,6 +1,7 @@
-//! The agents a mention can name: the user's and the project's own, each with a name and a
-//! description, as the comparator loads its agent files (fixtures/discovery/
-//! agent-mentions-120x40.json). Ryuzi's built-in agents wait for M6.
+//! The agents a mention can name and print mode's Agent tool can start: the user's and the
+//! project's own, each with a name and a description, as the comparator loads its agent files
+//! (fixtures/discovery/agent-mentions-120x40.json, fixtures/background/
+//! subagent-custom-print.json).
 
 use std::collections::HashSet;
 
@@ -26,6 +27,26 @@ impl Agent {
     pub fn label(&self) -> String {
         format!("{} (agent)", self.name)
     }
+
+    /// The tools the list of agent types names for the agent: its declared entries as written,
+    /// names that are no tool included, and `All tools` without a declaration or with an empty
+    /// one (fixtures/background/subagent-custom-print.json, entry; the empty list by static
+    /// reading of the comparator's bundle, chunk-1ptnbpd3.js).
+    pub fn tools_text(&self) -> String {
+        match self.tools.as_deref() {
+            None | Some([]) => "All tools".to_owned(),
+            Some(tools) => tools.join(", "),
+        }
+    }
+}
+
+/// A name as an agent type is looked up when no type has exactly that name: in lower case,
+/// without whitespace, underscores and dashes, so that `Probe_Agent` finds `probe-agent`.
+pub fn normalized(name: &str) -> String {
+    name.chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '_' | '-' | '\u{2010}'..='\u{2015}'))
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// The agents a launch offers: the project's, and the user's whose name no project agent has,
@@ -72,5 +93,34 @@ mod tests {
         assert_eq!(names, ["alpha", "probe-user-agent", "shared-agent", "Zeta"]);
         assert_eq!(merged[2].description, "Shared agent (project copy)");
         assert_eq!(merged[2].label(), "shared-agent (agent)");
+    }
+
+    #[test]
+    fn a_looked_up_name_ignores_case_whitespace_underscores_and_dashes() {
+        for name in [
+            "Probe_Agent",
+            "probe agent",
+            "PROBE-AGENT",
+            "probe\u{2011}agent",
+        ] {
+            assert_eq!(normalized(name), normalized("probe-agent"), "{name}");
+        }
+        assert_eq!(normalized("probe-agent"), "probeagent");
+        assert_ne!(normalized("probe.agent"), "probeagent");
+    }
+
+    #[test]
+    fn the_listed_tools_are_the_declared_entries_or_all_tools() {
+        let tools = |tools: Option<&[&str]>| {
+            let mut agent = agent("helper", "Help");
+            agent.tools = tools.map(|tools| tools.iter().map(|tool| tool.to_string()).collect());
+            agent.tools_text()
+        };
+        assert_eq!(tools(None), "All tools");
+        assert_eq!(tools(Some(&[])), "All tools");
+        assert_eq!(
+            tools(Some(&["Grep", "Bogus", "Bash(git *)"])),
+            "Grep, Bogus, Bash(git *)"
+        );
     }
 }

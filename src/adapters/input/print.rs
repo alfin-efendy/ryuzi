@@ -35,6 +35,7 @@ use crate::application::tools::{
     agent, run_with_hooks, Actions, Answer, Cancel, Effects, RecordDetail, Step, TurnRequest,
 };
 use crate::domain::action::ToolUse;
+use crate::domain::agent::Agent;
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::SourceSettings;
@@ -454,7 +455,7 @@ impl<P: FnOnce()> Configured<P> {
         } else {
             self.model.id = outgoing.request.model;
         }
-        let stats = actions.agents.stats;
+        let stats = actions.agents.stats.clone();
         match outcome {
             Ok(turn) => {
                 self.chat.finish_with(turn.messages);
@@ -576,12 +577,18 @@ fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
 /// after the usual consent checks. Fresh launches still open after configuration.
 pub struct Launch {
     pub options: PrintOptions,
+    /// The agents of the user's and the project's agent files, which the Agent tool can start.
+    agents: Vec<Agent>,
     prompts: Option<Result<Vec<String>, records::Unread>>,
     session: Option<Result<Opened, String>>,
 }
 
 impl Launch {
-    pub fn new(options: PrintOptions, workspace: &std::path::Path) -> Result<Self, ExitCode> {
+    pub fn new(
+        options: PrintOptions,
+        agents: Vec<Agent>,
+        workspace: &std::path::Path,
+    ) -> Result<Self, ExitCode> {
         if let Err(refusal) = session::check_print_ids(&options.reopen, workspace) {
             temporary::create_directory();
             let message = session::refused(&refusal);
@@ -612,6 +619,7 @@ impl Launch {
         });
         Ok(Self {
             options,
+            agents,
             prompts,
             session,
         })
@@ -653,6 +661,7 @@ pub fn run<P: FnOnce(), E: Effects>(
 ) -> ExitCode {
     let Launch {
         options,
+        agents,
         prompts,
         session,
     } = launch;
@@ -700,7 +709,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     };
     run.chat.set_session_id(&session.id);
     let reopened = &session.reopened;
-    actions.enable_agents(&context, run.max_turns);
+    actions.enable_agents(&context, agents, run.max_turns);
     actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
     actions.set_plan_profile(profile::data_dir());
     actions.reopen_tools(reopened);
@@ -1090,7 +1099,7 @@ impl<'a> Failure<'a> {
             ("terminal_reason", string("api_error")),
             ("fast_mode_state", string("off")),
             ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
-            ("subagent_stats", subagent_stats(agent::Stats::default())),
+            ("subagent_stats", subagent_stats(&agent::Stats::default())),
             ("safety_stops", zero()),
             ("is_error", "true".to_owned()),
             ("num_turns", "1".to_owned()),
@@ -1289,7 +1298,7 @@ fn blocked(
         ("permission_denials", "[]".into()),
         ("fast_mode_state", string("off")),
         ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
-        ("subagent_stats", subagent_stats(agent::Stats::default())),
+        ("subagent_stats", subagent_stats(&agent::Stats::default())),
         ("safety_stops", "0".into()),
         ("subtype", string("success")),
         ("result", string(&result)),
@@ -1517,7 +1526,7 @@ fn result(
 ) -> String {
     let reply = &turn.reply;
     let result = Turn {
-        stats: turn.stats,
+        stats: turn.stats.clone(),
         session,
         usage: &reply.usage,
         model_usage: model_usage(&reply.model, provider, &reply.usage, cost),
@@ -1546,7 +1555,7 @@ fn notification_result(
     let total = earlier.clone() + reply.usage.clone();
     let cost = spending.cost(provider, &reply.model, &total);
     let result = Turn {
-        stats: turn.stats,
+        stats: turn.stats.clone(),
         session,
         usage: &reply.usage,
         model_usage: model_usage(&reply.model, provider, &total, cost),
@@ -1673,7 +1682,7 @@ impl Turn<'_> {
         ];
         members.extend(self.origin.clone().map(|origin| ("origin", origin)));
         members.extend([
-            ("subagent_stats", subagent_stats(self.stats)),
+            ("subagent_stats", subagent_stats(&self.stats)),
             ("safety_stops", zero()),
             ("is_error", (reply.is_err() || error.is_some()).to_string()),
             ("num_turns", turns.to_string()),
@@ -1837,10 +1846,13 @@ fn model_counts(model: &str, provider: &str, usage: &Usage, cost: Option<Usd>) -
     ])
 }
 
-/// A result's subagent statistics: none.
-fn subagent_stats(stats: agent::Stats) -> String {
+/// A result's subagent statistics: the foreground launches, how they ended and their types.
+fn subagent_stats(stats: &agent::Stats) -> String {
     let zero = || "0".to_owned();
     let spawned = stats.foreground + stats.unset;
+    let by_type: Vec<(&str, String)> = (stats.by_type.iter())
+        .map(|(name, launches)| (name.as_str(), launches.to_string()))
+        .collect();
     object(&[
         ("spawned", spawned.to_string()),
         (
@@ -1861,14 +1873,7 @@ fn subagent_stats(stats: agent::Stats) -> String {
             "refused",
             object(&zeros(&["depth_limit", "concurrency_limit", "budget"])),
         ),
-        (
-            "by_type",
-            if spawned == 0 {
-                "{}".to_owned()
-            } else {
-                object(&[("general-purpose", spawned.to_string())])
-            },
-        ),
+        ("by_type", object(&by_type)),
     ])
 }
 

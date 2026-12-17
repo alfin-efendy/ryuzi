@@ -1043,6 +1043,11 @@ pub enum Folder {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Judgement {
     agents: agent::Scope,
+    /// The list of agent types a request carries while it offers the Agent tool.
+    agent_list: String,
+    /// The tools the agent file of this sub-agent declares, in declared order: it has no other
+    /// (fixtures/background/subagent-custom-print.json, request 2).
+    agent_tools: Option<Vec<&'static str>>,
     task_tools: tasks::TaskTools,
     /// The Model at launch, for model-less inventory paths; requests use their own Model.
     launch_model: Option<String>,
@@ -1182,7 +1187,8 @@ impl Judgement {
             true => self.launch_model.as_deref().unwrap_or(""),
             false => model,
         };
-        (name == agent::SPEC.name && (self.interactive || self.agents != agent::Scope::Main))
+        (self.agent_tools.as_ref()).is_some_and(|tools| !tools.contains(&name))
+            || (name == agent::SPEC.name && (self.interactive || self.agents != agent::Scope::Main))
             || (tasks::is_task(name) && !tasks::enabled_for(self.task_tools, model))
             || ((name == question::SPEC.name
                 || name == plan::SPEC.name
@@ -1203,7 +1209,7 @@ impl Judgement {
 
     pub(super) fn append_listings(&self, environment: &mut String, announcement: Option<&str>) {
         let agents = (self.places.root().is_some() && !self.disabled(agent::SPEC.name))
-            .then_some(agent::LIST);
+            .then_some(self.agent_list.as_str());
         for text in [self.skill_listing(), agents, announcement]
             .into_iter()
             .flatten()
@@ -1282,6 +1288,9 @@ impl Judgement {
                     .filter(|tool| !self.mcp_added.contains(tool.name))
                     .filter(|tool| !self.disabled_for(tool.name, model)),
             );
+        }
+        if let Some(declared) = &self.agent_tools {
+            tools.sort_by_key(|tool| declared.iter().position(|name| *name == tool.name));
         }
         tools
     }
@@ -1625,6 +1634,8 @@ impl<E: Effects> Actions<E> {
             steps: None,
             judgement: Arc::new(Mutex::new(Judgement {
                 agents: agent::Scope::Disabled,
+                agent_list: String::new(),
+                agent_tools: None,
                 task_tools: Default::default(),
                 launch_model: None,
                 task_list: Default::default(),
@@ -2648,6 +2659,11 @@ impl<E: Effects> Actions<E> {
         let name = call.name.as_str();
         let absent = matches!(&judged.agents, agent::Scope::Child(names) if !names.contains(&name));
         if absent || !self.available_in(name, &judged, model) {
+            // A tool that only the tools list of the sub-agent's agent file keeps out, Agent
+            // included (fixtures/background/subagent-tools-print.json, thirdRequestToolResult).
+            let undeclared = (judged.agent_tools.take())
+                .is_some_and(|tools| !tools.contains(&name))
+                && (name == agent::SPEC.name || self.available_in(name, &judged, model));
             let known = !absent
                 && TOOLS.iter().any(|tool| tool.name == name)
                 && (name != agent::SPEC.name || !judged.interactive)
@@ -2655,6 +2671,10 @@ impl<E: Effects> Actions<E> {
                 && (name != plan::ENTER.name || judged.interactive)
                 && !(name == "ToolSearch" && judged.discovery.disabled);
             let text = match known {
+                _ if undeclared => format!(
+                    "<tool_use_error>Error: No such tool available: {name}. {name} is not among \
+                     the tools available here. Continue with the tools you have.</tool_use_error>"
+                ),
                 true => format!(
                     "<tool_use_error>Error: No such tool available: {name}. {name} is disabled \
                      for this session, in subagents as well as here.</tool_use_error>"
@@ -6130,7 +6150,7 @@ mod tests {
         let path = Path::new(r"D:\p\ws\note.txt");
         memory.files.insert(path.into(), b"changed".to_vec());
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
-        actions.enable_agents(&Default::default(), None);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
         actions.set_shell_mode(Mode::AcceptEdits);
         actions.read.remember(path, b"original", true);
         let write = call(

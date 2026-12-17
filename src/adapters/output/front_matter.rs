@@ -36,22 +36,40 @@ impl FrontMatter<'_> {
     /// Only an absent key means no declaration. A malformed entry invalidates the whole list.
     pub fn tool_list(&self, key: &str) -> Option<Vec<String>> {
         let field = self.fields.iter().find(|field| field.key == key)?;
-        let tools: Option<Vec<String>> = if field.value.is_empty() {
-            field
-                .block
-                .iter()
-                .map(|line| tool(line.strip_prefix("- ")?))
-                .collect()
-        } else {
-            let value = field.value.trim();
-            let items = value
-                .strip_prefix('[')
-                .and_then(|s| s.strip_suffix(']'))
-                .unwrap_or(value);
-            items.split(',').map(tool).collect()
-        };
+        let tools: Option<Vec<String>> = entries(field)
+            .into_iter()
+            .map(|entry| tool(entry?))
+            .collect();
         Some(tools.unwrap_or_default())
     }
+
+    /// Whether the list under `key` holds the entry `item`, quoted or not.
+    pub fn lists(&self, key: &str, item: &str) -> bool {
+        self.fields
+            .iter()
+            .filter(|field| field.key == key)
+            .flat_map(entries)
+            .flatten()
+            .any(|entry| unquote(entry.trim()).as_deref() == Some(item))
+    }
+}
+
+/// The entries of a list as written: a block of `- ` lines, or one line of entries separated by
+/// commas, in brackets or not. A block line that is no entry gives `None`.
+fn entries<'a>(field: &'a Field<'_>) -> Vec<Option<&'a str>> {
+    if field.value.is_empty() {
+        return field
+            .block
+            .iter()
+            .map(|line| line.strip_prefix("- "))
+            .collect();
+    }
+    let value = field.value.trim();
+    let items = value
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(value);
+    items.split(',').map(Some).collect()
 }
 
 /// Keep skill rules such as Bash(mkdir *) intact. A mapping or a non-string scalar
@@ -183,6 +201,22 @@ mod tests {
         }
         let skill = parse("---\nallowed-tools: Bash(mkdir *)\n---\n");
         assert_eq!(skill.tool_list("allowed-tools").unwrap(), ["Bash(mkdir *)"]);
+        assert!(!skill.lists("allowed-tools", "*"));
+    }
+
+    #[test]
+    fn a_list_holds_an_entry_in_each_of_its_forms() {
+        for value in [
+            " \"*\"",
+            " Read, '*'",
+            " [Read, \"*\"]",
+            "\n- Read\n- \"*\"",
+        ] {
+            let text = format!("---\ntools:{value}\n---\n");
+            assert!(parse(&text).lists("tools", "*"), "{value}");
+            assert!(!parse(&text).lists("allowed-tools", "*"), "{value}");
+        }
+        assert!(!parse("---\ntools: Read, Grep\n---\n").lists("tools", "*"));
     }
 
     #[test]
