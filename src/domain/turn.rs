@@ -312,6 +312,11 @@ pub enum TurnError {
     /// The connection ended after the status line and headers, before the message started: no
     /// response content had arrived.
     Cut,
+    /// A stream stopped before completion. Only a stream with no partial output can be retried.
+    StreamStopped {
+        idle: Option<Duration>,
+        partial: Option<Box<Usage>>,
+    },
     /// The connection ended after the response started and before the message was complete; holds
     /// the usage the Provider reported and the setting that names the Provider's gateway, which
     /// the message points the user to. The Turn is not re-sent (ADR 0009).

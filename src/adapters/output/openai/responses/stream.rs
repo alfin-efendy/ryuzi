@@ -1,7 +1,7 @@
 //! Accumulate completed Responses output items in protocol order.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -93,7 +93,10 @@ impl<'a> Stream<'a> {
     }
 
     pub(super) fn has_output(&self) -> bool {
-        self.active.is_some() || !self.parts.is_empty() || !self.calls.is_empty()
+        self.active.is_some()
+            || !self.parts.is_empty()
+            || !self.calls.is_empty()
+            || !self.reasoning_encrypted.is_empty()
     }
 
     pub(super) fn apply(&mut self, data: &str, sinks: &mut Sinks<'_>) -> Result<bool, TurnError> {
@@ -442,7 +445,19 @@ impl<'a> Stream<'a> {
         }
     }
 
+    pub(super) fn stopped(mut self, idle: Option<Duration>, sinks: &mut Sinks<'_>) -> TurnError {
+        let partial = self.has_output();
+        self.end(sinks);
+        TurnError::StreamStopped {
+            idle,
+            partial: partial.then(|| Box::new(self.usage)),
+        }
+    }
+
     pub(super) fn finish(mut self, sinks: &mut Sinks<'_>) -> Result<Reply, TurnError> {
+        if self.require_completion && self.stop.is_none() {
+            return Err(self.stopped(None, sinks));
+        }
         self.end(sinks);
         let Some(first_event) = self.first_event else {
             return Err(TurnError::Cut);

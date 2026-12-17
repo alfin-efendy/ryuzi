@@ -23,6 +23,25 @@ pub(super) struct RequestRecord {
     json: Value,
 }
 
+fn incoming(reader: &mut BufReader<TcpStream>) -> RequestRecord {
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        assert_ne!(reader.read_line(&mut head).unwrap(), 0);
+    }
+    let length = head
+        .lines()
+        .find_map(|line| line.strip_prefix("Content-Length: "))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut incoming = vec![0; length];
+    reader.read_exact(&mut incoming).unwrap();
+    RequestRecord {
+        head,
+        json: serde_json::from_slice(&incoming).unwrap(),
+    }
+}
+
 pub(super) fn mock(replies: Vec<(&str, String)>) -> (Endpoint, JoinHandle<Vec<RequestRecord>>) {
     let replies: Vec<_> = replies
         .into_iter()
@@ -36,21 +55,16 @@ pub(super) fn mock(replies: Vec<(&str, String)>) -> (Endpoint, JoinHandle<Vec<Re
             let (socket, _) = listener.accept().unwrap();
             socket.set_read_timeout(Some(TIMEOUT)).unwrap();
             let mut reader = BufReader::new(socket);
-            let mut head = String::new();
-            loop {
-                assert_ne!(reader.read_line(&mut head).unwrap(), 0);
-                if head.ends_with("\r\n\r\n") { break; }
+            let record = incoming(&mut reader);
+            if status.is_empty() {
+                return record; // Close before the response head.
             }
-            let length = head.lines().find_map(|line| line.strip_prefix("Content-Length: "))
-                .unwrap().parse().unwrap();
-            let mut incoming = vec![0; length];
-            reader.read_exact(&mut incoming).unwrap();
             let content_type = if status.starts_with("200 OK") { "text/event-stream" } else { "application/json" };
             write!(reader.get_mut(),
                 "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nX-Request-Id: fixture-id\r\nX-Should-Retry: true\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
             ).unwrap();
-            RequestRecord { head, json: serde_json::from_slice(&incoming).unwrap() }
+            record
         }).collect()
     });
     (endpoint, worker)
@@ -282,7 +296,7 @@ fn opencode_free_429_explicit_refusal_overrides_the_retry_header() {
 }
 
 /// The free lane refuses `stream: false`, so even the retry engine's unstreamed
-/// last resort goes out streamed on Zen (Codex keeps refusing it locally).
+/// last resort goes out streamed on Zen.
 #[test]
 fn zen_unstreamed_exchange_still_streams() {
     let (endpoint, worker) = mock(vec![sse(&[final_text("OK")])]);
@@ -302,6 +316,7 @@ fn zen_unstreamed_exchange_still_streams() {
         Streaming::Off,
         &mut sinks,
         &interrupt,
+        &mut retry::Policy::Standard,
     )
     .unwrap();
     assert_eq!(reply.text, "OK");
@@ -564,6 +579,248 @@ fn codex_transient_stream_errors_are_retryable_only_before_output() {
     }}})
     .to_string();
     assert!(transient_codex_error(&terminal, access, false).is_none());
+}
+
+#[test]
+fn codex_silent_stream_closes_on_idle_or_interrupt() {
+    for cancel in [false, true] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let endpoint =
+            Endpoint::parse(&format!("http://{}/v1", listener.local_addr().unwrap())).unwrap();
+        let stop = Interrupt::default().for_turn(Some(Arc::new(RequestTurn::new("fake".into()))));
+        let signal = stop.clone();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut reader = BufReader::new(socket);
+            incoming(&mut reader);
+            reader
+                .get_mut()
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n")
+                .unwrap();
+            if cancel {
+                thread::sleep(Duration::from_millis(50));
+                signal.set();
+            }
+            // Winsock may report a reset when the pending read is cancelled.
+            match reader.read(&mut [0]) {
+                Ok(0) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {}
+                _ => panic!("expected the client to close the silent stream"),
+            }
+        });
+        let key = Credential::api_key(TOKEN);
+        let start = Instant::now();
+        let mut policy = retry::Policy::Standard;
+        let result = exchange(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(&key, None),
+            },
+            &request(),
+            None,
+            Streaming::On,
+            &mut Sinks {
+                delta: &mut |_| {},
+                event: &mut |_| {},
+            },
+            &stop,
+            &mut policy,
+        );
+        if cancel {
+            assert!(matches!(result, Err(TurnError::Interrupted)));
+            assert!(start.elapsed() < CODEX_STREAM_IDLE);
+        } else {
+            assert!(matches!(
+                result,
+                Err(TurnError::StreamStopped {
+                    idle: Some(CODEX_STREAM_IDLE),
+                    partial: None
+                })
+            ));
+            assert!(start.elapsed() >= CODEX_STREAM_IDLE);
+        }
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn codex_bytes_within_an_event_restart_the_idle_wait() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let endpoint =
+        Endpoint::parse(&format!("http://{}/v1", listener.local_addr().unwrap())).unwrap();
+    let server = thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(socket);
+        incoming(&mut reader);
+        let socket = reader.get_mut();
+        socket.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+        let gap = CODEX_STREAM_IDLE * 3 / 5;
+        thread::sleep(gap);
+        socket.write_all(b"data: ").unwrap();
+        thread::sleep(gap);
+        write!(socket, "{}\n\n", final_text("OK")).unwrap();
+    });
+    let key = Credential::api_key(TOKEN);
+    let result = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        &mut |_| {},
+        &mut |event| assert!(!matches!(event, Event::Retry(_))),
+        &Interrupt::default(),
+    );
+    assert!(matches!(result, Ok(reply) if reply.text == "OK"));
+    server.join().unwrap();
+}
+
+#[test]
+fn codex_interrupt_ends_a_server_wait_before_resend() {
+    let (endpoint, worker) = mock(vec![("503 Busy\r\nRetry-After: 60", "{}".into())]);
+    let key = Credential::api_key(TOKEN);
+    let stop = Interrupt::default();
+    let start = Instant::now();
+    let result = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        &mut |_| {},
+        &mut |event| {
+            if let Event::Retry(wait) = event {
+                assert_eq!((wait.attempt, wait.max_retries), (1, 4));
+                assert!(wait.delay >= Duration::from_secs(60));
+                let signal = stop.clone();
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(30));
+                    signal.set();
+                });
+            }
+        },
+        &stop,
+    );
+    assert!(matches!(result, Err(TurnError::Interrupted)));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert_eq!(worker.join().unwrap().len(), 1);
+}
+
+#[test]
+fn codex_stops_after_five_requests_or_six_empty_streams() {
+    for (reply, max) in [(("", String::new()), 4), (sse(&[]), 5)] {
+        let (endpoint, worker) = mock(vec![reply; max + 1]);
+        let key = Credential::api_key(TOKEN);
+        let stop = Interrupt::default().for_turn(Some(Arc::new(RequestTurn::new("fake".into()))));
+        let mut waits = Vec::new();
+        let mut deadlines = Vec::new();
+        let result = attempts(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(&key, None),
+            },
+            &request(),
+            None,
+            &mut Sinks {
+                delta: &mut |_| {},
+                event: &mut |event| {
+                    if let Event::Retry(wait) = event {
+                        waits.push((wait.attempt, wait.max_retries));
+                    }
+                },
+            },
+            &stop,
+            |due| {
+                deadlines.push(due);
+                false
+            },
+        );
+        if max == 4 {
+            assert!(matches!(result, Err(TurnError::Unreachable(_))));
+        } else {
+            assert!(matches!(
+                result,
+                Err(TurnError::StreamStopped {
+                    idle: None,
+                    partial: None
+                })
+            ));
+        }
+        assert_eq!(deadlines.len(), max);
+        let expected: Vec<_> = (1..=max as u32).map(|n| (n, max as u32)).collect();
+        assert_eq!(waits, expected);
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), max + 1);
+        assert!(requests.iter().all(|r| r.json["stream"] == true));
+    }
+}
+
+#[test]
+fn codex_partial_output_is_never_replayed_or_published_as_a_call() {
+    for part in [
+        json!({"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"hi"}),
+        json!({"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"delta":"hi"}),
+        json!({"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","encrypted_content":"fake"}}),
+        json!({"type":"response.output_item.added","output_index":0,"item":{"type":"function_call"}}),
+        json!({"type":"response.function_call_arguments.delta","output_index":0,"delta":"{"}),
+    ] {
+        let (endpoint, worker) = mock(vec![sse(&[part])]);
+        let key = Credential::api_key(TOKEN);
+        let result = send_to(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(&key, None),
+            },
+            &request(),
+            &mut |delta| {
+                assert!(!matches!(
+                    delta,
+                    Delta::Resent | Delta::Retry(_) | Delta::ToolUse(_)
+                ))
+            },
+            &mut |event| assert!(!matches!(event, Event::Retry(_))),
+            &Interrupt::default(),
+        );
+        assert!(matches!(
+            result,
+            Err(TurnError::StreamStopped {
+                idle: None,
+                partial: Some(_)
+            })
+        ));
+        assert_eq!(worker.join().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn codex_retries_metadata_and_a_sentinel_until_completion() {
+    let (endpoint, worker) = mock(vec![
+        sse(&[json!({"type":"response.created","response":{}})]),
+        ("200 OK", "data: [DONE]\n\n".into()),
+        sse(&[final_text("OK")]),
+    ]);
+    let key = Credential::api_key(TOKEN);
+    let mut notices = Vec::new();
+    let reply = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        &mut |_| {},
+        &mut |event| {
+            if let Event::Retry(wait) = event {
+                notices.push((wait.attempt, wait.max_retries));
+            }
+        },
+        &Interrupt::default(),
+    );
+    assert!(matches!(reply, Ok(reply) if reply.text == "OK"));
+    assert_eq!(notices, [(1, 5), (2, 5)]);
+    assert_eq!(worker.join().unwrap().len(), 3);
 }
 
 #[test]

@@ -9,6 +9,8 @@ use super::turn::{is_whitespace, TurnError};
 /// How many times a request is sent again before the Turn gives up: 11 attempts in all
 /// (fixtures/print/invalid-key-401.json).
 pub const MAX_RETRIES: u32 = 10;
+const CODEX_REQUEST_RETRIES: u32 = 4;
+const CODEX_STREAM_RETRIES: u32 = 5;
 /// The backoff before retry n is min(500 ms × 2^(n−1), 32000 ms), plus up to a quarter of it
 /// (fixtures/print/retry-before-stream.json).
 const BASE_MS: f64 = 500.0;
@@ -40,7 +42,11 @@ pub struct Retrying {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decision {
     /// Send the request again after `delay`; `attempt` counts the retries from 1.
-    Retry { attempt: u32, delay: Duration },
+    Retry {
+        attempt: u32,
+        max_retries: u32,
+        delay: Duration,
+    },
     /// Send it once more without streaming: every streaming attempt was cut after its status line
     /// (fixtures/print/connection-reset-after-response-start.json, nonStreamingFallback).
     Unstreamed,
@@ -48,10 +54,21 @@ pub enum Decision {
     Stop(TurnError),
 }
 
+/// Codex counts failures before and after a successful response head separately.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Policy {
+    #[default]
+    Standard,
+    CodexRequest,
+    CodexStream,
+}
+
 /// The retries a request has had so far.
 #[derive(Debug, Default)]
 pub struct Retries {
+    pub policy: Policy,
     made: u32,
+    streams: u32,
     /// Overloaded answers in a row.
     overloaded: u32,
 }
@@ -76,14 +93,25 @@ impl Retries {
         if !retried(&error) {
             return Decision::Stop(error);
         }
-        if self.made >= MAX_RETRIES {
+        let (made, max_retries) = match self.policy {
+            Policy::Standard => (&mut self.made, MAX_RETRIES),
+            Policy::CodexRequest => (&mut self.made, CODEX_REQUEST_RETRIES),
+            Policy::CodexStream => (&mut self.streams, CODEX_STREAM_RETRIES),
+        };
+        if *made >= max_retries {
             return match error {
-                TurnError::Cut => Decision::Unstreamed,
+                TurnError::Cut if self.policy == Policy::Standard => Decision::Unstreamed,
                 error => Decision::Stop(error),
             };
         }
-        let attempt = self.made + 1;
-        let backoff = backoff(attempt, random());
+        let attempt = *made + 1;
+        let backoff = match self.policy {
+            Policy::Standard => backoff(attempt, random()),
+            Policy::CodexRequest | Policy::CodexStream => {
+                let base = 200 << (attempt - 1);
+                (f64::from(base) * (0.9 + random() * 0.2)) as i64
+            }
+        };
         let delay = match answer.and_then(|answer| answer.retry_after.as_deref()) {
             None => backoff,
             Some(header) => match parse_int(header).map(|seconds| seconds.saturating_mul(1000)) {
@@ -92,9 +120,10 @@ impl Retries {
                 None => backoff,
             },
         };
-        self.made = attempt;
+        *made = attempt;
         Decision::Retry {
             attempt,
+            max_retries,
             delay: Duration::from_millis(delay.max(0) as u64),
         }
     }
@@ -112,7 +141,9 @@ fn retried(error: &TurnError) -> bool {
             Some("true") => true,
             _ => matches!(answer.status, 401 | 408 | 409 | 429 | 500..),
         },
-        TurnError::Unreachable(_) | TurnError::Cut => true,
+        TurnError::Unreachable(_)
+        | TurnError::Cut
+        | TurnError::StreamStopped { partial: None, .. } => true,
         _ => false,
     }
 }
@@ -186,7 +217,7 @@ mod tests {
 
     fn delay(decision: Decision) -> Option<(u32, u64)> {
         match decision {
-            Decision::Retry { attempt, delay } => Some((attempt, delay.as_millis() as u64)),
+            Decision::Retry { attempt, delay, .. } => Some((attempt, delay.as_millis() as u64)),
             _ => None,
         }
     }
@@ -203,6 +234,50 @@ mod tests {
         assert_eq!(backoff(1, 0.999_999), 625);
         assert_eq!(backoff(10, 0.999_999), 40000);
         assert_eq!(backoff(4, 0.5), 4500);
+    }
+
+    #[test]
+    fn codex_backoff_and_budgets_are_independent() {
+        for sample in [0.0, 0.5, 0.999_999] {
+            let mut retries = Retries::default();
+            for attempt in 1..=5 {
+                for policy in [Policy::CodexRequest, Policy::CodexStream] {
+                    retries.policy = policy;
+                    let error = match policy {
+                        Policy::CodexRequest => TurnError::Unreachable(Connection::Dropped),
+                        _ => TurnError::StreamStopped {
+                            idle: None,
+                            partial: None,
+                        },
+                    };
+                    let decision = retries.after(error.clone(), &mut || sample);
+                    if attempt == 5 && policy == Policy::CodexRequest {
+                        assert_eq!(decision, Decision::Stop(error));
+                    } else {
+                        let base = 200 << (attempt - 1);
+                        let (number, ms) = delay(decision).unwrap();
+                        assert_eq!(number, attempt);
+                        assert!((base * 9 / 10..=base * 11 / 10).contains(&ms));
+                        assert_eq!(ms.cmp(&base), sample.partial_cmp(&0.5).unwrap());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn codex_keeps_the_requested_wait_and_its_cutoff() {
+        let first = |value, sample| {
+            let mut retries = Retries {
+                policy: Policy::CodexRequest,
+                ..Default::default()
+            };
+            delay(retries.after(answered(429, &[("retry-after", value)]), &mut || sample))
+        };
+        assert_eq!(first("0", 0.0), Some((1, 180)));
+        assert_eq!(first("2", 0.999_999), Some((1, 2500)));
+        assert_eq!(first("60.5", 0.0), Some((1, 60000)));
+        assert_eq!(first("61", 0.0), None);
     }
 
     /// A persistent 401: ten retries, by the backoff rule, then the Turn gives up with the last

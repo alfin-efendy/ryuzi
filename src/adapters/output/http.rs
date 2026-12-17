@@ -981,13 +981,27 @@ fn wreq_post_with(
 
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Keep cancellation active through the proxy, TLS, response head and body.
-struct DiscoverySocket {
-    socket: TcpStream,
-    stop: Interrupt,
+/// Set after the response head, so stream idleness never limits connect or TLS setup.
+#[derive(Default)]
+pub(super) struct ReadLimit {
+    idle: std::sync::OnceLock<Duration>,
+    expired: AtomicBool,
 }
 
-impl Read for DiscoverySocket {
+impl ReadLimit {
+    pub(super) fn expired(&self) -> bool {
+        self.expired.load(Ordering::Relaxed)
+    }
+}
+
+/// Keep cancellation active through the proxy, TLS, response head and body.
+struct InterruptibleSocket {
+    socket: TcpStream,
+    stop: Interrupt,
+    limit: Arc<ReadLimit>,
+}
+
+impl Read for InterruptibleSocket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         // A pending Winsock receive can outlive shutdown on a cloned socket.
         // Poll for cancellation without shortening the idle timeout.
@@ -998,9 +1012,17 @@ impl Read for DiscoverySocket {
                     if matches!(
                         e.kind(),
                         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-                    ) && start.elapsed() < DISCOVERY_TIMEOUT =>
+                    ) =>
                 {
-                    continue
+                    if self
+                        .limit
+                        .idle
+                        .get()
+                        .is_some_and(|&idle| start.elapsed() >= idle)
+                    {
+                        self.limit.expired.store(true, Ordering::Relaxed);
+                        return Err(e);
+                    }
                 }
                 result => return result,
             }
@@ -1009,7 +1031,7 @@ impl Read for DiscoverySocket {
     }
 }
 
-impl Write for DiscoverySocket {
+impl Write for InterruptibleSocket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if self.stop.is_set() {
             return Err(io::ErrorKind::ConnectionAborted.into());
@@ -1021,7 +1043,7 @@ impl Write for DiscoverySocket {
     }
 }
 
-impl Drop for DiscoverySocket {
+impl Drop for InterruptibleSocket {
     fn drop(&mut self) {
         self.stop.clear_close();
     }
@@ -1052,10 +1074,51 @@ fn connect_discovery(peer: &Endpoint, stop: &Interrupt) -> io::Result<Box<dyn Wi
     stop.on_set(Box::new(move || {
         let _ = close.shutdown(std::net::Shutdown::Both);
     }));
-    Ok(Box::new(DiscoverySocket {
+    Ok(Box::new(InterruptibleSocket {
         socket,
         stop: stop.clone(),
+        limit: Arc::new(ReadLimit {
+            idle: DISCOVERY_TIMEOUT.into(),
+            ..ReadLimit::default()
+        }),
     }))
+}
+
+/// Poll below TLS and HTTP framing so every socket read restarts the idle wait,
+/// even for a partial event. A cloned socket alone cannot wake every Winsock read.
+pub(super) fn post_stream(
+    endpoint: &Endpoint,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    stop: &Interrupt,
+    idle: Duration,
+    limit: &Arc<ReadLimit>,
+) -> Result<Response, Failure> {
+    let proxy = proxy_for(endpoint, |name| env::var(name).ok()).map_err(Failure::Connect)?;
+    let response = request_with(
+        endpoint,
+        target,
+        headers,
+        Some(body),
+        proxy.as_ref(),
+        None,
+        |peer| {
+            let socket = TcpStream::connect((peer.hostname(), peer.port))?;
+            socket.set_read_timeout(Some(idle.min(Duration::from_millis(100))))?;
+            let close = socket.try_clone()?;
+            stop.on_set(Box::new(move || {
+                let _ = close.shutdown(std::net::Shutdown::Both);
+            }));
+            Ok(Box::new(InterruptibleSocket {
+                socket,
+                stop: stop.clone(),
+                limit: limit.clone(),
+            }))
+        },
+    )?;
+    let _ = limit.idle.set(idle);
+    Ok(response)
 }
 
 /// A bounded GET or POST to a path below the endpoint's base URL.

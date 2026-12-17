@@ -46,6 +46,15 @@ pub fn reason(error: &TurnError) -> Cow<'_, str> {
             Cow::Owned(format!("API Error: Unable to connect to API ({reason})"))
         }
         TurnError::Dropped { gateway, .. } => Cow::Owned(connection_dropped(gateway)),
+        TurnError::StreamStopped {
+            idle: Some(limit), ..
+        } => Cow::Owned(format!(
+            "API Error: No data arrived on the reply stream for {} seconds.",
+            limit.as_secs()
+        )),
+        TurnError::StreamStopped { idle: None, .. } => {
+            Cow::Borrowed("API Error: The stream stopped before the reply was complete.")
+        }
         // Only the Anthropic adapter retries before response content, so only its requests end
         // this way.
         TurnError::Unreachable(Connection::Dropped) | TurnError::Cut => {
@@ -108,6 +117,22 @@ fn gateway(answer: &Answer) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_stream_errors_name_the_cause() {
+        let stopped = |idle| TurnError::StreamStopped {
+            idle,
+            partial: None,
+        };
+        assert_eq!(
+            reason(&stopped(Some(std::time::Duration::from_secs(300)))),
+            "API Error: No data arrived on the reply stream for 300 seconds."
+        );
+        assert_eq!(
+            reason(&stopped(None)),
+            "API Error: The stream stopped before the reply was complete."
+        );
+    }
 
     #[test]
     fn opencode_free_429_shows_the_wait_only_for_valid_seconds() {

@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::io::Read;
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, OnceLock};
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
@@ -24,6 +24,12 @@ use crate::domain::{
 };
 
 use stream::Stream;
+
+const CODEX_STREAM_IDLE: Duration = if cfg!(test) {
+    Duration::from_secs(1)
+} else {
+    Duration::from_secs(300)
+};
 
 fn stable_uuid(seed: &str) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA256, seed.as_bytes());
@@ -161,7 +167,14 @@ impl Access<'_> {
 
     fn redact(self, value: &str) -> String {
         match self {
-            Self::Codex(credential, _) => value.replace(credential.secret(), "[redacted]"),
+            Self::Codex(credential, _) => {
+                let value = value.replace(credential.secret(), "[redacted]");
+                crate::domain::secret::masked(&value)
+                    .chars()
+                    .map(|c| if c.is_control() { ' ' } else { c })
+                    .take(512)
+                    .collect()
+            }
             Self::Zen => value.to_owned(),
         }
     }
@@ -276,6 +289,7 @@ fn send_with_recovery(
             follow_up,
             sinks,
             interrupt,
+            |due| interrupt.sleep_until(due),
         );
         if matches!(result, Err(TurnError::Interrupted)) {
             if let Some(turn) = interrupt.turn() {
@@ -326,26 +340,27 @@ fn attempts(
     follow_up: Option<&str>,
     sinks: &mut Sinks<'_>,
     interrupt: &Interrupt,
+    wait: impl FnMut(Instant) -> bool,
 ) -> Result<Reply, TurnError> {
     let sinks = RefCell::new(sinks);
     let mut first = true;
-    retry::send(
+    retry::send_with(
         interrupt,
-        &mut |streaming| {
-            if streaming == Streaming::Off && !matches!(target.access, Access::Zen) {
-                return Err(TurnError::Cut);
-            }
+        &mut |streaming, policy| {
             let mut sinks = sinks.borrow_mut();
             if !std::mem::take(&mut first) {
                 (sinks.delta)(Delta::Resent);
             }
-            exchange(target, request, follow_up, streaming, &mut sinks, interrupt)
+            exchange(
+                target, request, follow_up, streaming, &mut sinks, interrupt, policy,
+            )
         },
         &mut |retrying| {
             let mut sinks = sinks.borrow_mut();
             (sinks.delta)(Delta::Retry(retrying.clone()));
             (sinks.event)(Event::Retry(retrying.clone()));
         },
+        wait,
     )
 }
 
@@ -356,6 +371,7 @@ fn exchange(
     streaming: Streaming,
     sinks: &mut Sinks<'_>,
     interrupt: &Interrupt,
+    policy: &mut retry::Policy,
 ) -> Result<Reply, TurnError> {
     if interrupt.is_set() {
         return Err(TurnError::Interrupted);
@@ -454,13 +470,28 @@ fn exchange(
             }));
         }
     };
-    let outcome = http::post(
-        target.endpoint,
-        &path,
-        &headers,
-        body.as_bytes(),
-        &mut connected,
-    )
+    let limit = Arc::new(http::ReadLimit::default());
+    let outcome = match target.access {
+        Access::Zen => http::post(
+            target.endpoint,
+            &path,
+            &headers,
+            body.as_bytes(),
+            &mut connected,
+        ),
+        Access::Codex(..) => {
+            *policy = retry::Policy::CodexRequest;
+            http::post_stream(
+                target.endpoint,
+                &path,
+                &headers,
+                body.as_bytes(),
+                interrupt,
+                CODEX_STREAM_IDLE,
+                &limit,
+            )
+        }
+    }
     .map_err(http::unreached)
     .and_then(|response| {
         let request_id = ["x-request-id", "request-id"]
@@ -469,6 +500,9 @@ fn exchange(
             .map(|id| target.access.redact(id));
         if response.status != 200 {
             return Err(answered(response, request_id, target.access));
+        }
+        if matches!(target.access, Access::Codex(..)) {
+            *policy = retry::Policy::CodexStream;
         }
         limits::Limits::observe(&response, target.access);
         if let (Some(identity), Some(turn)) = (&identity, interrupt.turn()) {
@@ -487,7 +521,7 @@ fn exchange(
         });
         let mut state = Stream::new(sent, request, request_id, target.access);
         if streaming && !json {
-            read_events(response.body(), |data| {
+            let result = read_events(response.body(), |data| {
                 if interrupt.is_set() {
                     return Err(TurnError::Interrupted);
                 }
@@ -496,10 +530,17 @@ fn exchange(
                     return Err(error);
                 }
                 state.apply(data, sinks)
-            })?;
+            });
+            if limit.expired() {
+                return Err(state.stopped(Some(CODEX_STREAM_IDLE), sinks));
+            }
+            result?;
         } else {
-            let response = serde_json::from_reader(response.body())
-                .map_err(|_| failed("Invalid Responses reply."))?;
+            let response = serde_json::from_reader(response.body());
+            if limit.expired() {
+                return Err(state.stopped(Some(CODEX_STREAM_IDLE), sinks));
+            }
+            let response = response.map_err(|_| failed("Invalid Responses reply."))?;
             state.json_reply(&response, sinks)?;
         }
         state.finish(sinks)
@@ -640,7 +681,10 @@ pub(in crate::adapters::output) fn answered(
             error["code"].as_str(),
         );
     }
-    if matches!(answer.status, 401 | 403) || answer.is_service_restriction() {
+    if matches!(answer.status, 401 | 403)
+        || answer.account_refused
+        || answer.is_service_restriction()
+    {
         answer.should_retry = Some("false".into());
     }
     TurnError::Answered(Box::new(answer))

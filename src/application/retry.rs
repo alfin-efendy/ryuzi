@@ -6,8 +6,8 @@ use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Instant;
 
-pub use crate::domain::retry::Retrying;
-use crate::domain::retry::{self, Decision, Retries, MAX_RETRIES};
+use crate::domain::retry::{self, Decision, Retries};
+pub use crate::domain::retry::{Policy, Retrying};
 use crate::domain::turn::TurnError;
 
 /// Whether a request is streamed, as every attempt is until the last resort without streaming.
@@ -26,10 +26,25 @@ pub fn send<T>(
     exchange: &mut dyn FnMut(Streaming) -> Result<T, TurnError>,
     retrying: &mut dyn FnMut(&Retrying),
 ) -> Result<T, TurnError> {
+    send_with(
+        interrupt,
+        &mut |streaming, _| exchange(streaming),
+        retrying,
+        |due| interrupt.sleep_until(due),
+    )
+}
+
+/// The exchange selects the retry policy for the phase that failed.
+pub fn send_with<T>(
+    interrupt: &Interrupt,
+    exchange: &mut dyn FnMut(Streaming, &mut Policy) -> Result<T, TurnError>,
+    retrying: &mut dyn FnMut(&Retrying),
+    mut wait: impl FnMut(Instant) -> bool,
+) -> Result<T, TurnError> {
     let mut retries = Retries::default();
     let mut random = random;
     loop {
-        let error = match exchange(Streaming::On) {
+        let error = match exchange(Streaming::On, &mut retries.policy) {
             Ok(reply) => return Ok(reply),
             Err(_) if interrupt.is_set() => return Err(TurnError::Interrupted),
             Err(error) => error,
@@ -37,24 +52,30 @@ pub fn send<T>(
         match retries.after(error.clone(), &mut random) {
             Decision::Stop(error) => return Err(error),
             Decision::Unstreamed => {
-                return exchange(Streaming::Off).map_err(|error| match interrupt.is_set() {
-                    true => TurnError::Interrupted,
-                    false => error,
-                })
+                return exchange(Streaming::Off, &mut retries.policy).map_err(
+                    |error| match interrupt.is_set() {
+                        true => TurnError::Interrupted,
+                        false => error,
+                    },
+                )
             }
-            Decision::Retry { attempt, delay } => {
+            Decision::Retry {
+                attempt,
+                max_retries,
+                delay,
+            } => {
                 let due = Instant::now() + delay;
                 let announced = retry::announcements(delay);
                 for (at, left) in announced.iter().enumerate() {
                     retrying(&Retrying {
                         attempt,
-                        max_retries: MAX_RETRIES,
+                        max_retries,
                         delay: *left,
                         error: error.clone(),
                     });
                     // Until the next announcement's time left, or the end of the wait.
                     let next = announced.get(at + 1).copied().unwrap_or_default();
-                    if interrupt.sleep_until(due - next) {
+                    if wait(due - next) {
                         return Err(TurnError::Interrupted);
                     }
                 }
@@ -185,7 +206,7 @@ impl Interrupt {
     }
 
     /// Waits until `until`, or until the Turn is interrupted; true if it was.
-    fn sleep_until(&self, until: Instant) -> bool {
+    pub(crate) fn sleep_until(&self, until: Instant) -> bool {
         let mut state = self.state();
         loop {
             if state.set {

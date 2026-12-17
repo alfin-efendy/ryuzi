@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::cli::{self, OutputFormat, PrintOptions, Reopen};
-use super::failure::{self, connection_dropped};
+use super::failure;
 use super::selection;
 use super::session::{self, Opened, Opener};
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
@@ -263,7 +263,12 @@ impl<P: FnOnce()> Configured<P> {
                             Ok(reply) => reply,
                             Err(TurnError::Interrupted) => return Err(TurnError::Interrupted),
                             Err(error) => {
-                                if let TurnError::Dropped { usage, .. } = &error {
+                                if let TurnError::Dropped { usage, .. }
+                                | TurnError::StreamStopped {
+                                    partial: Some(usage),
+                                    ..
+                                } = &error
+                                {
                                     isolated_usage = std::mem::take(&mut isolated_usage)
                                         + usage.as_ref().clone();
                                 }
@@ -877,8 +882,13 @@ pub fn run<P: FnOnce(), E: Effects>(
         Err(TurnError::Invalid(message)) if options.output == OutputFormat::Text => {
             cli::answer_with(&format!("{message}\n"), 1)
         }
-        Err(TurnError::Dropped { gateway, .. }) if options.output == OutputFormat::Text => {
-            let _ = cli::answer(&format!("{}\n", connection_dropped(gateway)));
+        Err(
+            error @ (TurnError::Dropped { .. }
+            | TurnError::StreamStopped {
+                partial: Some(_), ..
+            }),
+        ) if options.output == OutputFormat::Text => {
+            let _ = cli::answer(&format!("{}\n", failure::reason(&error)));
             ExitCode::FAILURE
         }
         // Ctrl+C ends the Turn with the comparator's text, with no line feed, and the run
@@ -983,6 +993,7 @@ fn is_unanswered(error: &TurnError) -> bool {
         TurnError::Answered(_)
             | TurnError::Overloaded(_)
             | TurnError::Unreachable(_)
+            | TurnError::StreamStopped { partial: None, .. }
             | TurnError::Cut
     )
 }

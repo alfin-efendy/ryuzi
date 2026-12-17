@@ -13,9 +13,9 @@ use std::time::Instant;
 use serde_json::{json, Value};
 
 use super::{
-    cli, connection_dropped, fail, failure, failure_usage, is_unanswered, json_line, model_counts,
-    model_usage, ms, object, run_id, string, subagent_stats, uuid_v4, Configured, End, Failure,
-    Spending, Turn, INTERRUPTED,
+    cli, fail, failure, failure_usage, is_unanswered, json_line, model_counts, model_usage, ms,
+    object, run_id, string, subagent_stats, uuid_v4, Configured, End, Failure, Spending, Turn,
+    INTERRUPTED,
 };
 use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::{mcp, process};
@@ -235,9 +235,15 @@ impl Records {
                 turn.denials.as_slice(),
                 turn.end,
             ),
-            Err(TurnError::Dropped { usage, gateway }) => (
+            Err(
+                error @ (TurnError::Dropped { usage, .. }
+                | TurnError::StreamStopped {
+                    partial: Some(usage),
+                    ..
+                }),
+            ) => (
                 usage.as_ref(),
-                Err(connection_dropped(gateway)),
+                Err(failure::reason(error).into_owned()),
                 &[][..],
                 End::Completed(0),
             ),
