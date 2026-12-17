@@ -201,6 +201,65 @@ fn tab(data: &Value, name: &str) -> Vec<String> {
 }
 
 #[test]
+fn classic_help_custom_right_120x40() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/discovery/classic-help-custom-right-120x40.json"
+    ))
+    .unwrap();
+    let steps = &data["steps"];
+    let provider = anthropic().shared();
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(std::slice::from_ref(&provider))).0);
+    shell.composer.set_renderer(Renderer::Classic);
+    let draw =
+        |shell: &Shell| view::classic_frame(WIDTH, HEIGHT, &shell.frame(None, WIDTH, HEIGHT).1);
+    let closed = draw(&shell);
+    type_text(&mut shell, steps[0]["input"]["text"].as_str().unwrap());
+    assert!(draw(&shell)[3].starts_with("  ❯ /help "));
+    assert_eq!(shell.key(Key::Enter), [Effect::History("/help".into())]);
+    let general = draw(&shell);
+    assert!(general[1].contains("\x1b[7m General \x1b[27m"));
+    assert!(shell.key(Key::Right).is_empty());
+    assert!(draw(&shell)[1].contains("\x1b[7m Commands \x1b[27m"));
+    assert!(shell.key(Key::Right).is_empty());
+
+    // The inline frame starts at the rule below the header and command echo.
+    let panel = |step: &Value| {
+        let rows = &step["rows"];
+        let mut expected = recorded(rows, 7);
+        expected.truncate(rows["rowRange"][1].as_u64().unwrap() as usize + 1 - 7);
+        expected[0] = "─".repeat(WIDTH);
+        expected[1].push(' ');
+        let span = &step["drawnCursor"]["inverse"][0];
+        let strip = &mut expected[span[0].as_u64().unwrap() as usize - 7];
+        strip.insert_str(span[2].as_u64().unwrap() as usize, "\x1b[27m");
+        strip.insert_str(span[1].as_u64().unwrap() as usize, "\x1b[7m");
+        expected
+    };
+    let mut custom = panel(&steps[3]);
+    custom[4] = custom[4].replace(".claude/", ".ryuzi/");
+    custom[6].clear(); // No Ryuzi documentation link.
+    assert_eq!(draw(&shell), custom);
+
+    assert!(shell.key(Key::Right).is_empty());
+    assert_eq!(draw(&shell), general);
+    let mut expected = panel(&steps[4]);
+    // Use the same Ryuzi description and supported shortcuts as the left wrap.
+    let supported = tab(&data, "General");
+    expected[3].clone_from(&supported[3]);
+    expected[6..12].clone_from_slice(&supported[6..12]);
+    expected[13].clear();
+    assert_eq!(draw(&shell), expected);
+
+    assert!(shell.key(Key::Esc).is_empty());
+    assert_eq!(draw(&shell), closed);
+    assert!(shell.key(Key::CtrlC).is_empty());
+    assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+    assert!(shell.transcript.is_empty());
+    assert!(provider.requests().is_empty());
+}
+
+#[test]
 fn help_tabs_left_wrap_120x40() {
     let data: Value = serde_json::from_str(include_str!(
         "../../../../../fixtures/discovery/help-tabs-left-wrap-120x40.json"

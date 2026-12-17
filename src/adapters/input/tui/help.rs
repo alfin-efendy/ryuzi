@@ -64,6 +64,7 @@ impl Panel {
             (Tab::Custom, Key::Left) => self.tab = Tab::Commands,
             (Tab::General, Key::Right) => self.tab = Tab::Commands,
             (Tab::Commands, Key::Right) => self.tab = Tab::Custom,
+            (Tab::Custom, Key::Right) => self.tab = Tab::General,
             (Tab::Commands | Tab::Custom, Key::Down) => {
                 let populated = self.listed().next().is_some();
                 self.focused = populated;
@@ -102,8 +103,13 @@ impl Panel {
                 rows.resize(rows.len().max(5), String::new());
                 rows.push("  Shortcuts".into());
                 rows.extend(view::shortcut_rows(width, self.shortcuts));
-                // Keep the measured table height even with unsupported shortcuts omitted.
-                let table = if self.classic { 8 } else { 6 };
+                // The classic shortcut table wraps at 80x24, but fits in six rows
+                // at the full column widths in classic-help-custom-right-120x40.json.
+                let table = if self.classic && view::text_width(width) < 84 {
+                    8
+                } else {
+                    6
+                };
                 rows.resize(rows.len().max(6 + table), String::new());
                 CLOSE
             }
