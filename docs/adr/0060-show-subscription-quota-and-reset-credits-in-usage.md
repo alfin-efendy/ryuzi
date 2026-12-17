@@ -36,3 +36,5 @@ Evidence: static reading of the first-party client's source, not measured; offli
 - When applicable the following rows are `Limit reached.`, `Reset credits available: N` for a positive count, `Credits: BALANCE` (a number, `unlimited` or `unknown`) and `Extra usage enabled.` Each reset choice reads `Codex rate limits (5 hour + weekly) · available · granted DATE · expires DATE`, with `unknown` for a missing date. The command prefixes it with `choice CHOICE ` and the tab with `N. `.
 
 Evidence for the text and states is static reading, not measured.
+
+**Amended 2026-12-17 (whole percentages and group rows).** The Usage tab and the text form of `ryuzi usage` show whole percentages rounded down. For example, `99.9` reads as `99% used`. `--json` keeps the precision. For Antigravity the text shows only the Model groups with usage figures. An account with two such groups shows the five-hour and weekly windows of those two groups where known. Individual Model and per-feature rows are omitted.

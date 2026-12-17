@@ -63,3 +63,13 @@ Resolve `--model` with the [same selection and dispatch rules](001-product-desig
 | Conditional feature | Disable its dependency, then use a controlled integration that fails or disconnects | Visibility, error and recovery; no false success or unapproved fallback |
 
 For terminal proof, pair Ratatui `TestBackend` frame checks with Windows pseudo-terminal runs. Control input, viewport, event order, model output and clock. Normalize only agreed product identity differences; label unmeasured screens and other platforms unverified.
+
+## 2026-12-17 — Cancel, exit and scroll in the interactive shell
+
+The owner reported these defects on 2026-12-17 after running the shell.
+
+Esc and Ctrl+C always pass the gates that hold back early input, even before the question is drawn. The first Ctrl+C closes an open panel, or goes back one level in a nested panel, and arms exit. The `Switch model?` question keeps its own two presses to cancel. In a start-up dialog the first Ctrl+C shows `Press Ctrl-C again to exit` and a second within 800 ms exits (`trust-decline.json`). The interval runs between the two key reads.
+
+The event thread polls for the first journal write when a Turn is withdrawn or replaced. To stop a background command, Ryuzi kills it first, allows up to 40 ms for its output to finish and waits out any remaining delay off the input thread.
+
+In fullscreen the mouse wheel scrolls the conversation three rows per notch. Scrolling a tall panel leaves the conversation in place. The classic renderer ignores wheel input.

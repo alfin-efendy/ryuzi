@@ -46,3 +46,30 @@ Rationale: the measured prompts for a Session without auto mode give the approva
   - Enter on choice 3 with text rejects the plan, sends the feedback at once and stays in plan mode. The revised plan opens with focus on choice 1. Enter on an empty choice 3 or Esc rejects the plan and stops the Turn in plan mode. The next prompt carries the rejection and interruption. Without a plan file, `Exit plan mode?` uses Yes to exit to `default` and No or Esc to stay in plan mode.
   - Approval sends the correlated `tool_result` followed by `## Exited Plan Mode`, with the decision records in the fixtures. Choice 1 and Shift+Tab carry `shownPlanDigest`, the lowercase hexadecimal SHA-256 of the plan text sent with ExitPlanMode. Choice 2 and Yes without a plan file omit the digest.
   - Writes to the Session's plan file run without a prompt. The outcomes fixture's `w10-e4-ask` records the default Bash and Write questions when the Session starts in plan mode. [P20-default-mode-and-cycle.json](../../.scratch/full-product/clearances/P20-default-mode-and-cycle.json), `narrowed.planMode`, records the numbered Yes and No for the new Write after cycling into plan mode.
+
+## 2026-12-17 — EnterPlanMode
+
+The Model can ask to enter plan mode with `EnterPlanMode`, a deferred tool like `ExitPlanMode` (`plan-mode-120x40.json`). Only the person at the shell can agree. A rule, a hook or a permission mode cannot grant entry. Print mode neither offers the tool nor enters plan mode through it. For a call in the main Session, the shell's current mode alone tells whether the Session is already in plan mode. If it is, the call succeeds without a question or a change of mode.
+
+The question opens with Yes in focus.
+
+```text
+ Enter plan mode?
+ Ryuzi explores the code and writes a plan. No code changes until you approve it.
+
+ In plan mode, you are still asked about every action that you would otherwise be asked about.
+
+ ❯ Yes, enter plan mode
+   No
+```
+
+The shell changes mode at Yes and records the change as it does for Shift+Tab. An interruption before or after the answer follows the ordinary rules of a Turn. Before Yes the call changes nothing. After Yes an interruption leaves the successful result in place, even if it comes before the next reply.
+
+The call has no row of its own. Live and on replay, a successful call leaves these two rows.
+
+```text
+● Entered plan mode
+  ⎿  Ryuzi is exploring and planning an approach.
+```
+
+No or Esc leaves `● Declined to enter plan mode`. When the journal cannot distinguish an interruption before the answer from a No, both the live transcript and replay show that same row. A distinguishable interruption, including a later call cancelled in the same reply, leaves `● Interrupted while entering plan mode`.
