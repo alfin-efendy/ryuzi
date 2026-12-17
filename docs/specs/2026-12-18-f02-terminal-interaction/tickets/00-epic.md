@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:475a34e1d88a18e60574cf15003d409b25ed1c11f2ef640e8aaa8d2f77c8be40"
+approved_digest: "sha256:1fa8751edfd1dd9d7b0dce79b02227870daec71efd1f36d5a6a368acabcfbc41"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
-spec_digest: "sha256:b16f9b2988186972d18e9cd5583d03bb186c241a46924d8ec009323393ef4eeb"
+spec_digest: "sha256:aab35603a68a3dab1a7dd56d134102fbac71d8f2a8f7f1ca78839bd9377178cd"
 method: flow
 tracker: local
 tracker_container: ""

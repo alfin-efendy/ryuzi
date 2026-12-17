@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F07 context and memory into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:3d2b8ff173fc96e228a8c09059dc011f618480fd72abd30533843e35e9be0865"
+approved_digest: "sha256:694827cfe221d6f3a4c3e62c8bee9abef36362d8e56c99f9de7cbf79c3bc011f"
 spec: docs/specs/2026-12-18-f07-context-and-memory/spec.md
-spec_digest: "sha256:b5d407291d2b437e33dd1930d9c099696e1bd409dc0b5ca379d24f6c8c350f17"
+spec_digest: "sha256:d76933204e838b85f32c0ec1f20da2c7bb4d311f484320ef65d205a27db8190b"
 method: flow
 tracker: local
 tracker_container: ""

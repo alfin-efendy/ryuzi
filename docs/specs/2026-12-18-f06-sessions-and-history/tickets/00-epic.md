@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F06 Sessions and history into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:f4263da69f4e628288a44d09cb2b2c5cb84c36510905c4c42ece39f8b1d7b5f8"
+approved_digest: "sha256:45cf460a187a4de96faab01bceff155802811dc6a3d43fbef11462ef51dd1909"
 spec: docs/specs/2026-12-18-f06-sessions-and-history/spec.md
-spec_digest: "sha256:72fb6d0d0035e71dab5e21bfb85dbc9369e3109cbec3af66c82989bd7521ed32"
+spec_digest: "sha256:dd228b828f1e928445847f47ed05daf056e8a8b25f0bff2de72a7db813081e72"
 method: flow
 tracker: local
 tracker_container: ""

@@ -6,7 +6,7 @@ status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
 approved_digest: "sha256:7c15dc8eb2828569e79dd22ecfb76ea6f56778eb5faed2483a1f2c5e6a6c156d"
 spec: docs/specs/2026-12-18-f13-host-handoff/spec.md
-spec_digest: "sha256:02a3e8bde9aaa97a397a22e69b45387f1887b27d224aee860aa8e6ae7f263b98"
+spec_digest: "sha256:8a00e5d4ddd5a7395c6dc2fb15ee741e2422ddf65ec2e77f021d3a14a6899d68"
 method: flow
 tracker: local
 tracker_container: ""

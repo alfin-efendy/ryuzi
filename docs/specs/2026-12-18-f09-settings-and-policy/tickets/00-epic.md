@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F09 Settings and policy into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:0f843fe7cfa0f4f75af89c7f4b5b818ec03e87125d7e36c574a0b7135f511597"
+approved_digest: "sha256:7503c5e2e3d122b9eee835c2f337a28ccb5a12fe525ea8cbf62293741df2c459"
 spec: docs/specs/2026-12-18-f09-settings-and-policy/spec.md
-spec_digest: "sha256:410b70834eb286bdd30a0177125bd97d6fd8859533c4d808d5947531bc320a1b"
+spec_digest: "sha256:0387671ef29037645c5178a49cdf76f3e0b6b2f6098578a71e66335364f6fae9"
 method: flow
 tracker: local
 tracker_container: ""
