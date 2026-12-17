@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use std::{
     io::{Read, Write},
     net::TcpListener,
-    sync::{mpsc, Mutex},
+    sync::mpsc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -686,14 +686,25 @@ fn revoke_saved(
         .err()
         .map(|error| format!("{error} The account is removed from this computer."))
 }
-/// Warnings of failed revokes that the chat's logout could not return.
-static NOTICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Hands `act` the warnings of failed revokes that the chat's logout could not
+/// return: one list for the process.
+#[cfg(not(test))]
+fn notices<R>(act: impl FnOnce(&mut Vec<String>) -> R) -> Option<R> {
+    static NOTICES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    NOTICES.lock().ok().map(|mut notices| act(&mut notices))
+}
+/// In the unit tests every thread has its own list: the tests run side by
+/// side, and a logout in one must not take the warning another one waits for.
+#[cfg(test)]
+fn notices<R>(act: impl FnOnce(&mut Vec<String>) -> R) -> Option<R> {
+    thread_local! {
+        static NOTICES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    Some(NOTICES.with(|notices| act(&mut notices.borrow_mut())))
+}
 /// The warnings of revokes that failed since the last call.
 pub fn revoke_notices() -> Vec<String> {
-    NOTICES
-        .lock()
-        .map(|mut notices| std::mem::take(&mut *notices))
-        .unwrap_or_default()
+    notices(std::mem::take).unwrap_or_default()
 }
 /// The saved credentials the chat logs out of: removing a Claude or ChatGPT
 /// subscription account revokes its grant first, as `logout` does.
@@ -710,9 +721,7 @@ impl<P: Protect> Revoking<P> {
     }
     fn revoke(&self, provider: &str, credential: &Credential) {
         if let Some(warning) = revoke_saved(&self.revoking, provider, credential) {
-            if let Ok(mut notices) = NOTICES.lock() {
-                notices.push(warning);
-            }
+            notices(|notices| notices.push(warning));
         }
     }
 }
@@ -2141,6 +2150,10 @@ pub(super) mod tests {
         let mut chat = Chat::new(vec![provider.shared()], Box::new(chat_store));
         chat.logout("openai").unwrap();
         assert!(store.accounts("openai").unwrap().is_empty());
+        // Another test's logout runs on another thread and reads the warnings
+        // there: it must not take this one.
+        let elsewhere = std::thread::spawn(revoke_notices).join().unwrap();
+        assert!(elsewhere.is_empty(), "{elsewhere:?}");
         let notices = revoke_notices();
         assert_eq!(
             notices,
@@ -2175,6 +2188,105 @@ pub(super) mod tests {
         elsewhere.set_nonblocking(true).unwrap();
         let followed = elsewhere.accept().map(|_| ()).map_err(|error| error.kind());
         assert_eq!(followed, Err(std::io::ErrorKind::WouldBlock));
+        assert!(store.accounts("openai").unwrap().is_empty());
+    }
+
+    #[test]
+    fn chatgpt_logout_takes_every_status_from_200_to_299_as_a_done_revoke() {
+        let (_scratch, _, mut store) = scratch_store("chatgpt-logout-done");
+        for status in ["201 Created", "204 No Content", "299 Done"] {
+            save_account(&mut store, "openai", "work", fake_codex());
+            let (issuer, server) = token_server(vec![(status, String::new())]);
+            let removed = logout_with(&[codex_at(issuer)], &mut store, "openai", "work");
+            assert_eq!(removed, Ok(None), "{status}");
+            assert_eq!(served(server).len(), 1, "{status}");
+            assert!(store.accounts("openai").unwrap().is_empty(), "{status}");
+        }
+    }
+
+    #[test]
+    fn chatgpt_logout_keeps_the_account_saved_until_the_revoke_is_answered() {
+        let (_scratch, path, mut store) = scratch_store("chatgpt-logout-order");
+        save_account(&mut store, "openai", "work", fake_codex());
+        let (saw, seen) = mpsc::channel();
+        // The service looks at the store while its answer is still owed.
+        let (issuer, server) = token_server_with(vec![("200 OK", "{}".into())], move || {
+            let open = Protected::at(Some(path.clone()), Scrambling);
+            let labels: Vec<_> = open
+                .accounts("openai")
+                .unwrap()
+                .into_iter()
+                .map(|account| account.label)
+                .collect();
+            saw.send(labels).unwrap();
+        });
+        let removed = logout_with(&[codex_at(issuer)], &mut store, "openai", "work");
+        assert_eq!(removed, Ok(None));
+        assert_eq!(seen.recv().unwrap(), ["work"]);
+        assert_eq!(served(server).len(), 1);
+        assert!(store.accounts("openai").unwrap().is_empty());
+    }
+
+    #[test]
+    fn chatgpt_logout_takes_no_address_or_client_from_the_environment() {
+        const CHILD: &str = "RYUZI_TEST_REVOKE_ISSUER";
+        const STORE: &str = "RYUZI_TEST_REVOKE_STORE";
+        const TEST: &str = "adapters::output::enrollment::tests::chatgpt_logout_takes_no_address_or_client_from_the_environment";
+        if let Ok(issuer) = std::env::var(CHILD) {
+            // This process holds the first-party client's overrides.
+            let path = std::env::var_os(STORE).unwrap();
+            let mut store = Protected::at(Some(path.into()), Scrambling);
+            let built = registration("openai").unwrap();
+            assert_eq!(built.issuer, "https://auth.openai.com");
+            assert_eq!(built.client, CODEX_CLIENT);
+            assert_eq!(built.revoke_path().as_deref(), Some("/oauth/revoke"));
+            let removed = logout_with(&[codex_at(&issuer)], &mut store, "openai", "work");
+            assert_eq!(removed, Ok(None));
+            return;
+        }
+
+        let (_scratch, path, mut store) = scratch_store("chatgpt-logout-environment");
+        save_account(&mut store, "openai", "work", fake_codex());
+        let (issuer, server) = token_server(vec![("200 OK", "{}".into())]);
+        let elsewhere = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let other = format!(
+            "http://127.0.0.1:{}",
+            elsewhere.local_addr().unwrap().port()
+        );
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST])
+            .env(CHILD, issuer)
+            .env(STORE, path)
+            .env(
+                "CODEX_REVOKE_TOKEN_URL_OVERRIDE",
+                format!("{other}/elsewhere/revoke"),
+            )
+            .env(
+                "CODEX_REFRESH_TOKEN_URL_OVERRIDE",
+                format!("{other}/elsewhere/token"),
+            )
+            .env("CODEX_APP_SERVER_LOGIN_CLIENT_ID", "another-client")
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        // Judged before the server is joined: a logout that sent nothing
+        // would leave it waiting.
+        assert!(child.success());
+        let requests = served(server);
+        assert_eq!(requests.len(), 1);
+        let (head, body) = &requests[0];
+        assert!(
+            head.starts_with("POST /oauth/revoke HTTP/1.1\r\n"),
+            "{head}"
+        );
+        assert_eq!(
+            body,
+            &json!({"token":"fake-old-refresh","token_type_hint":"refresh_token",
+                "client_id":"app_EMoamEEZ73f0CkXaXp7hrann"})
+        );
+        elsewhere.set_nonblocking(true).unwrap();
+        let asked = elsewhere.accept().map(|_| ()).map_err(|error| error.kind());
+        assert_eq!(asked, Err(std::io::ErrorKind::WouldBlock));
         assert!(store.accounts("openai").unwrap().is_empty());
     }
 

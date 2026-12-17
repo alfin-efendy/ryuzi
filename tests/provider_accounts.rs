@@ -1560,11 +1560,27 @@ fn chatgpt_logout_asks_the_sign_in_service_for_the_removed_account_only() {
         }
     });
     let mock = MockProvider::start(dirs.harness(), "accepted");
+    // The first-party client's overrides of the address and the client are
+    // not taken over: every run holds them, and none of them changes a thing.
+    let elsewhere = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let other = format!(
+        "http://127.0.0.1:{}",
+        elsewhere.local_addr().unwrap().port()
+    );
     let run = |args: &[&str], input: &str| {
         let mut child = dirs
             .command(args)
             .env("RYUZI_CONFIG_DIR", profile)
             .env("HTTPS_PROXY", &proxy)
+            .env(
+                "CODEX_REVOKE_TOKEN_URL_OVERRIDE",
+                format!("{other}/elsewhere/revoke"),
+            )
+            .env(
+                "CODEX_REFRESH_TOKEN_URL_OVERRIDE",
+                format!("{other}/elsewhere/token"),
+            )
+            .env("CODEX_APP_SERVER_LOGIN_CLIENT_ID", "another-client")
             .env("OPENAI_BASE_URL", mock.openai_base_url())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1626,6 +1642,9 @@ fn chatgpt_logout_asks_the_sign_in_service_for_the_removed_account_only() {
     assert_eq!(stdout, "openai: no saved accounts.\n");
     assert_eq!(stderr, "");
     assert_eq!(asked.lock().unwrap().len(), before);
+    elsewhere.set_nonblocking(true).unwrap();
+    let overridden = elsewhere.accept().map(|_| ()).map_err(|error| error.kind());
+    assert_eq!(overridden, Err(std::io::ErrorKind::WouldBlock));
     let requests = mock.finish();
     assert_eq!(requests.len(), 1);
     assert!(requests[0]["headers"]
