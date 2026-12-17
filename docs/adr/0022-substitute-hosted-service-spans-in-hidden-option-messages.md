@@ -1,8 +1,20 @@
-# Substitute hosted-service spans in hidden-option messages, and report hosted services unavailable
+# 0022. Substitute hosted-service spans in hidden-option messages, and report hosted services unavailable
 
-Accepted 2026-12-07 under owner delegation. Source: D20 in the [wave 4 report](../../.scratch/full-product/waves/w4.md#decisions). Kind: parity with identity substitution for the check messages; deliberate difference for using a vendor-hosted service.
+- Status: accepted
+- Date: 2026-12-07
+- Decided by: under owner delegation
+- Kind: parity with identity substitution for the check messages; deliberate difference for using a vendor-hosted service.
+- Deviates from reference: yes: a hosted-service use is reported unavailable
+- Spec: f01/R9
+- Amends: 0003
+- Amended by: none
+- Superseded by: none
 
-C01's wave 4 fixture of [options hidden from help](../../fixtures/cli/hidden-options.json) (evidence `7cf8e3d3-5d21-4767-90ae-5fc4da4da429`) records 11 check messages that name a vendor-hosted service: remote and cloud sessions, self-hosted environments, Remote Control, or the vendor's endpoints. Each exits 1 with empty stdout before any connection. `--remote` reports itself as `--cloud`, and `--pool` as `--environment`. [ADR 0003](0003-substitute-identity-in-root-help.md) covers `--cloud` and `--environment` in root help, and makes invoking them unavailable until a Ryuzi counterpart exists. The fixture keeps the comparator's wording for the other nine, with no recorded decision.
+## Context
+
+The CLI arguments run's wave 4 fixture of [options hidden from help](../../fixtures/cli/hidden-options.json) (evidence `7cf8e3d3-5d21-4767-90ae-5fc4da4da429`) records 11 check messages that name a vendor-hosted service: remote and cloud sessions, self-hosted environments, Remote Control, or the vendor's endpoints. Each exits 1 with empty stdout before any connection. `--remote` reports itself as `--cloud`, and `--pool` as `--environment`. [ADR 0003](0003-substitute-identity-in-root-help.md) covers `--cloud` and `--environment` in root help, and makes invoking them unavailable until a Ryuzi counterpart exists. The fixture keeps the comparator's wording for the other nine, with no recorded decision.
+
+## Decision
 
 ADR 0003's span-by-span substitution extends to these 11 messages. Every other word, the stream (stderr), the exit status and the profile effects stay as measured.
 
@@ -25,9 +37,17 @@ Hosted services are an accepted difference (F14):
 
 Rationale: a check message tells the user how a call is malformed, and that stays useful whatever the service, so it keeps parity once vendor names and ID prefixes are neutral. Ryuzi has no hosted session, environment or Remote Control service of its own. It cannot forward to the comparator's either without acting as another client ([ADR 0017](0017-live-proof-against-a-local-ollama-server.md)). One clear line says so, where silence or a connection error would mislead.
 
+## Options not chosen
+
+None recorded.
+
 ## Consequences
 
 - This settles the message, stream and status that ADR 0003 left to F14 for `--cloud` and `--environment`.
-- No hosted-service use was measured on the comparator: each needs the vendor's hosts or an account, and the probe rules allow neither. Which values pass each check is known from the check messages and static reading only. P01's clearance names the inputs it tests on each side of each check.
-- The `hidden-options.json` notes that call these messages "not a settled contract" are restated by C01 or P01 when P01 clears the hidden options.
+- No hosted-service use was measured on the comparator: each needs the vendor's hosts or an account, and the probe rules allow neither. Which values pass each check is known from the check messages and static reading only. The CLI query work's clearance names the inputs it tests on each side of each check.
+- The `hidden-options.json` notes that call these messages "not a settled contract" are restated by the CLI arguments run or the CLI query work when the CLI query work clears the hidden options.
 - `--remote-control-session-name-prefix` only names sessions, and commands that name a hosted service, such as `ultrareview`, are outside this decision. Each is decided with its own entry.
+
+## Evidence
+
+Source: D20 in the wave 4 report.

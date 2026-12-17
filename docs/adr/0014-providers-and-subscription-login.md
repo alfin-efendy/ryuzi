@@ -1,8 +1,24 @@
-# Offer Anthropic, OpenAI and OpenCode Free natively, with a warning for Claude subscription login
+# 0014. Offer Anthropic, OpenAI and OpenCode Free natively, with a warning for Claude subscription login
 
-Accepted 2026-12-06 under owner delegation, as an owner ruling. Source: D12, relayed by the orchestrator on 2026-12-06 and revised the same day. It answers the live-proof blocker under "To open M2" in the [wave 1](../../.scratch/full-product/waves/w1.md#to-open-m2) and [wave 2](../../.scratch/full-product/waves/w2.md#to-open-m2) reports. Kind: deliberate difference that extends the multi-provider exception of [ADR 0001](0001-parity-contract.md). Amended on 2026-12-07 by [ADR 0017](0017-live-proof-against-a-local-ollama-server.md), which replaces the live-proof lane and the client-header allowance for OpenCode.
+- Status: accepted
+- Date: 2026-12-06
+- Decided by: under owner delegation, as an owner ruling
+- Kind: deliberate difference that extends the multi-provider exception of [ADR 0001](0001-parity-contract.md).
+- Deviates from reference: yes: Ryuzi offers Anthropic, OpenAI and OpenCode Free natively, with a warning for Claude subscription login
+- Spec: f04/R1; f04/R2; f04/R3; f04/R45; f04/R47; f11/R52; product-parity/D39
+- Amends: none
+- Amended by: 0017; 0035
+- Superseded by: none
 
-The [design](../plans/001-product-design.md#routing-access-and-consent) made API-key login for Anthropic and OpenAI the first live integration and admitted account flows only through authorized, functioning integrations. Live proof (P08, P09, P11 and P12) waited for authorized Anthropic and OpenAI accounts. The reference agent pi warns when Anthropic subscription auth is active (`ANTHROPIC_SUBSCRIPTION_AUTH_WARNING` in `packages/coding-agent/src/modes/interactive/interactive-mode.ts`): third-party usage draws from extra usage and is billed per token, and the warning can be disabled in settings.
+## Context
+
+It answers the live-proof blocker under "To open M2" in the wave 1 and wave 2 reports.
+
+Amended on 2026-12-07 by [ADR 0017](0017-live-proof-against-a-local-ollama-server.md), which replaces the live-proof lane and the client-header allowance for OpenCode.
+
+The [design](../plans/001-product-design.md#routing-access-and-consent) made API-key login for Anthropic and OpenAI the first live integration and admitted account flows only through authorized, functioning integrations. Live proof (the Anthropic reply, OpenAI reply, live route and account sign-in work) waited for authorized Anthropic and OpenAI accounts. The reference agent pi warns when Anthropic subscription auth is active (`ANTHROPIC_SUBSCRIPTION_AUTH_WARNING` in `packages/coding-agent/src/modes/interactive/interactive-mode.ts`): third-party usage draws from extra usage and is billed per token, and the warning can be disabled in settings.
+
+## Decision
 
 **Providers.** Everything runs natively in the single Ryuzi executable, with no external adapter process.
 
@@ -25,6 +41,10 @@ The [design](../plans/001-product-design.md#routing-access-and-consent) made API
 
 Rationale: the owner accepts the Claude subscription risk, and the warning keeps the user informed of it. Refreshing a shared refresh token would sign the user out of the other app, and ADR 0001 requires independence. Native adapters keep the design's single executable. Live proof needs no subscription: OpenCode Free was the first choice, and ADR 0017 replaces it with a local server.
 
+## Options not chosen
+
+None recorded.
+
 ## Consequences
 
 - pi warns only for Anthropic, only about extra usage, and once per process. Ryuzi adds the terms risk and counts once per Session.
@@ -33,5 +53,9 @@ Rationale: the owner accepts the Claude subscription risk, and the warning keeps
 - A free model whose endpoint format has no Ryuzi adapter is not offered.
 - OpenCode Free follows the same routing and consent rules as any other Provider; needing no credential does not make it the Active Model.
 - Saved subscription credentials follow [ADR 0002](0002-user-bound-credentials.md); environment credentials follow [ADR 0010](0010-credentials-rejected-prompts-headless-consent-and-journal.md).
-- The [multi-provider scenario](../../.scratch/multi-provider-chat/spec.md), the S6 wording of the [acceptance spec](../../.scratch/full-product/spec.md#testing-decisions-acceptance-seams), and P08, P09, P11 and P12 follow this decision as amended by ADR 0017.
+- The multi-provider scenario, the S6 wording of the acceptance spec, and the Anthropic reply, OpenAI reply, live route and account sign-in work follow this decision as amended by ADR 0017.
 - Owner edit, 2026-12-08: [ADR 0035](0035-log-out-of-the-active-provider-only.md) (D32) extends this exception to logout. With no argument, `/logout` and `ryuzi auth logout` disconnect the active Provider only and name it, and a Provider ID argument disconnects that Provider instead.
+
+## Evidence
+
+Source: D12, relayed by the orchestrator on 2026-12-06 and revised the same day.
