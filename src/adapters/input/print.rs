@@ -1803,7 +1803,7 @@ fn model_usage(model: &str, provider: &str, usage: &Usage, cost: Option<Usd>) ->
 }
 
 fn model_counts(model: &str, provider: &str, usage: &Usage, cost: Option<Usd>) -> String {
-    let zero = || "0".to_owned();
+    let limit = |n: Option<u64>| n.unwrap_or_default().to_string();
     object(&[
         ("inputTokens", usage.input_tokens.to_string()),
         ("outputTokens", usage.output_tokens.to_string()),
@@ -1817,8 +1817,8 @@ fn model_counts(model: &str, provider: &str, usage: &Usage, cost: Option<Usd>) -
         ),
         ("webSearchRequests", usage.web_search_requests.to_string()),
         ("costUSD", cost.unwrap_or_default().to_string()),
-        ("contextWindow", zero()),
-        ("maxOutputTokens", zero()),
+        ("contextWindow", limit(usage.limits.context_window)),
+        ("maxOutputTokens", limit(usage.limits.max_output_tokens)),
         ("thinkingTokens", usage.thinking_tokens.to_string()),
         (
             "cacheCreationEphemeral5mInputTokens",
@@ -2265,6 +2265,7 @@ mod tests {
             r#"{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}"#
         );
         let rich = Usage {
+            limits: Default::default(),
             missing_input: false,
             missing_output: false,
             input_tokens: 21,
@@ -2320,6 +2321,20 @@ mod tests {
         );
         // The Provider is named by its registry ID (ADR 0020).
         assert_eq!(model["m"]["provider"], "openai");
+    }
+
+    #[test]
+    fn model_usage_keeps_context_and_output_limits_distinct() {
+        let usage = Usage {
+            limits: crate::domain::turn::ModelLimits {
+                context_window: Some(272000),
+                max_output_tokens: Some(8192),
+            },
+            ..Usage::default()
+        };
+        let model: Value = serde_json::from_str(&model_usage("m", "openai", &usage, None)).unwrap();
+        assert_eq!(model["m"]["contextWindow"], 272000);
+        assert_eq!(model["m"]["maxOutputTokens"], 8192);
     }
 
     #[test]

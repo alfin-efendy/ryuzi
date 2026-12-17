@@ -18,9 +18,17 @@ const OUTPUT_LIMIT: &str = "Output token limit hit. Resume directly — no apolo
                             what you were doing. Pick up mid-thought if that is where the cut \
                             happened. Break remaining work into smaller pieces.";
 
+/// Catalog limits of the account and Model that served a request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ModelLimits {
+    pub context_window: Option<u64>,
+    pub max_output_tokens: Option<u64>,
+}
+
 /// Token counts a Provider reports for one reply, and how it served the request where it says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
+    pub limits: ModelLimits,
     /// Missing counts stay distinct from explicit zeroes, including across requests.
     pub missing_input: bool,
     pub missing_output: bool,
@@ -78,6 +86,7 @@ impl Add for Usage {
 
     fn add(self, other: Usage) -> Usage {
         Usage {
+            limits: other.limits,
             missing_input: self.missing_input || other.missing_input,
             missing_output: self.missing_output || other.missing_output,
             input_tokens: self.input_tokens + other.input_tokens,
@@ -412,6 +421,10 @@ mod tests {
     #[test]
     fn usage_sums_its_counts_and_keeps_the_later_requests_service() {
         let first = Usage {
+            limits: ModelLimits {
+                context_window: Some(1000),
+                max_output_tokens: Some(50),
+            },
             missing_input: true,
             missing_output: false,
             input_tokens: 1,
@@ -441,6 +454,7 @@ mod tests {
         assert_eq!(
             first + second,
             Usage {
+                limits: ModelLimits::default(),
                 missing_input: true,
                 missing_output: true,
                 input_tokens: 11,

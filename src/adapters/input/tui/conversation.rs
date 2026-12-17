@@ -29,7 +29,7 @@ use super::skills::Invocation;
 use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, failure, selection};
-use crate::adapters::output::catalog::{Effort, Levels};
+use crate::adapters::output::catalog::{codex_account, Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::settings::ModelEdit;
 use crate::adapters::output::{enrollment, mcp, plan, process};
@@ -3501,9 +3501,12 @@ impl Conversation {
                 self.panel = Some(Panel::Connect(connect));
             }
             Action::Removed(id) => {
+                if provider == "openai" {
+                    self.effort.forget_codex(&id);
+                }
                 if self.chat.account_removed(&provider, &id) {
                     panel.route_removed();
-                    self.effort.refresh(&provider, Default::default());
+                    self.switch_catalog(&provider, None);
                     self.settle();
                 }
             }
@@ -3540,6 +3543,7 @@ impl Conversation {
             return "Saved accounts changed. Choose an account again.".into();
         }
         let id = key.account_id.clone();
+        let account = codex_account(&key).map(str::to_owned);
         let login = if environment {
             self.chat.select_environment(p)
         } else {
@@ -3547,7 +3551,7 @@ impl Conversation {
         };
         match login {
             Ok(_) => {
-                self.effort.refresh(p, Default::default());
+                self.switch_catalog(p, account.as_deref());
                 if choice.is_none() || self.chat.active().is_some_and(|model| model.provider == p) {
                     self.effort.clear();
                 }
@@ -5072,7 +5076,7 @@ impl Conversation {
             let reason = reason.trim_end_matches('.');
             return format!("{saved} Activation failed: {reason}. Account not in use.");
         }
-        self.effort.refresh(provider, Default::default());
+        self.switch_catalog(provider, codex_account(&key));
         if self
             .chat
             .active()
@@ -5300,8 +5304,12 @@ impl Conversation {
                     let id = rows.iter().find(|a| a.label == label).map(|a| a.id.clone());
                     let warning = enrollment::logout(&mut store, p, label)?;
                     if let Some(id) = id {
-                        self.chat.account_removed(p, &id);
-                        self.effort.refresh(p, Default::default());
+                        if p == "openai" {
+                            self.effort.forget_codex(&id);
+                        }
+                        if self.chat.account_removed(p, &id) || p != "openai" {
+                            self.switch_catalog(p, None);
+                        }
                     }
                     self.settle();
                     let done = format!("Disconnected {p} account {label} locally.");
@@ -5325,7 +5333,12 @@ impl Conversation {
         let result = match outcome {
             Ok(BareLogout::LoggedOut(name)) => {
                 if let Some(provider) = removed {
-                    self.effort.refresh(&provider, Default::default());
+                    if provider == "openai" {
+                        if let Some(id) = self.effort.active_codex() {
+                            self.effort.forget_codex(&id);
+                        }
+                    }
+                    self.switch_catalog(&provider, None);
                 }
                 self.settle();
                 vec![selection::logged_out(&name)]

@@ -19,7 +19,7 @@ use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{self, Context, Mentioned};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, Denied, Login, Message, Session};
-use crate::domain::turn::{Event, Reply, TurnError};
+use crate::domain::turn::{Event, ModelLimits, Reply, TurnError};
 
 pub const USER_INTERRUPT: &str = "[Request interrupted by user]\n";
 
@@ -52,6 +52,10 @@ pub trait Provider: Send + Sync {
         Err(TurnError::Invalid(
             "WebSearch is available only through Anthropic.".into(),
         ))
+    }
+
+    fn model_limits(&self, _model: &str, _key: &Credential) -> ModelLimits {
+        ModelLimits::default()
     }
 
     /// An explicit count request. Providers without an endpoint use the local estimate.
@@ -476,7 +480,17 @@ fn dispatch(
 ) -> Result<Reply, TurnError> {
     let origin = reasoning_origin(provider, key);
     retain_reasoning(&mut request.messages, |source| source == &origin);
-    let mut reply = provider.stream(request, key, delta, event, interrupt)?;
+    let limits = provider.model_limits(&request.model, key);
+    let mut reply = match provider.stream(request, key, delta, event, interrupt) {
+        Ok(reply) => reply,
+        Err(mut error) => {
+            if let TurnError::Dropped { usage, .. } = &mut error {
+                usage.limits = limits;
+            }
+            return Err(error);
+        }
+    };
+    reply.usage.limits = limits;
     for block in &mut reply.content {
         if let Content::Thinking { origin: source, .. } = block {
             *source = Some(origin.clone());

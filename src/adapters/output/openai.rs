@@ -436,6 +436,10 @@ impl Provider for OpenAi {
         Some(&[])
     }
 
+    fn model_limits(&self, model: &str, key: &Credential) -> crate::domain::turn::ModelLimits {
+        self.effort.codex_limits(model, key)
+    }
+
     fn stream(
         &self,
         request: &Request,
@@ -446,7 +450,7 @@ impl Provider for OpenAi {
     ) -> Result<Reply, TurnError> {
         let effort = self
             .effort
-            .level(Self::PROVIDER, &request.model)
+            .openai_level(&request.model, credential)
             .map_err(TurnError::Invalid)?;
         let store = super::credentials::Protected::open();
         if credential.is_plan() {

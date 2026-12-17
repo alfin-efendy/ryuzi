@@ -14,7 +14,7 @@ use super::sse::read_events;
 use crate::application::chat::{Credential, CredentialStore};
 use crate::application::retry::Interrupt;
 use crate::domain::model::ModelRef;
-use crate::domain::turn::TurnError;
+use crate::domain::turn::{ModelLimits, TurnError};
 
 const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
 const PROMPT: &str = "Reply with OK.";
@@ -27,13 +27,49 @@ const MAX_LISTING_BYTES: u64 = 8 * 1024 * 1024;
 pub struct Levels {
     pub choices: Vec<String>,
     pub max_output_tokens: Option<u64>,
+    codex: CodexInfo,
     pub betas: Option<String>,
     default: Option<String>,
     saved: Option<String>,
     caps: BTreeMap<String, String>,
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+struct CodexInfo {
+    context_window: Option<u64>,
+    max_context_window: Option<u64>,
+    priority: Option<i32>,
+    image_input: Option<bool>,
+    supports_parallel_tool_calls: Option<bool>,
+    supports_reasoning_summaries: Option<bool>,
+    supports_reasoning_summary_parameter: Option<bool>,
+    use_responses_lite: Option<bool>,
+}
+
 impl Levels {
+    fn codex(row: &Value) -> Self {
+        let window = |name: &str| u64::try_from(row[name].as_i64()?).ok().filter(|n| *n > 0);
+        let image_input = row["input_modalities"].as_array().and_then(|items| {
+            items
+                .iter()
+                .all(Value::is_string)
+                .then(|| items.iter().any(|item| item == "image"))
+        });
+        let mut levels = Self::parse(row);
+        levels.codex = CodexInfo {
+            context_window: window("context_window"),
+            max_context_window: window("max_context_window"),
+            priority: row["priority"].as_i64().and_then(|p| p.try_into().ok()),
+            image_input,
+            supports_parallel_tool_calls: row["supports_parallel_tool_calls"].as_bool(),
+            supports_reasoning_summaries: row["supports_reasoning_summaries"].as_bool(),
+            supports_reasoning_summary_parameter: row["supports_reasoning_summary_parameter"]
+                .as_bool(),
+            use_responses_lite: row["use_responses_lite"].as_bool(),
+        };
+        levels
+    }
+
     fn parse(row: &Value) -> Self {
         let first = |keys: &[&str]| keys.iter().find_map(|key| row.get(key));
         let levels = first(&[
@@ -87,6 +123,7 @@ impl Levels {
             (!items.is_empty()).then(|| items.join(","))
         });
         Self {
+            codex: CodexInfo::default(),
             max_output_tokens,
             betas,
             choices,
@@ -204,7 +241,25 @@ pub struct Effort(Arc<Mutex<EffortState>>);
 struct EffortState {
     settings: BTreeMap<String, Levels>,
     listed: BTreeMap<String, Levels>,
+    codex: BTreeMap<String, CodexCatalog>,
+    active_codex: Option<String>,
     selected: Option<(ModelRef, String)>,
+}
+
+struct CodexCatalog {
+    options: Vec<String>,
+    entries: BTreeMap<String, Levels>,
+}
+
+/// Prefer the local account identity, just as Codex requests do. Never key a
+/// listing by a display label or a rotating access token.
+pub fn codex_account(key: &Credential) -> Option<&str> {
+    if !key.is_plan() {
+        return None;
+    }
+    key.account_id
+        .as_deref()
+        .or_else(|| key.authorization.as_deref()?["chatgpt_account_id"].as_str())
 }
 
 impl Effort {
@@ -245,6 +300,9 @@ impl Effort {
 
     pub fn refresh(&self, provider: &str, listing: BTreeMap<String, Levels>) {
         let mut state = self.0.lock().unwrap();
+        if provider == "openai" {
+            state.active_codex = None;
+        }
         let prefix = format!("{provider}::");
         state.listed.retain(|key, _| !key.starts_with(&prefix));
         state.listed.extend(
@@ -254,11 +312,47 @@ impl Effort {
         );
     }
 
+    pub fn refresh_codex(
+        &self,
+        account: String,
+        options: Vec<String>,
+        entries: BTreeMap<String, Levels>,
+    ) {
+        let mut state = self.0.lock().unwrap();
+        state.active_codex = Some(account.clone());
+        state
+            .codex
+            .insert(account, CodexCatalog { options, entries });
+    }
+
+    pub fn activate_codex(&self, account: &str) -> Option<Vec<String>> {
+        let mut state = self.0.lock().unwrap();
+        state.active_codex = Some(account.to_owned());
+        Some(state.codex.get(account)?.options.clone())
+    }
+
+    pub fn active_codex(&self) -> Option<String> {
+        self.0.lock().unwrap().active_codex.clone()
+    }
+
+    pub fn forget_codex(&self, account: &str) {
+        self.0.lock().unwrap().codex.remove(account);
+    }
+
     pub fn levels(&self, provider: &str, model: &str) -> Levels {
         let state = self.0.lock().unwrap();
+        Self::lookup(&state, provider, model, state.active_codex.as_deref())
+    }
+
+    fn lookup(state: &EffortState, provider: &str, model: &str, account: Option<&str>) -> Levels {
         let key = format!("{provider}::{model}");
         let mut settings = state.settings.get(&key).cloned().unwrap_or_default();
-        if let Some(listed) = state.listed.get(&key) {
+        let listing = match (provider, account) {
+            ("openai", Some(id)) => state.codex.get(id).and_then(|c| c.entries.get(model)),
+            _ => state.listed.get(&key),
+        };
+        if let Some(listed) = listing {
+            settings.codex.clone_from(&listed.codex);
             if !listed.choices.is_empty() {
                 settings.choices.clone_from(&listed.choices);
                 settings.default.clone_from(&listed.default);
@@ -345,6 +439,38 @@ impl Effort {
     /// A fallback gets its own default. Recheck a selection after a catalog refresh.
     pub fn level(&self, provider: &str, model: &str) -> Result<Option<String>, String> {
         let levels = self.levels(provider, model);
+        self.resolve(provider, model, &levels)
+    }
+
+    pub(super) fn openai_level(
+        &self,
+        model: &str,
+        key: &Credential,
+    ) -> Result<Option<String>, String> {
+        let levels = Self::lookup(&self.0.lock().unwrap(), "openai", model, codex_account(key));
+        self.resolve("openai", model, &levels)
+    }
+
+    pub(super) fn codex_limits(&self, model: &str, key: &Credential) -> ModelLimits {
+        let state = self.0.lock().unwrap();
+        let entry = codex_account(key)
+            .and_then(|id| state.codex.get(id))
+            .and_then(|catalog| catalog.entries.get(model));
+        entry.map_or_else(Default::default, |entry| ModelLimits {
+            context_window: entry
+                .codex
+                .context_window
+                .or(entry.codex.max_context_window),
+            max_output_tokens: entry.max_output_tokens,
+        })
+    }
+
+    fn resolve(
+        &self,
+        provider: &str,
+        model: &str,
+        levels: &Levels,
+    ) -> Result<Option<String>, String> {
         self.selected(provider, model)
             .as_ref()
             .or(levels.saved.as_ref().filter(|_| !levels.choices.is_empty()))
@@ -620,7 +746,7 @@ fn responses_catalog(
         None,
         Some(&client.interrupt),
     ))?)?;
-    let models = responses_models(&catalog)?;
+    let mut models = responses_models(&catalog)?;
     let test = |id: &str| {
         if client.interrupt.is_set() {
             return Err("Cancelled.".into());
@@ -641,12 +767,10 @@ fn responses_catalog(
         Operation::List | Operation::Refresh => {
             for row in items(&catalog["models"]).filter(|row| row["visibility"] == "list") {
                 if let Some(id) = row["slug"].as_str().filter(|id| valid_id(id)) {
-                    let levels = Levels::parse(row);
-                    if !levels.choices.is_empty() || levels.max_output_tokens.is_some() {
-                        effort.insert(id.to_owned(), levels);
-                    }
+                    effort.insert(id.to_owned(), Levels::codex(row));
                 }
             }
+            models.sort_by_key(|id| effort[*id].codex.priority.unwrap_or(i32::MAX));
             Ok(models.iter().map(|id| format!("openai::{id}\n")).collect())
         }
         Operation::Test(id) => {
@@ -1726,6 +1850,149 @@ pub(super) mod tests {
 
     fn json_reply(value: Value) -> (&'static str, &'static str, String) {
         ("200 OK", "application/json", value.to_string())
+    }
+
+    #[test]
+    fn codex_inspection_and_effort_follow_the_request_account() {
+        use super::super::{credentials::Memory, openai::OpenAi};
+        use crate::application::chat::Chat;
+
+        let adapter = Arc::new(OpenAi::new(|_| None));
+        let effort = adapter.effort.clone();
+        let mut chat = Chat::new(vec![adapter], Box::<Memory>::default());
+        let (endpoint, worker) = serve(vec![
+            json_reply(json!({"models":[{
+                "slug":"shared","visibility":"list","context_window":272000,
+                "max_context_window":400000,"max_output_tokens":8192,
+                "supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}],
+                "default_reasoning_level":"high","priority":3,
+                "input_modalities":["text","image"],"supports_parallel_tool_calls":false,
+                "supports_reasoning_summaries":true,"supports_reasoning_summary_parameter":false
+            }]})),
+            json_reply(json!({"models":[{
+                "slug":"shared","visibility":"list","max_context_window":64000,
+                "max_output_tokens":2048,"supported_reasoning_levels":[{"effort":"low"}],
+                "default_reasoning_level":"low","input_modalities":["text"]
+            },{"slug":"extra","visibility":"list","context_window":1234}]})),
+        ]);
+        let key = |id: &str| {
+            Credential::oauth(
+                json!({"plan_provider":"openai","access_token":"synthetic"}),
+                Some(id.into()),
+            )
+            .unwrap()
+        };
+        for id in ["one", "two"] {
+            let credential = key(id).with_access_token("synthetic".into());
+            let client = Client::plan(Provider::OpenAi, &endpoint, &credential).unwrap();
+            let mut entries = BTreeMap::new();
+            let list = responses_catalog(&client, Operation::List, &mut entries).unwrap();
+            effort.refresh_codex(
+                codex_account(&credential).unwrap().into(),
+                list.lines().map(str::to_owned).collect(),
+                entries,
+            );
+        }
+        worker.join().unwrap();
+        assert_eq!(
+            effort.levels("openai", "shared").codex.image_input,
+            Some(false)
+        );
+        // Keep the picker on two while routing to each account. Fixed counts are cached.
+        for (id, window, output, default) in
+            [("one", 272000, 8192, "high"), ("two", 64000, 2048, "low")]
+        {
+            chat.select_account("openai", id, key(id)).unwrap();
+            chat.choose_headless("openai::shared").unwrap();
+            let counts = chat
+                .inspection()
+                .unwrap()
+                .count(vec![], &Interrupt::default())
+                .unwrap();
+            assert_eq!(counts.limits.context_window, Some(window));
+            assert_eq!(counts.limits.max_output_tokens, Some(output));
+            assert_eq!(
+                effort.openai_level("shared", &key(id)).unwrap().as_deref(),
+                Some(default)
+            );
+        }
+        assert_eq!(effort.activate_codex("one").unwrap(), ["openai::shared"]);
+        let entry = effort.levels("openai", "shared");
+        assert_eq!(entry.choices, ["low", "high"]);
+        assert_eq!(entry.codex.max_context_window, Some(400000));
+        assert_eq!(entry.codex.priority, Some(3));
+        assert_eq!(entry.codex.image_input, Some(true));
+        assert_eq!(entry.codex.supports_parallel_tool_calls, Some(false));
+        assert_eq!(entry.codex.supports_reasoning_summaries, Some(true));
+        assert_eq!(
+            entry.codex.supports_reasoning_summary_parameter,
+            Some(false)
+        );
+        assert_eq!(
+            effort.codex_limits("extra", &key("one")),
+            ModelLimits::default()
+        );
+        assert_eq!(
+            effort.codex_limits("shared", &key("third")),
+            ModelLimits::default()
+        );
+        assert_eq!(
+            effort
+                .openai_level("shared", &Credential::api_key("key"))
+                .unwrap(),
+            None
+        );
+        effort.forget_codex("one");
+        assert!(effort.activate_codex("one").is_none());
+        assert_eq!(
+            effort.activate_codex("two").unwrap(),
+            ["openai::shared", "openai::extra"]
+        );
+    }
+
+    #[test]
+    fn invalid_codex_windows_leave_other_members_and_old_settings_intact() {
+        let effort = Effort::from_settings(&json!({"modelSettings":{"openai::old":{
+            "effortLevels":["low"],"defaultEffort":"low","maxOutputTokens":512
+        }}}));
+        assert_eq!(
+            effort.level("openai", "old").unwrap().as_deref(),
+            Some("low")
+        );
+        let old = effort.levels("openai", "old");
+        assert_eq!(old.max_output_tokens, Some(512));
+        assert_eq!(old.codex.context_window, None);
+        for invalid in [json!(null), json!(0), json!(-1), json!("9000"), json!(1.5)] {
+            let entry = Levels::codex(&json!({
+                "context_window":invalid,"max_context_window":0,"max_output_tokens":2048,
+                "supported_reasoning_levels":[{"effort":"low"}],"default_reasoning_level":"low",
+                "supports_parallel_tool_calls":true
+            }));
+            assert_eq!(entry.codex.context_window, None);
+            assert_eq!(entry.codex.max_context_window, None);
+            assert_eq!(entry.max_output_tokens, Some(2048));
+            assert_eq!(entry.choices, ["low"]);
+            assert_eq!(entry.default.as_deref(), Some("low"));
+            assert_eq!(entry.codex.supports_parallel_tool_calls, Some(true));
+        }
+    }
+
+    #[test]
+    fn codex_listing_orders_visible_models_by_priority() {
+        let (endpoint, worker) = serve(vec![json_reply(json!({"models":[
+            {"slug":"last","visibility":"list","priority":9},
+            {"slug":"hidden","visibility":"hide","priority":0,"context_window":123},
+            {"slug":"z","visibility":"list","priority":1},
+            {"slug":"a","visibility":"list","priority":1}
+        ]}))]);
+        let key = Credential::api_key("synthetic-plan");
+        let client = Client::plan(Provider::OpenAi, &endpoint, &key).unwrap();
+        let mut entries = BTreeMap::new();
+        let list = responses_catalog(&client, Operation::List, &mut entries).unwrap();
+        worker.join().unwrap();
+        assert_eq!(list, "openai::z\nopenai::a\nopenai::last\n");
+        assert!(!entries.contains_key("hidden"));
+        assert!(entries.contains_key("z"));
     }
 
     #[test]

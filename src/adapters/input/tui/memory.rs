@@ -111,7 +111,18 @@ impl Memory {
             rows.push("Reference window: 400k tokens".into());
         } else {
             rows.push(id.into());
-            rows.push(format!("{total} tokens"));
+            if let Some(window) = counts.limits.context_window {
+                rows.push(format!("{total}/{window} tokens"));
+                rows.push(format!(
+                    "Free space: {} tokens",
+                    window.saturating_sub(total)
+                ));
+            } else {
+                rows.push(format!("{total} tokens"));
+            }
+            if let Some(output) = counts.limits.max_output_tokens {
+                rows.push(format!("Maximum output: {output} tokens"));
+            }
             rows.push("Estimated tokens by category".into());
             rows.extend(categories.map(|(name, n)| format!("⛁ {name}: {n} tokens")));
         }
@@ -293,9 +304,36 @@ mod tests {
     }
 
     #[test]
+    fn catalog_window_and_output_are_separate_in_context_usage() {
+        let rows = Memory::default().usage(
+            Counts {
+                limits: crate::domain::turn::ModelLimits {
+                    context_window: Some(64000),
+                    max_output_tokens: Some(2048),
+                },
+                estimated: true,
+                system: 21,
+                tools: 3,
+                messages: 7,
+                files: Vec::new(),
+            },
+            false,
+            Some(&ModelRef {
+                provider: "openai".into(),
+                id: "shared".into(),
+            }),
+            0,
+        );
+        assert_eq!(rows[2], "31/64000 tokens");
+        assert_eq!(rows[3], "Free space: 63969 tokens");
+        assert_eq!(rows[4], "Maximum output: 2048 tokens");
+    }
+
+    #[test]
     fn unknown_windows_do_not_claim_free_space_or_an_automatic_budget() {
         let rows = Memory::default().usage(
             Counts {
+                limits: Default::default(),
                 estimated: true,
                 system: 21,
                 tools: 3,

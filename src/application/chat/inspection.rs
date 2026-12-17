@@ -28,6 +28,7 @@ pub(super) struct Inputs {
 
 #[derive(Clone)]
 pub struct Counts {
+    pub limits: super::ModelLimits,
     pub estimated: bool,
     pub system: u64,
     pub messages: u64,
@@ -99,6 +100,12 @@ fn text(message: &Message) -> String {
 
 impl Inspection {
     pub fn count(self, files: Vec<String>, stop: &Interrupt) -> Result<Counts, TurnError> {
+        // Fixed token counts can be reused across accounts. Limits cannot.
+        let limits = self
+            .provider
+            .as_ref()
+            .map(|(p, key)| p.model_limits(&self.model, key))
+            .unwrap_or_default();
         let route = self
             .provider
             .as_ref()
@@ -144,6 +151,7 @@ impl Inspection {
             .filter(|(key, _)| key == &inputs)
         {
             return Ok(Counts {
+                limits,
                 messages,
                 ..cached.clone()
             });
@@ -165,6 +173,7 @@ impl Inspection {
             tools = count("foo", &inputs.tools)?.saturating_sub(baseline);
         }
         let counts = Counts {
+            limits,
             estimated,
             system,
             messages,

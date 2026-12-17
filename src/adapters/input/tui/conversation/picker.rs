@@ -56,6 +56,7 @@ impl Switch {
 struct Listing {
     options: Vec<String>,
     effort: BTreeMap<String, Levels>,
+    codex_account: Option<String>,
 }
 
 struct Reload {
@@ -336,6 +337,19 @@ impl Conversation {
         self.panel = Some(Panel::ModelPicker(picker));
     }
 
+    pub(super) fn switch_catalog(&mut self, provider: &str, account: Option<&str>) {
+        let codex =
+            provider == "openai" && (account.is_some() || self.effort.active_codex().is_some());
+        self.effort.refresh(provider, BTreeMap::new());
+        if codex {
+            self.picker.listed.remove(provider);
+            self.picker.failed.remove(provider);
+            if let Some(options) = account.and_then(|id| self.effort.activate_codex(id)) {
+                self.picker.listed.insert(provider.to_owned(), options);
+            }
+        }
+    }
+
     fn reload_catalogs(&mut self) {
         let Some(Panel::ModelPicker(panel)) = &mut self.panel else {
             return;
@@ -361,9 +375,17 @@ impl Conversation {
                 if stop.is_set() {
                     return;
                 }
+                let codex_account = selected
+                    .as_ref()
+                    .ok()
+                    .and_then(Option::as_ref)
+                    .filter(|_| provider == "openai")
+                    .and_then(catalog::codex_account)
+                    .map(str::to_owned);
                 #[cfg(test)]
                 if let Some(list) = scripted {
                     let listing = list(&provider, &stop).map(|options| Listing {
+                        codex_account,
                         options,
                         effort: BTreeMap::new(),
                     });
@@ -382,7 +404,11 @@ impl Conversation {
                                 .filter(|id| id.starts_with(&prefix))
                                 .map(str::to_owned)
                                 .collect();
-                            Listing { options, effort }
+                            Listing {
+                                codex_account,
+                                options,
+                                effort,
+                            }
                         });
                 batch.push((provider, listing));
             }
@@ -410,7 +436,12 @@ impl Conversation {
         };
         self.picker.reload = None;
         for (provider, listing) in batch {
-            let Some(Listing { options, effort }) = listing else {
+            let Some(Listing {
+                options,
+                effort,
+                codex_account,
+            }) = listing
+            else {
                 self.picker.failed.insert(provider);
                 continue;
             };
@@ -424,7 +455,11 @@ impl Conversation {
                         .collect(),
                 );
             }
-            self.effort.refresh(&provider, effort);
+            if let Some(account) = codex_account {
+                self.effort.refresh_codex(account, options.clone(), effort);
+            } else {
+                self.effort.refresh(&provider, effort);
+            }
             self.picker.listed.insert(provider, options);
         }
         self.effort.switch(self.chat.active());
