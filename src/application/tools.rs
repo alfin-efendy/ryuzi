@@ -2718,7 +2718,7 @@ impl<E: Effects> Actions<E> {
         let judged = self.judged();
         let asks = |tool: &str| {
             let mut rules = judged.policy.rules(permission::Kind::Ask).iter();
-            rules.any(|(rule, _)| rule.tool == tool && rule.content.is_none())
+            rules.any(|(rule, _)| rule.covers(tool, None, permission::Kind::Ask))
         };
         match ask {
             Ask::Rule if asks(monitor::SPEC.name) => unanswered_text(monitor::SPEC.name, ask),
@@ -3002,7 +3002,7 @@ impl<E: Effects> Actions<E> {
             let whole = |kind, tool: &str| {
                 let rules = judged.policy.rules(kind).iter();
                 let whole: Vec<_> = rules
-                    .filter(|(rule, _)| rule.tool == tool && rule.content.is_none())
+                    .filter(|(rule, _)| rule.covers(tool, None, kind))
                     .cloned()
                     .collect();
                 whole
@@ -9621,6 +9621,20 @@ mod tests {
         assert_eq!(
             text,
             "Monitor runs code as Bash does, and a rule asks before Bash runs."
+        );
+        // A pattern that covers a tool's name is a rule for the whole tool (measurement
+        // server-rules, case p-settings-ask).
+        let (ask, text) = asked(&[(Asks, "Ba*"), (Allow, "Monitor")], "echo X");
+        assert_eq!(ask, Ask::Rule);
+        assert_eq!(
+            text,
+            "Monitor runs code as Bash does, and a rule asks before Bash runs."
+        );
+        let (ask, text) = asked(&[(Asks, "Mon*"), (Allow, "Bash")], "echo X");
+        assert_eq!(ask, Ask::Rule);
+        assert_eq!(
+            text,
+            format!("Ryuzi requested permissions to use Monitor{NOT_GRANTED}")
         );
         for rules in [
             &[(Asks, "Monitor"), (Allow, "Bash")][..],
