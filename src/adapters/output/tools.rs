@@ -6,12 +6,12 @@
 
 use std::fs;
 use std::hash::{BuildHasher, RandomState};
-use std::io::{self, PipeReader, Read, Write};
+use std::io::{self, BufRead, PipeReader, PipeWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -20,7 +20,9 @@ use crate::application::retry::Interrupt;
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery};
 use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::web_search::{Hit, Search};
-use crate::application::tools::{bash, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task};
+use crate::application::tools::{
+    bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task,
+};
 use crate::domain::journal::PlanFileId;
 
 mod transient;
@@ -81,11 +83,14 @@ type Ended = (String, i32);
 
 /// A background command: its ID, its job, the thread that waits for it and writes its end, and
 /// whether its end is settled. The stop and the thread each set `settled` once and read what it
-/// held: the first to set it decides whether the command was stopped or ended by itself.
+/// held: the first to set it decides whether the command was stopped or ended by itself. A
+/// watched command has a third that may settle it, its keeper ([`keep`]), which then raises
+/// `kept`: the stop that comes later reports the keeper's.
 struct Running {
     id: String,
     job: Arc<job::Job>,
     settled: Arc<AtomicBool>,
+    kept: Arc<AtomicBool>,
     thread: JoinHandle<()>,
 }
 
@@ -192,6 +197,7 @@ impl Local {
             id: task.id.clone(),
             job,
             settled,
+            kept: Arc::default(),
             thread,
         });
     }
@@ -440,12 +446,28 @@ fn spawn(
     let failed = |error: io::Error| format!("Could not run Git Bash: {error}");
     let (reader, writer) = io::pipe().map_err(failed)?;
     let errors = writer.try_clone().map_err(failed)?;
-    // The command, which holds the pipe's writing ends, is dropped once the child has them.
+    let child = spawn_to(bash, home, command, cwd, job, writer, errors)?;
+    Ok((child, reader))
+}
+
+/// Starts the shell as [`spawn`] says, its standard output written to `output` and its standard
+/// error to `errors`.
+fn spawn_to(
+    bash: &Path,
+    home: Option<&str>,
+    command: &str,
+    cwd: &Path,
+    job: &job::Job,
+    output: PipeWriter,
+    errors: PipeWriter,
+) -> Result<Child, String> {
+    let failed = |error: io::Error| format!("Could not run Git Bash: {error}");
+    // The command, which holds the pipes' writing ends, is dropped once the child has them.
     let mut process = child_command(bash, home);
     let mut child = job::suspended(process.arg("-c").arg(evaluated(command)))
         .current_dir(cwd)
         .stdin(Stdio::null())
-        .stdout(writer)
+        .stdout(output)
         .stderr(errors)
         .spawn()
         .map_err(failed)?;
@@ -454,7 +476,89 @@ fn spawn(
         let _ = child.wait();
         return Err(format!("Could not run Git Bash: {error}"));
     }
-    Ok((child, reader))
+    Ok(child)
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Copies what a watched command writes to standard output to its file as it comes, tells
+/// `watch` each piece with the instant it was read at, and tells it when the command closed its
+/// standard output. A piece is read only once the watch has taken the one before, so that
+/// nothing the command writes waits in memory but what the watch keeps of it.
+fn copy_watched(mut pipe: PipeReader, out: &Mutex<fs::File>, watch: &monitor::Shared) {
+    let mut chunk = [0; 8192];
+    loop {
+        match pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => {
+                let at = Instant::now();
+                let _ = locked(out).write_all(&chunk[..count]);
+                monitor::locked(watch).wrote(at, &chunk[..count]);
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    monitor::locked(watch).shut(Instant::now());
+}
+
+/// The most of a line of standard error that is held back for its end: a longer line is
+/// written to the file in parts of this size, the first after `[stderr] `.
+const ERROR_LINE: u64 = 64 * 1024;
+
+/// Copies what a watched command writes to standard error to its file, each line after
+/// `[stderr] `, and tells `watch` that it wrote there.
+fn copy_errors(pipe: PipeReader, out: &Mutex<fs::File>, watch: &monitor::Shared) {
+    let mut pipe = io::BufReader::new(pipe);
+    let mut line = Vec::new();
+    let mut begins = true;
+    loop {
+        line.clear();
+        if begins {
+            line.extend_from_slice(b"[stderr] ");
+        }
+        match (&mut pipe).take(ERROR_LINE).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                begins = line.ends_with(b"\n");
+                monitor::locked(watch).wrote_errors();
+                let _ = locked(out).write_all(&line);
+            }
+        }
+    }
+}
+
+/// How often a watched command's keeper looks at its watch.
+const KEEP_STEP: Duration = Duration::from_millis(20);
+
+/// Keeps a watched command: looks at `watch` every [`KEEP_STEP`] and stops the command, as
+/// [`Effects::stop_task`] does, as soon as the watch says so, at its timeout or when it left
+/// events out for too long, whatever the thread that runs the Turn is busy with. It then raises
+/// `kept` and tells the watch, which holds the notice of the stop for the Actions to take up.
+/// The keeper ends once the command's end is settled, by itself, by a stop or by the keeper.
+fn keep(
+    watch: &monitor::Shared,
+    job: &job::Job,
+    settled: &AtomicBool,
+    kept: &AtomicBool,
+    file: &Path,
+) {
+    // Without a job nothing can be stopped, as for `stop_task`.
+    while job.handle() != 0 && !settled.load(Ordering::Acquire) {
+        thread::sleep(KEEP_STEP);
+        if !monitor::locked(watch).look(Instant::now()) {
+            continue;
+        }
+        // Settled before by its thread or by a stop: the command ended without the keeper.
+        if !settled.swap(true, Ordering::AcqRel) {
+            kept.store(true, Ordering::Release);
+            job.end();
+            monitor::locked(watch).stopped(file);
+        }
+        return;
+    }
 }
 
 /// The command line that evaluates `command`: `eval`, the command in single quotes, a single
@@ -815,6 +919,57 @@ impl Effects for Local {
         Ok(task)
     }
 
+    /// Starts `command` as [`Effects::start_task`] does, its standard output and its standard
+    /// error in a pipe each: both go to the task's file, a line of standard error after
+    /// `[stderr] `, and what it writes to standard output is also told to `watch` as it is read.
+    /// A keeper of its own ([`keep`]) stops it when the watch says so.
+    fn start_monitor(
+        &mut self,
+        shell: &ShellCommand<'_>,
+        session: &str,
+        watch: &monitor::Shared,
+    ) -> Result<Task, String> {
+        let failed = |error: io::Error| format!("Could not run Git Bash: {error}");
+        let bash = self.bash.clone().ok_or("Git Bash was not found")?;
+        let (output, to_output) = io::pipe().map_err(failed)?;
+        let (errors, to_errors) = io::pipe().map_err(failed)?;
+        let (task, out) = self.task_output(shell, session)?;
+        let last = match out.try_clone() {
+            Ok(last) => last,
+            Err(error) => {
+                drop(out);
+                self.output.discard(&task.file);
+                return Err(error.to_string());
+            }
+        };
+        let job = Arc::new(job::Job::new());
+        let home = self.shell_home();
+        let child = spawn_to(
+            &bash,
+            home,
+            shell.command,
+            shell.cwd,
+            &job,
+            to_output,
+            to_errors,
+        )?;
+        let out = Arc::new(Mutex::new(out));
+        let copied = watch.clone();
+        self.track(&task, job.clone(), child, move || {
+            let beside = (out.clone(), copied.clone());
+            let beside = thread::spawn(move || copy_errors(errors, &beside.0, &beside.1));
+            copy_watched(output, &out, &copied);
+            let _ = beside.join();
+            last
+        });
+        if let Some(running) = self.tasks.last() {
+            let (settled, kept) = (running.settled.clone(), running.kept.clone());
+            let (watch, file) = (watch.clone(), task.file.clone());
+            thread::spawn(move || keep(&watch, &job, &settled, &kept, &file));
+        }
+        Ok(task)
+    }
+
     /// The next background command that ended, from the channel its thread reports on.
     fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {
         let (id, code) = match wait.filter(|_| !self.tasks.is_empty()) {
@@ -832,6 +987,11 @@ impl Effects for Local {
             return false;
         };
         let task = &self.tasks[at];
+        // Stopped before by its keeper, at its watch's word: this stop takes that one up.
+        if task.kept.load(Ordering::Acquire) {
+            self.join_task(at);
+            return true;
+        }
         // Settled before by its thread: the command ended by itself, and that end is sent.
         if task.job.handle() == 0 || task.settled.swap(true, Ordering::AcqRel) {
             return false;
@@ -1437,6 +1597,188 @@ mod tests {
             b"last\n[exited with code 3]\n"
         );
         assert!(local.tasks.is_empty());
+        assert_eq!(local.ended_task(None), None);
+    }
+
+    /// A watch for a monitor started now that runs for `timeout` at most.
+    #[cfg(windows)]
+    fn watch(timeout: Duration) -> monitor::Shared {
+        let watch = monitor::Watch::new(Instant::now(), timeout.as_secs_f64() * 1_000.0);
+        Arc::new(Mutex::new(watch))
+    }
+
+    /// Waits until `seen` gives something, for 20 s at most.
+    #[cfg(windows)]
+    fn until<T>(mut seen: impl FnMut() -> Option<T>) -> T {
+        let waited = Instant::now();
+        loop {
+            if let Some(seen) = seen() {
+                return seen;
+            }
+            assert!(waited.elapsed() < Duration::from_secs(20), "waited in vain");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// A watched command's file holds what it wrote to standard output and, each line after
+    /// `[stderr] `, to standard error, in the order written, then its end. What it wrote to
+    /// standard output alone is told to its watch as it is read: a line is an event, and the
+    /// line that waited when the command ended is its end's. The recorded monitor's command
+    /// leaves the recorded file (fixtures/background/bg-monitor-print.json, expected.files). A
+    /// stop ends a watched command as it ends any background command.
+    #[cfg(windows)]
+    #[test]
+    fn a_watched_commands_output_goes_to_its_file_and_to_its_watch() {
+        let scratch = Scratch::new("task-watched");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let mut shell = ShellCommand {
+            command: "echo E1 >&2; sleep 0.4; echo O1; sleep 0.4; echo E2 >&2; sleep 0.4; \
+                      printf O2; exit 3",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(60),
+            interactive: None,
+        };
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        assert_eq!(
+            local.ended_task(Some(Duration::from_secs(20))),
+            Some((task.id.clone(), 3))
+        );
+        let end = monitor::locked(&watched).end(Instant::now());
+        assert_eq!(end.events, ["O1"]);
+        assert_eq!((end.body.as_deref(), end.wrote), (Some("O2"), true));
+        assert_eq!(
+            fs::read_to_string(&task.file).unwrap(),
+            "[stderr] E1\nO1\n[stderr] E2\nO2\n[exited with code 3]\n"
+        );
+        assert!(local.tasks.is_empty());
+
+        shell.command = "for i in 1 2 3; do echo MON_$i; sleep 0.4; done";
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        assert_eq!(
+            local.ended_task(Some(Duration::from_secs(20))),
+            Some((task.id.clone(), 0))
+        );
+        let end = monitor::locked(&watched).end(Instant::now());
+        assert_eq!(end.events, ["MON_1", "MON_2", "MON_3"]);
+        assert_eq!(end.body, None);
+        assert_eq!(
+            fs::read_to_string(&task.file).unwrap(),
+            "MON_1\nMON_2\nMON_3\n\n[exited with code 0]\n"
+        );
+
+        shell.command = "echo S1; sleep 10";
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        let events = until(|| {
+            let mut watch = monitor::locked(&watched);
+            assert!(!watch.look(Instant::now()));
+            Some(watch.told().0).filter(|events| !events.is_empty())
+        });
+        assert_eq!(events, ["S1"]);
+        assert!(local.stop_task(&task.id));
+        assert_eq!(fs::read(&task.file).unwrap(), b"S1\n\n[killed]\n");
+        assert!(local.tasks.is_empty());
+        assert_eq!(local.ended_task(None), None);
+    }
+
+    /// A watched command is stopped at its watch's timeout by its keeper, while nothing looks
+    /// at it, as a request that is out or a call that runs leaves it: two seconds after its
+    /// start it is killed, what it would have written and done later never happens, and no end
+    /// is sent. The stop that comes afterwards reports the keeper's stop and finds the watch
+    /// holding the event and the notice of the expiry.
+    #[cfg(windows)]
+    #[test]
+    fn a_watched_command_is_stopped_at_its_timeout_while_nothing_looks() {
+        let scratch = Scratch::new("task-watched-timeout");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let shell = ShellCommand {
+            command: "echo EX_1; sleep 5; echo LATE; touch late.txt; sleep 30",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(2),
+            interactive: None,
+        };
+        let started = Instant::now();
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        let killed = until(|| {
+            let file = fs::read(&task.file).unwrap_or_default();
+            file.ends_with(b"\n[killed]\n").then(|| started.elapsed())
+        });
+        assert!(killed >= shell.timeout, "{killed:?}");
+        assert_eq!(fs::read(&task.file).unwrap(), b"EX_1\n\n[killed]\n");
+        assert_eq!(local.ended_task(None), None);
+        assert_eq!(local.tasks.len(), 1, "held until the stop is taken up");
+        assert!(local.stop_task(&task.id));
+        assert!(local.tasks.is_empty());
+        assert!(!local.stop_task(&task.id));
+        let (events, last) = monitor::locked(&watched).told();
+        assert_eq!(events, ["EX_1"]);
+        assert_eq!(
+            last.as_deref(),
+            Some(
+                "[Monitor expired after 2s with 1 event delivered. Re-arm it if you still need \
+                 the watch.]"
+            )
+        );
+        // Past the moment the command would have written and made its file.
+        thread::sleep(Duration::from_secs(7).saturating_sub(started.elapsed()));
+        assert!(!scratch.0.join("late.txt").exists());
+        assert_eq!(fs::read(&task.file).unwrap(), b"EX_1\n\n[killed]\n");
+    }
+
+    /// What a watched command writes is not held in memory until somebody looks. A flood of
+    /// lines on standard output leaves its watch with the few events its budget lets through,
+    /// each cut to an event's length, while the file takes all of it; and a long line of
+    /// standard error without an end reaches the file in parts while the command still runs,
+    /// after a single `[stderr] `, no more than one part of it waiting for the line's end.
+    #[cfg(windows)]
+    #[test]
+    fn a_watched_commands_output_does_not_wait_in_memory() {
+        let scratch = Scratch::new("task-watched-flood");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let mut shell = ShellCommand {
+            command: "yes",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(60),
+            interactive: None,
+        };
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        let mut events = Vec::new();
+        until(|| {
+            let (more, last) = monitor::locked(&watched).told();
+            assert_eq!(last, None);
+            events.extend(more);
+            (events.len() >= 3).then_some(())
+        });
+        assert!(local.stop_task(&task.id));
+        assert!(events.len() <= 20, "{}", events.len());
+        for event in &events {
+            assert!(event.starts_with("y\ny\n") && event.ends_with("\n...(truncated)"));
+            assert!(event.len() <= 3_015, "{}", event.len());
+        }
+        assert!(fs::metadata(&task.file).unwrap().len() > 3_015 * 10);
+
+        shell.command = "head -c 300000 /dev/zero | tr '\\0' e >&2; sleep 30";
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        // Four whole parts are in the file while the command runs; the rest of the line, less
+        // than a part, waits for the line's end, which here is the stop.
+        let parts = 9 + 4 * ERROR_LINE as usize;
+        let written = until(|| {
+            let file = fs::read(&task.file).unwrap_or_default();
+            (file.len() >= parts).then_some(file)
+        });
+        assert!(written.starts_with(b"[stderr] eee"));
+        assert_eq!(written.len(), parts);
+        assert!(written[9..].iter().all(|byte| *byte == b'e'));
+        assert!(local.stop_task(&task.id));
+        let whole = fs::read(&task.file).unwrap();
+        assert_eq!(whole.len(), 9 + 300_000 + "\n[killed]\n".len());
+        assert!(whole[9..300_009].iter().all(|byte| *byte == b'e'));
+        assert!(whole.ends_with(b"e\n[killed]\n"));
         assert_eq!(local.ended_task(None), None);
     }
 

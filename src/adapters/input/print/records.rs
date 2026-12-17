@@ -24,7 +24,7 @@ use crate::application::hooks::{Hook, Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
 use crate::application::tools::{
-    self, bash, Actions, Background, Effects, Notification, Report, Step,
+    self, bash, monitor, Actions, Background, Effects, Notification, Report, Step, Told,
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
@@ -221,13 +221,18 @@ impl Records {
         );
         // The origin names the run of the task whose end started the Turn
         // (fixtures/background/bg-start-1-print.json, resultRecords[1].origin). A sub-agent's
-        // command has no task records, so its Turn's result has none, as before it had them.
+        // command has no task records, so its Turn's result has none, as before it had them. A
+        // monitor's event, and the notice of its stop, name no run
+        // (fixtures/background/bg-monitor-print.json, resultRecords).
         let origin = notified.filter(|notified| !notified.agent).map(|notified| {
-            object(&[
-                ("kind", string("task-notification")),
-                ("producer", string("session-task")),
-                ("runId", string(&self.run_id(&notified.ended.task.id))),
-            ])
+            let run = (notified.told == Told::Ended)
+                .then(|| ("runId", string(&self.run_id(&notified.ended.task.id))));
+            let members = [
+                Some(("kind", string("task-notification"))),
+                Some(("producer", string("session-task"))),
+                run,
+            ];
+            object(&members.into_iter().flatten().collect::<Vec<_>>())
         });
         let (usage, ended, denied, end) = match &outcome {
             Ok(turn) => (
@@ -335,16 +340,26 @@ impl Records {
     /// Writes the records of a background command that ended by itself, once, when its end is
     /// taken up: as a stop's, with its status, completed or failed, in both, and its
     /// notification's summary (fixtures/background/bg-start-1-print.json, taskRecords 6 to 8). A
-    /// sub-agent's command has none, as its start has none.
+    /// sub-agent's command has none, as its start has none. A monitor's event has none either,
+    /// since the monitor still runs (fixtures/background/bg-monitor-print.json, taskRecords),
+    /// and a monitor Ryuzi stopped has a stop's.
     pub(super) fn ended(&self, notification: &Notification) {
         let task = &notification.ended.task.id;
-        if notification.agent || self.ended.borrow().contains(task) {
+        if notification.agent
+            || notification.told == Told::Event
+            || self.ended.borrow().contains(task)
+        {
             return;
         }
         self.ended.borrow_mut().push(task.clone());
-        let status = bash::status(notification.code);
-        let summary = &notification.summary;
-        self.task_ended(&notification.ended, (status, status), summary);
+        let status = match notification.told {
+            Told::Expired => ("killed", "stopped"),
+            _ => (
+                bash::status(notification.code),
+                bash::status(notification.code),
+            ),
+        };
+        self.task_ended(&notification.ended, status, &notification.summary);
     }
 
     /// Writes the records of a background command's end: the task's change to the status
@@ -494,15 +509,19 @@ impl Records {
                     // So is a start's (fixtures/background/background-task-read-print.json,
                     // bs-read-running, stdout taskRecords[2]).
                     None => match self.began.borrow().iter().find(|b| b.call == call.id) {
-                        Some(began) => {
-                            let task = &began.task;
-                            bash::background_record(&task.id, &task.file, &began.shell.command)
-                                .to_string()
-                        }
+                        Some(began) => tools::start_record(call, began).to_string(),
                         None => string(&result.content),
                     },
                 };
-                (used, entry(("permission_decision", decision(*grant))))
+                // A monitor no rule of its own allows runs by Bash's decision for its command,
+                // which the comparator reports as the configuration's `subcommandResults`.
+                let decision = match grant {
+                    Grant::Workspace if call.name == monitor::SPEC.name => {
+                        accepted("config", "subcommandResults")
+                    }
+                    grant => decision(*grant),
+                };
+                (used, entry(("permission_decision", decision)))
             }
             Report::Fetched { grant, .. } | Report::Searched { grant, .. } => (
                 string(&result.content),
@@ -910,6 +929,12 @@ fn decision(grant: Grant) -> String {
         Grant::Rule(Source::Session) => ("user_temporary", "rule"),
         Grant::Mode | Grant::PlanFile | Grant::Workspace => ("config", "mode"),
     };
+    accepted(source, reason)
+}
+
+/// The permission decision of a call that ran, allowed by `source` for a reason of the type
+/// `reason`.
+fn accepted(source: &str, reason: &str) -> String {
     object(&[
         ("decision", string("accept")),
         ("source", string(source)),

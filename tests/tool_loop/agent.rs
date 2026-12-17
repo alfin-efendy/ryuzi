@@ -13,6 +13,12 @@ const ARGS: &[&str] = &[
 ];
 const LIST: &str = "Agent types the Agent tool can start:\n- general-purpose:";
 
+/// The deferred tools a sub-agent is told of: the main conversation's without Monitor, which is
+/// the main conversation's alone.
+fn child_announcement() -> String {
+    common::ANNOUNCEMENT.replace("Monitor\n", "")
+}
+
 fn fixture(name: &str) -> Value {
     serde_json::from_str(
         &common::fixture(&format!("background/subagent-{name}-print.json")).to_text(),
@@ -157,7 +163,7 @@ fn run_2() {
     let env = &first["messages"][1]["content"][0]["text"];
     assert!(env.as_str().unwrap().contains(LIST));
     let child_env = child["messages"][1]["content"][0]["text"].as_str().unwrap();
-    assert!(child_env.contains(common::ANNOUNCEMENT));
+    assert!(child_env.contains(&child_announcement()));
     assert!(!child_env.contains(LIST));
     let m = &last["messages"];
     assert_eq!(m.as_array().unwrap().len(), 4);
@@ -1107,7 +1113,7 @@ fn undeclared_tools_give_the_usual_offer() {
     assert!(attributed(&child, "Say PROBE_OK."));
     let environment = environment(&child);
     assert!(environment.contains(SKILLS));
-    assert!(environment.contains(common::ANNOUNCEMENT));
+    assert!(environment.contains(&child_announcement()));
     assert!(!environment.contains("Agent types the Agent tool"));
     assert_eq!(stats(&run)["by_type"], json!({"user-helper":1}));
 }

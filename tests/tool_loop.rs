@@ -839,6 +839,7 @@ fn tool_search_disabled() {
                 "Edit",
                 "Glob",
                 "Grep",
+                "Monitor",
                 "NotebookEdit",
                 "Read",
                 // fixtures/extensions/skill-tool-print.json offers Skill eagerly.
@@ -876,6 +877,7 @@ fn tool_search_disabled_for_a_model_without_it() {
         "Edit",
         "Glob",
         "Grep",
+        "Monitor",
         "NotebookEdit",
         "Read",
         "Skill",
@@ -901,7 +903,7 @@ fn tool_search_disabled_for_a_model_without_it() {
     let definitions = &fixture["cases"][1]["observed"]["definitions"];
     for body in run.bodies() {
         assert!(!body["messages"].to_text().contains("via ToolSearch"));
-        for tool in body["tools"].array()[8..13]
+        for tool in body["tools"].array()[9..14]
             .iter()
             .filter(|tool| tool["name"].str() != "TaskStop")
         {

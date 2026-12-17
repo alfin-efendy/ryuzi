@@ -32,7 +32,7 @@ use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{Recorder, ToolRecord};
 use crate::application::tools::Notification;
 use crate::application::tools::{
-    agent, run_with_hooks, Actions, Answer, Cancel, Effects, RecordDetail, Step, TurnRequest,
+    agent, run_with_hooks, Actions, Answer, Cancel, Effects, RecordDetail, Step, Told, TurnRequest,
 };
 use crate::domain::action::ToolUse;
 use crate::domain::agent::Agent;
@@ -933,16 +933,18 @@ pub fn run<P: FnOnce(), E: Effects>(
     // then is not measured).
     let mut earlier = Usage::default();
     let mut index = 0;
+    let mut told = Told::Ended;
     let outcome = notification_turns(
         (&mut run, &mut actions, &mut session),
         options.output,
         outcome,
         |outcome| matches!(outcome, Ok(turn) if matches!(turn.end, End::Completed(_))),
-        &mut |(run, actions, session), outgoing, _, previous| {
+        &mut |(run, actions, session), outgoing, notification, previous| {
             if let Ok(turn) = &previous {
                 earlier = std::mem::take(&mut earlier) + turn.reply.usage.clone();
             }
             index += 1;
+            told = notification.told;
             print_turn(
                 run,
                 actions,
@@ -967,7 +969,7 @@ pub fn run<P: FnOnce(), E: Effects>(
                     &spending,
                     started,
                     &session.id,
-                    (index, &earlier),
+                    (index, &earlier, told),
                 )),
                 (OutputFormat::Json, _) => json_line(&result(
                     &turn,
@@ -1639,15 +1641,15 @@ fn result(
 
 /// The result of a Turn a background command's notification started after `earlier` Turns of
 /// the run, their count and usage: its index among them, the run's whole usage by model priced
-/// as `spending` prices it, and its origin (fixtures/authorization/bash-process-control-print.json,
-/// the long sleeps).
+/// as `spending` prices it, and its origin by what the notification `told`
+/// (fixtures/authorization/bash-process-control-print.json, the long sleeps).
 fn notification_result(
     turn: &Printed,
     provider: &str,
     spending: &Spending,
     started: Instant,
     session: &str,
-    (index, earlier): (usize, &Usage),
+    (index, earlier, told): (usize, &Usage, Told),
 ) -> String {
     let reply = &turn.reply;
     let total = earlier.clone() + reply.usage.clone();
@@ -1661,19 +1663,22 @@ fn notification_result(
         index,
         started,
         denials: &turn.denials,
-        origin: Some(notification_origin()),
+        origin: Some(notification_origin(told)),
     };
     object(&result.result(Ok(reply), turn.end))
 }
 
 /// The origin of a Turn a background command's notification started: its kind, its producer and
-/// a random run ID ([`run_id`]).
-fn notification_origin() -> String {
-    object(&[
-        ("kind", string("task-notification")),
-        ("producer", string("session-task")),
-        ("runId", string(&run_id())),
-    ])
+/// a random run ID ([`run_id`]), which a monitor's event and the notice of its stop do not have
+/// (fixtures/background/bg-monitor-print.json, resultRecords).
+fn notification_origin(told: Told) -> String {
+    let run = (told == Told::Ended).then(|| ("runId", string(&run_id())));
+    let members = [
+        Some(("kind", string("task-notification"))),
+        Some(("producer", string("session-task"))),
+        run,
+    ];
+    object(&members.into_iter().flatten().collect::<Vec<_>>())
 }
 
 /// A random task run ID, base-36 milliseconds and 8 hex digits as the comparator writes it.

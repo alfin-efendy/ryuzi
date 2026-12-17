@@ -1082,12 +1082,13 @@ fn list_changed_over_stdio() {
 const TS_ECHO: &str = "mcp__ts__echo";
 
 /// Ryuzi's print tools with tool search off, in order.
-const NO_TOOL_SEARCH: [&str; 12] = [
+const NO_TOOL_SEARCH: [&str; 13] = [
     "Agent",
     "Bash",
     "Edit",
     "Glob",
     "Grep",
+    "Monitor",
     "NotebookEdit",
     "Read",
     "Skill",

@@ -10,6 +10,9 @@ mod common;
 mod hooks;
 #[path = "print/mcp_scopes.rs"]
 mod mcp_scopes;
+#[cfg(windows)]
+#[path = "print/monitor.rs"]
+mod monitor;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -3836,6 +3839,7 @@ fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &st
                         "Edit",
                         "Glob",
                         "Grep",
+                        "Monitor",
                         "NotebookEdit",
                         "Read",
                         "Skill",

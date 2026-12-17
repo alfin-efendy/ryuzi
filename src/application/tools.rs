@@ -7,6 +7,7 @@
 pub mod agent;
 pub mod bash;
 pub mod mcp;
+pub mod monitor;
 pub mod plan;
 pub use plan::PlanEntry;
 pub mod question;
@@ -53,7 +54,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 20] = [
+pub const TOOLS: [ToolSpec; 21] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -132,6 +133,7 @@ pub const TOOLS: [ToolSpec; 20] = [
     tasks::LIST,
     tasks::UPDATE,
     bash::STOP,
+    monitor::SPEC,
 ];
 
 /// `call` as the comparator's input parsing leaves it, before its decision and its denial records
@@ -448,6 +450,20 @@ pub trait Effects {
     /// that its timeout does not end: its task, whose file gets what it prints and, when it ends,
     /// its exit code.
     fn start_task(&mut self, _command: &ShellCommand<'_>, _session: &str) -> Result<Task, String> {
+        Err("Background commands are not available".to_owned())
+    }
+    /// Starts `command` as [`Effects::start_task`] does, to be watched: its standard output goes
+    /// to its task's file and, as it is read, to `watch`, and its standard error goes to the file
+    /// alone, each line after `[stderr] `. From then on the command is kept by `watch`: it is
+    /// stopped, as [`Effects::stop_task`] stops it, as soon as the watch says so
+    /// ([`monitor::Watch::look`]), whatever the Actions are busy with, and a later
+    /// [`Effects::stop_task`] for it reports that stop.
+    fn start_monitor(
+        &mut self,
+        _command: &ShellCommand<'_>,
+        _session: &str,
+        _watch: &monitor::Shared,
+    ) -> Result<Task, String> {
         Err("Background commands are not available".to_owned())
     }
     /// A background command that ended since the last call, with its exit code; with `wait`,
@@ -819,6 +835,15 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).start_task(command, session)
     }
 
+    fn start_monitor(
+        &mut self,
+        command: &ShellCommand<'_>,
+        session: &str,
+        watch: &monitor::Shared,
+    ) -> Result<Task, String> {
+        (**self).start_monitor(command, session, watch)
+    }
+
     fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {
         (**self).ended_task(wait)
     }
@@ -917,11 +942,12 @@ pub enum Step<'a> {
     Running(&'a str),
     /// A TaskStop call ended this background command; the call's own Answered follows.
     Stopped(&'a Background),
-    /// A Bash call of the main conversation started this background command; the call's own
-    /// Answered follows.
+    /// A Bash or Monitor call of the main conversation started this background command; the
+    /// call's own Answered follows.
     Began(&'a Background),
-    /// A background command ended by itself, and its end was taken up: the notification the Turn's
-    /// next request, or else a Turn of its own, delivers.
+    /// A background command ended by itself, or a monitor was stopped at its timeout, and that
+    /// was taken up: the notification the Turn's next request, or else a Turn of its own,
+    /// delivers.
     Ended(&'a Notification),
     /// A call ran or was refused: its result, and how it is reported.
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
@@ -1072,6 +1098,9 @@ pub struct Judgement {
     web_search: web_search::Service,
     pub(super) plan: plan::Plan,
     pub(super) discovery: tool_search::Discovery,
+    /// Whether the shell the Bash tool runs is missing: a tool that needs it is then offered
+    /// nowhere, ToolSearch's list of deferred tools included.
+    shell_missing: bool,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -1219,6 +1248,14 @@ impl Judgement {
                 && !self.interactive)
             || (name == "Skill" && self.skills.is_none())
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
+            // Monitor is print mode's main conversation's alone, and a deny rule for the whole
+            // Bash tool takes it away too (chunk-x81e5t9f.js, `bmt=[_s`), as a missing shell
+            // does: it is deferred, so that the search for deferred tools must not find it.
+            || (name == monitor::SPEC.name
+                && (self.interactive
+                    || matches!(self.agents, agent::Scope::Child(_))
+                    || self.shell_missing
+                    || self.policy.disables("Bash", None)))
             || self.policy.disables(name, server)
     }
 
@@ -1260,7 +1297,7 @@ impl Judgement {
             .into_iter()
             .filter(|tool| tool.name != "ToolSearch" || searching)
             .filter(|tool| !self.disabled(tool.name))
-            .filter(|tool| tool.name != "Bash" || shell)
+            .filter(|tool| !needs_shell(tool.name) || shell)
             .collect::<Vec<_>>();
         tools.sort_by_key(|tool| tool.name);
         tools
@@ -1289,7 +1326,7 @@ impl Judgement {
                 !searching || !deferred(tool.name) || self.discovery.loaded.contains(tool.name)
             })
             .filter(|tool| !self.disabled_for(tool.name, model, None))
-            .filter(|tool| tool.name != "Bash" || shell)
+            .filter(|tool| !needs_shell(tool.name) || shell)
             .collect::<Vec<_>>();
         tools.sort_by_key(|tool| tool.name);
         if searching {
@@ -1480,6 +1517,9 @@ pub struct Actions<E: Effects> {
     /// The last check refused a hook's allow for a sensitive path or a link that leaves the
     /// working directories, which the journal records as a safety check.
     safety_check: bool,
+    /// The last check asks about a Monitor call only because a rule asks before the whole Bash
+    /// tool runs: Bash's own decision would have let its command run.
+    asks_as_bash: bool,
     effects: E,
     read: Reads,
     proposed: Option<(String, Change)>,
@@ -1527,10 +1567,27 @@ pub fn is_web_tool(name: &str) -> bool {
     matches!(name, "WebFetch" | "WebSearch")
 }
 
+/// What the call that started the background command `began` gives besides its result text, in
+/// the journal and in print mode's stream: a Bash call the command's object, a Monitor call the
+/// monitor's.
+pub fn start_record(call: &ToolUse, began: &Background) -> Value {
+    let task = &began.task;
+    match monitor::input(&call.input) {
+        Ok(input) if call.name == monitor::SPEC.name => monitor::record(&task.id, input.timeout_ms),
+        _ => bash::background_record(&task.id, &task.file, &began.shell.command),
+    }
+}
+
+/// Whether the tool `name` runs a command in the shell, and is offered only where one is.
+fn needs_shell(name: &str) -> bool {
+    name == "Bash" || name == monitor::SPEC.name
+}
+
 fn deferred(name: &str) -> bool {
     name == "NotebookEdit"
         || tasks::is_task(name)
         || name == bash::STOP.name
+        || name == monitor::SPEC.name
         || name == plan::SPEC.name
         || name == plan::ENTER.name
         || is_web_tool(name)
@@ -1600,9 +1657,11 @@ fn notebook_edit(call: &ToolUse) -> Option<notebook::Edit<'_>> {
 
 /// A background command's end: its notice, the prompt it sends when no Turn runs, the summary
 /// that names the command and how it ended, its exit code, the command with the background
-/// commands still running after it, and whether a sub-agent started it.
+/// commands still running after it, and whether a sub-agent started it. A monitor's event and
+/// its stop by Ryuzi are told the same way, and `told` says which this is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notification {
+    pub told: Told,
     pub notice: String,
     pub prompt: String,
     pub summary: String,
@@ -1611,14 +1670,36 @@ pub struct Notification {
     pub agent: bool,
 }
 
+/// What a [`Notification`] tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    /// A background command ended by itself.
+    Ended,
+    /// A monitor that still runs sent an event.
+    Event,
+    /// Ryuzi stopped a monitor, at its timeout or for too much output: the notice of that is
+    /// its last event.
+    Expired,
+}
+
 /// A background command the Actions started: its task, the call that started it and that call's
-/// description, and whether a sub-agent started it.
+/// description, whether a sub-agent started it, and the watch of a monitor.
 #[derive(Debug, Clone)]
 struct Started {
     task: Task,
     call: String,
     shell: RunningShell,
     agent: bool,
+    watch: Option<monitor::Shared>,
+}
+
+/// How a command came to run in the background: a Bash call asked for it, the user moved a
+/// running command there, or a Monitor call started it with this timeout in milliseconds and
+/// this watch.
+enum Start {
+    Asked,
+    Moved,
+    Monitor(f64, monitor::Shared),
 }
 
 /// A background command that started, that a TaskStop call ended or that ended by itself: its
@@ -1646,6 +1727,7 @@ const FOLDER_CHOICE_CAP: usize = 160;
 
 impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
+        let shell_missing = !effects.has_shell();
         Actions {
             agents: agent::Runner::default(),
             #[cfg(test)]
@@ -1671,6 +1753,7 @@ impl<E: Effects> Actions<E> {
                 web_search: web_search::Service::default(),
                 plan: Default::default(),
                 discovery: Default::default(),
+                shell_missing,
             })),
             effects,
             mcp: None,
@@ -1679,6 +1762,7 @@ impl<E: Effects> Actions<E> {
             skill_body: None,
             dangerous_removal: false,
             safety_check: false,
+            asks_as_bash: false,
             read: Reads::default(),
             proposed: None,
             attachments: None,
@@ -1912,6 +1996,9 @@ impl<E: Effects> Actions<E> {
             if let Some(taken) = self.taken.pop_front() {
                 return Some(taken);
             }
+            if self.watch(Instant::now()) {
+                continue;
+            }
             let wait = stop.filter(|_| self.running()).map(|_| WAIT_STEP);
             let Some((id, code)) = self.effects.ended_task(wait) else {
                 match wait {
@@ -1922,19 +2009,41 @@ impl<E: Effects> Actions<E> {
             let Some(at) = self.tasks.iter().position(|started| started.task.id == id) else {
                 continue;
             };
-            let started = self.tasks.remove(at);
             // The interrupt reaches the console's background commands too, which may end
             // before the wait sees it.
             if stopped() {
+                self.tasks.remove(at);
                 return None;
             }
-            let summary = bash::summary(&started.shell.description, code);
+            // A monitor's end comes after the events that were still due, and carries the lines
+            // that waited when its command ended; its notice holds its summary as an event's
+            // holds its description (fixtures/background/bg-monitor-print.json).
+            let (summary, shown, event) = match self.tasks[at].watch.take() {
+                Some(watch) => {
+                    let end = monitor::locked(&watch).end(Instant::now());
+                    for event in &end.events {
+                        let event = self.event(at, event, Told::Event, None);
+                        self.taken.push_back(event);
+                    }
+                    let description = &self.tasks[at].shell.description;
+                    let summary = monitor::end_summary(description, code, end.wrote);
+                    let body = end.body.map(|body| monitor::escape(&body));
+                    let shown = monitor::escape(&summary);
+                    (summary, shown, body)
+                }
+                None => {
+                    let summary = bash::summary(&self.tasks[at].shell.description, code);
+                    (summary.clone(), summary, None)
+                }
+            };
+            let started = self.tasks.remove(at);
             let notice = bash::notice(
                 &started.task.id,
                 &started.call,
                 &started.task.file,
-                &summary,
+                &shown,
                 code,
+                event.as_deref(),
             );
             let prompt = bash::notification(&notice);
             let ended = Background {
@@ -1943,7 +2052,8 @@ impl<E: Effects> Actions<E> {
                 shell: started.shell,
                 running: self.shells().cloned().collect(),
             };
-            return Some(Notification {
+            self.taken.push_back(Notification {
+                told: Told::Ended,
                 notice,
                 prompt,
                 summary,
@@ -1951,6 +2061,73 @@ impl<E: Effects> Actions<E> {
                 ended,
                 agent: started.agent,
             });
+            return self.taken.pop_front();
+        }
+    }
+
+    /// Looks at the monitors at `now`: queues the events due by then for
+    /// [`Actions::notification`] to give, and stops a monitor whose timeout is reached, or that
+    /// left events out for too long, through the shell's own stop, as a TaskStop call does: the
+    /// lines that wait and the notice of the stop are its last events, and its end sends nothing
+    /// more. The shell that keeps a monitor's command stops it at that moment by itself, also
+    /// while a request is out or a call runs; the stop here then only takes that up. A monitor
+    /// whose command ended before the stop reached it is left to that end. Whether anything was
+    /// queued.
+    fn watch(&mut self, now: Instant) -> bool {
+        let queued = self.taken.len();
+        let mut at = 0;
+        while at < self.tasks.len() {
+            let Some(watch) = self.tasks[at].watch.clone() else {
+                at += 1;
+                continue;
+            };
+            let id = self.tasks[at].task.id.clone();
+            let file = self.tasks[at].task.file.clone();
+            // The watch is not held while the shell stops the command: the threads that copy
+            // what the command wrote tell the watch, and the stop waits for them.
+            let stop = monitor::locked(&watch).look(now);
+            if stop && self.effects.stop_task(&id) {
+                monitor::locked(&watch).stopped(&file);
+            }
+            let (events, last) = monitor::locked(&watch).told();
+            for event in &events {
+                let event = self.event(at, event, Told::Event, None);
+                self.taken.push_back(event);
+            }
+            match last {
+                Some(text) => {
+                    let mut stopped = self.event(at, &text, Told::Expired, Some(&file));
+                    self.tasks.remove(at);
+                    stopped.ended.running = self.shells().cloned().collect();
+                    self.taken.push_back(stopped);
+                }
+                None => at += 1,
+            }
+        }
+        self.taken.len() > queued
+    }
+
+    /// The notification of the event `text` of the monitor at `at` among the background
+    /// commands, which is held as running: the event's notice, with the path `exact` as it is
+    /// written, and the description as the summary a stop's records give.
+    fn event(&self, at: usize, text: &str, told: Told, exact: Option<&Path>) -> Notification {
+        let started = &self.tasks[at];
+        let summary = monitor::event_summary(&started.shell.description);
+        let event = monitor::body(text, exact);
+        let notice = bash::event_notice(&started.task.id, &summary, &event);
+        Notification {
+            told,
+            prompt: bash::notification(&notice),
+            notice,
+            summary: started.shell.description.clone(),
+            code: 0,
+            ended: Background {
+                task: started.task.clone(),
+                call: started.call.clone(),
+                shell: started.shell.clone(),
+                running: self.shells().cloned().collect(),
+            },
+            agent: started.agent,
         }
     }
 
@@ -2010,7 +2187,9 @@ impl<E: Effects> Actions<E> {
         let mut taken = std::mem::take(&mut self.taken);
         let ended: Vec<Notification> = std::iter::from_fn(|| self.notification(None)).collect();
         if !self.judged().interactive {
-            self.untold.extend(ended.iter().cloned());
+            // A monitor's event ends nothing: it is delivered, and no end is told for it.
+            let ends = ended.iter().filter(|ended| ended.told != Told::Event);
+            self.untold.extend(ends.cloned());
         }
         taken.extend(ended);
         self.taken = taken;
@@ -2530,6 +2709,27 @@ impl<E: Effects> Actions<E> {
         }
     }
 
+    /// The text a Monitor call that needs approval for `ask` gets where nobody can be asked:
+    /// the usual one, naming the tool whose rule asked, for a rule; the comparator's own where
+    /// only the rule that asks before the whole Bash tool runs keeps a command from running
+    /// that Bash's decision lets run, and for a command no rule allows; and otherwise what the
+    /// Bash tool gives.
+    fn monitor_unanswered(&self, ask: &Ask) -> String {
+        let judged = self.judged();
+        let asks = |tool: &str| {
+            let mut rules = judged.policy.rules(permission::Kind::Ask).iter();
+            rules.any(|(rule, _)| rule.tool == tool && rule.content.is_none())
+        };
+        match ask {
+            Ask::Rule if asks(monitor::SPEC.name) => unanswered_text(monitor::SPEC.name, ask),
+            Ask::Rule if self.asks_as_bash => monitor::ASKS_AS_BASH.to_owned(),
+            Ask::Command(part) if !permission::command_substitution(part) => {
+                monitor::NEEDS_APPROVAL.to_owned()
+            }
+            ask => unanswered_text("Bash", ask),
+        }
+    }
+
     pub fn mode(&self) -> Mode {
         self.judged().shell_mode()
     }
@@ -2594,7 +2794,7 @@ impl<E: Effects> Actions<E> {
             && (!judged.mcp_added.contains(name)
                 || (judged.searching(model) && !judged.mcp_unannounced.contains(name)))
             && (name != "ToolSearch" || !judged.pool_for(model).is_empty())
-            && (name != "Bash" || self.effects.has_shell())
+            && (!needs_shell(name) || self.effects.has_shell())
     }
 
     /// The decision for `call` before any effect. A Write or an Edit reads its file to propose
@@ -2686,8 +2886,17 @@ impl<E: Effects> Actions<E> {
             judged.agent_exclusions.clear();
             let undeclared =
                 withheld && (name == agent::SPEC.name || self.available_in(name, &judged, model));
+            // So is Monitor where only a deny rule for the whole Bash tool takes it away.
+            let undeclared = undeclared
+                || (name == monitor::SPEC.name
+                    && !judged.agents.omits(name)
+                    && !judged.interactive
+                    && self.effects.has_shell()
+                    && judged.policy.disables("Bash", None)
+                    && !judged.policy.disables(name, None));
             let known = !judged.agents.omits(name)
                 && TOOLS.iter().any(|tool| tool.name == name)
+                && (name != monitor::SPEC.name || !judged.interactive)
                 && (name != agent::SPEC.name || !judged.interactive)
                 && (name != plan::SPEC.name || judged.interactive)
                 && (name != plan::ENTER.name || judged.interactive)
@@ -2770,6 +2979,59 @@ impl<E: Effects> Actions<E> {
                 _ => Check::Refuse(result, Report::Denied),
             }
         };
+        // Monitor checks its input, then asks where a rule asks before the whole Monitor tool
+        // runs. Otherwise its decision is Bash's for its command, below, made with each allow
+        // rule for the whole Monitor tool standing in the place of those for the whole Bash
+        // tool, which do not let a monitor run. A rule that asks before the whole Bash tool runs
+        // is set aside for that decision and asks afterwards, about a command the decision lets
+        // run, also one Bash would run without a question, and about one no rule matches: a
+        // deny rule that matches the command still refuses it, and a question a rule or a path
+        // puts stays that question (chunk-pttehbb1.js, `He`:
+        // `if(c===null||h.behavior==="deny")return h`, then only `h.behavior==="ask"` is
+        // returned, and a command no rule matches is `behavior:"passthrough"` in
+        // chunk-apeq4vjx.js; chunk-x81e5t9f.js, `Umo`).
+        let mut watched = None;
+        let mut bash_asks = false;
+        self.asks_as_bash = false;
+        if name == monitor::SPEC.name {
+            match monitor::input(&call.input) {
+                Ok(_) => {}
+                Err(Some(text)) => return refused(text),
+                Err(None) => return invalid(),
+            }
+            let whole = |kind, tool: &str| {
+                let rules = judged.policy.rules(kind).iter();
+                let whole: Vec<_> = rules
+                    .filter(|(rule, _)| rule.tool == tool && rule.content.is_none())
+                    .cloned()
+                    .collect();
+                whole
+            };
+            if !whole(permission::Kind::Ask, name).is_empty() {
+                return match judged.policy.mode {
+                    Mode::DontAsk => denied(Denial::DontAsk),
+                    _ => Check::Ask(self.question(&judged, call, Ask::Rule, None)),
+                };
+            }
+            let asking = whole(permission::Kind::Ask, "Bash");
+            let own = whole(permission::Kind::Allow, name);
+            let allowing = whole(permission::Kind::Allow, "Bash");
+            bash_asks = !asking.is_empty();
+            for (rule, source) in asking {
+                judged.policy.remove(permission::Kind::Ask, &rule, source);
+            }
+            for (rule, source) in allowing {
+                judged.policy.remove(permission::Kind::Allow, &rule, source);
+            }
+            for (_, source) in &own {
+                let bash = Rule {
+                    tool: "Bash".into(),
+                    content: None,
+                };
+                judged.policy.add(permission::Kind::Allow, bash, *source);
+            }
+            watched = Some(own.first().map(|(_, source)| *source));
+        }
         if name == "Skill" {
             let (Some(expand), Some(skill)) = (self.expand_skill, call.text("skill")) else {
                 return invalid();
@@ -2936,7 +3198,7 @@ impl<E: Effects> Actions<E> {
                     }
                     decide(Call::ToolSearch)
                 }
-                ("Bash", Some(command), _) => {
+                ("Bash" | "Monitor", Some(command), _) => {
                     let decision = judged.policy.decide_with_paths(
                         Call::Bash(command),
                         &judged.places,
@@ -3023,6 +3285,30 @@ impl<E: Effects> Actions<E> {
             if let Err(block) = self.allow_one_call(&mut judged, call, path.as_deref()) {
                 break (decision, Some(block));
             }
+        };
+        // A monitor that may run reports why: the mode that lets everything run, else the allow
+        // rule for the whole Monitor tool, else that Bash's decision for its command let it
+        // (the comparator's `subcommandResults`), which the Workspace grant stands for here.
+        let decision = match (decision, watched) {
+            (Decision::Allow(_), Some(_)) if bash_asks => {
+                self.asks_as_bash = true;
+                match judged.policy.mode {
+                    Mode::DontAsk => Decision::Deny(Denial::DontAsk),
+                    _ => Decision::Ask(Ask::Rule),
+                }
+            }
+            (Decision::Ask(Ask::Command(part)), Some(_))
+                if bash_asks && !permission::command_substitution(&part) =>
+            {
+                self.asks_as_bash = true;
+                Decision::Ask(Ask::Rule)
+            }
+            (Decision::Allow(_), Some(rule)) => Decision::Allow(match rule {
+                _ if judged.policy.mode == Mode::BypassPermissions => Grant::Mode,
+                Some(source) => Grant::Rule(source),
+                None => Grant::Workspace,
+            }),
+            (decision, _) => decision,
         };
         if !judged.interactive
             && matches!(name, "Bash" | "Write")
@@ -3240,7 +3526,7 @@ impl<E: Effects> Actions<E> {
                 if call.input.get("run_in_background") == Some(&Value::Bool(true)) {
                     let task = self.effects.start_task(&shell, session);
                     protect_result();
-                    return self.started(call, command, grant, task, false, started);
+                    return self.started(call, command, grant, task, Start::Asked, started);
                 }
                 let run = self.effects.bash(&shell, cancel);
                 protect_result();
@@ -3254,7 +3540,7 @@ impl<E: Effects> Actions<E> {
                 match run {
                     Ok(ShellRun {
                         moved: Some(task), ..
-                    }) => self.started(call, command, grant, Ok(task), true, started),
+                    }) => self.started(call, command, grant, Ok(task), Start::Moved, started),
                     Ok(run) if run.interrupted => {
                         (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                     }
@@ -3387,24 +3673,62 @@ impl<E: Effects> Actions<E> {
         ToolResult::ran(&call.id, text, Some(false))
     }
 
+    /// Runs the Monitor `call`, allowed under `grant`: starts its command in the background, to
+    /// be watched ([`Actions::watch`]) until it ends, its timeout is reached or a TaskStop call
+    /// ends it.
+    fn run_monitor(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+        let refused = |text: &str| {
+            let text = format!("<tool_use_error>{text}</tool_use_error>");
+            (ToolResult::not_run(&call.id, text), Report::Refused)
+        };
+        let Ok(input) = monitor::input(&call.input) else {
+            return refused("Monitor failed due to missing or invalid input");
+        };
+        let Some(cwd) = self.judged().places.root().map(Path::to_path_buf) else {
+            return refused("No working directory to run the command in");
+        };
+        let session = self.session.as_ref().map(|(id, _)| id.clone());
+        let session = session.as_deref().unwrap_or_default();
+        let shell = ShellCommand {
+            command: input.command,
+            cwd: &cwd,
+            timeout: Duration::from_secs_f64(input.timeout_ms / 1_000.0),
+            interactive: None,
+        };
+        let started = Instant::now();
+        let watch = monitor::Watch::new(started, input.timeout_ms);
+        let watch = Arc::new(Mutex::new(watch));
+        let task = self.effects.start_monitor(&shell, session, &watch);
+        let how = Start::Monitor(input.timeout_ms, watch);
+        self.started(call, input.command, grant, task, how, started)
+    }
+
     /// Records a command in the background: its result says where its output goes, in print
-    /// mode's words or the interactive shell's, and its end is notified later
-    /// ([`Actions::notification`]).
+    /// mode's words or the interactive shell's, or that a monitor started, and its end is
+    /// notified later ([`Actions::notification`]).
     fn started(
         &mut self,
         call: &ToolUse,
         command: &str,
         grant: Grant,
         task: Result<Task, String>,
-        manual: bool,
+        how: Start,
         started: Instant,
     ) -> (ToolResult, Report) {
         match task {
             Ok(task) => {
-                let text = if manual {
-                    bash::moved(&task.id, &task.file)
-                } else {
-                    bash::started(&task.id, &task.file, self.judged().interactive)
+                // A monitor's result has no error member, as recorded
+                // (fixtures/background/bg-monitor-print.json, expected.toolResults[1]).
+                let (text, is_error, watch) = match how {
+                    Start::Moved => (bash::moved(&task.id, &task.file), Some(false), None),
+                    Start::Asked => {
+                        let interactive = self.judged().interactive;
+                        let text = bash::started(&task.id, &task.file, interactive);
+                        (text, Some(false), None)
+                    }
+                    Start::Monitor(timeout, watch) => {
+                        (monitor::started(&task.id, timeout), None, Some(watch))
+                    }
                 };
                 let agent = matches!(self.judged().agents, agent::Scope::Child(_));
                 self.tasks.push(Started {
@@ -3417,9 +3741,10 @@ impl<E: Effects> Actions<E> {
                     task,
                     call: call.id.clone(),
                     agent,
+                    watch,
                 });
                 (
-                    ToolResult::ran(&call.id, text, Some(false)),
+                    ToolResult::ran(&call.id, text, is_error),
                     Report::Ran {
                         grant,
                         shell: None,
@@ -4689,10 +5014,11 @@ pub fn run_with_hooks<E: Effects>(
                             {
                                 tool_record = Some(ToolRecord::Refused(Refused::Unanswered));
                             }
-                            break (
-                                ToolResult::not_run(&call.id, unanswered_text(&call.name, ask)),
-                                Report::Denied,
-                            );
+                            let text = match call.name == monitor::SPEC.name {
+                                true => actions.monitor_unanswered(ask),
+                                false => unanswered_text(&call.name, ask),
+                            };
+                            break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
                         Answer::Yes => Grant::Rule(Source::Session),
                         Answer::YesWith(words) => {
@@ -4804,6 +5130,10 @@ pub fn run_with_hooks<E: Effects>(
                     } else {
                         plan::unanswered(&call.id)
                     }
+                } else if call.name == monitor::SPEC.name {
+                    let outcome = actions.run_monitor(call, grant);
+                    protect_result();
+                    outcome
                 } else if call.name == agent::SPEC.name {
                     agent::run(actions, call, grant, send, cancel, &mut denials, before)?
                 } else if call.name.starts_with("mcp__") {
@@ -4831,7 +5161,7 @@ pub fn run_with_hooks<E: Effects>(
             };
             // A start is told before the call's result, as print mode's stream-json writes it
             // (fixtures/background/bg-start-1-print.json, taskRecords 3 and 4).
-            let began = (call.name == "Bash")
+            let began = needs_shell(&call.name)
                 .then(|| actions.began(&call.id))
                 .flatten();
             if let Some(began) = &began {
@@ -4875,9 +5205,7 @@ pub fn run_with_hooks<E: Effects>(
                 // A start's object, as the recordings' journals keep it
                 // (fixtures/background/bg-start-1-print.json, expected.journal).
                 if let Some(began) = &began {
-                    let task = &began.task;
-                    let used = bash::background_record(&task.id, &task.file, &began.shell.command);
-                    tool_record = Some(ToolRecord::Background(used));
+                    tool_record = Some(ToolRecord::Background(start_record(call, began)));
                 }
                 let changed_task = match &tool_record {
                     Some(ToolRecord::Task { task, .. }) => Some(task.clone()),
@@ -7250,6 +7578,7 @@ mod tests {
                     "Edit",
                     "Glob",
                     "Grep",
+                    "Monitor",
                     "NotebookEdit",
                     "Read",
                     "TaskStop",
@@ -7593,7 +7922,7 @@ mod tests {
         let announced = actions.judged().announcement().unwrap();
         assert_eq!(
             announced.lines().skip(1).collect::<Vec<_>>(),
-            ["TaskStop", "WebFetch"]
+            ["Monitor", "TaskStop", "WebFetch"]
         );
         assert!(actions
             .offered()
@@ -7632,6 +7961,7 @@ mod tests {
         ));
         add(&actions, Kind::Deny, "WebFetch");
         add(&actions, Kind::Deny, "TaskStop");
+        add(&actions, Kind::Deny, "Monitor");
         assert!(!actions.offered().iter().any(|t| t.name == "ToolSearch"));
         assert_eq!(actions.judged().announcement(), None);
         assert!(
@@ -7994,10 +8324,14 @@ mod tests {
 
     /// Effects in memory: files, folders, links (a path and where it leads), paths missing
     /// behind a link, a shell whose
-    /// commands print nothing, and background commands, each of which ends, with exit code 0,
-    /// while the next command runs, or, once `release` is raised, by the next look for an end.
+    /// commands print nothing, and background commands, each of which ends, with the exit code
+    /// `code`, while the next command runs, or, once `release` is raised, by the next look for an
+    /// end. A monitor is a background command that nobody keeps: its watch is told what it
+    /// wrote by the test, and only the Actions' look stops it. With `no_shell` there is no shell.
     #[derive(Default)]
     struct Memory {
+        no_shell: bool,
+        code: i32,
         release: Option<std::rc::Rc<std::cell::Cell<bool>>>,
         shell_home: Option<String>,
         shell_result: Option<ShellRun>,
@@ -8018,7 +8352,7 @@ mod tests {
 
     impl Effects for &mut Memory {
         fn has_shell(&self) -> bool {
-            true
+            !self.no_shell
         }
 
         fn shell_home(&self) -> Option<&str> {
@@ -8065,7 +8399,16 @@ mod tests {
             {
                 self.ended.extend(self.running.drain(..));
             }
-            self.ended.pop_front().map(|id| (id, 0))
+            self.ended.pop_front().map(|id| (id, self.code))
+        }
+
+        fn start_monitor(
+            &mut self,
+            command: &ShellCommand<'_>,
+            id: &str,
+            _: &monitor::Shared,
+        ) -> Result<Task, String> {
+            self.start_task(command, id)
         }
 
         /// Stops the running task `id`; `stops` notes every stop asked for.
@@ -8948,7 +9291,7 @@ mod tests {
         );
         let foreground = call("t2", "Bash", r#"{"command": "sleep 3; echo fg"}"#);
         let summary = "Background command \"Echo in the background\" completed (exit code 0)";
-        let notice = bash::notice("b1", "t1", Path::new(r"D:\t\b1.output"), summary, 0);
+        let notice = bash::notice("b1", "t1", Path::new(r"D:\t\b1.output"), summary, 0, None);
         for interactive in [false, true] {
             let mut memory = Memory::default();
             let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
@@ -9015,6 +9358,805 @@ mod tests {
                     assert_eq!(later.notice, notice);
                     assert_eq!(later.prompt, bash::notification(&notice));
                 }
+            }
+        }
+    }
+
+    /// A Monitor call `id` for `command`, described as `description`, with the timeout 10000 ms.
+    fn monitor_described(id: &str, description: &str, command: &str) -> ToolUse {
+        let input = serde_json::json!({"description": description, "timeout_ms": 10000, "command": command});
+        call(id, "Monitor", &input.to_string())
+    }
+
+    fn monitor(id: &str, command: &str) -> ToolUse {
+        monitor_described(id, "m", command)
+    }
+
+    /// Runs the Monitor `call` in `actions` and gives its task's ID. The monitor is then held as
+    /// started `ago` milliseconds earlier with the timeout `timeout`, so that what it wrote since
+    /// is due without a wait.
+    fn start_monitor(
+        actions: &mut Actions<&mut Memory>,
+        call: &ToolUse,
+        ago: u64,
+        timeout: f64,
+    ) -> String {
+        let (result, report) = actions.run_monitor(call, Grant::Mode);
+        assert!(matches!(report, Report::Ran { shell: None, .. }));
+        assert_eq!(result.outcome, Outcome::Ran(None), "no is_error member");
+        let started = Instant::now() - Duration::from_millis(ago);
+        let held = actions.tasks.last_mut().unwrap();
+        assert_eq!(result.content, monitor::started(&held.task.id, 10_000.0));
+        held.shell.started = started;
+        held.watch = Some(Arc::new(Mutex::new(monitor::Watch::new(started, timeout))));
+        held.task.id.clone()
+    }
+
+    /// Tells the watch of `actions`' monitor `task` what its command wrote, as the shell that
+    /// keeps a command does: each piece with the milliseconds after the monitor's start it was
+    /// read at, and when it closed its standard output.
+    fn wrote(
+        actions: &mut Actions<&mut Memory>,
+        task: &str,
+        pieces: &[(u64, &str)],
+        closed: Option<u64>,
+    ) {
+        let held = actions.tasks.iter().find(|held| held.task.id == task);
+        let held = held.unwrap();
+        let started = held.shell.started;
+        let at = |ms: u64| started + Duration::from_millis(ms);
+        let mut watch = monitor::locked(held.watch.as_ref().unwrap());
+        for (ms, piece) in pieces {
+            watch.wrote(at(*ms), piece.as_bytes());
+        }
+        if let Some(closed) = closed {
+            watch.shut(at(closed));
+        }
+    }
+
+    /// Ends the command of `actions`' monitor `task` with the exit code `code`.
+    fn exited(actions: &mut Actions<&mut Memory>, task: &str, code: i32) {
+        actions.effects.running.retain(|running| running != task);
+        actions.effects.ended.push_back(task.to_owned());
+        actions.effects.code = code;
+    }
+
+    fn notifications(actions: &mut Actions<&mut Memory>) -> Vec<Notification> {
+        std::iter::from_fn(|| actions.notification(None)).collect()
+    }
+
+    /// Monitor is a deferred tool of print mode's main conversation
+    /// (fixtures/background/bg-monitor-print.json: the queue's first call loads it). A deny rule
+    /// for the whole Monitor tool takes it away as any tool, and so does one for the whole Bash
+    /// tool, with the text of a tool that is not among those available; the interactive shell and
+    /// a sub-agent do not have it.
+    #[test]
+    fn monitor_is_a_deferred_tool_of_print_modes_main_conversation() {
+        use crate::domain::permission::Kind;
+        let watch = monitor("m1", "echo READONLY");
+        let no_such = |more: &str| {
+            let text = format!(
+                "<tool_use_error>Error: No such tool available: Monitor{more}</tool_use_error>"
+            );
+            Check::Refuse(ToolResult::not_run("m1", text), Report::Refused)
+        };
+        let has = |tools: Vec<ToolSpec>| tools.iter().any(|tool| tool.name == "Monitor");
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        assert!(deferred("Monitor"));
+        assert!(!has(actions.offered()), "not before a search loads it");
+        assert!(has(actions.listed()));
+        assert!(actions.available("Monitor"));
+        assert_eq!(actions.check(&watch), Check::Run(Grant::Workspace));
+        actions.judged().discovery.loaded.insert("Monitor");
+        assert!(has(actions.offered()));
+
+        for (rule, more) in [
+            (
+                "Monitor",
+                ". Monitor is disabled for this session, in subagents as well as here.",
+            ),
+            (
+                "Bash",
+                ". Monitor is not among the tools available here. Continue with the tools you \
+                 have.",
+            ),
+        ] {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let rule = Rule::parse(rule).unwrap();
+            actions.judged().policy.add(Kind::Deny, rule, Source::Local);
+            assert!(!has(actions.listed()));
+            assert!(!actions.available("Monitor"));
+            assert_eq!(actions.check(&watch), no_such(more));
+        }
+
+        let mut memory = Memory::default();
+        let mut shell = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        assert!(!has(shell.listed()));
+        assert_eq!(shell.check(&watch), no_such(""));
+        let mut memory = Memory::default();
+        let mut child = Actions::new(Policy::default(), places(), &mut memory);
+        child.judged().agents = agent::Scope::Child(vec!["Bash", "TaskStop"]);
+        assert!(!has(child.listed()));
+        assert_eq!(child.check(&watch), no_such(""));
+        child.judged().agents = agent::Scope::Child(vec!["Bash", "Monitor"]);
+        assert!(!actions_offer_monitor(&child));
+    }
+
+    fn actions_offer_monitor(actions: &Actions<&mut Memory>) -> bool {
+        let judged = actions.judged();
+        (judged.offered(true).iter()).any(|tool| tool.name == "Monitor")
+            || judged
+                .listed(true)
+                .iter()
+                .any(|tool| tool.name == "Monitor")
+    }
+
+    /// Monitor's input is checked before its permission decision, each fault with the
+    /// comparator's text in the error wrapper, and a refused input is no denial.
+    #[test]
+    fn monitor_refuses_an_input_its_schema_refuses_before_any_decision() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.set_mode(Mode::DontAsk);
+        let refused = |text: &str| {
+            let text = format!("<tool_use_error>{text}</tool_use_error>");
+            Check::Refuse(ToolResult::not_run("m1", text), Report::Refused)
+        };
+        for (input, text) in [
+            (
+                r#"{"command":"touch made.txt"}"#,
+                "InputValidationError: Monitor failed due to the following issue:\nThe required \
+                 parameter `description` is missing",
+            ),
+            (
+                r#"{"description":"m","command":"touch made.txt","ws":{"url":"ws://127.0.0.1:1"}}"#,
+                "InputValidationError: [\n  {\n    \"code\": \"custom\",\n    \"path\": [],\n    \
+                 \"message\": \"exactly one of command or ws\"\n  }\n]",
+            ),
+            (
+                r#"{"description":"m","command":"touch a\u0007b"}"#,
+                BASH_CONTROL_ERROR,
+            ),
+            (
+                r#"{"description":"m","ws":{"url":"ws://127.0.0.1:1"}}"#,
+                "Monitor cannot watch a WebSocket in this build. Give a command instead.",
+            ),
+            (
+                r#"{"description":"m","command":7}"#,
+                "InputValidationError: Monitor failed due to missing or invalid input",
+            ),
+        ] {
+            assert_eq!(
+                actions.check(&call("m1", "Monitor", input)),
+                refused(text),
+                "{input}"
+            );
+        }
+        // A long first sleep is no fault for a monitor, as it is for a foreground command, and
+        // a member the schema does not name is left alone.
+        actions.set_mode(Mode::BypassPermissions);
+        let sleep = r#"{"description":"m","command":"sleep 60","extra":1}"#;
+        let sleep = call("m1", "Monitor", sleep);
+        assert_eq!(actions.check(&sleep), Check::Run(Grant::Mode));
+        assert!(actions.effects.running.is_empty());
+    }
+
+    /// Monitor's permission decision (evidence 7076caf7-8c7c-4ce1-99ef-7b361ea82479 and the
+    /// measurement beside it): an ask rule for the whole Monitor tool or the whole Bash tool asks
+    /// first; otherwise the decision is Bash's for the command, made with the allow rules for the
+    /// whole Monitor tool in the place of those for the whole Bash tool. Where nobody can be
+    /// asked, each question has the comparator's text.
+    #[test]
+    fn monitor_is_decided_as_its_command_with_its_own_rule_in_the_whole_bash_rules_place() {
+        use crate::domain::permission::Kind::{self, Allow, Ask as Asks, Deny};
+        const ASKED: &str = r#"bash -c "echo ASKED""#;
+        const NOT_GRANTED: &str = ", but you haven't granted it yet.";
+        fn check(rules: &[(Kind, &str)], mode: Mode, command: &str) -> (Check, Option<String>) {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            actions.set_mode(mode);
+            for (kind, rule) in rules {
+                let rule = Rule::parse(rule).unwrap();
+                actions.judged().policy.add(*kind, rule, Source::Local);
+            }
+            let check = actions.check(&monitor("m1", command));
+            let unanswered = match &check {
+                Check::Ask(question) => Some(actions.monitor_unanswered(&question.ask)),
+                _ => None,
+            };
+            assert!(actions.effects.running.is_empty(), "a check starts nothing");
+            (check, unanswered)
+        }
+        let asked =
+            |rules: &[(Kind, &str)], command: &str| match check(rules, Mode::Default, command) {
+                (Check::Ask(question), Some(text)) => (question.ask, text),
+                other => panic!("{rules:?} {command}: {other:?}"),
+            };
+        let runs = |rules: &[(Kind, &str)], mode, command: &str| match check(rules, mode, command) {
+            (Check::Run(grant), _) => grant,
+            other => panic!("{rules:?} {command}: {other:?}"),
+        };
+        let by_rule = Grant::Rule(Source::Local);
+        assert_eq!(runs(&[(Allow, "Monitor")], Mode::Default, ASKED), by_rule);
+        assert_eq!(
+            runs(&[(Allow, "Monitor")], Mode::Default, "echo READONLY"),
+            by_rule
+        );
+        assert_eq!(runs(&[], Mode::Default, "echo READONLY"), Grant::Workspace);
+        assert_eq!(
+            runs(&[(Allow, "Bash(bash -c *)")], Mode::Default, ASKED),
+            Grant::Workspace
+        );
+        assert_eq!(
+            runs(&[], Mode::AcceptEdits, "touch made.txt"),
+            Grant::Workspace
+        );
+        assert_eq!(runs(&[], Mode::BypassPermissions, ASKED), Grant::Mode);
+        assert_eq!(
+            runs(&[(Allow, "Monitor")], Mode::BypassPermissions, ASKED),
+            Grant::Mode
+        );
+        assert_eq!(
+            runs(&[(Allow, "Monitor")], Mode::Default, "touch made.txt"),
+            by_rule
+        );
+
+        // An allow rule for the whole Bash tool does not let a monitor run.
+        for rules in [&[(Allow, "Bash")][..], &[]] {
+            let (ask, text) = asked(rules, ASKED);
+            assert!(matches!(ask, Ask::Command(_)), "{ask:?}");
+            assert_eq!(text, "This command requires approval");
+        }
+        let (ask, text) = asked(&[(Asks, "Bash(echo *)"), (Allow, "Monitor")], "echo X");
+        assert_eq!(ask, Ask::Rule);
+        assert_eq!(
+            text,
+            format!("Ryuzi requested permissions to use Bash{NOT_GRANTED}")
+        );
+        let (ask, text) = asked(&[(Asks, "Bash"), (Allow, "Monitor")], "echo X");
+        assert_eq!(ask, Ask::Rule);
+        assert_eq!(
+            text,
+            "Monitor runs code as Bash does, and a rule asks before Bash runs."
+        );
+        for rules in [
+            &[(Asks, "Monitor"), (Allow, "Bash")][..],
+            &[(Asks, "Bash"), (Asks, "Monitor"), (Allow, "Monitor")],
+        ] {
+            let (ask, text) = asked(rules, "echo X");
+            assert_eq!(ask, Ask::Rule);
+            assert_eq!(
+                text,
+                format!("Ryuzi requested permissions to use Monitor{NOT_GRANTED}")
+            );
+        }
+        // A command asked about for a path gets the text the Bash tool gives for that path.
+        let (ask, text) = asked(&[], "touch made.txt");
+        assert_eq!(text, unanswered_text("Bash", &ask));
+        assert!(
+            text.starts_with(r"touch in 'D:\p\ws\made.txt' needs approval."),
+            "{text}"
+        );
+
+        let (denied, _) = check(
+            &[(Deny, "Bash(bash -c *)"), (Allow, "Monitor")],
+            Mode::Default,
+            ASKED,
+        );
+        let text = format!("Permission to use Bash with command {ASKED} has been denied.");
+        assert_eq!(
+            denied,
+            Check::Refuse(ToolResult::not_run("m1", text), Report::Denied)
+        );
+        // A rule that asks before the whole Bash tool runs hides no deny rule that matches the
+        // command, in no mode (chunk-pttehbb1.js, `He`: `h.behavior==="deny"` is returned).
+        for (rules, mode) in [
+            (
+                &[(Asks, "Bash"), (Deny, "Bash(bash -c *)")][..],
+                Mode::Default,
+            ),
+            (&[(Asks, "Bash"), (Deny, "Bash(bash -c *)")], Mode::DontAsk),
+            (
+                &[
+                    (Asks, "Bash"),
+                    (Deny, "Bash(bash -c *)"),
+                    (Allow, "Monitor"),
+                ],
+                Mode::Default,
+            ),
+        ] {
+            let (denied, _) = check(rules, mode, ASKED);
+            let text = format!("Permission to use Bash with command {ASKED} has been denied.");
+            assert_eq!(
+                denied,
+                Check::Refuse(ToolResult::not_run("m1", text), Report::Denied),
+                "{rules:?} {mode:?}"
+            );
+        }
+        // It asks in the decision's place about a command no rule matches, which Bash's
+        // decision passes on without a question of its own (`behavior:"passthrough"`), and
+        // about one the decision lets run.
+        for rules in [
+            &[(Asks, "Bash")][..],
+            &[(Asks, "Bash"), (Allow, "Bash")],
+            &[(Asks, "Bash"), (Allow, "Bash(bash -c *)")],
+            &[(Asks, "Bash"), (Allow, "Monitor")],
+        ] {
+            let (ask, text) = asked(rules, ASKED);
+            assert_eq!(ask, Ask::Rule, "{rules:?}");
+            assert_eq!(
+                text, "Monitor runs code as Bash does, and a rule asks before Bash runs.",
+                "{rules:?}"
+            );
+        }
+        // A question that a rule with content or a path puts stays that question.
+        let both = [(Asks, "Bash"), (Asks, "Bash(echo *)"), (Allow, "Monitor")];
+        let (ask, text) = asked(&both, "echo X");
+        assert_eq!(ask, Ask::Rule);
+        assert_eq!(
+            text,
+            format!("Ryuzi requested permissions to use Bash{NOT_GRANTED}")
+        );
+        let (ask, text) = asked(&[(Asks, "Bash")], "touch made.txt");
+        assert_eq!(text, unanswered_text("Bash", &ask));
+        assert!(
+            text.starts_with(r"touch in 'D:\p\ws\made.txt' needs approval."),
+            "{text}"
+        );
+        for rules in [&[][..], &[(Asks, "Bash")], &[(Asks, "Monitor")]] {
+            let (denied, _) = check(rules, Mode::DontAsk, ASKED);
+            let text = denial_text("Monitor", &Denial::DontAsk);
+            assert!(text.starts_with("Permission to use Monitor has been denied because"));
+            assert_eq!(
+                denied,
+                Check::ModeDenied(ToolResult::not_run("m1", text)),
+                "{rules:?}"
+            );
+        }
+    }
+
+    /// A monitor's start registers its command as a background command with the call's
+    /// description; each line it wrote is an event, in order, while it is held as running, and
+    /// its end comes last (fixtures/background/bg-monitor-print.json, expected.notifications).
+    #[test]
+    fn a_monitors_lines_are_events_in_order_and_its_end_comes_last() {
+        let command = "for i in 1 2 3; do echo MON_$i; sleep 1; done";
+        let watch = monitor("m1", command);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let task = start_monitor(&mut actions, &watch, 5_000, 10_000.0);
+        assert_eq!(task, "b1");
+        let began = actions.began("m1").unwrap();
+        assert_eq!(began.shell.description, "m");
+        assert_eq!(began.shell.command, command);
+        assert_eq!(
+            start_record(&watch, &began).to_string(),
+            r#"{"taskId":"b1","timeoutMs":10000,"persistent":false}"#
+        );
+        assert_eq!(notifications(&mut actions), [], "nothing written yet");
+        assert!(actions.running());
+
+        let lines = [(0, "MON_1\n"), (1_000, "MON_2\n"), (2_000, "MON_3\n")];
+        wrote(&mut actions, "b1", &lines, Some(3_000));
+        exited(&mut actions, "b1", 0);
+        let told = notifications(&mut actions);
+        let [events @ .., last] = told.as_slice() else {
+            panic!("{told:?}");
+        };
+        assert_eq!(events.len(), 3);
+        for (event, line) in events.iter().zip(["MON_1", "MON_2", "MON_3"]) {
+            let notice = bash::event_notice("b1", "Monitor event: \"m\"", line);
+            assert_eq!(event.told, Told::Event);
+            assert_eq!(event.notice, notice);
+            assert_eq!(event.prompt, bash::notification(&notice));
+            assert_eq!(event.ended.running.len(), 1, "still held as running");
+        }
+        let file = Path::new(r"D:\t\b1.output");
+        let summary = "Monitor \"m\" stream ended";
+        assert_eq!(last.told, Told::Ended);
+        assert_eq!(
+            last.notice,
+            bash::notice("b1", "m1", file, summary, 0, None)
+        );
+        assert_eq!((last.summary.as_str(), last.code), (summary, 0));
+        assert!(last.ended.running.is_empty());
+        assert!(!actions.running());
+    }
+
+    /// The lines that waited when a monitor's command ended go into its last notification and
+    /// are no event of their own; the notification's status and summary follow the exit code
+    /// and whether the command wrote anything, the summary written with entities in the notice
+    /// and as it is in the records.
+    #[test]
+    fn a_monitors_end_carries_the_lines_that_waited_and_says_how_it_ended() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let ended =
+            |actions: &mut Actions<&mut Memory>, description: &str, lines: &[(u64, &str)], code| {
+                let watch = monitor_described("m1", description, "true");
+                let task = start_monitor(actions, &watch, 5_000, 10_000.0);
+                wrote(actions, &task, lines, Some(1_000));
+                exited(actions, &task, code);
+                let told = notifications(actions);
+                assert!(!actions.running());
+                told
+            };
+        let told = ended(&mut actions, "m", &[(900, "ASKED\n")], 0);
+        let [last] = told.as_slice() else {
+            panic!("{told:?}");
+        };
+        assert!(last.notice.ends_with(
+            "<status>completed</status>\n<summary>Monitor \"m\" stream ended</summary>\n\
+             <event>ASKED</event>\n</task-notification>"
+        ));
+
+        let told = ended(
+            &mut actions,
+            "a<b",
+            &[(0, "F<1>\n"), (950, "last & least")],
+            3,
+        );
+        let [event, last] = told.as_slice() else {
+            panic!("{told:?}");
+        };
+        assert!(event.notice.ends_with(
+            "<summary>Monitor event: \"a&lt;b\"</summary>\n<event>F&lt;1&gt;</event>\n\
+             </task-notification>"
+        ));
+        assert!(last.notice.ends_with(
+            "<status>failed</status>\n<summary>Monitor \"a&lt;b\" script failed (exit 3)\
+             </summary>\n<event>last &amp; least</event>\n</task-notification>"
+        ));
+        assert_eq!(last.summary, "Monitor \"a<b\" script failed (exit 3)");
+        assert_eq!(last.code, 3);
+
+        let told = ended(&mut actions, "m", &[], 0);
+        let [last] = told.as_slice() else {
+            panic!("{told:?}");
+        };
+        let summary = "Monitor \"m\" ended without producing output (exit 0)";
+        assert_eq!(last.summary, summary);
+        assert!(last.notice.ends_with(&format!(
+            "<summary>{summary}</summary>\n</task-notification>"
+        )));
+    }
+
+    /// At its timeout a monitor sends the lines that wait and one notice, and is stopped through
+    /// the shell's own stop, as a TaskStop call stops a command: nothing follows, and it is no
+    /// longer held as running.
+    #[test]
+    fn a_monitor_is_stopped_at_its_timeout_with_one_notice() {
+        let watch = monitor("m1", "echo EX_1; sleep 20");
+        for (lines, expected) in [
+            (
+                &[(0, "EX_1\n"), (1_950, "EX_2\npart")][..],
+                &[
+                    "EX_1",
+                    "EX_2",
+                    "[Monitor expired after 2s with 2 events delivered. Re-arm it if you still \
+                     need the watch.]",
+                ][..],
+            ),
+            (
+                &[],
+                &[
+                    "[Monitor expired after 2s with no events delivered. Re-arm it if you still \
+                   need the watch \u{2014} and widen the filter if silence was unexpected.]",
+                ],
+            ),
+        ] {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let task = start_monitor(&mut actions, &watch, 2_500, 2_000.0);
+            wrote(&mut actions, &task, lines, None);
+            let told = notifications(&mut actions);
+            let texts: Vec<String> = (expected.iter())
+                .map(|text| bash::event_notice("b1", "Monitor event: \"m\"", text))
+                .collect();
+            assert_eq!(
+                told.iter().map(|told| &told.notice).collect::<Vec<_>>(),
+                texts.iter().collect::<Vec<_>>()
+            );
+            let [events @ .., last] = told.as_slice() else {
+                panic!("{told:?}");
+            };
+            assert!(events.iter().all(|event| event.told == Told::Event));
+            assert_eq!(last.told, Told::Expired);
+            assert_eq!(last.summary, "m", "a stop's records give the description");
+            assert!(last.ended.running.is_empty());
+            assert_eq!(actions.effects.stops, ["b1"]);
+            assert!(!actions.running());
+            assert_eq!(actions.notification(None), None);
+        }
+        // A command that ended before the stop reached it ends by itself.
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let task = start_monitor(&mut actions, &watch, 2_500, 2_000.0);
+        wrote(&mut actions, &task, &[(0, "EX_1\n")], Some(1_000));
+        exited(&mut actions, &task, 0);
+        let told = notifications(&mut actions);
+        let kinds: Vec<Told> = told.iter().map(|told| told.told).collect();
+        assert_eq!(kinds, [Told::Event, Told::Ended]);
+    }
+
+    /// An event taken up while a Turn runs is carried by the Turn's next request, and no end is
+    /// told for it: the monitor still runs.
+    #[test]
+    fn a_monitors_event_within_a_turn_is_sent_with_the_next_request_and_tells_no_end() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let task = start_monitor(
+            &mut actions,
+            &monitor("m1", "echo M1; sleep 3"),
+            1_000,
+            10_000.0,
+        );
+        wrote(&mut actions, &task, &[(0, "M1\n")], None);
+        assert_eq!(actions.ended_now(), []);
+        let within = actions.ended_within_turn();
+        let [event] = within.as_slice() else {
+            panic!("{within:?}");
+        };
+        assert_eq!(event.told, Told::Event);
+        assert!(event.notice.contains("<event>M1</event>"));
+        assert!(actions.running());
+        assert_eq!(actions.ended_within_turn(), []);
+
+        // Its stop at the timeout is told as an end, once.
+        let held = actions.tasks.last_mut().unwrap();
+        let sooner = monitor::Watch::new(held.shell.started, 500.0);
+        held.watch = Some(Arc::new(Mutex::new(sooner)));
+        let ended = actions.ended_now();
+        assert_eq!(
+            ended.iter().map(|ended| ended.told).collect::<Vec<_>>(),
+            [Told::Expired]
+        );
+        assert_eq!(actions.ended_now(), []);
+        assert_eq!(actions.ended_within_turn().len(), 1);
+    }
+
+    /// TaskStop ends a monitor as it ends a background command
+    /// (fixtures/background/bk-stop-print.json), and nothing is sent for it afterwards; a
+    /// sub-agent's call does not reach it.
+    #[test]
+    fn task_stop_ends_a_monitor_and_nothing_follows() {
+        let command = "echo S1; sleep 60";
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let task = start_monitor(&mut actions, &monitor("m1", command), 1_000, 10_000.0);
+        let stop = task_stop(r#"{"task_id":"b1"}"#);
+        actions.judged().agents = agent::Scope::Child(vec!["Bash", "TaskStop"]);
+        assert_eq!(
+            actions.check(&stop),
+            refused_with("No task found with ID: b1")
+        );
+        actions.judged().agents = agent::Scope::Disabled;
+        assert_eq!(actions.check(&stop), Check::Run(Grant::Mode));
+        let (result, _, stopped) = actions.run_stop(&stop, Grant::Mode);
+        assert_eq!(result.content, bash::stopped(&task, command));
+        let stopped = stopped.unwrap();
+        assert_eq!(
+            (stopped.call.as_str(), stopped.shell.description.as_str()),
+            ("m1", "m")
+        );
+        assert_eq!(actions.effects.stops, ["b1"]);
+        assert!(!actions.running());
+        assert_eq!(actions.notification(None), None);
+    }
+
+    /// The notice of the event `text` of the monitor `b1`, described as `m`.
+    fn monitor_event(text: &str) -> String {
+        bash::event_notice("b1", "Monitor event: \"m\"", text)
+    }
+
+    /// A monitor whose command writes a line every 300 ms uses its budget up: the next event it
+    /// may send comes after the notice of those left out, and once events have been left out
+    /// for more than 30 s it is stopped as at its timeout, with the notice of that as its last
+    /// event. A command that ended by itself before that stop reached it ends as any other,
+    /// without the lines left out.
+    #[test]
+    fn a_monitor_that_prints_too_fast_tells_what_it_left_out_and_is_stopped() {
+        let lines: Vec<(u64, String)> = (0..120).map(|n| (n * 300, format!("L{n}\n"))).collect();
+        let lines: Vec<(u64, &str)> = lines.iter().map(|(at, line)| (*at, &**line)).collect();
+        let suppressed = |count: usize| {
+            monitor_event(&format!(
+                "[{count} events suppressed \u{2014} output rate too high. Consider using \
+                 TaskStop to restart this monitor with a more selective filter.]"
+            ))
+        };
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let task = start_monitor(&mut actions, &monitor("m1", "yes"), 40_000, 600_000.0);
+        wrote(&mut actions, &task, &lines, None);
+        let told = notifications(&mut actions);
+        let [events @ .., notice, event, last] = told.as_slice() else {
+            panic!("{told:?}");
+        };
+        assert!(events.iter().all(|event| event.told == Told::Event));
+        assert_eq!(events[10].notice, monitor_event("L10"));
+        assert_eq!(events[11].notice, suppressed(2));
+        assert_eq!(events[12].notice, monitor_event("L13"));
+        assert_eq!(
+            (notice.told, notice.notice.as_str()),
+            (Told::Event, suppressed(5).as_str())
+        );
+        assert_eq!(event.notice, monitor_event("L106"));
+        assert_eq!(last.told, Told::Expired);
+        assert_eq!(
+            last.notice,
+            monitor_event(
+                "[Monitor stopped \u{2014} too much output (6 events suppressed over 30s). \
+                 Restart with a more selective source.]"
+            )
+        );
+        assert_eq!(last.summary, "m");
+        assert!(last.ended.running.is_empty());
+        assert_eq!(actions.effects.stops, ["b1"]);
+        assert!(!actions.running());
+        assert_eq!(actions.notification(None), None);
+
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let task = start_monitor(&mut actions, &monitor("m1", "yes"), 40_000, 600_000.0);
+        wrote(&mut actions, &task, &lines, Some(36_000));
+        exited(&mut actions, &task, 0);
+        let told = notifications(&mut actions);
+        let [events @ .., event, last] = told.as_slice() else {
+            panic!("{told:?}");
+        };
+        assert!(events.iter().all(|event| event.told == Told::Event));
+        assert_eq!(event.notice, monitor_event("L106"));
+        assert_eq!(last.told, Told::Ended);
+        assert!(last.notice.ends_with(
+            "<status>completed</status>\n<summary>Monitor \"m\" stream ended</summary>\n\
+             </task-notification>"
+        ));
+        assert!(actions.effects.stops.contains(&"b1".to_owned()));
+        assert!(!actions.running());
+    }
+
+    /// Several monitors run at once: the one whose timeout is reached is stopped and no longer
+    /// held, in the middle of the look at all of them, and the other goes on to its own end.
+    #[test]
+    fn one_of_two_monitors_expires_and_the_other_goes_on() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let short = monitor("m1", "echo A; sleep 20");
+        let long = monitor_described("m2", "n", "echo B; sleep 20");
+        let first = start_monitor(&mut actions, &short, 5_000, 2_000.0);
+        let second = start_monitor(&mut actions, &long, 5_000, 10_000.0);
+        assert_eq!((first.as_str(), second.as_str()), ("b1", "b2"));
+        wrote(&mut actions, &second, &[(0, "B\n")], None);
+        wrote(&mut actions, &first, &[(0, "A\n")], None);
+        let told = notifications(&mut actions);
+        let seen: Vec<(&str, Told)> = told
+            .iter()
+            .map(|told| (told.ended.task.id.as_str(), told.told))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("b1", Told::Event),
+                ("b1", Told::Expired),
+                ("b2", Told::Event)
+            ]
+        );
+        assert_eq!(told[0].notice, monitor_event("A"));
+        assert_eq!(
+            told[1].notice,
+            monitor_event(
+                "[Monitor expired after 2s with 1 event delivered. Re-arm it if you still need \
+                 the watch.]"
+            )
+        );
+        let left: Vec<&str> = (told[1].ended.running.iter())
+            .map(|shell| shell.id.as_str())
+            .collect();
+        assert_eq!(left, ["b2"]);
+        assert_eq!(
+            told[2].notice,
+            bash::event_notice("b2", "Monitor event: \"n\"", "B")
+        );
+        assert_eq!(actions.effects.stops, ["b1"]);
+        assert!(actions.running());
+
+        wrote(&mut actions, &second, &[(3_000, "C\n")], Some(3_100));
+        exited(&mut actions, &second, 0);
+        let told = notifications(&mut actions);
+        let [last] = told.as_slice() else {
+            panic!("{told:?}");
+        };
+        assert_eq!(
+            (last.told, last.ended.task.id.as_str()),
+            (Told::Ended, "b2")
+        );
+        assert!(last.notice.ends_with(
+            "<summary>Monitor \"n\" stream ended</summary>\n<event>C</event>\n\
+             </task-notification>"
+        ));
+        assert_eq!(actions.effects.stops, ["b1"]);
+        assert!(!actions.running());
+    }
+
+    /// What a monitor's command wrote after the timeout is told nowhere, however late the
+    /// Actions look: not with the expiry of a command that still runs, and not with the end of
+    /// one that ended by itself before the stop reached it.
+    #[test]
+    fn a_monitor_tells_nothing_its_command_wrote_after_the_timeout() {
+        let lines = [(0, "EX_1\n"), (4_000, "LATE\n")];
+        let watch = monitor("m1", "echo EX_1; sleep 4; echo LATE");
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let task = start_monitor(&mut actions, &watch, 8_000, 2_000.0);
+        wrote(&mut actions, &task, &lines, None);
+        let told = notifications(&mut actions);
+        let notices: Vec<&str> = told.iter().map(|told| told.notice.as_str()).collect();
+        let expiry = monitor_event(
+            "[Monitor expired after 2s with 1 event delivered. Re-arm it if you still need the \
+             watch.]",
+        );
+        assert_eq!(notices, [monitor_event("EX_1").as_str(), expiry.as_str()]);
+        assert_eq!(told[1].told, Told::Expired);
+
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let task = start_monitor(&mut actions, &watch, 8_000, 2_000.0);
+        wrote(&mut actions, &task, &lines, Some(4_000));
+        exited(&mut actions, &task, 0);
+        let told = notifications(&mut actions);
+        let [event, last] = told.as_slice() else {
+            panic!("{told:?}");
+        };
+        assert_eq!(event.notice, monitor_event("EX_1"));
+        assert_eq!(last.told, Told::Ended);
+        assert!(last
+            .notice
+            .ends_with("<summary>Monitor \"m\" stream ended</summary>\n</task-notification>"));
+        assert!(!told.iter().any(|told| told.notice.contains("LATE")));
+    }
+
+    /// Without a shell Monitor is offered nowhere: no list has it, the deferred tools that the
+    /// first request announces and that ToolSearch searches are without it, so that a search
+    /// neither finds nor loads it, and a call is answered as one for a tool that is disabled.
+    #[test]
+    fn monitor_is_not_offered_or_found_without_a_shell() {
+        let named = |tools: Vec<ToolSpec>| tools.iter().any(|tool| tool.name == "Monitor");
+        for no_shell in [false, true] {
+            let mut memory = Memory {
+                no_shell,
+                ..Memory::default()
+            };
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            assert_eq!(named(actions.listed()), !no_shell);
+            assert_eq!(actions.available("Monitor"), !no_shell);
+            let judged = actions.judged();
+            let pool = judged.pool();
+            assert!(pool.iter().any(|tool| tool.name == "TaskStop"));
+            assert_eq!(named(pool), !no_shell);
+            let announced = judged.announcement().unwrap();
+            assert_eq!(
+                announced.lines().any(|line| line == "Monitor"),
+                !no_shell,
+                "{announced}"
+            );
+            let found = judged
+                .search(&search_call("select:Monitor"), !no_shell, "")
+                .unwrap();
+            assert_eq!(found.names.contains(&"Monitor"), !no_shell);
+            if no_shell {
+                assert_eq!(found.text, "No matching deferred tools found");
+            }
+            drop(judged);
+            if no_shell {
+                let text = "<tool_use_error>Error: No such tool available: Monitor. Monitor is \
+                            disabled for this session, in subagents as well as here.\
+                            </tool_use_error>";
+                assert_eq!(
+                    actions.check(&monitor("m1", "echo READONLY")),
+                    Check::Refuse(ToolResult::not_run("m1", text), Report::Refused)
+                );
             }
         }
     }

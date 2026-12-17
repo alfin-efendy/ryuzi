@@ -295,6 +295,7 @@ fn assert_like(
                         "Edit",
                         "Glob",
                         "Grep",
+                        "Monitor",
                         "NotebookEdit",
                         "Read",
                         "Skill",
