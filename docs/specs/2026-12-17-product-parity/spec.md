@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-17
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:1b361f763abcb7fd06a55dbf1bd99d2862ae2ddb882843dbe483702c5cabd5b9"
+approved_digest: "sha256:cff28d5784ae1f13caada91501bf899958ce9f163e55004abd35ceb305a839f2"
 language: id
 published: []
 tickets: ""
@@ -151,6 +151,7 @@ Ownership in practice:
 - A setting key or an environment variable belongs to the family whose behaviour it changes. A key or variable that only switches a whole feature on or off belongs to the family of that feature. F09 owns the keys whose behaviour is settings and policy themselves.
 - A group of keys or variables with one shared behaviour shares one requirement. Every key is still listed in the surface list.
 - A reference item with no behaviour a user or a script can observe, such as an internal flag, is grouped with similar items of the same family under one row `Withdrawn (<YYYY-MM-DD>: not-copied: not applicable, product-parity/D23)`.
+- An item that the reference registers but disables, so that no user or script can reach it (for example a slash command with `isEnabled:()=>!1`, such as `/version`), is such an item: `not-copied: not applicable` under D23 (D46).
 
 ### The requirement row
 
@@ -212,7 +213,7 @@ Not reached: <what the searches did not cover>.
 
   | Kind | Item form | Example |
   |---|---|---|
-  | `option` | the long flag, with its short flag and aliases in the same cell after ` / ` | `--print / -p` |
+  | `option` | a root option: the long flag, with its short flag and aliases in the same cell after ` / `; a subcommand's option: `<subcommand path> <flag>` (D45) | `--print / -p`, `mcp serve --debug` |
   | `subcommand` | the command path from the root, separated by spaces | `mcp add` |
   | `slash-command` | the name with its slash | `/compact` |
   | `keybinding-action` | `<context>:<action>` | `Chat:submit` |
@@ -700,6 +701,8 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D42 | A surface item has one form per kind (Formats), so that it belongs to exactly one family; a tool input key is `<tool name>.<key>`, a setting key a dotted path, a message subtype `<type>/<subtype>` and a keybinding action `<context>:<action>` | one form per kind; the name as written | one form per kind | agent's call |
 | D43 | Tool input keys are read from each tool definition's input schema, not searched, because no one pattern finds them in minified code | read; a search pattern | read | agent's call |
 | D44 | The `.gitignore` line for the local ticket archive stays until ticket 44 of the docs-restructure-parity-audit plan deletes the folder, and has an allowlist row | row and line stay; remove the line at ticket 43 | row and line stay | agent's call |
+| D45 | A subcommand's option is written `<subcommand path> <flag>` (for example `mcp serve --debug`), and a root option keeps the bare flag, so that a subcommand's option never collides with a root option of the same flag in another family's surface list | path and flag; the bare flag for every option | path and flag | agent's call |
+| D46 | An item that the reference registers but disables (such as `/version`, with `isEnabled:()=>!1`) is `not-copied: not applicable` under D23, because no user or script can reach it | not-copied under D23; `in` | not-copied under D23 | agent's call |
 
 ## Left to the builder
 
