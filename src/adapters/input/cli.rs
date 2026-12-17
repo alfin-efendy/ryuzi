@@ -299,6 +299,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         })
     };
     match args.as_deref() {
+        Some(["mcp", "serve"]) => Ok(Invocation::Mcp(mcp::Command::Serve)),
         Some(["mcp", command @ ("add" | "remove"), rest @ ..]) => mcp::parse(command, rest),
         Some(["--resume" | "-r"]) => shell(Reopen::Pick, None),
         Some(args) if let Some((reopen, model)) = interactive_session(args) => shell(reopen, model),

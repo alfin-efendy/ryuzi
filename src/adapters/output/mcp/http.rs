@@ -136,6 +136,10 @@ impl Config {
 
 #[derive(Debug, PartialEq)]
 pub enum Fault {
+    ProxyAuth(bool),
+    Tunnel(u16),
+    SseTunnelForbidden,
+    Refused,
     InvalidCharacter(&'static str),
     NeedsAuth,
     Forbidden(String),
@@ -159,6 +163,8 @@ impl From<io::Error> for Fault {
 }
 
 pub(super) struct Session {
+    proxy: Option<Endpoint>,
+    retries: Option<Retries>,
     name: String,
     config: Config,
     endpoint: Endpoint,
@@ -229,7 +235,11 @@ fn session_for(name: String, config: Config) -> Result<Session, Error> {
     let (_, rest) = base.split_once("://").ok_or_else(invalid)?;
     let path = rest.find('/').map_or("/", |start| &rest[start..]);
     let target = format!("{path}{query}");
+    let proxy = crate::adapters::output::http::proxy_for(&endpoint, |key| std::env::var(key).ok())
+        .map_err(|_| Error::Failed("Invalid MCP proxy".into()))?;
     Ok(Session {
+        proxy,
+        retries: None,
         name,
         config,
         endpoint,
@@ -251,6 +261,70 @@ fn session_for(name: String, config: Config) -> Result<Session, Error> {
     })
 }
 
+// A tool request waits for the next scheduled attempt, never starting one
+// itself. Dropping the failed session stops the worker even between attempts.
+struct Retries {
+    cancel: Cancel,
+    finished: std::sync::mpsc::Receiver<()>,
+}
+
+impl Drop for Retries {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+impl Retries {
+    fn start(
+        name: String,
+        last_only: bool,
+        attempt: impl Fn(&Cancel) -> bool + Send + 'static,
+    ) -> Self {
+        let cancel = Cancel::default();
+        let stop = cancel.clone();
+        let (send, finished) = std::sync::mpsc::channel();
+        let _ = thread::Builder::new().spawn(move || {
+            for (index, delay) in [500, 1500, 4000].into_iter().enumerate() {
+                let until = Instant::now() + Duration::from_millis(delay);
+                while Instant::now() < until {
+                    if stop.is_cancelled() {
+                        return;
+                    }
+                    thread::sleep(
+                        until
+                            .saturating_duration_since(Instant::now())
+                            .min(Duration::from_millis(50)),
+                    );
+                }
+                if last_only && index < 2 {
+                    continue;
+                }
+                if stop.is_cancelled() || !attempt(&stop) {
+                    break;
+                }
+                super::stdio::record(
+                    &name,
+                    &Error::Failed(format!("Retry attempt {} failed", index + 1)),
+                );
+                if send.send(()).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { cancel, finished }
+    }
+
+    fn wait(&self, cancel: &Cancel) {
+        while self.finished.try_recv().is_ok() {}
+        while !cancel.is_cancelled() {
+            match self.finished.recv_timeout(Duration::from_millis(50)) {
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                _ => break,
+            }
+        }
+    }
+}
+
 pub(super) fn connect(
     name: String,
     config: Config,
@@ -264,7 +338,52 @@ pub(super) fn connect(
     };
     let (info, tools) = match protocol.handshake(Instant::now() + START_LIMIT) {
         Ok(connected) => connected,
-        Err(Error::Http(fault @ (Fault::Forbidden(_) | Fault::InsufficientScope(_)))) => {
+        Err(Error::Http(Fault::Refused)) => {
+            let endpoint = protocol.io.endpoint.clone();
+            protocol.io.retries = Some(Retries::start(
+                protocol.io.name.clone(),
+                false,
+                move |cancel| {
+                    let clock =
+                        PageClock::new(Instant::now() + START_LIMIT, START_LIMIT, cancel.clone());
+                    // Recovery is unrecorded. Stop at a successful TCP connection
+                    // without sending headers or changing the inventory.
+                    (0..2).all(|_| {
+                        matches!(Persistent::connect(&endpoint, &clock),
+                    Err(e) if e.kind() == io::ErrorKind::ConnectionRefused)
+                    })
+                },
+            ));
+            refused.insert(protocol.io.name.clone(), protocol);
+            return Err(Error::Http(Fault::Refused));
+        }
+        Err(Error::Http(Fault::Tunnel(status @ (403 | 407))))
+            if status == 403 || !protocol.io.config.legacy =>
+        {
+            let endpoint = protocol.io.endpoint.clone();
+            let proxy = protocol.io.proxy.clone().unwrap();
+            let legacy = protocol.io.config.legacy;
+            let last_only = status == 403 && !legacy;
+            protocol.io.retries = Some(Retries::start(
+                protocol.io.name.clone(),
+                last_only,
+                move |cancel| {
+                    let clock =
+                        PageClock::new(Instant::now() + START_LIMIT, START_LIMIT, cancel.clone());
+                    let attempts = if status == 407 { 2 } else { 1 };
+                    (0..attempts).all(|_| matches!(tunnel(&proxy, &endpoint, &clock), Err(Fault::Tunnel(code)) if code == status))
+                },
+            ));
+            refused.insert(protocol.io.name.clone(), protocol);
+            return Err(Error::Http(if legacy {
+                Fault::SseTunnelForbidden
+            } else {
+                Fault::Tunnel(status)
+            }));
+        }
+        Err(Error::Http(
+            fault @ (Fault::Forbidden(_) | Fault::InsufficientScope(_) | Fault::ProxyAuth(_)),
+        )) => {
             // Keep the POST socket until a call names this server.
             refused.insert(protocol.io.name.clone(), protocol);
             return Err(Error::Http(fault));
@@ -274,6 +393,7 @@ pub(super) fn connect(
     protocol.io.listed();
     Ok((
         Peer {
+            launch: None,
             info,
             transport: Transport::Http(Box::new(protocol)),
             relisted: None,
@@ -330,7 +450,44 @@ fn bearer_param<'a>(mut params: &'a str, key: &str) -> Option<&'a str> {
     }
 }
 
+fn tunnel(proxy: &Endpoint, endpoint: &Endpoint, clock: &PageClock) -> Result<Persistent, Fault> {
+    let mut connection = Persistent::connect(proxy, clock)?;
+    let host = endpoint.authority();
+    let request =
+        format!("CONNECT {host} HTTP/1.1\r\nHost: {host}\r\nProxy-Connection: Keep-Alive\r\n\r\n");
+    let (status, _) = connection.request(request.as_bytes(), clock.clone())?;
+    if !(200..300).contains(&status) {
+        return Err(Fault::Tunnel(status));
+    }
+    Ok(connection.start_tls(endpoint)?)
+}
+
 impl Session {
+    fn dial(&self, clock: &PageClock) -> Result<Persistent, Fault> {
+        match &self.proxy {
+            Some(proxy) if self.endpoint.secure() => tunnel(proxy, &self.endpoint, clock),
+            Some(proxy) => Ok(Persistent::connect(proxy, clock)?),
+            None => Persistent::connect(&self.endpoint, clock).map_err(|e| {
+                if e.kind() == io::ErrorKind::ConnectionRefused {
+                    Fault::Refused
+                } else {
+                    e.into()
+                }
+            }),
+        }
+    }
+
+    fn request_line(&self, method: &str, target: &str) -> String {
+        if self.proxy.is_some() && !self.endpoint.secure() {
+            format!(
+                "{method} http://{}{target} HTTP/1.1\r\nProxy-Connection: Keep-Alive\r\n",
+                self.endpoint.host_header()
+            )
+        } else {
+            format!("{method} {target} HTTP/1.1\r\n")
+        }
+    }
+
     fn clock(&self, deadline: Instant) -> PageClock {
         self.retry.clone().unwrap_or_else(|| {
             PageClock::new(
@@ -410,15 +567,16 @@ impl Session {
             ("Accept: application/json\r\n", "")
         };
         let request = format!(
-            "GET {target} HTTP/1.1\r\n{first}Accept-Encoding: identity\r\n\
+            "{}{first}Accept-Encoding: identity\r\n\
              MCP-Protocol-Version: 2025-11-25\r\nUser-Agent: {USER_AGENT}\r\n\
              Connection: keep-alive\r\n{last}Host: {}\r\n\r\n",
+            self.request_line("GET", target),
             self.endpoint.host_header()
         );
         let clock = self.clock(deadline);
         let mut connection = match self.post.take() {
             Some(c) => c,
-            None => Persistent::connect(&self.endpoint, &clock).ok()?,
+            None => self.dial(&clock).ok()?,
         };
         let (status, headers) = connection.request(request.as_bytes(), clock).ok()?;
         let bytes = self.discovery_body(connection, &headers).ok()?;
@@ -521,7 +679,7 @@ impl Session {
         for (key, value) in &self.config.headers {
             headers.entry(key).or_insert(value);
         }
-        let mut request = format!("{method} {} HTTP/1.1\r\n", self.target);
+        let mut request = self.request_line(method, &self.target);
         for (name, value) in headers {
             request.push_str(&format!("{name}: {value}\r\n"));
         }
@@ -540,8 +698,14 @@ impl Session {
 
     fn open_legacy(&mut self, deadline: Instant) -> Result<(), Fault> {
         let clock = self.clock(deadline);
-        let mut get = Persistent::connect(&self.endpoint, &clock)?;
+        let mut get = self.dial(&clock)?;
         let (status, headers) = get.request(self.request(None)?.as_bytes(), clock.clone())?;
+        if status == 403 && self.proxy.is_some() {
+            return Err(Fault::Forbidden(String::new()));
+        }
+        if status == 407 && self.proxy.is_some() {
+            return Err(Fault::ProxyAuth(true));
+        }
         let media = header(&headers, "content-type").unwrap_or_default();
         if status != 200
             || !media
@@ -582,7 +746,20 @@ impl Session {
         let clock = self.clock(deadline);
         let mut connection = match self.post.take() {
             Some(c) => c,
-            None => Persistent::connect(&self.endpoint, &clock)?,
+            None => match self.dial(&clock) {
+                Err(Fault::Tunnel(407)) if first => self.dial(&clock)?,
+                Err(Fault::Refused) if first && !self.config.legacy && !self.endpoint.secure() => {
+                    // One fallback after the refused negotiation probe.
+                    return match Persistent::connect(&self.endpoint, &clock) {
+                        Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => {
+                            Err(Fault::Refused)
+                        }
+                        _ => Err(Fault::Dropped),
+                    };
+                }
+                Err(Fault::Refused) => return Err(Fault::Dropped),
+                other => other?,
+            },
         };
         let (status, headers) = connection
             .request(self.request(message)?.as_bytes(), clock)
@@ -605,6 +782,19 @@ impl Session {
         let header = |name: &str| header(&headers, name);
         let probe =
             message.is_some_and(|m| m["method"] == "server/discover" && m.get("id").is_some());
+        if status == 407 && self.proxy.is_some() && !self.endpoint.secure() {
+            if probe {
+                return Ok(Value::Null);
+            }
+            if message.is_some_and(|m| m["method"] == "initialize") {
+                // Check the same URL once for legacy SSE. Never answer a proxy
+                // challenge or send configured server headers on this fallback.
+                if self.config.headers.is_empty() {
+                    let _ = self.open_legacy(deadline);
+                }
+                return Err(Fault::ProxyAuth(false));
+            }
+        }
         if first && probe && status == 401 {
             if let Some(params) = header("www-authenticate").and_then(bearer_params) {
                 // The challenge determines the status even if discovery fails.
@@ -979,6 +1169,10 @@ impl Exchange for Session {
 
 impl Protocol<Session> {
     pub(super) fn retry_initialize(&mut self, cancel: &Cancel) -> Option<String> {
+        if let Some(retries) = &self.io.retries {
+            retries.wait(cancel);
+            return None;
+        }
         if cancel.is_cancelled() {
             return None;
         }
@@ -1124,6 +1318,8 @@ mod tests {
             unreachable!()
         };
         Session {
+            proxy: None,
+            retries: None,
             name: "peer".into(),
             config,
             endpoint: Endpoint::parse(url).unwrap(),

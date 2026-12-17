@@ -676,6 +676,656 @@ fn headers(index: usize) {
     );
 }
 
+fn retry_count(dirs: &FreshDirs) -> usize {
+    dirs.entries("temp")
+        .iter()
+        .filter(|p| p.ends_with(".log"))
+        .filter(|p| {
+            fs::read_to_string(dirs.dir("temp").join(p))
+                .unwrap_or_default()
+                .contains("Retry attempt")
+        })
+        .count()
+}
+
+fn retry_print(
+    f: &Value,
+    config: &Value,
+    scripts: &[Value],
+    proxy: u16,
+    expected_counts: &[usize],
+) -> Run {
+    let dirs = FreshDirs::new();
+    let key = dirs.workspace.to_string_lossy().replace('\\', "/");
+    fs::write(
+        dirs.dir("config").join(".ryuzi.json"),
+        json!({"projects":{key:{"hasTrustDialogAccepted":true}}}).to_string(),
+    )
+    .unwrap();
+    fs::write(dirs.workspace.join("mcp.json"), config.to_string()).unwrap();
+    let host = if f["comparatorEnvironment"]["NO_PROXY"] == "localhost" {
+        "localhost"
+    } else {
+        "127.0.0.1"
+    };
+    let listener = TcpListener::bind((host, 0)).unwrap();
+    let mut argv: Vec<String> = serde_json::from_value(f["argv"].clone()).unwrap();
+    argv[3] = "./mcp.json".into();
+    // The comparator's debug-file option isn't available here.
+    if let Some(i) = argv.iter().position(|arg| arg == "--debug-file") {
+        argv.drain(i..i + 2);
+    }
+    let mut command = dirs.command(&argv);
+    for key in ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"] {
+        if let Some(value) = f["comparatorEnvironment"][key].as_str() {
+            command.env(key, value.replace("{proxyPort}", &proxy.to_string()));
+        }
+    }
+    let mut child = Peer(
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .env(
+                "ANTHROPIC_BASE_URL",
+                format!("http://{host}:{}", listener.local_addr().unwrap().port()),
+            )
+            .env("ANTHROPIC_API_KEY", "sk-ant-mock-not-a-real-key")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut bodies = Vec::new();
+    let mut counts = Vec::new();
+    for item in scripts {
+        let mut socket = accept_peer(&listener);
+        let (head, body) = read_request(&mut socket);
+        // Ryuzi's Messages endpoint omits the comparator's beta query.
+        assert_eq!(head[0], "POST /v1/messages HTTP/1.1");
+        bodies.push(serde_json::from_str(&body).unwrap());
+        counts.push(retry_count(&dirs));
+        let id = item["id"].as_str().unwrap();
+        let call = &item["tool_use"];
+        let script = if let Some(name) = call["name"].as_str() {
+            tool_use_script(
+                id,
+                call["id"].as_str().unwrap(),
+                name,
+                &call["input"].to_string(),
+            )
+        } else {
+            common::mock::text_script(id, item["text"].as_str().unwrap())
+        };
+        let script = script.replace("{{model}}", "claude-opus-5-5");
+        // Synchronize with the observed event, not a machine-specific delay.
+        if let Some(ms) = item["hold"].as_u64() {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
+        let target = match item["delayMs"].as_u64() {
+            Some(2000) => 2,
+            Some(1251) => 1,
+            Some(_) => 3,
+            None => 0,
+        };
+        let start = Instant::now();
+        while retry_count(&dirs) < target && start.elapsed().as_secs() < 25 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        write!(socket.get_mut(), "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{script}", script.len()).unwrap();
+    }
+    let mut stdout = String::new();
+    child
+        .0
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut stdout)
+        .unwrap();
+    assert_eq!(child.0.wait().unwrap().code(), Some(0));
+    assert_eq!(child.0.stderr.take().unwrap().read(&mut [0]).unwrap(), 0);
+    let records = lines(&stdout);
+    let journal = dirs
+        .entries("config")
+        .into_iter()
+        .find(|p| p.ends_with(".jsonl"))
+        .unwrap();
+    let log = lines(&fs::read_to_string(dirs.dir("config").join(journal)).unwrap());
+    counts.push(retry_count(&dirs));
+    assert_eq!(counts, expected_counts);
+    for file in dirs.entries("config") {
+        assert!(
+            !file.ends_with(".credentials.json") && !file.ends_with("mcp-needs-auth-cache.json")
+        );
+    }
+    Run {
+        bodies,
+        records,
+        log,
+        requests: vec![],
+        port: proxy.to_string(),
+    }
+}
+
+fn check_failed(
+    run: &Run,
+    scripts: &[Value],
+    result: &Value,
+    notice: &str,
+    failure: Option<&Value>,
+) {
+    let faults: Value = serde_json::from_str(FAULTS).unwrap();
+    let expected = &faults["cases"][0]["expect"];
+    assert_eq!(
+        run.records[0]["mcp_servers"],
+        expected["init"]["mcp_servers"]
+    );
+    assert!(!run.records[0]["tools"].to_string().contains(NAME));
+    let kinds: Vec<_> = run
+        .records
+        .iter()
+        .map(|r| {
+            let kind = r["type"].as_str().unwrap();
+            r["subtype"]
+                .as_str()
+                .map_or(kind.to_owned(), |s| format!("{kind}/{s}"))
+        })
+        .collect();
+    let wanted = if scripts.len() == 1 {
+        json!(["system/init", "assistant", "result/success"])
+    } else {
+        expected["records"].clone()
+    };
+    assert_eq!(json!(kinds), wanted);
+    for (key, value) in result.as_object().unwrap() {
+        assert_eq!(&run.records.last().unwrap()[key], value);
+    }
+    assert_eq!(roles(&run.bodies[0]), ["user", "system"]);
+    for body in &run.bodies {
+        assert_eq!(body["model"], "claude-opus-5-5");
+        assert_eq!(body["tools"], run.bodies[0]["tools"]);
+        assert!(!body["tools"].to_string().contains(NAME));
+        let env = message_text(&body["messages"][1]);
+        assert!(env.contains(notice));
+        assert!(!env.contains(NAME));
+    }
+    if scripts.len() == 2 {
+        let call = &scripts[0]["tool_use"];
+        let messages = &run.bodies[1]["messages"];
+        assert_eq!(
+            roles(&run.bodies[1]),
+            ["user", "system", "assistant", "user"]
+        );
+        for key in ["name", "id", "input"] {
+            assert_eq!(messages[2]["content"][0][key], call[key]);
+            assert_eq!(run.records[1]["message"]["content"][0][key], call[key]);
+        }
+        let failure = failure.unwrap_or(expected);
+        let mut block = failure["toolResult"].clone();
+        block["content"] = json!(block["content"]
+            .as_str()
+            .unwrap()
+            .replace("Claude Code", "Ryuzi"));
+        block["tool_use_id"] = call["id"].clone();
+        assert_eq!(run.records[2]["message"]["content"][0], block);
+        assert_eq!(
+            run.records[2]["tool_use_result"],
+            failure["tool_use_result"]
+                .as_str()
+                .unwrap()
+                .replace("Claude Code", "Ryuzi")
+        );
+        assert!(run.records[2].get("tool_result_meta").is_none());
+        let journal = run
+            .log
+            .iter()
+            .map(|r| &r["message"]["content"][0])
+            .find(|b| b["tool_use_id"] == call["id"])
+            .unwrap();
+        assert_eq!(journal["outcome"], "not-run");
+        for key in ["type", "content"] {
+            assert_eq!(journal[key], block[key]);
+        }
+        block["cache_control"] = json!({"type":"ephemeral"});
+        assert_eq!(run.result(1), &block);
+    }
+}
+
+#[test]
+fn mcp_http_refused_retries_print() {
+    let f: Value = serde_json::from_str(include_str!(
+        "../fixtures/protocols/mcp-http-refused-retries-print.json"
+    ))
+    .unwrap();
+    let replay = |case: &Value| {
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let config = f["cases"][0]["config"]
+            .to_string()
+            .replace("{refusedPort}", &port.to_string());
+        let scripts = f["provider"]["scripts"][case["name"].as_str().unwrap()]
+            .as_array()
+            .unwrap();
+        let counts: &[_] = match case["name"].as_str().unwrap() {
+            "refused-no-tool" => &[0, 3],
+            "refused-tool-early" => &[0, 1, 3],
+            _ => &[0, 2, 3],
+        };
+        let run = retry_print(
+            &f,
+            &serde_json::from_str(&config).unwrap(),
+            scripts,
+            port,
+            counts,
+        );
+        check_failed(
+            &run,
+            scripts,
+            &case["expect"]["result"],
+            r#"peer (ECONNREFUSED): "ECONNREFUSED: Unable to connect. Is the computer able to access the url?""#,
+            None,
+        );
+        for body in &run.bodies {
+            assert!(body["messages"][0].to_string().contains("MCP_RETRY_PROMPT"));
+        }
+    };
+    std::thread::scope(|scope| {
+        for case in f["cases"].as_array().unwrap() {
+            scope.spawn(|| replay(case));
+        }
+    });
+}
+
+type Exchange = (Vec<String>, String);
+
+fn with_proxy<T>(response: &'static str, run: impl FnOnce(u16) -> T) -> (T, Vec<Exchange>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    listener.set_nonblocking(true).unwrap();
+    let (stop, done) = std::sync::mpsc::channel::<()>();
+    let log = std::thread::spawn(move || {
+        let mut log = Vec::new();
+        loop {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
+                    let mut peer = BufReader::new(stream);
+                    log.push(read_request(&mut peer));
+                    peer.get_mut().write_all(response.as_bytes()).unwrap();
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if done.recv_timeout(Duration::from_millis(5))
+                        != Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                    {
+                        return log;
+                    }
+                }
+                Err(e) => panic!("{e}"),
+            }
+        }
+    });
+    let result = run(port);
+    drop(stop);
+    (result, log.join().unwrap())
+}
+
+#[test]
+fn mcp_http_proxy_print() {
+    let f: Value = serde_json::from_str(include_str!(
+        "../fixtures/protocols/mcp-http-proxy-print.json"
+    ))
+    .unwrap();
+    let cases = f["cases"].as_array().unwrap();
+    for (i, case) in cases.iter().enumerate() {
+        let dirs = FreshDirs::new();
+        let root = dirs.harness();
+        let log = root.join("proxy-peer.jsonl");
+        let key = dirs.workspace.to_string_lossy().replace('\\', "/");
+        fs::write(
+            dirs.dir("config").join(".ryuzi.json"),
+            json!({"projects":{key:{"hasTrustDialogAccepted":true}}}).to_string(),
+        )
+        .unwrap();
+        let mut peer = Peer(
+            Command::new(mcp_peer::peer())
+                .args(["--listen", "127.0.0.1:0", "--log"])
+                .arg(&log)
+                .args(["--name", "peer-server"])
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut banner = String::new();
+        BufReader::new(peer.0.stdout.take().unwrap())
+            .read_line(&mut banner)
+            .unwrap();
+        let url = banner.trim().strip_prefix("listening ").unwrap();
+        let port = url.rsplit_once(':').unwrap().1;
+        let sse = case["server"] == "type sse";
+        let server = if sse {
+            json!({"type":"sse","url":format!("{url}/sse")})
+        } else {
+            json!({"type":"http","url":format!("{url}/mcp")})
+        };
+        let config = root.join("config.json");
+        fs::write(&config, json!({"mcpServers":{"peer":server}}).to_string()).unwrap();
+        let queue = root.join("call.sse");
+        fs::write(
+            &queue,
+            tool_use_script(
+                "msg_toolu_c11_000001",
+                "toolu_c11_000001",
+                NAME,
+                r#"{"text":"hello 1"}"#,
+            ),
+        )
+        .unwrap();
+        let mock = MockProvider::start_with(root, &["--queue-events", queue.to_str().unwrap()]);
+        let base = case["environment"]["ANTHROPIC_BASE_URL"]
+            .as_str()
+            .unwrap()
+            .replace("{mockPort}", &mock.port().to_string());
+        let mut argv: Vec<String> = serde_json::from_value(f["argv"].clone()).unwrap();
+        argv[3] = config.display().to_string();
+        let mut command = dirs.command(&argv);
+        let bypass = case["environment"]["NO_PROXY"].as_str().unwrap();
+        if bypass != "(unset)" {
+            command.env("NO_PROXY", bypass);
+        }
+        let (output, mut requests) = with_proxy(
+            "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            |p| {
+                let proxy = format!("http://127.0.0.1:{p}");
+                command
+                    .env("HTTP_PROXY", &proxy)
+                    .env("HTTPS_PROXY", &proxy)
+                    .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+                    .env("ANTHROPIC_BASE_URL", &base)
+                    .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+                    .env("ANTHROPIC_API_KEY", "sk-ant-mock-not-a-real-key")
+                    .stdin(Stdio::null())
+                    .output()
+                    .unwrap()
+            },
+        );
+        drop(peer);
+        let expected = &case["expect"];
+        assert_eq!(
+            json!(output.status.code()),
+            expected["exitCode"],
+            "case {i}, {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.stderr.is_empty());
+        let records = lines(std::str::from_utf8(&output.stdout).unwrap());
+        let bodies = mock
+            .finish()
+            .iter()
+            .map(|r| serde_json::from_str(r["bodyUtf8"].str()).unwrap())
+            .collect();
+        let direct = lines(&fs::read_to_string(log).unwrap_or_default())
+            .into_iter()
+            .filter(|r| r["type"] == "request")
+            .collect();
+        let run = Run {
+            requests: direct,
+            records,
+            bodies,
+            log: vec![],
+            port: port.into(),
+        };
+        if i == 0 {
+            assert!(requests.is_empty());
+            run.lifecycle(false, &[]);
+            assert_eq!(run.records[2]["tool_use_result"], expected["toolResult"]);
+            continue;
+        }
+        assert!(run.requests.is_empty());
+        assert_eq!(
+            run.records[0]["mcp_servers"],
+            expected["init"]["mcp_servers"]
+        );
+        assert!(!run.records[0]["tools"].to_string().contains(NAME));
+        if i >= 3 {
+            assert!(run.bodies.is_empty());
+            let (head, body) = requests.pop().unwrap();
+            assert_eq!(head[0], format!("POST {base}/v1/messages HTTP/1.1"));
+            assert!(head
+                .iter()
+                .any(|h| h.eq_ignore_ascii_case("x-api-key: sk-ant-mock-not-a-real-key")));
+            assert!(body.contains(SIGN_IN.lines().next().unwrap()));
+            let assistant = &cases[3]["expect"]["assistant"];
+            assert_eq!(run.records[1]["error"], assistant["error"]);
+            assert_eq!(run.records[1]["message"]["content"], assistant["content"]);
+            assert_eq!(run.records[1]["message"]["model"], assistant["model"]);
+        } else {
+            assert_eq!(run.bodies.len(), 2);
+            assert!(message_text(&run.bodies[0]["messages"][1]).contains(SIGN_IN));
+            let mut result = cases[1]["expect"]["toolResult"].clone();
+            result["content"] = json!(result["content"]
+                .as_str()
+                .unwrap()
+                .replace("Claude Code", "Ryuzi"));
+            assert_eq!(run.records[2]["message"]["content"][0], result);
+            assert_eq!(run.result(1)["content"], result["content"]);
+        }
+        let outcome = &cases[if i >= 3 { 3 } else { 1 }]["expect"];
+        for (key, value) in outcome["result"].as_object().unwrap() {
+            assert_eq!(&run.records.last().unwrap()[key], value, "{key}");
+        }
+        let width = if sse { 1 } else { 2 };
+        assert_eq!(requests.len(), width * if i >= 3 { 1 } else { 3 });
+        proxy_requests(&requests, port, width);
+    }
+}
+
+fn proxy_requests(requests: &[Exchange], port: &str, width: usize) {
+    let lifecycle: Value = serde_json::from_str(LIFECYCLE).unwrap();
+    let url = format!("http://127.0.0.1:{port}");
+    for (j, (head, body)) in requests.iter().enumerate() {
+        let sse = width == 1 || j % width == 2;
+        let path = if width == 1 { "sse" } else { "mcp" };
+        let wire = &lifecycle["wire"]["exchanges"][j % width];
+        let mut wanted = vec![
+            if sse {
+                format!("GET {url}/{path} HTTP/1.1")
+            } else {
+                format!("POST {url}/mcp HTTP/1.1")
+            },
+            "Proxy-Connection: Keep-Alive".into(),
+        ];
+        if sse {
+            assert!(body.is_empty());
+            wanted.extend([
+                "Accept: text/event-stream".into(),
+                "Accept-Encoding: identity".into(),
+                format!("User-Agent: ryuzi/{}", env!("CARGO_PKG_VERSION")),
+                "Connection: keep-alive".into(),
+                format!("Host: 127.0.0.1:{port}"),
+            ]);
+        } else {
+            assert_eq!(body, &recorded_body(wire));
+            for line in wire["headers"].as_array().unwrap() {
+                let line = line.as_str().unwrap();
+                wanted.push(if line.starts_with("User-Agent:") {
+                    format!("User-Agent: ryuzi/{}", env!("CARGO_PKG_VERSION"))
+                } else if line.starts_with("Content-Length:") {
+                    format!("Content-Length: {}", body.len())
+                } else {
+                    line.replace("{peerPort}", port)
+                });
+            }
+        }
+        assert_eq!(head, &wanted);
+    }
+}
+
+fn proxy_fixture(mut f: Value) -> Value {
+    f["comparatorEnvironment"] = json!({
+        "HTTP_PROXY":"http://127.0.0.1:{proxyPort}",
+        "HTTPS_PROXY":"http://127.0.0.1:{proxyPort}",
+        "NO_PROXY":"localhost"
+    });
+    f
+}
+
+fn tunnel_requests(requests: &[Exchange], port: &str, count: usize) {
+    assert_eq!(requests.len(), count);
+    for (head, body) in requests {
+        assert!(body.is_empty());
+        assert!(
+            head == &[
+                format!("CONNECT 127.0.0.1:{port} HTTP/1.1"),
+                format!("Host: 127.0.0.1:{port}"),
+                "Proxy-Connection: Keep-Alive".into(),
+            ]
+        );
+    }
+}
+
+fn proxy_scripts(call: bool, late: bool) -> Vec<Value> {
+    let mut scripts = Vec::new();
+    if call {
+        scripts.push(json!({"id":"msg_toolu_c11_000001","tool_use":{
+            "id":"toolu_c11_000001","name":NAME,"input":{"text":"hello 1"}
+        }}));
+        if late {
+            scripts[0]["delayMs"] = json!(2000);
+        }
+    }
+    scripts.push(json!({"id":"msg_done","text":"Mock reply."}));
+    scripts
+}
+
+#[test]
+fn mcp_http_proxy_407_print() {
+    let f = proxy_fixture(
+        serde_json::from_str(include_str!(
+            "../fixtures/protocols/mcp-http-proxy-407-print.json"
+        ))
+        .unwrap(),
+    );
+    let replay = |i: usize| {
+        let case = &f["cases"][i];
+        let kind = [0, 1, 2, 0, 1, 1, 2][i];
+        let call = case["toolUses"] == 1;
+        let mut scripts = proxy_scripts(call, i == 5);
+        let counts: &[_] = match (kind, call) {
+            (1, false) => {
+                scripts[0]["delayMs"] = json!(12000);
+                &[0, 3]
+            }
+            (1, true) if i == 5 => &[0, 3, 3],
+            (1, true) => &[0, 1, 1],
+            (_, true) => &[0, 0, 0],
+            (_, false) => {
+                scripts[0]["hold"] = json!(7000);
+                &[0, 0]
+            }
+        };
+        let peer = TcpListener::bind("127.0.0.1:0").unwrap();
+        peer.set_nonblocking(true).unwrap();
+        let port = peer.local_addr().unwrap().port().to_string();
+        let config = f["cases"][kind]["config"]
+            .to_string()
+            .replace("{peerPort}", &port);
+        let config = serde_json::from_str(&config).unwrap();
+        let (run, requests) = with_proxy("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"c11-probe\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", |proxy| {
+            retry_print(&f, &config, &scripts, proxy, counts)
+        });
+        assert_eq!(
+            peer.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        let notice = match kind {
+            0 => r#"peer (407): "Error POSTing to endpoint:""#,
+            1 => {
+                r#"peer (ERR_PROXY_TUNNEL): "Proxy refused to open a tunnel: 407 Proxy Authentication Required""#
+            }
+            _ => r#"peer (407): "SSE error: Non-200 status code (407)""#,
+        };
+        check_failed(
+            &run,
+            &scripts,
+            &case["expect"]["result"],
+            notice,
+            Some(&f["cases"][usize::from(kind == 1)]["expect"]),
+        );
+        if kind == 1 {
+            tunnel_requests(&requests, &port, if i == 1 { 4 } else { 8 });
+        } else {
+            let width = if kind == 0 { 3 } else { 1 };
+            assert_eq!(requests.len(), width * scripts.len());
+            proxy_requests(&requests, &port, width);
+        }
+    };
+    std::thread::scope(|scope| {
+        for i in 0..7 {
+            scope.spawn(move || replay(i));
+        }
+    });
+}
+
+#[test]
+fn mcp_https_connect_403_print() {
+    let f = proxy_fixture(
+        serde_json::from_str(include_str!(
+            "../fixtures/protocols/mcp-https-connect-403-print.json"
+        ))
+        .unwrap(),
+    );
+    let replay = |i: usize| {
+        let case = &f["cases"][i];
+        let sse = matches!(i, 1 | 3 | 4);
+        let mut scripts = proxy_scripts(case["toolUses"] == 1, i == 4);
+        let counts: &[_] = match i {
+            0 | 1 => &[0, 1, 1],
+            2 => {
+                scripts[0]["hold"] = json!(7000);
+                &[0, 1]
+            }
+            3 => {
+                scripts[0]["delayMs"] = json!(12000);
+                &[0, 3]
+            }
+            _ => &[0, 3, 3],
+        };
+        let peer = TcpListener::bind("127.0.0.1:0").unwrap();
+        peer.set_nonblocking(true).unwrap();
+        let port = peer.local_addr().unwrap().port().to_string();
+        let config = f["cases"][usize::from(sse)]["config"]
+            .to_string()
+            .replace("{peerPort}", &port);
+        let config = serde_json::from_str(&config).unwrap();
+        let (run, requests) = with_proxy(
+            "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            |proxy| retry_print(&f, &config, &scripts, proxy, counts),
+        );
+        assert_eq!(
+            peer.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        let notice = if sse {
+            r#"peer: "SSE error: Proxy refused to open a tunnel: 403 Forbidden""#
+        } else {
+            r#"peer (ERR_PROXY_TUNNEL): "Proxy refused to open a tunnel: 403 Forbidden""#
+        };
+        check_failed(&run, &scripts, &case["expect"]["result"], notice, None);
+        tunnel_requests(&requests, &port, if i >= 3 { 4 } else { 2 });
+    };
+    std::thread::scope(|scope| {
+        for i in 0..5 {
+            scope.spawn(move || replay(i));
+        }
+    });
+}
+
 #[test]
 fn expansion() {
     headers(0);

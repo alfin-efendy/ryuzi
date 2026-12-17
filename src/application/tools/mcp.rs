@@ -141,6 +141,36 @@ pub fn text(blocks: &[Value]) -> Result<String, String> {
 }
 
 impl<E: Effects> Actions<E> {
+    /// The recorded server operation is a whole text read in the workspace.
+    /// Apply the usual read rules and don't extend this to additional directories.
+    pub fn mcp_read(&mut self, path: &std::path::Path) -> Option<Value> {
+        let root = self.cwd();
+        if !path.is_absolute()
+            || !path.starts_with(&root)
+            || path
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+            || !self.can_read(path)
+        {
+            return None;
+        }
+        let resolved = self.real(path)?;
+        if !resolved.starts_with(self.real(&root)?) || super::read::binary_error(path).is_some() {
+            return None;
+        }
+        let cap = super::read::byte_limit(path, None, false)?;
+        let (size, file) = self.effects.open_read(&resolved).ok()?;
+        let content = String::from_utf8(super::read::load(file, size, cap).ok()?).ok()?;
+        if content.contains('\0') {
+            return None;
+        }
+        let lines = content.split('\n').count();
+        Some(
+            json!({"type":"text","file":{"filePath":path,"content":content,
+            "numLines":lines,"startLine":1,"totalLines":lines}}),
+        )
+    }
+
     fn mcp_image(
         &mut self,
         server: &str,
@@ -285,7 +315,11 @@ impl<E: Effects> Actions<E> {
             image = saved;
             Ok((text, reply, stdio))
         });
-        let plain_error = reply.as_ref().is_ok_and(|(_, reply, _)| reply.plain_error);
+        // The stdio fault recording uses an explicit rule. Bypass mode keeps
+        // its existing pipe diagnostic.
+        let closed = matches!(grant, Grant::Rule(_))
+            && matches!(&reply, Err(message) if message == "MCP server closed its output");
+        let plain_error = closed || reply.as_ref().is_ok_and(|(_, reply, _)| reply.plain_error);
         let (text, error, blocks) = match reply {
             Ok((mut text, mut reply, stdio)) => {
                 // The recording establishes persistence at 200,000 characters, not
@@ -307,7 +341,7 @@ impl<E: Effects> Actions<E> {
                         reply.content = vec![json!({"type":"text","text":text})];
                     }
                 }
-                if reply.is_error && stdio {
+                if reply.is_error && stdio && !plain_error {
                     let judged = self.judged();
                     if judged.searching(model)
                         && !judged.discovery.loaded.contains(call.name.as_str())
@@ -338,6 +372,7 @@ impl<E: Effects> Actions<E> {
                     (!plain_error).then_some(reply.content),
                 )
             }
+            Err(_) if closed => ("Connection closed".into(), Some(true), None),
             Err(message) => (
                 format!("<tool_use_error>{message}</tool_use_error>"),
                 Some(true),

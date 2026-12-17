@@ -29,7 +29,7 @@ impl Scheme {
 }
 
 /// Where an HTTP or HTTPS base URL points.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Endpoint {
     scheme: Scheme,
     /// The host as written in the URL, IPv6 brackets included.
@@ -96,8 +96,12 @@ impl Endpoint {
         }
     }
 
-    fn authority(&self) -> String {
+    pub(super) fn authority(&self) -> String {
         format!("{}:{}", self.host, self.port)
+    }
+
+    pub(super) fn secure(&self) -> bool {
+        self.scheme == Scheme::Https
     }
 
     fn hostname(&self) -> &str {
@@ -177,7 +181,7 @@ fn matches_ip(entry: &str, ip: IpAddr) -> bool {
     }
 }
 
-fn proxy_for(
+pub(super) fn proxy_for(
     endpoint: &Endpoint,
     var: impl Fn(&str) -> Option<String>,
 ) -> io::Result<Option<Endpoint>> {
@@ -275,6 +279,14 @@ impl MessageStream {
 }
 
 impl Persistent {
+    pub(super) fn start_tls(mut self, endpoint: &Endpoint) -> io::Result<Self> {
+        if !self.reader.buffer().is_empty() {
+            return Err(invalid("unexpected data after proxy CONNECT response"));
+        }
+        self.reader = BufReader::new(tls(endpoint, self.reader.into_inner())?);
+        Ok(self)
+    }
+
     pub(super) fn into_stream(self, length: Option<u64>, chunked: bool) -> MessageStream {
         let reader: Box<dyn Read + Send> = if chunked {
             Box::new(Chunked {

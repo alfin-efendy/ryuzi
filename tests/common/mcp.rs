@@ -599,6 +599,231 @@ fn invalid_json() {
 }
 
 #[test]
+fn mcp_client_faults_print() {
+    let f: Value = serde_json::from_str(include_str!(
+        "../../fixtures/protocols/mcp-client-faults-print.json"
+    ))
+    .unwrap();
+    for case in f["cases"].as_array().unwrap() {
+        let expected = &case["expect"];
+        let calls = case["calls"].as_u64().unwrap() as usize;
+        let scripts: Vec<_> = (1..=calls)
+            .map(|n| {
+                let id = format!("toolu_c11_{n:06}");
+                tool_use_script(
+                    &format!("msg_{id}"),
+                    &id,
+                    NAME,
+                    &json!({"text":format!("hello {n}")}).to_string(),
+                )
+            })
+            .collect();
+        let run = launch(
+            |root| {
+                let mut peer = server(root, "peer", &[]);
+                for arg in case["peerArgs"].as_array().unwrap() {
+                    let arg = arg.as_str().unwrap();
+                    peer["args"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(if arg.starts_with("{root}") {
+                            json!(root.join("faults-once"))
+                        } else {
+                            json!(arg)
+                        });
+                }
+                if case.get("configTimeout").is_some() {
+                    peer["timeout"] = json!(3000);
+                }
+                json!({"peer":peer})
+            },
+            &["--allowedTools", NAME],
+            &scripts,
+            true,
+        );
+        let records = lines(run.stdout());
+        assert_eq!(record_kinds(&records), expected["records"]);
+        assert_eq!(records[0]["mcp_servers"][0]["status"], "connected");
+        let success = &f["cases"][1]["expect"]["result"];
+        fields(
+            records.last().unwrap(),
+            expected.get("result").unwrap_or(success),
+        );
+        assert_eq!(run.requests.len(), calls + 1);
+        offered(&run, "\nmcp__peer__echo");
+        let log = lines(&fs::read_to_string(run.dirs.harness().join("peer.jsonl")).unwrap());
+        let mut messages = log.iter().filter(|r| r["type"] == "in").map(|r| &r["msg"]);
+        let mut restart = false;
+        for n in 1..=calls {
+            if n == 1 || restart {
+                assert_eq!(messages.next().unwrap()["method"], "server/discover");
+                let init = messages.next().unwrap();
+                assert_eq!(init["method"], "initialize");
+                assert_eq!(init["id"], 0);
+                assert_eq!(
+                    messages.next().unwrap()["method"],
+                    "notifications/initialized"
+                );
+                if !restart {
+                    let list = messages.next().unwrap();
+                    assert_eq!(list["method"], "tools/list");
+                    assert_eq!(list["id"], 1);
+                }
+            }
+            let id = if restart { 1 } else { n + 1 };
+            let item = &expected["toolResults"][n - 1];
+            let result = item.get("tool_result").unwrap_or(&expected["toolResult"]);
+            let tool_id = &result["tool_use_id"];
+            assert_eq!(
+                messages.next().unwrap(),
+                &json!({
+                    "jsonrpc":"2.0","id":id,"method":"tools/call","params":{
+                        "name":"echo","arguments":{"text":format!("hello {n}")},
+                        "_meta":{"ryuzi/toolUseId":tool_id,"progressToken":id}
+                    }
+                })
+            );
+            let mut wanted = result.clone();
+            if wanted["content"].is_array() {
+                wanted["content"] = wanted["content"][0]["text"].clone();
+            }
+            assert_eq!(body(&run, n)["tools"], body(&run, 0)["tools"]);
+            let sent: Value = serde_json::from_str(&run.tool_results(n)[0].to_text()).unwrap();
+            fields(&sent, &wanted);
+            fields(&journal_result(&run, tool_id), result);
+            let user = &records[2 * n];
+            assert_eq!(
+                user["tool_result_meta"],
+                json!([{"id":tool_id,
+                "permission_decision":{"decision":"accept","source":"config","reason_type":"rule"}}])
+            );
+            if let Some(value) = item
+                .get("tool_use_result")
+                .or(expected.get("tool_use_result"))
+            {
+                assert_eq!(&user["tool_use_result"], value);
+            }
+            restart = wanted["content"] == "Connection closed";
+        }
+        if let Some(cancel) = expected["peerReceivedAfterCall"].as_str() {
+            assert_eq!(
+                messages.next().unwrap(),
+                &serde_json::from_str::<Value>(cancel).unwrap()
+            );
+        }
+        assert!(messages.next().is_none());
+        assert_eq!(
+            log.last().unwrap()["type"],
+            if restart { "exit" } else { "eof" }
+        );
+        let starts = log.iter().filter(|r| r["type"] == "start").count();
+        assert_eq!(starts, if calls > 1 { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn mcp_serve_stdio() {
+    use std::io::{BufRead, BufReader, Write};
+
+    let f: Value = serde_json::from_str(include_str!(
+        "../../fixtures/protocols/mcp-serve-stdio.json"
+    ))
+    .unwrap();
+    let argv: Vec<String> = serde_json::from_value(f["argv"].clone()).unwrap();
+    for case in f["cases"].as_array().unwrap() {
+        let dirs = FreshDirs::new();
+        let path = dirs.workspace.join("note.txt");
+        fs::write(&path, "c11 note\n").unwrap();
+        let key = dirs.workspace.to_string_lossy().replace('\\', "/");
+        fs::write(
+            dirs.dir("config").join(".ryuzi.json"),
+            json!({"projects":{key:{"hasTrustDialogAccepted":true}}}).to_string(),
+        )
+        .unwrap();
+        let mock = MockProvider::start(dirs.harness(), "unexpected");
+        let mut child = dirs
+            .command(&argv)
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("ANTHROPIC_API_KEY", "sk-ant-mock-not-a-real-key")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        for exchange in case["exchange"].as_array().unwrap() {
+            let line = exchange["in"].as_str().unwrap();
+            if line.starts_with("end of file") {
+                break;
+            }
+            let mut request = line.to_owned();
+            if line.contains("{ws}") {
+                let mut read: Value = serde_json::from_str(line).unwrap();
+                read["params"]["arguments"]["file_path"] = json!(path);
+                request = read.to_string();
+            }
+            writeln!(input, "{request}").unwrap();
+            let Some(reply) = exchange["out"].as_str() else {
+                continue;
+            };
+            let mut answer = String::new();
+            output.read_line(&mut answer).unwrap();
+            assert!(answer.ends_with('\n') && !answer.ends_with("\r\n"));
+            if reply.contains("tools/list") {
+                let actual: Value = serde_json::from_str(&answer).unwrap();
+                let request: Value = serde_json::from_str(line).unwrap();
+                let tools = &actual["result"]["tools"];
+                let names: Vec<_> = tools
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|entry| {
+                        let schema = &entry["inputSchema"];
+                        assert_eq!(schema["type"], "object");
+                        assert!(schema["properties"].is_object());
+                        assert!(schema["$schema"].is_string());
+                        assert!(schema["additionalProperties"].is_boolean());
+                        assert!(entry["description"].is_string());
+                        assert!(
+                            entry.get("annotations").is_none()
+                                && entry.get("outputSchema").is_none()
+                        );
+                        entry["name"].clone()
+                    })
+                    .collect();
+                assert_eq!(json!(names), f["toolsList"]["names"]);
+                let envelope = json!({"result":{"tools":tools},"jsonrpc":"2.0","id":request["id"]});
+                assert_eq!(answer, format!("{envelope}\n"));
+            } else {
+                let mut wanted: Value = serde_json::from_str(reply).unwrap();
+                if wanted["result"]["serverInfo"].is_object() {
+                    wanted["result"]["serverInfo"] =
+                        json!({"name":"ryuzi","version":env!("CARGO_PKG_VERSION")});
+                }
+                if reply.contains("{ws}") {
+                    let text = &mut wanted["result"]["content"][0]["text"];
+                    let mut file: Value = serde_json::from_str(text.as_str().unwrap()).unwrap();
+                    file["file"]["filePath"] = json!(path);
+                    *text = json!(file.to_string());
+                }
+                assert_eq!(answer, format!("{wanted}\n"));
+            }
+        }
+        drop(input);
+        assert!(output.fill_buf().unwrap().is_empty());
+        let exit = child.wait_with_output().unwrap();
+        assert_eq!(json!(exit.status.code()), f["expected"]["exitCode"]);
+        assert!(exit.stderr.is_empty());
+        assert!(mock.finish().is_empty());
+        assert_eq!(dirs.entries("workspace"), ["note.txt"]);
+        assert_eq!(fs::read(path).unwrap(), b"c11 note\n");
+        assert!(!dirs.entries("config").iter().any(|p| p.ends_with(".jsonl")));
+    }
+}
+
+#[test]
 fn bypass_and_faults() {
     let run = launch(
         |root| json!({"peer":server(root,"peer",&["--fault","1=tool-error","--fault","2=error","--fault","3=exit"])}),

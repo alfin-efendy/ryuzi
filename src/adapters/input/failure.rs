@@ -73,6 +73,9 @@ fn answered(answer: &Answer) -> String {
     } = answer;
     match status {
         401 => INVALID_KEY.to_owned(),
+        403 if message.is_empty() => {
+            "Failed to authenticate. API Error: 403 status code (no body)".into()
+        }
         429 => {
             let mut reason = format!("API Error: Request rejected (429) · {message}");
             if let Some(seconds) = opencode_wait(answer) {

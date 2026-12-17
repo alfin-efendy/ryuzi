@@ -968,6 +968,7 @@ impl Records {
             _ => None,
         };
         let category = match answer.map(|answer| answer.status) {
+            Some(403) if answer.is_some_and(|a| a.message.is_empty()) => "authentication_failed",
             None | Some(500..) => "server_error",
             Some(429) => "rate_limit",
             Some(401) => "authentication_failed",

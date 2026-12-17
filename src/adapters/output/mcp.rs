@@ -41,13 +41,16 @@ pub struct StdioConfig {
 }
 
 pub enum Config {
-    Stdio(StdioConfig),
+    Stdio(StdioConfig, Option<Duration>),
     Http(http::Config),
     InvalidHttp(&'static str),
 }
 
 // The shell accepts only stdio. The caller's inventory type selects its parser.
 pub trait Entry: Sized {
+    fn dynamic(name: &str, entry: &Value) -> Result<Self, String> {
+        Self::parse(name, entry)
+    }
     fn parse(name: &str, entry: &Value) -> Result<Self, String>;
     fn transport(self) -> Config;
 }
@@ -57,17 +60,34 @@ impl Entry for StdioConfig {
         stdio_config(name, entry)
     }
     fn transport(self) -> Config {
-        Config::Stdio(self)
+        Config::Stdio(self, None)
     }
 }
 
 impl Entry for Config {
+    fn dynamic(name: &str, entry: &Value) -> Result<Self, String> {
+        if let (None, Some(ms)) = (entry.get("type"), entry.get("timeout")) {
+            let timeout = ms
+                .as_u64()
+                .filter(|&ms| ms > 0)
+                .map(Duration::from_millis)
+                .filter(|&d| Instant::now().checked_add(d).is_some())
+                .ok_or_else(|| {
+                    format!("{name}.timeout must be a positive number of milliseconds")
+                })?;
+            let mut entry = entry.clone();
+            entry.as_object_mut().unwrap().remove("timeout");
+            return Ok(Self::Stdio(stdio_config(name, &entry)?, Some(timeout)));
+        }
+        Self::parse(name, entry)
+    }
+
     fn parse(name: &str, entry: &Value) -> Result<Self, String> {
         if matches!(entry["type"].as_str(), Some("http" | "sse")) {
             check_name(name)?;
             http::Config::parse(name, entry)
         } else {
-            stdio_config(name, entry).map(Self::Stdio)
+            Ok(Self::Stdio(stdio_config(name, entry)?, None))
         }
     }
     fn transport(self) -> Config {
@@ -111,7 +131,7 @@ pub fn config<C: Entry>(path: Option<&str>) -> Result<Vec<(String, C)>, String> 
     }
     servers
         .iter()
-        .map(|(name, entry)| Ok((name.clone(), C::parse(name, entry)?)))
+        .map(|(name, entry)| Ok((name.clone(), C::dynamic(name, entry)?)))
         .collect()
 }
 
@@ -595,7 +615,7 @@ impl Startup {
             let worker = thread::Builder::new().spawn(move || {
                 let _until_finished = sender;
                 session_names(&mut config.env, &workspace, "cli");
-                Peer::connect_in_slot(&config, &workspace, None, deadline, &process_slot)
+                Peer::connect_in_slot(&config, &workspace, None, deadline, &process_slot, true)
             });
             pending.push(Pending {
                 name,
@@ -767,9 +787,18 @@ impl Client {
                             Config::InvalidHttp(field) => {
                                 Err(Error::Http(http::Fault::InvalidCharacter(field)))
                             }
-                            Config::Stdio(mut config) => {
+                            Config::Stdio(mut config, timeout) => {
                                 session_names(&mut config.env, workspace, entrypoint);
-                                Peer::connect(&config, workspace, plugin)
+                                let (mut peer, tools) = Peer::connect(&config, workspace, plugin)?;
+                                if source == "dynamic" {
+                                    peer.launch = Some(Box::new(Launch {
+                                        config,
+                                        workspace: workspace.into(),
+                                        timeout,
+                                        closed: false,
+                                    }));
+                                }
+                                Ok((peer, tools))
                             }
                         }
                     });
@@ -845,6 +874,34 @@ impl Client {
                         format!("MCP server {name:?} failed: invalid character in {field}."),
                     ),
                     Err(error) => {
+                        if let Error::Http(http::Fault::ProxyAuth(legacy)) = &error {
+                            let reason = if *legacy {
+                                "SSE error: Non-200 status code (407)"
+                            } else {
+                                "Error POSTing to endpoint:"
+                            };
+                            server.instructions = Some(format!("{name} (407): {reason:?}"));
+                        }
+                        if matches!(error, Error::Http(http::Fault::SseTunnelForbidden)) {
+                            server.instructions = Some(format!(
+                                "{name}: \"SSE error: Proxy refused to open a tunnel: 403 Forbidden\""
+                            ));
+                        }
+                        if let Error::Http(http::Fault::Tunnel(status @ (403 | 407))) = &error {
+                            let reason = if *status == 403 {
+                                "403 Forbidden"
+                            } else {
+                                "407 Proxy Authentication Required"
+                            };
+                            server.instructions = Some(format!(
+                                "{name} (ERR_PROXY_TUNNEL): \"Proxy refused to open a tunnel: {reason}\""
+                            ));
+                        }
+                        if matches!(error, Error::Http(http::Fault::Refused)) {
+                            server.instructions = Some(format!(
+                                "{name} (ECONNREFUSED): \"ECONNREFUSED: Unable to connect. Is the computer able to access the url?\""
+                            ));
+                        }
                         if matches!(error, Error::StdioClosed(_)) {
                             server.instructions =
                                 Some(format!("{name} (CONNECTION_CLOSED): \"Connection closed\""));
@@ -957,8 +1014,8 @@ impl Mcp for Client {
         if candidates.any(|server| server.tool_prefix() != prefix) {
             return None;
         }
-        // Only the two start-up 403 sign-in failures enter refused. The
-        // insufficient_scope case is reported as failed but also retries.
+        // Sign-in failures retry on demand. Transient failures wait for
+        // the next scheduled attempt.
         self.servers
             .iter()
             .find(|server| {
@@ -985,6 +1042,14 @@ impl Mcp for Client {
             .get_mut(server)
             .ok_or_else(|| format!("MCP server {server} is unavailable"))?;
         let result = peer.call_tool(tool, Value::Object(call.input.clone()), &call.id);
+        if let (Err(Error::Timeout), Some(timeout)) =
+            (&result, peer.launch.as_ref().and_then(|l| l.timeout))
+        {
+            return Ok(plain_failure(format!(
+                "MCP server {server:?} tool {tool:?} timed out after {}s",
+                timeout.as_secs_f64()
+            )));
+        }
         if let Some(tools) = peer.relisted.take() {
             let added = self.relist(server, tools);
             self.added.extend(added);
@@ -1030,6 +1095,7 @@ impl From<io::Error> for Error {
 }
 
 pub struct Peer {
+    launch: Option<Box<Launch>>,
     pub info: ServerInfo,
     transport: Transport,
     /// The tools listed again after a list change that the last call took up.
@@ -1037,6 +1103,22 @@ pub struct Peer {
 }
 
 type StdioProtocol = Arc<Mutex<Protocol<Pipes<PipeWriter>>>>;
+
+struct Launch {
+    config: StdioConfig,
+    workspace: PathBuf,
+    timeout: Option<Duration>,
+    closed: bool,
+}
+
+fn plain_failure(message: String) -> CallResult {
+    CallResult {
+        content: vec![json!({"type":"text","text":message})],
+        is_error: true,
+        plain_error: true,
+        reconnected_server: None,
+    }
+}
 
 enum Transport {
     // Fields drop in order. Close stdin before waiting for the server to exit. Only a listing
@@ -1120,7 +1202,7 @@ impl Peer {
         plugin: Option<&Plugin>,
         deadline: Instant,
     ) -> Connection {
-        Self::connect_in_slot(config, workspace, plugin, deadline, &Slot::default())
+        Self::connect_in_slot(config, workspace, plugin, deadline, &Slot::default(), true)
     }
 
     fn connect_in_slot(
@@ -1129,6 +1211,7 @@ impl Peer {
         plugin: Option<&Plugin>,
         mut deadline: Instant,
         slot: &Slot,
+        list: bool,
     ) -> Connection {
         for retry in [false, true] {
             if retry {
@@ -1159,7 +1242,13 @@ impl Peer {
             protocol.io.step = process.step.clone();
             protocol.io.retry = retry;
             protocol.io.starting = true;
-            let result = protocol.handshake(deadline);
+            let result = if list {
+                protocol.handshake(deadline)
+            } else {
+                protocol
+                    .initialize(Some(deadline))
+                    .map(|info| (info, Vec::new()))
+            };
             protocol.io.starting = false;
             if !retry && protocol.io.restart {
                 process.end_tree();
@@ -1196,6 +1285,7 @@ impl Peer {
             };
             return Ok((
                 Self {
+                    launch: None,
                     info,
                     transport: Transport::Stdio {
                         relister,
@@ -1217,6 +1307,21 @@ impl Peer {
         arguments: Value,
         tool_use_id: &str,
     ) -> Result<CallResult, Error> {
+        // An interrupted call may have run. Only a later call reconnects,
+        // using the existing inventory and fresh request IDs.
+        if let Some(saved) = self.launch.as_mut().filter(|saved| saved.closed) {
+            let (mut peer, _) = Self::connect_in_slot(
+                &saved.config,
+                &saved.workspace,
+                None,
+                Instant::now() + START_LIMIT,
+                &Slot::default(),
+                false,
+            )?;
+            saved.closed = false;
+            peer.launch = self.launch.take();
+            *self = peer;
+        }
         let mut result = match &mut self.transport {
             Transport::Stdio {
                 relister,
@@ -1227,7 +1332,19 @@ impl Peer {
                 // A running listing gives the pipe up for the call.
                 relister.mark.update(|state| state.calls += 1);
                 let mut protocol = lock(protocol);
-                let result = protocol.call_tool(name, &arguments, tool_use_id, None);
+                let deadline = self
+                    .launch
+                    .as_ref()
+                    .and_then(|l| l.timeout)
+                    .map(|d| Instant::now() + d);
+                let id = protocol.next_id;
+                let result = protocol.call_tool(name, &arguments, tool_use_id, deadline);
+                if matches!(result, Err(Error::Timeout)) {
+                    let _ = protocol
+                        .io
+                        .send(&json!({"jsonrpc":"2.0","method":"notifications/cancelled",
+                        "params":{"requestId":id,"reason":"SdkError: Request timed out"}}));
+                }
                 // A listing that follows the answer is taken up by a later call: the second
                 // request of the recorded Turn has no announcement
                 // (fixtures/protocols/mcp-stdio-list-changed-print.json expected.rule). A server
@@ -1235,10 +1352,18 @@ impl Peer {
                 self.relisted = relisted.after_call(protocol.io.frames.is_some());
                 if protocol.io.frames.is_none() {
                     process.end_tree();
+                    if let Some(saved) = &mut self.launch {
+                        saved.closed = protocol.io.eof;
+                    }
                 }
                 drop(protocol);
                 relister.mark.update(|state| state.calls -= 1);
-                result.map_err(|error| process.mask(error))
+                match result {
+                    Err(Error::Rpc(error)) if self.launch.is_some() => Ok(plain_failure(
+                        process.clean(error["message"].as_str().unwrap_or("MCP request failed")),
+                    )),
+                    other => other.map_err(|error| process.mask(error)),
+                }
             }
             Transport::Http(protocol) => {
                 let result = protocol
@@ -1333,6 +1458,7 @@ struct Pipes<W> {
     yielding: bool,
     list_page: usize,
     starting: bool,
+    eof: bool,
     retry: bool,
     unanswered: bool,
     restart: bool,
@@ -1418,6 +1544,7 @@ impl<W: Write> Protocol<Pipes<W>> {
                 yielding: false,
                 list_page: 0,
                 starting: false,
+                eof: false,
                 retry: false,
                 unanswered: false,
                 restart: false,
@@ -1637,6 +1764,7 @@ impl<W: Write> Pipes<W> {
     fn close(&mut self, error: io::Error) -> Error {
         // Release a reader waiting to deliver a frame even if the peer is retained.
         self.frames = None;
+        self.eof = error.kind() == io::ErrorKind::UnexpectedEof;
         if self.starting
             && matches!(
                 error.kind(),

@@ -10,6 +10,7 @@ use crate::adapters::output::peers::{self, Scope};
 use crate::adapters::output::profile;
 
 pub enum Command {
+    Serve,
     Add {
         name: String,
         scope: Scope,
@@ -109,6 +110,7 @@ impl Command {
     pub fn run(self) -> Result<String, String> {
         let workspace = env::current_dir().map_err(|e| e.to_string())?;
         let (name, scope, entry, mut message) = match self {
+            Self::Serve => return serve::run(&workspace),
             Self::Add {
                 name,
                 scope,
@@ -131,5 +133,142 @@ impl Command {
         }
         message.push('\n');
         Ok(message)
+    }
+}
+
+mod serve {
+    //! The trusted stdio server in fixtures/protocols/mcp-serve-stdio.json.
+    use std::io::{self, BufRead, Write};
+    use std::path::Path;
+
+    use serde_json::{json, Value};
+
+    use crate::adapters::output::{settings, tools::Local};
+    use crate::application::tools::{Actions, TOOLS};
+    use crate::identity;
+
+    // Only the names and order were captured. Use Ryuzi's own definitions where
+    // available and distinguish the inventory from permission to execute a call.
+    const NAMES: [&str; 24] = [
+        "Agent",
+        "Bash",
+        "Glob",
+        "Grep",
+        "Read",
+        "Edit",
+        "Write",
+        "NotebookEdit",
+        "WebFetch",
+        "ReportFindings",
+        "WebSearch",
+        "TaskStop",
+        "Skill",
+        "EnterWorktree",
+        "ExitWorktree",
+        "SendMessage",
+        "ListAgents",
+        "Workflow",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "ScheduleWakeup",
+        "Monitor",
+        "ToolSearch",
+    ];
+
+    fn definition(name: &str) -> Value {
+        let spec = TOOLS.iter().find(|tool| tool.name == name);
+        let mut schema = spec.map_or_else(
+            || json!({"type":"object","properties":{}}),
+            |tool| serde_json::from_str(tool.schema).unwrap(),
+        );
+        schema["$schema"] = json!("https://json-schema.org/draft/2020-12/schema");
+        schema["additionalProperties"] = json!(false);
+        let description = if name == "Read" {
+            schema["properties"]
+                .as_object_mut()
+                .unwrap()
+                .retain(|k, _| k == "file_path");
+            "Read a text file in the trusted workspace."
+        } else {
+            "Unavailable in this stdio server."
+        };
+        json!({"name":name,"description":description,"inputSchema":schema})
+    }
+
+    fn answer(actions: &mut Actions<Local>, request: Value, initialized: bool) -> Option<Value> {
+        let id = request.get("id")?;
+        let method = request["method"].as_str()?;
+        let params = &request["params"];
+        let error = |code: i32, message: &str| {
+            Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}}))
+        };
+        let result = match method {
+            "initialize" => {
+                let version = match params["protocolVersion"].as_str() {
+                    Some("2024-11-05") => "2024-11-05",
+                    _ => "2025-11-25",
+                };
+                json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":true}},
+                    "serverInfo":{"name":identity::MCP_CLIENT_NAME,"version":identity::VERSION}})
+            }
+            "ping" => json!({}),
+            "tools/list" => json!({"tools":NAMES.map(definition)}),
+            "tools/call" if initialized => {
+                let name = params["name"].as_str()?;
+                if name != "Read" {
+                    return error(-32603, &format!("Tool {name} not found"));
+                }
+                let args = params["arguments"].as_object()?;
+                let result = args
+                    .get("file_path")
+                    .and_then(Value::as_str)
+                    .filter(|_| args.len() == 1)
+                    .and_then(|path| actions.mcp_read(Path::new(path)));
+                let Some(file) = result else {
+                    return error(-32603, "Read unavailable");
+                };
+                json!({"content":[{"type":"text","text":file.to_string()}]})
+            }
+            _ => return error(-32601, "Method not found"),
+        };
+        Some(json!({"result":result,"jsonrpc":"2.0","id":id}))
+    }
+
+    pub(super) fn run(workspace: &Path) -> Result<String, String> {
+        if !crate::workspace_trusted() {
+            return Err("ryuzi: unsupported invocation".into());
+        }
+        let settings = settings::read_tool_settings(workspace, false);
+        let mut actions = crate::print_actions(
+            workspace,
+            &Default::default(),
+            true,
+            &settings.sources,
+            false,
+        );
+        let mut out = io::stdout().lock();
+        let mut input = io::stdin().lock();
+        let mut line = Vec::new();
+        let mut initialized = false;
+        loop {
+            line.clear();
+            match input.read_until(b'\n', &mut line) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(e) => return Err(e.to_string()),
+            }
+            let Ok(request) = serde_json::from_slice::<Value>(&line) else {
+                continue;
+            };
+            let init = request["method"] == "initialize";
+            if let Some(reply) = answer(&mut actions, request, initialized) {
+                initialized |= init;
+                writeln!(out, "{reply}")
+                    .and_then(|()| out.flush())
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(String::new())
     }
 }
