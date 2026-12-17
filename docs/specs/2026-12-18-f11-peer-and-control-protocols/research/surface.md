@@ -59,7 +59,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `allowedChannelPlugins` | setting-key | chunk-w5hzhzjk.js: "allowedChannelPlugins:()=>P(Wi()).optional().describe("Managed-org allowlist of channel plugins. When set, " | R33 |
 | `allowedMcpServers` | setting-key | chunk-w5hzhzjk.js: "allowedMcpServers:()=>fe(()=>P(iUi())).describe("Enterprise allowlist of the MCP servers users may use. Governs servers" | R31 |
 | `channelsEnabled` | setting-key | chunk-w5hzhzjk.js: "channelsEnabled:()=>M().optional().describe("Managed-org opt-in for channel notifications (MCP servers with the cla" | R33 |
-| `deniedMcpServers` | setting-key | chunk-w5hzhzjk.js: "deniedMcpServers:()=>fe(()=>P(aUi())).describe('Enterprise denylist of MCP servers that are explicitly blocked. If a s" | R31 |
+| `deniedMcpServers` | setting-key | chunk-w5hzhzjk.js: "deniedMcpServers:()=>fe(()=>P(aUi())).describe(" | R31 |
 | `desktopMcpServersListScope` | setting-key | chunk-w5hzhzjk.js: "desktopMcpServersListScope:()=>n().optional().catch("all" | R32 |
 | `disableClaudeAiConnectors` | setting-key | chunk-w5hzhzjk.js: "disableClaudeAiConnectors:()=>M().optional().describe("When true in any settings source, claude.ai MCP cloud connectors are n" | R34 |
 | `disableDirectMcpSkills` | setting-key | chunk-w5hzhzjk.js: "disableDirectMcpSkills:()=>M().optional().describe("When true in managed settings, Claude Code lists and loads no skill of" | R31 |
@@ -67,7 +67,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `disableLocalMcpServers` | setting-key | chunk-w5hzhzjk.js: "disableLocalMcpServers:()=>M().optional().describe("@internal When true in an administrator's managed settings (not HKCU o" | R31 |
 | `enableAllProjectMcpServers` | setting-key | chunk-w5hzhzjk.js: "enableAllProjectMcpServers:()=>M().optional().describe("Whether to automatically approve all MCP servers in the project" | R4 |
 | `enabledMcpjsonServers` | setting-key | chunk-w5hzhzjk.js: "enabledMcpjsonServers:()=>P(n()).optional().describe("List of approved MCP servers from .mcp.json" | R4 |
-| `managedMcpServers` | setting-key | chunk-w5hzhzjk.js: "managedMcpServers:()=>fe(()=>Te(n().refine(an,{error:rn}),Kt(),{error:Bt})).describe('MCP servers the organization provides to every user, keyed by server n" | R31 |
+| `managedMcpServers` | setting-key | chunk-w5hzhzjk.js: "managedMcpServers:()=>fe(()=>Te(n().refine(an,{error:rn}),Kt(),{error:Bt})).describe(" | R31 |
 | `xaaIdp` | setting-key | chunk-w5hzhzjk.js: "xaaIdp:()=>u({issuer:n().url().describe("IdP issuer URL for OIDC discovery" | R24 |
 | `ALLOW_ANT_COMPUTER_USE_MCP` | env-var | chunk-gw03y702.js: "ALLOW_ANT_COMPUTER_USE_MCP:()=>ii" | R39 |
 | `CLAUDE_AGENT_SDK_CLIENT_APP` | env-var | chunk-gw03y702.js: "CLAUDE_AGENT_SDK_CLIENT_APP:()=>Mc" | R54 |
@@ -267,7 +267,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `control_response` | other | chunk-9p64a4yc.js: "type:x("control_response")" | R40 |
 | `managed-mcp.json` | other | chunk-w5hzhzjk.js: "claude.ai cloud MCP connectors load alongside managed-mcp.json" | R31 |
 | `mcp-needs-auth-cache.json` | other | chunk-bdv9drsv.js: ""mcp-needs-auth-cache.json"" | R22 |
-| `mcp__` | other | chunk-1mh7cgwz.js: "?'mcp__${e}':'mcp__${e}__${n}'" | R17 |
+| `mcp__` | other | chunk-1mh7cgwz.js: "mcp__${e}__${n}" | R17 |
 
 ## Completeness
 
