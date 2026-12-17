@@ -26,7 +26,7 @@ endif
 # adding one is enough for `make e2e` to run it.
 E2E_TESTS := $(foreach f,$(wildcard tests/e2e_*.rs),--test $(basename $(notdir $(f))))
 
-.PHONY: help build release run install uninstall test e2e fmt lint check clean
+.PHONY: help build release run install uninstall test e2e fmt lint check clean docs-check docs-index
 
 ifeq ($(firstword $(MAKECMDGOALS)),run)
 RUN_ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
@@ -49,6 +49,8 @@ help:
 	@echo   lint      Run Clippy on every target
 	@echo   check     Type-check without linking
 	@echo   clean     Remove the build output
+	@echo   docs-check Check the ledgers, surface lists and index.md
+	@echo   docs-index Write index.md in the product-parity folder
 	@echo Variables:
 	@echo   ARGS      Arguments for run, test and e2e. Passed before run goals.
 	@echo             Use ARGS for quoting, spaces and special characters.
@@ -90,6 +92,13 @@ check:
 
 clean:
 	cargo clean
+
+# Dev-only package tools/docs-check; reads only the repository.
+docs-check:
+	$(CARGO) run --quiet --locked --manifest-path tools/docs-check/Cargo.toml -- check
+
+docs-index:
+	$(CARGO) run --quiet --locked --manifest-path tools/docs-check/Cargo.toml -- index
 endif
 
 run:
