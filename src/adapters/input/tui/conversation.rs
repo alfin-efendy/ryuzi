@@ -116,6 +116,8 @@ pub struct Conversation {
     operation: Option<Operation>,
     #[cfg(test)]
     sign_in_file: Option<std::path::PathBuf>,
+    #[cfg(test)]
+    pub(super) sign_in_browser: Option<Sender<String>>,
     redemption: Option<thread::JoinHandle<()>>,
     warned_billing: Vec<&'static str>,
     usage: SessionUsage,
@@ -2465,7 +2467,19 @@ mod sign_in {
             panel.key(Key::Enter),
             connect::Action::StartBrowser { .. }
         ));
+        let worker = panel.start_browser().unwrap();
+        worker
+            .updates
+            .send(enrollment::SignInUpdate::Address(
+                "https://example.invalid/".into(),
+            ))
+            .unwrap();
+        panel.poll();
+        panel.key(Key::Enter);
+        assert!(worker.answers.try_recv().is_err());
         view.panel = Some(Panel::Connect(panel));
+        view.paste("pending-secret");
+        assert!(view.panel(120).unwrap().join("").contains('•'));
         browser(&mut view);
         let mut log = vec![];
         view.poll(Instant::now(), &mut log, &mut Default::default(), true);
@@ -3603,6 +3617,8 @@ impl Conversation {
             operation: None,
             #[cfg(test)]
             sign_in_file: None,
+            #[cfg(test)]
+            sign_in_browser: None,
             redemption: None,
             warned_billing: Vec::new(),
             usage: SessionUsage::new(),
@@ -5189,9 +5205,16 @@ impl Conversation {
                 ));
             }
             let status = "Continue in your browser · Esc cancels";
+            let store = self.sign_in_store();
+            #[cfg(test)]
+            let opened = self.sign_in_browser.take();
+            let panel = match &mut self.panel {
+                Some(Panel::Connect(panel)) => panel.start_browser(),
+                _ => None,
+            };
             self.start_operation(line, status.into(), move |stop| {
                 crate::adapters::output::credentials::label_ok(&label).map_err(|e| e.0)?;
-                if Protected::open()
+                if store
                     .accounts(&p)
                     .map_err(|e| e.0)?
                     .iter()
@@ -5199,10 +5222,16 @@ impl Conversation {
                 {
                     return Err(connect::LABEL_TAKEN.into());
                 }
-                let data =
-                    crate::adapters::output::enrollment::login(&p, false, &stop, &mut |_| {
+                let data = match panel {
+                    #[cfg(test)]
+                    Some(panel) if opened.is_some() => {
+                        enrollment::panel_wait(&p, &stop, panel, opened.unwrap())
+                    }
+                    Some(panel) => enrollment::interactive_login(&p, &stop, panel),
+                    None => enrollment::login(&p, false, &stop, &mut |_| {
                         Err("The shell signs in through the browser.".into())
-                    })?;
+                    }),
+                }?;
                 Ok(OperationResult::Login(
                     p,
                     label,
@@ -6208,6 +6237,9 @@ impl Conversation {
         self.show_waiting_prompt();
         self.refresh_background(now);
         let mut took = self.poll_catalogs();
+        if let Some(Panel::Connect(panel)) = &mut self.panel {
+            took |= panel.poll();
+        }
         if let Some(Panel::Switch(switch)) = &mut self.panel {
             if switch.cancel.is_some_and(|(_, until)| until <= now) {
                 switch.cancel = None;

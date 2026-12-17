@@ -5,6 +5,8 @@ use super::keys::Key;
 use super::wrap;
 use crate::adapters::input::accounts::CLAUDE_ACCESS;
 use crate::adapters::output::credentials::label_ok;
+use crate::adapters::output::enrollment::{Interactive, SignInUpdate};
+use std::sync::mpsc;
 
 pub(super) const LABEL_TAKEN: &str = "Account already exists. Choose another label.";
 
@@ -95,7 +97,78 @@ enum Screen {
     Methods { reason: Option<&'static str> },
     Label { error: Option<String> },
     Key(String),
-    Browser,
+    Browser(Option<Box<Browser>>),
+}
+
+struct Browser {
+    updates: mpsc::Receiver<SignInUpdate>,
+    answers: mpsc::Sender<String>,
+    address: String,
+    input: String,
+    error: Option<&'static str>,
+    scroll: usize,
+}
+
+impl Browser {
+    fn channel() -> (Self, Interactive) {
+        let (updates, events) = mpsc::channel();
+        let (send, answers) = mpsc::channel();
+        let wait = Self {
+            updates: events,
+            answers: send,
+            address: String::new(),
+            input: String::new(),
+            error: None,
+            scroll: 0,
+        };
+        (wait, Interactive { updates, answers })
+    }
+
+    fn rows(&self, rows: &mut Vec<String>, width: usize) {
+        if self.address.is_empty() {
+            return;
+        }
+        rows.push("  Browser didn't open? Use the address below to sign in (c to copy)".into());
+        rows.push(self.address.clone());
+        let prompt = "  Paste code here if prompted > ";
+        let shown = self
+            .input
+            .chars()
+            .count()
+            .min(width.saturating_sub(prompt.len()).max(1));
+        rows.push(format!("{prompt}{}", "•".repeat(shown)));
+        if let Some(error) = self.error {
+            rows.push(format!("  {error}"));
+        }
+    }
+
+    fn key(&mut self, key: Key, copy: impl FnOnce(&str) -> std::io::Result<()>) {
+        if !matches!(key, Key::Up | Key::Down) {
+            self.scroll = 0;
+        }
+        match key {
+            Key::Char('c') if self.input.is_empty() && !self.address.is_empty() => {
+                self.error = copy(&self.address)
+                    .err()
+                    .map(|_| "Could not copy the address.");
+            }
+            Key::Char(c) if !c.is_control() => {
+                self.input.push(c);
+                self.error = None;
+            }
+            Key::Backspace => {
+                self.input.pop();
+                self.error = None;
+            }
+            Key::Enter if !self.input.is_empty() => {
+                let _ = self.answers.send(std::mem::take(&mut self.input));
+                self.error = None;
+            }
+            Key::Up => self.scroll = self.scroll.saturating_add(1),
+            Key::Down => self.scroll = self.scroll.saturating_sub(1),
+            _ => {}
+        }
+    }
 }
 
 pub(super) struct Panel {
@@ -153,6 +226,30 @@ impl Panel {
         Action::None
     }
 
+    pub(super) fn start_browser(&mut self) -> Option<Interactive> {
+        let Screen::Browser(wait) = &mut self.screen else {
+            return None;
+        };
+        let (browser, worker) = Browser::channel();
+        *wait = Some(Box::new(browser));
+        Some(worker)
+    }
+
+    pub(super) fn poll(&mut self) -> bool {
+        let Screen::Browser(Some(wait)) = &mut self.screen else {
+            return false;
+        };
+        let mut changed = false;
+        for update in wait.updates.try_iter() {
+            match update {
+                SignInUpdate::Address(url) => wait.address = url,
+                SignInUpdate::Invalid(reason) => wait.error = Some(reason),
+            }
+            changed = true;
+        }
+        changed
+    }
+
     pub(super) fn browser_failed(&mut self) {
         self.screen = Screen::Label {
             error: Some("Could not obtain a subscription grant. Try signing in again.".into()),
@@ -175,6 +272,11 @@ impl Panel {
                 }
             }
             Screen::Key(value) => value.extend(text.chars().filter(|c| !c.is_control())),
+            Screen::Browser(Some(wait)) => {
+                wait.input.push_str(text);
+                wait.error = None;
+                wait.scroll = 0;
+            }
             _ => {}
         }
     }
@@ -234,7 +336,7 @@ impl Panel {
                     } else if p.saved_labels.contains(&self.label) {
                         *error = Some(LABEL_TAKEN.into());
                     } else if let Some(auth) = p.methods()[self.method].auth {
-                        self.screen = Screen::Browser;
+                        self.screen = Screen::Browser(None);
                         return Action::StartBrowser {
                             provider: p.id.clone(),
                             label: self.label.clone(),
@@ -263,11 +365,12 @@ impl Panel {
                 Key::Esc => self.screen = Screen::Label { error: None },
                 _ => {}
             },
-            Screen::Browser if key == Key::Esc => {
+            Screen::Browser(_) if key == Key::Esc => {
                 self.screen = Screen::Label { error: None };
                 return Action::CancelBrowser;
             }
-            Screen::Browser => {}
+            Screen::Browser(Some(wait)) => wait.key(key, super::process::copy_to_clipboard),
+            Screen::Browser(None) => {}
         }
         Action::None
     }
@@ -334,7 +437,7 @@ impl Panel {
                     "  Enter save for this Windows user · Esc to go back".into(),
                 ]);
             }
-            Screen::Browser => {
+            Screen::Browser(wait) => {
                 let title = &self.providers[self.provider].methods()[self.method].title;
                 rows.extend([
                     "  Finish sign-in in your browser".into(),
@@ -342,6 +445,9 @@ impl Panel {
                     String::new(),
                     "  Esc to go back".into(),
                 ]);
+                if let Some(wait) = wait {
+                    wait.rows(&mut rows, width);
+                }
             }
         }
         let mut rows = rows
@@ -349,6 +455,10 @@ impl Panel {
             .flat_map(|row| wrap::graphemes(&row, width))
             .collect::<Vec<_>>();
         if rows.len() > height && height > 0 {
+            if let Screen::Browser(Some(wait)) = &self.screen {
+                let start = (rows.len() - height).saturating_sub(wait.scroll);
+                return rows.into_iter().skip(start).take(height).collect();
+            }
             let focus = rows
                 .iter()
                 .position(|row| row.starts_with("  ❯"))
@@ -365,6 +475,22 @@ impl Panel {
         }
         rows
     }
+}
+
+#[test]
+fn copy_uses_the_whole_address_only_on_an_empty_input() {
+    let (mut wait, _worker) = Browser::channel();
+    wait.address = "https://example.invalid/?scope=a%20b&state=private".into();
+    let mut copied = String::new();
+    wait.key(Key::Char('c'), |address| {
+        copied.push_str(address);
+        Ok(())
+    });
+    assert_eq!(copied, wait.address);
+    assert!(wait.input.is_empty());
+    wait.input.push('a');
+    wait.key(Key::Char('c'), |_| panic!("copied while editing"));
+    assert_eq!(wait.input, "ac");
 }
 
 /// Move focus in place. Return true only when the user chooses a row.

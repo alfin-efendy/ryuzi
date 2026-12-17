@@ -404,6 +404,86 @@ fn esc_goes_back_one_screen_at_each_level_and_saves_nothing() {
 }
 
 #[test]
+fn browser_addresses_wrap_exactly_and_answers_stay_in_the_panel() {
+    for id in ["anthropic", "openai", "antigravity"] {
+        let mut boot = Boot::default();
+        let provider = Recording::new(id, id, &["model"], Some("model")).shared();
+        let scratch = Scratch::new(&format!("connect-browser-{id}"));
+        let (file, store) = scratch_store(&scratch);
+        let mut shell = shell(&mut boot, talk(chat_over(&[provider], store)).0);
+        shell.conversation.use_sign_in_file(file);
+        let (opened, browser) = std::sync::mpsc::channel();
+        shell.conversation.sign_in_browser = Some(opened);
+        let journal = WaitingJournal::default();
+        let records = journal.records.clone();
+        shell
+            .conversation
+            .open_journal(Recorder::new(Box::new(journal)), &Reopened::default());
+        shell.enter("/connect");
+        shell.key(Key::Enter);
+        if id != "antigravity" {
+            shell.key(Key::Enter);
+        }
+        shell.enter("work");
+        let mut address = browser.recv_timeout(Duration::from_secs(5)).unwrap();
+        if id == "anthropic" {
+            let start = address.find("http%3A%2F%2Flocalhost%3A").unwrap();
+            let end = address.find("%2Fcallback&").unwrap() + "%2Fcallback".len();
+            address.replace_range(
+                start..end,
+                "https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback",
+            );
+        }
+        shell.tick(Instant::now());
+        for width in [47, 80, WIDTH] {
+            let rows = shell.screen_at(width, HEIGHT);
+            let start = rows
+                .iter()
+                .position(|row| row.starts_with("https://"))
+                .unwrap();
+            let end = rows
+                .iter()
+                .position(|row| row.contains("Paste code here if prompted >"))
+                .unwrap();
+            assert_eq!(rows[start..end].concat(), address);
+            assert!(rows[..start]
+                .concat()
+                .contains("Browser didn't open? Use the address below to sign in (c to copy)"));
+        }
+        let secret = "code-never-recorded#stale";
+        shell.input(Input::Paste(secret.into()), Instant::now(), WIDTH, HEIGHT);
+        let screen = shell.screen().join("\n");
+        assert!(screen.contains(&format!(
+            "Paste code here if prompted > {}",
+            "•".repeat(secret.len())
+        )));
+        assert!(!screen.contains(secret));
+        shell.key(Key::Enter);
+        let reason = if id == "anthropic" {
+            "Expected code#state from this sign-in."
+        } else {
+            "That is not the address the sign-in page sent the browser to."
+        };
+        shell.wait(|shell| {
+            shell
+                .screen()
+                .join("\n")
+                .contains(&format!("prompted >\n  {reason}"))
+        });
+        shell.input(Input::Paste(secret.into()), Instant::now(), WIDTH, HEIGHT);
+        shell.key(Key::Esc);
+        assert!(shell.screen().join("").contains("Name this account"));
+        assert!(!shell.conversation.busy());
+        let recorded = format!("{:?} {:?}", shell.transcript, records.lock().unwrap());
+        for private in ["code-never-recorded", "private-state"] {
+            assert!(!recorded.contains(private));
+            assert!(!shell.screen().join("").contains(private));
+        }
+        assert!(shell.composer.draft().is_empty());
+    }
+}
+
+#[test]
 fn key_sign_in_from_the_panel_is_in_use_with_its_result_line() {
     let anthropic = anthropic().shared();
     let scratch = Scratch::new("connect-key-sign-in");

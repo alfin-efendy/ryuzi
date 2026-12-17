@@ -60,16 +60,47 @@ fn callback(target: &str, state: &str, registered: &str) -> Option<Result<(Strin
     )
 }
 
+/// Match the exact bound port and callback path before parsing the query.
+/// A pasted address is never opened or fetched.
+pub(super) fn pasted_code(
+    address: &str,
+    redirect: &str,
+    state: &str,
+    registered: &str,
+) -> Option<String> {
+    let address = address.trim();
+    let (destination, query) = address.split_once('?')?;
+    if destination != redirect && destination != redirect.replacen("127.0.0.1", "localhost", 1) {
+        return None;
+    }
+    if !query.bytes().all(|b| b.is_ascii_graphic() && b != b'#')
+        || query
+            .split('%')
+            .skip(1)
+            .any(|part| part.len() < 2 || !part.as_bytes()[..2].iter().all(u8::is_ascii_hexdigit))
+    {
+        return None;
+    }
+    let local = address.strip_prefix("http://")?;
+    let target = &local[local.find('/')?..];
+    let (code, _) = callback(target, state, registered)?.ok()?;
+    code.bytes().all(|b| b.is_ascii_graphic()).then_some(code)
+}
+
 pub(super) fn listen(
     listener: TcpListener,
     state: &str,
     registered: &str,
     cancel: &dyn Fn() -> bool,
-) -> Result<(String, String)> {
+    mut pasted: impl FnMut() -> Option<String>,
+) -> Result<String> {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(300) {
         if cancel() {
             return Err("Sign-in cancelled.".into());
+        }
+        if let Some(code) = pasted() {
+            return Ok(code);
         }
         let (mut socket, _) = match listener.accept() {
             Ok(s) => s,
@@ -111,7 +142,7 @@ pub(super) fn listen(
         };
         let _=write!(socket,"HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{message}",message.len());
         if let Some(result) = result {
-            return result;
+            return result.map(|(code, _)| code);
         }
     }
     Err("Browser sign-in timed out.".into())

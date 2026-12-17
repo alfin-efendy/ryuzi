@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use std::{
     io::{Read, Write},
     net::TcpListener,
-    sync::Mutex,
+    sync::{mpsc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -777,6 +777,37 @@ fn revoke_with(cfg: &Registration, grant: &Value) -> Result<(), String> {
         }
     }
 }
+
+pub(crate) enum SignInUpdate {
+    Address(String),
+    Invalid(&'static str),
+}
+
+pub(crate) struct Interactive {
+    pub updates: mpsc::Sender<SignInUpdate>,
+    pub answers: mpsc::Receiver<String>,
+}
+
+enum Login<'a> {
+    Browser,
+    Manual(&'a mut dyn FnMut(&str) -> Result<String, String>),
+    Panel(Interactive),
+}
+
+pub(crate) fn interactive_login(
+    provider: &str,
+    stop: &Interrupt,
+    panel: Interactive,
+) -> Result<Value, String> {
+    login_with(&registration(provider)?, Login::Panel(panel), stop, |url| {
+        // The CLI's no-browser hook prints to stdout. Keep the panel URL private.
+        if std::env::var_os("RYUZI_NO_BROWSER").is_some() {
+            return Ok(());
+        }
+        loopback::browser(url)
+    })
+}
+
 /// `paste` shows the URL and returns the pasted `code#state`; only a Claude
 /// manual sign-in calls it.
 pub fn login(
@@ -785,14 +816,48 @@ pub fn login(
     stop: &Interrupt,
     paste: &mut dyn FnMut(&str) -> Result<String, String>,
 ) -> Result<Value, String> {
-    login_with(&registration(provider)?, manual, stop, paste)
+    let mode = if manual {
+        Login::Manual(paste)
+    } else {
+        Login::Browser
+    };
+    login_with(&registration(provider)?, mode, stop, loopback::browser)
 }
-fn login_with(
-    cfg: &Registration,
-    manual: bool,
+
+/// Exercise the panel with an ephemeral port, a recording opener and no exchange.
+#[cfg(test)]
+pub(crate) fn panel_wait(
+    provider: &str,
     stop: &Interrupt,
-    paste: &mut dyn FnMut(&str) -> Result<String, String>,
+    panel: Interactive,
+    opened: mpsc::Sender<String>,
 ) -> Result<Value, String> {
+    let cfg = Registration {
+        port: 0,
+        ..registration(provider)?
+    };
+    authorize(
+        &cfg,
+        Login::Panel(panel),
+        stop,
+        "private-state",
+        "challenge",
+        |url| {
+            opened.send(url.to_owned()).unwrap();
+            Err("No browser".into())
+        },
+    )?;
+    Err("Unexpected authorization".into())
+}
+
+fn authorize(
+    cfg: &Registration,
+    mode: Login<'_>,
+    stop: &Interrupt,
+    state: &str,
+    challenge: &str,
+    open: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(String, String), String> {
     let cancel = || stop.is_set();
     let provider = cfg.provider;
     if cancel() {
@@ -800,7 +865,7 @@ fn login_with(
     }
     // A Claude manual sign-in lands on the service's code page, so the
     // browser may run on another machine; the others keep the loopback.
-    let listener = if manual && provider == "anthropic" {
+    let listener = if matches!(mode, Login::Manual(_)) && provider == "anthropic" {
         None
     } else {
         let listener = TcpListener::bind(("127.0.0.1", cfg.port))
@@ -813,7 +878,7 @@ fn login_with(
     } else {
         "127.0.0.1"
     };
-    let redirect = match &listener {
+    let mut redirect = match &listener {
         Some(listener) => format!(
             "http://{host}:{}/{}",
             listener.local_addr().map_err(|_| INVALID)?.port(),
@@ -821,58 +886,108 @@ fn login_with(
         ),
         None => CLAUDE_MANUAL_REDIRECT.to_owned(),
     };
+    let address = |redirect: &str| {
+        let mut authorize = vec![
+            ("client_id", cfg.client),
+            ("scope", cfg.scopes),
+            ("response_type", "code"),
+            ("redirect_uri", redirect),
+            ("state", state),
+            ("code_challenge", challenge),
+            ("code_challenge_method", "S256"),
+        ];
+        // Force a fresh sign-in per flow: a carried browser session can otherwise
+        // rotate a sibling account's refresh family on the shared client. Google
+        // instead needs consent, which is what re-issues a refresh token.
+        authorize.push((
+            "prompt",
+            if provider == "antigravity" {
+                "consent"
+            } else {
+                "login"
+            },
+        ));
+        if provider == "antigravity" {
+            authorize.push(("access_type", "offline"));
+        } else if provider == "anthropic" {
+            // Asks Anthropic to show the code on its page, for manual entry.
+            authorize.push(("code", "true"));
+        } else {
+            authorize.extend([
+                ("id_token_add_organizations", "true"),
+                ("codex_cli_simplified_flow", "true"),
+                ("originator", "codex_cli_rs"),
+            ]);
+        }
+        let query = loopback::form(&authorize).replace('+', "%20");
+        format!("{}?{query}", cfg.authorize)
+    };
+    let url = address(&redirect);
+    let panel = match mode {
+        Login::Manual(paste) => {
+            if listener.is_none() {
+                return Ok((manual_code(&paste(&url)?, state)?, redirect));
+            }
+            println!("{url}");
+            std::io::stdout()
+                .flush()
+                .map_err(|_| "Cannot display sign-in URL.")?;
+            None
+        }
+        Login::Browser => {
+            open(&url)?;
+            None
+        }
+        Login::Panel(panel) => {
+            let shown = if provider == "anthropic" {
+                address(CLAUDE_MANUAL_REDIRECT)
+            } else {
+                url.clone()
+            };
+            panel
+                .updates
+                .send(SignInUpdate::Address(shown))
+                .map_err(|_| "Sign-in cancelled.")?;
+            let _ = open(&url);
+            Some(panel)
+        }
+    };
+    // One wait owns both inputs. Returning drops the listener and answer
+    // receiver before any exchange, even if both answers are already queued.
+    let listener = listener.ok_or(INVALID)?;
+    let code = loopback::listen(listener, state, cfg.client, &cancel, || {
+        let panel = panel.as_ref()?;
+        let text = panel.answers.try_recv().ok()?;
+        let reason = if provider == "anthropic" {
+            if let Ok(code) = manual_code(&text, state) {
+                redirect = CLAUDE_MANUAL_REDIRECT.to_owned();
+                return Some(code);
+            }
+            "Expected code#state from this sign-in."
+        } else {
+            if let Some(code) = loopback::pasted_code(&text, &redirect, state, cfg.client) {
+                return Some(code);
+            }
+            "That is not the address the sign-in page sent the browser to."
+        };
+        let _ = panel.updates.send(SignInUpdate::Invalid(reason));
+        None
+    })?;
+    Ok((code, redirect))
+}
+
+fn login_with(
+    cfg: &Registration,
+    mode: Login<'_>,
+    stop: &Interrupt,
+    open: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<Value, String> {
+    let provider = cfg.provider;
     let state = loopback::random()?;
     let verifier = loopback::random()?;
     let challenge = B64.encode(digest::digest(&digest::SHA256, verifier.as_bytes()));
-    let mut authorize = vec![
-        ("client_id", cfg.client),
-        ("scope", cfg.scopes),
-        ("response_type", "code"),
-        ("redirect_uri", redirect.as_str()),
-        ("state", state.as_str()),
-        ("code_challenge", challenge.as_str()),
-        ("code_challenge_method", "S256"),
-    ];
-    // Force a fresh sign-in per flow: a carried browser session can otherwise
-    // rotate a sibling account's refresh family on the shared client. Google
-    // instead needs consent, which is what re-issues a refresh token.
-    authorize.push((
-        "prompt",
-        if provider == "antigravity" {
-            "consent"
-        } else {
-            "login"
-        },
-    ));
-    if provider == "antigravity" {
-        authorize.push(("access_type", "offline"));
-    } else if provider == "anthropic" {
-        // Asks Anthropic to show the code on its page, for manual entry.
-        authorize.push(("code", "true"));
-    } else {
-        authorize.extend([
-            ("id_token_add_organizations", "true"),
-            ("codex_cli_simplified_flow", "true"),
-            ("originator", "codex_cli_rs"),
-        ]);
-    }
-    let query = loopback::form(&authorize).replace('+', "%20");
-    let url = format!("{}?{query}", cfg.authorize);
-    let code = match listener {
-        None => manual_code(&paste(&url)?, &state)?,
-        Some(listener) => {
-            if manual {
-                println!("{url}");
-                std::io::stdout()
-                    .flush()
-                    .map_err(|_| "Cannot display sign-in URL.")?;
-            } else {
-                loopback::browser(&url)?;
-            }
-            loopback::listen(listener, &state, cfg.client, &cancel)?.0
-        }
-    };
-    if cancel() {
+    let (code, redirect) = authorize(cfg, mode, stop, &state, &challenge, open)?;
+    if stop.is_set() {
         return Err("Sign-in cancelled.".into());
     }
     let mut params = vec![
@@ -894,7 +1009,7 @@ fn login_with(
     if provider == "antigravity" {
         super::antigravity::bootstrap(&mut grant, stop)?;
     }
-    if cancel() {
+    if stop.is_set() {
         return Err("Sign-in cancelled.".into());
     }
     Ok(grant)
@@ -1231,14 +1346,189 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn panel_claude_paste_uses_one_grant_and_closes_the_callback() {
+        let (issuer, server) = token_server(vec![("200 OK", claude_reply())]);
+        let (updates, events) = mpsc::channel();
+        let (send, answers) = mpsc::channel();
+        let (opened, browser) = mpsc::channel();
+        let stop = Interrupt::default();
+        let worker_stop = stop.clone();
+        let worker = std::thread::spawn(move || {
+            login_with(
+                &claude_at(issuer),
+                Login::Panel(Interactive { updates, answers }),
+                &worker_stop,
+                |url| {
+                    opened.send(url.to_owned()).unwrap();
+                    Ok(())
+                },
+            )
+        });
+        let timeout = Duration::from_secs(5);
+        let SignInUpdate::Address(shown) = events.recv_timeout(timeout).unwrap() else {
+            panic!("expected sign-in address")
+        };
+        let fields = |url: &str| {
+            form_urlencoded::parse(url.split_once('?').unwrap().1.as_bytes())
+                .into_owned()
+                .collect::<std::collections::HashMap<_, _>>()
+        };
+        let manual = fields(&shown);
+        let automatic = fields(&browser.recv_timeout(timeout).unwrap());
+        assert_eq!(manual["redirect_uri"], CLAUDE_MANUAL_REDIRECT);
+        let redirect = url::Url::parse(&automatic["redirect_uri"]).unwrap();
+        assert_eq!(redirect.host_str(), Some("localhost"));
+        assert_eq!(redirect.path(), "/callback");
+        assert_eq!(manual["state"], automatic["state"]);
+        assert_eq!(manual["code_challenge"], automatic["code_challenge"]);
+        send.send("wrong#stale".into()).unwrap();
+        assert!(matches!(
+            events.recv_timeout(timeout),
+            Ok(SignInUpdate::Invalid(
+                "Expected code#state from this sign-in."
+            ))
+        ));
+        assert!(!server.is_finished());
+        send.send(format!("right#{}", manual["state"])).unwrap();
+        if !matches!(
+            events.recv_timeout(timeout),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ) {
+            stop.set();
+            panic!("unexpected rejection");
+        }
+        assert_eq!(
+            worker.join().unwrap().unwrap()["access_token"],
+            "new-access"
+        );
+        assert!(send.send("late".into()).is_err());
+        let socket = ([127, 0, 0, 1], redirect.port().unwrap()).into();
+        assert!(std::net::TcpStream::connect_timeout(&socket, Duration::from_millis(200)).is_err());
+        let requests = served(server);
+        assert_eq!(requests.len(), 1);
+        let body = &requests[0].1;
+        assert_eq!(body["code"], "right");
+        assert_eq!(body["state"], manual["state"]);
+        assert_eq!(body["redirect_uri"], CLAUDE_MANUAL_REDIRECT);
+        let verifier = body["code_verifier"].as_str().unwrap();
+        assert_eq!(
+            B64.encode(digest::digest(&digest::SHA256, verifier.as_bytes())),
+            manual["code_challenge"]
+        );
+    }
+
+    #[test]
+    fn panel_opener_failure_still_accepts_the_browser_callback() {
+        let (issuer, server) = token_server(vec![("200 OK", claude_reply())]);
+        let (updates, events) = mpsc::channel();
+        let (send, answers) = mpsc::channel();
+        let mut redirect = String::new();
+        let grant = login_with(
+            &claude_at(issuer),
+            Login::Panel(Interactive { updates, answers }),
+            &Interrupt::default(),
+            |url| {
+                assert!(matches!(events.try_recv(), Ok(SignInUpdate::Address(_))));
+                let fields: std::collections::HashMap<_, _> =
+                    form_urlencoded::parse(url.split_once('?').unwrap().1.as_bytes()).collect();
+                redirect = fields["redirect_uri"].to_string();
+                let port = url::Url::parse(&redirect).unwrap().port().unwrap();
+                let mut socket = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+                write!(
+                    socket,
+                    "GET /callback?code=browser&state={} HTTP/1.1\r\n\r\n",
+                    fields["state"]
+                )
+                .unwrap();
+                Err("No browser".into())
+            },
+        )
+        .unwrap();
+        assert_eq!(grant["access_token"], "new-access");
+        assert!(send.send("late".into()).is_err());
+        let requests = served(server);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].1["code"], "browser");
+        assert_eq!(requests[0].1["redirect_uri"], redirect);
+    }
+
+    #[test]
+    fn panel_redirect_pastes_bind_the_listener_path_and_state() {
+        for provider in ["openai", "antigravity"] {
+            for host in ["127.0.0.1", "localhost"] {
+                let cfg = Registration {
+                    port: 0,
+                    ..registration(provider).unwrap()
+                };
+                let (updates, events) = mpsc::channel();
+                let (send, answers) = mpsc::channel();
+                let mut redirect = String::new();
+                let (code, exchanged) = authorize(
+                    &cfg,
+                    Login::Panel(Interactive { updates, answers }),
+                    &Interrupt::default(),
+                    "fresh",
+                    "challenge",
+                    |url| {
+                        let SignInUpdate::Address(shown) = events.try_recv().unwrap() else {
+                            panic!("expected sign-in address")
+                        };
+                        assert_eq!(shown, url);
+                        let fields: std::collections::HashMap<_, _> =
+                            form_urlencoded::parse(url.split_once('?').unwrap().1.as_bytes())
+                                .collect();
+                        redirect = fields["redirect_uri"].to_string();
+                        let local = redirect.replace("127.0.0.1", host);
+                        let wrong = if provider == "openai" {
+                            ""
+                        } else {
+                            "auth/callback"
+                        };
+                        let root = local.strip_suffix(cfg.callback).unwrap();
+                        for bad in [
+                            format!("http://{host}:1/{}?code=x&state=fresh", cfg.callback),
+                            format!("{root}{wrong}?code=x&state=fresh"),
+                            format!("{local}?code=x&state=stale"),
+                            format!("{local}?code=x&state=fresh&code=y"),
+                            format!("{local}?code=x&state=fresh&client_id=wrong"),
+                            format!("{local}?code=&state=fresh"),
+                            format!("{local}?code=%zz&state=fresh"),
+                            format!("{local}?error=denied&state=fresh"),
+                            "plain-code".to_owned(),
+                        ] {
+                            send.send(bad).unwrap();
+                        }
+                        send.send(format!("{local}?code=right%2Bcode&state=fresh"))
+                            .unwrap();
+                        Ok(())
+                    },
+                )
+                .unwrap();
+                assert_eq!(code, "right+code");
+                assert_eq!(exchanged, redirect);
+                assert_eq!(
+                    events
+                        .try_iter()
+                        .filter(|update| matches!(
+                            update,
+                            SignInUpdate::Invalid(
+                                "That is not the address the sign-in page sent the browser to."
+                            )
+                        ))
+                        .count(),
+                    9
+                );
+            }
+        }
+    }
+
+    #[test]
     fn claude_manual_sign_in_uses_the_code_page_in_both_requests() {
         let (issuer, server) = token_server(vec![("200 OK", claude_reply())]);
         let mut state = String::new();
         let grant = login_with(
             &claude_at(issuer),
-            true,
-            &Interrupt::default(),
-            &mut |url| {
+            Login::Manual(&mut |url| {
                 let query = url
                     .strip_prefix("https://claude.com/cai/oauth/authorize?")
                     .unwrap();
@@ -1250,7 +1540,9 @@ pub(super) mod tests {
                 assert_eq!(fields["scope"], CLAUDE_SCOPES);
                 state.clone_from(&fields["state"]);
                 Ok(format!("pasted-code#{state}\r\n"))
-            },
+            }),
+            &Interrupt::default(),
+            |_| panic!("manual login opened a browser"),
         )
         .unwrap();
         assert_eq!(grant["access_token"], "new-access");
