@@ -1,18 +1,40 @@
-# Follow up a reply that ended with no content block, as the comparator does
+# 0039. Follow up a reply that ended with no content block, as the comparator does
 
-Accepted 2026-12-08 under owner delegation, as an owner ruling. Source: D36 in the [wave 7 report](../../.scratch/full-product/waves/w7.md#decisions). Kind: parity, next to [ADR 0009](0009-retry-only-before-response-content.md)'s retry rules.
+- Status: accepted
+- Date: 2026-12-08
+- Decided by: under owner delegation, as an owner ruling
+- Kind: parity, next to [ADR 0009](0009-retry-only-before-response-content.md)'s retry rules
+- Deviates from reference: no
+- Spec: none
+- Amends: none
+- Amended by: none
+- Superseded by: none
 
-P08's wave 7 cycle observed a case outside any fixture ([ticket 22](../../.scratch/full-product/issues/22-stream-an-anthropic-reply.md); P08 is not integrated). A stream holds `message_start` and `message_delta` with stop reason `end_turn`, but no content block, and then ends normally (evidence `86ddc7f9-361b-4d5f-9466-1a56d1fa8512`, re-run on both targets in `f9391fa4-092d-4289-bc24-c02191e9f370`, cases c-no-block-end-text and c-no-block-end-sj). The comparator then adds a user message with a short text that begins `[Your previous response had no visible output`, sends a follow-up request with it, prints that request's reply and exits 0. Ryuzi completed the Turn at once with an empty reply: a LF in text mode, exit 0 and one request. ADR 0009 left "the boundary for a failure after the response started but before its first content block" to the entry that implements it.
+## Context
+
+Source: D36 in the wave 7 report.
+
+The Anthropic-stream ticket's wave 7 cycle observed a case outside any fixture (the Anthropic-stream ticket is not integrated). A stream holds `message_start` and `message_delta` with stop reason `end_turn`, but no content block, and then ends normally (evidence `86ddc7f9-361b-4d5f-9466-1a56d1fa8512`, re-run on both targets in `f9391fa4-092d-4289-bc24-c02191e9f370`, cases c-no-block-end-text and c-no-block-end-sj). The comparator then adds a user message with a short text that begins `[Your previous response had no visible output`, sends a follow-up request with it, prints that request's reply and exits 0. Ryuzi completed the Turn at once with an empty reply: a LF in text mode, exit 0 and one request. ADR 0009 left "the boundary for a failure after the response started but before its first content block" to the entry that implements it.
+
+## Decision
 
 - **Parity.** When a reply's stream ends normally with no content block, Ryuzi sends the comparator's follow-up request: to the same destination and Model, with the Turn's messages followed by the comparator's short text. The follow-up's reply is the Turn's reply.
-- **The text is a short functional message** sent to the Provider, which [ADR 0025](0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md) keeps, with only identity spans substituted. Its exact bytes, and the stream-json and session records around it, come from C05's fixture of the case.
+- **The text is a short functional message** sent to the Provider, which [ADR 0025](0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md) keeps, with only identity spans substituted. Its exact bytes, and the stream-json and session records around it, come from the turn-streaming characterization's fixture of the case.
 - **It is not a retry under ADR 0009.** No content was streamed, the first request was answered, and the follow-up carries new content. ADR 0009's rule against re-sending after content has streamed is unchanged.
-- **At most one follow-up per Turn** until C05 measures what the comparator does when the follow-up also has no content block.
+- **At most one follow-up per Turn** until the turn-streaming characterization measures what the comparator does when the follow-up also has no content block.
 
 Rationale: an answered request with no visible output leaves the user with nothing. The comparator's follow-up turns that into a reply, and a script sees the same bytes and status from both programs. The text is a short instruction to the model, not prose that ADR 0025 has Ryuzi write itself. Bounding the follow-ups keeps F05's rule against duplicate chargeable requests until the repeated case is measured.
+
+## Options not chosen
+
+None recorded.
 
 ## Consequences
 
 - ADR 0009's last Consequence points here.
-- C05 characterizes the case (the wave 7 report's wave 8 frontier). P08's next cycle implements it from that fixture and compares c-no-block-end in text and stream-json output.
-- Each request is billed as the Provider bills it. The JSON and stream-json results follow C05's fixture.
+- The turn-streaming characterization characterizes the case (the wave 7 report's wave 8 frontier). The Anthropic-stream ticket's next cycle implements it from that fixture and compares c-no-block-end in text and stream-json output.
+- Each request is billed as the Provider bills it. The JSON and stream-json results follow the turn-streaming characterization's fixture.
+
+## Evidence
+
+The fixtures and evidence ids this decision rests on are cited in Context, Decision and Consequences.
