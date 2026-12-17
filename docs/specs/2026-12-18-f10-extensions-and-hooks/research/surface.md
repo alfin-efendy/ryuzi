@@ -128,8 +128,6 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `plugin uninstall` | subcommand | chunk-vvyf5z0n.js: "command("uninstall <plugin>").aliases(UH.uninstall.aliases).description(UH.uninstall.description).option("-s," | R59 |
 | `plugin update` | subcommand | chunk-vvyf5z0n.js: "command("update <plugin>").description(UH.update.description).option("-s, --scope <scope>"," | R61 |
 | `plugin validate` | subcommand | chunk-vvyf5z0n.js: "command("validate <path>").description(UH.validate.description).option("--strict","Treat warnings as errors (e" | R63 |
-| `/agents` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"agents",description:"(removed) Ask Claude to create/manage subagents, or edit .claude/agent" | R73 |
-| `/cloud-plugins` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"cloud-plugins",description:"Choose whether cloud sessions use the plugins enabled on th" | R70 |
 | `/hooks` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"hooks",description:"View hook configurations for tool events",immediate:!0,requires:{wo" | R28 |
 | `/output-style` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"output-style",supportsNonInteractive:!0,thinClientDispatch:"post-text",description:"List ou" | R72 |
 | `/plugin` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"plugin",aliases:["plugins","marketplace"],description:"Manage Claude Code plugins",imme" | R66 |
@@ -139,7 +137,6 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `/skills` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"skills",description:"List available skills",immediate:!0,thinClientDispatch:"control-re" | R40 |
 | `additionalMarketplaces` | setting-key | chunk-w5hzhzjk.js: "additionalMarketplaces:()=>fe(()=>s("additionalMarketplaces")).describe("Alias for extraKnownMarketplaces: thi" | R55 |
 | `agents` | setting-key | chunk-w5hzhzjk.js: "agents:()=>Tr().partial().shape.agents,skills:()=>Dr().partial().shape.skills,outputStyles:()=>Zn().partial()." | R73 |
-| `allowedChannelPlugins` | setting-key | chunk-w5hzhzjk.js: "allowedChannelPlugins:()=>P(Wi()).optional().describe("Managed-org allowlist of channel plugins. When set, "+"" | R68 |
 | `allowedHttpHookUrls` | setting-key | chunk-w5hzhzjk.js: "allowedHttpHookUrls:()=>P(n()).optional().describe('Allowlist of URL patterns that HTTP hooks may target. Supp" | R24 |
 | `allowedMarketplaces` | setting-key | chunk-w5hzhzjk.js: "allowedMarketplaces:()=>fe(()=>P(qt())).describe("Alias for strictKnownMarketplaces (managed settings only): t" | R68 |
 | `appendPlugins` | setting-key | chunk-w5hzhzjk.js: "appendPlugins:()=>P(n()).optional().catch(void 0).describe("Managed plugins (plugin@marketplace ids that manag" | R68 |
@@ -154,7 +151,6 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `disableAllHooks` | setting-key | chunk-w5hzhzjk.js: "disableAllHooks:()=>M().optional().describe("Disable all hooks and statusLine execution: the hooks defined in" | R27 |
 | `disableBundledSkills` | setting-key | chunk-w5hzhzjk.js: "disableBundledSkills:()=>M().optional().describe("Disable the skills and workflows that ship with Claude Code:" | R42 |
 | `disableCommandPluginSources` | setting-key | chunk-w5hzhzjk.js: "disableCommandPluginSources:()=>M().optional().describe("Controls the" | R68 |
-| `disableDirectMcpSkills` | setting-key | chunk-w5hzhzjk.js: "disableDirectMcpSkills:()=>M().optional().describe("When true in managed settings, Claude Code lists and loads" | R43 |
 | `disableSideloadFlags` | setting-key | chunk-w5hzhzjk.js: "disableSideloadFlags:()=>M().optional().describe("When true (and set in managed settings), rejects the --plugi" | R68 |
 | `disableSkillShellExecution` | setting-key | chunk-w5hzhzjk.js: "disableSkillShellExecution:()=>M().optional().describe("Disable inline shell execution in skills and custom sl" | R38 |
 | `displayName` | setting-key | chunk-w5hzhzjk.js: "displayName:()=>de().shape.displayName,version:()=>de().shape.version,description:()=>de().shape.description,a" | R48 |
@@ -186,19 +182,11 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `skillOverrides` | setting-key | chunk-w5hzhzjk.js: "skillOverrides:()=>Te(n(),B(["on","name-only","user-invocable-only","off"])).optional().describe('Per-skill li" | R40 |
 | `skills` | setting-key | chunk-w5hzhzjk.js: "skills:()=>Dr().partial().shape.skills,outputStyles:()=>Zn().partial().shape.outputStyles,themes:()=>Xn().part" | R32 |
 | `strictKnownMarketplaces` | setting-key | chunk-w5hzhzjk.js: "strictKnownMarketplaces:()=>fe(()=>P(qt())).describe('Enterprise strict list of allowed marketplace sources. W" | R68 |
-| `syncClaudeAiPlugins` | setting-key | chunk-w5hzhzjk.js: "syncClaudeAiPlugins:()=>M().optional().describe("Set to false to turn off syncing of the plugins you have" | R70 |
-| `syncClaudeAiSkills` | setting-key | chunk-w5hzhzjk.js: "syncClaudeAiSkills:()=>M().optional().describe("Set to false to turn off syncing of the skills you have" | R70 |
 | `themes` | setting-key | chunk-w5hzhzjk.js: "themes:()=>Xn().partial().shape.themes,workflows:()=>Mr().shape.workflows,channels:()=>jr().partial().shape.ch" | R50 |
 | `types` | setting-key | chunk-w5hzhzjk.js: "types:()=>Br().partial().shape.types,userConfig:()=>Ur().partial().shape.userConfig,binaries:()=>Fr().partial(" | R50 |
 | `userConfig` | setting-key | chunk-w5hzhzjk.js: "userConfig:()=>Ur().partial().shape.userConfig,binaries:()=>Fr().partial().shape.binaries,experimental:()=>Kr(" | R51 |
 | `version` | setting-key | chunk-w5hzhzjk.js: "version:()=>de().shape.version,description:()=>de().shape.description,author:()=>de().shape.author,homepage:()" | R48 |
-| `CLAUDE_CODE_CCR_EARLY_PLUGINS_SYNC` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CCR_EARLY_PLUGINS_SYNC:()=>BC,CLAUDE_CODE_CCR_EA" | R70 |
-| `CLAUDE_CODE_CCR_EARLY_SKILLS_SYNC` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CCR_EARLY_SKILLS_SYNC:()=>uC,CLAUDE_CODE_CCR_EAR" | R70 |
-| `CLAUDE_CODE_CCR_ONE_PLUGIN_LOAD_PER_RELOAD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CCR_ONE_PLUGIN_LOAD_PER_RELOAD:()=>HC,CLAUDE_COD" | R70 |
 | `CLAUDE_CODE_COWORK_PLUGIN_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_COWORK_PLUGIN_SKILL:()=>hC,CLAUDE_CODE_COWORK_SA" | R71 |
-| `CLAUDE_CODE_DESKTOP_PLUGIN_INSTALL_FRAMES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_PLUGIN_INSTALL_FRAMES:()=>lr,CLAUDE_CODE" | R71 |
-| `CLAUDE_CODE_DESKTOP_SKILL_SWITCHES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_SKILL_SWITCHES:()=>Tr,CLAUDE_CODE_DESKTO" | R71 |
-| `CLAUDE_CODE_DESKTOP_SKILLS_PLUGIN_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_SKILLS_PLUGIN_DIR:()=>tU,CLAUDE_CODE_DEV" | R71 |
 | `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS:()=>se,CLAUDE_CODE_DISABL" | R42 |
 | `CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL:()=>De,CLAUDE_CODE_DISA" | R42 |
 | `CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL:()=>Oe,CLAUDE_CODE_DIS" | R42 |
@@ -305,10 +293,10 @@ Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modu
 
 - `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` lines over the five option files. F10 takes the root options `--plugin-dir`, `--plugin-dir-no-mcp` and `--plugin-url` (spec D3), and the 97 options of the `plugin` subcommands, read in order in `chunk-vvyf5z0n.js` and written `plugin <path> <flag>`; the hidden `--cowork` that fifteen of them add through one shared definition is listed once per subcommand (spec D11). `--disable-slash-commands` is F03's, `--include-hook-events` is F01's, `--bare` is F01's under the run's rule, and `agents --plugin-dir` (in `chunk-sk23fbq3.js`) is F12's.
 - `subcommand`: 77 `.command(` lines. F10 takes `plugin` and its 21 subcommand paths, and the hidden `edit-hook` and `edit-skill-overrides` (spec D4). The hidden `worktree-hook` is left to F12 (worktrees) and `remote-control-only-plugins` to F14 (remote control).
-- `slash-command`: 101 names. F10 takes `/agents`, `/cloud-plugins`, `/hooks`, `/output-style`, `/plugin`, `/reload-plugins`, `/reload-skills`, `/skill-doctor` and `/skills` (spec D5). The descriptor files that `rg -l 'type:"(local|local-jsx|prompt)"' .` lists were not read for descriptors whose `name` follows other fields.
+- `slash-command`: 101 names. F10 takes `/hooks`, `/output-style`, `/plugin`, `/reload-plugins`, `/reload-skills`, `/skill-doctor` and `/skills` (spec D5). `/agents` is F12's and `/cloud-plugins` F14's (spec D12). The descriptor files that `rg -l 'type:"(local|local-jsx|prompt)"' .` lists were not read for descriptors whose `name` follows other fields.
 - `keybinding-action`: 178 strings. None is F10's: the `plugin:` actions of the panel are F02's.
-- `setting-key`: 237 members. F10 takes 27 keys of the settings file and 28 members of the plugin manifest schema (spec D1, D2). `mcpServers` (F11) and `workflows` (F12) are manifest members left to their families; `allowManagedHooksOnly` and `strictPluginOnlyCustomization` are F09's; `channelsEnabled` is F11's; `agent` (the main thread's agent type) and `subagentStatusLine` are F12's and F02's.
-- `env-var`: 1427 registry names and 390 `process.env` names, 1547 distinct. The names holding `HOOK`, `PLUGIN`, `SKILL` or `MARKETPLACE` were read one by one (spec D7): F10 takes 59 of them. Left to others: `CLAUDE_CODE_RESUME_SESSIONSTART_HOOKS_WAIT_MS` (F06), `CLAUDE_CODE_SKILL_PROPOSALS` (F14, with `propose_skills`), `CLAUDE_CODE_COORDINATOR_SKILL_GUIDANCE` (F12), `DISABLE_BRIEF_MODE_STOP_HOOK` (F02), and the `SELF_HOSTED_RUNNER_*` hook variables (F14). No name holds `OUTPUT_STYLE`.
+- `setting-key`: 237 members. F10 takes 23 keys of the settings file and 28 members of the plugin manifest schema (spec D1, D2). `allowedChannelPlugins` and `disableDirectMcpSkills` are F11's, and `syncClaudeAiPlugins` and `syncClaudeAiSkills` F14's (spec D12). `mcpServers` (F11) and `workflows` (F12) are manifest members left to their families; `allowManagedHooksOnly` and `strictPluginOnlyCustomization` are F09's; `channelsEnabled` is F11's; `agent` (the main thread's agent type) and `subagentStatusLine` are F12's and F02's.
+- `env-var`: 1427 registry names and 390 `process.env` names, 1547 distinct. The names holding `HOOK`, `PLUGIN`, `SKILL` or `MARKETPLACE` were read one by one (spec D7): F10 takes 53 of them. Left to others: `CLAUDE_CODE_RESUME_SESSIONSTART_HOOKS_WAIT_MS` (F06), `CLAUDE_CODE_SKILL_PROPOSALS` (F14, with `propose_skills`), `CLAUDE_CODE_COORDINATOR_SKILL_GUIDANCE` (F12), `DISABLE_BRIEF_MODE_STOP_HOOK` (F08), the three `CLAUDE_CODE_CCR_*` sync names (F14) and the three `CLAUDE_CODE_DESKTOP_*` plugin and skill names (F13) (spec D12), and the `SELF_HOSTED_RUNNER_*` hook variables (F14). No name holds `OUTPUT_STYLE`.
 - `hook-event`: 35 names, all F10's. Each is cited from its summary in `chunk-j0xdkw92.js`.
 - `tool`: 52 files and 93 definitions. F10 takes `Skill` (the root rule). The skill and plugin catalog tools of the vendor's web account and `propose_skills` are F14's (spec D6).
 - `tool-input-key`: the input schema of the Skill tool in `chunk-zd8df33b.js` (`skill`, `args`). The fixtures' recorded tool definitions were not cross-checked for this family.
