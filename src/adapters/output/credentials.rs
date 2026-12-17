@@ -130,17 +130,22 @@ pub(super) fn refused(status: u16, kind: Option<&str>, code: Option<&str>) -> bo
 /// A failed sign-in or refresh as the Turn's error: in a Combo, a refusal of
 /// the account itself moves the Combo on and is not retried.
 pub(super) fn grant_failure(combo: bool, error: GrantError) -> TurnError {
-    match error {
-        GrantError::Refused(_, message) if !combo => TurnError::Invalid(message),
-        GrantError::Invalid(message) => TurnError::Invalid(message),
-        GrantError::Refused(status, message) => TurnError::Answered(Box::new(Answer {
-            status,
-            message,
-            account_refused: true,
-            should_retry: Some("false".into()),
-            ..Default::default()
-        })),
+    let (status, message) = match error {
+        GrantError::Interrupted => return TurnError::Interrupted,
+        GrantError::Invalid(message) => return TurnError::Invalid(message),
+        GrantError::Forbidden(message) => (403, message),
+        GrantError::Refused(status, message) => (status, message),
+    };
+    if !combo {
+        return TurnError::Invalid(message);
     }
+    TurnError::Answered(Box::new(Answer {
+        status,
+        message,
+        account_refused: true,
+        should_retry: Some("false".into()),
+        ..Default::default()
+    }))
 }
 
 /// A subscription's 401 that remains after its token was refreshed refuses the account, whatever
@@ -255,7 +260,7 @@ impl Protected<Dpapi> {
         rejected: Option<&Credential>,
     ) -> Result<(Credential, bool), GrantError> {
         if stop.is_set() {
-            return Err("Cancelled.".into());
+            return Err(GrantError::Interrupted);
         }
         super::enrollment::validate(
             provider,
@@ -265,19 +270,14 @@ impl Protected<Dpapi> {
                 .ok_or("Subscription sign-in required.")?,
         )?;
         let mut refreshed = false;
-        let mut key = self.oauth_key_with(provider, credential, rejected, |data| {
+        let result = self.oauth_key_with(provider, credential, rejected, stop, |data| {
             refreshed = true;
-            // A refresh can rotate the grant. Check after the lock wait, then
-            // persist the response even if the caller cancels during refresh.
-            if stop.is_set() {
-                return Err("Cancelled.".into());
-            }
-            super::enrollment::refresh(provider, data)
-        })?;
-        // The returned credential already carries the current grant (saved
-        // or just refreshed) with the fresh token as its secret.
-        key.account_id.clone_from(&credential.account_id);
-        key.revision.clone_from(&credential.revision);
+            super::enrollment::refresh(provider, data, stop)
+        });
+        if stop.is_set() {
+            return Err(GrantError::Interrupted);
+        }
+        let mut key = result?;
         key.combo = credential.combo;
         credential.note_rotation(provider, &key);
         Ok((key, refreshed))
@@ -592,6 +592,7 @@ impl<P: Protect> Protected<P> {
         provider: &str,
         credential: &Credential,
         rejected: Option<&Credential>,
+        stop: &Interrupt,
         refresh: impl FnOnce(&Value) -> Result<Value, GrantError>,
     ) -> Result<Credential, GrantError> {
         let id = credential
@@ -610,17 +611,40 @@ impl<P: Protect> Protected<P> {
             .truncate(false)
             .open(path.with_file_name(format!("refresh-{id}.lock")))
             .map_err(|error| error.to_string())?;
-        guard.lock().map_err(|error| error.to_string())?;
+        loop {
+            if stop.is_set() {
+                return Err(GrantError::Interrupted);
+            }
+            match guard.try_lock() {
+                Ok(()) => break,
+                Err(fs::TryLockError::WouldBlock) => {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                Err(fs::TryLockError::Error(error)) => return Err(error.to_string().into()),
+            }
+        }
 
-        let saved = self
-            .current(provider, credential)
-            .map_err(|error| error.0)?
-            .ok_or("No saved OAuth account.")?;
+        let codex = provider == "openai" && expected["plan_provider"] == "openai";
+        // Only a known ChatGPT account can establish continuity across sign-ins.
+        let mut saved = if codex
+            && credential.revision.is_some()
+            && expected["chatgpt_account_id"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty())
+        {
+            self.by_id(provider, id).map_err(|error| error.0)?
+        } else {
+            self.current(provider, credential)
+                .map_err(|error| error.0)?
+                .ok_or("No saved OAuth account.")?
+        };
         let auth = saved
             .authorization
             .as_deref()
             .ok_or("The account changed. Sign in again.")?;
-        let codex = provider == "openai" && expected["plan_provider"] == "openai";
+        if stop.is_set() {
+            return Err(GrantError::Interrupted);
+        }
         if expected["plan_provider"] != auth["plan_provider"]
             || (codex && expected["chatgpt_account_id"] != auth["chatgpt_account_id"])
             || expected["client_id"] != auth["client_id"]
@@ -633,11 +657,10 @@ impl<P: Protect> Protected<P> {
             .map_err(|error| error.to_string())?
             .as_secs();
         // On a Codex 401 a concurrent rotation wins even if its expiry is close.
-        // Compare the full grant, since the refresh value alone can rotate.
         let due = if codex {
             rejected.map_or_else(
                 || super::enrollment::codex_due(auth, now),
-                |key| key.authorization.as_deref() == Some(auth),
+                |key| auth["access_token"] == key.secret(),
             )
         } else {
             rejected.is_some_and(|key| auth["access_token"] == key.secret())
@@ -646,19 +669,18 @@ impl<P: Protect> Protected<P> {
         if !due {
             let token = auth["access_token"]
                 .as_str()
-                .ok_or("Missing OAuth authorization.")?;
-            return Credential::oauth(auth.clone(), None)
-                .map(|credential| credential.with_access_token(token.to_owned()))
-                .map_err(|error| error.0.into());
+                .ok_or("Missing OAuth authorization.")?
+                .to_owned();
+            return Ok(saved.with_access_token(token));
         }
 
+        // Persist a complete rotation even if Escape races the successful reply.
         let updated = match refresh(auth) {
+            Err(_) if stop.is_set() => return Err(GrantError::Interrupted),
             Err(GrantError::Refused(status, reason)) if codex => {
                 // A sign-in may replace this account during the exchange. Only
                 // recommend replacing the grant the service actually refused.
-                let current = self
-                    .current(provider, credential)
-                    .map_err(|error| error.0)?;
+                let current = self.current(provider, &saved).map_err(|error| error.0)?;
                 let current = current
                     .filter(|key| key == &saved)
                     .ok_or("The subscription account changed. Select it again.")?;
@@ -671,7 +693,7 @@ impl<P: Protect> Protected<P> {
                 return Err(GrantError::Refused(
                     status,
                     format!(
-                        "OpenAI ChatGPT subscription grant {reason}. Sign in again with ryuzi auth login openai --account {label} --method codex --replace"
+                        "OpenAI ChatGPT subscription grant {reason} Sign in again with ryuzi auth login openai --account {label} --method codex --replace"
                     ),
                 ));
             }
@@ -698,6 +720,7 @@ impl<P: Protect> Protected<P> {
                 // A rename can commit while the refresh runs. A changed credential cannot.
                 if self.decode(provider, row).as_ref() == Ok(&saved) {
                     row["dpapi"] = json!(protected);
+                    saved.account_label = row["label"].as_str().map(str::to_owned);
                     stored = true;
                 }
             }
@@ -713,7 +736,11 @@ impl<P: Protect> Protected<P> {
             .and_then(|auth| auth["access_token"].as_str())
             .ok_or("Missing OAuth authorization.")?
             .to_owned();
-        Ok(renewed.with_access_token(token))
+        if stop.is_set() {
+            return Err(GrantError::Interrupted);
+        }
+        saved.authorization = renewed.authorization;
+        Ok(saved.with_access_token(token))
     }
 
     /// Updates fields of a saved grant in place (for example a discovered
@@ -1494,7 +1521,7 @@ pub(crate) mod tests {
             assert!(saved.is_plan());
             assert_eq!(store.accounts(provider).unwrap()[0].method, "plan");
             let renewed = store
-                .oauth_key_with(provider, &saved, None, |data| {
+                .oauth_key_with(provider, &saved, None, &Interrupt::default(), |data| {
                     let mut fresh = data.clone();
                     fresh["access_token"] = json!(OTHER);
                     fresh["expires_at"] = json!(u64::MAX);
@@ -1527,18 +1554,19 @@ pub(crate) mod tests {
             .change("openai", Change::Add("work", &initial, false))
             .unwrap();
         let saved = store.named("openai", "work").unwrap();
+        let stop = Interrupt::default();
         let rejected = store
-            .oauth_key_with("openai", &saved, None, |_| panic!("still fresh"))
+            .oauth_key_with("openai", &saved, None, &stop, |_| panic!("still fresh"))
             .unwrap();
         assert_eq!(rejected.secret(), KEY);
         let refreshed = store
-            .oauth_key_with("openai", &saved, Some(&rejected), |_| {
+            .oauth_key_with("openai", &saved, Some(&rejected), &stop, |_| {
                 Ok(authorization(OTHER, KEY, u64::MAX))
             })
             .unwrap();
         assert_eq!(refreshed.secret(), OTHER);
         let concurrent = store
-            .oauth_key_with("openai", &saved, Some(&rejected), |_| {
+            .oauth_key_with("openai", &saved, Some(&rejected), &stop, |_| {
                 panic!("already refreshed")
             })
             .unwrap();
@@ -1573,8 +1601,9 @@ pub(crate) mod tests {
         assert!(holds_no_part_of(&before, KEY));
         assert!(holds_no_part_of(&before, OTHER));
 
+        let stop = Interrupt::default();
         let key = reopened
-            .oauth_key_with("openai", &pinned, None, |auth| {
+            .oauth_key_with("openai", &pinned, None, &stop, |auth| {
                 assert_eq!(auth["refresh_token"], OTHER);
                 writer
                     .change("openai", Change::Rename("work", "office"))
@@ -1589,9 +1618,10 @@ pub(crate) mod tests {
         assert_eq!(current.authorization.as_deref(), Some(&rotated));
         assert_eq!(current.account_id, pinned.account_id);
         assert_eq!(current.revision, pinned.revision);
+        assert_eq!(key.account_label, current.account_label);
         assert_eq!(format!("{current:?}"), "Credential(..)");
         let cached = reopened
-            .oauth_key_with("openai", &pinned, None, |_| {
+            .oauth_key_with("openai", &pinned, None, &stop, |_| {
                 panic!("fresh token needs no refresh")
             })
             .unwrap();
@@ -1615,7 +1645,8 @@ pub(crate) mod tests {
         let pinned = reader.named("openai", "work").unwrap();
 
         let saved = authorization(OTHER, KEY, u64::MAX);
-        let result = reader.oauth_key_with("openai", &pinned, None, |_| {
+        let stop = Interrupt::default();
+        let result = reader.oauth_key_with("openai", &pinned, None, &stop, |_| {
             let replacement = Credential::oauth(saved.clone(), None).unwrap();
             writer
                 .change("openai", Change::Add("work", &replacement, true))
@@ -1631,14 +1662,14 @@ pub(crate) mod tests {
         assert_ne!(replacement.revision, pinned.revision);
         assert_eq!(replacement.authorization.as_deref(), Some(&saved));
         assert!(reader
-            .oauth_key_with("openai", &pinned, None, |_| panic!(
+            .oauth_key_with("openai", &pinned, None, &stop, |_| panic!(
                 "stale account attempted refresh"
             ))
             .is_err());
 
         writer.change("openai", Change::Delete("work")).unwrap();
         assert!(reader
-            .oauth_key_with("openai", &replacement, None, |_| panic!(
+            .oauth_key_with("openai", &replacement, None, &stop, |_| panic!(
                 "deleted account attempted refresh"
             ))
             .is_err());

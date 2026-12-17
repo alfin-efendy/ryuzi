@@ -1128,8 +1128,10 @@ pub(super) fn post_with_timeout(
     headers: &[(&str, &str)],
     body: &[u8],
     timeout: Duration,
+    stop: Option<&Interrupt>,
 ) -> Result<Response, Failure> {
-    let clock = PageClock::new(Instant::now() + timeout, timeout, Cancel::default());
+    let cancel = Cancel::with_interrupt(stop.cloned().unwrap_or_default());
+    let clock = PageClock::new(Instant::now() + timeout, timeout, cancel);
     let proxy = proxy_for(endpoint, |name| env::var(name).ok()).map_err(Failure::Connect)?;
     request_with(
         endpoint,

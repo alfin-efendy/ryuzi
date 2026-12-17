@@ -454,13 +454,13 @@ impl Provider for OpenAi {
             .map_err(TurnError::Invalid)?;
         let store = super::credentials::Protected::open();
         if credential.is_plan() {
-            if interrupt.is_set() {
-                return Err(TurnError::Interrupted);
-            }
-            let key = store.subscription_key(Self::PROVIDER, credential, interrupt)?;
+            let key = store
+                .subscription_key(Self::PROVIDER, credential, interrupt)
+                .inspect_err(|error| discard_interrupted_state(interrupt, error))?;
             let recover = || {
-                let fresh =
-                    recover_codex(&store, &key, interrupt, super::enrollment::recover_codex)?;
+                let fresh = recover_codex(&store, &key, interrupt, |grant| {
+                    super::enrollment::recover_codex(grant, interrupt)
+                })?;
                 credential.note_rotation(Self::PROVIDER, &fresh);
                 Ok(fresh)
             };
@@ -497,7 +497,15 @@ impl Provider for OpenAi {
     }
 }
 
-/// A 401 can precede the saved expiry. Compare the failed grant under the
+fn discard_interrupted_state(interrupt: &Interrupt, error: &TurnError) {
+    if matches!(error, TurnError::Interrupted) {
+        if let Some(turn) = interrupt.turn() {
+            turn.discard_state();
+        }
+    }
+}
+
+/// A 401 can precede the saved expiry. Compare the failed access token under the
 /// store's refresh lock so a concurrent rotation wins without a second exchange.
 fn recover_codex(
     store: &super::credentials::Protected,
@@ -508,14 +516,11 @@ fn recover_codex(
     if interrupt.is_set() {
         return Err(TurnError::Interrupted);
     }
-    let mut fresh = store
-        .oauth_key_with(OpenAi::PROVIDER, key, Some(key), |grant| {
-            if interrupt.is_set() {
-                return Err("Cancelled.".into());
-            }
-            refresh(grant)
-        })
-        .map_err(|error| super::credentials::grant_failure(key.combo, error))?;
+    let result = store.oauth_key_with(OpenAi::PROVIDER, key, Some(key), interrupt, refresh);
+    if interrupt.is_set() {
+        return Err(TurnError::Interrupted);
+    }
+    let mut fresh = result.map_err(|error| super::credentials::grant_failure(key.combo, error))?;
     super::enrollment::validate(
         OpenAi::PROVIDER,
         fresh.authorization.as_deref().ok_or_else(|| {
@@ -523,8 +528,6 @@ fn recover_codex(
         })?,
     )
     .map_err(TurnError::Invalid)?;
-    fresh.account_id.clone_from(&key.account_id);
-    fresh.revision.clone_from(&key.revision);
     fresh.combo = key.combo;
     Ok(fresh)
 }

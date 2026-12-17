@@ -245,9 +245,9 @@ pub(super) fn send_codex(
 fn send_with_recovery(
     target: Target<'_>,
     request: &Request,
-    mut sinks: Sinks<'_>,
+    sinks: Sinks<'_>,
     interrupt: &Interrupt,
-    mut recover: Option<Box<dyn FnOnce() -> Result<Credential, TurnError> + '_>>,
+    recover: Option<Box<dyn FnOnce() -> Result<Credential, TurnError> + '_>>,
 ) -> Result<Reply, TurnError> {
     let helper;
     let interrupt = if matches!(target.access, Access::Codex(..)) && interrupt.turn().is_none() {
@@ -258,6 +258,17 @@ fn send_with_recovery(
     } else {
         interrupt
     };
+    send_turn(target, request, sinks, interrupt, recover)
+        .inspect_err(|error| super::discard_interrupted_state(interrupt, error))
+}
+
+fn send_turn(
+    target: Target<'_>,
+    request: &Request,
+    mut sinks: Sinks<'_>,
+    interrupt: &Interrupt,
+    mut recover: Option<Box<dyn FnOnce() -> Result<Credential, TurnError> + '_>>,
+) -> Result<Reply, TurnError> {
     if let Access::Codex(credential, _) = target.access {
         let token = credential.secret();
         if token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_graphic()) {

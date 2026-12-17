@@ -1023,27 +1023,227 @@ fn a_codex_401_service_restriction_gets_no_recovery() {
     }
 }
 
-#[cfg(windows)]
 #[test]
-fn codex_401_recovery() {
+fn codex_interrupt_discards_state_during_recovery_and_before_dispatch() {
+    use crate::application::chat::Provider;
+
+    let grant = json!({"plan_provider":"openai","access_token":TOKEN});
+    let key = Credential::oauth(grant, None)
+        .unwrap()
+        .with_access_token(TOKEN.into());
+    for before_dispatch in [false, true] {
+        let turn = Arc::new(RequestTurn::new("one".into()));
+        let stop = Interrupt::default().for_turn(Some(turn.clone()));
+        let first = CodexIdentity::for_request(&request(), &turn, &key);
+        turn.remember_state(&first.turn_id, "previous");
+        let result = if before_dispatch {
+            stop.set();
+            super::super::OpenAi::new(|_| None).stream(
+                &request(),
+                &key,
+                &mut |_| {},
+                &mut |_| {},
+                &stop,
+            )
+        } else {
+            let (endpoint, worker) = mock(vec![("401 Unauthorized", "{}".into())]);
+            let result = send_with_recovery(
+                Target {
+                    endpoint: &endpoint,
+                    access: Access::Codex(&key, None),
+                },
+                &request(),
+                Sinks {
+                    delta: &mut |_| panic!("unexpected resend"),
+                    event: &mut |_| {},
+                },
+                &stop,
+                Some(Box::new(|| Err(TurnError::Interrupted))),
+            );
+            assert_eq!(worker.join().unwrap().len(), 1);
+            result
+        };
+        assert!(matches!(result, Err(TurnError::Interrupted)));
+        let next = CodexIdentity::for_request(&request(), &turn, &key);
+        assert_ne!(first.turn_id, next.turn_id);
+        assert!(next.turn_state.is_none());
+    }
+}
+
+#[cfg(windows)]
+fn codex_store(
+    name: &str,
+    expiry: u64,
+) -> (
+    crate::adapters::output::profile::tests::Scratch,
+    crate::adapters::output::credentials::Protected,
+    Credential,
+) {
     use crate::adapters::output::{
         credentials::{Change, Dpapi, Protected},
-        enrollment::{tests::codex_rotation, GrantError},
         profile::tests::Scratch,
     };
-    let scratch = Scratch::new("codex-recovery");
+    let scratch = Scratch::new(name);
     let mut store = Protected::at(Some(scratch.0.join("synthetic.json")), Dpapi);
     let grant = json!({
         "plan_provider":"openai","chatgpt_account_id":"acct-1",
         "client_id":"app_EMoamEEZ73f0CkXaXp7hrann","scope":"openid profile email offline_access",
-        "access_token":TOKEN,"refresh_token":"synthetic-refresh","expires_at":u64::MAX
+        "access_token":TOKEN,"refresh_token":"synthetic-refresh","expires_at":expiry
     });
     let original = Credential::oauth(grant, None).unwrap();
     store
         .change("openai", Change::Add("one", &original, false))
         .unwrap();
-    let stop = Interrupt::default();
     let saved = store.named("openai", "one").unwrap();
+    (scratch, store, saved)
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_escape_while_waiting_for_the_refresh_lock() {
+    let (scratch, store, saved) = codex_store("codex-locked", u64::MAX);
+    let stop = Interrupt::default();
+    let key = store.subscription_key("openai", &saved, &stop).unwrap();
+    let id = key.account_id.as_deref().unwrap();
+    let guard = std::fs::File::create(scratch.0.join(format!("refresh-{id}.lock"))).unwrap();
+    guard.lock().unwrap();
+    let escape = stop.clone();
+    let (done, wait) = std::sync::mpsc::channel();
+    let worker = thread::spawn(move || {
+        let result = super::super::recover_codex(&store, &key, &stop, |_| panic!("locked"));
+        done.send(result).unwrap();
+    });
+    assert!(matches!(
+        wait.recv_timeout(Duration::from_millis(100)),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+    ));
+    escape.set();
+    let result = wait.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(matches!(result, Err(TurnError::Interrupted)));
+    drop(guard);
+    worker.join().unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_recovery_compares_only_the_refused_access_token() {
+    for change in [
+        None,
+        Some("expires_at"),
+        Some("refresh_token"),
+        Some("access_token"),
+    ] {
+        let (_scratch, store, saved) = codex_store("codex-refused-token", u64::MAX);
+        let stop = Interrupt::default();
+        let key = store.subscription_key("openai", &saved, &stop).unwrap();
+        if let Some(field) = change {
+            store
+                .update_authorization("openai", &saved, |grant| {
+                    grant.insert(field.into(), json!("changed"));
+                })
+                .unwrap();
+        }
+        let result = super::super::recover_codex(&store, &key, &stop, |grant| {
+            assert_ne!(change, Some("access_token"));
+            let mut rotated = grant.clone();
+            rotated["access_token"] = json!("rotated");
+            Ok(rotated)
+        })
+        .unwrap();
+        let expected = if change == Some("access_token") {
+            "changed"
+        } else {
+            "rotated"
+        };
+        assert_eq!(result.secret(), expected);
+        assert_eq!(result.account_id, saved.account_id);
+        assert_eq!(result.revision, saved.revision);
+        assert_eq!(result.account_label, saved.account_label);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_recovery_uses_the_new_revision_of_the_same_account() {
+    use crate::adapters::output::credentials::Change;
+
+    let (_scratch, mut store, saved) = codex_store("codex-replaced", u64::MAX);
+    let stop = Interrupt::default();
+    let mut key = store.subscription_key("openai", &saved, &stop).unwrap();
+    key.combo = true;
+    let turn = RequestTurn::new("one".into());
+    let first = CodexIdentity::for_request(&request(), &turn, &key);
+    turn.remember_state(&first.turn_id, "old");
+    let mut grant = saved.authorization.as_deref().unwrap().clone();
+    grant["access_token"] = json!("signed-in-again");
+    let replacement = Credential::oauth(grant, None).unwrap();
+    store
+        .change("openai", Change::Add("one", &replacement, true))
+        .unwrap();
+    let current = store.named("openai", "one").unwrap();
+    let rejected = super::super::recover_codex(&store, &key, &stop, |_| panic!("new token"));
+    let fresh = rejected.unwrap();
+    assert_eq!(fresh.secret(), "signed-in-again");
+    assert!(fresh.combo);
+    assert_eq!(fresh.account_id, current.account_id);
+    assert_eq!(fresh.account_label, current.account_label);
+    assert_ne!(fresh.revision, saved.revision);
+    assert_eq!(fresh.revision, current.revision);
+    let next = CodexIdentity::for_request(&request(), &turn, &fresh);
+    assert_ne!(first.turn_id, next.turn_id);
+    assert!(next.turn_state.is_none());
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_proactive_refresh_then_one_recovery_and_one_resend() {
+    use crate::adapters::output::enrollment::tests::{codex_proactive, codex_rotation};
+
+    let (_scratch, store, saved) = codex_store("codex-twice", 1);
+    let stop = Interrupt::default();
+    let key = store
+        .oauth_key_with("openai", &saved, None, &stop, codex_proactive)
+        .unwrap();
+    let unauthorized = ("401 Unauthorized", "{}".to_owned());
+    let (endpoint, worker) = mock(vec![unauthorized.clone(), unauthorized]);
+    let mut resends = 0;
+    let result = send_with_recovery(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        Sinks {
+            delta: &mut |part| resends += usize::from(matches!(part, Delta::Resent)),
+            event: &mut |_| {},
+        },
+        &stop,
+        Some(Box::new(|| {
+            super::super::recover_codex(&store, &key, &stop, |grant| {
+                assert_eq!(grant["refresh_token"], "first-rotation");
+                codex_rotation(grant, || {})
+            })
+        })),
+    );
+    assert!(matches!(result, Err(TurnError::Answered(a)) if a.status == 401 && a.account_refused));
+    assert_eq!(resends, 1);
+    let records = worker.join().unwrap();
+    assert_eq!(records.len(), 2);
+    assert!(records[0]
+        .head
+        .contains("Authorization: Bearer synthetic-first\r\n"));
+    assert!(records[1]
+        .head
+        .contains("Authorization: Bearer synthetic-renewed\r\n"));
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_401_recovery() {
+    use crate::adapters::output::enrollment::{tests::codex_rotation, GrantError};
+
+    let (_scratch, store, saved) = codex_store("codex-recovery", u64::MAX);
+    let stop = Interrupt::default();
     let key = store.plan_key("openai", &saved, &stop).unwrap();
     let unauthorized = ("401 Unauthorized", "{}".to_owned());
     let (endpoint, worker) = mock(vec![unauthorized.clone()]);
