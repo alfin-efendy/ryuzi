@@ -1,6 +1,6 @@
 # 0029. Clear a ticket on its own prerequisites, not on its milestone's Status
 
-- Status: superseded by 0070
+- Status: superseded by 0073
 - Date: 2026-12-07
 - Decided by: under owner delegation, as an owner ruling
 - Kind: process, delivery process. It changes no product behavior, so it is neither parity nor a deliberate difference.
@@ -8,7 +8,7 @@
 - Spec: product-parity/D27
 - Amends: none
 - Amended by: none
-- Superseded by: 0070
+- Superseded by: 0073
 
 ## Context
 

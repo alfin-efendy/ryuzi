@@ -296,7 +296,7 @@ fn substitute_arguments(body: &str, args: &str) -> String {
 fn command(name: String, text: &str, origin: Origin) -> Command {
     let text = text.replace("\r\n", "\n");
     let front = front_matter::parse(&text);
-    let description = match front.get("description") {
+    let description = match front.get("description").filter(|text| !text.is_empty()) {
         Some(description) => description.to_owned(),
         None => front
             .body

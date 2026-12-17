@@ -3,7 +3,9 @@
 //! line, each written at once (fixtures/print/stream-json-two-deltas.json,
 //! stream-json-thinking-and-tool.json and stream-json-input.json), the task records of a
 //! background command's start, stop and end (fixtures/background/bg-start-1-print.json,
-//! bk-stop-print.json); and the user records stream-json input reads.
+//! bk-stop-print.json) and of a background sub-agent's launch and end
+//! (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent); and the user
+//! records stream-json input reads.
 
 use std::cell::RefCell;
 use std::env;
@@ -13,9 +15,8 @@ use std::time::Instant;
 use serde_json::{json, Value};
 
 use super::{
-    cli, fail, failure, failure_usage, is_unanswered, json_line, model_counts, model_usage, ms,
-    object, run_id, string, subagent_stats, uuid_v4, Configured, End, Failure, Spending, Turn,
-    INTERRUPTED,
+    cli, fail, failure, failure_usage, is_unanswered, json_line, model_counts, ms, object, run_id,
+    string, subagent_stats, uuid_v4, Configured, End, Failure, Spending, Turn, INTERRUPTED,
 };
 use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::{mcp, process};
@@ -24,7 +25,7 @@ use crate::application::hooks::{Hook, Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
 use crate::application::tools::{
-    self, bash, Actions, Background, Effects, Notification, Report, Step,
+    self, agent, bash, monitor, Actions, Background, Effects, Notification, Report, Step, Told,
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
@@ -33,9 +34,11 @@ use crate::domain::plugin::Inventory;
 use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError, Usage};
 
 /// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
-/// the plugins it loaded and those that failed, the results written so far with their usage, the
-/// run ID each background command its task records named has, the background commands whose
-/// start they told, and those whose end they told.
+/// the plugins it loaded and those that failed, the results written or held so far with their
+/// usage, the usage since the last result written, the results held back and whether the run
+/// holds any, the run ID each background task its task records named has, the background tasks
+/// whose start they told, those whose end they told, and the Model ID of the reply whose blocks
+/// were written last.
 pub struct Records {
     mcp_tools: Vec<(String, String, String)>,
     session: String,
@@ -46,9 +49,13 @@ pub struct Records {
     plugin_errors: Option<String>,
     results: usize,
     totals: Vec<(ModelRef, Usage)>,
+    since: Vec<(ModelRef, Usage)>,
+    held: Vec<Vec<(&'static str, String)>>,
+    holds: bool,
     runs: RefCell<Vec<(String, String)>>,
     began: RefCell<Vec<Background>>,
     ended: RefCell<Vec<String>>,
+    answering: RefCell<String>,
 }
 
 impl Records {
@@ -67,10 +74,24 @@ impl Records {
             plugin_errors,
             results: 0,
             totals: Vec::new(),
+            since: Vec::new(),
+            held: Vec::new(),
+            holds: false,
             runs: RefCell::default(),
             began: RefCell::default(),
             ended: RefCell::default(),
+            answering: RefCell::default(),
         }
+    }
+
+    /// The records of a run that waits for its notification Turns: the result of a Turn is held
+    /// back while the notification Turn of a sub-agent it launched in the background is still
+    /// to run, and written immediately before the next result that is not held
+    /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent: both
+    /// results at the end; chunk-jweyq8hm.js, `heldBackResults`).
+    pub fn holding(mut self) -> Records {
+        self.holds = true;
+        self
     }
 
     /// Writes system/init, with the names of the tools `actions` offers, the permission mode and
@@ -219,15 +240,21 @@ impl Records {
             Some(&mut |ended| self.ended(ended)),
             notified.is_none(),
         );
-        // The origin names the run of the task whose end started the Turn
+        // The origin names the run of the task whose end started the Turn, a background
+        // command's or a background sub-agent's
         // (fixtures/background/bg-start-1-print.json, resultRecords[1].origin). A sub-agent's
-        // command has no task records, so its Turn's result has none, as before it had them.
+        // command has no task records, so its Turn's result has none, as before it had them. A
+        // monitor's event, and the notice of its stop, name no run
+        // (fixtures/background/bg-monitor-print.json, resultRecords).
         let origin = notified.filter(|notified| !notified.agent).map(|notified| {
-            object(&[
-                ("kind", string("task-notification")),
-                ("producer", string("session-task")),
-                ("runId", string(&self.run_id(&notified.ended.task.id))),
-            ])
+            let run = (notified.told == Told::Ended)
+                .then(|| ("runId", string(&self.run_id(&notified.ended.task.id))));
+            let members = [
+                Some(("kind", string("task-notification"))),
+                Some(("producer", string("session-task"))),
+                run,
+            ];
+            object(&members.into_iter().flatten().collect::<Vec<_>>())
         });
         let (usage, ended, denied, end) = match &outcome {
             Ok(turn) => (
@@ -249,10 +276,15 @@ impl Records {
                 End::Completed(0),
             ),
             Err(error) if is_unanswered(error) => {
-                return Err(self.failed(error, started, actions, origin))
+                return Err(self.failed(error, started, (actions, &*spending), origin))
             }
-            Err(TurnError::Interrupted) => return Err(self.interrupted(started, actions, origin)),
-            Err(error) => return Err(fail(error)),
+            Err(TurnError::Interrupted) => {
+                return Err(self.interrupted(started, (actions, &*spending), origin))
+            }
+            Err(error) => {
+                self.release(spending, &actions.agents.stats);
+                return Err(fail(error));
+            }
         };
         if let Err(error) = &outcome {
             self.synthetic(error);
@@ -262,9 +294,13 @@ impl Records {
         }
         self.ended_now(actions);
         let model = &run.model;
+        match &outcome {
+            Ok(turn) => self.count(model, &turn.spent()),
+            Err(_) => self.count(model, usage),
+        }
         let turn = Turn {
             stats: actions.agents.stats.clone(),
-            model_usage: self.accumulate(model, usage, spending),
+            model_usage: by_model(&self.totals, spending),
             total: spending.total,
             session: &self.session,
             usage,
@@ -273,23 +309,17 @@ impl Records {
             started,
             denials: denied,
         };
-        let mut members = turn.result(
+        let members = turn.result(
             ended.as_ref().map(|reply| *reply).map_err(String::as_str),
             end,
         );
-        members.extend([
-            (
-                "model_usage_since_last_result",
-                model_usage(
-                    &model.id,
-                    &model.provider,
-                    usage,
-                    spending.cost(&model.provider, &model.id, usage),
-                ),
-            ),
-            ("written_at", string(&now())),
-        ]);
-        write(&object(&members));
+        let completed = outcome.is_ok() && matches!(end, End::Completed(_));
+        if self.holds && completed && actions.awaits_agent_turn() {
+            self.held.push(members);
+        } else {
+            self.release(spending, &actions.agents.stats);
+            self.write_result(members, spending);
+        }
         self.results += 1;
         if outcome.is_err() || matches!(end, End::MaxTurns(_) | End::Budget(_)) {
             Err(ExitCode::FAILURE)
@@ -298,29 +328,47 @@ impl Records {
         }
     }
 
-    /// A queued prompt starts on the main Model even if the previous Turn fell back.
-    /// Keep each answering Model's counts in order of first use.
-    fn accumulate(&mut self, model: &ModelRef, usage: &Usage, spending: &Spending) -> String {
-        match self.totals.iter_mut().find(|(key, _)| key == model) {
-            Some((_, total)) => *total = std::mem::take(total) + usage.clone(),
-            None => self.totals.push((model.clone(), usage.clone())),
+    /// Adds what a Turn spent, `usage`, to the run's totals and to the usage since the last
+    /// result written. A queued prompt starts on the main Model even if the previous Turn fell
+    /// back. Keep each answering Model's counts in order of first use.
+    fn count(&mut self, model: &ModelRef, usage: &Usage) {
+        for totals in [&mut self.totals, &mut self.since] {
+            match totals.iter_mut().find(|(key, _)| key == model) {
+                Some((_, total)) => *total = std::mem::take(total) + usage.clone(),
+                None => totals.push((model.clone(), usage.clone())),
+            }
         }
-        let entries: Vec<_> = self
-            .totals
-            .iter()
-            .map(|(model, total)| {
-                (
-                    model.id.as_str(),
-                    model_counts(
-                        &model.id,
-                        &model.provider,
-                        total,
-                        spending.cost(&model.provider, &model.id, total),
-                    ),
-                )
-            })
-            .collect();
-        object(&entries)
+    }
+
+    /// Writes the result `members`, with the usage since the last result written, which starts
+    /// anew: a result written right after another has none
+    /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent, the
+    /// second result).
+    fn write_result(&mut self, mut members: Vec<(&'static str, String)>, spending: &Spending) {
+        let since = std::mem::take(&mut self.since);
+        members.extend([
+            ("model_usage_since_last_result", by_model(&since, spending)),
+            ("written_at", string(&now())),
+        ]);
+        write(&object(&members));
+    }
+
+    /// Writes the results held back, in order: before a result that is not held, and at the
+    /// latest when the run ends. Each keeps what belongs to its Turn, its own usage and denials
+    /// among it, and takes as it is written the run's usage by Model, the run's cost and the
+    /// sub-agents' statistics `stats` (chunk-jweyq8hm.js, `WDr`).
+    pub(super) fn release(&mut self, spending: &Spending, stats: &agent::Stats) {
+        for mut members in std::mem::take(&mut self.held) {
+            for (name, value) in &mut members {
+                match *name {
+                    "total_cost_usd" => *value = spending.total.to_string(),
+                    "modelUsage" => *value = by_model(&self.totals, spending),
+                    "subagent_stats" => *value = subagent_stats(stats),
+                    _ => {}
+                }
+            }
+            self.write_result(members, spending);
+        }
     }
 
     /// Writes the records of a background command a TaskStop call ended, before that call's user
@@ -335,63 +383,119 @@ impl Records {
     /// Writes the records of a background command that ended by itself, once, when its end is
     /// taken up: as a stop's, with its status, completed or failed, in both, and its
     /// notification's summary (fixtures/background/bg-start-1-print.json, taskRecords 6 to 8). A
-    /// sub-agent's command has none, as its start has none.
+    /// sub-agent's command has none, as its start has none. A monitor's event has none either,
+    /// since the monitor still runs (fixtures/background/bg-monitor-print.json, taskRecords),
+    /// and a monitor Ryuzi stopped has a stop's. A background sub-agent's end has its own, when
+    /// it ended.
     pub(super) fn ended(&self, notification: &Notification) {
         let task = &notification.ended.task.id;
-        if notification.agent || self.ended.borrow().contains(task) {
+        if notification.agent
+            || notification.told == Told::Event
+            || self.ended.borrow().contains(task)
+        {
             return;
         }
         self.ended.borrow_mut().push(task.clone());
-        let status = bash::status(notification.code);
-        let summary = &notification.summary;
-        self.task_ended(&notification.ended, (status, status), summary);
+        let status = match notification.told {
+            Told::Expired => ("killed", "stopped"),
+            _ => (
+                bash::status(notification.code),
+                bash::status(notification.code),
+            ),
+        };
+        self.task_ended(&notification.ended, status, &notification.summary);
     }
 
     /// Writes the records of a background command's end: the task's change to the status
     /// `updated`, its notification with the status `notified` and `summary`, and the background
-    /// commands still running.
+    /// tasks still running. A background sub-agent's notification has its final message as the
+    /// summary, marked as a report, and its usage
+    /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent, records
+    /// 12 to 14); one that failed has the reason as the error of its change, as the summary and
+    /// as its failure's message, and no usage (the comparator's failure also has details,
+    /// which Ryuzi has no source for).
     fn task_ended(&self, ended: &Background, (updated, notified): (&str, &str), summary: &str) {
         let now = process::now_ms();
         let task = &ended.task.id;
         let run = self.run_id(task);
-        let patch = json!({"status":updated,"end_time":now});
+        let mut patch = json!({"status":updated,"end_time":now});
+        let mut notification = json!({"type":"system","subtype":"task_notification",
+            "task_id":task,"run_id":run,"tool_use_id":ended.call,"status":notified,
+            "output_file":ended.task.file.display().to_string()});
+        let launched = ended.launched.as_ref();
+        match launched.and_then(|launched| launched.end.as_ref()) {
+            Some(Ok(report)) => {
+                notification["summary"] = json!(report.text);
+                notification["summary_is_report"] = json!(true);
+                notification["usage"] = json!({"total_tokens":report.tokens,
+                    "tool_uses":report.tool_uses,"duration_ms":report.duration_ms});
+            }
+            Some(Err(reason)) => {
+                patch["error"] = json!(reason);
+                notification["summary"] = json!(reason);
+                notification["failure"] = json!({"message":reason});
+            }
+            None => {
+                notification["summary"] = json!(summary);
+                notification["duration_ms"] = json!(elapsed(&ended.shell));
+            }
+        }
         let record = json!({"type":"system","subtype":"task_updated","task_id":task,
             "run_id":run,"patch":patch});
         system(record, &self.session);
-        let record = json!({"type":"system","subtype":"task_notification","task_id":task,
-            "run_id":run,"tool_use_id":ended.call,"status":notified,
-            "output_file":ended.task.file.display().to_string(),
-            "summary":summary,"duration_ms":elapsed(&ended.shell)});
-        system(record, &self.session);
+        system(notification, &self.session);
         self.tasks_changed(&ended.running, now);
     }
 
     /// Writes the records of a background command the main conversation's Bash call started,
-    /// before that call's user record: the background commands running with it, then its start
-    /// (fixtures/background/bg-start-1-print.json, taskRecords 3 and 4).
+    /// before that call's user record: the background tasks running with it, then its start
+    /// (fixtures/background/bg-start-1-print.json, taskRecords 3 and 4). A sub-agent the main
+    /// conversation's Agent call launched in the background has them too, with its type and its
+    /// prompt (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent,
+    /// records 7 and 8).
     fn began(&self, began: &Background) {
         self.began.borrow_mut().push(began.clone());
         self.tasks_changed(&began.running, process::now_ms());
         let task = &began.task.id;
-        let record = json!({"type":"system","subtype":"task_started","task_id":task,
+        let mut record = json!({"type":"system","subtype":"task_started","task_id":task,
             "run_id":self.run_id(task),"tool_use_id":began.call,
-            "description":began.shell.description,"is_backgrounded":true,
-            "task_type":"local_bash"});
+            "description":began.shell.description});
+        match &began.launched {
+            Some(launched) => {
+                record["subagent_type"] = json!(launched.kind);
+                record["is_backgrounded"] = json!(true);
+                record["spawn_depth"] = json!(1);
+                record["task_type"] = json!("local_agent");
+                record["prompt"] = json!(launched.prompt);
+            }
+            None => {
+                record["is_backgrounded"] = json!(true);
+                record["task_type"] = json!("local_bash");
+            }
+        }
         system(record, &self.session);
     }
 
-    /// Writes system/background_tasks_changed with the background commands `running` at `now`
-    /// whose start a task_started record told: a sub-agent's command, which has no task records,
-    /// is in none of these lists.
+    /// Writes system/background_tasks_changed with the background tasks `running` at `now`
+    /// whose start a task_started record told, a sub-agent with its type: a sub-agent's command,
+    /// which has no task records, is in none of these lists.
     fn tasks_changed(&self, running: &[tools::RunningShell], now: u64) {
         let began = self.began.borrow();
         let tasks: Vec<Value> = running
             .iter()
-            .filter(|shell| began.iter().any(|began| began.task.id == shell.id))
-            .map(|shell| {
-                json!({"task_id":shell.id,"run_id":self.run_id(&shell.id),
-                    "task_type":"local_bash","description":shell.description,
-                    "start_time":now.saturating_sub(elapsed(shell))})
+            .filter_map(|shell| {
+                let began = began.iter().find(|began| began.task.id == shell.id)?;
+                let mut task = json!({"task_id":shell.id,"run_id":self.run_id(&shell.id)});
+                match &began.launched {
+                    Some(launched) => {
+                        task["task_type"] = json!("local_agent");
+                        task["subagent_type"] = json!(launched.kind);
+                    }
+                    None => task["task_type"] = json!("local_bash"),
+                }
+                task["description"] = json!(shell.description);
+                task["start_time"] = json!(now.saturating_sub(elapsed(shell)));
+                Some(task)
             })
             .collect();
         let changed = json!({"type":"system","subtype":"background_tasks_changed","tasks":tasks});
@@ -492,17 +596,31 @@ impl Records {
                             .map_or_else(|| string(&result.content), |used| used.to_string())
                     }
                     // So is a start's (fixtures/background/background-task-read-print.json,
-                    // bs-read-running, stdout taskRecords[2]).
+                    // bs-read-running, stdout taskRecords[2]), and a background sub-agent's
+                    // launch, which names the Model the Turn's requests go to: the one that
+                    // answered with the call, which a fallback or a Combo makes another than
+                    // the run's.
                     None => match self.began.borrow().iter().find(|b| b.call == call.id) {
                         Some(began) => {
-                            let task = &began.task;
-                            bash::background_record(&task.id, &task.file, &began.shell.command)
-                                .to_string()
+                            let answering = self.answering.borrow();
+                            let model = match answering.as_str() {
+                                "" => self.model.as_str(),
+                                answering => answering,
+                            };
+                            tools::start_record(call, began, model).to_string()
                         }
                         None => string(&result.content),
                     },
                 };
-                (used, entry(("permission_decision", decision(*grant))))
+                // A monitor no rule of its own allows runs by Bash's decision for its command,
+                // which the comparator reports as the configuration's `subcommandResults`.
+                let decision = match grant {
+                    Grant::Workspace if call.name == monitor::SPEC.name => {
+                        accepted("config", "subcommandResults")
+                    }
+                    grant => decision(*grant),
+                };
+                (used, entry(("permission_decision", decision)))
             }
             Report::Fetched { grant, .. } | Report::Searched { grant, .. } => (
                 string(&result.content),
@@ -607,6 +725,7 @@ impl Records {
     /// has none (fixtures/print/no-content-block-follow-up.json, whitespace-only-text-sj).
     /// request_id is there only when the response named its request, as on the comparator.
     fn part(&self, part: &Part, aborted: bool) {
+        part.model.clone_into(&mut self.answering.borrow_mut());
         let (content, extra) = match &part.block {
             Block::Text(text) if is_blank(text) => return,
             Block::Text(text) => (
@@ -747,16 +866,18 @@ impl Records {
 
     /// Writes the records of a Turn that failed before any response content: the synthetic
     /// assistant record with the comparator's message, the records of the ends taken up by then,
-    /// and the error result, with the `origin` of a notification Turn; the run fails.
+    /// the results held back, and the error result, with the `origin` of a notification Turn;
+    /// the run fails.
     fn failed<E: Effects>(
         &mut self,
         error: &TurnError,
         started: Instant,
-        actions: &mut Actions<E>,
+        (actions, spending): (&mut Actions<E>, &Spending),
         origin: Option<String>,
     ) -> ExitCode {
         self.synthetic(error);
         self.ended_now(actions);
+        self.release(spending, &actions.agents.stats);
         let mut members = Failure::new(error, started).result(&self.session, self.results);
         with_origin(&mut members, origin);
         members.extend([
@@ -771,16 +892,17 @@ impl Records {
     /// Writes the records of a Turn the user interrupted before any reply content: the user
     /// record that says so, the records of the ends taken up by then and the error result, in the
     /// order and with the values of fixtures/print/interrupt-before-first-event.json and
-    /// interrupt-during-retry-wait.json, with the `origin` of a notification Turn; the run
-    /// succeeds.
+    /// interrupt-during-retry-wait.json, with the `origin` of a notification Turn and after the
+    /// results held back; the run succeeds.
     fn interrupted<E: Effects>(
         &mut self,
         started: Instant,
-        actions: &mut Actions<E>,
+        (actions, spending): (&mut Actions<E>, &Spending),
         origin: Option<String>,
     ) -> ExitCode {
         self.interruption(INTERRUPTED);
         self.ended_now(actions);
+        self.release(spending, &actions.agents.stats);
         let zero = || "0".to_owned();
         let diagnostic = "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null";
         let mut members = vec![
@@ -883,6 +1005,25 @@ impl Records {
     }
 }
 
+/// The usage `totals` by answering Model, in order of first use, priced as `spending` prices it.
+fn by_model(totals: &[(ModelRef, Usage)], spending: &Spending) -> String {
+    let entries: Vec<_> = totals
+        .iter()
+        .map(|(model, total)| {
+            (
+                model.id.as_str(),
+                model_counts(
+                    &model.id,
+                    &model.provider,
+                    total,
+                    spending.cost(&model.provider, &model.id, total),
+                ),
+            )
+        })
+        .collect();
+    object(&entries)
+}
+
 /// Gives the error result `members` of a notification Turn that failed or was interrupted its
 /// `origin`, after fast_mode_disabled_reason. No recording shows such a Turn: the form follows
 /// Ryuzi's other results of a notification Turn (a point to measure).
@@ -910,6 +1051,12 @@ fn decision(grant: Grant) -> String {
         Grant::Rule(Source::Session) => ("user_temporary", "rule"),
         Grant::Mode | Grant::PlanFile | Grant::Workspace => ("config", "mode"),
     };
+    accepted(source, reason)
+}
+
+/// The permission decision of a call that ran, allowed by `source` for a reason of the type
+/// `reason`.
+fn accepted(source: &str, reason: &str) -> String {
     object(&[
         ("decision", string("accept")),
         ("source", string(source)),
@@ -1100,12 +1247,9 @@ fn hook_writer<'a>(
     move |progress| {
         let session = session.as_ref();
         let subtype = match progress {
-            Progress::InvalidMatcher(event, matcher) => {
-                return cli::report(format_args!(
-                    "A {event} hook was not run: Ryuzi cannot test its matcher \"{matcher}\" (it is not a string, or it uses look-around or a back-reference)."
-                ));
+            Progress::InvalidMatcher(..) | Progress::NoShell => {
+                return cli::report(progress.not_run().unwrap_or_default());
             }
-            Progress::NoShell => return cli::report("Hooks were not run: Git Bash was not found."),
             _ if output != cli::OutputFormat::StreamJson => return,
             Progress::Notice(message) => {
                 return system(

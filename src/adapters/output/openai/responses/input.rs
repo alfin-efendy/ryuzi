@@ -280,14 +280,7 @@ pub(super) fn body(
     body["input"] = json!(input);
     if let Some(identity) = identity {
         body["prompt_cache_key"] = json!(identity.session_id);
-        body["client_metadata"] = json!({
-            "x-codex-installation-id": identity.installation_id,
-            "session_id": identity.session_id,
-            "thread_id": identity.thread_id,
-            "turn_id": identity.turn_id,
-            "x-codex-window-id": identity.window_id,
-            "x-codex-turn-metadata": identity.turn_metadata(),
-        });
+        body["client_metadata"] = identity.client_metadata();
     }
     Ok(body.to_string())
 }

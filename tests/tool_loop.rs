@@ -839,6 +839,7 @@ fn tool_search_disabled() {
                 "Edit",
                 "Glob",
                 "Grep",
+                "Monitor",
                 "NotebookEdit",
                 "Read",
                 // fixtures/extensions/skill-tool-print.json offers Skill eagerly.
@@ -876,6 +877,7 @@ fn tool_search_disabled_for_a_model_without_it() {
         "Edit",
         "Glob",
         "Grep",
+        "Monitor",
         "NotebookEdit",
         "Read",
         "Skill",
@@ -901,7 +903,7 @@ fn tool_search_disabled_for_a_model_without_it() {
     let definitions = &fixture["cases"][1]["observed"]["definitions"];
     for body in run.bodies() {
         assert!(!body["messages"].to_text().contains("via ToolSearch"));
-        for tool in body["tools"].array()[8..13]
+        for tool in body["tools"].array()[9..14]
             .iter()
             .filter(|tool| tool["name"].str() != "TaskStop")
         {
@@ -9404,7 +9406,8 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
     fn a_sub_agents_background_command_has_no_task_records() {
         let mut setup = setup(&Json::parse(r#"{"allow":["Bash"]}"#));
         await_log(&mut setup);
-        let agent = r#"{"description":"Start it","prompt":"Start the command."}"#;
+        let agent =
+            r#"{"description":"Start it","prompt":"Start the command.","run_in_background":false}"#;
         let child = in_background("bash await-log.sh request 5 && echo CHILD", "CHILD");
         let main = in_background("bash await-log.sh request 5 && echo MAIN", "MAIN");
         let run = ToolRun::new(&STREAM_JSON, &setup, |_| {

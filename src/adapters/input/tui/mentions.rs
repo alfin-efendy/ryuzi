@@ -137,7 +137,9 @@ pub fn row(suggestion: &Suggestion, longest: usize, width: usize) -> String {
             let label = agent.label();
             let own = cells(&label);
             let held = own.max(longest.min(width * LABEL_SHARE.0 / LABEL_SHARE.1));
-            let room = width.saturating_sub(PATH_MARGIN + held + 3);
+            // descriptions-wide-120x40.json: the description also stops at 60
+            // terminal cells, even when fewer than 60 characters fit.
+            let room = width.saturating_sub(PATH_MARGIN + held + 3).min(60);
             let gap = " ".repeat(held - own + 3);
             format!("* {label}{gap}{}", view::cut(&agent.description, room))
         }

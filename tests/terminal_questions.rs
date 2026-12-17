@@ -42,6 +42,103 @@ fn question_three_questions() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_edit_ctrlg() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../fixtures/authorization/ask-user-question-edit-ctrlg-120x40.json"
+    ))
+    .unwrap();
+    for case in data["cases"].as_array().unwrap() {
+        let probe = Probe::new();
+        let ws = probe.dir(r"home\ws");
+        probe.seed_profile(&[&ws]);
+        let root = probe.dir("mock");
+        let script = root.join("question.sse");
+        let call = &case["scriptedReplies"][0]["toolUse"];
+        fs::write(
+            &script,
+            tool_use_script(
+                "msg_0",
+                call["id"].as_str().unwrap(),
+                "AskUserQuestion",
+                &call["input"].to_string(),
+            ),
+        )
+        .unwrap();
+        let mock = MockProvider::start_with(&root, &["--queue-events", script.to_str().unwrap()]);
+        let stub = probe.home.join("edstub.cmd");
+        fs::write(
+            &stub,
+            "@echo off\r\n>>\"%~dp0edit.log\" echo %CD%\r\n>>\"%~dp0edit.log\" echo %*\r\nexit /b 0\r\n",
+        )
+        .unwrap();
+        let before = &case["steps"][1];
+        let downs: Vec<_> = before["input"]["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k.as_str().unwrap())
+            .collect();
+        let focus = before["rows"]
+            .as_object()
+            .unwrap()
+            .values()
+            .filter_map(Value::as_str)
+            .find(|line| line.starts_with("❯ 3.") || line.starts_with("❯ 4."))
+            .unwrap();
+        let mut steps = vec![
+            wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+            text("prompt", "Ask me."),
+            keys("send", &["Enter"]),
+            wait_for("dialog", "❯ 1. Red"),
+            keys("down", &downs),
+            wait_for("before-ctrlg", focus),
+            keys("edit", &["Ctrl+G"]),
+            sleep("after-ctrlg", 2500),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(
+            &["--permission-mode", "default", "--model", "claude-opus-5-5"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("VISUAL", stub.display().to_string()),
+            ],
+        );
+        assert_eq!(cap.exit_code(), 0);
+        for i in 0..40 {
+            let prior = row(cap.screen("before-ctrlg"), i);
+            assert_eq!(row(cap.screen("after-ctrlg"), i), prior, "row {i}");
+            if i >= 6 {
+                let expected = before["rows"][i.to_string()]
+                    .as_str()
+                    .unwrap_or_default()
+                    .replace("{ruleFullWidth}", &"─".repeat(120))
+                    .replace("Python.exe", "Edstub.cmd");
+                assert_eq!(prior, expected, "row {i}");
+            }
+        }
+        assert_eq!(mock.finish().len(), 1);
+        let log = probe.home.join("edit.log");
+        if case["expect"]["editorCalls"].as_array().unwrap().is_empty() {
+            assert!(!log.exists());
+        } else {
+            let calls = fs::read_to_string(log).unwrap();
+            let mut lines = calls.lines();
+            assert_eq!(lines.next(), ws.to_str());
+            let file = std::path::Path::new(lines.next().unwrap().trim_matches('"'));
+            assert_eq!(file.parent(), Some(probe.temp.join("ryuzi").as_path()));
+            let name = file.file_name().unwrap().to_str().unwrap();
+            assert!(name.starts_with("ryuzi-prompt-") && name.ends_with(".md"));
+            assert!(!file.exists());
+            assert_eq!(lines.next(), None);
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn question_multi_followed_by_bash_still_asks() {
     let data: Value = serde_json::from_str(include_str!(
         "../fixtures/authorization/ask-user-question-three-questions-120x40.json"

@@ -78,5 +78,6 @@ For each reachable command, option or screen, record: family ID; mode/platform; 
 
 Start with a fresh offline profile, then expand to populated Sessions, permission states, optional integrations and authorized accounts. Reconcile visible entries against this register in each environment. No whole-product percentage or parity claim can be derived from the counts above.
 
-**Known differences recorded on 2026-12-17.** These entries record the differences from the comparator that this batch adds or closes. *Closed* marks an earlier open point that this batch settles as stated; the rows above point here.
+**Known differences recorded on 2026-12-17.** These entries record the differences from the comparator that the batches of 2026-12-17 add or close. *Closed* marks an earlier open point that a later batch settles as stated; the rows above point here.
 
+**Known differences recorded on 2026-12-18.** These entries record the differences from the comparator that the batches of 2026-12-18 add or close. *Closed* marks an earlier open point that a later batch settles as stated; the rows above point here.

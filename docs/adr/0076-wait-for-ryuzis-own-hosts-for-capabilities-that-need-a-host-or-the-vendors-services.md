@@ -1,4 +1,4 @@
-# 0073. Wait for Ryuzi's own hosts for capabilities that need a host or the vendor's hosted services
+# 0076. Wait for Ryuzi's own hosts for capabilities that need a host or the vendor's hosted services
 
 - Status: accepted
 - Date: 2026-12-18

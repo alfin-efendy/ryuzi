@@ -32,7 +32,7 @@ use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{Recorder, ToolRecord};
 use crate::application::tools::Notification;
 use crate::application::tools::{
-    agent, run_with_hooks, Actions, Answer, Cancel, Effects, RecordDetail, Step, TurnRequest,
+    agent, run_with_hooks, Actions, Answer, Cancel, Effects, RecordDetail, Step, Told, TurnRequest,
 };
 use crate::domain::action::ToolUse;
 use crate::domain::agent::Agent;
@@ -241,6 +241,7 @@ impl<P: FnOnce()> Configured<P> {
         let reminders = outgoing.request.context.reminders.len();
         let mut helper_error: Option<String> = None;
         let mut isolated_usage = Usage::default();
+        let mut apart_usage = Usage::default();
         // A Stop hook that blocks keeps the Turn going: the loop runs again over the history,
         // the Turn's messages and the hooks' reminder
         // (fixtures/extensions/stop-hook-print.json).
@@ -262,7 +263,15 @@ impl<P: FnOnce()> Configured<P> {
                         && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
                     let (wire, denials, ends) = match request {
                         TurnRequest::Conversation(wire, denials, ends) => (wire, denials, ends),
-                        TurnRequest::Isolated(request, agent) => {
+                        TurnRequest::Isolated(request, agent, apart) => {
+                            // A sub-agent launched in the background spends for the run, not for
+                            // the Turn that launched it
+                            // (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the
+                            // plugin's agent: 24 input tokens in the Turn's usage, 48 in the run's).
+                            let spent = match apart {
+                                true => &mut apart_usage,
+                                false => &mut isolated_usage,
+                            };
                             if let Some(error) = &helper_error {
                                 return Err(TurnError::Invalid(error.clone()));
                             }
@@ -287,16 +296,14 @@ impl<P: FnOnce()> Configured<P> {
                                         ..
                                     } = &error
                                     {
-                                        isolated_usage = std::mem::take(&mut isolated_usage)
-                                            + usage.as_ref().clone();
+                                        *spent = std::mem::take(spent) + usage.as_ref().clone();
                                     }
                                     return Err(TurnError::Failed(
                                         failure::reason(&error).into_owned(),
                                     ));
                                 }
                             };
-                            isolated_usage =
-                                std::mem::take(&mut isolated_usage) + reply.usage.clone();
+                            *spent = std::mem::take(spent) + reply.usage.clone();
                             let responder = self.chat.combo_model();
                             let provider = responder
                                 .as_ref()
@@ -560,11 +567,20 @@ impl<P: FnOnce()> Configured<P> {
             Ok((mut reply, end)) => {
                 self.chat.finish_with(messages.split_off(prompted));
                 reply.usage = isolated_usage + reply.usage;
+                // A budget that ran out in a sub-agent launched in the background ends the run
+                // as one that ran out in the Turn does.
+                let exhausted = spending.limit.filter(|limit| {
+                    helper_error == Some(format!("Error: Exceeded USD budget ({limit})"))
+                });
                 Ok(Printed {
                     stats,
                     reply,
+                    apart: apart_usage,
                     denials: denied,
-                    end,
+                    end: match exhausted {
+                        Some(limit) if !matches!(end, End::Interrupted) => End::Budget(limit),
+                        _ => end,
+                    },
                 })
             }
             Err(error) => {
@@ -588,6 +604,7 @@ impl<P: FnOnce()> Configured<P> {
                 Ok(Printed {
                     stats,
                     reply,
+                    apart: apart_usage,
                     denials: denied,
                     end,
                 })
@@ -641,11 +658,22 @@ fn dispatch(
     result
 }
 
+/// A Turn as print mode answers it: the reply with the usage of the Turn's own requests, those
+/// of its foreground sub-agents among them, and `apart` the usage of the sub-agents it launched
+/// in the background, which the run's totals count and the Turn's usage does not.
 struct Printed {
     stats: agent::Stats,
     reply: Reply,
+    apart: Usage,
     denials: Vec<ToolUse>,
     end: End,
+}
+
+impl Printed {
+    /// What the run spent on the Turn: its own usage and its background sub-agents'.
+    fn spent(&self) -> Usage {
+        self.reply.usage.clone() + self.apart.clone()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -863,7 +891,8 @@ pub fn run<P: FnOnce(), E: Effects>(
             actions.mode(),
             session.id.clone(),
             plugins,
-        );
+        )
+        .holding();
         records.init(&actions, run.key_source);
         let outcome = records.turn(
             &mut run,
@@ -882,6 +911,7 @@ pub fn run<P: FnOnce(), E: Effects>(
             options.output,
             outcome,
             |outcome| matches!(outcome, Ok(End::Completed(_))),
+            Actions::running,
             &mut |(run, actions, session), outgoing, notification, _| {
                 records.ended(notification);
                 records.init(actions, run.key_source);
@@ -896,6 +926,8 @@ pub fn run<P: FnOnce(), E: Effects>(
                 )
             },
         );
+        // A result still held when the wait ends, whatever ended it, is written now.
+        records.release(&spending, &actions.agents.stats);
         return match outcome {
             Ok(Ok(_)) => ExitCode::SUCCESS,
             Ok(Err(code)) | Err(code) => code,
@@ -933,16 +965,19 @@ pub fn run<P: FnOnce(), E: Effects>(
     // then is not measured).
     let mut earlier = Usage::default();
     let mut index = 0;
+    let mut told = Told::Ended;
     let outcome = notification_turns(
         (&mut run, &mut actions, &mut session),
         options.output,
         outcome,
         |outcome| matches!(outcome, Ok(turn) if matches!(turn.end, End::Completed(_))),
-        &mut |(run, actions, session), outgoing, _, previous| {
+        Actions::running,
+        &mut |(run, actions, session), outgoing, notification, previous| {
             if let Ok(turn) = &previous {
-                earlier = std::mem::take(&mut earlier) + turn.reply.usage.clone();
+                earlier = std::mem::take(&mut earlier) + turn.spent();
             }
             index += 1;
+            told = notification.told;
             print_turn(
                 run,
                 actions,
@@ -959,7 +994,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     };
     match outcome {
         Ok(turn) => {
-            let cost = spending.cost(&run.model.provider, &turn.reply.model, &turn.reply.usage);
+            let cost = spending.cost(&run.model.provider, &turn.reply.model, &turn.spent());
             let text = match (options.output, turn.end) {
                 (OutputFormat::Json, _) if index > 0 => json_line(&notification_result(
                     &turn,
@@ -967,7 +1002,7 @@ pub fn run<P: FnOnce(), E: Effects>(
                     &spending,
                     started,
                     &session.id,
-                    (index, &earlier),
+                    (index, &earlier, told),
                 )),
                 (OutputFormat::Json, _) => json_line(&result(
                     &turn,
@@ -1065,17 +1100,21 @@ type NotificationTurn<'a, P, E, T> =
 /// format: while a background command still runs, its end's notification is the prompt of the
 /// next Turn, recorded as a prompt and run by `turn` with the end and the last outcome, until none
 /// runs or Ctrl+C ends the wait (then the commands still running end with the run). Gives the last
-/// Turn's outcome, or the exit code of a prompt refused or not recorded.
+/// Turn's outcome, or the exit code of a prompt refused or not recorded. `awaited` says whether
+/// the wait goes on: while anything runs ([`Actions::running`]), or, between the Turns of
+/// stream-json input, only while a background sub-agent's end is still to be told
+/// ([`Actions::awaits_agent_turn`]).
 fn notification_turns<P: FnOnce(), E: Effects, T>(
     (run, actions, session): Running<'_, P, E>,
     output: OutputFormat,
     mut outcome: T,
     completed: impl Fn(&T) -> bool,
+    awaited: fn(&Actions<E>) -> bool,
     turn: &mut NotificationTurn<'_, P, E, T>,
 ) -> Result<T, ExitCode> {
     let interrupt = run.interrupt.clone();
     let interrupted = || interrupt.is_set();
-    while completed(&outcome) && actions.running() {
+    while completed(&outcome) && awaited(actions) {
         let Some(notification) = actions.notification(Some(&interrupted)) else {
             break;
         };
@@ -1269,7 +1308,12 @@ fn failure_usage() -> String {
 /// own, then the records queued behind it in one more Turn, each Turn's request carrying the
 /// Session's exchanges before it. A line that is not JSON ends the run before any Turn; no record
 /// at all ends it without output. The files a record's mentions name are attached before it as
-/// `attach` reads them, as for a prompt argument (measured 2026-12-14; ticket 30).
+/// `attach` reads them, as for a prompt argument (measured 2026-12-14; ticket 30). A sub-agent a
+/// Turn launched in the background has ended when that Turn has: its notification is the prompt
+/// of a Turn of its own right after it, before the next Turn of user records and before the run
+/// ends, and the launching Turn's result is held until then, as with a prompt argument
+/// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent; with
+/// stream-json input not measured). Background commands are not waited for here, as before.
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects>(
     prompts: Vec<String>,
@@ -1288,7 +1332,8 @@ fn answer_records<P: FnOnce(), E: Effects>(
         actions.mode(),
         session.id.clone(),
         plugins,
-    );
+    )
+    .holding();
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
         let mentioned = attach(&prompt);
@@ -1308,7 +1353,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
             Err(code) => return code,
         };
         records.init(&actions, run.key_source);
-        if let Err(code) = records.turn(
+        let outcome = records.turn(
             &mut run,
             outgoing,
             &mut spending,
@@ -1316,7 +1361,30 @@ fn answer_records<P: FnOnce(), E: Effects>(
             started,
             &mut session.recorder,
             None,
-        ) {
+        );
+        let outcome = notification_turns(
+            (&mut run, &mut actions, &mut session),
+            options.output,
+            outcome,
+            |outcome| matches!(outcome, Ok(End::Completed(_))),
+            Actions::awaits_agent_turn,
+            &mut |(run, actions, session), outgoing, notification, _| {
+                records.ended(notification);
+                records.init(actions, run.key_source);
+                records.turn(
+                    run,
+                    outgoing,
+                    &mut spending,
+                    actions,
+                    Instant::now(),
+                    &mut session.recorder,
+                    Some(notification),
+                )
+            },
+        );
+        // A result still held when the wait ends, whatever ended it, is written now.
+        records.release(&spending, &actions.agents.stats);
+        if let Ok(Err(code)) | Err(code) = outcome {
             return code;
         }
     }
@@ -1627,7 +1695,7 @@ fn result(
         stats: turn.stats.clone(),
         session,
         usage: &reply.usage,
-        model_usage: model_usage(&reply.model, provider, &reply.usage, cost),
+        model_usage: model_usage(&reply.model, provider, &turn.spent(), cost),
         total: cost.unwrap_or_default(),
         index: 0,
         started,
@@ -1639,18 +1707,18 @@ fn result(
 
 /// The result of a Turn a background command's notification started after `earlier` Turns of
 /// the run, their count and usage: its index among them, the run's whole usage by model priced
-/// as `spending` prices it, and its origin (fixtures/authorization/bash-process-control-print.json,
-/// the long sleeps).
+/// as `spending` prices it, and its origin by what the notification `told`
+/// (fixtures/authorization/bash-process-control-print.json, the long sleeps).
 fn notification_result(
     turn: &Printed,
     provider: &str,
     spending: &Spending,
     started: Instant,
     session: &str,
-    (index, earlier): (usize, &Usage),
+    (index, earlier, told): (usize, &Usage, Told),
 ) -> String {
     let reply = &turn.reply;
-    let total = earlier.clone() + reply.usage.clone();
+    let total = earlier.clone() + turn.spent();
     let cost = spending.cost(provider, &reply.model, &total);
     let result = Turn {
         stats: turn.stats.clone(),
@@ -1661,19 +1729,22 @@ fn notification_result(
         index,
         started,
         denials: &turn.denials,
-        origin: Some(notification_origin()),
+        origin: Some(notification_origin(told)),
     };
     object(&result.result(Ok(reply), turn.end))
 }
 
 /// The origin of a Turn a background command's notification started: its kind, its producer and
-/// a random run ID ([`run_id`]).
-fn notification_origin() -> String {
-    object(&[
-        ("kind", string("task-notification")),
-        ("producer", string("session-task")),
-        ("runId", string(&run_id())),
-    ])
+/// a random run ID ([`run_id`]), which a monitor's event and the notice of its stop do not have
+/// (fixtures/background/bg-monitor-print.json, resultRecords).
+fn notification_origin(told: Told) -> String {
+    let run = (told == Told::Ended).then(|| ("runId", string(&run_id())));
+    let members = [
+        Some(("kind", string("task-notification"))),
+        Some(("producer", string("session-task"))),
+        run,
+    ];
+    object(&members.into_iter().flatten().collect::<Vec<_>>())
 }
 
 /// A random task run ID, base-36 milliseconds and 8 hex digits as the comparator writes it.
@@ -1944,10 +2015,12 @@ fn model_counts(model: &str, provider: &str, usage: &Usage, cost: Option<Usd>) -
     ])
 }
 
-/// A result's subagent statistics: the foreground launches, how they ended and their types.
+/// A result's subagent statistics: the Agent calls by their run_in_background member, the
+/// sub-agents launched in the background, how the sub-agents ended and their types
+/// (fixtures/background/subagent-run-print.json, stdoutJson of run-1 and run-2).
 fn subagent_stats(stats: &agent::Stats) -> String {
     let zero = || "0".to_owned();
-    let spawned = stats.foreground + stats.unset;
+    let spawned = stats.background + stats.foreground + stats.unset;
     let by_type: Vec<(&str, String)> = (stats.by_type.iter())
         .map(|(name, launches)| (name.as_str(), launches.to_string()))
         .collect();
@@ -1956,12 +2029,12 @@ fn subagent_stats(stats: &agent::Stats) -> String {
         (
             "requested",
             object(&[
-                ("background", zero()),
+                ("background", stats.background.to_string()),
                 ("foreground", stats.foreground.to_string()),
                 ("unset", stats.unset.to_string()),
             ]),
         ),
-        ("started_in_background", zero()),
+        ("started_in_background", stats.launched.to_string()),
         ("max_depth", usize::from(spawned != 0).to_string()),
         ("spawned_by_subagents", zero()),
         ("completed", stats.completed.to_string()),

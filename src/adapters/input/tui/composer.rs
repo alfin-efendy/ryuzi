@@ -1035,7 +1035,13 @@ impl Composer {
         }
         let text = self.draft.text();
         let open = matches!(old, Some(List::Mentions { .. }));
-        let list = match command_query(&text) {
+        // A trailing space keeps a partial name's matches (/he ), but an
+        // exact command owns the space for its choices or argument hint.
+        let query = command_query(&text).or_else(|| {
+            let name = command_query(text.strip_suffix(' ')?)?;
+            (!name.is_empty() && self.command_for_draft(name).is_none()).then_some(name)
+        });
+        let list = match query {
             Some(query) => self.commands(query),
             None => match self.choices(&text) {
                 Some(choices) => Some(choices),
@@ -1203,11 +1209,13 @@ impl Composer {
         }
         let typed = self.draft.text();
         let text = typed.trim();
-        let Some(line) = text.strip_prefix('/') else {
+        let Some(line) = text.strip_prefix('/').filter(|line| !line.starts_with('/')) else {
             if text.is_empty() {
                 return Vec::new();
             }
-            let prompt = self.draft.snapshot(true, true);
+            // A leading line break survives in the request, but not in the
+            // transcript (keys-before-question-120x40.json, text).
+            let prompt = self.draft.snapshot(!typed.starts_with('\n'), true);
             self.draft.clear();
             return vec![Effect::History(prompt.clone()), Effect::Submit(prompt)];
         };

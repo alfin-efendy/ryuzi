@@ -54,20 +54,23 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
     let text = text.replace("\r\n", "\n");
     let front = front_matter::parse(&text);
     let field = |key| front.get(key).filter(|value| !value.is_empty());
+    let tools = match front.agent_list("tools") {
+        None => Tools::All,
+        Some(Ok(entries)) if entries.iter().any(|entry| entry == "*") => Tools::All,
+        Some(Ok(entries)) => Tools::Only(entries),
+        Some(Err(text)) => Tools::Invalid(text),
+    };
+    let (tools, disallowed_tools) = match front.agent_list("disallowedTools") {
+        None => (tools, Vec::new()),
+        Some(Ok(entries)) => (tools, entries),
+        Some(Err(text)) => (Tools::Invalid(text), Vec::new()),
+    };
     Some(Agent {
         name: field("name")?.to_owned(),
         description: field("description")?.to_owned(),
         instructions: front.body.trim().to_owned(),
-        tools: match front.agent_list("tools") {
-            None => Tools::All,
-            Some(Ok(entries)) if entries.iter().any(|entry| entry == "*") => Tools::All,
-            Some(Ok(entries)) => Tools::Only(entries),
-            Some(Err(text)) => Tools::Invalid(text),
-        },
-        disallowed_tools: front
-            .agent_list("disallowedTools")
-            .and_then(Result::ok)
-            .unwrap_or_default(),
+        tools,
+        disallowed_tools,
         source,
     })
 }

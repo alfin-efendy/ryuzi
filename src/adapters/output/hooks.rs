@@ -1,4 +1,5 @@
-//! Print mode's settings and inline plugin command hooks (ADRs 0046 and 0052).
+//! The settings' and inline plugins' command hooks: print mode's, and the tool hooks of the
+//! interactive shell (ADRs 0046 and 0052).
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -80,7 +81,8 @@ impl Matcher {
                 Self::Names(names)
             });
         }
-        match Parser::new().parse(text) {
+        let text = rewrite_empty_classes(text);
+        match Parser::new().parse(&text) {
             Err(error) => {
                 let (before, rest) = text.split_at(error.span().start.offset);
                 let untestable = match error.kind() {
@@ -98,7 +100,7 @@ impl Matcher {
                 }
             }
             Ok(tree) if comparator_refuses(&tree) => Some(Self::Nothing),
-            Ok(_) => Some(regex::Regex::new(text).map_or(Self::Nothing, Self::Pattern)),
+            Ok(_) => Some(regex::Regex::new(&text).map_or(Self::Nothing, Self::Pattern)),
         }
     }
 
@@ -114,6 +116,48 @@ impl Matcher {
             Self::Nothing => false,
         }
     }
+}
+
+/// The comparator closes a class at the first unescaped ']', even with no members.
+/// The regex library takes that ']' for a member and allows nested classes.
+fn rewrite_empty_classes(text: &str) -> String {
+    let mut pattern = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    let mut in_class = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                pattern.push(c);
+                if let Some(escaped) = chars.next() {
+                    pattern.push(escaped);
+                }
+            }
+            '[' if chars.as_str().starts_with(']') => {
+                chars.next();
+                // Inside a class the '[' is a member and the ']' closes that class.
+                pattern.push_str(if in_class { r"\[]" } else { r"[^\s\S]" });
+                in_class = false;
+            }
+            '[' if chars.as_str().starts_with("^]") => {
+                chars.next();
+                chars.next();
+                pattern.push_str(if in_class { r"\[^]" } else { r"[\s\S]" });
+                in_class = false;
+            }
+            // Inside a class the comparator takes '[' for a member; the library would open
+            // a nested class.
+            '[' if in_class => pattern.push_str(r"\["),
+            _ => {
+                if c == '[' {
+                    in_class = true;
+                } else if c == ']' {
+                    in_class = false;
+                }
+                pattern.push(c);
+            }
+        }
+    }
+    pattern
 }
 
 /// Whether an expression the regex library takes has syntax the comparator's engine refuses:
@@ -184,6 +228,8 @@ pub struct Commands {
     stop: Vec<Handler>,
     invalid: Vec<(&'static str, String)>,
     bash: Option<std::path::PathBuf>,
+    /// Whether the interactive shell runs the hooks, which their environment names.
+    shell: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -211,6 +257,23 @@ impl Source {
 
 impl Commands {
     pub fn for_print(
+        workspace: &Path,
+        trusted: bool,
+        loaded: &Inventory,
+    ) -> (Self, Vec<(&'static str, usize)>) {
+        Self::read(workspace, trusted, loaded)
+    }
+
+    /// The hooks the interactive shell runs: print mode's, from the same settings and under the
+    /// same trust rule, with the shell's entrypoint in their environment
+    /// (fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json, hookEnvironment).
+    pub fn for_shell(workspace: &Path, trusted: bool, loaded: &Inventory) -> Self {
+        let (mut commands, _) = Self::read(workspace, trusted, loaded);
+        commands.shell = true;
+        commands
+    }
+
+    fn read(
         workspace: &Path,
         trusted: bool,
         loaded: &Inventory,
@@ -340,6 +403,7 @@ impl Commands {
         let success = matching(&self.post);
         let failure = matching(&self.failure);
         let bash = self.bash.clone();
+        let entrypoint = self.entrypoint();
         let cwd = cwd.to_owned();
         Box::new(move |call, result, elapsed, mut report| {
             let (event, handlers) = match result {
@@ -356,8 +420,8 @@ impl Commands {
                 if interrupt.is_set() {
                     break;
                 }
-                let command =
-                    handler.command(bash.as_deref(), &cwd, input["effort"]["level"].as_str());
+                let effort = input["effort"]["level"].as_str();
+                let command = handler.command(bash.as_deref(), &cwd, effort, entrypoint);
                 let output = handler.run(command, &stdin, &interrupt, false, &mut |progress| {
                     report(event, progress)
                 });
@@ -367,6 +431,13 @@ impl Commands {
             }
             notes
         })
+    }
+
+    fn entrypoint(&self) -> Entrypoint {
+        match self.shell {
+            true => Entrypoint::Shell,
+            false => Entrypoint::Print,
+        }
     }
 
     fn handlers(&self, hook: Hook<'_>) -> &[Handler] {
@@ -629,6 +700,7 @@ impl Handler {
         bash: Option<&Path>,
         cwd: &Path,
         effort: Option<&str>,
+        entrypoint: Entrypoint,
     ) -> std::process::Command {
         let project = profile::project_key(cwd);
         let mut paths = vec![("RYUZI_PROJECT_DIR", project.as_str())];
@@ -663,7 +735,7 @@ impl Handler {
         command
             .current_dir(cwd)
             .env("RYUZI", "1")
-            .env("RYUZI_ENTRYPOINT", Entrypoint::Print.name())
+            .env("RYUZI_ENTRYPOINT", entrypoint.name())
             .envs(paths)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -875,7 +947,8 @@ impl PromptHooks for Commands {
             if interrupt.is_set() {
                 break;
             }
-            let mut command = handler.command(self.bash.as_deref(), input.cwd, effort);
+            let mut command =
+                handler.command(self.bash.as_deref(), input.cwd, effort, self.entrypoint());
             if let Some(dir) = &env_dir {
                 command.env(
                     "RYUZI_ENV_FILE",
@@ -1330,11 +1403,25 @@ mod tests {
     use std::{fs, thread, time::Instant};
 
     impl Commands {
-        fn from_settings(settings: &Value) -> Self {
+        pub(crate) fn from_settings(settings: &Value) -> Self {
             let mut commands = Self::default();
             commands.append(settings, None);
             commands.resolve_shell();
             commands
+        }
+
+        /// The hooks of `settings` as the interactive shell runs them.
+        pub(crate) fn shell_from_settings(settings: &Value) -> Self {
+            Self {
+                shell: true,
+                ..Self::from_settings(settings)
+            }
+        }
+
+        /// As where no shell program was found.
+        pub(crate) fn without_shell_program(mut self) -> Self {
+            self.bash = None;
+            self
         }
     }
 
@@ -1689,6 +1776,72 @@ mod tests {
     }
 
     #[test]
+    fn tool_matcher_empty_class() {
+        for tool in ["Bash", "Read", "Write", "]"] {
+            assert!(!fits("[]", tool));
+        }
+        assert!(fits("Bash|[]", "Bash"));
+        assert!(!fits("Bash|[]", "Read"));
+        assert!(!fits("[]a]", "a"));
+        assert!(!fits("[]a]", "a]"));
+    }
+
+    #[test]
+    fn tool_matcher_negated_empty_class() {
+        for tool in ["Bash", "Read", "Write", "\n"] {
+            assert!(fits("[^]", tool));
+        }
+        assert!(fits("^[^]{4}$", "Bash"));
+        assert!(fits("^[^]{4}$", "Read"));
+        assert!(!fits("^[^]{4}$", "Write"));
+    }
+
+    #[test]
+    fn tool_matcher_literal_brackets() {
+        assert!(fits(r"\[]", "x[]"));
+        assert!(!fits(r"\[]", "["));
+        assert!(fits(r"[\]]", "]"));
+        assert!(!fits(r"[\]]", "["));
+        assert!(fits("[a[]]", "a]"));
+        assert!(fits("[a[]]", "[]"));
+        assert!(!fits("[a[]]", "a"));
+        assert!(fits("[a[b]", "["));
+        assert!(fits("[a[b]", "b"));
+        assert!(!fits("[a[b]", "c"));
+        assert!(fits("[a[^]][^]", "^]x"));
+        assert!(!fits("[a[^]][^]", "b]x"));
+    }
+
+    #[test]
+    fn tool_matcher_empty_class_before_lookahead() {
+        let matcher = "[^](?=ash)";
+        let mut commands = tool_group("PreToolUse", Some(json!(matcher)));
+        assert!(commands.pre.is_empty());
+        let scratch = Scratch::new("hook-class-notice");
+        let input = Input {
+            session_id: "s",
+            transcript_path: &scratch.0.join("s.jsonl"),
+            cwd: &scratch.0,
+            profile: &scratch.0,
+            hook: Hook::SessionStart,
+        };
+        let mut notices = Vec::new();
+        for _ in 0..2 {
+            commands
+                .run(&input, &Interrupt::default(), &mut |progress| {
+                    if let Progress::InvalidMatcher(event, text) = progress {
+                        notices.push((event, text.to_owned()));
+                    }
+                })
+                .unwrap();
+        }
+        assert_eq!(notices, [("PreToolUse", matcher.to_owned())]);
+        let refused = tool_group("PreToolUse", Some(json!("[^](?i)(?=ash)")));
+        assert!(refused.pre.is_empty());
+        assert!(refused.invalid.is_empty());
+    }
+
+    #[test]
     fn tool_matcher_refusals_inside_an_expression() {
         // Not measured on the comparator: decided from its expression language. A flag group
         // without a colon or a group named with `(?P<` makes the whole text not valid wherever
@@ -2005,7 +2158,8 @@ exit 2
                 data: "data".into(),
             }),
         );
-        let command = commands.startup[0].command(None, Path::new("workspace"), None);
+        let command =
+            commands.startup[0].command(None, Path::new("workspace"), None, Entrypoint::Print);
         assert_eq!(
             command.get_program(),
             "plugin ${RYUZI_PROJECT_DIR} `name`/bin/helper"
@@ -2223,5 +2377,146 @@ exit 2
         assert!(start.elapsed() < Duration::from_secs(5));
         thread::sleep(Duration::from_millis(2200));
         assert!(!cwd.join("survivor").exists());
+    }
+
+    /// fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json, hookEnvironment:
+    /// a hook of the interactive shell sees the entrypoint `cli`, one of print mode `sdk-cli`.
+    #[test]
+    fn hook_entrypoint_of_the_shell_and_of_print() {
+        use crate::domain::action::ToolUse;
+        let scratch = Scratch::new("hook-entrypoint");
+        let cwd = &scratch.0;
+        let settings = json!({"hooks":{
+            "PreToolUse":[{"matcher":"Bash","hooks":[
+                {"type":"command","command":"printf '%s' \"$RYUZI_ENTRYPOINT\" > pre"}
+            ]}],
+            "PostToolUse":[{"matcher":"Bash","hooks":[
+                {"type":"command","command":"printf '%s' \"$RYUZI_ENTRYPOINT\" > post"}
+            ]}]
+        }});
+        let call = ToolUse {
+            id: "id".into(),
+            name: "Bash".into(),
+            input: Default::default(),
+        };
+        let input = Input {
+            session_id: "s",
+            transcript_path: &cwd.join("s.jsonl"),
+            cwd,
+            profile: cwd,
+            hook: Hook::PreToolUse {
+                prompt_id: "p",
+                mode: Mode::Default,
+                effort: "medium",
+                call: &call,
+                child: false,
+            },
+        };
+        for (mut commands, expected) in [
+            (Commands::from_settings(&settings), "sdk-cli"),
+            (Commands::shell_from_settings(&settings), "cli"),
+        ] {
+            let hooks = commands
+                .run(&input, &Interrupt::default(), &mut |_| {})
+                .unwrap()
+                .verdict
+                .unwrap();
+            let run = crate::application::tools::ShellRun::default();
+            (hooks.after.unwrap())(
+                &call,
+                Completion::Bash(&run),
+                Duration::ZERO,
+                Box::new(|_, _| {}),
+            );
+            for file in ["pre", "post"] {
+                assert_eq!(fs::read_to_string(cwd.join(file)).unwrap(), expected);
+            }
+        }
+    }
+
+    /// The shell's constructor reads what print mode's reads, under the same trust rule
+    /// (ADR 0052): the user's hooks always, the project's and the local settings' hooks of a
+    /// trusted Workspace only, then the hooks of a plugin named at launch; `disableAllHooks`
+    /// leaves none.
+    #[test]
+    fn shell_hooks_come_from_the_sources_print_reads() {
+        use std::process::Command;
+
+        // The user's settings file is found through RYUZI_CONFIG_DIR, which is never changed in
+        // the process running the other unit tests.
+        const CHILD: &str = "RYUZI_TEST_SHELL_HOOKS";
+        if let Ok(disabled) = env::var(CHILD) {
+            let workspace = env::current_dir().unwrap();
+            let loaded = plugins::load(&workspace, &["plugin".into()], true);
+            let names = |commands: &Commands| -> Vec<String> {
+                commands.pre.iter().map(|h| h.command.clone()).collect()
+            };
+            let read = |trusted| {
+                let commands = Commands::for_shell(&workspace, trusted, &loaded);
+                let (print, _) = Commands::for_print(&workspace, trusted, &loaded);
+                assert_eq!(names(&commands), names(&print));
+                assert_eq!((commands.shell, print.shell), (true, false));
+                (names(&commands), commands.post.len())
+            };
+            if disabled == "true" {
+                assert_eq!(read(true), (Vec::new(), 0));
+                return;
+            }
+            assert_eq!(
+                read(true),
+                (
+                    ["user", "project", "local", "plugin"]
+                        .map(String::from)
+                        .to_vec(),
+                    1
+                )
+            );
+            assert_eq!(
+                read(false),
+                (["user", "plugin"].map(String::from).to_vec(), 1)
+            );
+            return;
+        }
+        let scratch = Scratch::new("hook-shell-sources");
+        let workspace = scratch.0.join("workspace");
+        let pre = |name: &str| json!({"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":name}]}]}});
+        let mut user = pre("user");
+        user["hooks"]["PostToolUse"] = json!([{"hooks":[{"type":"command","command":"after"}]}]);
+        let plugin = workspace.join("plugin");
+        fs::create_dir_all(workspace.join(".ryuzi")).unwrap();
+        fs::create_dir_all(plugin.join(plugins::MANIFEST_FOLDER)).unwrap();
+        fs::create_dir_all(plugin.join("hooks")).unwrap();
+        fs::write(scratch.0.join("settings.json"), user.to_string()).unwrap();
+        fs::write(
+            workspace.join(settings::PROJECT_FILE),
+            pre("project").to_string(),
+        )
+        .unwrap();
+        fs::write(
+            plugin.join(plugins::MANIFEST_FOLDER).join("plugin.json"),
+            json!({"name":"plug"}).to_string(),
+        )
+        .unwrap();
+        // An inline plugin's tool hook counts only with its arguments given.
+        let mut inline = pre("plugin");
+        inline["hooks"]["PreToolUse"][0]["hooks"][0]["args"] = json!([]);
+        fs::write(plugin.join("hooks/hooks.json"), inline.to_string()).unwrap();
+        for disabled in [false, true] {
+            let mut local = pre("local");
+            local["disableAllHooks"] = json!(disabled);
+            fs::write(workspace.join(settings::LOCAL_FILE), local.to_string()).unwrap();
+            let output = Command::new(env::current_exe().unwrap())
+                .args(["--exact", thread::current().name().unwrap()])
+                .current_dir(&workspace)
+                .env("RYUZI_CONFIG_DIR", &scratch.0)
+                .env(CHILD, disabled.to_string())
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
     }
 }

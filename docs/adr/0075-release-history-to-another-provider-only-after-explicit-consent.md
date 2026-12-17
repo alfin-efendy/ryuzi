@@ -1,4 +1,4 @@
-# 0072. Send history to another Provider only after explicit consent, checked before every dispatch
+# 0075. Send history to another Provider only after explicit consent, checked before every dispatch
 
 - Status: accepted
 - Date: 2026-12-18

@@ -1,4 +1,4 @@
-# 0071. Keep one executable in layers, with dependencies pointing inward
+# 0074. Keep one executable in layers, with dependencies pointing inward
 
 - Status: accepted
 - Date: 2026-12-18

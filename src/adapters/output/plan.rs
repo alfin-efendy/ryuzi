@@ -1,8 +1,10 @@
 //! Subscription usage. Only Protected::plan_key supplies the ephemeral access credential.
 //! No discovery, refresh or retry here, especially after a potentially successful POST.
 use super::{
+    anthropic::identity as claude,
     history,
     http::{self, Endpoint},
+    openai::identity::{self as openai, CONSUME, CREDITS},
     profile,
 };
 use crate::application::{
@@ -25,8 +27,6 @@ pub use usage::{render_account_usage, AccountUsage, ResetCredit};
 #[cfg(test)]
 mod tests;
 
-const CREDITS: &str = "/backend-api/wham/rate-limit-reset-credits";
-const CONSUME: &str = "/backend-api/wham/rate-limit-reset-credits/consume";
 const CACHE_ERROR: &str = "Cannot save subscription usage.";
 const CHANGED: &str = "Missing or changed reset credit. Refresh usage and confirm again.";
 const UNAVAILABLE: &str = "Subscription usage unavailable.";
@@ -339,6 +339,19 @@ pub fn redeem(key: &Credential, confirmation: &str, include_usage: bool) -> Resu
         .redeem(confirmation, include_usage)
 }
 
+#[cfg(test)]
+pub(super) fn exercise_anthropic(endpoint: Endpoint) {
+    let client = Client {
+        interrupt: Interrupt::default(),
+        endpoint,
+        path: PathBuf::from("synthetic-usage"),
+        bearer: "Bearer synthetic".into(),
+        codex: false,
+        account: None,
+    };
+    client.claude_usage().unwrap();
+}
+
 struct Client {
     interrupt: Interrupt,
     endpoint: Endpoint,
@@ -348,12 +361,21 @@ struct Client {
     account: Option<String>,
 }
 
+#[cfg(test)]
+pub(super) fn codex_test_usage(base: &str, key: &Credential) {
+    let mut client = Client::new("openai", key, PathBuf::new()).unwrap();
+    client.endpoint = Endpoint::parse(base).unwrap();
+    client.request(openai::USAGE, None);
+    client.request(CREDITS, None);
+    client.request(CONSUME, Some(json!({})));
+}
+
 impl Client {
     fn new(provider: &str, key: &Credential, root: PathBuf) -> Result<Self, String> {
         let origin = match provider {
-            "openai" => "https://chatgpt.com",
-            "anthropic" => "https://api.anthropic.com",
-            "antigravity" => "https://daily-cloudcode-pa.googleapis.com",
+            "openai" => openai::PLAN_BASE,
+            "anthropic" => claude::DEFAULT_BASE_URL,
+            "antigravity" => super::antigravity::identity::BASE_URL,
             _ => return Err("Subscription quota unsupported.".into()),
         };
         if key.secret().is_empty() || !key.secret().bytes().all(|b| b.is_ascii_graphic()) {
@@ -374,31 +396,18 @@ impl Client {
     }
 
     fn request_status(&self, path: &str, body: Option<Value>, beta: bool) -> Option<(u16, Value)> {
-        let mut headers = vec![
-            ("Authorization", self.bearer.as_str()),
-            ("Accept", "application/json"),
-        ];
-        let codex_user_agent = super::openai::codex_user_agent();
-        let codex_version = super::openai::codex_version();
-        if self.codex {
-            headers.push(("User-Agent", codex_user_agent.as_str()));
-            headers.extend([
-                ("originator", "codex_cli_rs"),
-                ("version", codex_version.as_str()),
-                ("OpenAI-Beta", "codex-1"),
-            ]);
-            if let Some(account) = self.account.as_deref() {
-                headers.push(("chatgpt-account-id", account));
-            }
+        let client;
+        let headers = if self.codex {
+            client = openai::CodexClient::new();
+            client.usage_headers(&self.bearer, self.account.as_deref(), body.is_some())
         } else {
-            headers.push(("User-Agent", super::anthropic::PLAN_USER_AGENT));
-            if beta {
-                headers.push(("anthropic-beta", "oauth-2025-04-20"));
+            let mut headers = claude::usage_headers(&self.bearer, beta);
+            if body.is_some() {
+                headers.push(("Content-Type", "application/json"));
             }
-            headers.push(("anthropic-version", "2023-06-01"));
-        }
+            headers
+        };
         let response = if let Some(body) = body {
-            headers.push(("Content-Type", "application/json"));
             http::post(
                 &self.endpoint,
                 path,
@@ -469,9 +478,7 @@ impl Client {
             .and_then(|guard| guard.get(&key).copied())
             .is_some_and(|until| now < until);
         if !cooling {
-            if let Some((status, data)) =
-                self.request_status("/api/oauth/usage?cedar_ember=1", None, true)
-            {
+            if let Some((status, data)) = self.request_status(claude::USAGE, None, true) {
                 if status == 200 && data.get("error").is_none() {
                     if let Ok(mut guard) = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock() {
                         guard.insert(key.clone(), (std::time::Instant::now(), data.clone()));
@@ -500,7 +507,7 @@ impl Client {
     }
 
     fn claude_legacy_usage(&self) -> Option<Value> {
-        let (status, settings) = self.request_status("/v1/settings", None, false)?;
+        let (status, settings) = self.request_status(claude::SETTINGS, None, false)?;
         if !(200..=299).contains(&status) {
             return None;
         }
@@ -512,7 +519,7 @@ impl Client {
         {
             return None;
         }
-        let path = format!("/v1/organizations/{organization}/usage");
+        let path = claude::organization_usage(organization);
         let (status, mut usage) = self.request_status(&path, None, false)?;
         if !(200..=299).contains(&status) || !usage.is_object() {
             return None;
@@ -566,7 +573,7 @@ impl Client {
     fn refresh(&self, mut account: AccountUsage, offer: bool) -> Result<AccountUsage, String> {
         let data = if self.codex {
             let Some(data) = self
-                .request("/backend-api/wham/usage", None)
+                .request(openai::USAGE, None)
                 .filter(|value| value.get("error").is_none())
             else {
                 return Err(self.stale(UNAVAILABLE.to_owned())?);

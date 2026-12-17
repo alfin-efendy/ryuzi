@@ -48,7 +48,7 @@ pub const SHELL_OFFERED: [&str; 9] = [
     "Write",
 ];
 
-pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
+pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nMonitor\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
 // fixtures/authorization/plan-mode-120x40.json: EnterPlanMode and ExitPlanMode are deferred in
 // the shell.
 pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterPlanMode\nExitPlanMode\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";

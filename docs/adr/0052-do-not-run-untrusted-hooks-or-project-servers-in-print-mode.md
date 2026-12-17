@@ -31,6 +31,12 @@ In a workspace that was never trusted, the comparator's print mode runs the proj
 
 Rationale: a hook or a server is a command that the repository chooses. It runs with the user's rights and receives the environment, which holds the user's API keys. A print run never asks for trust, so in a fresh clone the comparator's behavior runs a stranger's command before the user has agreed to anything. ADR 0006 already withholds the settings that could send a prompt or a credential elsewhere, on the [design](../plans/001-product-design.md#data-recovery-and-trust)'s rule that a workspace preference cannot grant itself broader access. A hook or server that runs defeats that protection, because it can read the same credentials itself. The cost is small. A workspace that the user has opened interactively is trusted, so only fresh clones and automation on them differ, and the notice names the remedy.
 
+**Amended 2026-12-17 — the interactive shell runs the tool hooks after the trust answer.** The shell runs the PreToolUse, PostToolUse and PostToolUseFailure command hooks around each tool call of a Turn, as print mode runs them. It reads them once at launch, after the trust dialog's answer: declining the trust dialog ends the shell, so a shell that runs is in a trusted Workspace. The user's hooks, the project's and local settings' hooks (the latter two only in a trusted Workspace), and the hooks of a plugin named at launch are read as print mode reads them, with `disableAllHooks` respected; a hook's environment names the shell's entrypoint (`RYUZI_ENTRYPOINT=cli`, where print mode names `sdk-cli`).
+
+A hook's ask under PreToolUse is put to the person in the shell as the call's permission question with Yes and No only, for that one call and with nothing saved, also over an allow rule; print mode still refuses a hook's ask because nobody can be asked there. Where the check forms no question for a tool (the task tools and the Agent tool), the hook's ask is refused with the hook's reason; Glob and Grep form the read question, and AskUserQuestion and ExitPlanMode keep their own dialog. A call's permission decision is made on the rules as they stand after its PreToolUse hooks have ended, and a mode changed while the hooks run is checked again. A PreToolUse hook stopped by Esc or a replaced Turn never counts as a pass: its call does not run and is answered as rejected in the next request.
+
+Esc while a PostToolUse hook runs stops the hook; the call it follows keeps its result. The notice when no shell program is found or a matcher cannot be tested is Ryuzi's own sentence (`Progress::not_run` in `src/application/hooks.rs`), shown as a transcript notice once per Session, and again at the first tool call after the Session identifier changes (/clear or a resume); print mode writes the same sentence to stderr. Unchanged: no shell program means no hooks run, and hooks are read once at launch.
+
 ## Options not chosen
 
 None recorded.
@@ -48,4 +54,4 @@ None recorded.
 
 ## Evidence
 
-None recorded.
+Evidence: fixtures `extensions/pretooluse-refusal-and-hooks-panel-120x40.json` (hk-tty, rows 6 to 13), `extensions/pretooluse-ask-with-allow-rule-120x40.json` (prompt and Esc without rows 31 to 33) and `extensions/user-and-flag-hooks-untrusted-120x40-and-print.json` (hookEnvironment); offline tests in `src/adapters/input/tui/tests/shell_hooks.rs`, `src/adapters/output/hooks.rs` and `src/application/hooks.rs`, and `tests/terminal_hooks.rs`. Not measured: the open points in the compatibility register.

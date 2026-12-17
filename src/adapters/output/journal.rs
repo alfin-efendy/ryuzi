@@ -1761,6 +1761,34 @@ fn encode_tool(
     }
     object.insert("sourceToolAssistantUUID".into(), json!(assistant));
     let value = match detail {
+        ToolRecord::RejectedWrite => {
+            object.insert("toolDenialKind".into(), json!("user-rejected"));
+            object.insert("toolDenialBeforeRun".into(), json!(true));
+            json!("User rejected tool use")
+        }
+        ToolRecord::Bash {
+            source,
+            no_output_expected,
+        } => {
+            let decision = if source == Source::CliArg {
+                json!({"decision":"accept","source":"config",
+                    "reasonType":"rule","ruleSource":"cliArg"})
+            } else if source == Source::Local {
+                json!({"decision":"accept","source":"user_permanent",
+                    "reasonCode":"bashMiss:no-rule-match"})
+            } else {
+                json!({"decision":"accept","source":"user_temporary","grantScope":"once",
+                    "reasonCode":"bashMiss:no-rule-match"})
+            };
+            object.insert("permissionDecision".into(), decision);
+            // Use the already masked result, without the empty-output placeholder.
+            let stdout = match result.content.as_str() {
+                crate::application::tools::bash::NO_OUTPUT => "",
+                text => text,
+            };
+            json!({"stdout":stdout,"stderr":"","interrupted":false,"isImage":false,
+                "noOutputExpected":no_output_expected})
+        }
         ToolRecord::Task { result, .. } => {
             object.insert(
                 "permissionDecision".into(),

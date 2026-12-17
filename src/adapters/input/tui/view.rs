@@ -1063,7 +1063,9 @@ impl Widget for &Frame<'_> {
         let end = list
             .as_ref()
             .map_or(room, |(from, _)| from.saturating_sub(1).min(room));
-        for (row, text) in (0..end).zip(&above[skipped..]) {
+        // As above a panel, a lone last row of a clipped entry stays blank.
+        let clipped = skipped > 0 && entry_ends.contains(&(skipped + 1));
+        for (row, text) in (0..end).zip(&above[skipped..]).skip(usize::from(clipped)) {
             put(row, text);
         }
         if let (true, Some(last)) = (scroll > 0, end.checked_sub(1)) {
@@ -1150,7 +1152,7 @@ pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usiz
 impl Frame<'_> {
     /// The rows above the composer: a blank row, the header, a blank row, the message, the notice
     /// under the header, each transcript entry after a blank row and the running Turn's thinking
-    /// group after one; the rows of submitted lines and, for a panel, each entry's exclusive end.
+    /// group after one; the rows of submitted lines and each entry's exclusive end.
     fn above(&self, width: usize) -> (Vec<String>, Vec<usize>, Vec<usize>) {
         let mut above = vec![String::new()];
         above.extend(header(width, self.workspace, self.model.as_deref()));
@@ -1171,7 +1173,7 @@ impl Frame<'_> {
                 prompts.push(above.len());
             }
             above.extend(entry.rows(width));
-            if self.panel.is_some() {
+            if self.panel.is_some() || !self.detailed {
                 entry_ends.push(above.len());
             }
         }

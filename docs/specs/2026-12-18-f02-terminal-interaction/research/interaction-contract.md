@@ -38,3 +38,6 @@ The event thread polls for the first journal write when a Turn is withdrawn or r
 
 In fullscreen the mouse wheel scrolls the conversation three rows per notch. Scrolling a tall panel leaves the conversation in place. The classic renderer ignores wheel input.
 
+## 2026-12-17 — Tool hooks in the shell, background sub-agents and the question dialog
+
+**Question dialog keys.** In the AskUserQuestion dialog digits act like Enter on a single-select question: a choice's digit picks it and advances, the Other digit focuses Other (where digits are text), the Chat digit chooses Chat, and digits outside the range do nothing; on the Review page 1 picks Submit answers and 2 picks Cancel, while multi-select choices ignore digits. Ctrl+G on the focused Other input opens the editor on its text (`Dialog::edit_other` in `src/adapters/input/tui/question.rs`, `Conversation::on_other` and `Conversation::edit_other` in `conversation.rs`); Ctrl+G on the Chat row does nothing. On a multi-select question's Other input Tab moves focus to Next and Shift+Tab moves it back to the previous option, keeping Other's text and check; on other rows Tab and Shift+Tab move between question pages as before. Option previews and notes are not built: a call whose options carry a `preview` is refused with the text `UNSUPPORTED` (`src/application/tools/question.rs`).

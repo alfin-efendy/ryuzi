@@ -3,7 +3,9 @@
 //! with its own User-Agent and sends no other client's headers (ADR 0017); the user's own
 //! `ANTHROPIC_CUSTOM_HEADERS` are sent after them. Claude subscription requests are the
 //! ADR 0017 amendment's exception: they carry the first-party client identity the
-//! subscription backend requires (`PLAN_USER_AGENT` below).
+//! subscription backend requires (see `identity`).
+
+pub(super) mod identity;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -13,6 +15,9 @@ use std::time::Instant;
 
 use serde_json::{json, Map, Value};
 
+#[cfg(test)]
+use self::identity::{body_has_one_hour_cache, stainless_arch_name, stainless_os_name};
+use self::identity::{plan_catalog_beta, select_plan_beta, Lane, DEFAULT_BASE_URL, OWN_HEADERS};
 use super::http::{self, Endpoint};
 use super::sse::read_events;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
@@ -24,9 +29,9 @@ use crate::application::tools::{
 };
 use crate::comparator::BUILTIN_TOOLS as PLAN_BUILTIN_TOOLS;
 use crate::comparator::FINGERPRINT_SALT as PLAN_FINGERPRINT_SALT;
+#[cfg(test)]
 pub(super) use crate::comparator::USER_AGENT as PLAN_USER_AGENT;
 use crate::comparator::VERSION as PLAN_VERSION;
-use crate::comparator::{RUNTIME_VERSION, SDK_PACKAGE_VERSION};
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Context;
 use crate::domain::model::{Offer, SelectedModel};
@@ -34,164 +39,14 @@ use crate::domain::session::Message;
 use crate::domain::turn::{
     reminder, Answer, Block, Connection, Event, Limit, Part, Reply, Timeline, TurnError, Usage,
 };
-use crate::identity::USER_AGENT;
 
-/// The Messages API version the request and stream follow.
-const API_VERSION: &str = "2023-06-01";
 /// The most output tokens a request allows until a Provider catalog supplies a Model's own limit
 /// (M2). It is the value the comparator sends for a Model outside its catalog.
 const MAX_OUTPUT_TOKENS: u64 = 32000;
 
-/// The headers the adapter or the HTTP client sets itself, which a custom header cannot repeat.
-const OWN_HEADERS: [&str; 9] = [
-    "Accept",
-    "Content-Type",
-    "User-Agent",
-    "anthropic-version",
-    "x-api-key",
-    "Host",
-    "Content-Length",
-    "Transfer-Encoding",
-    "Connection",
-];
-
 /// How the comparator's message for an `ANTHROPIC_CUSTOM_HEADERS` value it cannot send begins.
 const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
-
-fn canonical_claude_model(model: &str) -> String {
-    let lower = model.to_ascii_lowercase();
-    let without_bracket = match lower.rfind('[') {
-        Some(at) if lower.ends_with(']') => &lower[..at],
-        _ => lower.as_str(),
-    };
-    without_bracket
-        .rsplit('/')
-        .next()
-        .unwrap_or(without_bracket)
-        .to_owned()
-}
-
-fn body_has_mid_conversation_system(body: &Value) -> bool {
-    let Some(messages) = body.get("messages").and_then(Value::as_array) else {
-        return false;
-    };
-    let mut saw_user = false;
-    for message in messages {
-        match message["role"].as_str() {
-            Some("user") => saw_user = true,
-            Some("system") if saw_user => return true,
-            _ => {}
-        }
-    }
-    false
-}
-
-/// Whether a system block, a tool or a message's content block asks for the one-hour cache time,
-/// the only case the comparator sends `extended-cache-ttl` for.
-fn body_has_one_hour_cache(body: &Value) -> bool {
-    fn blocks(list: &Value) -> impl Iterator<Item = &Value> {
-        list.as_array().into_iter().flatten()
-    }
-    blocks(&body["system"])
-        .chain(blocks(&body["tools"]))
-        .chain(blocks(&body["messages"]).flat_map(|message| blocks(&message["content"])))
-        .any(|block| block["cache_control"]["ttl"].as_str() == Some("1h"))
-}
-
-/// The shape-matched `anthropic-beta` set Claude Code 2.1.337 sends, in its builder's order
-/// (AUDIT.md M4; the recorded order in fixtures/print/json-result.json): the base list, then
-/// `claude-code` for an agentic Haiku request, then the per-request flags. The full static
-/// superset includes flags this build does not carry and omits newer ones; the set is selected
-/// from the request shape instead. `mid-conversation-system` is generally available and never
-/// sent.
-pub(super) fn select_plan_beta(model: &str, body: &Value) -> String {
-    let canonical = canonical_claude_model(model);
-    let haiku = canonical.contains("haiku");
-    let heavy = canonical.starts_with("claude-opus") || canonical.starts_with("claude-sonnet");
-    let sonnet5 = canonical == "claude-sonnet-5" || canonical.starts_with("claude-sonnet-5-");
-    let has_tools = body
-        .get("tools")
-        .and_then(Value::as_array)
-        .is_some_and(|tools| !tools.is_empty());
-    let has_system = match body.get("system") {
-        Some(Value::String(text)) => !text.trim().is_empty(),
-        Some(Value::Array(blocks)) => !blocks.is_empty(),
-        _ => false,
-    };
-    let full_agent = has_tools && has_system;
-    let mid_conversation = body_has_mid_conversation_system(body);
-    let structured = body["output_config"]["format"]["type"].as_str() == Some("json_schema")
-        || body.get("response_format").is_some_and(Value::is_object);
-    let fast = body["speed"].as_str() == Some("fast");
-    let visible_thinking = !matches!(
-        body["thinking"]["display"].as_str(),
-        Some("summarized" | "updates")
-    );
-
-    let mut flags: Vec<&'static str> = Vec::new();
-    let mut add = |flag: &'static str| {
-        if !flags.contains(&flag) {
-            flags.push(flag);
-        }
-    };
-    if !haiku {
-        add("claude-code-20250219");
-    }
-    add("oauth-2025-04-20");
-    if model.to_ascii_lowercase().contains("[1m]") {
-        add("context-1m-2025-08-07");
-    }
-    add("interleaved-thinking-2025-05-14");
-    if visible_thinking {
-        add("redact-thinking-2026-02-12");
-    }
-    add("context-management-2025-06-27");
-    if structured {
-        add("structured-outputs-2025-12-15");
-    }
-    add("prompt-caching-scope-2026-01-05");
-    // Open point, not built: whether the comparator leaves it off its own Haiku helper requests.
-    if haiku {
-        add("claude-code-20250219");
-    }
-    if canonical == "claude-opus-5-5" || canonical.contains("fable-5-1") {
-        add("per-turn-control-2026-07-01");
-    }
-    if !sonnet5 && (heavy || mid_conversation) {
-        add("mid-conversation-tool-changes-2026-07-01");
-    }
-    if heavy {
-        add("inline-tools-2026-09-15");
-    }
-    if heavy || full_agent {
-        add("advisor-tool-2026-03-01");
-    }
-    add("thinking-token-count-2026-05-13");
-    if heavy {
-        add("advanced-tool-use-2025-11-20");
-        add("effort-2025-11-24");
-    }
-    if fast {
-        add("fast-mode-2026-02-01");
-    }
-    if body_has_one_hour_cache(body) {
-        add("extended-cache-ttl-2025-04-11");
-    }
-    if full_agent {
-        add("cache-diagnosis-2026-04-07");
-    }
-    flags.join(",")
-}
-
-/// The minimal beta set for subscription catalog requests (no model/tools/
-/// system shape). Matches `select_plan_beta("", &json!({}))`.
-pub(super) fn plan_catalog_beta() -> &'static str {
-    "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05,thinking-token-count-2026-05-13"
-}
-pub(super) const PLAN_MESSAGES: &str = "/v1/messages?beta=true";
-/// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
-pub(super) const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
 
 /// The Messages endpoint of one Anthropic-compatible server, or why this build cannot reach its
 /// base URL, with the environment's key, if any, and the user's custom headers, or the message
@@ -505,64 +360,38 @@ impl Anthropic {
             String::new()
         };
         let client_request_id = super::history::new_session_id();
-        let mut headers = vec![
-            ("Accept", "application/json"),
-            ("Content-Type", "application/json"),
-            ("anthropic-version", API_VERSION),
-        ];
         let authorization;
-        if self.subscription {
+        let configured = self.betas.as_deref().or(settings.betas.as_deref());
+        let lane = if self.subscription {
             let token = credential.secret();
             if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
                 return Err(TurnError::Invalid("Invalid Claude access token.".into()));
             }
             authorization = format!("Bearer {token}");
-            headers.push(("Authorization", authorization.as_str()));
-            headers.push(("anthropic-beta", beta.as_str()));
-            headers.push(("User-Agent", PLAN_USER_AGENT));
-            headers.push(("anthropic-dangerous-direct-browser-access", "true"));
-            headers.push(("x-app", "cli"));
-            headers.push(("x-stainless-runtime-version", RUNTIME_VERSION));
-            headers.push(("x-stainless-package-version", SDK_PACKAGE_VERSION));
-            headers.push(("x-stainless-runtime", "node"));
-            headers.push(("x-stainless-lang", "js"));
-            headers.push(("x-stainless-arch", stainless_arch()));
-            headers.push(("x-stainless-os", stainless_os()));
-            headers.push(("x-stainless-timeout", "600"));
-            headers.push(("x-stainless-retry-count", "0"));
-            headers.push(("x-claude-code-session-id", session_id.as_str()));
-            headers.push(("x-client-request-id", client_request_id.as_str()));
-            headers.push(("accept-encoding", "gzip, deflate, br"));
-            headers.push(("connection", "keep-alive"));
+            Lane::Plan {
+                authorization: &authorization,
+                session: &session_id,
+                request_id: &client_request_id,
+                beta: &beta,
+            }
         } else if let Some(session) = self.free_session.as_deref() {
             authorization = format!("Bearer {}", credential.secret());
-            headers.push(("Authorization", authorization.as_str()));
-            headers.push(("User-Agent", super::opencode::FREE_USER_AGENT));
-            headers.push(("x-opencode-client", "cli"));
-            headers.push(("x-opencode-session", session));
-            headers.push(("x-opencode-session-id", session));
-            headers.push(("x-session-affinity", session));
-            headers.push(("x-session-id", session));
-            headers.push(("x-opencode-project", "global"));
-            if let Some(betas) = self.betas.as_deref().or(settings.betas.as_deref()) {
-                headers.push(("anthropic-beta", betas));
+            Lane::Free {
+                authorization: &authorization,
+                session,
+                beta: configured,
             }
         } else {
-            headers.push(("User-Agent", USER_AGENT));
-            headers.push(("x-api-key", credential.secret()));
-            if let Some(betas) = self.betas.as_deref().or(settings.betas.as_deref()) {
-                headers.push(("anthropic-beta", betas));
+            Lane::Key {
+                key: credential.secret(),
+                beta: configured,
             }
-        }
-        headers.extend(
-            custom_headers
-                .iter()
-                .map(|(name, value)| (name.as_str(), value.as_str())),
-        );
+        };
+        let headers = identity::messages_headers(lane, custom_headers);
         let target = endpoint.target(if self.subscription {
-            PLAN_MESSAGES
+            identity::PLAN_MESSAGES
         } else {
-            "/v1/messages"
+            identity::MESSAGES
         });
         let sent = Instant::now();
         let mut connected = |stream: &std::net::TcpStream| {
@@ -1025,23 +854,13 @@ impl Provider for Anthropic {
             .custom_headers
             .as_ref()
             .map_err(|why| TurnError::Invalid(why.clone()))?;
-        let mut headers = vec![
-            ("Content-Type", "application/json"),
-            ("anthropic-version", API_VERSION),
-            ("User-Agent", USER_AGENT),
-            ("x-api-key", key.secret()),
-        ];
-        headers.extend(
-            custom
-                .iter()
-                .map(|(name, value)| (name.as_str(), value.as_str())),
-        );
+        let headers = identity::count_headers(key.secret(), custom);
         let messages = match messages {
             [Message::User(text)] => vec![json!({"role":"user","content":text})],
             messages => wire_messages(messages, &Context::default(), None),
         };
         let body = json!({"model":model,"messages":messages,"tools":tool_definitions(tools)});
-        let target = endpoint.target("/v1/messages/count_tokens");
+        let target = endpoint.target(identity::COUNT_TOKENS);
         let result = http::post(
             endpoint,
             &target,
@@ -1587,33 +1406,6 @@ fn hex_sha256(input: &str) -> String {
         .collect()
 }
 
-fn stainless_arch() -> &'static str {
-    stainless_arch_name(std::env::consts::ARCH)
-}
-
-fn stainless_arch_name(arch: &str) -> &'static str {
-    match arch {
-        "x86_64" => "x64",
-        "aarch64" => "arm64",
-        "x86" => "x86",
-        _ => "other",
-    }
-}
-
-fn stainless_os() -> &'static str {
-    stainless_os_name(std::env::consts::OS)
-}
-
-fn stainless_os_name(os: &str) -> &'static str {
-    match os {
-        "macos" => "MacOS",
-        "windows" => "Windows",
-        "linux" => "Linux",
-        "freebsd" => "FreeBSD",
-        _ => "Other",
-    }
-}
-
 /// Shapes a subscription request body the way the first-party client sends it: the
 /// leading identity and billing system blocks, the Session's tools suffixed (the
 /// mapping is returned for the reply), decoy tools, flattened top-level schema
@@ -1775,20 +1567,15 @@ fn fetch_plan_account_uuid(
     let endpoint = match bootstrap {
         Some(endpoint) => endpoint,
         None => {
-            api = Endpoint::parse("https://api.anthropic.com")?;
+            api = Endpoint::parse(DEFAULT_BASE_URL)?;
             &api
         }
     };
     let authorization = format!("Bearer {token}");
     let response = http::discovery(
         endpoint,
-        "/api/claude_cli/bootstrap",
-        &[
-            ("Authorization", authorization.as_str()),
-            ("Accept", "application/json"),
-            ("User-Agent", PLAN_USER_AGENT),
-            ("anthropic-beta", "oauth-2025-04-20"),
-        ],
+        identity::BOOTSTRAP,
+        &identity::bootstrap_headers(&authorization),
         None,
         interrupt,
     )

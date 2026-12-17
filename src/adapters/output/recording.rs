@@ -12,6 +12,7 @@ use crate::domain::turn::{Event, Reply, Timeline, TurnError, Usage};
 
 pub struct Recording {
     pub output_tokens: u64,
+    pub first_stop_reason: Option<String>,
     id: &'static str,
     name: &'static str,
     catalog: Catalog,
@@ -45,6 +46,7 @@ impl Recording {
     ) -> Recording {
         Recording {
             output_tokens: 0,
+            first_stop_reason: None,
             id,
             name,
             catalog: Catalog {
@@ -183,6 +185,9 @@ impl Provider for Recording {
             reply.content = content.clone();
             if tool_use {
                 reply.stop_reason = Some("tool_use".to_owned());
+            }
+            if count == 1 && self.first_stop_reason.is_some() {
+                reply.stop_reason.clone_from(&self.first_stop_reason);
             }
             return Ok(reply);
         }

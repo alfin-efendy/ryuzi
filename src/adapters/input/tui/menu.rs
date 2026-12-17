@@ -63,8 +63,8 @@ pub fn help_commands(catalog: &Catalog) -> Vec<HelpCommand> {
 }
 
 impl HelpCommand {
-    pub fn row(&self, selected: bool, width: usize) -> String {
-        entry(&self.item, selected, 32, width, 1).remove(0)
+    pub fn row(&self, selected: bool, column: usize, width: usize) -> String {
+        entry(&self.item, selected, column, width, 1).remove(0)
     }
 }
 
@@ -370,7 +370,7 @@ fn first_row(text: &str, room: usize) -> (String, &str) {
 
 /// `text` in at most `room` cells, ending in '…' when it had to be cut: whole graphemes while
 /// one more and '…' fit.
-fn cut(text: &str, room: usize) -> String {
+pub(super) fn cut(text: &str, room: usize) -> String {
     if wrap::cells(text) <= room {
         return text.into();
     }

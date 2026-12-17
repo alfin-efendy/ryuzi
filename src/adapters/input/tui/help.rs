@@ -1,8 +1,9 @@
-//! The Help dialog in fixtures/discovery/filter-and-help.json and
-//! classic-renderer-panels-80x24.json. Only Right and Esc were exercised in the dialog.
+//! The Help dialog in fixtures/discovery/filter-and-help.json,
+//! classic-renderer-panels-80x24.json, help-list-down-focus-120x40.json
+//! and help-tabs-left-wrap-120x40.json.
 
 use super::keys::Key;
-use super::menu::HelpCommand;
+use super::menu::{self, HelpCommand};
 use super::{view, wrap};
 
 const TABS: &str = "  Help  General   Commands   Custom commands ";
@@ -20,6 +21,7 @@ enum Tab {
 
 pub struct Panel {
     tab: Tab,
+    focused: bool,
     search: String,
     selected: usize,
     scroll: usize,
@@ -36,6 +38,7 @@ impl Panel {
     ) -> Self {
         Self {
             tab: Tab::General,
+            focused: false,
             search: String::new(),
             selected: 0,
             scroll: 0,
@@ -45,15 +48,40 @@ impl Panel {
         }
     }
 
-    /// True closes the panel. No wrap, editing or navigation keys were recorded.
+    /// True closes the panel.
     pub fn key(&mut self, key: Key) -> bool {
+        if self.focused {
+            if key == Key::Esc {
+                self.focused = false;
+                return self.listed().nth(1).is_none();
+            }
+            return false;
+        }
         match (self.tab, key) {
             (_, Key::Esc) => return true,
+            (Tab::General, Key::Left) => self.tab = Tab::Custom,
+            (Tab::Commands, Key::Left) => self.tab = Tab::General,
+            (Tab::Custom, Key::Left) => self.tab = Tab::Commands,
             (Tab::General, Key::Right) => self.tab = Tab::Commands,
             (Tab::Commands, Key::Right) => self.tab = Tab::Custom,
+            (Tab::Custom, Key::Right) => self.tab = Tab::General,
+            (Tab::Commands | Tab::Custom, Key::Down) => {
+                let populated = self.listed().next().is_some();
+                self.focused = populated;
+            }
             _ => {}
         }
         false
+    }
+
+    fn listed(&self) -> impl Iterator<Item = &HelpCommand> {
+        self.commands
+            .iter()
+            .filter(|command| command.custom == (self.tab == Tab::Custom))
+    }
+
+    pub fn cursor(&self) -> Option<(usize, usize)> {
+        self.focused.then_some((3, 4))
     }
 
     pub fn inverse(&self) -> (usize, usize, usize) {
@@ -75,8 +103,13 @@ impl Panel {
                 rows.resize(rows.len().max(5), String::new());
                 rows.push("  Shortcuts".into());
                 rows.extend(view::shortcut_rows(width, self.shortcuts));
-                // Keep the measured table height even with unsupported shortcuts omitted.
-                let table = if self.classic { 8 } else { 6 };
+                // The classic shortcut table wraps at 80x24, but fits in six rows
+                // at the full column widths in classic-help-custom-right-120x40.json.
+                let table = if self.classic && view::text_width(width) < 84 {
+                    8
+                } else {
+                    6
+                };
                 rows.resize(rows.len().max(6 + table), String::new());
                 CLOSE
             }
@@ -87,7 +120,12 @@ impl Panel {
             }
             Tab::Commands | Tab::Custom => {
                 self.list(&mut rows, width, height);
-                NAVIGATE
+                // A single custom entry keeps its close hint when Down takes focus.
+                if self.focused && self.listed().nth(1).is_some() {
+                    "  ↓ to navigate · ←/→ to switch · Esc to go back"
+                } else {
+                    NAVIGATE
+                }
             }
         };
         // The documentation row between the two blank rows has no Ryuzi URL.
@@ -115,12 +153,12 @@ impl Panel {
         rows.push(String::new());
         // Five header rows, the count, four footer rows and two outside the panel.
         let limit = height.saturating_sub(12);
-        let mut commands = self
-            .commands
-            .iter()
-            .filter(|command| self.tab == Tab::Commands || command.custom)
-            .enumerate()
-            .skip(self.scroll);
+        let column = if self.tab == Tab::Custom {
+            menu::column(self.listed().map(|command| command.item.label.as_str()))
+        } else {
+            32
+        };
+        let mut commands = self.listed().enumerate().skip(self.scroll);
         // The fullscreen list leaves two more cells free at the right than the inline one.
         let width = if self.classic {
             width
@@ -128,7 +166,7 @@ impl Panel {
             width.saturating_sub(2)
         };
         for (index, command) in commands.by_ref().take(limit) {
-            rows.push(command.row(index == self.selected, width));
+            rows.push(command.row(index == self.selected, column, width));
         }
         let remaining = commands.count();
         if remaining > 0 {

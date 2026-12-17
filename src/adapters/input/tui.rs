@@ -34,6 +34,7 @@ mod skill_panel;
 mod skills;
 mod status;
 mod terminal;
+mod tool_hooks;
 mod view;
 mod wrap;
 
@@ -51,8 +52,8 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::session::{self as sessions, Opened, Opener};
 use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, instructions, mcp, peers, plugins,
-    process, profile, settings, temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, hooks, instructions, mcp, peers,
+    plugins, process, profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
@@ -77,6 +78,7 @@ use menu::Menu;
 use skills::{Refusal as CommandRefusal, Skills, Update};
 pub use terminal::name_console;
 use terminal::{Console, Event};
+use tool_hooks::ToolHooks;
 use view::{DraftView, Entry, Frame};
 
 /// How the shell ends: its exit status, the lines printed below what it left on screen, and
@@ -813,6 +815,17 @@ fn session<P: Profile>(
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
+    // The tool hooks are read here, after the trust dialog's answer: the project's and the
+    // local settings' hooks belong to a trusted Workspace only (ADR 0052).
+    if let Some(data) = profile::data_dir() {
+        let commands = hooks::Commands::for_shell(&workspace, true, &loaded);
+        conversation.hooks = Some(ToolHooks::new(
+            commands,
+            data,
+            workspace.clone(),
+            &opened.id,
+        ));
+    }
     conversation.memory = memory::Memory::new(&workspace, sources);
     if let Some(provider) = conversation.transfer_target(&opened.reopened) {
         match ask(console, &Dialog::Transfer(provider))? {
@@ -1674,6 +1687,9 @@ impl Shell<'_> {
             }
         }
         match input {
+            Input::Key(Key::CtrlG) if self.conversation.on_other() => {
+                return vec![Effect::EditDraft]
+            }
             Input::Key(key)
                 if self.conversation.key(
                     key,
@@ -2658,6 +2674,9 @@ impl Shell<'_> {
                             let _ = profile::record_backslash_return();
                         }
                         Effect::Exit => return Ok(self.exit(width)),
+                        Effect::EditDraft if self.conversation.edit_other(console) => {
+                            drawing.invalidate()?
+                        }
                         Effect::EditDraft
                         | Effect::EditPlan
                         | Effect::Clear(_)
@@ -2871,28 +2890,35 @@ impl Shell<'_> {
         }
         let mut group = self.conversation.group(Instant::now(), width);
         let mut placeholder = self.conversation.placeholder();
+        let mut queued = false;
         for effect in &self.queue {
-            if let Effect::Submit(line) = effect {
-                if self.conversation.mcp_startup.is_none() {
-                    placeholder = Some("Press up to edit queued messages");
-                }
-                let rows = group.get_or_insert_default();
-                if !rows.is_empty() {
-                    rows.push(String::new());
-                }
-                rows.extend(
-                    Entry::Submitted {
-                        line: line.echo(),
-                        result: Vec::new(),
-                    }
-                    .rows(width),
-                );
+            let line = match effect {
+                Effect::Submit(line) => line.echo(),
+                // Show the queued menu command without exposing login arguments
+                // or treating it as a prompt for the model.
+                Effect::Login { line, .. } if line == "/login" => line.clone(),
+                _ => continue,
+            };
+            queued = true;
+            let rows = group.get_or_insert_default();
+            if !rows.is_empty() {
+                rows.push(String::new());
             }
+            rows.extend(
+                Entry::Submitted {
+                    line,
+                    result: Vec::new(),
+                }
+                .rows(width),
+            );
         }
-        if panel.is_none() && self.has_prompts() && self.conversation.mcp_startup.is_none() {
-            group
-                .get_or_insert_default()
-                .push("  ⎿  Queued · ctrl+x ctrl+s to send now".into());
+        if queued && self.conversation.mcp_startup.is_none() {
+            placeholder = Some("Press up to edit queued messages");
+            if panel.is_none() {
+                group
+                    .get_or_insert_default()
+                    .push("  ⎿  Queued · ctrl+x ctrl+s to send now".into());
+            }
         }
         let shown = Shown {
             size: (width, height),

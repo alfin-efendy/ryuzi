@@ -17,6 +17,9 @@ pub const MCP_CLIENT_NAME: &str = COMMAND;
 pub const MCP_CLIENT_TITLE: &str = PRODUCT;
 
 #[cfg(test)]
+mod wire_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -26,23 +26,33 @@ use crate::domain::session::{Login, Message};
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
 mod argument_rows;
+#[cfg(windows)]
+mod authorization;
 mod background_footer;
 mod combo_carry;
 #[path = "tests/connect.rs"]
 mod connect_tests;
 mod default_footer;
+mod description_recordings;
 mod effort_notice;
 mod effort_panel;
 mod enter_plan;
 mod escape;
 mod help;
+mod help_recordings;
 mod hooks;
+mod mention_recordings;
+mod menu_recordings;
 mod model_picker;
 mod panel;
+mod permission_recordings;
 mod project_mcp;
+mod question_recordings;
+mod shell_hooks;
 mod shortcuts;
 mod skill_panel;
 mod skill_tool;
+mod slash_recordings;
 mod status;
 
 const WIDTH: usize = 120;
@@ -444,6 +454,25 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
 }
 
 impl Shell<'_> {
+    // The main loop polls the mention index in Composer::expire, outside tick.
+    fn wait_for_paths(&mut self) {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            self.composer.expire(Instant::now());
+            if matches!(self.composer.menu(), Some(Menu::Mentions { suggestions, .. })
+                if suggestions.iter().any(|s| matches!(s, mention::Suggestion::Path(_))))
+            {
+                return;
+            }
+            assert!(
+                Instant::now() < until,
+                "no file suggestions: {:?}",
+                self.screen()
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     // Set up the scripted connection without navigating the interactive account list.
     fn login_recording(&mut self, provider: &str) -> Login {
         self.conversation.login_recording(provider)

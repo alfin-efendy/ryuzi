@@ -349,22 +349,50 @@ pub fn summary(description: &str, code: i32) -> String {
 /// it is no user input. Ryuzi's own words (ADR 0025's prose); the comparator's longer reminder
 /// (evidence c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0) is not copied while the owner has not
 /// classed it as a short functional message (a clearance record, registerNotes.notificationReminder).
-const NOTICE: &str = "A background command ended. Ryuzi sent this notice on its own: no user \
-                      wrote it, and it neither answers a question nor approves anything.";
+pub const NOTICE: &str = "A background command ended. Ryuzi sent this notice on its own: no \
+                          user wrote it, and it neither answers a question nor approves anything.";
 
-/// What a background command's end tells the model: [`NOTICE`], then the comparator's
-/// <task-notification> with the task, the call that started it, its output file, its status and
-/// its `summary` (fixtures/authorization/bash-failures-print.json, the third request;
-/// bash-failures-120x40.json, expected.notification). A Turn still running carries it as it is,
-/// a system message (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19); otherwise it is the
-/// prompt of a Turn of its own, as a system reminder ([`notification`]).
-pub fn notice(task: &str, call: &str, file: &Path, summary: &str, code: i32) -> String {
-    let status = status(code);
+/// What a monitor's event says before its task, in the place of [`NOTICE`]: Ryuzi's own words,
+/// as those are.
+const EVENT_NOTICE: &str = "A monitor sent an event. Ryuzi sent this notice on its own: no user \
+                            wrote it, and it neither answers a question nor approves anything.";
+
+/// What a background task's end tells the model: the `sentence` that says what ended, [`NOTICE`]
+/// for a command, then the comparator's <task-notification> with the task, the call that started
+/// it, its output file, its `status` and its `summary`
+/// (fixtures/authorization/bash-failures-print.json, the third request;
+/// bash-failures-120x40.json, expected.notification), and after the summary the lines `after`:
+/// the event a monitor's end carries (fixtures/background/bg-monitor-print.json,
+/// expected.notifications[3], has none), or a sub-agent's note, result and usage. A Turn still
+/// running carries it as it is, a system message (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa,
+/// o19); otherwise it is the prompt of a Turn of its own, as a system reminder
+/// ([`notification`]).
+pub fn notice(
+    sentence: &str,
+    task: &str,
+    call: &str,
+    file: &Path,
+    status: &str,
+    summary: &str,
+    after: &[String],
+) -> String {
+    let after: String = after.iter().map(|line| format!("\n{line}")).collect();
     format!(
-        "{NOTICE}\n\n<task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>{call}\
+        "{sentence}\n\n<task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>{call}\
          </tool-use-id>\n<output-file>{}</output-file>\n<status>{status}</status>\n<summary>\
-         {summary}</summary>\n</task-notification>",
+         {summary}</summary>{after}\n</task-notification>",
         file.display()
+    )
+}
+
+/// What an event of monitor `task` tells the model: [`EVENT_NOTICE`], then the comparator's
+/// <task-notification> with the task, the event's `summary` and the `event` itself
+/// (fixtures/background/bg-monitor-print.json, expected.notifications[0]). It is carried as a
+/// background command's [`notice`] is.
+pub fn event_notice(task: &str, summary: &str, event: &str) -> String {
+    format!(
+        "{EVENT_NOTICE}\n\n<task-notification>\n<task-id>{task}</task-id>\n<summary>{summary}\
+         </summary>\n<event>{event}</event>\n</task-notification>"
     )
 }
 
@@ -398,12 +426,14 @@ pub fn notification(notice: &str) -> String {
     reminder(notice)
 }
 
-/// The summary of a background command's notification `prompt`, which a reopened transcript
-/// shows in the prompt's place; none for any other prompt.
+/// The summary of a background command's notification `prompt`, of a monitor's event or of a
+/// background sub-agent's end, which a reopened transcript shows in the prompt's place; none for
+/// any other prompt.
 pub fn summary_of(prompt: &str) -> Option<&str> {
-    let rest = prompt
-        .strip_prefix("<system-reminder>\n")?
-        .strip_prefix(NOTICE)?
+    let rest = prompt.strip_prefix("<system-reminder>\n")?;
+    let rest = [NOTICE, EVENT_NOTICE, super::agent::NOTICE]
+        .into_iter()
+        .find_map(|sentence| rest.strip_prefix(sentence))?
         .strip_prefix("\n\n<task-notification>\n")?;
     let (_, rest) = rest.split_once("<summary>")?;
     rest.split_once("</summary>").map(|(summary, _)| summary)
@@ -737,7 +767,7 @@ mod tests {
             completed,
             "Background command \"Wait\" completed (exit code 0)"
         );
-        let within = notice("b1", "toolu_1", &file, &completed, 0);
+        let within = notice(NOTICE, "b1", "toolu_1", &file, status(0), &completed, &[]);
         assert_eq!(
             within,
             format!(
@@ -756,7 +786,16 @@ mod tests {
         assert_eq!(summary_of(&done), Some(completed.as_str()));
         assert_eq!(summary_of(&within), None);
         let failed_summary = summary("Fail in the background", 3);
-        let failed = notification(&notice("b1", "toolu_1", &file, &failed_summary, 3));
+        let failed = notice(
+            NOTICE,
+            "b1",
+            "toolu_1",
+            &file,
+            status(3),
+            &failed_summary,
+            &[],
+        );
+        let failed = notification(&failed);
         assert!(failed.contains(
             "<status>failed</status>\n<summary>Background command \"Fail in the background\" \
              failed with exit code 3</summary>\n</task-notification>\n</system-reminder>"
@@ -764,6 +803,46 @@ mod tests {
         assert_eq!(summary_of(&failed), Some(failed_summary.as_str()));
         assert_eq!(summary_of("Run the background command."), None);
         assert_eq!(summary_of("<summary>typed</summary>"), None);
+        // A monitor's end carries the lines that waited, and each of its events is a notice of
+        // its own (fixtures/background/bg-monitor-print.json, expected.notifications).
+        let ended = notice(
+            NOTICE,
+            "b1",
+            "toolu_1",
+            &file,
+            status(0),
+            "Monitor \"m\" stream ended",
+            &["<event>X</event>".to_owned()],
+        );
+        assert!(ended.ends_with(
+            "<summary>Monitor \"m\" stream ended</summary>\n<event>X</event>\n\
+             </task-notification>"
+        ));
+        let event = event_notice("b1", "Monitor event: \"m\"", "MON_1");
+        assert_eq!(
+            event,
+            format!(
+                "{EVENT_NOTICE}\n\n<task-notification>\n<task-id>b1</task-id>\n<summary>Monitor \
+                 event: \"m\"</summary>\n<event>MON_1</event>\n</task-notification>"
+            )
+        );
+        assert_eq!(
+            summary_of(&notification(&event)),
+            Some("Monitor event: \"m\"")
+        );
+        let agent = notice(
+            super::super::agent::NOTICE,
+            "a0123456789abcdef",
+            "toolu_1",
+            &file,
+            "completed",
+            "Agent \"x\" finished",
+            &["<result>done</result>".to_owned()],
+        );
+        assert_eq!(
+            summary_of(&notification(&agent)),
+            Some("Agent \"x\" finished")
+        );
         assert!(started("b1", &file, false).ends_with("use Read on that file path."));
         assert!(started("b1", &file, true).ends_with("such as a server's ready line or port."));
     }

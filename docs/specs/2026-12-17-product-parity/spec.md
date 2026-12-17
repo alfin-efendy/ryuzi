@@ -610,13 +610,13 @@ Old ids and old paths that no row allows are replaced by the new requirement or 
 
 ### ADR candidates for the cutover
 
-The three-test triage of the decision records reference (hard to reverse, surprising without the reason, a real trade-off) passes for these decisions of the old documents. Ticket 42 of the docs-restructure-parity-audit plan writes them as ADRs from `0071` on, after the owner's yes:
+The three-test triage of the decision records reference (hard to reverse, surprising without the reason, a real trade-off) passes for these decisions of the old documents. Ticket 42 of the docs-restructure-parity-audit plan writes them as ADRs from `0074` on, after the owner's yes:
 
 1. One executable, layered with dependencies pointing inward, with ports and adapters for terminal, operating-system, persistence and Provider input and output ("Architecture" above). A boundary between modules that every change follows; a later reader could split it otherwise; one package with layers was chosen over separate executables and crates.
 2. History reaches a different Provider only after explicit consent, checked immediately before every dispatch, and only a new, explicitly submitted user prompt releases the first-transfer restriction ("Routing, access and consent" above). A contract every request path relies on; it is surprising beside a plain Model switch; a selector-as-consent rule was the alternative.
 3. Capabilities that depend on a host or on the vendor's hosted services wait for Ryuzi's own hosts (a self-hosted web app, a desktop app, an editor extension, a mobile app) instead of the vendor's services (D5, D19). It shapes the seams the terminal program keeps; a reader would ask why browser or remote features are missing; leaving them out for good was the alternative.
 
-The other decisions of the old documents are already ADRs, are rules of this spec's decision log, or fail a test (a single limit, a wording, a process step of the old tracker). The decisions the delivery map listed by wave are recorded in ADRs 0003 to 0069. Its process rules for the old tracker (clearance records and their keys, wave reports, which ticket may be cleared) are not carried over: ADR 0070 replaces them with specs and ledgers.
+The other decisions of the old documents are already ADRs, are rules of this spec's decision log, or fail a test (a single limit, a wording, a process step of the old tracker). The decisions the delivery map listed by wave are recorded in ADRs 0003 to 0069. Its process rules for the old tracker (clearance records and their keys, wave reports, which ticket may be cleared) are not carried over: ADR 0073 replaces them with specs and ledgers.
 
 ## Behaviour, edge cases and errors
 

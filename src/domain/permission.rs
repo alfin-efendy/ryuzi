@@ -98,19 +98,12 @@ impl Rule {
             Some((tool, rest)) => (tool.trim(), Some(rest.strip_suffix(')')?)),
             None => (text, None),
         };
-        let name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-        let named = |text: &str| !text.is_empty() && text.chars().all(name);
-        let valid = match tool.strip_prefix("mcp__").filter(|_| tool.contains('*')) {
-            Some(rest) => {
-                matches!(rest, "*" | "*__*") || rest.strip_suffix("__*").is_some_and(named)
-            }
-            None => named(tool),
-        };
-        if !valid {
+        let name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '*');
+        if tool.is_empty() || !tool.chars().all(name) {
             return None;
         }
-        // An MCP rule takes no parentheses, not even empty ones or (*).
-        if tool.starts_with("mcp__") && content.is_some() {
+        // Neither MCP names nor patterns take parentheses, even empty ones or (*).
+        if content.is_some() && (tool.starts_with("mcp__") || tool.contains('*')) {
             return None;
         }
         Some(Rule {
@@ -688,6 +681,11 @@ impl Policy {
         self.allow.push((rule, source));
     }
 
+    /// Adds an ask rule from `source`.
+    pub fn ask(&mut self, rule: Rule, source: Source) {
+        self.ask.push((rule, source));
+    }
+
     /// A hook's allow settles the ordinary question for one call. Ryuzi keeps
     /// three bounds. A working directory, the home folder and their ancestors
     /// cannot be removed, moved or overwritten as a whole. A protected name
@@ -811,9 +809,18 @@ impl Policy {
             .any(|(rule, _)| rule.covers(tool, server, Kind::Deny))
     }
 
+    fn find(&self, kind: Kind, tool: &str, matches: impl Fn(&str) -> bool) -> Option<Source> {
+        self.rules(kind)
+            .iter()
+            .find(|(rule, _)| {
+                rule.names_builtin(tool, kind) && rule.content.as_deref().is_none_or(&matches)
+            })
+            .map(|(_, source)| *source)
+    }
+
     /// Match the listed name literally, including a plugin's namespace.
     pub fn skill_rule(&self, kind: Kind, name: &str) -> Option<Source> {
-        find(self.rules(kind), &["Skill"], |content| content == name)
+        self.find(kind, "Skill", |content| content == name)
     }
 
     /// The decision for `call`, made before any effect.
@@ -920,7 +927,7 @@ impl Policy {
                 if let Some((rule, source)) = self
                     .ask
                     .iter()
-                    .find(|(rule, _)| rule.tool == "ToolSearch" && rule.content.is_none())
+                    .find(|(rule, _)| rule.covers("ToolSearch", None, Kind::Ask))
                 {
                     Decision::Ask(Ask::ToolSearch {
                         rule: rule.clone(),
@@ -938,21 +945,21 @@ impl Policy {
                 let asked = self
                     .ask
                     .iter()
-                    .any(|(rule, _)| rule.tool == "TaskStop" && rule.content.is_none());
+                    .any(|(rule, _)| rule.covers("TaskStop", None, Kind::Ask));
                 match asked {
                     true => Decision::Ask(Ask::Rule),
                     false => Decision::Allow(Grant::Mode),
                 }
             }
             Call::WebSearch => {
-                let matches =
-                    |(rule, _): &(Rule, Source)| rule.tool == "WebSearch" && rule.content.is_none();
-                if !self.ask.iter().any(matches) {
-                    if let Some((_, source)) = self
-                        .allow
-                        .iter()
-                        .find(|entry| matches(entry) && entry.1 != Source::Project)
-                    {
+                if !self
+                    .ask
+                    .iter()
+                    .any(|(rule, _)| rule.covers("WebSearch", None, Kind::Ask))
+                {
+                    if let Some((_, source)) = self.allow.iter().find(|(rule, source)| {
+                        *source != Source::Project && rule.covers("WebSearch", None, Kind::Allow)
+                    }) {
                         return Decision::Allow(Grant::Rule(*source));
                     }
                 }
@@ -1020,8 +1027,8 @@ impl Policy {
             return fallback;
         };
         let whole = command.trim();
-        let restricted = |list: &[(Rule, Source)]| {
-            find(list, &["Bash"], |pattern| {
+        let restricted = |kind| {
+            self.find(kind, "Bash", |pattern| {
                 if grant.is_some() {
                     bash_matches(pattern, whole)
                 } else {
@@ -1030,10 +1037,10 @@ impl Policy {
             })
             .is_some()
         };
-        if restricted(&self.deny) {
+        if restricted(Kind::Deny) {
             return Decision::Deny(Denial::Command(whole.to_owned()));
         }
-        if restricted(&self.ask) {
+        if restricted(Kind::Ask) {
             return Decision::Ask(Ask::Rule);
         }
         // Nothing is left to run, as with `# only a comment`.
@@ -1052,10 +1059,11 @@ impl Policy {
     /// command's grant. An output is a Write, so a Read denial also protects it.
     fn denied_redirection(&self, command: &str, places: &Places) -> Option<Denial> {
         if !command.contains(['<', '>'])
-            || !self
-                .deny
-                .iter()
-                .any(|(rule, _)| matches!(rule.tool.as_str(), "Read" | "Edit" | "Write"))
+            || !self.deny.iter().any(|(rule, _)| {
+                ["Read", "Edit", "Write"]
+                    .iter()
+                    .any(|tool| rule.names_builtin(tool, Kind::Deny))
+            })
         {
             return None;
         }
@@ -1127,7 +1135,7 @@ impl Policy {
     /// complete command in the measured mode and rule context can qualify.
     fn simple_bash_grant(&self, command: &str, places: &Places) -> Option<Grant> {
         let matching = || {
-            find(&self.allow, &["Bash"], |pattern| {
+            self.find(Kind::Allow, "Bash", |pattern| {
                 bash_matches(pattern, command.trim())
             })
         };
@@ -1170,9 +1178,9 @@ impl Policy {
                 if decimal(a.strip_prefix("$((")?) && decimal(b.strip_suffix("))")?) =>
             {
                 match matching() {
-                    Some(_) => {
-                        find(&self.allow, &["Bash"], |pattern| pattern == "echo *").map(Grant::Rule)
-                    }
+                    Some(_) => self
+                        .find(Kind::Allow, "Bash", |pattern| pattern == "echo *")
+                        .map(Grant::Rule),
                     None => Some(Grant::Workspace),
                 }
             }
@@ -1253,19 +1261,19 @@ impl Policy {
     /// parser asks about commands it cannot check.
     fn decide_bash_reading(&self, reading: &str, command: &str, places: &Places) -> Decision {
         let parts = split_command(reading);
-        let matching = |list: &[(Rule, Source)], part: &str| {
+        let matching = |kind, part: &str| {
             let bare = std::cell::LazyCell::new(|| wrappers::bare_commands(part));
-            find(list, &["Bash"], |content| {
+            self.find(kind, "Bash", |content| {
                 bash_matches(content, part) || bare.iter().any(|text| bash_matches(content, text))
             })
         };
         if parts
             .iter()
-            .any(|part| matching(&self.deny, part).is_some())
+            .any(|part| matching(Kind::Deny, part).is_some())
         {
             return Decision::Deny(Denial::Command(command.trim().to_owned()));
         }
-        if parts.iter().any(|part| matching(&self.ask, part).is_some()) {
+        if parts.iter().any(|part| matching(Kind::Ask, part).is_some()) {
             return Decision::Ask(Ask::Rule);
         }
         if self.mode == Mode::BypassPermissions {
@@ -1314,7 +1322,7 @@ impl Policy {
             if !whole_tool && path_needs_approval(judged) {
                 return Decision::Ask(Ask::Command(part.clone()));
             }
-            let allowed = find(&self.allow, &["Bash"], |content| {
+            let allowed = self.find(Kind::Allow, "Bash", |content| {
                 bash_matches(content, part) && (!hidden || !has_wildcard(content))
             });
             if let Some(source) = allowed {
@@ -1369,7 +1377,7 @@ impl Policy {
     }
 
     fn change_denial(&self, tool: &str, path: &Path, places: &Places) -> Option<(Denial, Source)> {
-        if let Some((_, source)) = edit_rule(&self.deny, tool, path, places) {
+        if let Some((_, source)) = self.edit_rule(Kind::Deny, tool, path, places) {
             return Some((Denial::Path, *source));
         }
         self.read_denial(path, places)
@@ -1377,8 +1385,30 @@ impl Policy {
     }
 
     fn read_denial(&self, path: &Path, places: &Places) -> Option<Source> {
-        find(&self.deny, &["Read"], |pattern| {
+        self.find(Kind::Deny, "Read", |pattern| {
             path_matches(pattern, path, places)
+        })
+    }
+
+    /// The first rule of `kind` for one of [`edit_rule_tools`] whose content, if any,
+    /// matches the path. The comparator takes NotebookEdit rules by name only
+    /// (fixtures/authorization/notebook-edit-more-print.json, deny-tool-rule-with-path and
+    /// allow-tool-rule-with-path).
+    fn edit_rule(
+        &self,
+        kind: Kind,
+        tool: &str,
+        path: &Path,
+        places: &Places,
+    ) -> Option<&(Rule, Source)> {
+        let tools = edit_rule_tools(tool);
+        self.rules(kind).iter().find(|(rule, _)| {
+            tools.iter().any(|name| rule.names_builtin(name, kind))
+                && match rule.content.as_deref() {
+                    None => true,
+                    Some(_) if rule.tool == "NotebookEdit" => false,
+                    Some(pattern) => path_matches(pattern, path, places),
+                }
         })
     }
 
@@ -1388,11 +1418,11 @@ impl Policy {
     /// asks as a write to the file does, where the tool's own rule asks to use the tool
     /// (fixtures/authorization/notebook-edit-more-print.json, ask-edit-rule and ask-tool-rule).
     fn decide_edit(&self, tool: &str, path: &Path, places: &Places) -> Decision {
-        let matching = |list| edit_rule(list, tool, path, places);
-        if matching(&self.deny).is_some() {
+        let matching = |kind| self.edit_rule(kind, tool, path, places);
+        if matching(Kind::Deny).is_some() {
             return Decision::Deny(Denial::Path);
         }
-        if let Some((rule, _)) = matching(&self.ask) {
+        if let Some((rule, _)) = matching(Kind::Ask) {
             return Decision::Ask(match (tool, &rule.content) {
                 ("NotebookEdit", Some(_)) => Ask::Edit(path.to_path_buf()),
                 _ => Ask::Rule,
@@ -1403,7 +1433,7 @@ impl Policy {
             Mode::Plan => return Decision::Deny(Denial::Plan(path.to_path_buf())),
             _ => {}
         }
-        if let Some((_, source)) = matching(&self.allow) {
+        if let Some((_, source)) = matching(Kind::Allow) {
             return Decision::Allow(Grant::Rule(*source));
         }
         if self.mode == Mode::AcceptEdits && places.holding(path).is_some() {
@@ -1413,17 +1443,19 @@ impl Policy {
     }
 
     fn decide_web_fetch(&self, host: &str) -> Decision {
-        let matches = |rule: &Rule| {
-            rule.tool == "WebFetch"
-                && rule
-                    .content
-                    .as_deref()
-                    .is_none_or(|pattern| domain_matches(pattern, host))
+        let matching = |kind| {
+            self.rules(kind).iter().find(|(rule, _)| {
+                rule.names_builtin("WebFetch", kind)
+                    && rule
+                        .content
+                        .as_deref()
+                        .is_none_or(|pattern| domain_matches(pattern, host))
+            })
         };
-        if self.deny.iter().any(|(rule, _)| matches(rule)) {
+        if matching(Kind::Deny).is_some() {
             return Decision::Deny(Denial::Domain(host.to_owned()));
         }
-        let rule = self.ask.iter().find(|(rule, _)| matches(rule)).cloned();
+        let rule = matching(Kind::Ask).cloned();
         if rule.is_some() {
             return Decision::Ask(Ask::WebFetch {
                 host: host.to_owned(),
@@ -1433,7 +1465,7 @@ impl Policy {
         if self.mode == Mode::BypassPermissions {
             return Decision::Allow(Grant::Mode);
         }
-        if let Some((_, source)) = self.allow.iter().find(|(rule, _)| matches(rule)) {
+        if let Some((_, source)) = matching(Kind::Allow) {
             return Decision::Allow(Grant::Rule(*source));
         }
         Decision::Ask(Ask::WebFetch {
@@ -1445,21 +1477,18 @@ impl Policy {
     /// A read: a deny rule refuses it, an ask rule asks, a read inside a working directory runs,
     /// and outside one an allow rule or bypassPermissions runs it; otherwise it needs approval.
     fn decide_read(&self, path: &Path, places: &Places) -> Decision {
-        let matching = |list: &[(Rule, Source)]| {
-            find(list, &["Read"], |pattern| {
-                path_matches(pattern, path, places)
-            })
-        };
-        if matching(&self.deny).is_some() {
+        let matching =
+            |kind| self.find(kind, "Read", |pattern| path_matches(pattern, path, places));
+        if matching(Kind::Deny).is_some() {
             return Decision::Deny(Denial::Path);
         }
-        if matching(&self.ask).is_some() {
+        if matching(Kind::Ask).is_some() {
             return Decision::Ask(Ask::Rule);
         }
         if places.holding(path).is_some() {
             return Decision::Allow(Grant::Workspace);
         }
-        if let Some(source) = matching(&self.allow) {
+        if let Some(source) = matching(Kind::Allow) {
             return Decision::Allow(Grant::Rule(source));
         }
         if self.mode == Mode::BypassPermissions {
@@ -1544,92 +1573,84 @@ fn domain_matches(pattern: &str, host: &str) -> bool {
         }
 }
 
-/// The source of the first rule in `list` that names one of `tools` and whose content, if any,
-/// `matches`.
-fn find(list: &[(Rule, Source)], tools: &[&str], matches: impl Fn(&str) -> bool) -> Option<Source> {
-    list.iter()
-        .find(|(rule, _)| {
-            tools.contains(&rule.tool.as_str()) && rule.content.as_deref().is_none_or(&matches)
-        })
-        .map(|(_, source)| *source)
-}
-
 impl Rule {
-    /// A rule for every server is only meaningful as a deny or ask rule.
+    /// Only the tool part of an MCP allow rule may contain a star.
     pub fn valid_for(&self, kind: Kind) -> bool {
-        kind != Kind::Allow || !matches!(self.tool.as_str(), "mcp__*" | "mcp__*__*")
+        kind != Kind::Allow
+            || !self.tool.contains('*')
+            || self
+                .tool
+                .strip_prefix("mcp__")
+                .and_then(|rest| rest.split_once("__"))
+                .is_some_and(|(server, tool)| {
+                    !server.is_empty() && !server.contains('*') && !tool.is_empty()
+                })
     }
 
-    /// Exact tool names take precedence. Only a deny or ask may fall back to a
-    /// prefix when comparing rules for a tool absent from the inventory.
+    /// Rules with content always name their built-in tool literally.
+    fn names_builtin(&self, name: &str, kind: Kind) -> bool {
+        self.tool == name || self.covers(name, None, kind)
+    }
+
+    /// Deny and ask patterns match the full name. An allow pattern must name
+    /// the tool's unique owner before it can match the rest of the name.
     pub fn covers(&self, name: &str, server: Option<McpServer<'_>>, kind: Kind) -> bool {
         if self.content.is_some() || !self.valid_for(kind) {
             return false;
         }
+        if kind != Kind::Allow && self.tool.contains('*') {
+            if self.tool.starts_with("mcp__plugin_*_") {
+                return wildcard(&self.tool.to_ascii_lowercase(), &name.to_ascii_lowercase());
+            }
+            if wildcard(&self.tool, name) {
+                return true;
+            }
+        }
         let Some(rest) = name.strip_prefix("mcp__") else {
             return self.tool == name;
         };
-        if kind == Kind::Allow && server.is_none() {
-            return false;
-        }
-        if self.tool == name {
-            return true;
+        if self.tool == name && !self.tool.contains('*') {
+            return kind != Kind::Allow || server.is_some();
         }
         let Some(named) = self.tool.strip_prefix("mcp__") else {
             return false;
         };
-        let (named, bare) = match named.strip_suffix("__*") {
-            Some(server) => (server, false),
-            None => (named, true),
-        };
-        if named == "*" {
-            return true;
+        if kind == Kind::Allow {
+            let Some(McpServer::Unique(owner)) = server else {
+                return false;
+            };
+            // A bare name containing "__" can grant only the exact tool above.
+            // A server whose name contains "__" takes the explicit "__*" form.
+            if !named.contains('*') {
+                return !named.is_empty() && !named.contains("__") && named == owner;
+            }
+            let prefix = format!("{owner}__");
+            let Some(tool) = rest.strip_prefix(&prefix) else {
+                return false;
+            };
+            // `mcp__S__*` names the whole server S. Read as a pattern it also allows the
+            // tools of the server it starts with: `mcp__ts__x__*` allows `x__echo` of `ts`
+            // (measurement server-rules, case p-allow-nested).
+            if named.strip_suffix("__*") == Some(owner) {
+                return true;
+            }
+            return named
+                .strip_prefix(&prefix)
+                .is_some_and(|pattern| wildcard(pattern, tool));
         }
-        // A bare allow rule whose name holds `__` is one tool's exact name. Read as a server
-        // too, it would allow every tool of a server called like that tool: such a server
-        // takes the `__*` form.
-        if named.is_empty() || (kind == Kind::Allow && bare && named.contains("__")) {
+
+        // A deny or ask covers both the owner and every name continuing the
+        // server prefix (measurement server-rules, case n-deny-short).
+        let named = named.strip_suffix("__*").unwrap_or(named);
+        if named.is_empty() {
             return false;
         }
-        // An allow goes by the server the tool belongs to and by nothing else. A deny or an
-        // ask also covers every name that continues `mcp__<server>__`, as the comparator's
-        // do (measurement server-rules, case n-deny-short): the broad reading is the safe one.
-        match (kind, server) {
-            (Kind::Allow, Some(McpServer::Unique(owner))) => named == owner,
-            (Kind::Allow, _) => false,
-            (_, owner) => {
-                matches!(owner, Some(McpServer::Unique(o) | McpServer::Ambiguous(o)) if o == named)
-                    // Only a rule compared with another rule's text has no owner: there the
-                    // text may be the server's own name.
-                    || (owner.is_none() && rest == named)
-                    || rest
-                        .strip_prefix(named)
-                        .is_some_and(|s| s.starts_with("__"))
-            }
-        }
+        named == "*"
+            || matches!(server, Some(McpServer::Unique(o) | McpServer::Ambiguous(o)) if o == named)
+            // A comparison with another rule can name the server itself.
+            || (server.is_none() && rest == named)
+            || rest.strip_prefix(named).is_some_and(|s| s.starts_with("__"))
     }
-}
-
-/// The first rule in `list` that governs a change by `tool` to the file at `path`: a rule of one
-/// of [`edit_rule_tools`] whose content, if any, matches the path. A NotebookEdit rule with a
-/// content governs nothing: the comparator takes that tool's rules by name only
-/// (fixtures/authorization/notebook-edit-more-print.json, deny-tool-rule-with-path and
-/// allow-tool-rule-with-path).
-fn edit_rule<'a>(
-    list: &'a [(Rule, Source)],
-    tool: &str,
-    path: &Path,
-    places: &Places,
-) -> Option<&'a (Rule, Source)> {
-    let tools = edit_rule_tools(tool);
-    list.iter().find(|(rule, _)| {
-        tools.contains(&rule.tool.as_str())
-            && match rule.content.as_deref() {
-                None => true,
-                Some(_) if rule.tool == "NotebookEdit" => false,
-                Some(pattern) => path_matches(pattern, path, places),
-            }
-    })
 }
 
 /// The mode a launch starts in: the first acceptable of `--dangerously-skip-permissions`,
@@ -7117,6 +7138,132 @@ mod tests {
     }
 
     #[test]
+    fn tool_name_patterns_deny_and_ask() {
+        let echo = "mcp__ts__echo";
+        let fail = "mcp__ts__fail";
+        for (pattern, name, expected) in [
+            ("mcp__ts__e*o", echo, true),
+            ("mcp__ts__e*o", fail, false),
+            ("mcp__ts__*cho", echo, true),
+            ("mcp__ts__**", echo, true),
+            ("mcp__ts__**", fail, true),
+            ("mcp__ts__f*", fail, true),
+            ("mcp__ts__f*", echo, false),
+            ("mcp__ts__EC*", echo, false),
+            ("mcp__t*__echo", echo, true),
+            ("mcp__t*__echo", "mcp__tu__echo", true),
+            ("mcp__t*__echo", fail, false),
+            ("mcp__*", echo, true),
+            ("Ba*", "Bash", true),
+            ("*", "Bash", true),
+            ("*", echo, true),
+            ("mcp__ts__ec*", echo, true),
+            ("mcp__plugin_*_TS__EC*", "mcp__plugin_p_ts__echo", true),
+            ("mcp__plugin_p_TS__EC*", "mcp__plugin_p_ts__echo", false),
+            ("a*b*c", "axbyc", true),
+            ("a*b*c", "acb", false),
+            ("a*b*b", "ab", false),
+            ("ab*bc", "abc", false),
+            ("*sh", "Bash", true),
+        ] {
+            for kind in [Kind::Deny, Kind::Ask] {
+                assert_eq!(
+                    rule(pattern).covers(name, None, kind),
+                    expected,
+                    "{kind:?} {pattern} {name}"
+                );
+            }
+        }
+        assert!(!wildcard("mcp__ts__ech?", echo));
+        assert!(wildcard("ech?", "ech?"));
+        assert_eq!(
+            mcp(
+                &[(Kind::Ask, "mcp__ts__ec*"), (Kind::Allow, echo)],
+                Mode::Default,
+                echo,
+                "ts"
+            ),
+            Decision::Ask(Ask::Rule)
+        );
+    }
+
+    #[test]
+    fn tool_name_patterns_guard_builtins_without_granting_them() {
+        let path = Path::new(r"D:\p\ws\file");
+        let mut policy = Policy::default();
+        policy.allow(rule("*"), Source::User);
+        assert!(matches!(
+            policy.decide(Call::Bash("mkdir marker"), &places()),
+            Decision::Ask(_)
+        ));
+        policy.add(Kind::Ask, rule("*"), Source::User);
+        for (name, call) in [
+            ("Bash", Call::Bash("echo ok")),
+            ("Read", Call::Read(path)),
+            (
+                "Write",
+                Call::Edit {
+                    tool: "Write",
+                    path,
+                },
+            ),
+            ("TaskStop", Call::TaskStop),
+            ("ToolSearch", Call::ToolSearch),
+            ("WebSearch", Call::WebSearch),
+            ("WebFetch", Call::WebFetch("example.org")),
+        ] {
+            policy.allow(rule(name), Source::User);
+            assert!(
+                matches!(policy.decide(call, &places()), Decision::Ask(_)),
+                "{name}"
+            );
+        }
+        assert_eq!(policy.skill_rule(Kind::Ask, "example"), Some(Source::User));
+        policy.add(Kind::Deny, rule("Wr*"), Source::User);
+        assert!(policy.denies_change("Write", path, &places()).is_some());
+        assert!(policy
+            .denied_redirection("echo hi > file", &places())
+            .is_some());
+    }
+
+    #[test]
+    fn tool_name_patterns_allow_only_on_the_named_server() {
+        let echo = "mcp__ts__echo";
+        let owner = Some(McpServer::Unique("ts"));
+        for pattern in ["mcp__ts__e*o", "mcp__ts__ec*", "mcp__ts__*"] {
+            let allow = rule(pattern);
+            assert!(allow.valid_for(Kind::Allow));
+            assert!(allow.covers(echo, owner, Kind::Allow));
+            assert!(!allow.covers(echo, None, Kind::Allow));
+            assert!(!allow.covers(echo, Some(McpServer::Ambiguous("ts")), Kind::Allow));
+            assert!(!allow.covers(echo, Some(McpServer::Unique("tu")), Kind::Allow));
+            assert!(!allow.covers("mcp__tu__echo", owner, Kind::Allow));
+            assert!(!allow.covers("Bash", None, Kind::Allow));
+        }
+        assert!(!rule("mcp__ts__f*").covers(echo, owner, Kind::Allow));
+        // p-allow-nested: the whole-server form of `ts__x` is also a pattern over the tools of `ts`.
+        let nested = rule("mcp__ts__x__*");
+        let inner = "mcp__ts__x__echo";
+        assert!(nested.covers(inner, owner, Kind::Allow));
+        assert!(nested.covers(inner, Some(McpServer::Unique("ts__x")), Kind::Allow));
+        assert!(!nested.covers(inner, Some(McpServer::Ambiguous("ts")), Kind::Allow));
+        assert!(!nested.covers(echo, owner, Kind::Allow));
+        for pattern in [
+            "mcp__*",
+            "mcp__*__*",
+            "mcp__t*__echo",
+            "mcp____*",
+            "Ba*",
+            "*",
+        ] {
+            let allow = rule(pattern);
+            assert!(!allow.valid_for(Kind::Allow));
+            assert!(!allow.covers(echo, owner, Kind::Allow));
+            assert!(!allow.covers("Bash", None, Kind::Allow));
+        }
+    }
+
+    #[test]
     fn a_rule_names_a_whole_tool_server() {
         for text in [
             "mcp__peer",
@@ -7124,6 +7271,14 @@ mod tests {
             "mcp__a__b__*",
             "mcp__*",
             "mcp__*__*",
+            // p-settings-deny, p-deny-server, p-deny-two, p-deny-builtin and p-deny-anything.
+            "mcp__peer__ec*",
+            "mcp__pe*",
+            "mcp__*__echo",
+            "mcp____*",
+            "mcp__peer__**",
+            "Bash*",
+            "*",
         ] {
             let parsed = rule(text);
             assert_eq!((parsed.tool.as_str(), &parsed.content), (text, &None));
@@ -7134,13 +7289,10 @@ mod tests {
             "mcp__peer()",
             "mcp__peer__echo(*)",
             "mcp__peer__*(x)",
-            "mcp__peer__ec*",
-            "mcp__pe*",
-            "mcp__*__echo",
-            "mcp____*",
-            "mcp__peer__**",
-            "Bash*",
-            "*",
+            "Ba*(git *)",
+            "Ba*()",
+            "Ba*(*)",
+            "mcp__ts__ech?",
         ] {
             assert_eq!(Rule::parse(text), None, "{text}");
         }
@@ -7213,9 +7365,18 @@ mod tests {
                 let wrong = format!("mcp__{other}{suffix}");
                 let right = format!("mcp__{owner}{suffix}");
                 let decide = |rules: &[(Kind, &str)]| mcp(rules, Mode::Default, &name, owner);
+                // The star form is also a pattern over the owner's tools: `mcp__a__b__*` allows
+                // `b__c` of the server `a` (measurement server-rules, cases p-allow-nested and
+                // p-allow-nested-two).
+                let prefix = format!("mcp__{owner}__");
+                let by_other = if !suffix.is_empty() && wrong.starts_with(&prefix) {
+                    Decision::Allow(Grant::Rule(Source::User))
+                } else {
+                    Decision::Ask(Ask::Mcp)
+                };
                 assert_eq!(
                     decide(&[(Kind::Allow, &wrong), (Kind::Allow, "Bash")]),
-                    Decision::Ask(Ask::Mcp),
+                    by_other,
                     "{wrong} for {owner} / {tool}"
                 );
                 // A deny or an ask for `other` also covers a name that continues it. A bare

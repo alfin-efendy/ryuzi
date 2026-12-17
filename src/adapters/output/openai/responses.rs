@@ -8,13 +8,19 @@ mod stream;
 use std::cell::RefCell;
 use std::io::Read;
 use std::net::{Shutdown, TcpStream};
-use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::sync::Arc;
+#[cfg(test)]
+use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::super::http::{self, Endpoint, Response};
+use super::super::opencode;
 use super::super::sse::read_events;
+use super::identity::{self, CodexClient, CodexIdentity};
+#[cfg(test)]
+use super::identity::{installation_id, stored_installation_id};
 use crate::application::{
     chat::{Credential, Delta, Request},
     retry::{self, Interrupt, RequestTurn, Streaming},
@@ -32,119 +38,6 @@ const CODEX_STREAM_IDLE: Duration = if cfg!(test) {
     Duration::from_secs(300)
 };
 
-fn stable_uuid(seed: &str) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA256, seed.as_bytes());
-    let mut bytes = [0u8; 16];
-    bytes.copy_from_slice(&digest.as_ref()[..16]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
-}
-
-/// Each Ryuzi installation owns its ID across accounts and Sessions.
-fn stored_installation_id(root: std::path::PathBuf) -> Option<String> {
-    std::fs::create_dir_all(&root).ok()?;
-    let path = root.join("codex-installation.json");
-    let saved = super::super::profile::update_object(&path, |data| {
-        if !data
-            .get("id")
-            .and_then(Value::as_str)
-            .is_some_and(crate::application::session::is_uuid)
-        {
-            data.insert("id".into(), json!(super::super::history::new_session_id()));
-        }
-    })
-    .ok()?;
-    Some(saved.get("id")?.as_str()?.to_owned())
-}
-
-fn installation_id() -> &'static str {
-    static ID: OnceLock<String> = OnceLock::new();
-    ID.get_or_init(|| {
-        // Loopback tests exercise persistence only with an explicit scratch directory.
-        let root = if cfg!(test) {
-            None
-        } else {
-            super::super::profile::data_dir()
-        };
-        root.and_then(stored_installation_id)
-            .unwrap_or_else(super::super::history::new_session_id)
-    })
-}
-
-struct CodexIdentity {
-    installation_id: &'static str,
-    session_id: String,
-    thread_id: String,
-    turn_id: String,
-    turn_state: Option<String>,
-    window_id: String,
-    turn_started_at_ms: u64,
-    lite: bool,
-}
-
-fn is_responses_lite_model(model: &str) -> bool {
-    let lower = model.to_ascii_lowercase();
-    let base = lower.split('(').next().unwrap_or(&lower).trim();
-    let base = base.strip_suffix("[1m]").unwrap_or(base);
-    matches!(
-        base,
-        "gpt-6.2-sol" | "gpt-6.1-sol" | "gpt-6.1-terra" | "gpt-6-sol" | "gpt-6-luna"
-    )
-}
-
-impl CodexIdentity {
-    fn for_request(request: &Request, turn: &RequestTurn, key: &Credential) -> Self {
-        // Main Sessions already have a UUID. Only role-qualified child IDs need encoding.
-        let session_id = if crate::application::session::is_uuid(&turn.session_id) {
-            turn.session_id.clone()
-        } else {
-            stable_uuid(&turn.session_id)
-        };
-        // Local routing boundary only. Neither account identifier enters a wire UUID.
-        let account = key
-            .authorization
-            .as_deref()
-            .and_then(|grant| grant["chatgpt_account_id"].as_str());
-        let owner = json!([key.account_id, key.revision, account, request.model]).to_string();
-        let (turn_id, turn_state) = turn.for_account(owner, super::super::history::new_session_id);
-        Self {
-            installation_id: installation_id(),
-            thread_id: session_id.clone(),
-            window_id: format!("{session_id}:0"),
-            session_id,
-            turn_id,
-            turn_state,
-            turn_started_at_ms: turn
-                .started
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64,
-            lite: is_responses_lite_model(&request.model),
-        }
-    }
-
-    fn turn_metadata(&self) -> String {
-        json!({
-            "installation_id": self.installation_id,
-            "session_id": self.session_id,
-            "thread_id": self.thread_id,
-            "turn_id": self.turn_id,
-            "window_id": self.window_id,
-            "turn_started_at_unix_ms": self.turn_started_at_ms,
-        })
-        .to_string()
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(in crate::adapters::output) enum Access<'a> {
     Zen,
@@ -154,8 +47,8 @@ pub(in crate::adapters::output) enum Access<'a> {
 impl Access<'_> {
     fn base_url(self) -> &'static str {
         match self {
-            Self::Codex(..) => super::CODEX_BASE,
-            Self::Zen => "https://opencode.ai/inference/v1",
+            Self::Codex(..) => identity::CODEX_BASE,
+            Self::Zen => opencode::identity::FREE_BASE,
         }
     }
 
@@ -229,7 +122,7 @@ pub(super) fn send_codex(
     interrupt: &Interrupt,
     recover: impl FnOnce() -> Result<Credential, TurnError>,
 ) -> Result<Reply, TurnError> {
-    let endpoint = Endpoint::parse(super::CODEX_BASE).expect("valid Codex endpoint");
+    let endpoint = Endpoint::parse(identity::CODEX_BASE).expect("valid Codex endpoint");
     send_with_recovery(
         Target {
             endpoint: &endpoint,
@@ -364,6 +257,32 @@ fn attempts(
     )
 }
 
+#[cfg(test)]
+pub(in crate::adapters::output) fn test_responses(
+    base: &str,
+    request: &Request,
+    access: Access<'_>,
+    stop: &Interrupt,
+    streaming: Streaming,
+) -> &'static str {
+    let _ = exchange(
+        Target {
+            endpoint: &Endpoint::parse(base).unwrap(),
+            access,
+        },
+        request,
+        None,
+        streaming,
+        &mut Sinks {
+            delta: &mut |_| {},
+            event: &mut |_| {},
+        },
+        stop,
+        &mut retry::Policy::CodexRequest,
+    );
+    installation_id()
+}
+
 fn exchange(
     target: Target<'_>,
     request: &Request,
@@ -394,74 +313,28 @@ fn exchange(
         target.access,
         identity.as_ref(),
     )?;
-    let authorization = match target.access {
-        Access::Zen => "Bearer public".to_owned(),
-        Access::Codex(credential, _) => {
-            format!("Bearer {}", credential.secret())
-        }
-    };
-    let accept = if streaming {
-        "text/event-stream"
-    } else {
-        "application/json"
-    };
-    let session_id = match (&target.access, &identity) {
-        (Access::Codex(..), Some(identity)) => identity.session_id.clone(),
-        _ => super::super::opencode::free_session(),
-    };
-    let account_id = match target.access {
-        Access::Codex(credential, _) => credential
+    let (client, authorization, metadata, session_id);
+    let headers = if let (Access::Codex(key, _), Some(identity)) = (target.access, &identity) {
+        client = CodexClient::new();
+        authorization = identity::authorization(key.secret());
+        metadata = identity.turn_metadata();
+        let account = key
             .authorization
             .as_deref()
-            .and_then(|grant| grant["chatgpt_account_id"].as_str())
-            .map(str::to_owned),
-        _ => None,
-    };
-    let user_agent = super::codex_user_agent();
-    let codex_version = super::codex_version();
-    let turn_metadata = identity.as_ref().map(CodexIdentity::turn_metadata);
-    let mut headers = vec![
-        ("Accept", accept),
-        ("Content-Type", "application/json"),
-        ("Authorization", authorization.as_str()),
-    ];
-    if let Some(identity) = &identity {
-        headers.push(("User-Agent", user_agent.as_str()));
-        headers.push(("originator", "codex_cli_rs"));
-        headers.push(("version", codex_version.as_str()));
-        headers.push(("x-codex-exclude", "tools,usage.attribution"));
-        headers.push((
-            "x-codex-exclude-stream-fields",
-            "delta.sequence_number,reasoning.added.encrypted_content",
-        ));
-        headers.push(("session-id", identity.session_id.as_str()));
-        headers.push(("thread-id", identity.thread_id.as_str()));
-        headers.push(("x-client-request-id", identity.thread_id.as_str()));
-        headers.push(("x-codex-installation-id", identity.installation_id));
-        headers.push(("x-codex-window-id", identity.window_id.as_str()));
-        headers.push((
-            "x-codex-turn-metadata",
-            turn_metadata.as_deref().unwrap_or(""),
-        ));
-        if identity.lite {
-            headers.push(("x-openai-internal-codex-responses-lite", "true"));
-        }
-        if let Some(state) = &identity.turn_state {
-            headers.push(("x-codex-turn-state", state.as_str()));
-        }
-        if let Some(account_id) = account_id.as_deref() {
-            headers.push(("chatgpt-account-id", account_id));
-        }
+            .and_then(|grant| grant["chatgpt_account_id"].as_str());
+        identity.codex_headers(&client, &authorization, streaming, &metadata, account)
     } else {
-        headers.push(("User-Agent", super::super::opencode::FREE_USER_AGENT));
-        headers.push(("x-opencode-client", "cli"));
-        headers.push(("x-opencode-session", session_id.as_str()));
-        headers.push(("x-opencode-session-id", session_id.as_str()));
-        headers.push(("x-session-affinity", session_id.as_str()));
-        headers.push(("x-session-id", session_id.as_str()));
-        headers.push(("x-opencode-project", "global"));
-    }
-    let path = target.endpoint.target("/responses");
+        session_id = opencode::free_session();
+        authorization = identity::authorization(opencode::identity::PUBLIC_KEY);
+        let mut headers = vec![
+            ("Accept", "text/event-stream"),
+            ("Content-Type", "application/json"),
+            ("Authorization", authorization.as_str()),
+        ];
+        headers.extend(opencode::identity::free_headers(&session_id));
+        headers
+    };
+    let path = target.endpoint.target(identity::RESPONSES_PATH);
     let sent = Instant::now();
     let mut connected = |stream: &TcpStream| {
         if let Ok(stream) = stream.try_clone() {
@@ -512,7 +385,7 @@ fn exchange(
         limits::Limits::observe(&response, target.access);
         if let (Some(identity), Some(turn)) = (&identity, interrupt.turn()) {
             if let Some(state) = response
-                .header("x-codex-turn-state")
+                .header(identity::TURN_STATE)
                 .filter(|state| !state.is_empty())
             {
                 turn.remember_state(&identity.turn_id, state);

@@ -30,7 +30,7 @@ Follow an existing example when adding something.
 
 - For a subcommand, parse it in `src/adapters/input/cli.rs`, dispatch it in `src/main.rs` and follow `src/adapters/input/cli/doctor.rs` for the command itself.
 - For a tool, add its entry in `src/application/tools.rs` and follow `src/application/tools/web_search.rs` for its arguments and result.
-- For a Provider, put the adapter in `src/adapters/output/`. Implement the port defined in `src/application/chat.rs`, as the test Provider in `src/adapters/output/recording.rs` does. Wire the new Provider into `src/main.rs`.
+- For a Provider, put the adapter in `src/adapters/output/`. Implement the port defined in `src/application/chat.rs`, as the test Provider in `src/adapters/output/recording.rs` does. Wire the new Provider into `src/main.rs`. A Provider's wire identity is changed in that Provider's `identity.rs`, and the golden tests and the guard test `wire_identity_stays_home` say when a request changed.
 - For a shell screen, follow `src/adapters/input/tui/help.rs`. Write each new sentence a person sees in full in the file that draws the screen. Never assemble it from fragments across files.
 - Put unit tests beside the code and tests that run the program in `tests/`, as in `tests/cli_doctor.rs`. The recordings of the comparator's behavior live in `fixtures/`.
 

@@ -210,7 +210,11 @@ impl Draft {
     /// Walk the original spans once. The echo uses line boundaries, the request uses
     /// the blocks in composer-editing-120x40 and second-paste-expand-120x40.
     pub fn echo(&self) -> String {
-        self.expanded(false)
+        let mut echo = self.expanded(false);
+        if self.text.first() == Some(&'\n') {
+            echo.drain(..echo.len() - echo.trim_start().len());
+        }
+        echo
     }
 
     pub fn request(&self) -> String {

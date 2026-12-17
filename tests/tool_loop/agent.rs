@@ -1,4 +1,6 @@
-//! Foreground delegation in fixtures/background/subagent-{offer,run,custom,tools}-print.json.
+//! Delegation in fixtures/background/subagent-{offer,run,custom,tools}-print.json, within the
+//! Agent call and in the background. The stream-json records of a background sub-agent are
+//! tests/print/agents.rs's.
 use super::*;
 use common::mock::text_script;
 use serde_json::Value;
@@ -13,6 +15,12 @@ const ARGS: &[&str] = &[
 ];
 const LIST: &str = "Agent types the Agent tool can start:\n- general-purpose:";
 
+/// The deferred tools a sub-agent is told of: the main conversation's without Monitor, which is
+/// the main conversation's alone.
+fn child_announcement() -> String {
+    common::ANNOUNCEMENT.replace("Monitor\n", "")
+}
+
 fn fixture(name: &str) -> Value {
     serde_json::from_str(
         &common::fixture(&format!("background/subagent-{name}-print.json")).to_text(),
@@ -24,7 +32,14 @@ fn body(run: &ToolRun, n: usize) -> Value {
     serde_json::from_str(run.requests[n]["bodyUtf8"].str()).unwrap()
 }
 
+/// An Agent input that waits for its sub-agent.
 fn input() -> Value {
+    json!({"description":"Say SUB_ALPHA","prompt":"Say the word SUB_ALPHA.","run_in_background":false})
+}
+
+/// An Agent input without the run_in_background member, which launches its sub-agent in the
+/// background (fixtures/background/subagent-run-print.json, run-1).
+fn unset() -> Value {
     json!({"description":"Say SUB_ALPHA","prompt":"Say the word SUB_ALPHA."})
 }
 
@@ -48,10 +63,21 @@ fn offer() {
     let request = body(&run, 0);
     let first = &request["tools"][0];
     assert_eq!(first["name"], "Agent");
-    assert!(first["description"]
-        .as_str()
-        .unwrap()
-        .starts_with("Starts a sub-agent:"));
+    let description = first["description"].as_str().unwrap();
+    assert!(description.starts_with("Starts a sub-agent:"));
+    // When the call returns and where the answer comes: Ryuzi's own words (ADR 0025).
+    assert!(
+        description.contains(
+            " or leave it out for general-purpose. With run_in_background false the call waits, \
+             and its result holds the sub-agent's final answer. Otherwise the call returns at \
+             once and the answer comes later in a notification, after your turn has ended at the \
+             earliest. The user sees neither: say what matters from the answer in your own \
+             reply, and check it before you rely on it. The sub-agent's tool calls fall under \
+             the same permission rules as yours."
+        ),
+        "{description}"
+    );
+    assert!(!description.contains("The call returns when the sub-agent has finished."));
     let schema = &first["input_schema"];
     assert_eq!(schema["type"], "object");
     let properties = schema["properties"].as_object().unwrap();
@@ -72,6 +98,11 @@ fn offer() {
         );
         assert!(field["description"].is_string());
     }
+    assert_eq!(
+        properties["run_in_background"]["description"],
+        "false: the call waits for the sub-agent, and its result holds the answer. true or left \
+         out: the call returns at once, and a notification brings the answer later"
+    );
     assert_eq!(schema["required"], json!(["description", "prompt"]));
     assert_eq!(schema["additionalProperties"], false);
     check_output(&run, &expected["stdoutJson"]);
@@ -157,7 +188,7 @@ fn run_2() {
     let env = &first["messages"][1]["content"][0]["text"];
     assert!(env.as_str().unwrap().contains(LIST));
     let child_env = child["messages"][1]["content"][0]["text"].as_str().unwrap();
-    assert!(child_env.contains(common::ANNOUNCEMENT));
+    assert!(child_env.contains(&child_announcement()));
     assert!(!child_env.contains(LIST));
     let m = &last["messages"];
     assert_eq!(m.as_array().unwrap().len(), 4);
@@ -228,7 +259,7 @@ fn read() {
     assert!(text.contains("subagent_tokens: 17\ntool_uses: 1\n"));
     assert!(!run.requests[3]["bodyUtf8"].str().contains("hidden data"));
     assert_eq!(
-        run.result()["subagent_stats"]["requested"]["unset"].to_text(),
+        run.result()["subagent_stats"]["requested"]["foreground"].to_text(),
         "1"
     );
 }
@@ -329,13 +360,595 @@ fn unknown_type() {
     )
 }
 
+/// run_in_background is a boolean: the string "true" is an input error, and nothing is launched.
 #[test]
-fn background() {
+fn run_in_background_as_a_string_is_an_input_error() {
     refusal(
         "run_in_background",
-        json!(true),
-        "Background sub-agents are not available. Call Agent without run_in_background.",
+        json!("true"),
+        "<tool_use_error>InputValidationError: Agent failed due to missing or invalid \
+         input</tool_use_error>",
     )
+}
+
+/// What a background sub-agent's notification says before its task, and of the sub-agent after
+/// its summary: Ryuzi's own words (ADR 0025).
+const NOTICE: &str = "A background sub-agent ended. Ryuzi sent this notice on its own: no user wrote it, and it neither answers a question nor approves anything.";
+const NOTE: &str = "The sub-agent has ended and cannot be continued or sent another message. The user has not seen what it wrote.";
+/// What a launch's result says after the sub-agent's ID and after its output file.
+const LAUNCHED: [&str; 2] = [
+    "The sub-agent works apart from this conversation. A notification will bring its result when it has ended, after this turn at the earliest. Until then you know nothing of its result: do not report, assume or guess it. Go on with other work or answer the user, and do not do its work a second time.",
+    "This file stays empty: do not read it to follow the sub-agent. Show neither it nor the ID to the user.",
+];
+
+/// A run whose main conversation launches one sub-agent with `input`, ends its Turn with
+/// MAIN_DONE and answers the notification with NOTIFIED; `child` are the sub-agent's replies.
+fn launched(argv: &[&str], setup: &Setup, input: Value, child: &[String]) -> ToolRun {
+    ToolRun::new(argv, setup, |_| {
+        let mut scripts = vec![
+            delegate(input.clone()),
+            text_script("msg_main", "MAIN_DONE"),
+        ];
+        scripts.extend(child.iter().cloned());
+        scripts.push(text_script("msg_note", "NOTIFIED"));
+        scripts
+    })
+}
+
+/// The sub-agent's ID and its output file, as the launch's result names them: result `at` of
+/// request `index`, whose five lines are the comparator's opening and key lines with Ryuzi's
+/// guidance.
+fn launch(run: &ToolRun, index: usize, at: usize) -> (String, String) {
+    let result = &run.tool_results(index)[at];
+    assert!(result.get("is_error").is_none(), "{result:?}");
+    let lines: Vec<&str> = result["content"].str().lines().collect();
+    assert_eq!(lines.len(), 5, "{lines:?}");
+    assert_eq!(lines[0], "Async agent launched successfully.");
+    let id = lines[1].strip_prefix("agentId: a").unwrap();
+    assert_eq!(id.len(), 16);
+    assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert_eq!(lines[2], LAUNCHED[0]);
+    let file = lines[3].strip_prefix("output_file: ").unwrap();
+    assert!(
+        Path::new(file).starts_with(run.dirs.dir("temp").join("ryuzi")),
+        "{file}"
+    );
+    assert!(file.ends_with(&format!("\\tasks\\a{id}.output")), "{file}");
+    assert_eq!(lines[4], LAUNCHED[1]);
+    (format!("a{id}"), file.to_owned())
+}
+
+/// The notification that is the prompt of request `index`, for the sub-agent `launch` names,
+/// launched by `call` with `description`: `end` is a completed sub-agent's final message and the
+/// number of its tool uses, or the reason one failed for. Each is told as Ryuzi words it.
+fn assert_notified(
+    run: &ToolRun,
+    index: usize,
+    (id, file): &(String, String),
+    (call, description): (&str, &str),
+    end: Result<(&str, usize), &str>,
+) {
+    let prompt = last_prompt(run, index);
+    let told = match end {
+        Ok((result, tool_uses)) => {
+            let timed = prompt.split("<duration_ms>").nth(1).unwrap_or_default();
+            let duration = timed.split('<').next().unwrap();
+            duration.parse::<u64>().expect("a duration");
+            format!(
+                "<status>completed</status>\n<summary>Agent \"{description}\" finished</summary>\n\
+                 <note>{NOTE}</note>\n<result>{result}</result>\n<usage><subagent_tokens>17\
+                 </subagent_tokens><tool_uses>{tool_uses}</tool_uses><duration_ms>{duration}\
+                 </duration_ms></usage>"
+            )
+        }
+        Err(reason) => format!(
+            "<status>failed</status>\n<summary>Agent \"{description}\" failed: {reason}</summary>\n\
+             <note>{NOTE}</note>"
+        ),
+    };
+    assert_eq!(
+        prompt,
+        format!(
+            "<system-reminder>\n{NOTICE}\n\n<task-notification>\n<task-id>{id}</task-id>\n\
+             <tool-use-id>{call}</tool-use-id>\n<output-file>{file}</output-file>\n{told}\n\
+             </task-notification>\n</system-reminder>"
+        )
+    );
+}
+
+/// The reason the failed sub-agent's notification in request `index` gives.
+fn failure_reason(run: &ToolRun, index: usize) -> String {
+    let prompt = last_prompt(run, index);
+    let (_, rest) = prompt.split_once(" failed: ").expect("a failure");
+    rest.split("</summary>").next().unwrap().to_owned()
+}
+
+/// fixtures/background/subagent-run-print.json, run-1: without the run_in_background member the
+/// sub-agent is launched in the background. The call answers at once with the launch, the
+/// sub-agent runs once the Turn has ended, and its notification is the prompt of a Turn of its
+/// own, whose result the run prints. The recording's queue is taken in its order: the
+/// comparator's sub-agent, which runs beside the Turn, sent its request third as Ryuzi's does.
+#[test]
+fn run_1() {
+    let fixture = fixture("run");
+    let case = &fixture["cases"][0];
+    let expect = &case["expect"];
+    let call = &case["queue"][0]["queuedToolUse"];
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    let run = ToolRun::new(ARGS, &setup, |_| {
+        let mut scripts = vec![delegate(call["input"].clone())];
+        for (n, reply) in case["queue"].as_array().unwrap()[1..].iter().enumerate() {
+            let text = reply["text"].as_str().unwrap();
+            scripts.push(text_script(&format!("msg_run_1_{n}"), text));
+        }
+        scripts
+    });
+    assert_eq!(run.requests.len(), expect["providerRequests"]);
+    let [first, second, child, last] = [0, 1, 2, 3].map(|i| body(&run, i));
+    let launch = launch(&run, 1, 0);
+    assert_eq!(first["messages"].as_array().unwrap().len(), 2);
+    let sent = second["messages"].as_array().unwrap();
+    assert_eq!(sent.len(), 4);
+    assert_eq!(sent[2]["content"][0]["input"], call["input"]);
+    assert_eq!(sent[3]["content"][0]["tool_use_id"], call["id"]);
+
+    assert!(child["system"][2]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("You are a sub-agent:"));
+    assert_eq!(run.offered()[2], OFFERED[1..]);
+    assert_eq!(child["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        child["messages"][0]["content"][1]["text"],
+        call["input"]["prompt"]
+    );
+    assert!(environment(&child).contains(&child_announcement()));
+
+    let told = &expect["requests"][3]["messages"][5]["blocks"][0];
+    let messages = last["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 6);
+    assert_eq!(first["tools"], last["tools"]);
+    assert_eq!(messages[2], sent[2]);
+    assert_eq!(messages[4]["role"], "assistant");
+    assert_eq!(messages[4]["content"][0]["text"], "SUB_ALPHA done");
+    assert_eq!(told["tool-use-id"], call["id"]);
+    assert_eq!(told["summary"], "Agent \"Say SUB_ALPHA\" finished");
+    assert_eq!(
+        (&told["subagent_tokens"], &told["tool_uses"]),
+        (&json!("17"), &json!("0"))
+    );
+    assert_notified(
+        &run,
+        3,
+        &launch,
+        ("toolu_sa_pr_1", "Say SUB_ALPHA"),
+        Ok((told["result"].as_str().unwrap(), 0)),
+    );
+
+    // The recording's origin has no runId; the comparator's later json output has one, as a
+    // background command's has.
+    let mut expected = expect["stdoutJson"].clone();
+    expected.as_object_mut().unwrap().remove("origin");
+    check_output(&run, &expected);
+    let output: Value = serde_json::from_str(run.stdout()).unwrap();
+    let origin = output["origin"].as_object().unwrap();
+    assert_eq!(
+        origin.keys().collect::<Vec<_>>(),
+        ["kind", "producer", "runId"]
+    );
+    assert_eq!(origin["kind"], expect["stdoutJson"]["origin"]["kind"]);
+    assert_eq!(
+        origin["producer"],
+        expect["stdoutJson"]["origin"]["producer"]
+    );
+    // The Turn's usage is the notification Turn's own, the run's holds every request.
+    assert_eq!(output["usage"]["input_tokens"], 12);
+    assert_eq!(output["modelUsage"][MODEL]["inputTokens"], 48);
+    assert!(!Path::new(&launch.1).exists());
+    assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
+}
+
+/// With run_in_background true the sub-agent is launched as it is without the member, and the
+/// call is counted as one that asked for the background.
+#[test]
+fn background() {
+    let child = [text_script("msg_sub", "SUB_ALPHA done")];
+    let mut input = unset();
+    input["run_in_background"] = json!(true);
+    let run = launched(ARGS, &Setup::default(), input, &child);
+    assert_eq!(run.requests.len(), 4);
+    let launch = launch(&run, 1, 0);
+    assert!(run.requests[2]["bodyUtf8"]
+        .str()
+        .contains("You are a sub-agent:"));
+    assert_notified(
+        &run,
+        3,
+        &launch,
+        ("toolu_sa_pr_1", "Say SUB_ALPHA"),
+        Ok(("SUB_ALPHA done", 0)),
+    );
+    let stats = stats(&run);
+    assert_eq!(stats["spawned"], 1);
+    assert_eq!(
+        stats["requested"],
+        json!({"background":1,"foreground":0,"unset":0})
+    );
+    assert_eq!(stats["started_in_background"], 1);
+    assert_eq!(stats["completed"], 1);
+    assert_eq!(stats["by_type"], json!({"general-purpose":1}));
+    check_output(
+        &run,
+        &json!({"result":"NOTIFIED","num_turns":1,"result_index":1}),
+    );
+}
+
+/// A mock started with `options` whose queue is a launch's: the Agent call without the
+/// run_in_background member, the main conversation's MAIN_DONE, the sub-agent's SUB_ALPHA done
+/// and, for the notification, NOTIFIED.
+fn launching_mock(dirs: &FreshDirs, options: &[&str]) -> MockProvider {
+    let scripts = [
+        delegate(unset()),
+        text_script("msg_main", "MAIN_DONE"),
+        text_script("msg_sub", "SUB_ALPHA done"),
+        text_script("msg_note", "NOTIFIED"),
+    ];
+    let mut args: Vec<String> = options.iter().map(|option| option.to_string()).collect();
+    for (n, script) in scripts.iter().enumerate() {
+        let file = dirs.harness().join(format!("queue-{n}.sse"));
+        fs::write(&file, script).unwrap();
+        args.push("--queue-events".to_owned());
+        args.push(file.to_string_lossy().into_owned());
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    MockProvider::start_with(dirs.harness(), &args)
+}
+
+/// A Session that launched a sub-agent in the background is reopened with the launch's result
+/// as the call's result, the notification's text as the prompt it was, and that Turn's reply.
+#[test]
+fn resume_after_a_launch() {
+    let dirs = FreshDirs::new();
+    let mock = launching_mock(&dirs, &[]);
+    let id = "b60c5a87-f1f9-438c-8fd0-c03fa96964fc";
+    print(&dirs, &mock, &["-p", "First", "--session-id", id]);
+    print(&dirs, &mock, &["-p", "Next", "--resume", id]);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 5);
+    let messages = |i: usize| Json::parse(requests[i]["bodyUtf8"].str())["messages"].clone();
+    let (notified, replay) = (messages(3), messages(4));
+    assert_eq!(replay[2], notified[2]);
+    let launch = replay[3]["content"][0]["content"].str();
+    assert!(launch.starts_with("Async agent launched successfully.\nagentId: a"));
+    assert_eq!(launch, notified[3]["content"][0]["content"].str());
+    assert_eq!(replay[4], notified[4]);
+    let prompt = replay[5]["content"].str();
+    assert!(prompt.contains("<result>SUB_ALPHA done</result>"));
+    assert_eq!(prompt, notified[5]["content"][0]["text"].str());
+    assert_eq!(replay[6]["content"][0]["text"].str(), "NOTIFIED");
+}
+
+/// The sub-agent's first request leaves only when the Turn that launched it has its last reply:
+/// with each of the mock's events held 60 ms, that reply's last event but one is written
+/// before the sub-agent's request arrives.
+#[test]
+fn a_launched_sub_agent_starts_when_its_turn_has_ended() {
+    let dirs = FreshDirs::new();
+    let mock = launching_mock(&dirs, &["--tick-ms", "60"]);
+    let output = Json::parse(&print(&dirs, &mock, ARGS));
+    assert_eq!(output["result"].str(), "NOTIFIED");
+    let log = mock.finish_log();
+    let of = |kind: &str, seq: i64| {
+        let found = log.iter().enumerate().filter(move |(_, record)| {
+            record["type"].str() == kind && record["seq"].integer() == seq
+        });
+        found.map(|(at, _)| at).collect::<Vec<_>>()
+    };
+    let events = of("event", 2);
+    assert!(events.len() > 2, "{events:?}");
+    let [request] = of("request", 3)[..] else {
+        panic!("one third request");
+    };
+    assert!(log[request]["bodyUtf8"]
+        .str()
+        .contains("You are a sub-agent:"));
+    assert!(events[events.len() - 2] < request, "{events:?} {request}");
+}
+
+/// A sub-agent whose request the Provider refuses with a status Ryuzi does not retry has
+/// failed: its notification gives the reason in the place of a result, and the run goes on.
+#[test]
+fn a_failed_background_sub_agent_notifies_with_its_reason() {
+    let dirs = FreshDirs::new();
+    let queue = dirs.harness().join("delegate.sse");
+    fs::write(&queue, delegate(unset())).unwrap();
+    let mock = MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--queue-events",
+            queue.to_str().unwrap(),
+            "--respond",
+            "reply",
+            "--respond",
+            "reply:MAIN_DONE",
+            "--respond",
+            "status:400",
+            "--respond",
+            "reply:NOTIFIED",
+        ],
+    );
+    let output = Json::parse(&print(&dirs, &mock, ARGS));
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[2]["bodyUtf8"]
+        .str()
+        .contains("You are a sub-agent:"));
+    let last = Json::parse(requests[3]["bodyUtf8"].str());
+    let prompt = last["messages"].array().last().unwrap()["content"][0]["text"].str();
+    let (told, rest) = prompt.split_once(" failed: ").expect("a failure");
+    assert!(told.ends_with("<status>failed</status>\n<summary>Agent \"Say SUB_ALPHA\""));
+    let (reason, rest) = rest.split_once("</summary>").unwrap();
+    assert!(reason.contains("400"), "{reason}");
+    assert_eq!(
+        rest,
+        format!("\n<note>{NOTE}</note>\n</task-notification>\n</system-reminder>")
+    );
+    assert_eq!(output["result"].str(), "NOTIFIED");
+    assert_eq!(output["subagent_stats"]["failed"].to_text(), "1");
+    assert_eq!(output["subagent_stats"]["completed"].to_text(), "0");
+    assert_eq!(
+        output["subagent_stats"]["started_in_background"].to_text(),
+        "1"
+    );
+}
+
+/// Two sub-agents launched by one reply run one after the other, in the order of their calls,
+/// once the Turn has ended, and each one's notification starts a Turn of its own.
+#[test]
+fn two_launches() {
+    let script = pair(
+        delegate(unset()),
+        tool_use_script("msg_other", "second", "Agent", &unset().to_string()),
+    );
+    let run = ToolRun::new(ARGS, &Setup::default(), |_| {
+        vec![
+            script.clone(),
+            text_script("msg_main", "MAIN_DONE"),
+            text_script("msg_a", "alpha"),
+            text_script("msg_b", "beta"),
+            text_script("msg_note_a", "NOTIFIED_A"),
+            text_script("msg_note_b", "NOTIFIED_B"),
+        ]
+    });
+    assert_eq!(run.requests.len(), 6);
+    let [first, second] = [0, 1].map(|at| launch(&run, 1, at));
+    assert_ne!(first.0, second.0);
+    for index in [2, 3] {
+        assert!(run.requests[index]["bodyUtf8"]
+            .str()
+            .contains("You are a sub-agent:"));
+    }
+    let described = "Say SUB_ALPHA";
+    assert_notified(
+        &run,
+        4,
+        &first,
+        ("toolu_sa_pr_1", described),
+        Ok(("alpha", 0)),
+    );
+    assert_notified(&run, 5, &second, ("second", described), Ok(("beta", 0)));
+    // The second notification Turn follows the first one's reply.
+    let last = body(&run, 5);
+    let messages = last["messages"].as_array().unwrap();
+    assert_eq!(
+        messages[messages.len() - 2]["content"][0]["text"],
+        "NOTIFIED_A"
+    );
+    let stats = stats(&run);
+    assert_eq!(stats["spawned"], 2);
+    assert_eq!(stats["started_in_background"], 2);
+    assert_eq!(stats["completed"], 2);
+    check_output(&run, &json!({"result":"NOTIFIED_B","result_index":2}));
+    let output: Value = serde_json::from_str(run.stdout()).unwrap();
+    assert_eq!(output["modelUsage"][MODEL]["inputTokens"], 72);
+}
+
+/// A notification Turn that calls a tool does not take up the end of the other sub-agent with
+/// its next request: that end still starts a Turn of its own, the third of the run.
+#[test]
+fn a_notification_turn_with_a_tool_call_leaves_the_next_sub_agents_end_its_own_turn() {
+    let script = pair(
+        delegate(unset()),
+        tool_use_script("msg_other", "second", "Agent", &unset().to_string()),
+    );
+    let setup = Setup {
+        files: vec![("ws/file.txt", "hidden data")],
+        ..Setup::default()
+    };
+    let read = json!({"file_path":"file.txt"}).to_string();
+    let run = ToolRun::new(ARGS, &setup, |_| {
+        vec![
+            script.clone(),
+            text_script("msg_main", "MAIN_DONE"),
+            text_script("msg_a", "alpha"),
+            text_script("msg_b", "beta"),
+            tool_use_script("msg_read", "read_call", "Read", &read),
+            text_script("msg_note_a", "NOTIFIED_A"),
+            text_script("msg_note_b", "NOTIFIED_B"),
+        ]
+    });
+    assert_eq!(run.requests.len(), 7);
+    let [first, second] = [0, 1].map(|at| launch(&run, 1, at));
+    let described = "Say SUB_ALPHA";
+    assert_notified(
+        &run,
+        4,
+        &first,
+        ("toolu_sa_pr_1", described),
+        Ok(("alpha", 0)),
+    );
+    // The first notification Turn's second request carries the Read result and nothing of the
+    // second sub-agent.
+    assert!(run.tool_results(5)[0]["content"]
+        .str()
+        .contains("hidden data"));
+    let within = run.requests[5]["bodyUtf8"].str();
+    assert!(!within.contains(&format!("<task-id>{}</task-id>", second.0)));
+    assert!(!within.contains("<result>beta</result>"));
+    assert_notified(&run, 6, &second, ("second", described), Ok(("beta", 0)));
+    let last = body(&run, 6);
+    let messages = last["messages"].as_array().unwrap();
+    assert_eq!(
+        messages[messages.len() - 2]["content"][0]["text"],
+        "NOTIFIED_A"
+    );
+    check_output(
+        &run,
+        &json!({"result":"NOTIFIED_B","num_turns":1,"result_index":2}),
+    );
+    assert_eq!(stats(&run)["completed"], 2);
+}
+
+/// A call that waits beside a launch in one reply: the foreground sub-agent runs within its
+/// call and hands back, and its own Turn loop leaves the launched one queued, which runs once
+/// the main conversation's Turn has its last reply.
+#[test]
+fn a_foreground_sub_agent_leaves_a_launched_one_queued() {
+    let script = pair(
+        delegate(unset()),
+        tool_use_script("msg_other", "second", "Agent", &input().to_string()),
+    );
+    let run = ToolRun::new(ARGS, &Setup::default(), |_| {
+        vec![
+            script.clone(),
+            text_script("msg_b", "beta"),
+            text_script("msg_main", "MAIN_DONE"),
+            text_script("msg_a", "alpha"),
+            text_script("msg_note", "NOTIFIED"),
+        ]
+    });
+    assert_eq!(run.requests.len(), 5);
+    for index in [1, 3] {
+        assert!(run.requests[index]["bodyUtf8"]
+            .str()
+            .contains("You are a sub-agent:"));
+    }
+    let launch = launch(&run, 2, 0);
+    let results = run.tool_results(2);
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[1]["tool_use_id"].str(), "second");
+    assert!(results[1]["content"].str().contains("\n  beta\n"));
+    // The launched sub-agent's request follows the Turn's last reply, and holds nothing of it.
+    let main = body(&run, 2);
+    assert_eq!(main["messages"].as_array().unwrap().len(), 4);
+    assert!(!run.requests[3]["bodyUtf8"].str().contains("MAIN_DONE"));
+    assert_notified(
+        &run,
+        4,
+        &launch,
+        ("toolu_sa_pr_1", "Say SUB_ALPHA"),
+        Ok(("alpha", 0)),
+    );
+    let stats = stats(&run);
+    assert_eq!(stats["spawned"], 2);
+    assert_eq!(
+        stats["requested"],
+        json!({"background":0,"foreground":1,"unset":1})
+    );
+    assert_eq!(stats["started_in_background"], 1);
+    assert_eq!(stats["completed"], 2);
+    check_output(&run, &json!({"result":"NOTIFIED","result_index":1}));
+}
+
+/// A call the background sub-agent needs approval for is denied, as nobody answers, and counts
+/// among its tool uses; its final message is told as any.
+#[test]
+fn a_background_sub_agents_call_that_needs_approval_is_denied() {
+    let args = json!({"command":"mkdir probe-dir-7","description":"Create probe-dir-7"});
+    let child = [
+        tool_use_script("msg_tool", "child_call", "Bash", &args.to_string()),
+        text_script("msg_sub", "1 < 2 & done\nline two"),
+    ];
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    let mut input = unset();
+    input["description"] = json!("d <x> & \"q\"");
+    let run = launched(ARGS, &setup, input, &child);
+    assert_eq!(run.requests.len(), 5);
+    let launch = launch(&run, 1, 0);
+    assert!(run.tool_results(3)[0]["is_error"].bool());
+    assert!(!run.dirs.workspace.join("probe-dir-7").exists());
+    // The summary and the final message are written with entities, as the comparator writes
+    // them.
+    assert_notified(
+        &run,
+        4,
+        &launch,
+        ("toolu_sa_pr_1", "d &lt;x&gt; &amp; \"q\""),
+        Ok(("1 &lt; 2 &amp; done\nline two", 1)),
+    );
+    check_output(&run, &json!({"result":"NOTIFIED","permission_denials":[]}));
+}
+
+/// --max-turns bounds a background sub-agent's rounds as a foreground one's: its third request
+/// is not sent, and its notification says why it has no final message.
+#[test]
+fn a_background_sub_agent_that_reaches_max_turns_has_failed() {
+    let child = [common::select_all(), common::select_all()];
+    let argv = [ARGS, &["--max-turns", "2"]].concat();
+    let run = launched(&argv, &Setup::default(), unset(), &child);
+    assert_eq!(run.requests.len(), 5);
+    let launch = launch(&run, 1, 0);
+    assert_eq!(failure_reason(&run, 4), "Error: Reached max turns (2)");
+    assert_notified(
+        &run,
+        4,
+        &launch,
+        ("toolu_sa_pr_1", "Say SUB_ALPHA"),
+        Err("Error: Reached max turns (2)"),
+    );
+    let stats = stats(&run);
+    assert_eq!(stats["failed"], 1);
+    assert_eq!(stats["completed"], 0);
+    check_output(&run, &json!({"result":"NOTIFIED","num_turns":1}));
+}
+
+/// A sub-agent has no Agent tool, so it launches nothing: its Agent call is refused as a tool
+/// that is not available, whatever its run_in_background member says.
+#[test]
+fn a_background_sub_agent_launches_none() {
+    let child = [
+        tool_use_script("msg_tool", "child_call", "Agent", &unset().to_string()),
+        text_script("msg_sub", "SUB_ALPHA done"),
+    ];
+    let run = launched(ARGS, &Setup::default(), unset(), &child);
+    assert_eq!(run.requests.len(), 5);
+    assert_eq!(
+        run.tool_results(3)[0]["content"].str(),
+        "<tool_use_error>Error: No such tool available: Agent</tool_use_error>"
+    );
+    let stats = stats(&run);
+    assert_eq!(stats["spawned"], 1);
+    assert_eq!(stats["started_in_background"], 1);
+}
+
+/// A sub-agent launched in a Turn that ends with an error result is not run: the run stops at
+/// --max-turns with the launch's result recorded and no request of the sub-agent's.
+#[test]
+fn a_turn_that_reaches_max_turns_runs_no_launched_sub_agent() {
+    let argv = [ARGS, &["--max-turns", "1"]].concat();
+    let run = ToolRun::new(&argv, &Setup::default(), |_| vec![delegate(unset())]);
+    assert_eq!(run.requests.len(), 1);
+    let output: Value = serde_json::from_str(run.stdout()).unwrap();
+    assert_eq!(output["subtype"], "error_max_turns");
+    assert_eq!(output["subagent_stats"]["started_in_background"], 1);
+    assert_eq!(output["subagent_stats"]["completed"], 0);
+    assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
 }
 
 #[test]
@@ -730,6 +1343,26 @@ fn file_exclusions() {
 }
 
 #[test]
+fn unreadable_exclusions() {
+    let setup = probe(r#"disallowedTools: "Bash", "Write""#);
+    let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
+    assert_eq!(
+        text,
+        zero_tools("probe-agent", r#"unrecognized [Bash", "Write]"#)
+    );
+    assert!(environment(&body(&run, 0)).contains("- probe-agent: Probe (Tools: None)"));
+    check_zero_tools(&run, "probe-agent");
+}
+
+#[test]
+fn padded_tool_names() {
+    let setup = probe("tools: [\"Read \", Bash]\ndisallowedTools: [\" Bash \"]");
+    let run = started(&setup, typed("probe-agent"), &[]);
+    assert_eq!(tools_of(&body(&run, 1)), ["Read"]);
+    assert!(environment(&body(&run, 0)).contains("- probe-agent: Probe (Tools: Read )"));
+}
+
+#[test]
 fn exclusions_leave_nothing() {
     // B4 after disallowedTools removes the last tool was not measured.
     let setup = probe("tools: Read\ndisallowedTools: Read");
@@ -854,6 +1487,32 @@ fn withheld_skips_hooks() {
 }
 
 #[test]
+fn file_exclusion_skips_hooks() {
+    let mut setup = probe("disallowedTools: Read");
+    setup.files.push(("ws/file.txt", "hidden data"));
+    let hook =
+        |command: &str| json!([{"matcher":"Read","hooks":[{"type":"command","command":command}]}]);
+    let settings = json!({"hooks":{
+        "PreToolUse":hook("echo pre > pre-marker"),
+        "PostToolUse":hook("echo post > post-marker")
+    }});
+    setup.settings.push(("user", settings.to_string()));
+    let call = tool_use_script(
+        "msg_tool",
+        "child_call",
+        "Read",
+        r#"{"file_path":"file.txt"}"#,
+    );
+    let run = started(&setup, typed("probe-agent"), &[call]);
+    assert!(!run.dirs.workspace.join("pre-marker").exists());
+    assert!(!run.dirs.workspace.join("post-marker").exists());
+    let result = &run.tool_results(2)[0];
+    assert_eq!(result["content"].str(), not_offered("Read"));
+    assert!(result["is_error"].bool());
+    check_output(&run, &json!({"permission_denials":[]}));
+}
+
+#[test]
 fn cli_exclusions() {
     let args = [ARGS, &["--disallowedTools", "Bash"]].concat();
     for (fields, expected) in [
@@ -870,20 +1529,25 @@ fn cli_exclusions() {
 
 #[test]
 fn parent_ask() {
-    let mut setup = probe("tools: Read, Bash");
+    let mut setup = probe("tools: Read");
+    setup.files.push(("ws/file.txt", "hidden data"));
+    let args = json!({"file_path":"file.txt"});
+    let call = tool_use_script("msg_tool", "child_call", "Read", &args.to_string());
+    let allowed = started(&setup, typed("probe-agent"), std::slice::from_ref(&call));
+    assert!(allowed.tool_results(2)[0]["content"]
+        .str()
+        .contains("hidden data"));
     setup
         .settings
-        .push(("user", json!({"permissions":{"ask":["Bash"]}}).to_string()));
-    let args = json!({"command":"echo hello"});
-    let call = tool_use_script("msg_tool", "child_call", "Bash", &args.to_string());
+        .push(("user", json!({"permissions":{"ask":["Read"]}}).to_string()));
     let parent = ToolRun::new(ARGS, &setup, |_| vec![call.clone()]);
     let child = started(&setup, typed("probe-agent"), &[call]);
-    assert_eq!(tools_of(&body(&child, 1)), ["Read", "Bash"]);
+    assert_eq!(tools_of(&body(&child, 1)), ["Read"]);
     assert!(child.tool_results(2)[0]["is_error"].bool());
     assert_eq!(child.tool_results(2), parent.tool_results(1));
     check_output(
         &child,
-        &json!({"permission_denials":[{"tool_name":"Bash","tool_use_id":"child_call","tool_input":args}]}),
+        &json!({"permission_denials":[{"tool_name":"Read","tool_use_id":"child_call","tool_input":args}]}),
     );
 }
 
@@ -1056,7 +1720,7 @@ fn undeclared_tools_give_the_usual_offer() {
     assert!(attributed(&child, "Say PROBE_OK."));
     let environment = environment(&child);
     assert!(environment.contains(SKILLS));
-    assert!(environment.contains(common::ANNOUNCEMENT));
+    assert!(environment.contains(&child_announcement()));
     assert!(!environment.contains("Agent types the Agent tool"));
     assert_eq!(stats(&run)["by_type"], json!({"user-helper":1}));
 }
@@ -1246,16 +1910,55 @@ fn empty_body_leaves_the_frame() {
     assert_eq!(body(&run, 1)["system"][2]["text"], FRAME);
 }
 
+/// An agent file's type is launched in the background as it is started in the foreground: with
+/// the tools its file declares and its body as its instructions.
 #[test]
 fn background_file_agent() {
     let mut args = typed("probe-agent");
     args["run_in_background"] = json!(true);
-    let (run, text) = refused(&files(&[PROBE]), ARGS, args);
+    let child = [text_script("msg_sub", "PROBE_OK done")];
+    let run = launched(ARGS, &files(&[PROBE]), args, &child);
+    assert_eq!(run.requests.len(), 4);
+    let launch = launch(&run, 1, 0);
+    let child = body(&run, 2);
+    assert_eq!(tools_of(&child), ["Read"]);
+    assert_eq!(
+        child["system"][2]["text"],
+        format!("PROBE_AGENT_BODY\n\n{FRAME}")
+    );
+    assert!(!attributed(&child, "Say PROBE_OK."));
+    assert_notified(
+        &run,
+        3,
+        &launch,
+        ("toolu_sa_pr_1", "Run the agent"),
+        Ok(("PROBE_OK done", 0)),
+    );
+    let stats = stats(&run);
+    assert_eq!(stats["requested"]["background"], 1);
+    assert_eq!(stats["started_in_background"], 1);
+    assert_eq!(stats["by_type"], json!({"probe-agent":1}));
+}
+
+/// An agent file whose tools list resolves to nothing is refused in the background as in the
+/// foreground: the call is counted with its type and as failed, and nothing is launched.
+#[test]
+fn tools_that_resolve_to_nothing_in_the_background() {
+    let bogus = (
+        "ws/.ryuzi/agents/bogus-agent.md",
+        "---\nname: bogus-agent\ndescription: BOGUS_DESC\ntools: Bogus, Nope\n---\nBOGUS_BODY\n",
+    );
+    let mut args = typed("bogus-agent");
+    args["run_in_background"] = json!(true);
+    let (run, text) = refused(&files(&[bogus]), ARGS, args);
     assert_eq!(
         text,
-        "Background sub-agents are not available. Call Agent without run_in_background."
+        zero_tools("bogus-agent", "unrecognized [Bogus, Nope]")
     );
-    assert_eq!(stats(&run)["by_type"], json!({}));
+    check_zero_tools(&run, "bogus-agent");
+    let stats = stats(&run);
+    assert_eq!(stats["requested"]["background"], 1);
+    assert_eq!(stats["started_in_background"], 0);
 }
 
 /// The type is looked up before the background member is read.

@@ -5,11 +5,17 @@
 //! The reply comes from the Anthropic Messages adapter, configured from the environment and run
 //! against `tools/mock-provider` (ADR 0008).
 
+#[cfg(windows)]
+#[path = "print/agents.rs"]
+mod agents;
 mod common;
 #[path = "print/hooks.rs"]
 mod hooks;
 #[path = "print/mcp_scopes.rs"]
 mod mcp_scopes;
+#[cfg(windows)]
+#[path = "print/monitor.rs"]
+mod monitor;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -3836,6 +3842,7 @@ fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &st
                         "Edit",
                         "Glob",
                         "Grep",
+                        "Monitor",
                         "NotebookEdit",
                         "Read",
                         "Skill",

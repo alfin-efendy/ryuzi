@@ -7,7 +7,7 @@
 - Deviates from reference: no
 - Spec: none
 - Amends: none
-- Amended by: 0070
+- Amended by: 0073
 - Superseded by: none
 
 ## Context
@@ -17,7 +17,7 @@ The waves committed `tools/conpty-capture` and `tools/mock-provider` as packages
 ## Decision
 
 - The `tools/` packages stay as dev-only packages. Each must pass `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and its tests.
-- A ticket's first clearance is `<ID>.json`; later ones are `<ID>-<slug>.json`. Dropped by [ADR 0070](0070-track-the-rewrite-in-specs-and-ledgers-not-tickets-and-clearance-records.md).
+- A ticket's first clearance is `<ID>.json`; later ones are `<ID>-<slug>.json`. Dropped by [ADR 0073](0073-track-the-rewrite-in-specs-and-ledgers-not-tickets-and-clearance-records.md).
 - The README and register prose is accepted. The F04 file-watch row says "about 1.5 s (static reading)".
 - The stale `Blocked by` lines are updated.
 - The CLI query work records that `cc1a687e` was not retained and that `--version` is covered by `daa662b4`, `7d8ed2fb` and `0d2df03b`.

@@ -291,7 +291,7 @@ fn agent_interrupted_before_first_child_event() {
             "msg_delegate",
             "delegate",
             "Agent",
-            r#"{"description":"Check","prompt":"child only"}"#,
+            r#"{"description":"Check","prompt":"child only","run_in_background":false}"#,
         ),
     )
     .unwrap();

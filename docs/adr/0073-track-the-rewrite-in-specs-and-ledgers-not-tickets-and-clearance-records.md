@@ -1,4 +1,4 @@
-# 0070. Track the rewrite in specs and ledgers, not in tickets and clearance records
+# 0073. Track the rewrite in specs and ledgers, not in tickets and clearance records
 
 - Status: accepted
 - Date: 2026-12-18
@@ -11,6 +11,8 @@
 - Superseded by: none
 
 ## Context
+
+The docs-restructure-parity-audit spec (R26) names this record 0070. Records 0070 to 0072 were accepted on `main` while the rewrite ran, so this record and the three that follow it take the next free numbers, 0073 to 0076.
 
 The delivery of the rewrite was tracked by tickets with hand-ticked boxes, a delivery map with milestone gates, and clearance records per ticket. [ADR 0029](0029-clear-a-ticket-on-its-own-prerequisites.md) set the rule for clearing a ticket. The check boxes, the headers and the register disagreed with the code, and the owner could not tell what was finished. The reference capabilities were listed in one register that no check read.
 

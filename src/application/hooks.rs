@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::retry::Interrupt;
-use super::tools::{conform, Change, Check, Report, RunningShell, ShellRun, TOOLS};
+use super::tools::{conform, Change, Check, Offer, Report, RunningShell, ShellRun, TOOLS};
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::permission::{Ask, Mode};
 use crate::domain::session::Message;
@@ -36,10 +36,14 @@ pub enum Meta {
 
 /// Evaluate permission lazily, on the effective call. The bool requests a
 /// single-call allow rule in the usual evaluator, never a dispatch grant.
+/// With `interactive` somebody can be asked: a hook's ask keeps the question
+/// the check forms, with Yes and No only, and is refused only where the check
+/// forms none (fixtures/extensions/pretooluse-ask-with-allow-rule-120x40.json).
 pub fn decide(
     call: &mut ToolUse,
     verdict: Option<&Verdict>,
     child: bool,
+    interactive: bool,
     check: impl FnOnce(&ToolUse, bool) -> Check,
 ) -> (Check, Meta) {
     let Some(verdict) = verdict else {
@@ -73,7 +77,18 @@ pub fn decide(
         changed = replacement.input != call.input;
         call.input = replacement.input;
     }
-    let result = check(call, allow);
+    let mut result = check(call, allow);
+    let asked = match (&mut result, verdict) {
+        (Check::Ask(question), Verdict::Ask(_)) if interactive => {
+            question.offer = Offer::Nothing;
+            // The whole-tool rule that formed the question is the hook's, not one to show.
+            if let Ask::WebFetch { rule, .. } = &mut question.ask {
+                *rule = None;
+            }
+            true
+        }
+        _ => false,
+    };
     let meta = match &result {
         Check::Refuse(_, Report::Denied | Report::RedirectionDenied(_)) => Meta::DeniedByRule {
             notify: !allow && !matches!(verdict, Verdict::Ask(_)),
@@ -107,7 +122,7 @@ pub fn decide(
             Meta::Unanswered
         }
         Check::Run(_) | Check::Ask(_) => {
-            if let Verdict::Ask(reason) = verdict {
+            if let (Verdict::Ask(reason), false) = (verdict, asked) {
                 return (refuse(reason.clone()), Meta::Asked);
             }
             if matches!(result, Check::Ask(_)) {
@@ -183,6 +198,20 @@ pub enum Progress<'a> {
         exit_code: i32,
         outcome: Outcome,
     },
+}
+
+impl Progress<'_> {
+    /// What the user is told when a configured hook cannot run, in print mode and in the shell
+    /// alike: no shell program was found, or a matcher cannot be tested.
+    pub fn not_run(&self) -> Option<String> {
+        match self {
+            Progress::NoShell => Some("Hooks were not run: Git Bash was not found.".into()),
+            Progress::InvalidMatcher(event, matcher) => Some(format!(
+                "A {event} hook was not run: Ryuzi cannot test its matcher \"{matcher}\" (it is not a string, or it uses look-around or a back-reference)."
+            )),
+            _ => None,
+        }
+    }
 }
 
 pub enum Context {
@@ -434,13 +463,24 @@ mod tests {
                     recorded.push(case.clone());
                 }
                 let mut effective = call.clone();
-                let (actual, _) = decide(&mut effective, verdict.as_ref(), false, |_, grant| {
+                let check = |_: &ToolUse, grant| {
                     if grant && normal == missing {
                         run.clone()
                     } else {
                         normal.clone()
                     }
-                });
+                };
+                let (actual, _) = decide(&mut effective, verdict.as_ref(), false, false, check);
+                // Where somebody can be asked, only a hook's ask is decided differently: the
+                // question the check forms is kept, without a second choice.
+                let (asked, _) = decide(&mut call.clone(), verdict.as_ref(), false, true, check);
+                let kept = match (*name, &normal) {
+                    ("ask", Check::Ask(question)) => ask(question.ask.clone()),
+                    _ => actual.clone(),
+                };
+                if asked != kept {
+                    failures.push(format!("{case}, somebody to ask: {asked:?}"));
+                }
                 let expected = match *name {
                     "exit 2" => refusal("PreToolUse:Bash hook error: [cmd]: stderr"),
                     "legacy" => refusal("PreToolUse:Bash hook error: legacy"),
