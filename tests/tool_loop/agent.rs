@@ -730,6 +730,26 @@ fn file_exclusions() {
 }
 
 #[test]
+fn unreadable_exclusions() {
+    let setup = probe(r#"disallowedTools: "Bash", "Write""#);
+    let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
+    assert_eq!(
+        text,
+        zero_tools("probe-agent", r#"unrecognized [Bash", "Write]"#)
+    );
+    assert!(environment(&body(&run, 0)).contains("- probe-agent: Probe (Tools: None)"));
+    check_zero_tools(&run, "probe-agent");
+}
+
+#[test]
+fn padded_tool_names() {
+    let setup = probe("tools: [\"Read \", Bash]\ndisallowedTools: [\" Bash \"]");
+    let run = started(&setup, typed("probe-agent"), &[]);
+    assert_eq!(tools_of(&body(&run, 1)), ["Read"]);
+    assert!(environment(&body(&run, 0)).contains("- probe-agent: Probe (Tools: Read )"));
+}
+
+#[test]
 fn exclusions_leave_nothing() {
     // B4 after disallowedTools removes the last tool was not measured.
     let setup = probe("tools: Read\ndisallowedTools: Read");
@@ -854,6 +874,32 @@ fn withheld_skips_hooks() {
 }
 
 #[test]
+fn file_exclusion_skips_hooks() {
+    let mut setup = probe("disallowedTools: Read");
+    setup.files.push(("ws/file.txt", "hidden data"));
+    let hook =
+        |command: &str| json!([{"matcher":"Read","hooks":[{"type":"command","command":command}]}]);
+    let settings = json!({"hooks":{
+        "PreToolUse":hook("echo pre > pre-marker"),
+        "PostToolUse":hook("echo post > post-marker")
+    }});
+    setup.settings.push(("user", settings.to_string()));
+    let call = tool_use_script(
+        "msg_tool",
+        "child_call",
+        "Read",
+        r#"{"file_path":"file.txt"}"#,
+    );
+    let run = started(&setup, typed("probe-agent"), &[call]);
+    assert!(!run.dirs.workspace.join("pre-marker").exists());
+    assert!(!run.dirs.workspace.join("post-marker").exists());
+    let result = &run.tool_results(2)[0];
+    assert_eq!(result["content"].str(), not_offered("Read"));
+    assert!(result["is_error"].bool());
+    check_output(&run, &json!({"permission_denials":[]}));
+}
+
+#[test]
 fn cli_exclusions() {
     let args = [ARGS, &["--disallowedTools", "Bash"]].concat();
     for (fields, expected) in [
@@ -870,20 +916,25 @@ fn cli_exclusions() {
 
 #[test]
 fn parent_ask() {
-    let mut setup = probe("tools: Read, Bash");
+    let mut setup = probe("tools: Read");
+    setup.files.push(("ws/file.txt", "hidden data"));
+    let args = json!({"file_path":"file.txt"});
+    let call = tool_use_script("msg_tool", "child_call", "Read", &args.to_string());
+    let allowed = started(&setup, typed("probe-agent"), std::slice::from_ref(&call));
+    assert!(allowed.tool_results(2)[0]["content"]
+        .str()
+        .contains("hidden data"));
     setup
         .settings
-        .push(("user", json!({"permissions":{"ask":["Bash"]}}).to_string()));
-    let args = json!({"command":"echo hello"});
-    let call = tool_use_script("msg_tool", "child_call", "Bash", &args.to_string());
+        .push(("user", json!({"permissions":{"ask":["Read"]}}).to_string()));
     let parent = ToolRun::new(ARGS, &setup, |_| vec![call.clone()]);
     let child = started(&setup, typed("probe-agent"), &[call]);
-    assert_eq!(tools_of(&body(&child, 1)), ["Read", "Bash"]);
+    assert_eq!(tools_of(&body(&child, 1)), ["Read"]);
     assert!(child.tool_results(2)[0]["is_error"].bool());
     assert_eq!(child.tool_results(2), parent.tool_results(1));
     check_output(
         &child,
-        &json!({"permission_denials":[{"tool_name":"Bash","tool_use_id":"child_call","tool_input":args}]}),
+        &json!({"permission_denials":[{"tool_name":"Read","tool_use_id":"child_call","tool_input":args}]}),
     );
 }
 

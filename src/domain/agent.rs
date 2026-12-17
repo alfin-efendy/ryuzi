@@ -21,7 +21,7 @@ pub enum Tools {
 }
 
 pub fn tool_name(entry: &str) -> &str {
-    entry.split_once('(').map_or(entry, |(name, _)| name.trim())
+    entry.split_once('(').map_or(entry, |(name, _)| name).trim()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

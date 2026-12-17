@@ -200,11 +200,11 @@ fn zero_tools(agent: &Agent, entries: &[String]) -> String {
 }
 
 fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(), String> {
-    child.agent_exclusions = super::TOOLS
-        .iter()
-        .map(|tool| tool.name)
-        .filter(|name| file.disallows(name))
-        .collect();
+    for tool in &super::TOOLS {
+        if file.disallows(tool.name) && !child.agent_exclusions.contains(&tool.name) {
+            child.agent_exclusions.push(tool.name);
+        }
+    }
     let entries = match &file.tools {
         Tools::All => &file.disallowed_tools,
         Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text))),
@@ -478,6 +478,20 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn restrict_keeps_parent_limits() {
+        let mut child = super::super::Judgement::default();
+        child.places.add("workspace".into());
+        child.agent_exclusions.push("Bash");
+        child.agent_tools = Some(vec!["Read", "Grep", "Bash"]);
+        let mut file = declaring("helper", &["Read", "Grep", "Bash", "Write"]);
+        file.disallowed_tools.push("Grep".into());
+        restrict(&mut child, &file, true).unwrap();
+        assert!(child.agent_exclusions.contains(&"Bash"));
+        assert!(child.agent_exclusions.contains(&"Grep"));
+        assert_eq!(child.agent_tools.unwrap(), ["Read"]);
     }
 
     #[test]
