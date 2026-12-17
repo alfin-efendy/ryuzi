@@ -6768,12 +6768,13 @@ mod tests {
             "mcp__plugin_x_y__one",
             "mcp__plugin_x_y__two",
             "mcp__plugin_p_q__echo",
-            "mcp__a__b__c",
         ] {
             let check = actions.check(&call("a", name, "{}"));
             assert!(matches!(check, Check::Ask(_)), "{name}: {check:?}");
         }
-        for name in ["mcp__a__b__d", "mcp__plugin_z_y__echo"] {
+        // `mcp__a__b__*` names the server `a__b` and, as a pattern, the tools of `a` that start
+        // with `b__` (measurement server-rules, case p-allow-nested-two).
+        for name in ["mcp__a__b__d", "mcp__a__b__c", "mcp__plugin_z_y__echo"] {
             assert_eq!(
                 actions.check(&call("a", name, "{}")),
                 Check::Run(Grant::Rule(Source::User))

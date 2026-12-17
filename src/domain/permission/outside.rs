@@ -85,10 +85,11 @@ pub(super) fn check(
             return Some(Ask::EnvChdir(option));
         }
         if name == "find"
-            && super::find(&policy.allow, &["Bash"], |pattern| {
-                super::has_wildcard(pattern) && super::bash_matches(pattern, &part)
-            })
-            .is_some()
+            && policy
+                .find(super::Kind::Allow, "Bash", |pattern| {
+                    super::has_wildcard(pattern) && super::bash_matches(pattern, &part)
+                })
+                .is_some()
         {
             if let Some(option) = operands::find_action(&args) {
                 return Some(Ask::FindAction(option.into()));

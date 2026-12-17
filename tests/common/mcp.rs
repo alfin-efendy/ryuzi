@@ -704,6 +704,125 @@ fn inexact_rules() {
     }
 }
 
+/// Measurement server-rules, batch p. The model always calls ts's echo.
+fn pattern_run(servers: &[&str], options: &[&str], setup: Setup) -> ToolRun {
+    launch_case(
+        |root| {
+            let mut config = json!({});
+            for &name in servers {
+                config[name] = server(root, name, &["--list-names", "echo,fail"]);
+            }
+            config
+        },
+        options,
+        &[tool_use_script(
+            "msg_ts",
+            ID,
+            TS_ECHO,
+            r#"{"text":"hello 1"}"#,
+        )],
+        setup,
+    )
+}
+
+fn pattern_deny(servers: &[&str], rule: &str, remaining: &[&str]) -> ToolRun {
+    let run = pattern_run(
+        servers,
+        &["--allowedTools", TS_ECHO, "--disallowedTools", rule],
+        Setup::default(),
+    );
+    let init = &lines(run.stdout())[0];
+    let names: Vec<_> = init["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|name| name.starts_with("mcp__"))
+        .collect();
+    assert_eq!(names, remaining);
+    assert_eq!(last_record(&run)["permission_denials"], json!([]));
+    if remaining.contains(&TS_ECHO) {
+        assert_eq!(run.tool_results(1)[0]["content"].str(), "echo: hello 1");
+    } else {
+        assert_eq!(
+            run.tool_results(1)[0]["content"].str(),
+            format!("<tool_use_error>Error: No such tool available: {TS_ECHO}</tool_use_error>")
+        );
+        for server in servers {
+            assert!(tool_calls(&server_log(&run, server)).is_empty());
+        }
+    }
+    run
+}
+
+#[test]
+fn p_deny_mid() {
+    let run = pattern_deny(&["ts"], "mcp__ts__e*o", &["mcp__ts__fail"]);
+    offered(&run, "\nmcp__ts__fail");
+}
+
+#[test]
+fn p_deny_server() {
+    let run = pattern_deny(
+        &["ts", "tu"],
+        "mcp__t*__echo",
+        &["mcp__ts__fail", "mcp__tu__fail"],
+    );
+    offered(&run, "\nmcp__ts__fail\nmcp__tu__fail");
+}
+
+#[test]
+fn p_deny_builtin() {
+    let run = pattern_deny(&["ts"], "Ba*", &[TS_ECHO, "mcp__ts__fail"]);
+    let init = &lines(run.stdout())[0];
+    assert!(!init["tools"].as_array().unwrap().contains(&json!("Bash")));
+}
+
+#[test]
+fn p_deny_anything() {
+    let run = pattern_deny(&["ts"], "*", &[]);
+    assert_eq!(lines(run.stdout())[0]["tools"], json!([]));
+}
+
+#[test]
+fn p_settings_ask() {
+    let run = pattern_run(
+        &["ts"],
+        &["--allowedTools", TS_ECHO],
+        user_rule("ask", "mcp__ts__ec*"),
+    );
+    offered(&run, "\nmcp__ts__echo\nmcp__ts__fail");
+    check_refused(&run, TS_ECHO, &["ts"]);
+    assert_eq!(
+        last_record(&run)["permission_denials"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn p_allow_mid() {
+    let run = pattern_run(
+        &["ts"],
+        &["--allowedTools", "mcp__ts__e*o"],
+        Setup::default(),
+    );
+    assert_eq!(run.tool_results(1)[0]["content"].str(), "echo: hello 1");
+    assert_eq!(tool_calls(&server_log(&run, "ts")).len(), 1);
+}
+
+#[test]
+fn p_allow_server() {
+    let run = pattern_run(
+        &["ts"],
+        &["--allowedTools", "mcp__t*__echo"],
+        Setup::default(),
+    );
+    check_refused(&run, TS_ECHO, &["ts"]);
+}
+
 /// Measurement server-rules, cases d-bare and d-every: a deny rule for the server comes before
 /// an allow rule for its tool.
 #[test]
