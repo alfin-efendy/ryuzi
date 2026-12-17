@@ -2,7 +2,7 @@
 id: docs-restructure-parity-audit/44
 type: task
 title: "Delete .scratch after the owner's yes to its preview"
-status: ready-for-agent
+status: done
 blocked_by: [43]
 covers: [R24]
 areas: [scratch-removal]
