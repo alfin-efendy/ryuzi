@@ -93,7 +93,7 @@ fn citations(line: &str, tree: &Tree) -> Vec<Cited> {
     out
 }
 
-fn spans(line: &str) -> Vec<&str> {
+pub(crate) fn spans(line: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = line;
     while let Some(a) = rest.find('`') {
@@ -106,7 +106,7 @@ fn spans(line: &str) -> Vec<&str> {
 }
 
 /// The text of a line outside its backtick spans.
-fn outside(line: &str) -> String {
+pub(crate) fn outside(line: &str) -> String {
     let mut out = String::new();
     let mut inside = false;
     for c in line.chars() {
@@ -120,7 +120,7 @@ fn outside(line: &str) -> String {
 }
 
 /// The link targets of a line: `](target)` and `[label]: target`.
-fn links(line: &str) -> Vec<String> {
+pub(crate) fn links(line: &str) -> Vec<String> {
     let text = outside(line);
     let mut out = Vec::new();
     let mut rest = text.as_str();

@@ -575,3 +575,121 @@ fn ac6_a_passing_tree_with_every_new_check_exits_zero_and_changes_nothing() {
     assert!(o.status.success(), "{}", out(&o));
     assert_eq!(before, snapshot(&root));
 }
+
+// ---- compare-adrs (R12) ----
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+/// A git repository whose base commit holds ADR 0042 with `old`; the tree is then
+/// changed to hold `new`. Returns the repository and the base commit.
+fn adr_repo(old: &str, new: &str) -> (PathBuf, String) {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("g{}", N.fetch_add(1, Ordering::SeqCst)));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    git(&root, &["init", "-q"]);
+    put(&root, "docs/adr/0042-x.md", old);
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    let base = git(&root, &["rev-parse", "HEAD"]);
+    put(&root, "docs/adr/0042-x.md", new);
+    (root, base)
+}
+
+fn compare(root: &Path, base: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_docs-check"))
+        .args(["compare-adrs", "--base", base, "--root"])
+        .arg(root)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn compare_lists_the_number_the_new_text_lacks() {
+    let old = "# 0042. t\n\nUse `--print` with 42 retries, see [x](0009-x.md).\n";
+    let (root, base) = adr_repo(old, "# 0042. t\n\nUse `--print`, see [x](0009-x.md).\n");
+    let o = compare(&root, &base);
+    let s = out(&o);
+    assert_eq!(o.status.code(), Some(1), "{s}");
+    assert!(s.contains("docs/adr/0042-x.md"), "{s}");
+    assert!(s.contains("number: 42"), "{s}");
+    assert!(!s.contains("--print") && !s.contains("0009"), "{s}");
+}
+
+#[test]
+fn compare_lists_replaced_ids_and_paths_apart_and_exits_zero() {
+    let old =
+        format!("# 0042. t\n\nDone in {OLD_P}, see [r]({SCRATCH}a/r.md) and `{PLANS}p.md`.\n");
+    let (root, base) = adr_repo(
+        &old,
+        "# 0042. t\n\nDone in spec f01/R1, see [r](../x.md).\n",
+    );
+    let o = compare(&root, &base);
+    let s = out(&o);
+    assert_eq!(o.status.code(), Some(0), "{s}");
+    assert!(s.contains("expected replacements"), "{s}");
+    assert!(
+        s.contains(OLD_P) && s.contains(SCRATCH) && s.contains(PLANS),
+        "{s}"
+    );
+    assert!(!s.contains("missing"), "{s}");
+}
+
+#[test]
+fn compare_ignores_sentences_that_moved_between_sections() {
+    let old = "# 0042. t\n\n## Decision\n\nUse `--print` for 42 runs, see [x](0009-x.md), evidence ev-2026-1.\n\n## Notes\n\nOther.\n";
+    let new = "# 0042. t\n\n## Context\n\nOther.\n\n## Evidence\n\nSee [x](0009-x.md), evidence ev-2026-1.\n\nUse `--print` for 42 runs.\n";
+    let (root, base) = adr_repo(old, new);
+    let o = compare(&root, &base);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert_eq!(out(&o).trim(), "", "{}", out(&o));
+}
+
+#[test]
+fn compare_reports_each_kind_of_value() {
+    let old = "# 0042. t\n\n42 here, `tok`, [x](0009-x.md), evidence ev-77.\n";
+    let (root, base) = adr_repo(old, "# 0042. t\n\nnothing\n");
+    let o = compare(&root, &base);
+    let s = out(&o);
+    assert_eq!(o.status.code(), Some(1), "{s}");
+    for want in [
+        "number: 42",
+        "backtick: tok",
+        "link: 0009-x.md",
+        "evidence: ev-77",
+    ] {
+        assert!(s.contains(want), "{want} in {s}");
+    }
+}
+
+#[test]
+fn compare_without_a_base_is_a_usage_error() {
+    let (root, _) = adr_repo("# a\n", "# a\n");
+    let o = Command::new(env!("CARGO_BIN_EXE_docs-check"))
+        .args(["compare-adrs", "--root"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(2));
+}
