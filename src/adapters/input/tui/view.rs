@@ -317,7 +317,7 @@ fn fitting<'a>(parts: impl Iterator<Item = &'a str>, cells: usize) -> Vec<&'a st
 }
 
 /// The line a launch leaves on the main screen once the add-directory dialog was declined, where
-/// the dialog was (P21 differential, read-outside-prompt-120x40's cases[2]: 'Starting without
+/// the dialog was (differential, read-outside-prompt-120x40's cases[2]: 'Starting without
 /// {folder}…' on the main screen's first row after the comparator ended).
 pub fn starting_without(folders: &[String]) -> String {
     format!("Starting without {}…", folders.join(", "))
@@ -1973,7 +1973,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_reply_line_keeps_the_spaces_it_ends_with_when_they_wrap() {
-        // The comparator at 120x40 and 80x24 (P03-wrap-cells.json; evidence
+        // The comparator at 120x40 and 80x24 (wrap-cells.json; evidence
         // 53d0d221-7ba3-49c4-8961-5c946d03d137, cases iw-sp-m and iw-sp-80-m): the first of two
         // spaces fills a row; a lone space after a full row wraps to a blank row of its own; three
         // spaces after a full row leave two on the next.
@@ -2082,10 +2082,10 @@ pub(super) mod tests {
         // space the selector joins without it, as the comparator's writer does) and not the
         // second emoji of a sequence a joiner makes, so both sides are compared without them.
         // Narrowed: the comparator's '…' where a joiner sequence fills a row's last two cells
-        // (P03-wrap-cells.json), and the blank row the comparator's screen shows after a full row
+        // (wrap-cells.json), and the blank row the comparator's screen shows after a full row
         // that ends a long word with a space U+0301 joins. On the same host Ryuzi's frame has no
         // such row and conhost, giving the mark a cell of its own, pushes the row's last cell
-        // onto the next row (P03's differential, joined-space-before-long-word-120 and -80-a).
+        // onto the next row (differential, joined-space-before-long-word-120 and -80-a).
         let fixtures = [
             include_str!("../../../../fixtures/terminal/reply-line-end-spaces.json"),
             include_str!("../../../../fixtures/terminal/reply-tab-before-line-break.json"),

@@ -1,11 +1,11 @@
 //! The default renderer's M1 scope of ADR 0030 on a Windows pseudo console, driven through
-//! `tools/conpty-capture` and checked against the C02 wave 7 fixtures after Ryuzi's identity
+//! `tools/conpty-capture` and checked against the wave 7 fixtures after Ryuzi's identity
 //! substitutions (seams S2 and S4): paths wider than the screen, wide and clustered characters in
-//! the header, narrow widths, the Esc pairs and the keys after Esc, the keys measured from P03's
-//! queue, the editor name, the paste threshold on short screens and the /tui no-ops; and the C02
+//! the header, narrow widths, the Esc pairs and the keys after Esc, the keys measured from the earlier
+//! queue, the editor name, the paste threshold on short screens and the /tui no-ops; and the terminal fixtures
 //! wave 8 fixtures: emoji sequences in the draft, the transcript and the header, a tall draft's
 //! footer row, the Ctrl+C hint at narrow widths, a second paste, Esc after an armed exit, more
-//! keys after Esc and the editor name from the IDE table; and the C02 wave 9 fixtures: the tall
+//! keys after Esc and the editor name from the IDE table; and the wave 9 fixtures: the tall
 //! draft's middle row, VISUAL and EDITOR trimming with the other IDE keys, and the blank row a
 //! reply frame writes whole. Every launch ends with Ctrl+C twice, written again when the harness
 //! stalled between the two presses (`exit_by_ctrl_c_twice_apart`).
@@ -2109,7 +2109,7 @@ fn more_keys_after_esc() {
 
 /// Requires row `index` of `screen` to show `text` (as Ryuzi places it) or the same text moved
 /// left by up to `flags` cells, as the harness shows rows written after a row with a flag
-/// (emoji-sequences-draft-transcript-header-120x40.json, narrowed by the P03 clearance). Returns
+/// (emoji-sequences-draft-transcript-header-120x40.json, narrowed by the clearance). Returns
 /// how far it moved.
 fn assert_shifted(screen: &Json, index: usize, text: &str, flags: usize, context: &str) -> usize {
     let shown = row(screen, index).replace('\u{a0}', " ");

@@ -3,7 +3,7 @@
 //! `tools/mock-provider` (S3): the user path of the Anthropic Provider, checked against the rows
 //! the comparator's Anthropic path draws in fixtures/terminal/stream-two-chunks-120x40.json,
 //! reply-rendering-120x40.json, three-prompts-120x40.json and error-400-120x40.json. The OpenAI
-//! key is saved once through `/login openai` (P07), the Model is named `openai::gpt-mock` at
+//! key is saved once through `/login openai`, the Model is named `openai::gpt-mock` at
 //! launch, and its ID is sent unchanged (ADR 0001). A key saved that way is also what `auth
 //! status` reports and `auth logout openai`, or a bare `auth logout` with the OpenAI Provider
 //! active (ADR 0035), removes.
@@ -444,7 +444,7 @@ fn three_openai_prompts_keep_the_newest_rows_and_page_up_at_120x40() {
     probe.assert_no_provider_request();
 }
 
-/// A terminal error from the OpenAI endpoint, one prompt each, in P10's displays (ADR 0040): a
+/// A terminal error from the OpenAI endpoint, one prompt each, in the retry engine's displays (ADR 0040): a
 /// 400 before streaming shows the API error notice under the prompt, as
 /// fixtures/terminal/error-400-120x40.json draws it; a 401 is the result row right under the
 /// prompt that fixtures/terminal/error-401-120x40.json draws; a 500 is the server-error notice,
@@ -569,7 +569,7 @@ fn openai_errors_show_one_display_each_at_120x40() {
     probe.assert_no_provider_request();
 }
 
-/// `auth status` and `auth logout` read the build's Providers (P07's rules; ADR 0035's line for
+/// `auth status` and `auth logout` read the build's Providers (rules; ADR 0035's line for
 /// a named Provider): with only the OpenAI key saved through `/login openai`, `auth status`
 /// reports the OpenAI Provider logged in with the managed key and exits 0. `auth logout
 /// anthropic` leaves that key; `auth logout openai` removes it from the credentials file, and
@@ -690,7 +690,7 @@ fn a_bare_auth_logout_removes_only_the_active_providers_saved_key() {
     };
     let line = |name: &str| format!("Successfully logged out from your {name} account.\n");
 
-    // In the words of P07's clearance, which ADR 0035's owner edit gives P07 to word.
+    // In the words of clearance, which ADR 0035's owner edit leaves to word.
     let listed = "Several providers are connected and none is active, so none was logged out:\n  \
                   Anthropic (anthropic)\n  OpenAI (openai)\nUse ryuzi auth logout \
                   <provider-id> or /logout <provider-id> to log out of one.\n";

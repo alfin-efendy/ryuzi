@@ -1,4 +1,4 @@
-//! A Session's routing state (ADR 0001, ADR 0007, docs/plans/001-product-design.md "Routing, access
+//! A Session's routing state (ADR 0001, ADR 0007, the original product design "Routing, access
 //! and consent"): its Conversation History with the Turn being answered, the Active Model that
 //! history may be sent to, or the launch's configured Model while no Provider with access serves
 //! it (ADR 0036), a selection waiting for consent, and the wait for an explicitly submitted

@@ -1,5 +1,5 @@
 //! The interactive shell with no arguments on a Windows pseudo console, driven through
-//! `tools/conpty-capture` and checked against the C02 and C09 terminal fixtures after Ryuzi's
+//! `tools/conpty-capture` and checked against the terminal fixtures after Ryuzi's
 //! identity substitutions (seams S2 and S4): the trust dialog, declining it, trust across two
 //! workspaces, the invalid project settings dialog and the composer's first frame.
 //!
@@ -957,7 +957,7 @@ fn trust_in_a_workspace_grants_nothing_to_its_sibling() {
 /// 6 s while A's composer is open, and each exits with Ctrl+C twice, in either order. A third
 /// pair accepts in both launches at the same moment, which the fixture did not measure. Every
 /// time, both trust records are kept and the profile holds only the global state file
-/// (P02-trust-write-interleaving.json).
+/// (trust-write-interleaving.json).
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn two_launches_granting_trust_at_once_keep_both_records() {

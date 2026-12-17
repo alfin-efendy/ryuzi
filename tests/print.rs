@@ -1,7 +1,7 @@
 //! Print mode with piped streams: the prompt on stdin or as an argument, text and JSON results,
 //! the input and option errors with stderr read or closed, the Model from `--model`, the
 //! environment or the settings files, the no-model line (ADR 0020) and the temporary root
-//! (ADR 0019), checked against the C01, C04 and C09 print fixtures (seams S1 and S3).
+//! (ADR 0019), checked against the print fixtures (seams S1 and S3).
 //! The reply comes from the Anthropic Messages adapter, configured from the environment and run
 //! against `tools/mock-provider` (ADR 0008).
 
@@ -63,7 +63,7 @@ fn print_json_result_against_the_mock_provider() {
     run.assert_entries(expected);
 }
 
-/// P10's scripted cases run with the same isolated profile and loopback provider as Run::with.
+/// The retry engine's scripted cases run with the same isolated profile and loopback provider as Run::with.
 fn scripted_print(argv: &[String], stdin: &str, plans: &[&str], glob_replies: usize) -> Run {
     scripted_with_settings(argv, stdin, plans, glob_replies, None)
 }
@@ -115,7 +115,7 @@ fn scripted_with_settings(
 }
 
 /// Runs `argv` with `stdin` against a mock whose one queued reply is `text` with `message_id`;
-/// the mock's default reply is `ok` and its target model `claude-opus-5-5`, as the C04 fixtures
+/// the mock's default reply is `ok` and its target model `claude-opus-5-5`, as the fixtures
 /// that queue a text turn record it.
 fn run_queued(argv: &[String], stdin: &str, text: &str, message_id: &str) -> Run {
     let dirs = FreshDirs::new();
@@ -793,7 +793,7 @@ fn print_without_a_model_names_the_ways_to_configure_one() {
     run.assert_entries(expected);
 }
 
-/// The print argument forms C01 measured with a Model configured: a prompt argument, the explicit
+/// The print argument forms the comparator measured with a Model configured: a prompt argument, the explicit
 /// text formats, `--print`, `-p -p`, a prompt before `-p`, and a reordered or repeated
 /// `--output-format json`. Each gives the reply or the JSON result from one request, as `-p`
 /// with the prompt on stdin does; `--output-format nope -p` gives the invalid choice while
@@ -1026,7 +1026,7 @@ fn recorded_stdin_text(content: &Json, bytes: usize) -> String {
     text
 }
 
-/// The input and value errors C01 measured: `-p ""` and a whitespace argument with JSON get the
+/// The input and value errors the comparator measured: `-p ""` and a whitespace argument with JSON get the
 /// input messages, a format option without its value the missing-value message, and the two
 /// stream-json formats their requirement errors, each with its measured effects and no request.
 /// The missing-key case is the measured single-Provider case of ADR 0036: the Session's Model has
@@ -1078,12 +1078,12 @@ fn print_input_and_value_errors_as_measured() {
     );
 }
 
-/// ADR 0036 and P06-print-submit.json: a configured Model that names no Model is reported with
+/// ADR 0036 and print-submit.json: a configured Model that names no Model is reported with
 /// the resolver's reason on stderr, exit 1, before any request and before print mode's set-up,
 /// as ADR 0020's line is. Without a key in JSON or stream-json output, which the fixture did not
 /// measure, the dispatch check's refusal goes to stderr after the set-up, with no record. A
 /// Provider print mode does not have is either one this build lacks or the OpenAI Provider without
-/// OPENAI_API_KEY (P09-openai-adapter.json: print mode has it only with a key).
+/// OPENAI_API_KEY (openai-adapter.json: print mode has it only with a key).
 #[test]
 fn print_reports_a_selection_that_names_no_model_before_any_request() {
     let line = "Reply with one line.\n";
@@ -1232,7 +1232,7 @@ fn print_temporary_root_follows_ryuzi_tmpdir_then_temp_then_tmp() {
 /// `windir` name empty directories beside the observed ones, or are unset, as the fixture states.
 /// Stdout, stderr and the exit status are not compared: under these variables neither side's
 /// socket layer can open a connection, and ADR 0031 decides only where `ryuzi/` goes. Each such
-/// request is retried as the comparator retries it (P10, ADR 0040), so the cases run side by side.
+/// request is retried as the comparator retries it (ADR 0040), so the cases run side by side.
 #[cfg(windows)]
 #[test]
 fn print_temporary_root_without_temp_or_tmp_is_temp_in_systemroot_then_windir() {
@@ -1323,7 +1323,7 @@ fn temporary_root_case(fixture: &Json, case: &Json) {
     }
 }
 
-/// Test infrastructure (`P05-test-root-drive-root.json`): the root every test's fresh directories
+/// Test infrastructure (`test-root-drive-root.json`): the root every test's fresh directories
 /// are made in is never a drive root, as `Scratch` in the profile adapter's unit tests requires.
 /// Creating a drive root that exists writes nothing.
 #[test]
@@ -1812,7 +1812,7 @@ fn assert_print_entries(dirs: &FreshDirs, context: &str) {
     }
 }
 
-/// P05's other diagnostics with stderr's reader closed before the start, closed after one read of
+/// The other diagnostics with stderr's reader closed before the start, closed after one read of
 /// at most 64 bytes, and read to its end (`print-errors-stderr-closed.json`): exit 1, empty stdout,
 /// the bytes the fixture lists as delivered, no request and the effects of a read stderr. ADR
 /// 0020's no-model line, which is Ryuzi's own, follows the same rule.
@@ -1934,7 +1934,7 @@ fn print_invalid_formats_are_rejected_while_parsing() {
     }
 }
 
-/// Print invocations beside the cleared entries that stay uncleared (P05-uncleared-boundaries.json):
+/// Print invocations beside the cleared entries that stay uncleared (uncleared-boundaries.json):
 /// verbose text and JSON, unimplemented options, two different output formats, a repeated input
 /// format, `--option=value`, the `--` separator, two prompt arguments, a prompt spelled like a
 /// command, a format value that starts with `-`, the
@@ -2354,7 +2354,7 @@ fn print_applies_an_untrusted_workspaces_same_provider_model() {
     // A provider-qualified project model, untrusted and trusted (`provider-qualified-model-print.json`).
     // The comparator sends the whole string and keys the JSON result by it; Ryuzi sends the Model ID
     // after `anthropic::` to the Anthropic adapter and keys the result by the ID it sends, with the
-    // same canonicalModel (P05-model-option.json's split, not parity).
+    // same canonicalModel (model-option.json's split, not parity).
     let qualified = common::fixture("settings/provider-qualified-model-print.json");
     let cases = qualified["cases"].array();
     let usage = cases
@@ -3395,7 +3395,7 @@ impl Run {
     /// The fixture's effects with Ryuzi's names: workspace, home and app data stay empty; the
     /// temporary directory holds the comparator's entries except its transient file-watch probe
     /// (ADR 0015), with `claude/` named `ryuzi/`. The profile's layout is the comparator's own;
-    /// Ryuzi's holds only the run's Session journal (P13), in home's `.ryuzi/` without a profile
+    /// Ryuzi's holds only the run's Session journal, in home's `.ryuzi/` without a profile
     /// override.
     fn assert_entries(&self, expected: &Json) {
         self.assert_effects(&expected["entriesAfterExit"]);

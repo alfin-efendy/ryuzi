@@ -1,4 +1,4 @@
-//! P16 in the shell on a pseudo console at 120x40 (seam S2): the shell's requests carry the same
+//! The shell on a pseudo console at 120x40 (seam S2): the shell's requests carry the same
 //! context as print mode's, and a read in a child folder attaches its `AGENTS.md` after the
 //! tool_result and draws a `Loaded` row under the read's row (fixtures/context/
 //! interactive-instruction-layouts-120x40.json, with ADR 0026's names and its 2026-12-09

@@ -1,7 +1,7 @@
-//! Print mode's stream-json formats (P08, ADR 0028): `--output-format stream-json` with the
+//! Print mode's stream-json formats (ADR 0028): `--output-format stream-json` with the
 //! `--verbose` it requires, `--input-format stream-json` with user records, and a stream cut after
 //! its response started (ADR 0009); and print mode's retries before response content, in text and
-//! stream-json (P10, ADR 0009, ADR 0040). They are checked against C05's print fixtures with the
+//! stream-json (ADR 0009, ADR 0040). They are checked against print fixtures with the
 //! packaged binary and `tools/mock-provider` (seams S1 and S3). The live lane runs against the
 //! local Ollama server (S6, ADR 0017).
 
@@ -125,7 +125,7 @@ impl Run {
     }
 
     /// Workspace, home and app data stay empty, and the profile holds only the run's Session
-    /// journal (P13); the temporary directory holds `ryuzi/`.
+    /// journal; the temporary directory holds `ryuzi/`.
     fn assert_entries(&self) {
         assert_eq!(self.dirs.entries("temp"), ["ryuzi/"], "temporary directory");
         for name in ["workspace", "home", "config", "local", "roaming"] {
@@ -373,8 +373,8 @@ fn is_iso_time(text: &str) -> bool {
         && text.ends_with('Z')
 }
 
-/// The request's body: the Model ID unchanged, then the messages, the system field (P16), the
-/// tools offered (P20), the output limit, thinking off, the effort and a stream, in that order
+/// The request's body: the Model ID unchanged, then the messages, the system field, the
+/// tools offered, the output limit, thinking off, the effort and a stream, in that order
 /// (the recorded `bodyKeysInOrder` of fixtures/print/json-result.json); `texts` are the
 /// conversation's roles and first texts, without Ryuzi's context.
 fn assert_body(body: &Json, texts: &[(&str, &str)]) {
@@ -405,7 +405,7 @@ fn assert_body(body: &Json, texts: &[(&str, &str)]) {
 }
 
 /// How Ryuzi's attribution reminder starts: the context block that opens the first prompt's
-/// message in a workspace without instruction files or a repository (P16, ADR 0044).
+/// message in a workspace without instruction files or a repository (ADR 0044).
 const ATTRIBUTION: &str = "<system-reminder>\nCommit and pull request attribution:";
 
 /// The request's messages without Ryuzi's context (fixtures/context/prompt-sources-print.json):
@@ -2758,7 +2758,7 @@ event: message_delta
 data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}
 ";
 
-// Retries before response content (P10, ADR 0009 and ADR 0040): C05's print fixtures with their
+// Retries before response content (ADR 0009 and ADR 0040): print fixtures with their
 // mock plans, text and stream-json, compared record by record.
 
 /// The mock arguments of a retry fixture's variant: the targeted Model, the fixture's canned reply
@@ -3363,7 +3363,7 @@ fn three_529s_in_a_row_end_the_turn() {
 /// `print/connection-reset-after-response-start.json` (evidence
 /// a0a55cfb-ac31-4603-93c2-8e09bb532611): a connection reset or closed right after the status line
 /// and headers, before message_start, carries no response content, so ADR 0009 retries it as the
-/// comparator does (P08-dropped-stream.json's boundary): one cut and then the reply exit 0 with no
+/// comparator does (dropped-stream.json's boundary): one cut and then the reply exit 0 with no
 /// extra usage; eleven cuts are followed by one request without streaming to the same
 /// destination, and when that fails too the Turn ends with the dropped-connection message.
 #[test]
@@ -3381,7 +3381,7 @@ fn a_cut_after_the_status_line_is_retried_and_then_sent_once_without_streaming()
     ];
     let names: Vec<&str> = short.iter().chain(&every).copied().collect();
     // Eleven cuts, then a reply to the request without streaming, which the Turn takes; a case
-    // the comparator was not measured in after cuts at this point (P10-after-status-line-cut.json).
+    // the comparator was not measured in after cuts at this point (after-status-line-cut.json).
     let answered = thread::spawn(|| {
         let mut mock = vec!["--target-model", MODEL];
         for _ in 0..11 {

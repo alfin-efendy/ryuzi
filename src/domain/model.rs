@@ -421,7 +421,7 @@ mod tests {
 
     /// A Provider that offers only what its catalog lists offers no bare ID before that catalog
     /// is read, so a bare launch ID goes to the Provider that takes any ID, unambiguously, and the
-    /// other is named by the qualified form (ADR 0036; the OpenAI Provider, P09).
+    /// other is named by the qualified form (ADR 0036; the OpenAI Provider).
     #[test]
     fn an_unlisted_provider_offers_no_bare_id_before_its_catalog_is_read() {
         let none: [String; 0] = [];

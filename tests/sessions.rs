@@ -1,6 +1,6 @@
-//! P13 in print mode: the Session journal's durable records, reopening a Session after a kill or
+//! Print mode: the Session journal's durable records, reopening a Session after a kill or
 //! a torn write without repeating an Action, the exclusive writer, and the `-c` and `--resume`
-//! paths, checked against C06's fixtures with the packaged binary and `tools/mock-provider`
+//! paths, checked against fixtures with the packaged binary and `tools/mock-provider`
 //! (seams S1, S3 and S4). The journal is Ryuzi's own storage (ADR 0010, part 4): its records are
 //! compared by what they hold, their order and their chain, not by the comparator's record kinds.
 
@@ -85,11 +85,11 @@ impl Step {
 }
 
 /// How Ryuzi's attribution reminder starts: the context block that opens the first prompt's
-/// message in a workspace without instruction files or a repository (P16, ADR 0044).
+/// message in a workspace without instruction files or a repository (ADR 0044).
 const ATTRIBUTION: &str = "<system-reminder>\nCommit and pull request attribution:";
 
 /// The messages a logged request sent, each as a summary line, without Ryuzi's context: the
-/// attribution reminder and the environment message are left out (P16, ADR 0044).
+/// attribution reminder and the environment message are left out (ADR 0044).
 fn messages(request: &Json) -> Vec<String> {
     let body = Json::parse(request["bodyUtf8"].str());
     body["messages"]
@@ -796,7 +796,7 @@ fn print_reopens_a_killed_action_with_its_outcome_unknown_and_never_runs_it_agai
         history.push("user: Next prompt.".into());
         assert_eq!(step.messages(), history, "continue first: {continue_first}");
         let body = Json::parse(step.requests[0]["bodyUtf8"].str());
-        // The environment message follows the first prompt (P16, ADR 0044).
+        // The environment message follows the first prompt (ADR 0044).
         assert_eq!(
             body["messages"][3]["content"][0].to_text(),
             format!(
@@ -1319,7 +1319,7 @@ fn not_a_session(value: &str) -> String {
     )
 }
 
-// P14: named Sessions, an ID chosen at launch, a run that keeps nothing, and the Model each Turn
+// Named Sessions, an ID chosen at launch, a run that keeps nothing, and the Model each Turn
 // was sent to (fixtures/sessions/print-session-id.json, print-no-persistence.json,
 // print-resume-by-title.json; ADR 0008, ADR 0036).
 
@@ -1354,7 +1354,7 @@ fn assert_refused(step: &Step, stderr: &str) {
     assert!(step.requests.is_empty(), "a request was sent");
 }
 
-/// C06 print-fork and print-session-id: a chosen fork and a fork of that fork copy the
+/// Fixtures print-fork and print-session-id: a chosen fork and a fork of that fork copy the
 /// message chain, retaining the request's original Session, and leave both parents intact.
 #[test]
 fn print_forks_keep_the_original_request_ancestry() {
@@ -1528,7 +1528,7 @@ fn print_fork_without_a_source_starts_a_new_session() {
 /// `--session-id` names the new Session, its journal and every record; an ID the working
 /// directory's project already holds, a value that is not a UUID, and `--session-id` with `-c` or
 /// `--resume` are refused before any request; another workspace accepts the same ID, and an
-/// uppercase ID is kept as given. Step 5 needs `--fork-session` (P15).
+/// uppercase ID is kept as given. Step 5 needs `--fork-session`.
 #[test]
 fn print_session_id_names_the_new_session_and_is_refused_when_taken_or_invalid() {
     let profile = Profile::new();

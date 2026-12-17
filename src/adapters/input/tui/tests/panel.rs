@@ -2111,7 +2111,7 @@ fn the_rule_form_refuses_empty_rules_parentheses_lower_case_and_empty_prefixes()
 
 /// A change the settings file does not take still applies to the Session, and the result rows
 /// warn that it was not saved, naming the file under '~' (static reading of the comparator's
-/// bundle, chunk-jr8btpsj.js; its words measured in P27 differential evidence
+/// bundle, chunk-jr8btpsj.js; its words measured in differential evidence
 /// 2adb76b0-bfb7-4a88-8dd0-b9692f18c668, c-notsaved); /add-dir's remembered folder that the local
 /// file does not take is added for the Session, with the comparator's words for it
 /// (chunk-bj73c309.js).

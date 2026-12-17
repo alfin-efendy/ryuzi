@@ -1,4 +1,4 @@
-//! The conversation in the shell (ADR 0001, docs/plans/001-product-design.md "Routing, access and
+//! The conversation in the shell (ADR 0001, the original product design "Routing, access and
 //! consent"): `/connect` (also `/login`) and `/model` (ADR 0061), the consent panel a
 //! transfer of history waits on, and submitted prompts, each sent on its own thread while the
 //! spinner runs, with the reply drawn once its text block ends
@@ -2285,7 +2285,7 @@ impl Prompt {
     }
 
     /// Whether choice `index`, from 0, is the rule's input: the comparator's holds the rule's
-    /// words, whose cursor cell it draws after them while it has focus (P20 differential, evidence
+    /// words, whose cursor cell it draws after them while it has focus (differential, evidence
     /// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40). Editing those words is
     /// not offered yet.
     fn is_rule(&self, index: usize) -> bool {
@@ -6127,7 +6127,7 @@ impl Conversation {
             }
             tail.clear();
         }
-        // A reopened Session sends the saved marker as is (P13, evidence
+        // A reopened Session sends the saved marker as is (evidence
         // 3cc1f419-b4cc-491a-b920-69a12d728110, fixtures/sessions/esc-interrupt-resume-120x40.json).
         // A running rejection with a waiting prompt shares the marker's
         // record. At a permission question the result was already recorded.
@@ -8044,7 +8044,7 @@ pub(super) fn web_permission_text(text: &str, multiline: bool) -> std::borrow::C
 /// description row
 /// (fixtures/authorization/read-outside-prompt-120x40.json). Two blank rows come first: the
 /// comparator's transcript keeps one blank row above its prompt's rule and scrolls up when it
-/// would reach it (P20 differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6,
+/// would reach it (differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6,
 /// bash-repeat-approval-120x40's third prompt), and the row of the auto-mode choice Ryuzi leaves
 /// out stays blank above the prompt, so the transcript keeps the comparator's rows (ADR 0025).
 /// The Read prompt and a file change's have no auto-mode choice to leave out, so one blank row
@@ -8480,7 +8480,7 @@ fn choice_layout(
         })
         .collect();
     // The cursor cell follows the typed text, a space at its end included, which the drawn row
-    // leaves out (P20 parity check, evidence c4a9bb08-d078-443d-b1be-6eef96efc524, amend-yes).
+    // leaves out (parity check, evidence c4a9bb08-d078-443d-b1be-6eef96efc524, amend-yes).
     // It is on the placeholder's first cell while nothing is typed, and on the words' first
     // character after an Up.
     let cursor = before.map(|to_cursor| {

@@ -1081,7 +1081,7 @@ mod tests {
 
     #[test]
     fn only_a_word_of_name_characters_after_the_slash_opens_the_menu() {
-        // A second '/' opens no menu (evidence of the P04 wave 7 parity check, slash120).
+        // A second '/' opens no menu (evidence of the wave 7 parity check, slash120).
         assert!(is_name(""));
         assert!(is_name("frontend:forms_f.1-x"));
         assert!(!is_name("/dep"));

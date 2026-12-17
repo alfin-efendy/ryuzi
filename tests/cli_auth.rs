@@ -381,7 +381,7 @@ fn a_bare_logout_disconnects_the_active_provider_only() {
 /// ADR 0035 as the owner edited it: with several Providers connected and none active (no Model
 /// configured, or a configuration that names no Model), a bare logout disconnects nothing. It
 /// lists the connected Providers, each with its ID, says how to name one, and exits 1, in the
-/// words of P07's clearance, which the owner edit gives P07 to word.
+/// words of the sign-in clearance, which the owner edit leaves to word.
 #[test]
 fn a_bare_logout_with_several_providers_connected_and_none_active_lists_them() {
     let listed = "Several providers are connected and none is active, so none was logged out:\n  \

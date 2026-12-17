@@ -1,5 +1,5 @@
 //! Discovering and dismissing a command or a mention on a Windows pseudo console, driven through
-//! `tools/conpty-capture` and checked against the C03 discovery fixtures after Ryuzi's identity
+//! `tools/conpty-capture` and checked against the discovery fixtures after Ryuzi's identity
 //! substitutions (seams S2 and S4): the command menu, its filters, Tab and aliases, its
 //! dismissal and negative paths, user and project commands, the @ list outside and inside git,
 //! and both renderers.
@@ -9,7 +9,7 @@
 //! rows, and its description column follows the fixtures' rule from its own commands (23 cells,
 //! from /auto-mode-setup and /team-onboarding). Rows that depend on an Active Model are blank
 //! (ADR 0018). A submitted file or folder mention is checked against the mock Provider: its row
-//! under the prompt and what the request attaches (P16); the other submissions are not.
+//! under the prompt and what the request attaches; the other submissions are not.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -398,7 +398,7 @@ fn the_command_menu_in_the_fullscreen_renderer() {
     assert_rows(capture.screen("down"), &open, "80x24 down");
     // The comparator's window: at most half its rows above the selected entry, then what fits
     // below, then more above. /branch below /background takes two rows and does not fit, so
-    // /add-dir fills the top row (differential of P04 wave 7, menu80 walk03).
+    // /add-dir fills the top row (differential of wave 7, menu80 walk03).
     let mut background = from(
         15,
         &entries(
@@ -3662,7 +3662,7 @@ fn hidden_hosted_and_color_commands() {
     probe.assert_no_provider_request();
 }
 
-/// The launch of a C03 discovery fixture whose name starts with `name`.
+/// The launch of a discovery fixture whose name starts with `name`.
 fn launch_of<'a>(fixture: &'a Json, name: &str) -> &'a Json {
     fixture["launches"]
         .array()
