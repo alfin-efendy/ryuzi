@@ -23,7 +23,7 @@ A Model the build does not know is given an assumed context window with the reco
 
 ## Why
 
-Row R30 is measured: `fixtures/selection/print-model-alias-and-unknown.json` records the warning, and Ryuzi writes none and reads neither variable. Spec: f04-provider-access-and-models R30.
+Row R30 is measured: `tests/fixtures/selection/print-model-alias-and-unknown.json` records the warning, and Ryuzi writes none and reads neither variable. Spec: f04-provider-access-and-models R30.
 
 ## Interfaces
 
@@ -34,7 +34,7 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/selection/print-model-alias-and-unknown.json`, when Ryuzi runs with an unknown Model, then the warning and the assumed window equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/selection/print-model-alias-and-unknown.json`, when Ryuzi runs with an unknown Model, then the warning and the assumed window equal the recording. Verify: a test at the executable seam compares the fixture.
 - [ ] AC2 Given the variable that turns the 1M window off, when a Model with the window runs, then the window is the recorded smaller one. Verify: a test at the executable seam, after the reference's behaviour is recorded as a fixture by the measuring rules of `AGENTS.md`.
 - [ ] AC3 The ledger row of R30 names the new tests as proof and has no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

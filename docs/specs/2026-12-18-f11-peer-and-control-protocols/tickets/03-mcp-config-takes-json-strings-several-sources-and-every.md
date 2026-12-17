@@ -37,7 +37,7 @@ Produces:
 - [ ] AC1 Given `--mcp-config` with one file and one JSON string, when a print run starts, then both servers start and appear in `system/init`, as the reference does. Verify: a test at AS5 with the controlled peer.
 - [ ] AC2 Given an entry that fails the server schema, then the failure is reported before any server starts. Verify: a test at AS1 compares stderr and the exit status with the reference's recorded behaviour.
 - [ ] AC3 Given the entry fields `timeout`, `alwaysLoad`, `oauth` and `headersHelper`, then each is read and kept, as the reference does. Verify: a test at AS1 on the parsed configuration.
-- [ ] AC4 The tests `tests/common/mcp.rs::inline` and `tests/common/mcp.rs::several`, which pin the refusals, are replaced by the cases above. Verify: the two tests are gone and `cargo test --test mcp` passes.
+- [ ] AC4 The tests `apps/cli/tests/common/mcp.rs::inline` and `apps/cli/tests/common/mcp.rs::several`, which pin the refusals, are replaced by the cases above. Verify: the two tests are gone and `cargo test --test mcp` passes.
 - [ ] AC5 The ledger row of R1 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

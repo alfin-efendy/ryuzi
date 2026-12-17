@@ -34,10 +34,10 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/discovery/argument-hints-and-tie-order-120x40.json` and `fixtures/discovery/filter-tie-order-classic-120x40.json`, when replayed, then the order of tied matches equals the recording. Verify: a test at the terminal seam compares both fixtures.
-- [ ] AC2 Given `fixtures/discovery/no-match-row-and-unled-filters-120x40.json`, when replayed, then the no-match row and every unled filter equal the recording. Verify: a test at the terminal seam compares the fixture.
-- [ ] AC3 Given `fixtures/discovery/argument-rows-and-hidden-commands-120x40.json`, when replayed, then the argument rows of `/config`, `/mcp`, `/model`, `/plugin` and `/tui` equal the recording, and Down, Up and Tab walk and write them. Verify: a test at the terminal seam compares the fixture.
-- [ ] AC4 Given `fixtures/discovery/alias-tab-capitals-and-wide-notices-120x40.json` and its classic twin, when replayed, then the alias rows, Tab and the history line equal the recordings. Verify: a test at the terminal seam compares both fixtures.
+- [ ] AC1 Given `tests/fixtures/discovery/argument-hints-and-tie-order-120x40.json` and `tests/fixtures/discovery/filter-tie-order-classic-120x40.json`, when replayed, then the order of tied matches equals the recording. Verify: a test at the terminal seam compares both fixtures.
+- [ ] AC2 Given `tests/fixtures/discovery/no-match-row-and-unled-filters-120x40.json`, when replayed, then the no-match row and every unled filter equal the recording. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC3 Given `tests/fixtures/discovery/argument-rows-and-hidden-commands-120x40.json`, when replayed, then the argument rows of `/config`, `/mcp`, `/model`, `/plugin` and `/tui` equal the recording, and Down, Up and Tab walk and write them. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC4 Given `tests/fixtures/discovery/alias-tab-capitals-and-wide-notices-120x40.json` and its classic twin, when replayed, then the alias rows, Tab and the history line equal the recordings. Verify: a test at the terminal seam compares both fixtures.
 - [ ] AC5 The ledger rows of R3, R4 and R5 have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -47,12 +47,12 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: discovery/filter-and-completion.
-Touches shared: the test harness of `tests/terminal_discovery.rs` (new cases).
+Touches shared: the test harness of `apps/cli/tests/terminal_discovery.rs` (new cases).
 Out of scope: what each command does when it runs (the family of its subject), the menu window (02).
 
 ## Hints (may be stale)
 
-The ranking is `src/domain/command.rs` and `src/domain/fuzzy.rs`.
+The ranking is `crates/ryuzi-engine/src/domain/command.rs` and `crates/ryuzi-engine/src/domain/fuzzy.rs`.
 
 ## Open questions
 

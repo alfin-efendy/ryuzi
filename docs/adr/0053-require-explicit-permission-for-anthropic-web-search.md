@@ -12,7 +12,7 @@
 
 ## Context
 
-The owner selected Anthropic with explicit permission on 2026-12-13. This resolves the Provider question in [ADR 0042](0042-fetch-without-the-hosted-domain-check.md). The [print](../../fixtures/authorization/web-tools-print.json) and [interactive](../../fixtures/authorization/web-tools-120x40.json) contracts show a client Action followed by a separate Messages request. Anthropic's [server tool contract](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool) describes the result and error blocks.
+The owner selected Anthropic with explicit permission on 2026-12-13. This resolves the Provider question in [ADR 0042](0042-fetch-without-the-hosted-domain-check.md). The [print](../../tests/fixtures/authorization/web-tools-print.json) and [interactive](../../tests/fixtures/authorization/web-tools-120x40.json) contracts show a client Action followed by a separate Messages request. Anthropic's [server tool contract](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool) describes the result and error blocks.
 
 ## Decision
 

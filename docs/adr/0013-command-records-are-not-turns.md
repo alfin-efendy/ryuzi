@@ -12,7 +12,7 @@
 
 ## Context
 
-The comparator stores `/login` and `/model`, with their results, as user-role session records ([cancelled /login](../../fixtures/access/login-menu-cancel-120x40.json)). In a populated session, the next prompt's request carried both `/model` records, the cancelled one included ([model picker, populated](../../fixtures/selection/model-picker-populated-120x40.json)).
+The comparator stores `/login` and `/model`, with their results, as user-role session records ([cancelled /login](../../tests/fixtures/access/login-menu-cancel-120x40.json)). In a populated session, the next prompt's request carried both `/model` records, the cancelled one included ([model picker, populated](../../tests/fixtures/selection/model-picker-populated-120x40.json)).
 
 ## Decision
 

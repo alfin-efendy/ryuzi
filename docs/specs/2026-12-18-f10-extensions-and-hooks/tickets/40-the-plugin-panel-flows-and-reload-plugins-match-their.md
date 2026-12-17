@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The `/plugin` panel's install, enable, disable and remove flows match `fixtures/extensions/plugin-marketplace-install-remove-120x40.json`, and `/reload-plugins` activates pending plugin changes in the running session. Demo path: install a plugin in the panel and run `/reload-plugins`.
+The `/plugin` panel's install, enable, disable and remove flows match `tests/fixtures/extensions/plugin-marketplace-install-remove-120x40.json`, and `/reload-plugins` activates pending plugin changes in the running session. Demo path: install a plugin in the panel and run `/reload-plugins`.
 
 ## Why
 
@@ -35,7 +35,7 @@ Produces (exact, because 43 builds on it):
 ## Acceptance criteria
 
 - [ ] AC1 The reference's behaviour for `/reload-plugins` and the plugin folder watch and refresh variables is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given `fixtures/extensions/plugin-marketplace-install-remove-120x40.json`, then each flow's screens equal the recording, not only its files. Verify: a test at AS2 compares the screens.
+- [ ] AC2 Given `tests/fixtures/extensions/plugin-marketplace-install-remove-120x40.json`, then each flow's screens equal the recording, not only its files. Verify: a test at AS2 compares the screens.
 - [ ] AC3 Given a pending plugin change, when `/reload-plugins` runs, then the session's plugins, skills and commands follow it as recorded. Verify: a test at AS2 compares the fixture.
 - [ ] AC4 Given the watch and refresh variables, then changes are picked up as they allow. Verify: a test per variable.
 - [ ] AC5 The ledger rows of R66, R67 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

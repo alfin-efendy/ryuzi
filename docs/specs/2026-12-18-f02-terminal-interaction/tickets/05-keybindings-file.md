@@ -49,7 +49,7 @@ Out of scope: The default keys (03, 04).
 
 ## Hints (may be stale)
 
-The recording is fixtures/terminal/composer-tasks-key-and-keybindings-120x40.json.
+The recording is tests/fixtures/terminal/composer-tasks-key-and-keybindings-120x40.json.
 
 ## Open questions
 

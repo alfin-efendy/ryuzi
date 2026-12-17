@@ -14,7 +14,7 @@
 
 [ADR 0053](0053-require-explicit-permission-for-anthropic-web-search.md) offered WebSearch only in a Session that Anthropic answers, through that Provider's hosted search. The owner decided on 2026-12-14 that WebSearch works for every Model through a search service that Ryuzi calls itself, with a key that is optional, and that the hosted search is removed. This replaces the third paragraph of ADR 0053. Its rules about consent stand and now apply to the service.
 
-This is a deliberate difference from the comparator, which answers a search with a second request to its Provider ([print](../../fixtures/authorization/web-tools-print.json), [interactive](../../fixtures/authorization/web-tools-120x40.json)). The question's rows and the consent cases stay compared with those fixtures.
+This is a deliberate difference from the comparator, which answers a search with a second request to its Provider ([print](../../tests/fixtures/authorization/web-tools-print.json), [interactive](../../tests/fixtures/authorization/web-tools-120x40.json)). The question's rows and the consent cases stay compared with those fixtures.
 
 ## Decision
 

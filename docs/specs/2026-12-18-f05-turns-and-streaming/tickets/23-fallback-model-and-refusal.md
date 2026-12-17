@@ -43,17 +43,17 @@ Produces (exact):
 
 ## Test seam
 
-The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr, the exit status and the requests the mock Provider received. The interactive rows are observed as follows. The interactive shell at AS2 of the root spec, on conhost (ADR 0001), observed through the screen frames and compared with the fixtures under `fixtures/terminal/`.
+The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr, the exit status and the requests the mock Provider received. The interactive rows are observed as follows. The interactive shell at AS2 of the root spec, on conhost (ADR 0001), observed through the screen frames and compared with the fixtures under `tests/fixtures/terminal/`.
 
 ## Scope
 
 Owns: turn/fallback-model.
-Touches shared: `src/domain/retry.rs` (the fallback switch).
+Touches shared: `crates/ryuzi-engine/src/domain/retry.rs` (the fallback switch).
 Out of scope: the `--fallback-model` parsing and its checks, which are delivered, and the record shape (f01/R34).
 
 ## Hints (may be stale)
 
-The existing tests are the `print_fallback_*` tests in `tests/print.rs`.
+The existing tests are the `print_fallback_*` tests in `apps/cli/tests/print.rs`.
 
 ## Open questions
 

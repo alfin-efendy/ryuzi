@@ -46,7 +46,7 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 ## Scope
 
 Owns: access/command-line-sign-in.
-Touches shared: `tests/cli_auth.rs` (new cases).
+Touches shared: `apps/cli/tests/cli_auth.rs` (new cases).
 Out of scope: the vendor's own sign-in endpoints (withdrawn R45) and gateway sign-in (31).
 
 ## Open questions

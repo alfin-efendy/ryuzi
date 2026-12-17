@@ -35,7 +35,7 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R74 holds in Ryuzi: ScheduleWakeup self-paces the dynamic `/loop`: it schedules the next tick, records a no-op tick, or stops the loop, under `CLAUDE_CODE_LOOP_KEEPALIVE` and `CLAUDE_CODE_LOOP_PERSISTENT`. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `fixtures/background/` that this ticket adds.
+- [ ] AC1 R74 holds in Ryuzi: ScheduleWakeup self-paces the dynamic `/loop`: it schedules the next tick, records a no-op tick, or stops the loop, under `CLAUDE_CODE_LOOP_KEEPALIVE` and `CLAUDE_CODE_LOOP_PERSISTENT`. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
 - [ ] AC2 The ledger rows of R74 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam

@@ -12,7 +12,7 @@
 
 ## Context
 
-The [parity decision](0001-parity-contract.md) gives Ryuzi its own global data directory but does not name it or Ryuzi's environment variables. The comparator keeps global data in `~/.claude/` and global state in `~/.claude.json`. With `CLAUDE_CONFIG_DIR` set, both live in that directory: [`auth status`](../../fixtures/access/auth-status-no-key.json) writes `.claude.json` there and leaves home empty. Its own variables use the `CLAUDE_CODE_` and `CLAUDE_` prefixes, for example `CLAUDE_CODE_SIMPLE` and `CLAUDE_CODE_SAFE_MODE` in root help. It also reads provider-owned and generic variables. With a local settings file, an interactive launch writes `**/.claude/settings.local.json` to the global git ignore file ([model origin display](../../fixtures/terminal/model-origin-display.json)).
+The [parity decision](0001-parity-contract.md) gives Ryuzi its own global data directory but does not name it or Ryuzi's environment variables. The comparator keeps global data in `~/.claude/` and global state in `~/.claude.json`. With `CLAUDE_CONFIG_DIR` set, both live in that directory: [`auth status`](../../tests/fixtures/access/auth-status-no-key.json) writes `.claude.json` there and leaves home empty. Its own variables use the `CLAUDE_CODE_` and `CLAUDE_` prefixes, for example `CLAUDE_CODE_SIMPLE` and `CLAUDE_CODE_SAFE_MODE` in root help. It also reads provider-owned and generic variables. With a local settings file, an interactive launch writes `**/.claude/settings.local.json` to the global git ignore file ([model origin display](../../tests/fixtures/terminal/model-origin-display.json)).
 
 ## Decision
 

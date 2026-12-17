@@ -12,13 +12,13 @@
 
 ## Context
 
-Source: the owner question on `src/domain/fuzzy.rs`, raised as finding 10 of the wave 7 report and carried by the wave 8 report.
+Source: the owner question on `crates/ryuzi-engine/src/domain/fuzzy.rs`, raised as finding 10 of the wave 7 report and carried by the wave 8 report.
 
-Command discovery's `src/domain/fuzzy.rs` ranks the command menu as the comparator does ([filter and help](../../fixtures/discovery/filter-and-help.json), [aliases](../../fixtures/discovery/aliases.json); the filter-and-aliases clearance). Its module docs carry a provenance note: it was written to reproduce the comparator's ranking, from the fixtures and a static reading of the comparator's own matcher, whose search steps it follows (the window narrowing, the bit order of the error rows and the scoring loop). That matcher is the comparator's bundled code, not Fuse.js. It holds no Fuse.js source or notice, but it scores as Fuse.js (Apache-2.0) does. [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) lists Fuse.js under "Behavior matched", because no Fuse.js code was used or adapted.
+Command discovery's `crates/ryuzi-engine/src/domain/fuzzy.rs` ranks the command menu as the comparator does ([filter and help](../../tests/fixtures/discovery/filter-and-help.json), [aliases](../../tests/fixtures/discovery/aliases.json); the filter-and-aliases clearance). Its module docs carry a provenance note: it was written to reproduce the comparator's ranking, from the fixtures and a static reading of the comparator's own matcher, whose search steps it follows (the window narrowing, the bit order of the error rows and the scoring loop). That matcher is the comparator's bundled code, not Fuse.js. It holds no Fuse.js source or notice, but it scores as Fuse.js (Apache-2.0) does. [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) lists Fuse.js under "Behavior matched", because no Fuse.js code was used or adapted.
 
 ## Decision
 
-**Keep it.** `src/domain/fuzzy.rs` stays as it is, with its provenance note and its THIRD_PARTY_NOTICES.md entry. No command-discovery cycle rewrites it.
+**Keep it.** `crates/ryuzi-engine/src/domain/fuzzy.rs` stays as it is, with its provenance note and its THIRD_PARTY_NOTICES.md entry. No command-discovery cycle rewrites it.
 
 Rationale: the menu's order is observable behavior that the fixtures compare. A module that follows the same steps gives the same order on inputs the fixtures do not cover, where a rewrite from the measured cases alone could drift. The module is Ryuzi's own Rust, written to a behavior. It is not a copy of the bundled code. Its note and the notice entry say where the behavior came from, which is what [CONTRIBUTING](../../CONTRIBUTING.md) asks for.
 

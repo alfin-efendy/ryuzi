@@ -46,7 +46,7 @@ The recording Provider endpoints at AS3 of the root spec: the destination, the h
 ## Scope
 
 Owns: access/environment-sign-in.
-Touches shared: the credential chain (`src/application/chat`, new sources).
+Touches shared: the credential chain (`crates/ryuzi-engine/src/application/chat`, new sources).
 Out of scope: the bearer token and `apiKeyHelper` (02) and the cloud platforms (10).
 
 ## Open questions

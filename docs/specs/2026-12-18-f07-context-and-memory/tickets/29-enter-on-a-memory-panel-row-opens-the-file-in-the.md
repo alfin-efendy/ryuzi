@@ -35,7 +35,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the owner has changed ADR 0055 to allow editing, when Enter is pressed on a file row, then the editor opens that file as recorded in `fixtures/context/memory-panel-empty-120x40.json`, and a missing file is created empty. Verify: waits for the owner's change, which restates this criterion.
+- [ ] AC1 Given the owner has changed ADR 0055 to allow editing, when Enter is pressed on a file row, then the editor opens that file as recorded in `tests/fixtures/context/memory-panel-empty-120x40.json`, and a missing file is created empty. Verify: waits for the owner's change, which restates this criterion.
 
 ## Test seam
 

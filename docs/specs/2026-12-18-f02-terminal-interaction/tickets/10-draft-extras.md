@@ -34,7 +34,7 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for R52, R53, R54 is recorded as a fixture under `fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for R52, R53, R54 is recorded as a fixture under `tests/fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 R52: Typing `:name` offers emoji shortcodes and replaces a complete `:name:`, unless `emojiCompletionEnabled` is false. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC3 R53: `spellcheck` turns on spell checking of the draft. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC4 R54: The hidden-characters variable shows invisible characters of the draft and the transcript. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.

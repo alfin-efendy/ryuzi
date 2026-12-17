@@ -35,9 +35,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R49 holds in Ryuzi: `/background` (alias `/bg`) sends the current Session to the background and frees the terminal, with an optional prompt. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against a new recording of the reference under `fixtures/background/` that this ticket adds.
-- [ ] AC2 R50 holds in Ryuzi: `/stop` in a background Session stops it and keeps its transcript and worktree. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against a new recording of the reference under `fixtures/background/` that this ticket adds.
-- [ ] AC3 R51 holds in Ryuzi: `/daemon` manages the background service and its scheduled routines. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against a new recording of the reference under `fixtures/background/` that this ticket adds.
+- [ ] AC1 R49 holds in Ryuzi: `/background` (alias `/bg`) sends the current Session to the background and frees the terminal, with an optional prompt. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
+- [ ] AC2 R50 holds in Ryuzi: `/stop` in a background Session stops it and keeps its transcript and worktree. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
+- [ ] AC3 R51 holds in Ryuzi: `/daemon` manages the background service and its scheduled routines. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
 - [ ] AC4 The ledger rows of R49, R50, R51 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam

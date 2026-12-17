@@ -52,7 +52,7 @@ The executable at AS1 of the root spec: argv, environment, pipes and a fresh pro
 ## Scope
 
 Owns: settings/version-limits.
-Touches shared: the start path of the executable, `src/adapters/output/settings.rs`.
+Touches shared: the start path of the executable, `crates/ryuzi-engine/src/adapters/output/settings.rs`.
 Out of scope: managed settings as a source (F09), the updater (R15).
 
 ## Hints (may be stale)

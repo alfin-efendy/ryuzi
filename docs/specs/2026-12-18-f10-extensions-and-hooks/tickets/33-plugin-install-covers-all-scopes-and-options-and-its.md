@@ -36,8 +36,8 @@ Produces (exact, because 43 builds on it):
 
 - [ ] AC1 Given the local scope and the options other than `--scope`, then `plugin install` accepts them as recorded. Verify: a test at AS1 per option.
 - [ ] AC2 Given the cache variables, then the cache folders move. Verify: a test at AS1.
-- [ ] AC3 Given the six cases of `fixtures/extensions/plugin-install-entry-refusals-print.json`, then each is compared, including `entry-bad-name` and `entry-bare-with-root`. Verify: the entry test covers all six.
-- [ ] AC4 Given `fixtures/extensions/plugin-marketplace-install-versions-print.json`, `fixtures/extensions/plugin-install-operands-print.json`, `fixtures/extensions/plugin-cache-name-forms-print.json`, `fixtures/extensions/plugin-marketplace-entry-paths-print.json` and `fixtures/extensions/plugin-install-setting-values-print.json`, then tests name and compare them. Verify: `cargo test` names all five.
+- [ ] AC3 Given the six cases of `tests/fixtures/extensions/plugin-install-entry-refusals-print.json`, then each is compared, including `entry-bad-name` and `entry-bare-with-root`. Verify: the entry test covers all six.
+- [ ] AC4 Given `tests/fixtures/extensions/plugin-marketplace-install-versions-print.json`, `tests/fixtures/extensions/plugin-install-operands-print.json`, `tests/fixtures/extensions/plugin-cache-name-forms-print.json`, `tests/fixtures/extensions/plugin-marketplace-entry-paths-print.json` and `tests/fixtures/extensions/plugin-install-setting-values-print.json`, then tests name and compare them. Verify: `cargo test` names all five.
 - [ ] AC5 The ledger row of R58 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

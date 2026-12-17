@@ -37,7 +37,7 @@ Produces:
 - [ ] AC1 The reference's behaviour for the multi-select dialog for two or more waiting project servers is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given two or more new `.mcp.json` servers in a trusted workspace, when the shell starts, then one multi-select dialog lists them and its keys act as recorded. Verify: a test at AS2 replays the recording.
 - [ ] AC3 Given the answers, then `enabledMcpjsonServers` and `disabledMcpjsonServers` hold them as recorded. Verify: a test at AS2 reads the settings file after the dialog.
-- [ ] AC4 The single-server cases (`tests/terminal_mcp.rs::project_mcp_yes_use_replays_recording`, `tests/terminal_mcp.rs::project_mcp_two_new_servers_rejected_replays_recording`) still pass or are replaced by recordings of the dialog. Verify: `cargo test --test terminal_mcp` passes.
+- [ ] AC4 The single-server cases (`apps/cli/tests/terminal_mcp.rs::project_mcp_yes_use_replays_recording`, `apps/cli/tests/terminal_mcp.rs::project_mcp_two_new_servers_rejected_replays_recording`) still pass or are replaced by recordings of the dialog. Verify: `cargo test --test terminal_mcp` passes.
 - [ ] AC5 The ledger row of R4 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

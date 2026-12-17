@@ -34,15 +34,15 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/print/bad-request-output.json`, when the Provider answers 400, then the resends and the output equal the recording. Verify: a test at the executable seam compares the fixture.
-- [ ] AC2 Given `fixtures/terminal/error-400-120x40.json`, when a 400 is answered and recovered, then the resends without beta features and the frames equal the recording. Verify: a test at the interactive seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/print/bad-request-output.json`, when the Provider answers 400, then the resends and the output equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC2 Given `tests/fixtures/terminal/error-400-120x40.json`, when a 400 is answered and recovered, then the resends without beta features and the frames equal the recording. Verify: a test at the interactive seam compares the fixture.
 - [ ] AC3 The reference's behaviour for `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE` set, with the requests that follow a 400 over a conversation with thinking is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC4 Given each recorded setting of the variable, then the requests sent equal the recording. Verify: a test at the executable seam compares the fixtures.
 - [ ] AC5 The ledger row of R29 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
-The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr, the exit status and the requests the mock Provider received. The interactive rows are observed as follows. The interactive shell at AS2 of the root spec, on conhost (ADR 0001), observed through the screen frames and compared with the fixtures under `fixtures/terminal/`.
+The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr, the exit status and the requests the mock Provider received. The interactive rows are observed as follows. The interactive shell at AS2 of the root spec, on conhost (ADR 0001), observed through the screen frames and compared with the fixtures under `tests/fixtures/terminal/`.
 
 ## Scope
 
@@ -52,7 +52,7 @@ Out of scope: the retry waits (R22, delivered).
 
 ## Hints (may be stale)
 
-The existing test is `src/adapters/input/tui/tests.rs::a_request_answered_with_400_shows_the_api_error`.
+The existing test is `apps/cli/src/adapters/input/tui/tests.rs::a_request_answered_with_400_shows_the_api_error`.
 
 ## Open questions
 

@@ -40,7 +40,7 @@ Bare `/logout` and `/logout PROVIDER` log out the account that is in use in this
 
 **Amended 2026-12-17 (keep /model as the only name of the Model picker).** The two Model commands of 2026-12-16 are superseded (owner decision, 2026-12-17). `/model` alone opens the picker. Its menu row reads “Choose a Model, its effort or a Combo” and `/model NAME` keeps its typed form. Ryuzi removes `/models`, its menu and help row and its operand guidance. `/connect` and `/login` still open Provider access.
 
-**Add `--yolo` (owner decision, 2026-12-17).** Ryuzi adds its own second name for `--dangerously-skip-permissions`. Both select the same permission mode. Root help lists `--yolo` immediately after it with “Same as --dangerously-skip-permissions.” The comparator has no such option (`fixtures/cli/root-help.json`).
+**Add `--yolo` (owner decision, 2026-12-17).** Ryuzi adds its own second name for `--dangerously-skip-permissions`. Both select the same permission mode. Root help lists `--yolo` immediately after it with “Same as --dangerously-skip-permissions.” The comparator has no such option (`tests/fixtures/cli/root-help.json`).
 
 ## Options not chosen
 

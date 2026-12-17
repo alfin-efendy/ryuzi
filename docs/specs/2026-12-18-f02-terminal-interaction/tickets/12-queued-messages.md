@@ -23,7 +23,7 @@ While a Turn runs, Enter queues the draft, Up edits the queued messages, and Ctr
 
 ## Why
 
-R55 is partial: Ctrl+X Enter is not built, and `fixtures/terminal/queued-prompt-120x40.json` is compared by no test. Spec: f02-terminal-interaction R55.
+R55 is partial: Ctrl+X Enter is not built, and `tests/fixtures/terminal/queued-prompt-120x40.json` is compared by no test. Spec: f02-terminal-interaction R55.
 
 ## Interfaces
 

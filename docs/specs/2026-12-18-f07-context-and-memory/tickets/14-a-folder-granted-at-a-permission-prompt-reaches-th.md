@@ -35,7 +35,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/authorization/grant-update-request-120x40.json`, when the recorded grant is made at the permission prompt, then the next request ends with the update, its marker as recorded. Verify: a test at the shell seam compares the request with the fixture.
+- [ ] AC1 Given `tests/fixtures/authorization/grant-update-request-120x40.json`, when the recorded grant is made at the permission prompt, then the next request ends with the update, its marker as recorded. Verify: a test at the shell seam compares the request with the fixture.
 - [ ] AC2 Given the same fixture, when later requests are sent, then the update is a plain string in them, as recorded. Verify: the same test.
 - [ ] AC3 The ledger row of R48 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
@@ -51,7 +51,7 @@ Out of scope: the prompt itself and the grant rules (F08, F09).
 
 ## Hints (may be stale)
 
-The existing tests are `src/application/tools.rs::choice_two_for_a_path_outside_grants_its_folder` and `src/application/tools.rs::granting_the_primary_folder_announces_it_once`.
+The existing tests are `crates/ryuzi-engine/src/application/tools.rs::choice_two_for_a_path_outside_grants_its_folder` and `crates/ryuzi-engine/src/application/tools.rs::granting_the_primary_folder_announces_it_once`.
 
 ## Open questions
 

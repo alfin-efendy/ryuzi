@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a plugin with an agent file, then its type is `<plugin>:<agent>`, and `tests/tool_loop/agent.rs::plugin_agents_are_no_types` is replaced. Verify: a test at AS5.
+- [ ] AC1 Given a plugin with an agent file, then its type is `<plugin>:<agent>`, and `apps/cli/tests/tool_loop/agent.rs::plugin_agents_are_no_types` is replaced. Verify: a test at AS5.
 - [ ] AC2 Given the shell, then it offers the agent types as recorded. Verify: a test at AS2 compares the fixture.
 - [ ] AC3 Given each front matter key and each error case of an agent file, then it is read and reported as recorded. Verify: a test at AS1.
 - [ ] AC4 The ledger row of R73 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

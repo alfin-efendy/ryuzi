@@ -34,10 +34,10 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/discovery/slash-near-miss-and-history-120x40.json`, when its steps are replayed, then the cells after each step equal the recording, near misses included. Verify: a test at the terminal seam compares the fixture.
-- [ ] AC2 Given `fixtures/discovery/menu-window-and-long-names-120x40.json` and its 80x24 sibling, when replayed, then the window, the held column and the cut labels equal the recording. Verify: a test at the terminal seam compares both fixtures.
-- [ ] AC3 Given `fixtures/discovery/descriptions-wide-120x40.json`, when replayed, then the descriptions wrapped or cut by cells equal the recording. Verify: a test at the terminal seam compares the fixture.
-- [ ] AC4 Given the steps of `fixtures/discovery/menu-and-mention-list-70x24.json` and its 60x20 and 40x20 siblings, when replayed with the recorded command list, then the menu rows equal the recorded rows. Verify: a test at the terminal seam compares the fixtures.
+- [ ] AC1 Given `tests/fixtures/discovery/slash-near-miss-and-history-120x40.json`, when its steps are replayed, then the cells after each step equal the recording, near misses included. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC2 Given `tests/fixtures/discovery/menu-window-and-long-names-120x40.json` and its 80x24 sibling, when replayed, then the window, the held column and the cut labels equal the recording. Verify: a test at the terminal seam compares both fixtures.
+- [ ] AC3 Given `tests/fixtures/discovery/descriptions-wide-120x40.json`, when replayed, then the descriptions wrapped or cut by cells equal the recording. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC4 Given the steps of `tests/fixtures/discovery/menu-and-mention-list-70x24.json` and its 60x20 and 40x20 siblings, when replayed with the recorded command list, then the menu rows equal the recorded rows. Verify: a test at the terminal seam compares the fixtures.
 - [ ] AC5 The ledger rows of R1 and R2 name the new tests as proof, and their gaps say only what waits for F10 (the 21 bundled prompt commands). Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -47,12 +47,12 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: discovery/menu-window.
-Touches shared: the test harness of `tests/terminal_discovery.rs` (new cases).
+Touches shared: the test harness of `apps/cli/tests/terminal_discovery.rs` (new cases).
 Out of scope: the bundled prompt commands (F10), the filter and its tie order (03).
 
 ## Hints (may be stale)
 
-The comparing tests live in `tests/terminal_discovery.rs`; the menu window is `src/adapters/input/tui/menu.rs`.
+The comparing tests live in `apps/cli/tests/terminal_discovery.rs`; the menu window is `apps/cli/src/adapters/input/tui/menu.rs`.
 
 ## Open questions
 

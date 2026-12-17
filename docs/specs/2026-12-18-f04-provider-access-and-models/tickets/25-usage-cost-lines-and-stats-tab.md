@@ -23,18 +23,18 @@ pr: ""
 
 ## Why
 
-Row R41 is partial: `fixtures/settings/status-config-and-cost-120x40.json` records the cost lines and the Stats tab, which Ryuzi does not show. Spec: f04-provider-access-and-models R41.
+Row R41 is partial: `tests/fixtures/settings/status-config-and-cost-120x40.json` records the cost lines and the Stats tab, which Ryuzi does not show. Spec: f04-provider-access-and-models R41.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
 Produces (exact, because another ticket builds on it):
-- The cost lines of the Usage tab, as `fixtures/settings/status-config-and-cost-120x40.json` records them
+- The cost lines of the Usage tab, as `tests/fixtures/settings/status-config-and-cost-120x40.json` records them
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/settings/status-config-and-cost-120x40.json`, when replayed, then the cost lines and the Stats tab equal the recording. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/settings/status-config-and-cost-120x40.json`, when replayed, then the cost lines and the Stats tab equal the recording. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC2 Given an Anthropic Model and an OpenAI Model in one Session, then each Provider's cost is shown under its own name. Verify: a test at the terminal seam with the mock Provider.
 - [ ] AC3 The ledger row of R41 names the new tests as proof and has no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
@@ -45,7 +45,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: usage/cost-and-stats.
-Touches shared: `src/adapters/input/tui/tests/status.rs` (new cases).
+Touches shared: `apps/cli/src/adapters/input/tui/tests/status.rs` (new cases).
 Out of scope: the subscription quota (R52, 28) and the other tabs of the Settings panel (F09).
 
 ## Open questions

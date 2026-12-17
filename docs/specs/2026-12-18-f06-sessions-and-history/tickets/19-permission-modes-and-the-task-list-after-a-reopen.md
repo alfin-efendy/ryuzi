@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The task list across a resume, a second Session and `/clear` is recorded as a fixture, beside the four existing mode fixtures (`fixtures/sessions/resume-mode-after-print-120x40.json`, `resume-mode-after-plan-dialog-120x40.json`, `resume-mode-after-write-120x40.json`, `resume-permission-modes-120x40.json`). Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The task list across a resume, a second Session and `/clear` is recorded as a fixture, beside the four existing mode fixtures (`tests/fixtures/sessions/resume-mode-after-print-120x40.json`, `resume-mode-after-plan-dialog-120x40.json`, `resume-mode-after-write-120x40.json`, `resume-permission-modes-120x40.json`). Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a Session after print Turns, a plan dialog choice or a write choice, when it is reopened, then the mode shown equals each recording. Verify: a test at the shell seam compares the four fixtures.
 - [ ] AC3 Given a Session with a task list, when it is resumed, a second Session starts and `/clear` runs, then the list shown equals the recording. Verify: a test at the shell seam compares the fixture.
 - [ ] AC4 The ledger rows of R39, R40 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

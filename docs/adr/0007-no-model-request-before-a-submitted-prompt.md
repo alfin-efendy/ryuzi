@@ -12,7 +12,7 @@
 
 ## Context
 
-A lone `/` makes the comparator send one session-naming request to the provider (small model, no tools), though no model turn starts ([unknown command](../../fixtures/discovery/unknown-command.json)). Session-naming requests also accompany prompts. The discovery run's alias case sends one per session, and the streaming run's stream case one per prompt. In a populated session, each prompt is preceded by one to `claude-haiku-5-5` ([model picker, populated](../../fixtures/selection/model-picker-populated-120x40.json)). The title request carries the prompt's content, paste expansions included ([composer editing](../../fixtures/terminal/composer-editing-120x40.json)).
+A lone `/` makes the comparator send one session-naming request to the provider (small model, no tools), though no model turn starts ([unknown command](../../tests/fixtures/discovery/unknown-command.json)). Session-naming requests also accompany prompts. The discovery run's alias case sends one per session, and the streaming run's stream case one per prompt. In a populated session, each prompt is preceded by one to `claude-haiku-5-5` ([model picker, populated](../../tests/fixtures/selection/model-picker-populated-120x40.json)). The title request carries the prompt's content, paste expansions included ([composer editing](../../tests/fixtures/terminal/composer-editing-120x40.json)).
 
 ## Decision
 

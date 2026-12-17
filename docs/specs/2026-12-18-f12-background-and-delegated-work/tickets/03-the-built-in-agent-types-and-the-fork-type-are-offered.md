@@ -36,7 +36,7 @@ Produces (exact, because later tickets and the ledger build on it):
 ## Acceptance criteria
 
 - [ ] AC1 R10 holds in Ryuzi: The built-in agent types `general-purpose`, `Explore`, `Plan`, `statusline-setup` and `claude-code-guide` are offered and listed in the environment; `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS` removes Explore and Plan, and `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` removes every built-in type in a non-interactive Session. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against the recorded fixtures of the row.
-- [ ] AC2 R11 holds in Ryuzi: `subagent_type: "fork"` starts a sub-agent that inherits the conversation and the parent's Model and effort, switched by `CLAUDE_CODE_FORK_SUBAGENT`. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `fixtures/background/` that this ticket adds.
+- [ ] AC2 R11 holds in Ryuzi: `subagent_type: "fork"` starts a sub-agent that inherits the conversation and the parent's Model and effort, switched by `CLAUDE_CODE_FORK_SUBAGENT`. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
 - [ ] AC3 The ledger rows of R10, R11 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam

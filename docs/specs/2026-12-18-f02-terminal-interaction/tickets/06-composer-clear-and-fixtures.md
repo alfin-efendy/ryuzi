@@ -23,7 +23,7 @@ The composer edits a multiline draft: Enter submits, Ctrl+J, backslash and Enter
 
 ## Why
 
-R41 is partial: `fixtures/terminal/composer-newlines-and-escape-120x40.json` and `fixtures/terminal/composer-keys-queued-classic-120x40.json` are compared by no test. R42 is partial: `fixtures/terminal/paste-hint-clear-classic-120x40.json` is compared by no test. R48 is partial: Ctrl+L and Cmd+K are not built, and `fixtures/terminal/draft-escape-120x40.json` is compared by no test. Spec: f02-terminal-interaction R41, R42, R48.
+R41 is partial: `tests/fixtures/terminal/composer-newlines-and-escape-120x40.json` and `tests/fixtures/terminal/composer-keys-queued-classic-120x40.json` are compared by no test. R42 is partial: `tests/fixtures/terminal/paste-hint-clear-classic-120x40.json` is compared by no test. R48 is partial: Ctrl+L and Cmd+K are not built, and `tests/fixtures/terminal/draft-escape-120x40.json` is compared by no test. Spec: f02-terminal-interaction R41, R42, R48.
 
 ## Interfaces
 

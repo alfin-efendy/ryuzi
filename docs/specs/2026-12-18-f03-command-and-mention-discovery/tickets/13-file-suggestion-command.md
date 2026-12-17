@@ -34,7 +34,7 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for a `fileSuggestion` command in a trusted folder, in a folder nobody trusted, and a command that fails is recorded or confirmed in new fixtures under `fixtures/discovery/`, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for a `fileSuggestion` command in a trusted folder, in a folder nobody trusted, and a command that fails is recorded or confirmed in new fixtures under `tests/fixtures/discovery/`, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a command that prints paths, when `@` lists suggestions in a trusted folder, then the rows equal the recording. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC3 Given a folder nobody trusted, then the command is not run and the debug line equals the recording. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC4 Given a command that fails, then the list behaves as recorded. Verify: a test at the terminal seam compares the fixture.

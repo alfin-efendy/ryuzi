@@ -23,7 +23,7 @@ The external-imports dialog behaves as recorded in the cases that no test compar
 
 ## Why
 
-Three cases of `fixtures/context/external-imports-dialog-more-120x40.json` are compared by no test. Spec: f07-context-and-memory R4.
+Three cases of `tests/fixtures/context/external-imports-dialog-more-120x40.json` are compared by no test. Spec: f07-context-and-memory R4.
 
 ## Interfaces
 
@@ -51,7 +51,7 @@ Out of scope: the line that the dialog shows in place of the reference's securit
 
 ## Hints (may be stale)
 
-The existing tests are in `tests/terminal_context.rs`.
+The existing tests are in `apps/cli/tests/terminal_context.rs`.
 
 ## Open questions
 

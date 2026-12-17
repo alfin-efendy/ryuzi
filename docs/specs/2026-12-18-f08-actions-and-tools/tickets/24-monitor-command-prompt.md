@@ -23,7 +23,7 @@ The Monitor tool's permission prompt shows the command to watch as a "Monitor co
 
 ## Why
 
-`fixtures/background/bg-monitor-tty-120x40.json` records the Monitor tool without its prompt, and nothing records the prompt. Ryuzi has no Monitor tool, which is F12's. Spec: f08-actions-and-tools R54.
+`tests/fixtures/background/bg-monitor-tty-120x40.json` records the Monitor tool without its prompt, and nothing records the prompt. Ryuzi has no Monitor tool, which is F12's. Spec: f08-actions-and-tools R54.
 
 ## Interfaces
 

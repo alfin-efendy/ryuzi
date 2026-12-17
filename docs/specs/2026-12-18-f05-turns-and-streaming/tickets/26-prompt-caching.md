@@ -53,7 +53,7 @@ Out of scope: the sub-agent cache lifetime (F12).
 
 ## Hints (may be stale)
 
-The existing test is `tests/context.rs::cache_markers_and_fork_history_survive_resume_fork_and_continue`.
+The existing test is `apps/cli/tests/context.rs::cache_markers_and_fork_history_survive_resume_fork_and_continue`.
 
 ## Open questions
 

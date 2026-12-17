@@ -23,7 +23,7 @@ The "Ready to code?" dialog matches its recordings and `showClearContextOnPlanAc
 
 ## Why
 
-`fixtures/authorization/plan-header-restore-120x40.json` is compared by no test, `showClearContextOnPlanAccept` and `plansDirectory` are not measured, and Ryuzi only parses the two plan options. Spec: f08-actions-and-tools R26, R27, R28, with the deviation of ADR 0041.
+`tests/fixtures/authorization/plan-header-restore-120x40.json` is compared by no test, `showClearContextOnPlanAccept` and `plansDirectory` are not measured, and Ryuzi only parses the two plan options. Spec: f08-actions-and-tools R26, R27, R28, with the deviation of ADR 0041.
 
 ## Interfaces
 
@@ -35,7 +35,7 @@ Produces:
 ## Acceptance criteria
 
 - [ ] AC1 The reference's `showClearContextOnPlanAccept`, `plansDirectory`, `--plan-mode-instructions`, `--plan-mode-required` and the plan variables are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given `fixtures/authorization/plan-header-restore-120x40.json`, when its keys are sent, then the cell grid equals the recording. Verify: a test at the shell seam compares the fixture.
+- [ ] AC2 Given `tests/fixtures/authorization/plan-header-restore-120x40.json`, when its keys are sent, then the cell grid equals the recording. Verify: a test at the shell seam compares the fixture.
 - [ ] AC3 Given `showClearContextOnPlanAccept` and `plansDirectory`, then the dialog and the plan file's name and place equal the recordings. Verify: a test at the shell seam compares the fixtures.
 - [ ] AC4 Given `--plan-mode-instructions`, `--plan-mode-required` and each plan variable, then the instructions in the request, the requirement before implementation and the agent counts equal the recordings. Verify: a test at the print seam compares the fixtures.
 - [ ] AC5 The ledger rows of R26, R27, R28 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

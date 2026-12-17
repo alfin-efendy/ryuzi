@@ -34,7 +34,7 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for R23, R25 is recorded as a fixture under `fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for R23, R25 is recorded as a fixture under `tests/fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 R23: `showMessageTimestamps` stamps each message with its arrival time, written in `timeFormat` and `timeZone`. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC3 R25: `prefersReducedMotion` reduces or turns off the animations (the spinner shimmer and flashes). Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC4 The ledger rows of R23, R25 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

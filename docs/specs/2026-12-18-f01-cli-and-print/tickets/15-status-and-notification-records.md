@@ -40,7 +40,7 @@ Produces (exact, because 25 builds on it):
 
 ## Test seam
 
-The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr and the exit status, against the mock Provider. Record shapes are compared with the stream-json fixtures under `fixtures/print/`. The existing test of the shown system message is a guard.
+The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr and the exit status, against the mock Provider. Record shapes are compared with the stream-json fixtures under `tests/fixtures/print/`. The existing test of the shown system message is a guard.
 
 ## Scope
 
@@ -50,7 +50,7 @@ Out of scope: what causes a notice, which belongs to the family of its subject.
 
 ## Hints (may be stale)
 
-The existing test is in `tests/print/stop.rs`.
+The existing test is in `apps/cli/tests/print/stop.rs`.
 
 ## Open questions
 

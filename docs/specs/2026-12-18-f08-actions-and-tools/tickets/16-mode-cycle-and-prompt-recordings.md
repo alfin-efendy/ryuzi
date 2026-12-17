@@ -23,7 +23,7 @@ The footer notice of the mode cycle and the prompts for a saved Bash rule, an am
 
 ## Why
 
-`fixtures/authorization/auto-notice-window-120x40.json`, `fixtures/authorization/edit-saved-bash-rule-120x40.json`, `fixtures/authorization/edit-prompt-amend-shift-tab-120x40.json`, `fixtures/authorization/notebook-permission-shifttab-120x40.json` and `fixtures/authorization/web-prompt-choices-120x40.json` are compared by no test. Spec: f08-actions-and-tools R31, R35, R36, R37.
+`tests/fixtures/authorization/auto-notice-window-120x40.json`, `tests/fixtures/authorization/edit-saved-bash-rule-120x40.json`, `tests/fixtures/authorization/edit-prompt-amend-shift-tab-120x40.json`, `tests/fixtures/authorization/notebook-permission-shifttab-120x40.json` and `tests/fixtures/authorization/web-prompt-choices-120x40.json` are compared by no test. Spec: f08-actions-and-tools R31, R35, R36, R37.
 
 ## Interfaces
 
@@ -34,10 +34,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/authorization/auto-notice-window-120x40.json`, when its keys are sent, then the footer and the notices equal the recording. Verify: a test at the shell seam compares the fixture.
-- [ ] AC2 Given `fixtures/authorization/edit-saved-bash-rule-120x40.json`, when its keys are sent, then the prompt, the saved rule and the run equal the recording. Verify: a test at the shell seam compares the fixture.
-- [ ] AC3 Given `fixtures/authorization/edit-prompt-amend-shift-tab-120x40.json` and `fixtures/authorization/notebook-permission-shifttab-120x40.json`, when their keys are sent, then the prompts and the amended choices equal the recordings. Verify: a test at the shell seam compares the fixtures.
-- [ ] AC4 Given `fixtures/authorization/web-prompt-choices-120x40.json`, when its keys are sent, then the prompt and the saved choice equal the recording and no request is sent before approval. Verify: a test at the shell seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/authorization/auto-notice-window-120x40.json`, when its keys are sent, then the footer and the notices equal the recording. Verify: a test at the shell seam compares the fixture.
+- [ ] AC2 Given `tests/fixtures/authorization/edit-saved-bash-rule-120x40.json`, when its keys are sent, then the prompt, the saved rule and the run equal the recording. Verify: a test at the shell seam compares the fixture.
+- [ ] AC3 Given `tests/fixtures/authorization/edit-prompt-amend-shift-tab-120x40.json` and `tests/fixtures/authorization/notebook-permission-shifttab-120x40.json`, when their keys are sent, then the prompts and the amended choices equal the recordings. Verify: a test at the shell seam compares the fixtures.
+- [ ] AC4 Given `tests/fixtures/authorization/web-prompt-choices-120x40.json`, when its keys are sent, then the prompt and the saved choice equal the recording and no request is sent before approval. Verify: a test at the shell seam compares the fixture.
 - [ ] AC5 The ledger rows of R31, R35, R36, R37 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

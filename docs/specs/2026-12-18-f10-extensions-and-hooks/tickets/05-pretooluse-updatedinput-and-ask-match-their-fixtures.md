@@ -34,8 +34,8 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the `h2-updated-input` case of `fixtures/extensions/pretooluse-allow-and-updated-input-print.json`, when a print run replays it, then the call that runs and the requests equal the recording. Verify: a test at AS1 compares the fixture.
-- [ ] AC2 Given `fixtures/extensions/pretooluse-ask-with-allow-rule-120x40.json`, when the shell receives an `ask` decision beside an allow rule, then the prompt and the outcome equal the recording. Verify: a test at AS2 compares the fixture.
+- [ ] AC1 Given the `h2-updated-input` case of `tests/fixtures/extensions/pretooluse-allow-and-updated-input-print.json`, when a print run replays it, then the call that runs and the requests equal the recording. Verify: a test at AS1 compares the fixture.
+- [ ] AC2 Given `tests/fixtures/extensions/pretooluse-ask-with-allow-rule-120x40.json`, when the shell receives an `ask` decision beside an allow rule, then the prompt and the outcome equal the recording. Verify: a test at AS2 compares the fixture.
 - [ ] AC3 The ledger row of R5 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

@@ -91,10 +91,10 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 95 capabilities over F01 and F15 (notes in the run's research folder of the main checkout, `ref-f01-f15.md` and its detail file). For F15:
 
-- `ryuzi doctor` prints a short fixed report of Ryuzi's own design (`src/adapters/input/cli/doctor.rs`): the settings files, each Provider's sign-in, the terminal and a problem count, with no path and no request, exit 1 when a problem is found. It skips the project settings of an untrusted workspace, where the reference reads them without a trust prompt. `tests/cli_doctor.rs` pins it.
-- `ryuzi install`, `ryuzi update` and `ryuzi upgrade` refuse with one line that says the executable is fetched and replaced by hand, exit 1 (`src/main.rs`, `tests/cli_root.rs`). No ADR records these lines; they follow the rulings product-parity/D13 and product-parity/D14.
-- `/release-notes` and `/heapdump` are in Ryuzi's command list (`src/domain/command.rs`), and neither has its panel or its effect.
-- Ryuzi has no import, no purge, no `/doctor` prompt and no `/restart`. It accepts `requiredMinimumVersion` and `requiredMaximumVersion` as known setting keys (`src/adapters/output/settings.rs`) without acting on them.
+- `ryuzi doctor` prints a short fixed report of Ryuzi's own design (`apps/cli/src/adapters/input/cli/doctor.rs`): the settings files, each Provider's sign-in, the terminal and a problem count, with no path and no request, exit 1 when a problem is found. It skips the project settings of an untrusted workspace, where the reference reads them without a trust prompt. `apps/cli/tests/cli_doctor.rs` pins it.
+- `ryuzi install`, `ryuzi update` and `ryuzi upgrade` refuse with one line that says the executable is fetched and replaced by hand, exit 1 (`apps/cli/src/main.rs`, `apps/cli/tests/cli_root.rs`). No ADR records these lines; they follow the rulings product-parity/D13 and product-parity/D14.
+- `/release-notes` and `/heapdump` are in Ryuzi's command list (`crates/ryuzi-engine/src/domain/command.rs`), and neither has its panel or its effect.
+- Ryuzi has no import, no purge, no `/doctor` prompt and no `/restart`. It accepts `requiredMinimumVersion` and `requiredMaximumVersion` as known setting keys (`crates/ryuzi-engine/src/adapters/output/settings.rs`) without acting on them.
 - No fixture or evidence folder records an F15 behaviour of the reference. The AS2 comparisons of every family run on conhost until the Windows Terminal certification (ADR 0001, product-parity/D33).
 - The register part of this family, [research/register.md](research/register.md), holds no characterization entry. The old interaction contract has no F15 part.
 

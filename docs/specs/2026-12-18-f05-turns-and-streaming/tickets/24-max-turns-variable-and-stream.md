@@ -34,7 +34,7 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/print/turn-limit-stream.json`, when the limit is reached, then the stream-json records and the exit status equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/print/turn-limit-stream.json`, when the limit is reached, then the stream-json records and the exit status equal the recording. Verify: a test at the executable seam compares the fixture.
 - [ ] AC2 The reference's behaviour for `CLAUDE_CODE_MAX_TURNS` set to a value, to zero and to an invalid value, beside and without `--max-turns` is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC3 Given each recorded setting, then the limit that applies, the message and the exit status equal the recording. Verify: a test at the executable seam compares the fixtures.
 - [ ] AC4 The ledger row of R38 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
@@ -51,7 +51,7 @@ Out of scope: `--max-budget-usd` (delivered) and the result subtype's shape (f01
 
 ## Hints (may be stale)
 
-The existing tests are the `print_max_turns_*` tests in `tests/print.rs`.
+The existing tests are the `print_max_turns_*` tests in `apps/cli/tests/print.rs`.
 
 ## Open questions
 

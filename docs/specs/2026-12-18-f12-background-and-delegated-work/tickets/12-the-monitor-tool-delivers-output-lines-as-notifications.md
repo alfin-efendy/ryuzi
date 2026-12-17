@@ -34,7 +34,7 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R30 holds in Ryuzi: The Monitor tool runs a command or a WebSocket watch in the background, delivers each output line as a task notification, and ends at `timeout_ms` unless `persistent` is set. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against `fixtures/background/bg-monitor-print.json; fixtures/background/bg-monitor-tty-120x40.json`.
+- [ ] AC1 R30 holds in Ryuzi: The Monitor tool runs a command or a WebSocket watch in the background, delivers each output line as a task notification, and ends at `timeout_ms` unless `persistent` is set. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against `tests/fixtures/background/bg-monitor-print.json; tests/fixtures/background/bg-monitor-tty-120x40.json`.
 - [ ] AC2 The ledger rows of R30 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
@@ -49,7 +49,7 @@ Out of scope: the Provider adapter mapping, which exists.
 
 ## Hints (may be stale)
 
-- Fixtures of these rows: `fixtures/background/bg-monitor-print.json; fixtures/background/bg-monitor-tty-120x40.json`.
+- Fixtures of these rows: `tests/fixtures/background/bg-monitor-print.json; tests/fixtures/background/bg-monitor-tty-120x40.json`.
 - The items of these rows are listed in `research/surface.md` of the family folder.
 
 ## Open questions

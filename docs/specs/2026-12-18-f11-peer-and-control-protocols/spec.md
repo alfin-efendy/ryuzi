@@ -104,9 +104,9 @@ Acceptance examples:
 
 - R1: Given `--mcp-config` with one file and one JSON string, when print mode runs, then both servers start and appear in `system/init`, as the reference does; an entry that fails the schema is reported before any server starts.
 - R5: Given a workspace that was never trusted with one `.mcp.json` server, when `ryuzi -p` runs, then the server's command never starts, stderr holds one notice in the form of ADR 0052, and the reply and exit status are those of a run without the server.
-- R13: Given a stdio server that declared `tools.listChanged`, when it sends `notifications/tools/list_changed` during a call, then the client lists the tools again and the next request offers the new tools (`fixtures/protocols/mcp-stdio-list-changed-print.json`).
-- R36: Given `ryuzi mcp serve` over stdio, when a client sends `initialize` with protocol version `2025-11-25`, then the answer echoes that version and names Ryuzi, as `fixtures/protocols/mcp-serve-stdio.json` records with the substitutions of ADR 0037.
-- R40: Given `-p --input-format stream-json --output-format stream-json --verbose`, when a client writes a `control_request` with an unknown subtype, then exactly one `control_response` of subtype `error` with `error_code` `unsupported_request` and the same `request_id` is written (`fixtures/protocols/stream-json-control-requests.json`).
+- R13: Given a stdio server that declared `tools.listChanged`, when it sends `notifications/tools/list_changed` during a call, then the client lists the tools again and the next request offers the new tools (`tests/fixtures/protocols/mcp-stdio-list-changed-print.json`).
+- R36: Given `ryuzi mcp serve` over stdio, when a client sends `initialize` with protocol version `2025-11-25`, then the answer echoes that version and names Ryuzi, as `tests/fixtures/protocols/mcp-serve-stdio.json` records with the substitutions of ADR 0037.
+- R40: Given `-p --input-format stream-json --output-format stream-json --verbose`, when a client writes a `control_request` with an unknown subtype, then exactly one `control_response` of subtype `error` with `error_code` `unsupported_request` and the same `request_id` is written (`tests/fixtures/protocols/stream-json-control-requests.json`).
 - R42: Given a Turn whose reply is held mid-stream, when the client writes `interrupt`, then the Turn ends once, the `control_response` names the request, and the next user record starts a new Turn.
 - R43: Given `--permission-prompt-tool stdio`, when the Model asks for a Write, then the client receives `can_use_tool`; a reply with an unknown `request_id` changes nothing, and the right reply decides the Action.
 
@@ -122,11 +122,11 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 71 capabilities in F11 (notes in the run's research folder of the main checkout, `ref-f11-f13-f14.md` and its detail file).
 
-- The MCP client over stdio and Streamable HTTP is built and tested: scopes, `.mcp.json` approval, strict configuration, list changes, `roots/list`, faults, a server's own 403 and the discovery that ends at needs-auth (`tests/mcp_http.rs`, `tests/terminal_mcp.rs`, `tests/print/mcp_scopes.rs`, `tests/common/mcp.rs`, `tests/common/mcp_project.rs`).
+- The MCP client over stdio and Streamable HTTP is built and tested: scopes, `.mcp.json` approval, strict configuration, list changes, `roots/list`, faults, a server's own 403 and the discovery that ends at needs-auth (`apps/cli/tests/mcp_http.rs`, `apps/cli/tests/terminal_mcp.rs`, `apps/cli/tests/print/mcp_scopes.rs`, `apps/cli/tests/common/mcp.rs`, `apps/cli/tests/common/mcp_project.rs`).
 - `--mcp-config` takes one file only. Ryuzi refuses inline JSON, several files and the entry fields it does not read (`timeout`, `alwaysLoad`, `oauth`, `headersHelper` and others), and refuses to start a server whose tool names would collide with another's; no ADR records these refusals.
-- `mcp add` and `mcp remove` are built (`tests/cli_mcp.rs`); `mcp list`, `get`, `add-json`, `login`, `logout`, `reset-project-choices`, `serve` and `xaa` are only names the parser knows (`src/adapters/input/cli/hidden.rs`).
+- `mcp add` and `mcp remove` are built (`apps/cli/tests/cli_mcp.rs`); `mcp list`, `get`, `add-json`, `login`, `logout`, `reset-project-choices`, `serve` and `xaa` are only names the parser knows (`apps/cli/src/adapters/input/cli/hidden.rs`).
 - Ryuzi has no SSE or WebSocket client, no proxy handling for MCP, no resource tools, no sign-in past discovery, and it declares `elicitation` but answers `elicitation/create` with -32601.
-- The control protocol is not built: a `control_request` line is read as unsupported input (`src/adapters/input/print/records.rs`). 15 of the 49 protocol fixtures are compared by no test.
+- The control protocol is not built: a `control_request` line is read as unsupported input (`apps/cli/src/adapters/input/print/records.rs`). 15 of the 49 protocol fixtures are compared by no test.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
 
 ## Constraints
@@ -172,7 +172,7 @@ The survey of 2026-12-17 traced 71 capabilities in F11 (notes in the run's resea
 ## Testing decisions
 
 - The seams are those of the root spec. AS1 for print mode with `--mcp-config`, the `mcp` subcommands and the control protocol over stdin and stdout. AS2 on conhost for the `/mcp` panel, the project server question and Escape during a call (ADR 0001). AS5 with the controlled peer `tools/mcp-peer` for each transport, malformed input, list changes, sign-in and disconnect, and a second client driving `mcp serve`.
-- The control protocol is compared against `fixtures/protocols/stream-json-control-requests.json` with the mock Provider: each request's reply, its `request_id`, and the records around it.
+- The control protocol is compared against `tests/fixtures/protocols/stream-json-control-requests.json` with the mock Provider: each request's reply, its `request_id`, and the records around it.
 - This spec itself is checked by `spec.mjs check`, `make docs-check` and the verification sample.
 
 ## Rollout

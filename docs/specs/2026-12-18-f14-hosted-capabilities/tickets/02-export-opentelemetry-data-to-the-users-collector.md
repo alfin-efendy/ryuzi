@@ -58,7 +58,7 @@ Out of scope: the vendor's own telemetry and error reporting (R38, withdrawn), e
 
 ## Hints (may be stale)
 
-`src/adapters/output/git/local/probe.rs` removes the `OTEL_*` variables. The reference evidence is `chunk-w5hzhzjk.js` (`otelHeadersHelper`) and `chunk-6jpmprpd.js` (`CLAUDE_CODE_ENABLE_TELEMETRY`).
+`crates/ryuzi-engine/src/adapters/output/git/local/probe.rs` removes the `OTEL_*` variables. The reference evidence is `chunk-w5hzhzjk.js` (`otelHeadersHelper`) and `chunk-6jpmprpd.js` (`CLAUDE_CODE_ENABLE_TELEMETRY`).
 
 ## Open questions
 

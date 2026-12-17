@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The classic renderer's list size and padding at the recorded sizes, its submissions, and the transcript rows hidden under an open list equal the recordings. Demo path: open the menu in the classic renderer at 70x24 and compare with `fixtures/discovery/classic-list-size-70x24.json`.
+The classic renderer's list size and padding at the recorded sizes, its submissions, and the transcript rows hidden under an open list equal the recordings. Demo path: open the menu in the classic renderer at 70x24 and compare with `tests/fixtures/discovery/classic-list-size-70x24.json`.
 
 ## Why
 
@@ -34,9 +34,9 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/discovery/classic-list-size-70x24.json` and its five siblings, when replayed in the classic renderer, then the list size and padding equal the recordings. Verify: a test at the terminal seam compares the six fixtures.
-- [ ] AC2 Given the submissions launch of `fixtures/discovery/classic-renderer-panels-80x24.json`, when replayed, then the submissions equal the recording. Verify: a test at the terminal seam compares the fixture.
-- [ ] AC3 Given `fixtures/discovery/transcript-under-open-list-120x40.json`, when replayed, then the rows covered by the open list and the row above are hidden without moving the transcript, as recorded. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/discovery/classic-list-size-70x24.json` and its five siblings, when replayed in the classic renderer, then the list size and padding equal the recordings. Verify: a test at the terminal seam compares the six fixtures.
+- [ ] AC2 Given the submissions launch of `tests/fixtures/discovery/classic-renderer-panels-80x24.json`, when replayed, then the submissions equal the recording. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC3 Given `tests/fixtures/discovery/transcript-under-open-list-120x40.json`, when replayed, then the rows covered by the open list and the row above are hidden without moving the transcript, as recorded. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC4 The ledger rows of R18 and R19 have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -46,12 +46,12 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: discovery/classic-lists.
-Touches shared: the test harness of `tests/terminal_discovery.rs` (new cases).
+Touches shared: the test harness of `apps/cli/tests/terminal_discovery.rs` (new cases).
 Out of scope: the help panel keys (07).
 
 ## Hints (may be stale)
 
-The row-count rule is in `src/adapters/input/tui/menu.rs`; the transcript cover is in `src/adapters/input/tui/view.rs`.
+The row-count rule is in `apps/cli/src/adapters/input/tui/menu.rs`; the transcript cover is in `apps/cli/src/adapters/input/tui/view.rs`.
 
 ## Open questions
 

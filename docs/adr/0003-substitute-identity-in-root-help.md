@@ -12,7 +12,7 @@
 
 ## Context
 
-[Root help](../../fixtures/cli/root-help.json) has 66 option rows and 19 command rows. The [parity decision](0001-parity-contract.md) substitutes the product name, executable and instruction file, but 11 spans in 10 rows (`identity.undecided`) name the comparator's environment variables, profile path, credential store, model aliases or account plan, or another vendor's product or hosted service. The CLI query work prints them in the comparator's wording.
+[Root help](../../tests/fixtures/cli/root-help.json) has 66 option rows and 19 command rows. The [parity decision](0001-parity-contract.md) substitutes the product name, executable and instruction file, but 11 spans in 10 rows (`identity.undecided`) name the comparator's environment variables, profile path, credential store, model aliases or account plan, or another vendor's product or hosted service. The CLI query work prints them in the comparator's wording.
 
 ## Decision
 

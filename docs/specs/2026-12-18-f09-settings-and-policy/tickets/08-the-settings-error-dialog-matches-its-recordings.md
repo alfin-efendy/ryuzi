@@ -34,8 +34,8 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the shell started with an invalid settings file, when the dialog is open, then each frame equals the recording, and the digit choices act as Fix, Exit and Continue. Verify: a test at the shell seam compares `fixtures/terminal/settings-error-digits-120x40.json` and `fixtures/terminal/settings-schema-error-dialog.json`.
-- [ ] AC2 Given a long file path or a wide terminal, then the dialog wraps as `fixtures/terminal/dialog-wide-settings-120x40.json` records. Verify: a test at the shell seam compares the fixture.
+- [ ] AC1 Given the shell started with an invalid settings file, when the dialog is open, then each frame equals the recording, and the digit choices act as Fix, Exit and Continue. Verify: a test at the shell seam compares `tests/fixtures/terminal/settings-error-digits-120x40.json` and `tests/fixtures/terminal/settings-schema-error-dialog.json`.
+- [ ] AC2 Given a long file path or a wide terminal, then the dialog wraps as `tests/fixtures/terminal/dialog-wide-settings-120x40.json` records. Verify: a test at the shell seam compares the fixture.
 - [ ] AC3 The ledger row of R12 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

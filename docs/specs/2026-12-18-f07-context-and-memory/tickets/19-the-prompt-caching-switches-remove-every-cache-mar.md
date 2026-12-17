@@ -35,7 +35,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/context/cache-family-switches-print.json`, when each of its sixteen cases runs, then the request carries markers or none as recorded and the environment message is a plain string where recorded. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/context/cache-family-switches-print.json`, when each of its sixteen cases runs, then the request carries markers or none as recorded and the environment message is a plain string where recorded. Verify: a test at the executable seam compares the fixture.
 - [ ] AC2 Given a Model of another family, when only its family switch is set, then the markers go only for that family, as recorded. Verify: the same test.
 - [ ] AC3 The ledger row of R29 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

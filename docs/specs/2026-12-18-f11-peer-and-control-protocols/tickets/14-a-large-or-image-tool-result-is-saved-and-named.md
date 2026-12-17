@@ -34,8 +34,8 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a result above the limit, then it is saved to a file and the Model gets the preview and the file's name, as `fixtures/protocols/mcp-large-result-print.json` records. Verify: a test at AS5 compares the fixture.
-- [ ] AC2 Given an image result, then it is saved and named as `fixtures/protocols/mcp-image-result-print.json` records. Verify: a test at AS5 compares the fixture.
+- [ ] AC1 Given a result above the limit, then it is saved to a file and the Model gets the preview and the file's name, as `tests/fixtures/protocols/mcp-large-result-print.json` records. Verify: a test at AS5 compares the fixture.
+- [ ] AC2 Given an image result, then it is saved and named as `tests/fixtures/protocols/mcp-image-result-print.json` records. Verify: a test at AS5 compares the fixture.
 - [ ] AC3 Given `MAX_MCP_OUTPUT_TOKENS`, then it moves the limit as the reference does. Verify: a test at AS5.
 - [ ] AC4 The ledger row of R16 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

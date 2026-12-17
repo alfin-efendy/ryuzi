@@ -106,7 +106,7 @@ Every other open behaviour decision of the delivery map is answered by D3: it is
 - Reference evidence form: `<chunk file name>: "<quote of at most 15 words>"`.
 - Surface item kinds: `option`, `subcommand`, `slash-command`, `keybinding-action`, `setting-key`, `env-var`, `hook-event`, `tool`, `tool-input-key`, `message-subtype`, `control-subtype`, `other`.
 - Citation forms: a requirement in a family spec is `fNN/R<n>`. A decision row of the root spec is `product-parity/D<n>`. A ticket is `<spec_id>/<NN>`, as `to-ticket` names it.
-- A repository path is a text in backticks, or a Markdown link target, that starts with a top-level entry of the repository. The top-level entries are those `git ls-files` lists, such as `src/`, `tests/`, `fixtures/`, `docs/`, `tools/` or `Cargo.toml`. A text holding `<`, `*` or `...` is not a path. A relative link target is resolved from its file's folder, and an anchor after `#` is not checked.
+- A repository path is a text in backticks, or a Markdown link target, that starts with a top-level entry of the repository. The top-level entries are those `git ls-files` lists, such as `apps/cli/src/` and `crates/ryuzi-engine/src/`, `apps/cli/tests/`, `tests/fixtures/`, `docs/`, `tools/` or `Cargo.toml`. A text holding `<`, `*` or `...` is not a path. A relative link target is resolved from its file's folder, and an anchor after `#` is not checked.
 - Old-id pattern for the check: `\b(C(0[1-9]|1[0-5])|P(0[1-9]|[1-5][0-9]|60))\b`, case-sensitive.
 - Old documentation paths for the check: the three texts that R17 of the docs-restructure-parity-audit spec lists (the old ticket archive, the old plans folder under `docs/` and the old agents folder under `docs/`), each with its trailing `/`. Check 6 reports a line when it holds one of the three texts as written, or one of them with every `/` replaced by `\`, case-sensitive; and when a Markdown link target or a backticked relative path of the line, resolved from its file's folder against the repository root (a leading `./` or `../` is resolved, an anchor after `#` is cut), starts with one of the three texts. The three texts are the only match texts: a bare folder name without the `/` is not an old path. The word "plans" where it means plan mode is never an old path.
 - The reference: the reference build 2.1.337, outside the repository, with its extracted modules in `modules\` and its evidence folders in `evidence\`. The reference binary is never run by the extraction method.
@@ -184,7 +184,7 @@ Requirements: [spec.md](spec.md). Rules: product-parity R8 and R14.
 ```
 
 - One row per requirement whose scope is `in` or `own`, in requirement order. A `deferred` or withdrawn requirement has no row.
-- A proof is written in backticks in a proof form of Constraints, for example `tests/print.rs::<test function>`, or a fixture path, or `evidence <id>`.
+- A proof is written in backticks in a proof form of Constraints, for example `apps/cli/tests/print.rs::<test function>`, or a fixture path, or `evidence <id>`.
 - The proof or gap cell holds:
   - for `delivered`: one or more proofs;
   - for `partial`: the proofs of what exists, then `gap: <what is missing>`;
@@ -328,7 +328,7 @@ rg -o -N --no-filename 'subtype:"[a-z_]+"' . | sort -u
 
 Three kinds are read, not searched, and a family spec records the files it read in its completeness statement:
 
-- `tool-input-key`: the input schema of each tool definition, in the files that the `tool` search lists (agent's call, D43). The result is cross-checked with the `toolDefinitions` recorded in `fixtures/`.
+- `tool-input-key`: the input schema of each tool definition, in the files that the `tool` search lists (agent's call, D43). The result is cross-checked with the `toolDefinitions` recorded in `tests/fixtures/`.
 - `other`: dialog and message strings, exit codes (`process.exit(`), protocol message types, and file names the reference reads or writes, that no kind above covers, in the chunk named by the hit.
 - A slash-command descriptor whose `name` follows other fields is found by reading the files that `rg -l 'type:"(local|local-jsx|prompt)"' .` lists; it is not in the count above.
 
@@ -374,11 +374,11 @@ main.rs chooses adapters, connects ports, and owns process shutdown.
 
 | Layer | Responsibility | Must not own |
 |---|---|---|
-| `src/domain/` | Session transitions, Model identity, Turn state, history-sharing decisions, workspace and Action policy | terminal keys, HTTP, storage paths, vendor response types |
-| `src/application/` | open or resume a Session; connect a Provider; select a Model; submit or interrupt a Turn; authorize Actions; manage Tasks; effect ordering and port interfaces | drawing a screen, reading process-global credentials, building platform adapters |
-| `src/adapters/input/` | the CLI parser and output codecs, the Ratatui input, focus and render loop, programmatic protocol decoding | choosing a fallback Provider, permission policy, editing persisted history directly |
-| `src/adapters/output/` | Provider protocols, protected credentials, the Session journal, filesystem and process operations, extension transports, platform integrations | changing the Active Model or widening an authorized scope |
-| `src/main.rs` | load a profile, assemble live adapters, select the interactive or non-interactive mode, shut down cleanly | domain decisions, test Providers offered to users |
+| `crates/ryuzi-engine/src/domain/` | Session transitions, Model identity, Turn state, history-sharing decisions, workspace and Action policy | terminal keys, HTTP, storage paths, vendor response types |
+| `crates/ryuzi-engine/src/application/` | open or resume a Session; connect a Provider; select a Model; submit or interrupt a Turn; authorize Actions; manage Tasks; effect ordering and port interfaces | drawing a screen, reading process-global credentials, building platform adapters |
+| `apps/cli/src/adapters/input/` | the CLI parser and output codecs, the Ratatui input, focus and render loop, programmatic protocol decoding | choosing a fallback Provider, permission policy, editing persisted history directly |
+| `crates/ryuzi-engine/src/adapters/output/` | Provider protocols, protected credentials, the Session journal, filesystem and process operations, extension transports, platform integrations | changing the Active Model or widening an authorized scope |
+| `apps/cli/src/main.rs` | load a profile, assemble live adapters, select the interactive or non-interactive mode, shut down cleanly | domain decisions, test Providers offered to users |
 
 A keypress, a structured input record and a slash command can request the same use case. Their presentation may differ. A widget never has its own implementation of login, tool approval or history transfer. The input mode changes the presentation, not the permission to act.
 
@@ -519,7 +519,7 @@ The milestones order the work. They are not gates: a ticket whose own prerequisi
 2. Ledger: every requirement whose scope is `in` or `own` has one ledger row. Every test and fixture proof exists. Every open row's ticket exists and covers it. Every ADR a row cites exists.
 3. Surface: every item names a requirement, withdrawn or not, that exists in the same spec.
 4. Paths: every repository path cited in `docs/` exists, outside the docs-restructure-parity-audit spec's folder. A test function named in a proof is in the named file.
-5. ADRs: numbers are consecutive, the required lines and sections are present, every `Superseded by` names an existing ADR, and the ADR 0020 sentence that `tests/print.rs` reads is present.
+5. ADRs: numbers are consecutive, the required lines and sections are present, every `Superseded by` names an existing ADR, and the ADR 0020 sentence that `apps/cli/tests/print.rs` reads is present.
 6. Old ids and paths: none outside the allowlist below.
 7. Index: the committed `index.md` equals the one `make docs-index` would write.
 
@@ -548,67 +548,67 @@ Old ids and old paths that no row allows are replaced by the new requirement or 
 | Path | Text | Reason |
 |---|---|---|
 | `docs/specs/2026-12-17-docs-restructure-parity-audit/` | — | The spec of the documentation rewrite describes the old layout and the old ids on purpose. |
-| `src/adapters/output/anthropic.rs` | `X-C09-` | String literals: probe header names in the unit tests of custom headers. |
-| `src/domain/plugin.rs` | `C10-Plugin@Inline` | String literal: a plugin key in a unit test. |
-| `src/adapters/input/tui/tests/panel.rs` | `P24's read-free rule` | String literal: the reason of an `#[ignore]` attribute. |
-| `tests/print.rs` | `X-C09-` | String literal: a probe header name. |
-| `tests/plugins.rs` | `C10-Plugin@inline` | String literal: a plugin key in an enabled-plugins setting. |
-| `tests/plugins.rs` | `C10 probe` | String literal: the probe marketplace's owner name. |
-| `tests/plugins.rs` | `C10 plugin` | String literals: the probe plugin's descriptions, asserted in a listing. |
-| `tests/common/plugin.rs` | `C10 probe` | String literal: the probe marketplace's owner name and plugin description. |
-| `tests/context.rs` | `P16 probe` | String literals: probe instruction and system prompt texts. |
-| `tests/context.rs` | `P16 Probe` | String literals: the probe repository's git user name. |
-| `tests/terminal_context.rs` | `P16 probe` | String literal: a probe instruction text. |
-| `tests/terminal_live.rs` | `P11: needs conpty-capture` | String literal: the reason of an `#[ignore]` attribute. |
-| `tests/terminal_live.rs` | `P11 observed three` | String literal: a message the live test prints. |
+| `crates/ryuzi-engine/src/adapters/output/anthropic.rs` | `X-C09-` | String literals: probe header names in the unit tests of custom headers. |
+| `crates/ryuzi-engine/src/domain/plugin.rs` | `C10-Plugin@Inline` | String literal: a plugin key in a unit test. |
+| `apps/cli/src/adapters/input/tui/tests/panel.rs` | `P24's read-free rule` | String literal: the reason of an `#[ignore]` attribute. |
+| `apps/cli/tests/print.rs` | `X-C09-` | String literal: a probe header name. |
+| `apps/cli/tests/plugins.rs` | `C10-Plugin@inline` | String literal: a plugin key in an enabled-plugins setting. |
+| `apps/cli/tests/plugins.rs` | `C10 probe` | String literal: the probe marketplace's owner name. |
+| `apps/cli/tests/plugins.rs` | `C10 plugin` | String literals: the probe plugin's descriptions, asserted in a listing. |
+| `apps/cli/tests/common/plugin.rs` | `C10 probe` | String literal: the probe marketplace's owner name and plugin description. |
+| `apps/cli/tests/context.rs` | `P16 probe` | String literals: probe instruction and system prompt texts. |
+| `apps/cli/tests/context.rs` | `P16 Probe` | String literals: the probe repository's git user name. |
+| `apps/cli/tests/terminal_context.rs` | `P16 probe` | String literal: a probe instruction text. |
+| `apps/cli/tests/terminal_live.rs` | `P11: needs conpty-capture` | String literal: the reason of an `#[ignore]` attribute. |
+| `apps/cli/tests/terminal_live.rs` | `P11 observed three` | String literal: a message the live test prints. |
 | `.gitignore` | `/.scratch/` | The ignore rule that keeps the local ticket archive out of git until ticket 44 deletes the folder; the line stays (D44). |
-| `fixtures/context/compact-120x40.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
-| `fixtures/context/external-imports-dialog-120x40.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
-| `fixtures/context/instruction-files-print.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
-| `fixtures/context/interactive-instruction-layouts-120x40.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
-| `fixtures/context/read-tool-results-more-print.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
-| `fixtures/context/system-prompt-options-print.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
-| `fixtures/context/environment-git-add-dir-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
-| `fixtures/context/grep-tool-results-more-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
-| `fixtures/context/mention-with-instructions-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
-| `fixtures/context/workspace-isolation-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
-| `fixtures/authorization/web-tools-print.json` | `C08 probe page` | Fixture values: a page the reference fetched. |
-| `fixtures/authorization/webfetch-limits-print.json` | `C08 large page` | Fixture values: a page the reference fetched. |
-| `fixtures/settings/custom-header-control-characters-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
-| `fixtures/settings/custom-header-names-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
-| `fixtures/settings/custom-header-control-characters-print.json` | `X-C09 header line` | Fixture values: the probe header prefix as the coverage field names the header lines recorded at the relay. |
-| `fixtures/settings/custom-header-names-print.json` | `X-C09 and own header line` | Fixture values: the probe header prefix as the coverage field names the header lines recorded at the relay. |
-| `fixtures/settings/invalid-local-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
-| `fixtures/settings/invalid-project-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
-| `fixtures/settings/invalid-user-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
-| `fixtures/settings/settings-merge-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
-| `fixtures/settings/settings-schema-errors-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
-| `fixtures/settings/untrusted-project-values.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
-| `fixtures/settings/permissions-panel-flows-120x40.json` | `C09 rule:` | Fixture values: a permission rule typed into the reference and shown on its screen. |
-| `fixtures/settings/permissions-panel-flows-120x40.json` | `C09 hard rule:` | Fixture values: a permission rule typed into the reference and shown on its screen. |
-| `fixtures/settings/permission-rule-forms-more-print.json` | `C09 notebook` | Fixture values: a probe notebook the reference read. |
-| `fixtures/settings/webfetch-domain-rules-print.json` | `C09 loopback page` | Fixture values: a page the probe server returned to the reference. |
-| `fixtures/settings/webfetch-domain-wildcards-print.json` | `C09 loopback page` | Fixture values: a page the probe server returned to the reference. |
-| `fixtures/settings/webfetch-read-ask-prompt-120x40.json` | `C09 loopback page` | Fixture values: a page the probe server returned to the reference. |
-| `fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
-| `fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
-| `fixtures/extensions/plugin-dir-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
-| `fixtures/extensions/plugin-marketplace-install-remove-120x40.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
-| `fixtures/extensions/session-start-and-prompt-submit-hooks-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
-| `fixtures/extensions/plugin-marketplace-entry-paths-print.json` | `C10 Probe` | Fixture values: the probe marketplace's owner name given to the reference. |
-| `fixtures/extensions/plugin-dir-120x40.json` | `C10 plugin` | Fixture values: probe plugin descriptions given to the reference and shown on its screen. |
-| `fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 plugin` | Fixture values: probe plugin descriptions given to the reference and shown on its screen. |
-| `fixtures/extensions/plugin-dir-print.json` | `C10 plugin` | Fixture values: probe plugin descriptions given to the reference and shown on its screen. |
-| `fixtures/extensions/skill-command-added-while-running-120x40.json` | `C10 skill` | Fixture values: probe skill descriptions given to the reference and shown on its screen. |
-| `fixtures/extensions/skill-front-matter-print.json` | `C10 skill` | Fixture values: probe skill descriptions given to the reference and shown on its screen. |
-| `fixtures/extensions/skill-command-added-while-running-120x40.json` | `C10 command` | Fixture values: probe command descriptions given to the reference and shown on its screen. |
-| `fixtures/extensions/slash-skill-and-command-print.json` | `C10 project` | Fixture values: probe skill and command texts given to the reference and sent by it. |
-| `fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 agent` | Fixture values: a probe agent task description sent by the reference. |
-| `fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 peer` | Fixture values: a prompt sent to the reference. |
-| `fixtures/background/bg-launch-piped.json` | `C12 probe greeting` | Fixture values: the probe reply the mock Provider returned to the reference. |
-| `fixtures/background/bg-resume.json` | `C12 probe greeting` | Fixture values: the probe reply the mock Provider returned to the reference. |
-| `fixtures/background/bg-worktree-permission.json` | `C12 probe greeting` | Fixture values: the probe reply the mock Provider returned to the reference. |
-| `fixtures/discovery/agent-and-resource-mentions-120x40.json` | `C03 wave 4 probes` | Fixture values: the source of a probe tool server given to the reference. |
+| `tests/fixtures/context/compact-120x40.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `tests/fixtures/context/external-imports-dialog-120x40.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `tests/fixtures/context/instruction-files-print.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `tests/fixtures/context/interactive-instruction-layouts-120x40.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `tests/fixtures/context/read-tool-results-more-print.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `tests/fixtures/context/system-prompt-options-print.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `tests/fixtures/context/environment-git-add-dir-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
+| `tests/fixtures/context/grep-tool-results-more-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
+| `tests/fixtures/context/mention-with-instructions-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
+| `tests/fixtures/context/workspace-isolation-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
+| `tests/fixtures/authorization/web-tools-print.json` | `C08 probe page` | Fixture values: a page the reference fetched. |
+| `tests/fixtures/authorization/webfetch-limits-print.json` | `C08 large page` | Fixture values: a page the reference fetched. |
+| `tests/fixtures/settings/custom-header-control-characters-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `tests/fixtures/settings/custom-header-names-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `tests/fixtures/settings/custom-header-control-characters-print.json` | `X-C09 header line` | Fixture values: the probe header prefix as the coverage field names the header lines recorded at the relay. |
+| `tests/fixtures/settings/custom-header-names-print.json` | `X-C09 and own header line` | Fixture values: the probe header prefix as the coverage field names the header lines recorded at the relay. |
+| `tests/fixtures/settings/invalid-local-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `tests/fixtures/settings/invalid-project-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `tests/fixtures/settings/invalid-user-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `tests/fixtures/settings/settings-merge-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `tests/fixtures/settings/settings-schema-errors-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `tests/fixtures/settings/untrusted-project-values.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `tests/fixtures/settings/permissions-panel-flows-120x40.json` | `C09 rule:` | Fixture values: a permission rule typed into the reference and shown on its screen. |
+| `tests/fixtures/settings/permissions-panel-flows-120x40.json` | `C09 hard rule:` | Fixture values: a permission rule typed into the reference and shown on its screen. |
+| `tests/fixtures/settings/permission-rule-forms-more-print.json` | `C09 notebook` | Fixture values: a probe notebook the reference read. |
+| `tests/fixtures/settings/webfetch-domain-rules-print.json` | `C09 loopback page` | Fixture values: a page the probe server returned to the reference. |
+| `tests/fixtures/settings/webfetch-domain-wildcards-print.json` | `C09 loopback page` | Fixture values: a page the probe server returned to the reference. |
+| `tests/fixtures/settings/webfetch-read-ask-prompt-120x40.json` | `C09 loopback page` | Fixture values: a page the probe server returned to the reference. |
+| `tests/fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
+| `tests/fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
+| `tests/fixtures/extensions/plugin-dir-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
+| `tests/fixtures/extensions/plugin-marketplace-install-remove-120x40.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
+| `tests/fixtures/extensions/session-start-and-prompt-submit-hooks-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
+| `tests/fixtures/extensions/plugin-marketplace-entry-paths-print.json` | `C10 Probe` | Fixture values: the probe marketplace's owner name given to the reference. |
+| `tests/fixtures/extensions/plugin-dir-120x40.json` | `C10 plugin` | Fixture values: probe plugin descriptions given to the reference and shown on its screen. |
+| `tests/fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 plugin` | Fixture values: probe plugin descriptions given to the reference and shown on its screen. |
+| `tests/fixtures/extensions/plugin-dir-print.json` | `C10 plugin` | Fixture values: probe plugin descriptions given to the reference and shown on its screen. |
+| `tests/fixtures/extensions/skill-command-added-while-running-120x40.json` | `C10 skill` | Fixture values: probe skill descriptions given to the reference and shown on its screen. |
+| `tests/fixtures/extensions/skill-front-matter-print.json` | `C10 skill` | Fixture values: probe skill descriptions given to the reference and shown on its screen. |
+| `tests/fixtures/extensions/skill-command-added-while-running-120x40.json` | `C10 command` | Fixture values: probe command descriptions given to the reference and shown on its screen. |
+| `tests/fixtures/extensions/slash-skill-and-command-print.json` | `C10 project` | Fixture values: probe skill and command texts given to the reference and sent by it. |
+| `tests/fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 agent` | Fixture values: a probe agent task description sent by the reference. |
+| `tests/fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 peer` | Fixture values: a prompt sent to the reference. |
+| `tests/fixtures/background/bg-launch-piped.json` | `C12 probe greeting` | Fixture values: the probe reply the mock Provider returned to the reference. |
+| `tests/fixtures/background/bg-resume.json` | `C12 probe greeting` | Fixture values: the probe reply the mock Provider returned to the reference. |
+| `tests/fixtures/background/bg-worktree-permission.json` | `C12 probe greeting` | Fixture values: the probe reply the mock Provider returned to the reference. |
+| `tests/fixtures/discovery/agent-and-resource-mentions-120x40.json` | `C03 wave 4 probes` | Fixture values: the source of a probe tool server given to the reference. |
 
 ### ADR candidates for the cutover
 
@@ -644,7 +644,7 @@ The acceptance seams of the old whole-product spec, renamed AS1 to AS6 so that t
 | AS5 | a versioned contribution, a controlled peer or a second client; then the public exchange and the Task lifecycle | activation, negotiation, scoped approval, late events, reattachment and cleanup | that a real host, organization or hosted account accepts the integration |
 | AS6 | an isolated operating-system install or profile and an explicitly authorized external counterpart; then the actual stored, installed or received result | DPAPI, terminal and platform behaviour, packaging, real Provider, host or service compatibility. Live Provider proof uses a local Ollama server, each adapter through its compatibility endpoint (`/v1/messages`, `/v1/chat/completions`), under ADR 0017. A subscription Provider is checked only at the end, until login succeeds and one prompt gets a reply (ADR 0014). | other platforms, accounts or capabilities; a missing prerequisite is a blocker |
 
-Offline cases repeat with controlled inputs. The AS1 fixtures [missing model value](../../../fixtures/cli/missing-model-value.json), [root help](../../../fixtures/cli/root-help.json) and [root version](../../../fixtures/cli/root-version.json) characterize the reference, not a Ryuzi binary. A behaviour is verified only after both sides were compared under the same conditions.
+Offline cases repeat with controlled inputs. The AS1 fixtures [missing model value](../../../tests/fixtures/cli/missing-model-value.json), [root help](../../../tests/fixtures/cli/root-help.json) and [root version](../../../tests/fixtures/cli/root-version.json) characterize the reference, not a Ryuzi binary. A behaviour is verified only after both sides were compared under the same conditions.
 
 This spec itself is checked by `spec.mjs check` and by the owner's review. Its rules are tested where they are applied: `tools/docs-check` is tested at its command-line seam with a document tree that passes and one that fails per check (tickets 03 and 04 of the docs-restructure-parity-audit plan). The correctness of the extraction method is checked by the verification sample of each family (at least 20 rows) and by SC2 of the docs-restructure-parity-audit spec.
 

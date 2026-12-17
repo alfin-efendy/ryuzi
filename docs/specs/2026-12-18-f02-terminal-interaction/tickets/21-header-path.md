@@ -23,7 +23,7 @@ The header draws the mark, the product and version, the Model and the workspace 
 
 ## Why
 
-R10 is partial: `fixtures/terminal/classic-header-path.json` is compared by no test, and the hide-path variable is not read. R11 is partial: `fixtures/terminal/header-combining-footer-row-120x40.json` is compared by no test, and the Windows Terminal measurement that decides ADR 0051 again is not taken. Spec: f02-terminal-interaction R10, R11.
+R10 is partial: `tests/fixtures/terminal/classic-header-path.json` is compared by no test, and the hide-path variable is not read. R11 is partial: `tests/fixtures/terminal/header-combining-footer-row-120x40.json` is compared by no test, and the Windows Terminal measurement that decides ADR 0051 again is not taken. Spec: f02-terminal-interaction R10, R11.
 
 ## Interfaces
 

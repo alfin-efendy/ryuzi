@@ -23,7 +23,7 @@ Replies are drawn as rendered Markdown (headings, lists, quotes, tables, code) w
 
 ## Why
 
-R13 is partial: `fixtures/terminal/reply-wrap-and-markdown-more-120x40.json` and `fixtures/terminal/reply-quote-depth-and-cells-120x40.json` are compared by no test, and `maxProseWidth` is not read. R14 is partial: `fixtures/terminal/editor-hint-graphemes-120x40.json` is compared by no test. Spec: f02-terminal-interaction R13, R14.
+R13 is partial: `tests/fixtures/terminal/reply-wrap-and-markdown-more-120x40.json` and `tests/fixtures/terminal/reply-quote-depth-and-cells-120x40.json` are compared by no test, and `maxProseWidth` is not read. R14 is partial: `tests/fixtures/terminal/editor-hint-graphemes-120x40.json` is compared by no test. Spec: f02-terminal-interaction R13, R14.
 
 ## Interfaces
 

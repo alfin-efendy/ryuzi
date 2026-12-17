@@ -34,9 +34,9 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 `fixtures/sessions/print-reopen-model-usage.json` and `fixtures/sessions/print-reopen-shell-session.json` are read against ADR 0049, and where Ryuzi keeps a difference, the pull request names the ADR. Verify: manual: the pull request names each difference and its ADR.
-- [ ] AC2 Given a reopened, continued or forked Session, when its JSON result is written, then `modelUsage` equals the recording after the substitutions of ADR 0049. Verify: a test at the executable seam compares `fixtures/sessions/print-reopen-model-usage.json`.
-- [ ] AC3 Given a Session made in the shell, when `-c -p` and `--resume <id> -p` reopen it, then stdout, stderr and the exit status equal the recording. Verify: a test at the executable seam compares `fixtures/sessions/print-reopen-shell-session.json`.
+- [ ] AC1 `tests/fixtures/sessions/print-reopen-model-usage.json` and `tests/fixtures/sessions/print-reopen-shell-session.json` are read against ADR 0049, and where Ryuzi keeps a difference, the pull request names the ADR. Verify: manual: the pull request names each difference and its ADR.
+- [ ] AC2 Given a reopened, continued or forked Session, when its JSON result is written, then `modelUsage` equals the recording after the substitutions of ADR 0049. Verify: a test at the executable seam compares `tests/fixtures/sessions/print-reopen-model-usage.json`.
+- [ ] AC3 Given a Session made in the shell, when `-c -p` and `--resume <id> -p` reopen it, then stdout, stderr and the exit status equal the recording. Verify: a test at the executable seam compares `tests/fixtures/sessions/print-reopen-shell-session.json`.
 - [ ] AC4 The ledger rows of R11, R13 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

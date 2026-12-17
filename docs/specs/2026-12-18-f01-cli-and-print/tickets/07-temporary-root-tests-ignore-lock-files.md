@@ -50,7 +50,7 @@ Out of scope: the order of the temporary-directory variables, which is delivered
 
 ## Hints (may be stale)
 
-Both tests are in `tests/print.rs`; ADR 0033 covers the missing-variable case.
+Both tests are in `apps/cli/tests/print.rs`; ADR 0033 covers the missing-variable case.
 
 ## Open questions
 

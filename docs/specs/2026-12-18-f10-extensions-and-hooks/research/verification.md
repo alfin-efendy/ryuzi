@@ -6,7 +6,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 
 - Every reference evidence quote of `spec.md` and `research/surface.md` (419 quotes in the draft) was searched as fixed text in the chunk it names, and its words counted: none was missing or longer than 15 words.
 - Every proof of `ledger.md` was looked up as a `fn` in its file (93 distinct tests): all exist.
-- Each of the 80 fixtures under `fixtures/extensions/` was searched for in `src/` and `tests/`, by file name, by stem and through the format strings that build a fixture path (`recording(name)` in `src/adapters/input/tui/tests/hooks.rs` and `fixture(name)` in `tests/tool_loop.rs`).
+- Each of the 80 fixtures under `tests/fixtures/extensions/` was searched for in `apps/cli/src/` and `crates/ryuzi-engine/src/` and `apps/cli/tests/`, by file name, by stem and through the format strings that build a fixture path (`recording(name)` in `apps/cli/src/adapters/input/tui/tests/hooks.rs` and `fixture(name)` in `apps/cli/tests/tool_loop.rs`).
 - Each cited test of the checked rows was read far enough to see what it compares: the fixture it loads, the recorded values it writes out, or only Ryuzi's own behaviour.
 - The surface list was compared with the run's list of items in two lists (`run/surface-duplicates.tsv`) and with the surface lists of F01 to F09 on the integration tip and the drafts of F11 to F15 (`git show`).
 
@@ -16,41 +16,41 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 
 | Row | Checked against | Result |
 |---|---|---|
-| R1 | `tests/print/hooks.rs::settings_option_is_unsupported_and_starts_no_hook`; `src/application/hooks.rs`: no managed source | matches |
-| R2 | `tests/print/hooks.rs` timeout and missing-command tests; ADR 0046, "A timed-out hook": the process tree is a stated deviation | matches |
-| R4 | `tests/print/post_tool.rs` matcher tests; ADR 0067: the notice is a stated deviation | matches |
-| R5 | `tests/print/pre_tool.rs`: `hk` loads `user-tool-hook-inputs-and-matchers-print.json`, `rule` loads `pretooluse-decision-vs-deny-and-ask-rules-print.json`; `replacement_denied` and `invalid_replacement` | mismatch 1 |
-| R9 | `fixtures/extensions/session-start-resume-and-continue-print.json`; `tests/print/hooks.rs::print_hook_startup_resume_and_continue`; `src/adapters/output/hooks.rs` (source `startup` only) | mismatch 2 |
-| R10 | `src/application/hooks.rs`: the `Hook` enum has no SessionEnd; `src/adapters/output/settings/hooks.rs` only names the event | matches |
-| R11 | `tests/print/stop.rs` loads `stop-hook-print.json`; `RYUZI_STOP_HOOK_BLOCK_CAP` in `src/adapters/input/print.rs` (ADR 0046 renaming) | matches |
-| R12 | `tests/print/stop.rs::h2_subagent_stop` compares the Stop run of `subagent-stop-and-stop-print.json` only | matches |
-| R13 | `src/`: no PreCompact or PostCompact run; `precompact-hook-120x40.json` used by no test | matches |
-| R14 | `src/`: no Notification, PermissionRequest or PermissionDenied run | matches |
-| R26 | `src/adapters/input/tui.rs`: the shell reads hooks for `/hooks` only | matches |
-| R27 | `src/adapters/output/hooks.rs`: `disableAllHooks` read; `src/`: no status line command | matches |
-| R28 | `src/adapters/input/tui/tests/hooks.rs`: `project` loads `project-hooks-and-command-detail-120x40.json`, the navigation test loads `hooks-panel-120x40.json` | matches |
-| R33 | `tests/tool_loop.rs`: `recorded` replays `skill-tool-print.json`; `src/adapters/output/settings.rs`: the two listing keys only in the list of known keys | matches |
-| R34 | `src/adapters/input/print.rs`: a slash prompt in print mode is handled for `/add-dir` only | matches |
-| R35 | `tests/tool_loop.rs`: `sk_allowed_tools` and `sk_disabled` replay `skill-tool-print.json`, `pm_skill_print` loads `skill-allowed-tools-print.json`, `skill_switch_and_deny` loads `skill-front-matter-120x40.json` | mismatch 3 |
-| R40 | `src/adapters/input/tui/tests/skill_panel.rs` loads `skills-panel-120x40.json`; `skillOverrides` only in the list of known keys | matches |
+| R1 | `apps/cli/tests/print/hooks.rs::settings_option_is_unsupported_and_starts_no_hook`; `crates/ryuzi-engine/src/application/hooks.rs`: no managed source | matches |
+| R2 | `apps/cli/tests/print/hooks.rs` timeout and missing-command tests; ADR 0046, "A timed-out hook": the process tree is a stated deviation | matches |
+| R4 | `apps/cli/tests/print/post_tool.rs` matcher tests; ADR 0067: the notice is a stated deviation | matches |
+| R5 | `apps/cli/tests/print/pre_tool.rs`: `hk` loads `user-tool-hook-inputs-and-matchers-print.json`, `rule` loads `pretooluse-decision-vs-deny-and-ask-rules-print.json`; `replacement_denied` and `invalid_replacement` | mismatch 1 |
+| R9 | `tests/fixtures/extensions/session-start-resume-and-continue-print.json`; `apps/cli/tests/print/hooks.rs::print_hook_startup_resume_and_continue`; `crates/ryuzi-engine/src/adapters/output/hooks.rs` (source `startup` only) | mismatch 2 |
+| R10 | `crates/ryuzi-engine/src/application/hooks.rs`: the `Hook` enum has no SessionEnd; `crates/ryuzi-engine/src/adapters/output/settings/hooks.rs` only names the event | matches |
+| R11 | `apps/cli/tests/print/stop.rs` loads `stop-hook-print.json`; `RYUZI_STOP_HOOK_BLOCK_CAP` in `apps/cli/src/adapters/input/print.rs` (ADR 0046 renaming) | matches |
+| R12 | `apps/cli/tests/print/stop.rs::h2_subagent_stop` compares the Stop run of `subagent-stop-and-stop-print.json` only | matches |
+| R13 | `apps/cli/src/` and `crates/ryuzi-engine/src/`: no PreCompact or PostCompact run; `precompact-hook-120x40.json` used by no test | matches |
+| R14 | `apps/cli/src/` and `crates/ryuzi-engine/src/`: no Notification, PermissionRequest or PermissionDenied run | matches |
+| R26 | `apps/cli/src/adapters/input/tui.rs`: the shell reads hooks for `/hooks` only | matches |
+| R27 | `crates/ryuzi-engine/src/adapters/output/hooks.rs`: `disableAllHooks` read; `apps/cli/src/` and `crates/ryuzi-engine/src/`: no status line command | matches |
+| R28 | `apps/cli/src/adapters/input/tui/tests/hooks.rs`: `project` loads `project-hooks-and-command-detail-120x40.json`, the navigation test loads `hooks-panel-120x40.json` | matches |
+| R33 | `apps/cli/tests/tool_loop.rs`: `recorded` replays `skill-tool-print.json`; `crates/ryuzi-engine/src/adapters/output/settings.rs`: the two listing keys only in the list of known keys | matches |
+| R34 | `apps/cli/src/adapters/input/print.rs`: a slash prompt in print mode is handled for `/add-dir` only | matches |
+| R35 | `apps/cli/tests/tool_loop.rs`: `sk_allowed_tools` and `sk_disabled` replay `skill-tool-print.json`, `pm_skill_print` loads `skill-allowed-tools-print.json`, `skill_switch_and_deny` loads `skill-front-matter-120x40.json` | mismatch 3 |
+| R40 | `apps/cli/src/adapters/input/tui/tests/skill_panel.rs` loads `skills-panel-120x40.json`; `skillOverrides` only in the list of known keys | matches |
 | R43 | evidence quotes; the run's ownership ruling | mismatch 4 |
-| R46 | `tests/plugins.rs` loads `plugin-dir-print.json` and `plugin-dir-manifest-errors-print.json`; `src/adapters/input/cli/hidden.rs` | mismatch 5 |
-| R48 | `tests/plugins.rs::invalid_manifests_contribute_nothing` | matches |
-| R49 | `tests/print/hooks.rs::exec_plugin_events`; `src/`: no `CLAUDE_CODE_SKIP_PLUGIN_*` name | matches |
-| R54 | `tests/plugins.rs` enabled-plugin tests; `enabled-plugins-installed-records-print.json` used by no test | matches |
-| R55 | `tests/plugins.rs::marketplace_add_refuses_the_names_the_schema_refuses` against `plugin-marketplace-schema-print.json` | mismatch 6 |
-| R58 | `tests/plugins.rs::an_install_refuses_an_entry_outside_the_marketplace` against `plugin-install-entry-refusals-print.json` | mismatch 7 |
-| R66 | `tests/terminal_plugin_panel.rs` loads `plugin-panel-offline-120x40.json` | matches |
+| R46 | `apps/cli/tests/plugins.rs` loads `plugin-dir-print.json` and `plugin-dir-manifest-errors-print.json`; `apps/cli/src/adapters/input/cli/hidden.rs` | mismatch 5 |
+| R48 | `apps/cli/tests/plugins.rs::invalid_manifests_contribute_nothing` | matches |
+| R49 | `apps/cli/tests/print/hooks.rs::exec_plugin_events`; `apps/cli/src/` and `crates/ryuzi-engine/src/`: no `CLAUDE_CODE_SKIP_PLUGIN_*` name | matches |
+| R54 | `apps/cli/tests/plugins.rs` enabled-plugin tests; `enabled-plugins-installed-records-print.json` used by no test | matches |
+| R55 | `apps/cli/tests/plugins.rs::marketplace_add_refuses_the_names_the_schema_refuses` against `plugin-marketplace-schema-print.json` | mismatch 6 |
+| R58 | `apps/cli/tests/plugins.rs::an_install_refuses_an_entry_outside_the_marketplace` against `plugin-install-entry-refusals-print.json` | mismatch 7 |
+| R66 | `apps/cli/tests/terminal_plugin_panel.rs` loads `plugin-panel-offline-120x40.json` | matches |
 | R68 | the run's ownership ruling | mismatch 8 |
 | R70 | the run's ownership ruling | mismatch 9 |
 | R71 | the run's ownership ruling | mismatch 10 |
-| R72 | `src/`: `outputStyle` only in the list of known keys | matches |
-| R73 | `tests/tool_loop/agent.rs::plugin_agents_are_no_types`; `tests/terminal_discovery.rs::hidden_hosted_and_color_commands` (it pins `/agents`); the run's ownership ruling | mismatch 11 |
+| R72 | `apps/cli/src/` and `crates/ryuzi-engine/src/`: `outputStyle` only in the list of known keys | matches |
+| R73 | `apps/cli/tests/tool_loop/agent.rs::plugin_agents_are_no_types`; `apps/cli/tests/terminal_discovery.rs::hidden_hosted_and_color_commands` (it pins `/agents`); the run's ownership ruling | mismatch 11 |
 
 ## Mismatches and fixes
 
 1. **R5 proof.** `updatedInput` is tested (`replacement_denied`, `invalid_replacement`), but the ledger cited neither, and the gap read as if nothing pinned it. Fixed: both tests are added to the proof, and the gap says that they are Ryuzi's own cases, not the `h2-updated-input` case of `pretooluse-allow-and-updated-input-print.json`.
-2. **R9 proof.** `print_hook_startup_resume_and_continue` was cited as proof, but it pins the opposite of the reference: the fixture `session-start-resume-and-continue-print.json` records a SessionStart run with source `resume` on `--resume` and on `--continue`, and the test asserts that only the first run starts a SessionStart hook. `src/adapters/output/hooks.rs` writes source `startup` only. Fixed: the test leaves the proof and is named in the gap, which now states the missing `resume` runs. The state stays `partial`.
+2. **R9 proof.** `print_hook_startup_resume_and_continue` was cited as proof, but it pins the opposite of the reference: the fixture `session-start-resume-and-continue-print.json` records a SessionStart run with source `resume` on `--resume` and on `--continue`, and the test asserts that only the first run starts a SessionStart hook. `crates/ryuzi-engine/src/adapters/output/hooks.rs` writes source `startup` only. Fixed: the test leaves the proof and is named in the gap, which now states the missing `resume` runs. The state stays `partial`.
 3. **R35 proof.** `sk_disabled` (`disable-model-invocation`) and `pm_skill_print` (the fixture `skill-allowed-tools-print.json`) compare front matter keys of this row and were not cited. Fixed: both are added.
 4. **R43 scope.** `disableDirectMcpSkills` is listed by F11 too; the run's ruling gives it to F11. Fixed: R43 keeps the policy skills only, and the second quote and the surface row are removed.
 5. **R46 gap.** `--plugin-dir-no-mcp` is not unread: it is parsed with the hidden root options and then loads nothing. Fixed: the gap says so.

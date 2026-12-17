@@ -5,7 +5,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 ## Method
 
 - Every reference evidence quote of `spec.md` and `research/surface.md` was searched as fixed text in the chunk it names: 77 quotes in `spec.md` and 292 in the surface list after the fixes, none missing.
-- Every proof of `ledger.md` was looked up: each `<file>.rs::<function>` as a `fn` in that file, and each fixture path as a file of `fixtures/`. All exist. For the rows marked `delivered` or `partial`, the test bodies were read to see whether they compare the fixture or the behaviour the row names.
+- Every proof of `ledger.md` was looked up: each `<file>.rs::<function>` as a `fn` in that file, and each fixture path as a file of `tests/fixtures/`. All exist. For the rows marked `delivered` or `partial`, the test bodies were read to see whether they compare the fixture or the behaviour the row names.
 - The name constant of each F12 tool was resolved through the chunks' imports (for example `Vb="EnterWorktree"` in `chunk-k45ex6ez.js`, `Na="ScheduleWakeup"` and `SC="CronDelete"` in `chunk-ejxvn9mc.js`, `pa="TaskStop"` and `NUn=["KillShell","KillBash"]` in `chunk-8nkxfv5j.js`), and the `isEnabled` gate of each tool definition was read where the definition has one.
 - The surface list was compared with the surface lists of every other family: F01 to F09 on the integration tip, F10, F11, F13, F14 and F15 on their draft branches, read with `git show`.
 - An env-var search with the subjects of spec D11 (`AGENT`, `BG_`, `BACKGROUND`, `DAEMON`, `WORKTREE`, `TEAM`, `TMUX`, `WORKFLOW`, `CRON`, `LOOP`, `PROACTIV`, `POLL`, `MCP_TASK`, `TASK`, `SPAWN`, `COORDINATOR`, `FORK`, `JOB`) over the registry of `chunk-gw03y702.js` and the `process.env` names gave 159 names; the 17 that no family lists were read one by one.
@@ -16,24 +16,24 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 
 | Row | Checked against | Result |
 |---|---|---|
-| R1 | `tests/tool_loop/agent.rs::offer` and `fixtures/background/subagent-offer-print.json`: the fixture's Agent offer has 7 properties (`description`, `prompt`, `subagent_type`, `model`, `effort`, `run_in_background`, `isolation`), Ryuzi's 4; the test compares only the property types | mismatch 1 |
-| R2 | `tests/tool_loop/agent.rs::run_2` replays case 1 of `subagent-run-print.json`; `chunk-7pst6nva.js`: "Subagent hand-back enforcement failed" | matches |
-| R3 | `subagent-run-print.json`: `Async agent launched successfully.` and `started_in_background` 1; `tests/tool_loop/agent.rs::background` asserts Ryuzi's refusal | matches |
+| R1 | `apps/cli/tests/tool_loop/agent.rs::offer` and `tests/fixtures/background/subagent-offer-print.json`: the fixture's Agent offer has 7 properties (`description`, `prompt`, `subagent_type`, `model`, `effort`, `run_in_background`, `isolation`), Ryuzi's 4; the test compares only the property types | mismatch 1 |
+| R2 | `apps/cli/tests/tool_loop/agent.rs::run_2` replays case 1 of `subagent-run-print.json`; `chunk-7pst6nva.js`: "Subagent hand-back enforcement failed" | matches |
+| R3 | `subagent-run-print.json`: `Async agent launched successfully.` and `started_in_background` 1; `apps/cli/tests/tool_loop/agent.rs::background` asserts Ryuzi's refusal | matches |
 | R6 | `chunk-gw03y702.js`: `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH:()=>WN`; `chunk-2nx44caz.js`: `spawnDepth` | matches |
 | R10 | `chunk-apeq4vjx.js`: `agentType:"general-purpose"`, `"Explore"`, `"Plan"`, `"statusline-setup"`, `YSa="claude-code-guide"`, and `if(r.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS&&pe())return"none"`, where `pe()` is `!…isInteractive()` (`chunk-1fxgzmkf.js`) | mismatch 2 |
-| R13 | `tests/tool_loop/agent.rs::custom_type` and the tests that read `subagent-custom-print.json` | matches |
-| R16 | `tests/tool_loop/agent.rs::bash_denied` and `bash_allowed` read `subagent-bash-120x40.json`; the interactive prompt is the stated gap | matches |
+| R13 | `apps/cli/tests/tool_loop/agent.rs::custom_type` and the tests that read `subagent-custom-print.json` | matches |
+| R16 | `apps/cli/tests/tool_loop/agent.rs::bash_denied` and `bash_allowed` read `subagent-bash-120x40.json`; the interactive prompt is the stated gap | matches |
 | R17 | `SubagentHandback` (`Qc="SubagentHandback"`, `chunk-0v69peg1.js`) is defined in `chunk-dy1shxyf.js` and again in `chunk-r8434nwf.js` | matches |
 | R18 | `chunk-p24nzdnr.js`: `name:"list-agents",aliases:["peers"]`; ListAgents' gate `Bu().messagingBeyondOwnAgentsDisabled||Yl()` | matches |
 | R20 | `chunk-9183rhzk.js`: SendFile's gate `function fKt(){return Yl()&&S("tengu_send_file",!1)}`, a feature flag that defaults off | mismatch 3 |
 | R23 | `chunk-apeq4vjx.js`: `Zon=20`, the default of `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` | matches |
 | R25 | `chunk-apeq4vjx.js`: `name:"subtask",description:"Send a subagent off with your full context; its result comes back here"` | matches |
-| R26 | `chunk-apeq4vjx.js`: `/agents` "(removed) …"; `src/domain/command.rs` lists `agents` with Ryuzi's own removal text | matches; boundary item |
-| R27 | `tests/tool_loop.rs::bg_start_print` replays `bg-start-1-print.json` and `bg-start-2-print.json` (request count, stdout sequence) | matches |
-| R28 | `tests/tool_loop.rs::background_task_read_print` replays only case `bs-read-running`; its comment leaves `bs-read-ended` out | mismatch 4 |
-| R29 | `tests/tool_loop.rs::background_task_stop_print` replays the four cases of `background-task-stop-print.json`; `bk_stop_print` and `bk_stop_shellid_print` replay their fixtures; the aliases are `NUn=["KillShell","KillBash"]` | matches |
+| R26 | `chunk-apeq4vjx.js`: `/agents` "(removed) …"; `crates/ryuzi-engine/src/domain/command.rs` lists `agents` with Ryuzi's own removal text | matches; boundary item |
+| R27 | `apps/cli/tests/tool_loop.rs::bg_start_print` replays `bg-start-1-print.json` and `bg-start-2-print.json` (request count, stdout sequence) | matches |
+| R28 | `apps/cli/tests/tool_loop.rs::background_task_read_print` replays only case `bs-read-running`; its comment leaves `bs-read-ended` out | mismatch 4 |
+| R29 | `apps/cli/tests/tool_loop.rs::background_task_stop_print` replays the four cases of `background-task-stop-print.json`; `bk_stop_print` and `bk_stop_shellid_print` replay their fixtures; the aliases are `NUn=["KillShell","KillBash"]` | matches |
 | R30 | `chunk-pttehbb1.js`: `persistent:M().optional().default(!1)`, `ws:Te().optional()`, `timeout_ms:T().min(1000).optional().default(y2t)` with `y2t=300000` (`chunk-d822kf2c.js`) | matches |
-| R31 | `src/adapters/input/tui/tests/background_footer.rs` replays `shell-turn-footer-120x40.json`, `two-shells-120x40.json` and the shell fixtures; the exit dialog that names the running shells is replayed by `background_footer/exit.rs::exit_dialog` and `exit_and_stop_tasks` (steps 9 and 12 of `bash-process-control-120x40.json`), not by the cited `ctrl_b_moves_the_running_bash_process_and_exit_stops_it`, which is `#[ignore]` (pseudo-console lane) | mismatch 5 |
+| R31 | `apps/cli/src/adapters/input/tui/tests/background_footer.rs` replays `shell-turn-footer-120x40.json`, `two-shells-120x40.json` and the shell fixtures; the exit dialog that names the running shells is replayed by `background_footer/exit.rs::exit_dialog` and `exit_and_stop_tasks` (steps 9 and 12 of `bash-process-control-120x40.json`), not by the cited `ctrl_b_moves_the_running_bash_process_and_exit_stops_it`, which is `#[ignore]` (pseudo-console lane) | mismatch 5 |
 | R33 | `chunk-2zd4kac9.js`: `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS??wuo`; `chunk-jweyq8hm.js`: "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely." | matches |
 | R35 | Poll's gate `qA()` in `chunk-tf66pe1g.js` reads `U()`, which is `r.CLAUDE_CODE_POLL_EVENTS===!0`: a user can turn it on | matches |
 | R36 | `w1t="McpTaskCheck"` (`chunk-4gskzxye.js`), `pro="McpTaskResumePolling"` and `Ptn="McpTaskShowQuestion"` (`chunk-x7etrjxq.js`); F08 D1 and F11's surface notes leave the tools and their three variables to F12 | matches |
@@ -54,7 +54,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 2. **`CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` was in no list.** It matches the D11 filter (it names agents) and turns every built-in agent type off in a non-interactive Session; F11's draft leaves it to F12. Fix: a surface row with its evidence in `chunk-apeq4vjx.js`, owned by R10; R10 and its ledger gap name it. F12 now takes 99 env-var names.
 3. **SendFile sits behind a vendor flag.** Its gate is `Yl()&&S("tengu_send_file",!1)`, a feature flag that defaults off and that only the vendor's service can turn on (the run notes' rule for vendor flags, product-parity/D46). Fix: R20 keeps the cross-session messages; the new row R77 withdraws SendFile (`not-copied: not applicable`, product-parity/D46), and the surface rows `SendFile`, `SendFile.files`, `SendFile.message` and `SendFile.to` point to R77. D3 and the ownership section say so; R20's ledger gap no longer names SendFile.
 4. **R28 was `delivered` with one of two cases compared.** `background_task_read_print` replays `bs-read-running` only and leaves `bs-read-ended` out, because Ryuzi runs no PostToolUse hook for a background start. Fix: R28 is `partial`, with the fixture and that case in the gap.
-5. **R31's exit dialog was proved by an ignored test.** Fix: the proof adds `src/adapters/input/tui/tests/background_footer/exit.rs::exit_dialog` and `exit_and_stop_tasks`, which replay the exit dialog's steps of `bash-process-control-120x40.json`.
+5. **R31's exit dialog was proved by an ignored test.** Fix: the proof adds `apps/cli/src/adapters/input/tui/tests/background_footer/exit.rs::exit_dialog` and `exit_and_stop_tasks`, which replay the exit dialog's steps of `bash-process-control-120x40.json`.
 6. **`/__remote-workflow` is F14's.** Fix: the surface row is removed, R72 names only `/workflow-launch-exec` and `CLAUDE_WORKFLOW_NAME_ONLY` and says that `/__remote-workflow` is F14's, and the Completeness section counts 9 slash commands.
 
 ## The two tools the tool search misses

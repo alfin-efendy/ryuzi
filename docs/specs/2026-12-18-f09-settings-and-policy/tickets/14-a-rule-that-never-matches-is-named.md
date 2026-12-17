@@ -36,7 +36,7 @@ Produces:
 
 - [ ] AC1 Fixtures record the reference's start-up warnings for rules that never match, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a settings file with a rule that never matches, when the shell starts, then the warning names the rule and the one to use, as the recording says. Verify: a test at the shell seam compares the fixture.
-- [ ] AC3 Given the rule form of `/permissions`, then each refusal frame equals `fixtures/settings/permissions-panel-rule-forms-120x40.json`. Verify: a test at the shell seam compares the fixture.
+- [ ] AC3 Given the rule form of `/permissions`, then each refusal frame equals `tests/fixtures/settings/permissions-panel-rule-forms-120x40.json`. Verify: a test at the shell seam compares the fixture.
 - [ ] AC4 The ledger row of R20 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

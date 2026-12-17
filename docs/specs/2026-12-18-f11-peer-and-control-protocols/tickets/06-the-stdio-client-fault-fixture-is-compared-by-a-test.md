@@ -19,11 +19,11 @@ pr: ""
 
 ## Outcome
 
-`fixtures/protocols/mcp-client-faults-print.json` is compared by a test, and every difference between Ryuzi's stdio client and the recording is closed. Demo path: run the new test and read its comparison.
+`tests/fixtures/protocols/mcp-client-faults-print.json` is compared by a test, and every difference between Ryuzi's stdio client and the recording is closed. Demo path: run the new test and read its comparison.
 
 ## Why
 
-`fixtures/protocols/mcp-client-faults-print.json` is compared by no test. Spec: f11-peer-and-control-protocols R6.
+`tests/fixtures/protocols/mcp-client-faults-print.json` is compared by no test. Spec: f11-peer-and-control-protocols R6.
 
 ## Interfaces
 
@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the fixture's faulty stdio server (a non-JSON line, an early exit and a failed start), when a print run uses it, then the requests and records equal the fixture, with the substitutions of ADR 0037. Verify: a test at AS5 compares `fixtures/protocols/mcp-client-faults-print.json`.
+- [ ] AC1 Given the fixture's faulty stdio server (a non-JSON line, an early exit and a failed start), when a print run uses it, then the requests and records equal the fixture, with the substitutions of ADR 0037. Verify: a test at AS5 compares `tests/fixtures/protocols/mcp-client-faults-print.json`.
 - [ ] AC2 Every difference that the comparison shows is closed in the client, or is named in an ADR before the ticket is done. Verify: `cargo test --test mcp` passes.
 - [ ] AC3 The ledger row of R6 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

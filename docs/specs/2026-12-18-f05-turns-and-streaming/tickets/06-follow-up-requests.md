@@ -34,16 +34,16 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/print/whitespace-block-beside-text.json`, when the recorded reply runs, then the requests and the output equal the recording. Verify: a test at the executable seam compares the fixture.
-- [ ] AC2 Given `fixtures/terminal/whitespace-block-beside-text-120x40.json` and `fixtures/terminal/empty-after-tool-reopen-120x40.json`, when each recorded Turn runs, then the frames equal the recordings. Verify: a test at the interactive seam compares both fixtures.
-- [ ] AC3 Given `fixtures/print/max-tokens-follow-up-lf.json`, when a reply stops at the output limit, then the follow-up request carries the recorded reminder and the output equals the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/print/whitespace-block-beside-text.json`, when the recorded reply runs, then the requests and the output equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC2 Given `tests/fixtures/terminal/whitespace-block-beside-text-120x40.json` and `tests/fixtures/terminal/empty-after-tool-reopen-120x40.json`, when each recorded Turn runs, then the frames equal the recordings. Verify: a test at the interactive seam compares both fixtures.
+- [ ] AC3 Given `tests/fixtures/print/max-tokens-follow-up-lf.json`, when a reply stops at the output limit, then the follow-up request carries the recorded reminder and the output equals the recording. Verify: a test at the executable seam compares the fixture.
 - [ ] AC4 The reference's behaviour for `CLAUDE_CODE_MAX_OUTPUT_TOKENS` set to a value, to a value above the Model's limit and to an invalid value, with the output limit of the request and the message that names it is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC5 Given each recorded value of `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, then the request's output limit and the message equal the recording. Verify: a test at the executable seam compares the fixtures.
 - [ ] AC6 The ledger rows of R7 and R8 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
-The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr, the exit status and the requests the mock Provider received. The interactive rows are observed as follows. The interactive shell at AS2 of the root spec, on conhost (ADR 0001), observed through the screen frames and compared with the fixtures under `fixtures/terminal/`.
+The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr, the exit status and the requests the mock Provider received. The interactive rows are observed as follows. The interactive shell at AS2 of the root spec, on conhost (ADR 0001), observed through the screen frames and compared with the fixtures under `tests/fixtures/terminal/`.
 
 ## Scope
 
@@ -53,7 +53,7 @@ Out of scope: the stop reasons that need no follow-up, and the shape of the reco
 
 ## Hints (may be stale)
 
-The existing tests are `src/domain/turn.rs::a_first_reply_without_visible_text_is_followed_up_by_its_stop_reason` and `tests/stream_json.rs::a_reply_with_no_visible_output_is_followed_up_once`.
+The existing tests are `crates/ryuzi-engine/src/domain/turn.rs::a_first_reply_without_visible_text_is_followed_up_by_its_stop_reason` and `apps/cli/tests/stream_json.rs::a_reply_with_no_visible_output_is_followed_up_once`.
 
 ## Open questions
 

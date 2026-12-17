@@ -49,7 +49,7 @@ Out of scope: any change of the store's format (ADR 0010).
 
 ## Hints (may be stale)
 
-The store is `src/adapters/output/credentials.rs`.
+The store is `crates/ryuzi-engine/src/adapters/output/credentials.rs`.
 
 ## Open questions
 

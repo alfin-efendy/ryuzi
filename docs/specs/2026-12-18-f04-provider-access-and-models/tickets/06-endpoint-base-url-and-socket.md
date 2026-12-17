@@ -35,7 +35,7 @@ Produces (exact, because no other ticket builds on it):
 ## Acceptance criteria
 
 - [ ] AC1 Given a Unix socket variable and a recording listener on that socket, when a prompt is sent, then the request arrives on the socket as the reference's does. Verify: a test at the recording endpoint, after the reference's behaviour is recorded as a fixture by the measuring rules of `AGENTS.md`.
-- [ ] AC2 Given `fixtures/access/auth-status-connect-purpose.json`, when the account commands run, then the connection attempts and their purposes equal the recording. Verify: a test at the recording endpoint compares the fixture.
+- [ ] AC2 Given `tests/fixtures/access/auth-status-connect-purpose.json`, when the account commands run, then the connection attempts and their purposes equal the recording. Verify: a test at the recording endpoint compares the fixture.
 - [ ] AC3 The ledger row of R13 names the new tests as proof and has no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 - [ ] AC4 R57: Requests to the Provider follow the proxy variables (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` and their `CLAUDE_CODE_` forms), the extra CA certificates (`NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CLAUDE_CODE_CERT_STORE`), the client certificate for mTLS and the proxy authentication helper (`proxyAuthHelper`). Verify: a test at the family's acceptance seam compares a new recording of the reference, and the ledger row of R57 names that test as its proof.
 

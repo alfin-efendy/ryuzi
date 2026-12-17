@@ -16,7 +16,7 @@ Source: D30 in the wave 7 report. It amends [ADR 0031](0031-without-temp-or-tmp-
 
 ADR 0031 has Ryuzi use `SystemRoot`, else `windir`, plus `\temp` when neither TEMP nor TMP is set, and create no `ryuzi/` when neither of those is set either. It left to an owner edit whether Ryuzi follows the comparator once the CLI-arguments characterization measured that case.
 
-The CLI-arguments characterization's wave 7 fixture, [temporary root without TEMP or TMP](../../fixtures/print/temporary-root-without-temp-or-tmp.json) (evidence `09c4fbb8-7b62-4387-b3e0-884107ebd033`), measured five arrangements twice each, with `SystemRoot` and `windir` pointed into the run's own directories. Every case agrees with the static reading ADR 0031 cites. With neither `SystemRoot` nor `windir` set, the comparator uses the literal relative path `undefined\temp` of the working directory: it creates `undefined/`, `undefined/temp/` and `undefined/temp/claude/` in the workspace. The print-result ticket's wave 7 differential (`d4fb661c-0cc5-4c22-a7cc-e4520c67f8ff`) and parity check (`a4dd3062-908e-4752-aa4f-54f938542bc1`) compared Ryuzi with the five cases. Ryuzi follows ADR 0031's first two steps and, in that case, creates nothing (the temporary root fallback clearance of the print-result ticket).
+The CLI-arguments characterization's wave 7 fixture, [temporary root without TEMP or TMP](../../tests/fixtures/print/temporary-root-without-temp-or-tmp.json) (evidence `09c4fbb8-7b62-4387-b3e0-884107ebd033`), measured five arrangements twice each, with `SystemRoot` and `windir` pointed into the run's own directories. Every case agrees with the static reading ADR 0031 cites. With neither `SystemRoot` nor `windir` set, the comparator uses the literal relative path `undefined\temp` of the working directory: it creates `undefined/`, `undefined/temp/` and `undefined/temp/claude/` in the workspace. The print-result ticket's wave 7 differential (`d4fb661c-0cc5-4c22-a7cc-e4520c67f8ff`) and parity check (`a4dd3062-908e-4752-aa4f-54f938542bc1`) compared Ryuzi with the five cases. Ryuzi follows ADR 0031's first two steps and, in that case, creates nothing (the temporary root fallback clearance of the print-result ticket).
 
 ## Decision
 
@@ -33,7 +33,7 @@ None recorded.
 ## Consequences
 
 - ADR 0031's last bullet and its Consequences, and ADR 0019's owner edit and lookup bullet, cite the fixture and point here.
-- The print-result ticket's lookup already behaves this way (`src/adapters/output/temporary.rs`: no root, nothing created), so no code changes now. The first entry that needs a temporary file adds the line and a test for it.
+- The print-result ticket's lookup already behaves this way (`crates/ryuzi-engine/src/adapters/output/temporary.rs`: no root, nothing created), so no code changes now. The first entry that needs a temporary file adds the line and a test for it.
 - In comparisons, the comparator's `undefined/temp/claude/` in the workspace is this deliberate difference: Ryuzi's workspace stays empty.
 - The fixture's other effects of these arrangements are not decided here: the comparator's runtime refusal that names its runtime when `SystemRoot` is unset, and its `FailedToOpenSocket` attempts when `SystemRoot` names another directory. Ryuzi's own socket layer also fails in all five cases (os error 10106, `d4fb661c-…`), so its request fails with its Provider failure line. Those belong to the Anthropic-stream ticket and the Turn-bounds ticket.
 - Platforms other than Windows are outside this decision.

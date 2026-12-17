@@ -35,9 +35,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R8 holds in Ryuzi: Down selects the main conversation and then each background agent; Enter on an agent opens its view with its prompt and a `Message @<type>…` composer, and Up, Left and Escape return as recorded. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `fixtures/background/subagent-navigation-120x40.json`.
-- [ ] AC2 R9 holds in Ryuzi: Ctrl+O expands a background Agent call to its prompt and Model and a second Ctrl+O collapses it again. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `fixtures/background/subagent-detailed-transcript-120x40.json`.
-- [ ] AC3 R16 holds in Ryuzi: A sub-agent's tool calls are judged by the Session's permission rules and permission mode, in print mode and on the interactive screen. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `fixtures/background/subagent-bash-120x40.json`.
+- [ ] AC1 R8 holds in Ryuzi: Down selects the main conversation and then each background agent; Enter on an agent opens its view with its prompt and a `Message @<type>…` composer, and Up, Left and Escape return as recorded. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/subagent-navigation-120x40.json`.
+- [ ] AC2 R9 holds in Ryuzi: Ctrl+O expands a background Agent call to its prompt and Model and a second Ctrl+O collapses it again. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/subagent-detailed-transcript-120x40.json`.
+- [ ] AC3 R16 holds in Ryuzi: A sub-agent's tool calls are judged by the Session's permission rules and permission mode, in print mode and on the interactive screen. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/subagent-bash-120x40.json`.
 - [ ] AC4 The ledger rows of R8, R9, R16 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
@@ -52,7 +52,7 @@ Out of scope: the permission rules themselves (F09).
 
 ## Hints (may be stale)
 
-- Fixtures of these rows: `fixtures/background/subagent-navigation-120x40.json`, `fixtures/background/subagent-detailed-transcript-120x40.json`, `fixtures/background/subagent-bash-120x40.json`.
+- Fixtures of these rows: `tests/fixtures/background/subagent-navigation-120x40.json`, `tests/fixtures/background/subagent-detailed-transcript-120x40.json`, `tests/fixtures/background/subagent-bash-120x40.json`.
 - The items of these rows are listed in `research/surface.md` of the family folder.
 - Where Ryuzi puts worktrees and how its background service names processes, pipes and profile files is left to the builder: record the choice in an ADR (spec, "Left to the builder").
 

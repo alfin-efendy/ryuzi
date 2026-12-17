@@ -94,7 +94,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 Acceptance examples:
 
-- R1: Given a workspace `AGENTS.md`, a parent `AGENTS.md` and `~/.ryuzi/AGENTS.md`, when `ryuzi -p` sends its request, then the first user message starts with one reminder that lists the user file, the parent's and the workspace's in that order, as `fixtures/context/ancestor-local-user-print.json` records with the file names of ADR 0026.
+- R1: Given a workspace `AGENTS.md`, a parent `AGENTS.md` and `~/.ryuzi/AGENTS.md`, when `ryuzi -p` sends its request, then the first user message starts with one reminder that lists the user file, the parent's and the workspace's in that order, as `tests/fixtures/context/ancestor-local-user-print.json` records with the file names of ADR 0026.
 - R4: Given a project `AGENTS.md` that imports `../outside.md`, when the interactive shell starts in a trusted workspace, then the external-imports dialog shows with No focused, and Esc writes approval false and warning true into the project's entry.
 - R13: Given `--system-prompt-file p.txt` holding `FILE\n` and `--system-prompt OPT`, when the request is sent, then the third system block is `FILE`, a blank line and `OPT`.
 - R15: Given `--system-prompt-file missing.txt`, when it runs, then stderr is `Error: System prompt file not found: missing.txt` with the reference's path form, the exit status is 1, and no request is sent.
@@ -113,7 +113,7 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 43 capabilities over F07 and F09 (notes in the run's research folder of the main checkout, `ref-f07-f09.md` and its detail file). For F07:
 
-- The instruction walk, the rules folder, imports, the external-imports approval, the child folder's file after a `Read`, the two instruction switches under Ryuzi's names, the environment message, the git context reminder, the system field and its four options, the reminders of each prompt source, mention attachments, cache markers, `/context` and `/compact` are built and pinned by `tests/context.rs`, `tests/terminal_context.rs`, `tests/terminal_compaction.rs` and `tests/terminal_discovery.rs`.
+- The instruction walk, the rules folder, imports, the external-imports approval, the child folder's file after a `Read`, the two instruction switches under Ryuzi's names, the environment message, the git context reminder, the system field and its four options, the reminders of each prompt source, mention attachments, cache markers, `/context` and `/compact` are built and pinned by `apps/cli/tests/context.rs`, `apps/cli/tests/terminal_context.rs`, `apps/cli/tests/terminal_compaction.rs` and `apps/cli/tests/terminal_discovery.rs`.
 - `/memory` is a read-only viewer under ADR 0055: no editing, no auto-memory switch and no folder opener.
 - Ryuzi has no automatic compaction (ADR 0055 reserves no compaction buffer in `/context`, but does not rule automatic compaction out), no auto memory (ADR 0055: "No editing, folder opening or automatic memory service is offered"), no `/init` run (the command is listed, and its run does nothing), no prompt caching switch and no prompt cache lifetime setting. `--exclude-dynamic-system-prompt-sections`, `--system-prompt-snapshot`, `--autocompact`, `--append-subagent-system-prompt` and `--instruction-dirs` are parsed or shown in help only.
 - The settings keys of this family (`claudeMdExcludes`, `claudeMd`, `includeGitInstructions`, `autoCompactEnabled`, `autoMemoryEnabled` and the others of the surface list) are in Ryuzi's key-order list only, with no behaviour.
@@ -125,7 +125,7 @@ The survey of 2026-12-17 traced 43 capabilities over F07 and F09 (notes in the r
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The file names of the reference map to Ryuzi's names by ADR 0026: `CLAUDE.md` to `AGENTS.md`, `.claude/CLAUDE.md` to `.ryuzi/AGENTS.md`, `CLAUDE.local.md` to `AGENTS.local.md`, `.claude/rules/` to `.ryuzi/rules/`, the profile's `CLAUDE.md` to `~/.ryuzi/AGENTS.md`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS` to `RYUZI_DISABLE_AGENTS_MDS` and `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` to `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD`. The approval flags map by ADR 0043 to `hasAgentsMdExternalIncludesApproved` and `hasAgentsMdExternalIncludesWarningShown`.
-- The import depth is 4: the file at depth 5 is not loaded (`fixtures/context/imports-and-rules-print.json`).
+- The import depth is 4: the file at depth 5 is not loaded (`tests/fixtures/context/imports-and-rules-print.json`).
 - The system field has 3 blocks: no cache marker on the first, an ephemeral marker on the second and the third (ADR 0044).
 
 ## Approaches considered
@@ -161,7 +161,7 @@ The survey of 2026-12-17 traced 43 capabilities over F07 and F09 (notes in the r
 ## Testing decisions
 
 - The seams are AS1 and AS3 of the root spec: the executable with argv, pipes and a fresh profile, observed through the request that the mock Provider records. The Memory panel, `/context`, `/compact`, the external-imports dialog and the `Loaded` row are observed at AS2 on conhost (ADR 0001).
-- The requests are compared with the fixtures under `fixtures/context/`, after the file name substitutions of ADR 0026 and with the prose of each block left out (ADR 0025).
+- The requests are compared with the fixtures under `tests/fixtures/context/`, after the file name substitutions of ADR 0026 and with the prose of each block left out (ADR 0025).
 - This spec itself is checked by `spec.mjs check`, `make docs-check` and the verification sample.
 
 ## Rollout

@@ -14,13 +14,13 @@
 
 Source: D22 in the wave 5 report. It corrects the temporary-directory mapping of [ADR 0004](0004-own-profile-and-environment-namespace.md).
 
-ADR 0004 maps both `CLAUDE_CODE_TMPDIR` and `CLAUDE_TMPDIR` to `RYUZI_TMPDIR`, from static reading. [ADR 0019](0019-leave-at-most-an-empty-ryuzi-temporary-directory.md) makes `RYUZI_TMPDIR` replace the temporary directory root. The CLI-arguments characterization's [temporary-directory order](../../fixtures/print/temporary-directory-order.json) (evidence `6452795d-8e60-4163-ac56-e7107315e2ec`) then set each variable with TEMP and TMP pointing at other directories:
+ADR 0004 maps both `CLAUDE_CODE_TMPDIR` and `CLAUDE_TMPDIR` to `RYUZI_TMPDIR`, from static reading. [ADR 0019](0019-leave-at-most-an-empty-ryuzi-temporary-directory.md) makes `RYUZI_TMPDIR` replace the temporary directory root. The CLI-arguments characterization's [temporary-directory order](../../tests/fixtures/print/temporary-directory-order.json) (evidence `6452795d-8e60-4163-ac56-e7107315e2ec`) then set each variable with TEMP and TMP pointing at other directories:
 
 - With `CLAUDE_CODE_TMPDIR` set, `claude/` is created directly under it, and TEMP and TMP stay empty.
 - With `CLAUDE_TMPDIR` set, `claude/` stays under TEMP, and the `CLAUDE_TMPDIR` directory stays empty.
 - With both set, `claude/` goes under `CLAUDE_CODE_TMPDIR`, and the `CLAUDE_TMPDIR` directory stays empty.
 
-By static reading, `CLAUDE_TMPDIR` reaches only the environment of the comparator's shell commands. The sandbox sets a sandboxed command's `TMPDIR` from `CLAUDE_CODE_TMPDIR`, else `CLAUDE_TMPDIR`, else `/tmp/claude`, and the shell tool sets `CLAUDE_TMPDIR` for the commands it runs when it is not already set. The print-result ticket reads only `RYUZI_TMPDIR` for the root (`src/adapters/output/temporary.rs`), which matches the fixture.
+By static reading, `CLAUDE_TMPDIR` reaches only the environment of the comparator's shell commands. The sandbox sets a sandboxed command's `TMPDIR` from `CLAUDE_CODE_TMPDIR`, else `CLAUDE_TMPDIR`, else `/tmp/claude`, and the shell tool sets `CLAUDE_TMPDIR` for the commands it runs when it is not already set. The print-result ticket reads only `RYUZI_TMPDIR` for the root (`crates/ryuzi-engine/src/adapters/output/temporary.rs`), which matches the fixture.
 
 ## Decision
 

@@ -14,7 +14,7 @@
 
 Source: D42 in the wave 8 report.
 
-The workspace-context characterization's [system prompt options](../../fixtures/context/system-prompt-options-print.json) (evidence `1ca9249a-c38f-4cc4-bb57-7115dfd1577a`) and [prompt sources](../../fixtures/context/prompt-sources-print.json) record the comparator's `system` field in print mode. It has three blocks, the same in every prompt form:
+The workspace-context characterization's [system prompt options](../../tests/fixtures/context/system-prompt-options-print.json) (evidence `1ca9249a-c38f-4cc4-bb57-7115dfd1577a`) and [prompt sources](../../tests/fixtures/context/prompt-sources-print.json) record the comparator's `system` field in print mode. It has three blocks, the same in every prompt form:
 
 - `system[0]`: a billing header line, `x-anthropic-billing-header: cc_version={version}; cc_entrypoint=sdk-cli;`, with no `cache_control`.
 - `system[1]`: a one-line identity text with `cache_control` ephemeral. It is 62 characters without an append option. With `--append-system-prompt` or `--append-system-prompt-file` it switches to a longer line of 94 characters.

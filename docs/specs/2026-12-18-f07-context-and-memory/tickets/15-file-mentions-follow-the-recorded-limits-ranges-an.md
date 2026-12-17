@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/context/file-mentions-more-print.json`, when each recorded mention runs, then the byte and token limits cut the attachment as recorded. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/context/file-mentions-more-print.json`, when each recorded mention runs, then the byte and token limits cut the attachment as recorded. Verify: a test at the executable seam compares the fixture.
 - [ ] AC2 Given the same fixture, when a mention carries a line range, a quoted path, a folder or several mentions, then the attachments equal the recording. Verify: the same test.
 - [ ] AC3 Given the same fixture, when the Session continues with `-c`, then the attachments replay as recorded. Verify: the same test.
 - [ ] AC4 The ledger row of R25 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
@@ -51,7 +51,7 @@ Out of scope: the mention selector (F03).
 
 ## Hints (may be stale)
 
-The existing tests are in `tests/context.rs` and `tests/terminal_discovery.rs`.
+The existing tests are in `apps/cli/tests/context.rs` and `apps/cli/tests/terminal_discovery.rs`.
 
 ## Open questions
 

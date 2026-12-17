@@ -46,7 +46,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: effort/option-and-cap.
-Touches shared: the effort clamp (`src/adapters/output/catalog.rs`) and the settings reader (key reads).
+Touches shared: the effort clamp (`crates/ryuzi-engine/src/adapters/output/catalog.rs`) and the settings reader (key reads).
 Out of scope: the saved effort per Model (20).
 
 ## Open questions

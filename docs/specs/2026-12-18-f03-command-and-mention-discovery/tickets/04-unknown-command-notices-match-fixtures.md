@@ -34,8 +34,8 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/discovery/slash-args-masking-and-history-120x40.json`, when replayed, then the notices, the masked arguments and the history line equal the recording. Verify: a test at the terminal seam compares the fixture.
-- [ ] AC2 Given `fixtures/discovery/notice-exact-wrap-120x40.json`, when replayed, then the notice rows wrap exactly as recorded. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/discovery/slash-args-masking-and-history-120x40.json`, when replayed, then the notices, the masked arguments and the history line equal the recording. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC2 Given `tests/fixtures/discovery/notice-exact-wrap-120x40.json`, when replayed, then the notice rows wrap exactly as recorded. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC3 The ledger row of R7 has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -45,12 +45,12 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: discovery/unknown-command.
-Touches shared: the test harness of `tests/terminal_discovery.rs` (new cases).
+Touches shared: the test harness of `apps/cli/tests/terminal_discovery.rs` (new cases).
 Out of scope: the lone `/` row (R8, delivered) and hidden commands (R9, delivered).
 
 ## Hints (may be stale)
 
-The masking is `src/domain/secret.rs`.
+The masking is `crates/ryuzi-engine/src/domain/secret.rs`.
 
 ## Open questions
 

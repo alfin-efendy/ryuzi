@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `claudeMd` is set in the managed settings and in a user settings file, in print mode, then the observations are recorded in a new fixture. Verify: the new fixture fixtures/context/managed-claude-md-print.json exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `claudeMd` is set in the managed settings and in a user settings file, in print mode, then the observations are recorded in a new fixture. Verify: the new fixture tests/fixtures/context/managed-claude-md-print.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same cases, then the managed text is in the request in the recorded place and the text from the user file is not. Verify: a test at the executable seam compares the fixture.
 - [ ] AC3 The ledger row of R9 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

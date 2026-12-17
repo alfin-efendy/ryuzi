@@ -34,7 +34,7 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for R40 is recorded as a fixture under `fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for R40 is recorded as a fixture under `tests/fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 R40: The screen-reader mode (F01's `--ax-screen-reader` root option) and the accessibility variables draw screen-reader output (flat text, no decorative borders or animations, the native cursor) and time its announcements. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC3 The ledger row of R40 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

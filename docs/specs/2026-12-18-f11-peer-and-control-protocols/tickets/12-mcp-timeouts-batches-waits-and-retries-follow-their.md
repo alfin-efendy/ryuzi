@@ -23,7 +23,7 @@ Connecting, waiting and calling follow the timeout, batch, wait-before-input, re
 
 ## Why
 
-`fixtures/protocols/mcp-http-refused-retries-print.json` is compared by no test, and Ryuzi reads none of the timeout, batch, wait and discovery-cache variables. Spec: f11-peer-and-control-protocols R12.
+`tests/fixtures/protocols/mcp-http-refused-retries-print.json` is compared by no test, and Ryuzi reads none of the timeout, batch, wait and discovery-cache variables. Spec: f11-peer-and-control-protocols R12.
 
 ## Interfaces
 
@@ -34,9 +34,9 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a refused connection, then the retries follow the schedule of `fixtures/protocols/mcp-http-refused-retries-print.json`. Verify: a test at AS5 compares the fixture.
+- [ ] AC1 Given a refused connection, then the retries follow the schedule of `tests/fixtures/protocols/mcp-http-refused-retries-print.json`. Verify: a test at AS5 compares the fixture.
 - [ ] AC2 Given each of the timeout, batch, wait-before-input and discovery-cache variables that the register row of R12 names, then it changes the behaviour as the reference does. Verify: a test at AS5 for each variable.
-- [ ] AC3 Given a server that never answers, then the call ends at its timeout and is cancelled in the same session, as `tests/mcp_http.rs::timeout_cancels_in_the_same_session` pins. Verify: `cargo test --test mcp_http` passes.
+- [ ] AC3 Given a server that never answers, then the call ends at its timeout and is cancelled in the same session, as `apps/cli/tests/mcp_http.rs::timeout_cancels_in_the_same_session` pins. Verify: `cargo test --test mcp_http` passes.
 - [ ] AC4 The ledger row of R12 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

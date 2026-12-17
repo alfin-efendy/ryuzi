@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-A bearer token from the environment and a key from an `apiKeyHelper` script authenticate the Provider requests, and `auth status` names their source, never the credential. Demo path: set the token variable, run `ryuzi auth status`, and compare the output with `fixtures/access/auth-token-and-key-helper.json`.
+A bearer token from the environment and a key from an `apiKeyHelper` script authenticate the Provider requests, and `auth status` names their source, never the credential. Demo path: set the token variable, run `ryuzi auth status`, and compare the output with `tests/fixtures/access/auth-token-and-key-helper.json`.
 
 ## Why
 
@@ -30,7 +30,7 @@ Row R10 is measured: the fixture records both credentials, and Ryuzi reads neith
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
 Produces (exact, because another ticket builds on it):
-- The source name that `auth status` reports for a bearer token or an `apiKeyHelper` key, as `fixtures/access/auth-token-and-key-helper.json` records it
+- The source name that `auth status` reports for a bearer token or an `apiKeyHelper` key, as `tests/fixtures/access/auth-token-and-key-helper.json` records it
 
 ## Acceptance criteria
 
@@ -46,7 +46,7 @@ The recording Provider endpoints at AS3 of the root spec: the destination, the h
 ## Scope
 
 Owns: access/token-and-helper.
-Touches shared: the credential chain (`src/application/chat`, one new source).
+Touches shared: the credential chain (`crates/ryuzi-engine/src/application/chat`, one new source).
 Out of scope: the OAuth token variables and federation (05) and the cloud platforms (10).
 
 ## Open questions

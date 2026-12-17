@@ -34,7 +34,7 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for R35, R37, R38 is recorded as a fixture under `fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for R35, R37, R38 is recorded as a fixture under `tests/fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 R35: A desktop notification or a bell is sent through the channel `preferredNotifChannel` names (iTerm2, iTerm2 with bell, kitty, ghostty, the terminal bell or none). Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC3 R37: `companyAnnouncements` shows one of its announcements at startup. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC4 R38: `breakReminder` and `quietHours` show their nudges after sustained use and inside the quiet-hours window. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.

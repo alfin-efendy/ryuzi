@@ -34,7 +34,7 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for R50 is recorded as a fixture under `fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for R50 is recorded as a fixture under `tests/fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 R50: `editorMode` `vim` turns on Vim editing of the draft (NORMAL, INSERT and VISUAL modes, motions, operators and the mode indicator), with the INSERT-mode remaps of `vimInsertModeRemaps`. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC3 The ledger row of R50 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

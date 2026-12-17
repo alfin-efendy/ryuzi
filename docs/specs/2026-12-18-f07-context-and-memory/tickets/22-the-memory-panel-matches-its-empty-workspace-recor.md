@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/context/memory-panel-empty-120x40.json`, when `/memory` opens in the recorded empty workspace, then the panel equals the recording except for the rows that ADR 0055 omits. Verify: a test at the shell seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/context/memory-panel-empty-120x40.json`, when `/memory` opens in the recorded empty workspace, then the panel equals the recording except for the rows that ADR 0055 omits. Verify: a test at the shell seam compares the fixture.
 - [ ] AC2 The ledger row of R32 in `ledger.md` has the state `delivered` with the new test as proof and a gap that names only the auto-memory switch and the folder row, which ADR 0055 omits until 30 builds them. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -49,7 +49,7 @@ Out of scope: the auto-memory switch and the folder row (30), and editing a file
 
 ## Hints (may be stale)
 
-The existing tests are in `tests/terminal_compaction.rs`.
+The existing tests are in `apps/cli/tests/terminal_compaction.rs`.
 
 ## Open questions
 

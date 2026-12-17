@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/context/message-cache-marker-print.json`, when a tool loop runs, then the marker of each request is in the recorded block. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/context/message-cache-marker-print.json`, when a tool loop runs, then the marker of each request is in the recorded block. Verify: a test at the executable seam compares the fixture.
 - [ ] AC2 Given the same fixture, when a stream-json record has empty content, then the block reads `(no content)` and carries the marker as recorded. Verify: the same test.
 - [ ] AC3 Given the same fixture, when each of the two recorded switches is set, then the marker moves as recorded. Verify: the same test.
 - [ ] AC4 The ledger row of R28 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
@@ -51,7 +51,7 @@ Out of scope: removing the markers (19).
 
 ## Hints (may be stale)
 
-The existing test is `tests/context.rs::cache_markers_and_fork_history_survive_resume_fork_and_continue`.
+The existing test is `apps/cli/tests/context.rs::cache_markers_and_fork_history_survive_resume_fork_and_continue`.
 
 ## Open questions
 

@@ -35,8 +35,8 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R12 holds in Ryuzi: A sub-agent's Model and effort come from the call's `model` and `effort`, the agent definition, or the sub-agent variables (`CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS`, `CLAUDE_CODE_SUBAGENT_EFFORT`), in the recorded order. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `fixtures/background/` that this ticket adds.
-- [ ] AC2 R24 holds in Ryuzi: `CLAUDE_CODE_SUBAGENT_CONFIG_WARNING` and `CLAUDE_CODE_SUBAGENT_HISTORY` change the warning about a sub-agent's configuration and the history a sub-agent receives. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `fixtures/background/` that this ticket adds.
+- [ ] AC1 R12 holds in Ryuzi: A sub-agent's Model and effort come from the call's `model` and `effort`, the agent definition, or the sub-agent variables (`CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS`, `CLAUDE_CODE_SUBAGENT_EFFORT`), in the recorded order. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
+- [ ] AC2 R24 holds in Ryuzi: `CLAUDE_CODE_SUBAGENT_CONFIG_WARNING` and `CLAUDE_CODE_SUBAGENT_HISTORY` change the warning about a sub-agent's configuration and the history a sub-agent receives. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
 - [ ] AC3 The ledger rows of R12, R24 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam

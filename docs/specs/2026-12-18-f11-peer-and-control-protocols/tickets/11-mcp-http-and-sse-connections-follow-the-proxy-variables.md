@@ -35,9 +35,9 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `HTTP_PROXY` and a server URL, then the request goes through the proxy, and a host in `NO_PROXY` does not, as `fixtures/protocols/mcp-http-proxy-print.json` records. Verify: a test at AS5 compares the fixture.
-- [ ] AC2 Given a proxy that answers 403 to `CONNECT`, then the server is shown as failed as `fixtures/protocols/mcp-https-connect-403-print.json` records. Verify: a test at AS5 compares the fixture.
-- [ ] AC3 Given a proxy that answers 407, then the connection ends as `fixtures/protocols/mcp-http-proxy-407-print.json` records. Verify: a test at AS5 compares the fixture.
+- [ ] AC1 Given `HTTP_PROXY` and a server URL, then the request goes through the proxy, and a host in `NO_PROXY` does not, as `tests/fixtures/protocols/mcp-http-proxy-print.json` records. Verify: a test at AS5 compares the fixture.
+- [ ] AC2 Given a proxy that answers 403 to `CONNECT`, then the server is shown as failed as `tests/fixtures/protocols/mcp-https-connect-403-print.json` records. Verify: a test at AS5 compares the fixture.
+- [ ] AC3 Given a proxy that answers 407, then the connection ends as `tests/fixtures/protocols/mcp-http-proxy-407-print.json` records. Verify: a test at AS5 compares the fixture.
 - [ ] AC4 The ledger row of R11 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

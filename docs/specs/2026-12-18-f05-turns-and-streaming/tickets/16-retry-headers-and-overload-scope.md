@@ -30,13 +30,13 @@ Three fixtures are compared by no test, and one records four 529s retried on a M
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
 Produces (exact, because 20 and 23 builds on it):
-- `the consecutive-overload rule`: the Models it covers, as `fixtures/print/non-opus-overload.json` records
+- `the consecutive-overload rule`: the Models it covers, as `tests/fixtures/print/non-opus-overload.json` records
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/print/x-should-retry-true-529.json`, when a 529 carries `x-should-retry: true`, then the waits and the number of requests equal the recording. Verify: a test at the executable seam compares the fixture.
-- [ ] AC2 Given `fixtures/print/retry-after-http-date-529-500.json`, when a 529 or a 500 carries an HTTP-date `retry-after`, then the waits equal the recording. Verify: a test at the executable seam compares the fixture.
-- [ ] AC3 Given `fixtures/print/non-opus-overload.json`, when four 529s answer on a Model the rule does not cover, then four retries follow and the output and exit status equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/print/x-should-retry-true-529.json`, when a 529 carries `x-should-retry: true`, then the waits and the number of requests equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC2 Given `tests/fixtures/print/retry-after-http-date-529-500.json`, when a 529 or a 500 carries an HTTP-date `retry-after`, then the waits equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC3 Given `tests/fixtures/print/non-opus-overload.json`, when four 529s answer on a Model the rule does not cover, then four retries follow and the output and exit status equal the recording. Verify: a test at the executable seam compares the fixture.
 - [ ] AC4 The ledger rows of R23 and R24 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -46,12 +46,12 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 ## Scope
 
 Owns: turn/retry-headers.
-Touches shared: `src/domain/retry.rs` (the wait and the overload count).
+Touches shared: `crates/ryuzi-engine/src/domain/retry.rs` (the wait and the overload count).
 Out of scope: the fallback Model after the third overload (23).
 
 ## Hints (may be stale)
 
-The existing tests are in `tests/stream_json.rs` and `src/domain/retry.rs`.
+The existing tests are in `apps/cli/tests/stream_json.rs` and `crates/ryuzi-engine/src/domain/retry.rs`.
 
 ## Open questions
 

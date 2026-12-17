@@ -91,11 +91,11 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 Acceptance examples:
 
-- R3: Given a trusted workspace whose user, project and local files each set `model`, when `ryuzi -p` runs, then the local file's Model is sent, as `fixtures/settings/model-precedence-print.json` records.
-- R9: Given a project file whose `permissions.allow` is a string, when a print run starts, then nothing from that file applies, its `env` included, and the user file still applies, as `fixtures/settings/settings-schema-errors-print.json` records.
+- R3: Given a trusted workspace whose user, project and local files each set `model`, when `ryuzi -p` runs, then the local file's Model is sent, as `tests/fixtures/settings/model-precedence-print.json` records.
+- R9: Given a project file whose `permissions.allow` is a string, when a print run starts, then nothing from that file applies, its `env` included, and the user file still applies, as `tests/fixtures/settings/settings-schema-errors-print.json` records.
 - R15: Given a user allow rule and a project ask rule for the same Bash call, when a print run calls Bash, then the call is denied with `Claude requested permissions to use Bash, but you haven't granted it yet.` and the exit status is 0.
 - R33: Given a fresh profile and an untrusted folder, when the shell starts and No is chosen, then the process exits, the profile records nothing and no request was sent.
-- R36: Given an untrusted workspace whose project file holds one allow rule, when a print run ends with a text-only reply, then stderr holds `Ignoring 1 permissions.allow entry …`, as `fixtures/settings/untrusted-project-values.json` records.
+- R36: Given an untrusted workspace whose project file holds one allow rule, when a print run ends with a text-only reply, then stderr holds `Ignoring 1 permissions.allow entry …`, as `tests/fixtures/settings/untrusted-project-values.json` records.
 - R42: Given `--add-dir` naming a folder and a user file naming another, when a print run reads a file in each, then both reads run without asking.
 
 Notes on the rows:
@@ -111,7 +111,7 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 43 capabilities over F07 and F09 (notes in the run's research folder of the main checkout, `ref-f07-f09.md` and its detail file). For F09:
 
-- The three file sources, their precedence for `model`, `env` and the permission rules, the trust dialog and its scope, concurrent trust grants and the print-mode untrusted notices are delivered and pinned by `tests/print.rs`, `tests/terminal_shell.rs` and `tests/tool_loop.rs`.
+- The three file sources, their precedence for `model`, `env` and the permission rules, the trust dialog and its scope, concurrent trust grants and the print-mode untrusted notices are delivered and pinned by `apps/cli/tests/print.rs`, `apps/cli/tests/terminal_shell.rs` and `apps/cli/tests/tool_loop.rs`.
 - The permission rule forms, `--allowedTools`, `--disallowedTools`, `--add-dir` and `permissions.additionalDirectories` are delivered for the measured print cases. The `/permissions` panel and `/add-dir` are built, and several of their later fixtures are compared by no test.
 - An invalid file is skipped, and the Settings Error dialog works, but print mode writes no notice for a skipped file.
 - `--settings` is accepted only to turn bypass mode off. `--setting-sources`, `--safe-mode` and `--restricted` are shown in help only. File-based managed settings, policy helpers and the source locks are not built, and `/config` does not run.
@@ -160,7 +160,7 @@ The survey of 2026-12-17 traced 43 capabilities over F07 and F09 (notes in the r
 ## Testing decisions
 
 - The seams are AS1 (print runs with pipes and a fresh profile: stderr notices, exit status, requests and settings files) and AS2 on conhost (the trust dialog, the Settings Error dialog, `/permissions` and `/add-dir`), as the root spec defines them.
-- Rule decisions are compared at AS1 with the mock Provider queuing tool calls, against the fixtures under `fixtures/settings/`.
+- Rule decisions are compared at AS1 with the mock Provider queuing tool calls, against the fixtures under `tests/fixtures/settings/`.
 - Trust records and settings writes are compared at AS4 in a temporary profile and workspace.
 - This spec itself is checked by `spec.mjs check`, `make docs-check` and the verification sample.
 

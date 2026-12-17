@@ -28,7 +28,7 @@ Row R42 is partial: nothing records the reference's `modelPricing`, and Ryuzi ap
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The cost lines of the Usage tab, as `fixtures/settings/status-config-and-cost-120x40.json` records them (from 25)
+- The cost lines of the Usage tab, as `tests/fixtures/settings/status-config-and-cost-120x40.json` records them (from 25)
 Produces (exact, because no other ticket builds on it):
 - Nothing that another ticket builds on.
 
@@ -45,7 +45,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: usage/model-pricing.
-Touches shared: the pricing table used by the budget (`src/adapters/output`).
+Touches shared: the pricing table used by the budget (`crates/ryuzi-engine/src/adapters/output`).
 Out of scope: the budget itself (F05).
 
 ## Open questions

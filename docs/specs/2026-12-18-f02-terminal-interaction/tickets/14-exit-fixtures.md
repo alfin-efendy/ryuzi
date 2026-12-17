@@ -23,7 +23,7 @@ Ctrl+C or Ctrl+D pressed twice within the window exits, the first press shows `P
 
 ## Why
 
-R59 is partial: `fixtures/terminal/ctrlc-window-120x40.json` and `fixtures/terminal/esc-window-ctrlc-classic-120x40.json` are compared by no test. R61 is partial: `fixtures/terminal/boot-check-classic-settings.json` and `fixtures/terminal/forced-kill-mid-frame.json` are compared by no test. Spec: f02-terminal-interaction R59, R61.
+R59 is partial: `tests/fixtures/terminal/ctrlc-window-120x40.json` and `tests/fixtures/terminal/esc-window-ctrlc-classic-120x40.json` are compared by no test. R61 is partial: `tests/fixtures/terminal/boot-check-classic-settings.json` and `tests/fixtures/terminal/forced-kill-mid-frame.json` are compared by no test. Spec: f02-terminal-interaction R59, R61.
 
 ## Interfaces
 

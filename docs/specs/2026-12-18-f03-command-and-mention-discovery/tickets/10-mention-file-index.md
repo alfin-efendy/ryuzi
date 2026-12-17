@@ -34,7 +34,7 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for `.ignore`, `.rgignore`, `respectGitignore: false` and a submodule, in a git repository and outside it is recorded or confirmed in new fixtures under `fixtures/discovery/`, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for `.ignore`, `.rgignore`, `respectGitignore: false` and a submodule, in a git repository and outside it is recorded or confirmed in new fixtures under `tests/fixtures/discovery/`, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a name in `.ignore` or `.rgignore`, when `@` lists the index, then the name is left out as recorded. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC3 Given `respectGitignore: false`, then ignored files are offered as recorded. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC4 Given a repository with a submodule, then the index lists it as recorded. Verify: a test at the terminal seam compares the fixture.

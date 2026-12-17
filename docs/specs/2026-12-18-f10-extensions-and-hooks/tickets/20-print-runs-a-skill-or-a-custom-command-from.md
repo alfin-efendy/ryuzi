@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/extensions/slash-skill-and-command-print.json`, when `-p "/<name> <arguments>"` runs, then the request carries the skill or command with its placeholders replaced, as recorded. Verify: a test at AS1 compares that fixture.
+- [ ] AC1 Given `tests/fixtures/extensions/slash-skill-and-command-print.json`, when `-p "/<name> <arguments>"` runs, then the request carries the skill or command with its placeholders replaced, as recorded. Verify: a test at AS1 compares that fixture.
 - [ ] AC2 Given a command with `allowed-tools` and `model` in its front matter, then both act on the run as recorded. Verify: a test at AS1.
 - [ ] AC3 The ledger rows of R34, R45 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

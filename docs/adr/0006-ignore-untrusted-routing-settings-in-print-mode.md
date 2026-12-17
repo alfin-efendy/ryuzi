@@ -12,7 +12,7 @@
 
 ## Context
 
-In a workspace that was never trusted, the comparator's print mode applies the project's `model` and `env` and ignores only its `permissions.allow`, with a one-line stderr notice. Interactive mode sends nothing before the trust decision ([project values before trust](../../fixtures/settings/untrusted-project-values.json)). The measured project set a same-Provider model and `ANTHROPIC_CUSTOM_HEADERS`.
+In a workspace that was never trusted, the comparator's print mode applies the project's `model` and `env` and ignores only its `permissions.allow`, with a one-line stderr notice. Interactive mode sends nothing before the trust decision ([project values before trust](../../tests/fixtures/settings/untrusted-project-values.json)). The measured project set a same-Provider model and `ANTHROPIC_CUSTOM_HEADERS`.
 
 ## Decision
 

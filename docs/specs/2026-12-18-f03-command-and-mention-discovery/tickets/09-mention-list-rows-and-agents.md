@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The @ list shows files and agents with the recorded description columns, and agents in the recorded order, project winning a clash. Demo path: type `@` and `@al` in a git folder and compare with the recorded lists of `tests/terminal_discovery.rs`, such as `fixtures/discovery/mention-list-80x24.json`.
+The @ list shows files and agents with the recorded description columns, and agents in the recorded order, project winning a clash. Demo path: type `@` and `@al` in a git folder and compare with the recorded lists of `apps/cli/tests/terminal_discovery.rs`, such as `tests/fixtures/discovery/mention-list-80x24.json`.
 
 ## Why
 
@@ -34,8 +34,8 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the recorded @ lists of `tests/terminal_discovery.rs`, when replayed in a test root with any letters, then the rows equal the recordings. Verify: a test at the terminal seam, run with two differently named test roots.
-- [ ] AC2 Given `fixtures/discovery/descriptions-wide-120x40.json`, when replayed, then the agent descriptions are cut to 60 cells as recorded. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC1 Given the recorded @ lists of `apps/cli/tests/terminal_discovery.rs`, when replayed in a test root with any letters, then the rows equal the recordings. Verify: a test at the terminal seam, run with two differently named test roots.
+- [ ] AC2 Given `tests/fixtures/discovery/descriptions-wide-120x40.json`, when replayed, then the agent descriptions are cut to 60 cells as recorded. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC3 Given the recorded lists with the built-in and plugin agent rows, when Ryuzi lists the agents, then the rows equal the recordings once F12 supplies the built-in agents. Verify: a test at the terminal seam compares the fixture; until then the test names the missing rows.
 - [ ] AC4 The ledger rows of R20 and R25 name the new tests as proof, and their gaps say only what waits for F12. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
@@ -46,12 +46,12 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: discovery/mention-list.
-Touches shared: the test harness of `tests/terminal_discovery.rs` (new cases).
+Touches shared: the test harness of `apps/cli/tests/terminal_discovery.rs` (new cases).
 Out of scope: the built-in agents (F12), tool server resources (14).
 
 ## Hints (may be stale)
 
-The merge of paths and agents is `src/domain/mention.rs`.
+The merge of paths and agents is `crates/ryuzi-engine/src/domain/mention.rs`.
 
 ## Open questions
 

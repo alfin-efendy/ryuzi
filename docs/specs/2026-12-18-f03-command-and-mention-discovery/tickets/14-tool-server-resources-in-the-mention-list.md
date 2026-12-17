@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-An approved tool server's resources appear in the @ list as `◇ <server>:<uri>`, its resource templates at the first `@`, a chosen one is inserted as `@<server>:<uri> `, and nothing is read before submit. Demo path: connect the mock tool server and compare the list with `fixtures/discovery/agent-and-resource-mentions-120x40.json`.
+An approved tool server's resources appear in the @ list as `◇ <server>:<uri>`, its resource templates at the first `@`, a chosen one is inserted as `@<server>:<uri> `, and nothing is read before submit. Demo path: connect the mock tool server and compare the list with `tests/fixtures/discovery/agent-and-resource-mentions-120x40.json`.
 
 ## Why
 
@@ -34,7 +34,7 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/discovery/agent-and-resource-mentions-120x40.json` and a mock tool server with resources, when `@` is typed, then the resource and template rows equal the recording. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/discovery/agent-and-resource-mentions-120x40.json` and a mock tool server with resources, when `@` is typed, then the resource and template rows equal the recording. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC2 Given a resource row is chosen, then the draft holds `@<server>:<uri>` and one space. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC3 Given the list is open, then the mock tool server records no `resources/read` call before submit. Verify: a test at the terminal seam reads the server's call log.
 - [ ] AC4 The ledger row of R26 has the state `delivered` with the new tests as proof and no gap, and the gap of R24 about resources is gone. Verify: `make docs-check` prints no failure for the family folder's ledger.

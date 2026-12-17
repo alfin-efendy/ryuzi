@@ -72,7 +72,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 Acceptance examples:
 
-- R1: Given an empty composer at 120x40 with built-in commands only, when `/` is typed, then the menu opens in five rows above the composer with the first entry selected, as `fixtures/discovery/slash-menu-120x40.json` records, and no request is sent.
+- R1: Given an empty composer at 120x40 with built-in commands only, when `/` is typed, then the menu opens in five rows above the composer with the first entry selected, as `tests/fixtures/discovery/slash-menu-120x40.json` records, and no request is sent.
 - R5: Given an empty composer, when `/qui` is typed, then the entry shows as `/exit (quit)`, and Tab writes `/quit `.
 - R7: Given `/hepl` submitted, when Enter is pressed, then the transcript shows `Unknown command: /hepl. Did you mean /help?`, and no Turn starts.
 - R8: Given a lone `/` submitted, when Enter is pressed, then the row `Commands are in the form /command [args]` is added and the mock Provider receives no request (ADR 0007).
@@ -91,8 +91,8 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the run's research folder of the main checkout, `ref-f02-f03.md` and its detail file). For F03, on the branch docs/rewrite-specs:
 
-- The menu, the filter, Tab, aliases, the unknown and hidden command notices, `--disable-slash-commands` and the @ list are built and compared at AS2 in `tests/terminal_discovery.rs`, with unit tests in `src/domain/command.rs`, `src/domain/mention.rs`, `src/adapters/input/tui/menu.rs` and `src/adapters/input/tui/composer.rs`.
-- Many wave 8 and wave 9 fixtures under `fixtures/discovery/` are not yet compared by a test (the gaps in `ledger.md` name them).
+- The menu, the filter, Tab, aliases, the unknown and hidden command notices, `--disable-slash-commands` and the @ list are built and compared at AS2 in `apps/cli/tests/terminal_discovery.rs`, with unit tests in `crates/ryuzi-engine/src/domain/command.rs`, `crates/ryuzi-engine/src/domain/mention.rs`, `apps/cli/src/adapters/input/tui/menu.rs` and `apps/cli/src/adapters/input/tui/composer.rs`.
+- Many wave 8 and wave 9 fixtures under `tests/fixtures/discovery/` are not yet compared by a test (the gaps in `ledger.md` name them).
 - Ryuzi lists no tool server prompt as a command and no tool server resource in the @ list, and only knows the names of `fileSuggestion` and `respectGitignore`.
 - Ryuzi lists 63 built-in commands and dispatches 24 of them; Enter on the others does nothing. Each such command's effect is owned by its family.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
@@ -102,7 +102,7 @@ The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the r
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
-- The recorded menu in the default mode holds 79 entries at 120x40: 58 built-in commands, then 21 prompt commands (`fixtures/discovery/slash-menu-120x40.json`).
+- The recorded menu in the default mode holds 79 entries at 120x40: 58 built-in commands, then 21 prompt commands (`tests/fixtures/discovery/slash-menu-120x40.json`).
 
 ## Approaches considered
 

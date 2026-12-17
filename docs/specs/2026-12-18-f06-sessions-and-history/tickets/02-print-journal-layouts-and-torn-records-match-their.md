@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference creates a Session in a workspace path over 200 characters and its create-record layouts are recorded as `fixtures/sessions/print-long-project-key.json` and `fixtures/sessions/print-create-record-layouts.json`, and the five torn-record variants as `fixtures/sessions/print-torn-record-variants.json`, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference creates a Session in a workspace path over 200 characters and its create-record layouts are recorded as `tests/fixtures/sessions/print-long-project-key.json` and `tests/fixtures/sessions/print-create-record-layouts.json`, and the five torn-record variants as `tests/fixtures/sessions/print-torn-record-variants.json`, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the long-path recording, when print creates a Session there, then the project folder name and the record layouts equal it. Verify: a test at the executable seam compares the fixtures.
 - [ ] AC3 Given a journal cut as each of the five variants, when `-c -p` reopens it, then stdout, stderr, exit status and the journal equal the recording for that variant. Verify: a test at the executable seam compares the fixture.
 - [ ] AC4 The ledger rows of R1, R9 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

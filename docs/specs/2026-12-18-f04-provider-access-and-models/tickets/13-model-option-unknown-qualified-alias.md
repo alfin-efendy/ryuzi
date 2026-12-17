@@ -23,7 +23,7 @@ The shell launched with `--model` naming an unknown Provider and alias opens as 
 
 ## Why
 
-Row R22 is partial: `fixtures/selection/launch-model-unknown-qualified-alias-120x40.json` is compared by no test. Spec: f04-provider-access-and-models R22.
+Row R22 is partial: `tests/fixtures/selection/launch-model-unknown-qualified-alias-120x40.json` is compared by no test. Spec: f04-provider-access-and-models R22.
 
 ## Interfaces
 
@@ -34,7 +34,7 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/selection/launch-model-unknown-qualified-alias-120x40.json`, when replayed, then the cells equal the recording and no request is sent. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/selection/launch-model-unknown-qualified-alias-120x40.json`, when replayed, then the cells equal the recording and no request is sent. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC2 The ledger row of R22 names the new tests as proof and has no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -44,7 +44,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: selection/model-option.
-Touches shared: `tests/terminal_model.rs` (new case).
+Touches shared: `apps/cli/tests/terminal_model.rs` (new case).
 Out of scope: the one resolver itself (delivered, R49).
 
 ## Open questions

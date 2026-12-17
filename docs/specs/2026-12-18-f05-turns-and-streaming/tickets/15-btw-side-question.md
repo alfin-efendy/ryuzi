@@ -41,7 +41,7 @@ Produces (exact):
 
 ## Test seam
 
-The interactive shell at AS2 of the root spec, on conhost (ADR 0001), observed through the screen frames and compared with the fixtures under `fixtures/terminal/`.
+The interactive shell at AS2 of the root spec, on conhost (ADR 0001), observed through the screen frames and compared with the fixtures under `tests/fixtures/terminal/`.
 
 ## Scope
 

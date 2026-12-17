@@ -34,7 +34,7 @@ The open work of the family, cut from its approved spec. Spec: f03-command-and-m
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
-- The recorded menu in the default mode holds 79 entries at 120x40: 58 built-in commands, then 21 prompt commands (`fixtures/discovery/slash-menu-120x40.json`).
+- The recorded menu in the default mode holds 79 entries at 120x40: 58 built-in commands, then 21 prompt commands (`tests/fixtures/discovery/slash-menu-120x40.json`).
 
 ## Plan
 
@@ -94,8 +94,8 @@ The open work of the family, cut from its approved spec. Spec: f03-command-and-m
 ## Risks and gates
 
 - The set has 13 tickets to build, of which wave 1 holds 11, because only 13 and 14 have an edge. The owner caps how many run at once by how many changes they can review. Agent's call: start with 04, 06, 07 and 08, which are the smallest.
-- The tickets compare many recordings that already exist under `fixtures/discovery/`; 02 to 09 and 11 need no new measuring of the reference. 10, 13 and the unmeasured parts of 05 do, by the measuring rules of `AGENTS.md`, in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
-- 13 waits for 10, because both change the @ file index. 14 waits for 11, because both change the @ list's insertion forms. Agent's call: the other tickets share the test file `tests/terminal_discovery.rs` and merge by a few added cases, so they have no edges.
+- The tickets compare many recordings that already exist under `tests/fixtures/discovery/`; 02 to 09 and 11 need no new measuring of the reference. 10, 13 and the unmeasured parts of 05 do, by the measuring rules of `AGENTS.md`, in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- 13 waits for 10, because both change the @ file index. 14 waits for 11, because both change the @ list's insertion forms. Agent's call: the other tickets share the test file `apps/cli/tests/terminal_discovery.rs` and merge by a few added cases, so they have no edges.
 - 12 and 14 list a tool server's prompts and resources; running a prompt and reading a resource belong to F11 and F07.
 - 09 and 05 keep gaps that wait for F12 (built-in agents) and F10 (bundled prompt commands); their ledger rows stay `partial` with only that gap.
 - The spec has no deferred requirement, so the set has no draft story. R28 is withdrawn.

@@ -34,8 +34,8 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's rewind confirmation with file snapshots turned off is recorded, beside `fixtures/sessions/rewind-summarize-digits-120x40.json`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given the summarize confirmation, when each digit is pressed, then the grid and the history equal the recording. Verify: a test at the shell seam compares `fixtures/sessions/rewind-summarize-digits-120x40.json`.
+- [ ] AC1 The reference's rewind confirmation with file snapshots turned off is recorded, beside `tests/fixtures/sessions/rewind-summarize-digits-120x40.json`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC2 Given the summarize confirmation, when each digit is pressed, then the grid and the history equal the recording. Verify: a test at the shell seam compares `tests/fixtures/sessions/rewind-summarize-digits-120x40.json`.
 - [ ] AC3 Given snapshots turned off, when `/rewind` is confirmed, then only the conversation choice is offered and the grid equals the recording. Verify: a test at the shell seam compares the new fixture.
 - [ ] AC4 The ledger rows of R22, R23 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

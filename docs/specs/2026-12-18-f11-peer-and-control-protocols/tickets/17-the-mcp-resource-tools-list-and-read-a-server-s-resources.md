@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a server with resources, then the three tools are offered with the recorded names, aliases and input schemas. Verify: a test at AS5 compares `fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json`.
+- [ ] AC1 Given a server with resources, then the three tools are offered with the recorded names, aliases and input schemas. Verify: a test at AS5 compares `tests/fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json`.
 - [ ] AC2 Given a call of each tool, then its result equals the recording, a binary blob is saved to a file, and a directory resource is listed. Verify: a test at AS5 compares the fixture.
 - [ ] AC3 Given a server without resources, then the tools answer as the reference does. Verify: a test at AS5.
 - [ ] AC4 The ledger row of R19 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

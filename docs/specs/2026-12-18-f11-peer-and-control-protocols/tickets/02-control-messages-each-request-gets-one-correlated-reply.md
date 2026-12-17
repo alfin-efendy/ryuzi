@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a stream-json print run, when the client writes a `control_request` with an unknown subtype, then exactly one `control_response` of subtype `error` with `error_code` `unsupported_request` and the same `request_id` is written, as `fixtures/protocols/stream-json-control-requests.json` records. Verify: a test at AS1 compares the fixture.
+- [ ] AC1 Given a stream-json print run, when the client writes a `control_request` with an unknown subtype, then exactly one `control_response` of subtype `error` with `error_code` `unsupported_request` and the same `request_id` is written, as `tests/fixtures/protocols/stream-json-control-requests.json` records. Verify: a test at AS1 compares the fixture.
 - [ ] AC2 Given a `control_response` with a `request_id` nobody sent, or a reply after stdin closed while a request waits, then nothing reaches the Session and no uncorrelated result is written. Verify: a test at AS1 compares the fixture.
 - [ ] AC3 The reference's behaviour for `control_cancel_request` and a malformed line is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC4 Given a pending request, when the client writes `control_cancel_request` with its `request_id`, then the request is withdrawn and the run goes on; given a malformed line, then it changes nothing, as recorded. Verify: a test at AS1 compares the new fixture.

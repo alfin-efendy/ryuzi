@@ -35,7 +35,7 @@ Produces (exact, because 43 builds on it):
 ## Acceptance criteria
 
 - [ ] AC1 The reference's behaviour for `--plugin-url` is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given a `.zip` and a folder of plugins, then `system/init` lists each valid plugin as `<name>@inline` and reports each invalid one in its plugin errors. Verify: a test at AS1 compares `fixtures/extensions/enabled-plugins-inline-errors-print.json`.
+- [ ] AC2 Given a `.zip` and a folder of plugins, then `system/init` lists each valid plugin as `<name>@inline` and reports each invalid one in its plugin errors. Verify: a test at AS1 compares `tests/fixtures/extensions/enabled-plugins-inline-errors-print.json`.
 - [ ] AC3 Given `--plugin-dir-no-mcp` and `CLAUDE_CODE_PLUGIN_DIRS`, then the plugin loads without its tool servers and from the variable. Verify: a test at AS1.
 - [ ] AC4 Given `--plugin-url` on a loopback address, then the `.zip` is fetched and loaded for the Session as recorded. Verify: a test at AS1 against a loopback server.
 - [ ] AC5 The ledger rows of R46, R47 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

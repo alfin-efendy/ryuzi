@@ -36,8 +36,8 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R53 holds in Ryuzi: A background Session started in tmux shows its tmux session and how to detach, from `CLAUDE_CODE_TMUX_SESSION`, `CLAUDE_CODE_TMUX_PREFIX` and `CLAUDE_CODE_TMUX_PREFIX_CONFLICTS`. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against a new recording of the reference under `fixtures/background/` that this ticket adds.
-- [ ] AC2 R57 holds in Ryuzi: `--tmux` creates a tmux session (or iTerm2 panes) for the worktree that `--worktree` made. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against a new recording of the reference under `fixtures/background/` that this ticket adds.
+- [ ] AC1 R53 holds in Ryuzi: A background Session started in tmux shows its tmux session and how to detach, from `CLAUDE_CODE_TMUX_SESSION`, `CLAUDE_CODE_TMUX_PREFIX` and `CLAUDE_CODE_TMUX_PREFIX_CONFLICTS`. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
+- [ ] AC2 R57 holds in Ryuzi: `--tmux` creates a tmux session (or iTerm2 panes) for the worktree that `--worktree` made. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
 - [ ] AC3 The ledger rows of R53, R57 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam

@@ -23,7 +23,7 @@ The question dialog matches the four recordings that no test compares yet, and `
 
 ## Why
 
-`fixtures/authorization/ask-user-question-digits-120x40.json`, `fixtures/authorization/ask-user-question-edit-ctrlg-120x40.json`, `fixtures/authorization/ask-user-question-other-navigation-120x40.json` and `fixtures/authorization/ask-user-question-stopped-120x40.json` are compared by no test. Spec: f08-actions-and-tools R20.
+`tests/fixtures/authorization/ask-user-question-digits-120x40.json`, `tests/fixtures/authorization/ask-user-question-edit-ctrlg-120x40.json`, `tests/fixtures/authorization/ask-user-question-other-navigation-120x40.json` and `tests/fixtures/authorization/ask-user-question-stopped-120x40.json` are compared by no test. Spec: f08-actions-and-tools R20.
 
 ## Interfaces
 

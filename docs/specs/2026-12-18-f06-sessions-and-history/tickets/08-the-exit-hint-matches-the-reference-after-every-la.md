@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The recordings `fixtures/sessions/command-only-exits-120x40.json`, `fixtures/sessions/hint-cell-attributes-120x40.json`, `fixtures/sessions/resume-hint-options-120x40.json` and `fixtures/sessions/resume-hint-reopen-120x40.json` exist. Verify: manual: the fixtures exist and name the reference build.
+- [ ] AC1 The recordings `tests/fixtures/sessions/command-only-exits-120x40.json`, `tests/fixtures/sessions/hint-cell-attributes-120x40.json`, `tests/fixtures/sessions/resume-hint-options-120x40.json` and `tests/fixtures/sessions/resume-hint-reopen-120x40.json` exist. Verify: manual: the fixtures exist and name the reference build.
 - [ ] AC2 Given each launch of the recordings (command-only, with options, after a reopen), when the shell exits, then the hint text, its dim cells and the repeated options equal the recording. Verify: a test at the shell seam compares the four fixtures.
 - [ ] AC3 Given each of the two hint variables set, when the shell exits, then the hint follows the recording. Verify: a test at the shell seam compares the fixtures.
 - [ ] AC4 The ledger row of R15 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

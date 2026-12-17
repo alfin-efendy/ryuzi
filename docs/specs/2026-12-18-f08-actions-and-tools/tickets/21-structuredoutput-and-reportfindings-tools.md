@@ -23,7 +23,7 @@ The StructuredOutput tool returns the final reply as the structured output that 
 
 ## Why
 
-Nothing records the StructuredOutput tool, and `fixtures/background/subagent-offer-print.json` records only the offer and schema of ReportFindings. Ryuzi has neither tool. Spec: f08-actions-and-tools R50, R51.
+Nothing records the StructuredOutput tool, and `tests/fixtures/background/subagent-offer-print.json` records only the offer and schema of ReportFindings. Ryuzi has neither tool. Spec: f08-actions-and-tools R50, R51.
 
 ## Interfaces
 
@@ -36,7 +36,7 @@ Produces:
 
 - [ ] AC1 The reference's StructuredOutput tool and ReportFindings tool, their gates, schemas and results are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given `--json-schema`, then the StructuredOutput tool is offered with the recorded schema, and a call to it returns the reply as recorded. Verify: a test at the print seam compares the fixtures.
-- [ ] AC3 Given `fixtures/background/subagent-offer-print.json` and the new recordings, then the ReportFindings offer, schema and result equal the recordings. Verify: a test at the print seam compares the fixtures.
+- [ ] AC3 Given `tests/fixtures/background/subagent-offer-print.json` and the new recordings, then the ReportFindings offer, schema and result equal the recordings. Verify: a test at the print seam compares the fixtures.
 - [ ] AC4 The ledger rows of R50, R51 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

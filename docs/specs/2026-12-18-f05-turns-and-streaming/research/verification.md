@@ -6,7 +6,7 @@ The second agent's check of the draft (docs-restructure-parity-audit R10, AC4 of
 
 - **Reference evidence, every row.** Each of the 154 quotes in `spec.md` and `research/surface.md` was searched as a literal string in the chunk its cell names. All 154 are there, and none is longer than 15 words.
 - **Ledger proofs, every row.** Each of the draft's 63 distinct `<file>::<function>` proofs, and each proof this check added, was looked up as `fn <name>` in its file, as `make docs-check` looks it up. All exist.
-- **Fixture gaps, every row.** Each of the 44 fixtures named in a gap was looked up in `src/` and `tests/`, both as a loaded fixture (`common::fixture(...)`) and as a fixture whose recorded behaviour a test asserts without loading it.
+- **Fixture gaps, every row.** Each of the 44 fixtures named in a gap was looked up in `apps/cli/src/` and `crates/ryuzi-engine/src/` and `apps/cli/tests/`, both as a loaded fixture (`common::fixture(...)`) and as a fixture whose recorded behaviour a test asserts without loading it.
 - **Proof contents, 28 rows.** For the rows below, the cited tests were read to see whether each compares the fixture or the behaviour the row claims. The proofs that a script picked by name came first.
 - **Ownership.** The surface list was compared with the drafts of the other families on their branches (`git show docs/rewrite-specs--<NN>:...`, read only), using the run's ownership rules for verifiers.
 
@@ -16,28 +16,28 @@ The second agent's check of the draft (docs-restructure-parity-audit R10, AC4 of
 |---|---|---|---|
 | R1 | the four proofs compare `print/stream-json-two-deltas.json` and `print/stdin-text.json` | holds | none |
 | R2 | the two shell tests assert the spinner's token count, that no text shows before the block stops, and the completion row; `showTurnDuration` gates that row in the reference (`kd("showTurnDuration",!0)` in chunk-7efwbsvy.js) | mismatch: the setting that switches this row off was left to F02 | `showTurnDuration` joins R2, D12, the ownership list and the surface list; R2's gap states that Ryuzi accepts it without effect |
-| R3 | the proofs compare the spinner, the collapse and the stream-json record, but none showed that the next request carries the thinking block with its signature | mismatch: one part of the row had no proof | added `tests/tool_loop.rs::environment_key_returns_signed_thinking_with_the_tool_call`, which asserts `{"type":"thinking","thinking":"Hmm.","signature":"c2ln"}` in the next request |
+| R3 | the proofs compare the spinner, the collapse and the stream-json record, but none showed that the next request carries the thinking block with its signature | mismatch: one part of the row had no proof | added `apps/cli/tests/tool_loop.rs::environment_key_returns_signed_thinking_with_the_tool_call`, which asserts `{"type":"thinking","thinking":"Hmm.","signature":"c2ln"}` in the next request |
 | R6 | `stream_json_reports_a_tool_call_and_its_result` compares the tool-then-text variant | holds | none |
 | R7 | the two proofs compare `print/no-content-block-follow-up.json` and the follow-up rule; the three gap fixtures are loaded by no test | holds | none |
-| R8 | the only proof was a unit test of the stop reason | weak: the integration test of the max-tokens variants was not cited | added `tests/stream_json.rs::a_reply_with_no_visible_output_is_followed_up_once` (variants `max-tokens-no-block-text` and `-sj`); the gap now says these cover only an empty reply at the limit |
+| R8 | the only proof was a unit test of the stop reason | weak: the integration test of the max-tokens variants was not cited | added `apps/cli/tests/stream_json.rs::a_reply_with_no_visible_output_is_followed_up_once` (variants `max-tokens-no-block-text` and `-sj`); the gap now says these cover only an empty reply at the limit |
 | R9 | `a_stream_that_ends_after_its_stop_reason_completes_the_turn` compares the endings after `message_delta`; the four gap fixtures are loaded by no test | holds | none |
 | R10 | both proofs assert one request and the terminal message after a cut | holds | none |
 | R11 | the proof compares `print/connection-reset-after-response-start.json`, eleven cuts then one request without streaming | holds | none |
 | R13 | `stall-row-120x40.json` and `stall-after-block-120x40.json` exist; the reference's row is `Waiting for API response · will retry in … · check your network` | holds | none |
 | R15 | the three proofs compare all three variants of `print/interrupt-held-stream.json` (sj-ctrlc, sj-break, text-ctrlc) | mismatch: the gap named `ctrl-c-on-console.json` and `interrupt-text-output.json`, which record interrupts before the first delta, during a retry wait and during a tool call, R16's cases | the two fixtures move to R16's gap; R15 becomes `delivered` |
 | R16 | `ctrl_c_before_the_first_event_ends_the_turn_as_interrupted` asserts the text-mode `Execution error` of `interrupt-text-output.json`'s before-first-event variant; its during-tool-call variant and `ctrl-c-on-console.json` are compared by no test | mismatch: see R15 | R16's gap names both |
-| R17 | `esc_keeps_only_received_text_and_marks_interruption` checks only the transcript, not that the next request carries the partial text and the marker | weak | added `src/adapters/input/tui/tests.rs::waiting_escape_after_delivery`, which asserts the next request's partial text and `[Request interrupted by user]` |
+| R17 | `esc_keeps_only_received_text_and_marks_interruption` checks only the transcript, not that the next request carries the partial text and the marker | weak | added `apps/cli/src/adapters/input/tui/tests.rs::waiting_escape_after_delivery`, which asserts the next request's partial text and `[Request interrupted by user]` |
 | R18 | the three proofs compare the withdrawal before the first event and during a retry wait | holds | none |
 | R19 | the proof asserts `No result recorded for 1 call` and the rejection in the next request | holds | none |
-| R20 | `waiting_classic_shows_queue` only checks that the classic renderer draws a queued row, which is F02's subject | mismatch: a script-picked proof that does not show the row's behaviour | replaced by `src/adapters/input/tui/tests.rs::waiting_immediate_command_separates_prompts` (the queued prompt goes into the running Turn's next request) and `waiting_escape_after_delivery`; `waiting_keys_s_send_now` stays |
+| R20 | `waiting_classic_shows_queue` only checks that the classic renderer draws a queued row, which is F02's subject | mismatch: a script-picked proof that does not show the row's behaviour | replaced by `apps/cli/src/adapters/input/tui/tests.rs::waiting_immediate_command_separates_prompts` (the queued prompt goes into the running Turn's next request) and `waiting_escape_after_delivery`; `waiting_keys_s_send_now` stays |
 | R22 | the five proofs compare `print/retry-before-stream.json`, `print/invalid-key-401.json`, `print/connection-error-before-response.json`, `print/connection-reset-before-response.json` and `print/rate-limit-429.json` | holds | none |
 | R23 | the three proofs compare the `retry-after` and `x-should-retry` fixtures they name; the two gap fixtures are loaded by no test | holds | none |
 | R24 | `three_529s_in_a_row_end_the_turn` compares `retry-notice-terminal-stderr.json`, 529x3 | holds | none |
 | R25 | the three proofs compare `error-401-120x40.json`, `draft-during-retry-wait-120x40.json` and `rate-limit-unified-429-120x40.json`; the claim that the first fails under load comes from the migration inventory's row for this ticket area | holds | none |
 | R26 | both proofs compare `retry-notice-terminal-stderr.json`; `retry-notice-on-console.json` is loaded by no test | holds | none |
 | R28 | the proofs assert the notice rows and the placeholders | holds | none |
-| R32 | `failures-json-and-stream-json.json` is named only in a doc comment of `src/adapters/input/failure.rs`, not compared | holds | none |
-| R34 | `esc_keeps_only_received_text_and_marks_interruption` does not look at any request | mismatch: a script-picked proof that does not show the row | replaced by `src/adapters/input/tui/tests.rs::waiting_escape_after_delivery` |
+| R32 | `failures-json-and-stream-json.json` is named only in a doc comment of `crates/ryuzi-engine/src/domain/turn/failure.rs`, not compared | holds | none |
+| R34 | `esc_keeps_only_received_text_and_marks_interruption` does not look at any request | mismatch: a script-picked proof that does not show the row | replaced by `apps/cli/src/adapters/input/tui/tests.rs::waiting_escape_after_delivery` |
 | R36 | `print_fallback_switches_only_after_three_overloads_to_a_different_model` compares `print/fallback-model-after-529.json` | holds | none |
 | R38 | the two cited max-turns tests load `print/max-turns.json`; `turn-limit-stream.json` is loaded by no test | holds | none |
 | R39 | the three proofs load `print/max-budget-usd.json` | holds | none |
@@ -55,7 +55,7 @@ Checked and left as they are:
 - D45: every option of the family is a root option of `chunk-ht86dyvc.js` and keeps the bare flag.
 - D46: `/btw` and `/goal` have no `isEnabled` that disables them; no F05 item is registered but disabled.
 - Vendor flags: prompt suggestions can be turned on by `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`, a local variable, so R42 stays `in`.
-- The tests of `tests/print_interrupt.rs` return early, and pass, when synthetic Ctrl+C is not delivered to spawned children in the session. They prove R15 and R16 only where the console delivers the event.
+- The tests of `apps/cli/tests/print_interrupt.rs` return early, and pass, when synthetic Ctrl+C is not delivered to spawned children in the session. They prove R15 and R16 only where the console delivers the event.
 
 ## Boundary items
 

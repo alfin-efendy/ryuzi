@@ -32,4 +32,4 @@ None recorded.
 
 ## Evidence
 
-The [print check](../../tests/sessions.rs) compares the live request, journal prefix and resumed history. The [shell check](../../tests/terminal_sessions.rs) changes the credential and endpoint, confirms the transfer, exports, and checks the next request on a loopback receiver.
+The [print check](../../apps/cli/tests/sessions.rs) compares the live request, journal prefix and resumed history. The [shell check](../../apps/cli/tests/terminal_sessions.rs) changes the credential and endpoint, confirms the transfer, exports, and checks the next request on a loopback receiver.

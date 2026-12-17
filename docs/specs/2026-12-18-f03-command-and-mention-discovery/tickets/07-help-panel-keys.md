@@ -34,10 +34,10 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/discovery/help-tabs-left-wrap-120x40.json`, when replayed, then Left and the wrap between the tabs equal the recording. Verify: a test at the terminal seam compares the fixture.
-- [ ] AC2 Given `fixtures/discovery/help-list-down-focus-120x40.json`, when replayed, then Down moves the focus into a list as recorded. Verify: a test at the terminal seam compares the fixture.
-- [ ] AC3 Given `fixtures/discovery/help-list-typed-keys-120x40.json`, when replayed, then typed letters in the lists equal the recording. Verify: a test at the terminal seam compares the fixture.
-- [ ] AC4 Given `fixtures/discovery/classic-help-custom-right-120x40.json`, when replayed in the classic renderer, then Right from Custom commands equals the recording. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/discovery/help-tabs-left-wrap-120x40.json`, when replayed, then Left and the wrap between the tabs equal the recording. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC2 Given `tests/fixtures/discovery/help-list-down-focus-120x40.json`, when replayed, then Down moves the focus into a list as recorded. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC3 Given `tests/fixtures/discovery/help-list-typed-keys-120x40.json`, when replayed, then typed letters in the lists equal the recording. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC4 Given `tests/fixtures/discovery/classic-help-custom-right-120x40.json`, when replayed in the classic renderer, then Right from Custom commands equals the recording. Verify: a test at the terminal seam compares the fixture.
 - [ ] AC5 The ledger row of R17 has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -47,12 +47,12 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: discovery/help-panel.
-Touches shared: the key handling of the help panel (`src/adapters/input/tui/tests/help.rs` and its widget).
+Touches shared: the key handling of the help panel (`apps/cli/src/adapters/input/tui/tests/help.rs` and its widget).
 Out of scope: the keybinding actions of the selectors (F02).
 
 ## Hints (may be stale)
 
-The panel's tests are in `src/adapters/input/tui/tests/help.rs`.
+The panel's tests are in `apps/cli/src/adapters/input/tui/tests/help.rs`.
 
 ## Open questions
 

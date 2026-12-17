@@ -34,7 +34,7 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R35 holds in Ryuzi: The Yield tool waits for the Session's background work and the Poll tool returns queued harness events, with the Poll variables (`CLAUDE_CODE_POLL_EVENTS`, `CLAUDE_CODE_POLL_EVENT_DECLARATIONS`, `CLAUDE_CODE_QUEUED_NOTIFICATIONS_BY_POLL`). Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `fixtures/background/` that this ticket adds.
+- [ ] AC1 R35 holds in Ryuzi: The Yield tool waits for the Session's background work and the Poll tool returns queued harness events, with the Poll variables (`CLAUDE_CODE_POLL_EVENTS`, `CLAUDE_CODE_POLL_EVENT_DECLARATIONS`, `CLAUDE_CODE_QUEUED_NOTIFICATIONS_BY_POLL`). Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
 - [ ] AC2 The ledger rows of R35 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam

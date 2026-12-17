@@ -36,7 +36,7 @@ Produces (exact, because 43 builds on it):
 
 - [ ] AC1 The reference's behaviour for a command hook's heartbeat and its `async`, `asyncRewake`, `once`, `if`, `shell`, `statusMessage` and `onFailure` keys is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a hook that sleeps past the heartbeat interval, when `CLAUDE_CODE_HOOK_HEARTBEAT_INTERVAL_MS` is set, then the heartbeat is sent at that interval as recorded. Verify: a test at AS1 compares the recorded heartbeat.
-- [ ] AC3 Given a hook without a `timeout`, then its default is 600 seconds. Verify: the ignored test `tests/print/hooks.rs::print_hook_default_timeout` runs without `#[ignore]`, or an equivalent test with a controllable clock.
+- [ ] AC3 Given a hook without a `timeout`, then its default is 600 seconds. Verify: the ignored test `apps/cli/tests/print/hooks.rs::print_hook_default_timeout` runs without `#[ignore]`, or an equivalent test with a controllable clock.
 - [ ] AC4 Given a hook with `async`, `asyncRewake`, `once`, `if`, `shell`, `statusMessage` or `onFailure`, then it behaves as each recording shows. Verify: a test at AS1 per key compares the fixtures.
 - [ ] AC5 The ledger rows of R2, R25 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

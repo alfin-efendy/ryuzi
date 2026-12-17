@@ -12,7 +12,7 @@
 
 ## Context
 
-The comparator offers TaskCreate, TaskGet, TaskList and TaskUpdate by a fixed list of fifteen Model families of its own vendor, read in its bundle and measured in ten print cases and fourteen further ones ([offer by Model](../../fixtures/selection/task-tools-offer-by-model.json)). A Model on the list gets the four as deferred tools; every other name gets nothing unless a switch turns them on, and that includes its vendor's newer families and every name of another vendor. TodoWrite goes to no Model while the switches are unset.
+The comparator offers TaskCreate, TaskGet, TaskList and TaskUpdate by a fixed list of fifteen Model families of its own vendor, read in its bundle and measured in ten print cases and fourteen further ones ([offer by Model](../../tests/fixtures/selection/task-tools-offer-by-model.json)). A Model on the list gets the four as deferred tools; every other name gets nothing unless a switch turns them on, and that includes its vendor's newer families and every name of another vendor. TodoWrite goes to no Model while the switches are unset.
 
 ## Decision
 

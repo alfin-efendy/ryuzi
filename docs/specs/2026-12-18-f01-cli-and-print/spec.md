@@ -93,12 +93,12 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 Acceptance examples:
 
-- R1: Given a fresh profile and stdin, stdout and stderr piped, when `ryuzi --help` runs, then stdout equals `fixtures/cli/root-help.json` after the substitutions of ADR 0001 and ADR 0003, stderr is empty and the exit status is 0.
+- R1: Given a fresh profile and stdin, stdout and stderr piped, when `ryuzi --help` runs, then stdout equals `tests/fixtures/cli/root-help.json` after the substitutions of ADR 0001 and ADR 0003, stderr is empty and the exit status is 0.
 - R6: Given `ryuzi --verison`, when it runs, then stderr is `error: unknown option '--verison'` and `(Did you mean --version?)`, stdout is empty and the exit status is 1.
 - R12: Given `-p JOIN_ARGUMENT` and stdin `JOIN_STDIN\r\n`, when the run sends its request, then the prompt block is `JOIN_ARGUMENT\nJOIN_STDIN\r\n`.
 - R13: Given `-p` with stdin at EOF and no key, when it runs, then stderr holds the no-input message, the exit status is 1, and no Provider request is sent.
 - R20: Given `-p --output-format stream-json` without `--verbose`, when it runs, then stderr holds `Error: When using --print, --output-format=stream-json requires --verbose` and the exit status is 1.
-- R23: Given two user records on stdin, the second sent while the first Turn runs, when the run ends, then the second record is joined into the Turn after the first, as `fixtures/print/stream-json-input-batching.json` records.
+- R23: Given two user records on stdin, the second sent while the first Turn runs, when the run ends, then the second record is joined into the Turn after the first, as `tests/fixtures/print/stream-json-input-batching.json` records.
 - R46: Given `-p --debug-to-stderr` with a prompt on stdin, when the run ends, then stdout and the exit status equal those of the run without the option.
 
 Notes on the rows:
@@ -111,8 +111,8 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 95 capabilities over F01 and F15 (notes in the run's research folder of the main checkout, `ref-f01-f15.md` and its detail file). For F01:
 
-- The parser and the root queries are delivered and pinned by `tests/cli_root.rs`, `tests/cli_version.rs` and `tests/terminal_help.rs`. All 76 options hidden from help are listed in the parser with their check messages.
-- Print mode reads the prompt from the argument and stdin, writes text, json and stream-json, and reads stream-json user records (`tests/print.rs`, `tests/stream_json.rs`).
+- The parser and the root queries are delivered and pinned by `apps/cli/tests/cli_root.rs`, `apps/cli/tests/cli_version.rs` and `apps/cli/tests/terminal_help.rs`. All 76 options hidden from help are listed in the parser with their check messages.
+- Print mode reads the prompt from the argument and stdin, writes text, json and stream-json, and reads stream-json user records (`apps/cli/tests/print.rs`, `apps/cli/tests/stream_json.rs`).
 - Ryuzi writes 12 of the 82 `system` record subtypes (`init`, `api_retry`, `thinking_tokens`, `informational`, `task_started`, `task_updated`, `task_notification`, `background_tasks_changed`, `permission_denied`, and the hook records) and 4 of the 5 result subtypes.
 - Ryuzi refuses `--include-partial-messages` and `--replay-user-messages`, shows `--json-schema` and `--forward-subagent-text` only in help, and writes no debug log. Any accepted option whose effect is not built ends in `ryuzi: unsupported invocation`, exit 1. This is interim behaviour, not a requirement.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
@@ -122,8 +122,8 @@ The survey of 2026-12-17 traced 95 capabilities over F01 and F15 (notes in the r
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
-- The root help's recorded facts: 315 LF-terminated lines piped at 80 columns, 66 option signatures and 19 command signatures (`fixtures/cli/root-help.json`).
-- The json result has 26 top-level keys in a fixed order (`fixtures/print/json-result.json`).
+- The root help's recorded facts: 315 LF-terminated lines piped at 80 columns, 66 option signatures and 19 command signatures (`tests/fixtures/cli/root-help.json`).
+- The json result has 26 top-level keys in a fixed order (`tests/fixtures/print/json-result.json`).
 
 ## Approaches considered
 
@@ -157,7 +157,7 @@ The survey of 2026-12-17 traced 95 capabilities over F01 and F15 (notes in the r
 ## Testing decisions
 
 - The seam is AS1 of the root spec: the executable with argv, pipes and a fresh profile, observed through stdout and stderr bytes, the exit status and the profile's entries. Help on a terminal (R2) is observed at AS2 on conhost (ADR 0001).
-- Record shapes (R20 to R44) are compared at AS1 with the mock Provider, against the stream-json fixtures under `fixtures/print/`.
+- Record shapes (R20 to R44) are compared at AS1 with the mock Provider, against the stream-json fixtures under `tests/fixtures/print/`.
 - This spec itself is checked by `spec.mjs check`, `make docs-check` and the verification sample.
 
 ## Rollout

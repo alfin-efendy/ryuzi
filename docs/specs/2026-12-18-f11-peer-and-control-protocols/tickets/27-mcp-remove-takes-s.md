@@ -37,7 +37,7 @@ Produces:
 - [ ] AC1 The reference's behaviour for `mcp remove` with `-s` for each scope and for a scope that does not hold the name is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given `-s` with a scope that holds the name, then only that entry is removed. Verify: a test at AS1 compares the fixture.
 - [ ] AC3 Given `-s` with a scope that does not hold it, then the output and exit status equal the recording. Verify: a test at AS1 compares the fixture.
-- [ ] AC4 The existing cases `tests/cli_mcp.rs::remove_ambiguous_name_keeps_all_scopes` and `tests/cli_mcp.rs::remove_missing_lists_existing_names` still pass. Verify: `cargo test --test cli_mcp` passes.
+- [ ] AC4 The existing cases `apps/cli/tests/cli_mcp.rs::remove_ambiguous_name_keeps_all_scopes` and `apps/cli/tests/cli_mcp.rs::remove_missing_lists_existing_names` still pass. Verify: `cargo test --test cli_mcp` passes.
 - [ ] AC5 The ledger row of R28 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

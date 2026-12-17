@@ -23,7 +23,7 @@ pr: ""
 
 ## Why
 
-The `streamable-http` type is not accepted from `--mcp-config`, and `fixtures/protocols/mcp-http-stateless-tool-print.json` is compared by no test. Spec: f11-peer-and-control-protocols R7.
+The `streamable-http` type is not accepted from `--mcp-config`, and `tests/fixtures/protocols/mcp-http-stateless-tool-print.json` is compared by no test. Spec: f11-peer-and-control-protocols R7.
 
 ## Interfaces
 
@@ -36,7 +36,7 @@ Produces:
 ## Acceptance criteria
 
 - [ ] AC1 Given a `--mcp-config` entry of type `streamable-http`, then it is read as `http` and the server is spoken to as an HTTP server. Verify: a test at AS5 with the controlled peer.
-- [ ] AC2 Given the fixture `fixtures/protocols/mcp-http-stateless-tool-print.json`, then the requests and records equal it. Verify: a test at AS5 compares the fixture.
+- [ ] AC2 Given the fixture `tests/fixtures/protocols/mcp-http-stateless-tool-print.json`, then the requests and records equal it. Verify: a test at AS5 compares the fixture.
 - [ ] AC3 The ledger row of R7 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

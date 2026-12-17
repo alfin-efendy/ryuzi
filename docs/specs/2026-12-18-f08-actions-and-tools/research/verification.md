@@ -5,9 +5,9 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 ## Method
 
 - Every reference evidence quote of `spec.md` and `research/surface.md` was searched as fixed text in the chunk it names: 56 quotes in `spec.md` and 264 in the surface list after the fixes, none missing (280 after the review round below).
-- Every proof of `ledger.md` was looked up: each `<file>.rs::<function>` as a `fn` in that file, and each fixture path as a file of `fixtures/`. All exist.
+- Every proof of `ledger.md` was looked up: each `<file>.rs::<function>` as a `fn` in that file, and each fixture path as a file of `tests/fixtures/`. All exist.
 - The gate of each tool the family keeps was traced: the tool's `isEnabled` in its chunk, followed through the chunks' imports to the variable, setting or feature flag it reads. A feature flag is read through the flag client in `chunk-48dbct1s.js`, whose `getEnvironmentOverrides()` returns `null` and whose `readConfigOverrides()` returns nothing in this build, so a flag that defaults off can be turned on only by the vendor's service.
-- The tool lists that the recordings hold were compared with the gates: the default print run offers `Agent Bash Edit Glob Grep ListAgents Read ReportFindings ScheduleWakeup Skill ToolSearch Workflow DeferredToolPlaceholder Write` up front (`fixtures/background/subagent-offer-print.json`), and the deferred-tool lists of 79 recorded requests name CronCreate, CronDelete, CronList, EnterPlanMode, EnterWorktree, ExitPlanMode, ExitWorktree, Monitor, NotebookEdit, SendMessage, TaskStop, TodoWrite, WebFetch and WebSearch, and in some runs the task tools.
+- The tool lists that the recordings hold were compared with the gates: the default print run offers `Agent Bash Edit Glob Grep ListAgents Read ReportFindings ScheduleWakeup Skill ToolSearch Workflow DeferredToolPlaceholder Write` up front (`tests/fixtures/background/subagent-offer-print.json`), and the deferred-tool lists of 79 recorded requests name CronCreate, CronDelete, CronList, EnterPlanMode, EnterWorktree, ExitPlanMode, ExitWorktree, Monitor, NotebookEdit, SendMessage, TaskStop, TodoWrite, WebFetch and WebSearch, and in some runs the task tools.
 - The rows below were then read one by one against the reference and the code.
 
 ## Rows checked
@@ -16,11 +16,11 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 
 | Row (draft id) | Checked against | Result |
 |---|---|---|
-| R1 | the four ledger tests in `tests/tool_loop.rs` and `src/adapters/input/tui/tests.rs` | matches |
+| R1 | the four ledger tests in `apps/cli/tests/tool_loop.rs` and `apps/cli/src/adapters/input/tui/tests.rs` | matches |
 | R2 | `chunk-gesrh5jd.js`: `BASH_MAX_TIMEOUT_MS` raises the maximum, never below the default | matches |
 | R3 | `chunk-w5hzhzjk.js`: `bashOutputMaxChars` "values clamp to 4000-128000" | mismatch 1 |
 | R10 | `chunk-38kgbnz8.js`: `isEnabled(){return!0}`; `chunk-cw4tx8gp.js`: "To use ${wt}, set CLAUDE_CODE_USE_POWERSHELL_TOOL=1" | matches |
-| R11 | `src/application/tools.rs`: Read's schema has `file_path`, `offset`, `limit`, `allow_large` and no `pages` | matches |
+| R11 | `crates/ryuzi-engine/src/application/tools.rs`: Read's schema has `file_path`, `offset`, `limit`, `allow_large` and no `pages` | matches |
 | R15 | the surface list: 15 Grep keys | matches |
 | R17 | `chunk-706v46py.js`: `isEnabled(){return Wjt()}`, where `Wjt` is the language server manager's `hasEverConnected` | mismatch 2 |
 | R18 | `chunk-apeq4vjx.js`: `isEnabled(){return!r.CLAUDE_CODE_DISABLE_WEB_FETCH&&On(Qze)}`; WebFetch in the recorded deferred lists | matches |
@@ -44,7 +44,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 | R64 | the run's ownership rules: the MCP resource tools | mismatch 9 |
 | R65 | `chunk-5gpk7yzd.js`: propose_skills needs `CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE` or a diskless host launch | mismatch 10 |
 | R66 to R71 | the run's ownership rules: the hosted tools | mismatch 10 |
-| Current state | `src/application/tools.rs` and `src/application/tools/` | mismatch 11 |
+| Current state | `crates/ryuzi-engine/src/application/tools.rs` and `crates/ryuzi-engine/src/application/tools/` | mismatch 11 |
 | D2, D6 | the run's ownership rules of 2026-12-18 | mismatch 12 |
 
 ## Gates of the tools F08 keeps

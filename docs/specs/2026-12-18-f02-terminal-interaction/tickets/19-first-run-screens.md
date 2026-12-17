@@ -23,7 +23,7 @@ A first launch shows the theme picker first, then the other first-run screens; a
 
 ## Why
 
-R1 is measured: Ryuzi shows no first-run screens (`tests/terminal_shell.rs` pins a profile without onboarding as unsupported), and no test compares the relaunch. The trust dialog is F09's. Spec: f02-terminal-interaction R1, R73.
+R1 is measured: Ryuzi shows no first-run screens (`apps/cli/tests/terminal_shell.rs` pins a profile without onboarding as unsupported), and no test compares the relaunch. The trust dialog is F09's. Spec: f02-terminal-interaction R1, R73.
 
 ## Interfaces
 

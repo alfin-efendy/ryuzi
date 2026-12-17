@@ -12,7 +12,7 @@
 
 ## Context
 
-The comparator's trust dialog has a ` Security guide` row ([first run, 120x40](../../fixtures/terminal/first-run-120x40.json) row 11, [80x24](../../fixtures/terminal/first-run-80x24.json) row 13, [trust decline](../../fixtures/terminal/trust-decline.json), [trust across two workspaces](../../fixtures/terminal/trust-two-workspaces.json), [trust in a repository subfolder and the home directory](../../fixtures/terminal/trust-git-subfolder-and-home.json)). It links the words with OSC 8 to its vendor's security documentation (`{securityDocsUrl}` in the first-run fixture). Ryuzi has no published documentation URL, and no register entry tracked the difference. The trust dialog work's trust dialog clearances, not yet integrated, already draw the row as plain text and call the link a known difference.
+The comparator's trust dialog has a ` Security guide` row ([first run, 120x40](../../tests/fixtures/terminal/first-run-120x40.json) row 11, [80x24](../../tests/fixtures/terminal/first-run-80x24.json) row 13, [trust decline](../../tests/fixtures/terminal/trust-decline.json), [trust across two workspaces](../../tests/fixtures/terminal/trust-two-workspaces.json), [trust in a repository subfolder and the home directory](../../tests/fixtures/terminal/trust-git-subfolder-and-home.json)). It links the words with OSC 8 to its vendor's security documentation (`{securityDocsUrl}` in the first-run fixture). Ryuzi has no published documentation URL, and no register entry tracked the difference. The trust dialog work's trust dialog clearances, not yet integrated, already draw the row as plain text and call the link a known difference.
 
 ## Decision
 

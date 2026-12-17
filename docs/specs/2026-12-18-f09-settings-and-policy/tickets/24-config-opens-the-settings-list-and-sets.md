@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `/config`, when the list opens and keys search and toggle, then each frame equals `fixtures/settings/status-config-and-cost-120x40.json`. Verify: a test at the shell seam compares the fixture.
+- [ ] AC1 Given `/config`, when the list opens and keys search and toggle, then each frame equals `tests/fixtures/settings/status-config-and-cost-120x40.json`. Verify: a test at the shell seam compares the fixture.
 - [ ] AC2 Given `/config key=value` and `/settings key=value`, in the shell and in print mode, then the setting is written as the recording says. Verify: a test at each seam compares the fixture.
 - [ ] AC3 The ledger row of R47 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

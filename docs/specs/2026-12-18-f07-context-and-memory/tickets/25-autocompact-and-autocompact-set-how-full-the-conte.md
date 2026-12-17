@@ -35,7 +35,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `/autocompact` and `--autocompact` are given `auto`, 100k, a smaller value and a bad value, then the observations are recorded in a new fixture. Verify: the new fixture fixtures/context/autocompact-command-120x40.json exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `/autocompact` and `--autocompact` are given `auto`, 100k, a smaller value and a bad value, then the observations are recorded in a new fixture. Verify: the new fixture tests/fixtures/context/autocompact-command-120x40.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same cases, then the command's screen, its refusal and the summary point equal the recording. Verify: a test at the shell seam compares the fixture.
 - [ ] AC3 The ledger row of R38 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/context/resume-model-attribution-print.json`, when the three recorded launches run, then the second and third requests carry the notice, or none, as recorded. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/context/resume-model-attribution-print.json`, when the three recorded launches run, then the second and third requests carry the notice, or none, as recorded. Verify: a test at the executable seam compares the fixture.
 - [ ] AC2 The ledger row of R31 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

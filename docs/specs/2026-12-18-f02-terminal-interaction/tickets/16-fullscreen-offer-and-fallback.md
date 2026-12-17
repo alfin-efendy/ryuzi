@@ -23,7 +23,7 @@ The classic renderer offers a trial of the fullscreen renderer, and remembers th
 
 ## Why
 
-R8 is unmeasured: nothing records the fullscreen offer, and Ryuzi has none. R9 is partial: `fixtures/terminal/forced-kill-mid-frame.json` and `fixtures/terminal/reused-pid-old-pending.json` are compared by no test. Spec: f02-terminal-interaction R8, R9.
+R8 is unmeasured: nothing records the fullscreen offer, and Ryuzi has none. R9 is partial: `tests/fixtures/terminal/forced-kill-mid-frame.json` and `tests/fixtures/terminal/reused-pid-old-pending.json` are compared by no test. Spec: f02-terminal-interaction R8, R9.
 
 ## Interfaces
 
@@ -34,7 +34,7 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for R8 is recorded as a fixture under `fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for R8 is recorded as a fixture under `tests/fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 R8: The classic renderer offers a trial of the fullscreen renderer, and remembers the answer across the relaunch it starts. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC3 R9: A fullscreen start that dies before it is healthy is recorded, and a second such start turns the fullscreen renderer off for that version, so later launches draw in the classic renderer. Verify: a test at the AS2 seam compares the recordings the ledger row names and the new ones, at 120x40 and 80x24.
 - [ ] AC4 The ledger rows of R8, R9 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

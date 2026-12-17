@@ -34,9 +34,9 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/context/child-instructions-after-tools-print.json`, when each recorded tool call runs in print mode, then request 1 holds no child marker and the request after `Read`, `Edit` or `Write` holds each marker as recorded. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/context/child-instructions-after-tools-print.json`, when each recorded tool call runs in print mode, then request 1 holds no child marker and the request after `Read`, `Edit` or `Write` holds each marker as recorded. Verify: a test at the executable seam compares the fixture.
 - [ ] AC2 Given the same fixture, when `Grep` or `Glob` runs in a child folder, or the same file is read twice, then no marker is attached after `Grep` and `Glob`, and one copy follows the repeated read. Verify: a test at the executable seam compares the fixture.
-- [ ] AC3 Given `fixtures/context/instruction-title-order-120x40.json`, when the recorded launches submit the prompt, then the session-naming request carries no instruction text and the order of the requests equals the recording. Verify: a test at the shell seam compares the fixture.
+- [ ] AC3 Given `tests/fixtures/context/instruction-title-order-120x40.json`, when the recorded launches submit the prompt, then the session-naming request carries no instruction text and the order of the requests equals the recording. Verify: a test at the shell seam compares the fixture.
 - [ ] AC4 The ledger row of R5 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -51,7 +51,7 @@ Out of scope: the tools themselves (F08).
 
 ## Hints (may be stale)
 
-The existing tests are in `tests/context.rs` and `tests/terminal_context.rs`.
+The existing tests are in `apps/cli/tests/context.rs` and `apps/cli/tests/terminal_context.rs`.
 
 ## Open questions
 

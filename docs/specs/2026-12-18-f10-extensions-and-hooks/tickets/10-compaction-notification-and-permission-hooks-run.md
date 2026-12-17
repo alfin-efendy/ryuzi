@@ -35,8 +35,8 @@ Produces (exact, because 43 builds on it):
 ## Acceptance criteria
 
 - [ ] AC1 The reference's behaviour for PostCompact, PermissionRequest and PermissionDenied is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given a manual and an automatic compaction, then PreCompact and PostCompact run with the recorded stdin, as `fixtures/extensions/precompact-hook-120x40.json` records for PreCompact. Verify: a test at AS2 compares that fixture and the new recordings.
-- [ ] AC3 Given a notification, then Notification runs unless `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` stops it for a permission prompt. Verify: a test at AS2 compares `fixtures/extensions/session-end-and-notification-print.json` and the new recordings.
+- [ ] AC2 Given a manual and an automatic compaction, then PreCompact and PostCompact run with the recorded stdin, as `tests/fixtures/extensions/precompact-hook-120x40.json` records for PreCompact. Verify: a test at AS2 compares that fixture and the new recordings.
+- [ ] AC3 Given a notification, then Notification runs unless `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` stops it for a permission prompt. Verify: a test at AS2 compares `tests/fixtures/extensions/session-end-and-notification-print.json` and the new recordings.
 - [ ] AC4 Given a permission dialog, then PermissionRequest runs; given an auto mode denial, then PermissionDenied runs. Verify: a test per event at AS2.
 - [ ] AC5 The ledger rows of R13, R14 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

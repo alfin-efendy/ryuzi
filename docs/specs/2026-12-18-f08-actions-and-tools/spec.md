@@ -99,12 +99,12 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 Acceptance examples:
 
-- R1: Given `--allowedTools Bash` and a queued call whose command exits nonzero, when the print run ends, then the tool result is an error whose text starts with `Exit code <n>` followed by stdout and stderr, as `fixtures/authorization/bash-failures-print.json` records.
-- R2: Given `BASH_MAX_TIMEOUT_MS=2000` and a call with `timeout` 5000, when it runs, then the timeout used is 2000 ms, as `fixtures/authorization/bash-process-control-print.json` records.
+- R1: Given `--allowedTools Bash` and a queued call whose command exits nonzero, when the print run ends, then the tool result is an error whose text starts with `Exit code <n>` followed by stdout and stderr, as `tests/fixtures/authorization/bash-failures-print.json` records.
+- R2: Given `BASH_MAX_TIMEOUT_MS=2000` and a call with `timeout` 5000, when it runs, then the timeout used is 2000 ms, as `tests/fixtures/authorization/bash-process-control-print.json` records.
 - R12: Given an Edit whose `old_string` is missing from the file, when the print run decides it, then the input error is returned before any permission check and the file is unchanged.
-- R29: Given `--permission-mode dontAsk` and a Bash `mkdir`, when the call arrives, then it is denied without a prompt with the recorded text, as `fixtures/authorization/dont-ask-and-bypass-print.json` records.
+- R29: Given `--permission-mode dontAsk` and a Bash `mkdir`, when the call arrives, then it is denied without a prompt with the recorded text, as `tests/fixtures/authorization/dont-ask-and-bypass-print.json` records.
 - R35: Given `--permission-mode default` and a Bash call, when the prompt is drawn and the user presses 4, then the call is refused and the command does not run.
-- R40: Given no hook and no rule in a default-mode print run, when three Bash calls arrive, then each result has `is_error` true, `log.txt` and `sub` are not created, and the refusals are in `permission_denials`, as `fixtures/authorization/bash-no-hook-baseline-print.json` records.
+- R40: Given no hook and no rule in a default-mode print run, when three Bash calls arrive, then each result has `is_error` true, `log.txt` and `sub` are not created, and the refusals are in `permission_denials`, as `tests/fixtures/authorization/bash-no-hook-baseline-print.json` records.
 
 Notes on the rows:
 
@@ -119,8 +119,8 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 60 capabilities for F08 (notes in the run's research folder of the main checkout, `ref-f08.md` and its detail file). For F08:
 
-- Ryuzi offers Bash, Read, Edit, Write, Glob, Grep, NotebookEdit, WebFetch, WebSearch, AskUserQuestion, EnterPlanMode, ExitPlanMode and ToolSearch, with the reference's input keys, except Bash's `dangerouslyDisableSandbox` and Read's `pages` (`src/application/tools.rs`).
-- The modes `default`, `acceptEdits`, `plan`, `dontAsk` and `bypassPermissions` are built, without auto mode (ADR 0025, ADR 0041). The Bash, file, notebook and web prompts are built and compared at 120x40 (`tests/terminal_shell.rs`, `tests/terminal_plan.rs`).
+- Ryuzi offers Bash, Read, Edit, Write, Glob, Grep, NotebookEdit, WebFetch, WebSearch, AskUserQuestion, EnterPlanMode, ExitPlanMode and ToolSearch, with the reference's input keys, except Bash's `dangerouslyDisableSandbox` and Read's `pages` (`crates/ryuzi-engine/src/application/tools.rs`).
+- The modes `default`, `acceptEdits`, `plan`, `dontAsk` and `bypassPermissions` are built, without auto mode (ADR 0025, ADR 0041). The Bash, file, notebook and web prompts are built and compared at 120x40 (`apps/cli/tests/terminal_shell.rs`, `apps/cli/tests/terminal_plan.rs`).
 - Ryuzi has no PowerShell, LSP, TodoWrite, StructuredOutput, ReportFindings, SendUserMessage, SendUserFile or REPL tool, no Monitor prompt, no `/diff`, no sandbox, and reads none of the output-limit, checkpoint or tool search variables.
 - The verbatim register part of this family is [research/register.md](research/register.md).
 
@@ -129,7 +129,7 @@ The survey of 2026-12-17 traced 60 capabilities for F08 (notes in the run's rese
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
-- Bash's recorded limits: a default timeout of 120000 ms, a maximum of 600000 ms, and 30000 characters of output inline (`fixtures/authorization/bash-process-control-print.json`).
+- Bash's recorded limits: a default timeout of 120000 ms, a maximum of 600000 ms, and 30000 characters of output inline (`tests/fixtures/authorization/bash-process-control-print.json`).
 
 ## Approaches considered
 

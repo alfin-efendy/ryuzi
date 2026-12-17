@@ -14,7 +14,7 @@
 
 The folders `apps/cli` and `crates/ryuzi-engine` are the owner's ruling of that day. The rest was decided under the owner's delegation and follows the owner's ruling that Ryuzi stays a one-to-one rewrite.
 
-Print mode assembles a Session in `src/main.rs` and `src/adapters/input/print.rs` and drives each Turn in `print.rs`. The shell has its own paths in `src/adapters/input/tui.rs` and `src/adapters/input/tui/conversation.rs`. They share the tool loop in `src/application/tools.rs`, but each change common to both drivers has to be written and reviewed twice.
+Print mode assembles a Session in `apps/cli/src/main.rs` and `apps/cli/src/adapters/input/print.rs` and drives each Turn in `print.rs`. The shell has its own paths in `apps/cli/src/adapters/input/tui.rs` and `apps/cli/src/adapters/input/tui/conversation.rs`. They share the tool loop in `crates/ryuzi-engine/src/application/tools.rs`, but each change common to both drivers has to be written and reviewed twice.
 
 The two paths have already drifted. Print mode supplies a PreToolUse hook to `run_with_hooks`. The shell calls `run_turn`, which supplies no tool hooks. Print mode enables agents and sends an isolated request on their behalf. The shell's `start` marks the same request unreachable.
 
@@ -41,7 +41,7 @@ An asynchronous runtime would require rewriting working synchronous code for a l
 ## Consequences
 
 - The crate split and the folder move go together. Then we split the largest files, bring Session assembly into the engine and finally move the Turn driver. Each step preserves behavior and must pass the same unchanged test suites.
-- The folder move changes `build.rs` and [ADR 0012](0012-embed-the-build-commit.md) together. Today `build.rs` sets `GIT_CEILING_DIRECTORIES` to the package's parent folder. From `apps/cli` it must reach the repository root and stop there, so a build of an exported tree still cannot pick up another repository's commit.
+- The folder move changes `apps/cli/build.rs` and [ADR 0012](0012-embed-the-build-commit.md) together. Today `apps/cli/build.rs` sets `GIT_CEILING_DIRECTORIES` to the package's parent folder. From `apps/cli` it must reach the repository root and stop there, so a build of an exported tree still cannot pick up another repository's commit.
 - Each blocking call needs a way to interrupt it. The shell's `stop_turn` in `conversation.rs` already signals the request and cancels tool work separately. A server with very many open Sessions would have to reconsider the cost of a thread for each.
 
 ## Evidence

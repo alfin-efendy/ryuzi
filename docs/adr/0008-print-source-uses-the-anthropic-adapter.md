@@ -12,7 +12,7 @@
 
 ## Context
 
-The print result work must exercise the production print path with a controlled result and no test-only CLI, before M2 adds login and selection. The comparator reads `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL`. Every print fixture points the base URL at the loopback [mock provider](../../tools/mock-provider/README.md) and records one streamed `POST /v1/messages?beta=true` ([stdin text](../../fixtures/print/stdin-text.json)).
+The print result work must exercise the production print path with a controlled result and no test-only CLI, before M2 adds login and selection. The comparator reads `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL`. Every print fixture points the base URL at the loopback [mock provider](../../tools/mock-provider/README.md) and records one streamed `POST /v1/messages?beta=true` ([stdin text](../../tests/fixtures/print/stdin-text.json)).
 
 ## Decision
 

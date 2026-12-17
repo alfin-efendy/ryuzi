@@ -41,7 +41,7 @@ Produces (exact, because 25 builds on it):
 
 ## Test seam
 
-The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr and the exit status, against the mock Provider. Record shapes are compared with the stream-json fixtures under `fixtures/print/`. The existing retry record test is a guard.
+The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr and the exit status, against the mock Provider. Record shapes are compared with the stream-json fixtures under `tests/fixtures/print/`. The existing retry record test is a guard.
 
 ## Scope
 
@@ -51,7 +51,7 @@ Out of scope: how Ryuzi retries or limits requests, which belongs to F05.
 
 ## Hints (may be stale)
 
-The existing retry test is in `tests/stream_json.rs`.
+The existing retry test is in `apps/cli/tests/stream_json.rs`.
 
 ## Open questions
 

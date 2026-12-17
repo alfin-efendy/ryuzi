@@ -23,7 +23,7 @@ Several pending calls are answered one prompt at a time, a sub-agent's calls are
 
 ## Why
 
-`fixtures/authorization/batch-no-escape-120x40.json`, `fixtures/authorization/batch-running-interrupt-120x40.json`, `fixtures/authorization/keys-before-question-120x40.json`, `fixtures/authorization/question-with-dialog-120x40.json`, `fixtures/authorization/max-tokens-tool-120x40.json`, `fixtures/authorization/subagent-bash-prompt-120x40.json` and `fixtures/authorization/subagent-write-modes-120x40.json` are compared by no test, and nothing records the waiting frame. Spec: f08-actions-and-tools R38, R41, R42.
+`tests/fixtures/authorization/batch-no-escape-120x40.json`, `tests/fixtures/authorization/batch-running-interrupt-120x40.json`, `tests/fixtures/authorization/keys-before-question-120x40.json`, `tests/fixtures/authorization/question-with-dialog-120x40.json`, `tests/fixtures/authorization/max-tokens-tool-120x40.json`, `tests/fixtures/authorization/subagent-bash-prompt-120x40.json` and `tests/fixtures/authorization/subagent-write-modes-120x40.json` are compared by no test, and nothing records the waiting frame. Spec: f08-actions-and-tools R38, R41, R42.
 
 ## Interfaces
 
@@ -35,7 +35,7 @@ Produces:
 ## Acceptance criteria
 
 - [ ] AC1 Given each of the five recordings of pending calls, when its keys are sent, then the cell grid and the journal equal the recording. Verify: a test at the shell seam compares each fixture.
-- [ ] AC2 Given `fixtures/authorization/subagent-bash-prompt-120x40.json` and `fixtures/authorization/subagent-write-modes-120x40.json`, then the sub-agent's calls are decided and prompted as recorded. Verify: a test at the shell seam compares each fixture.
+- [ ] AC2 Given `tests/fixtures/authorization/subagent-bash-prompt-120x40.json` and `tests/fixtures/authorization/subagent-write-modes-120x40.json`, then the sub-agent's calls are decided and prompted as recorded. Verify: a test at the shell seam compares each fixture.
 - [ ] AC3 The reference's waiting frame, the reminder to the Model and `CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS` are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC4 Given a prompt that waits, then the screen shows "Waiting for permission…", the Model is told when the user has not heard from it in a while, and the dialog ends at the timeout, as recorded. Verify: a test at the shell seam compares the fixtures.
 - [ ] AC5 The ledger rows of R38, R41, R42 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

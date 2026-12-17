@@ -34,7 +34,7 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for R33 is recorded as a fixture under `fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for R33 is recorded as a fixture under `tests/fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 R32: The terminal title shows the product and the Session's topic, follows `/rename` when `terminalTitleFromRename` allows, is cleared at exit and is left alone when the title variable turns it off. Verify: a test at the AS2 seam compares the recordings the ledger row names and the new ones, at 120x40 and 80x24.
 - [ ] AC3 R33: `terminalProgressBarEnabled` writes OSC 9;4 progress sequences during long operations. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC4 The ledger rows of R32, R33 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

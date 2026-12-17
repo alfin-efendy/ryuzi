@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 `fixtures/sessions/export-dialog-empty-filename-120x40.json` and `fixtures/sessions/export-wrap-and-wire-120x40.json` exist and name the reference build. Verify: manual: the fixtures exist.
+- [ ] AC1 `tests/fixtures/sessions/export-dialog-empty-filename-120x40.json` and `tests/fixtures/sessions/export-wrap-and-wire-120x40.json` exist and name the reference build. Verify: manual: the fixtures exist.
 - [ ] AC2 Given the dialog with an empty file name, when Enter is pressed, then the grid equals the recording. Verify: a test at the shell seam compares the fixture.
 - [ ] AC3 Given a long command row and the clipboard choice, when the dialog is drawn and the choice made, then the grid and the clipboard bytes equal the recording. Verify: a test at the shell seam compares the fixture.
 - [ ] AC4 The ledger row of R19 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

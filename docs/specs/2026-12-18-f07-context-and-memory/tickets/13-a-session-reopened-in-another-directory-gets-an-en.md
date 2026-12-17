@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/sessions/print-reopen-environment-update.json`, when the Session is reopened in another working directory, then the first request keeps the first environment message and ends with the update as recorded, with the cache marker as recorded. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/sessions/print-reopen-environment-update.json`, when the Session is reopened in another working directory, then the first request keeps the first environment message and ends with the update as recorded, with the cache marker as recorded. Verify: a test at the executable seam compares the fixture.
 - [ ] AC2 Given a reopen in the same directory, when the first request is sent, then no update is added, as recorded. Verify: the same test.
 - [ ] AC3 The ledger row of R22 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 - [ ] AC4 R50: `/cd <path>` moves the Session to another working directory. Verify: a test at the family's acceptance seam compares a new recording of the reference, and the ledger row of R50 names that test as its proof.
@@ -51,7 +51,7 @@ Out of scope: storing the Session (F06).
 
 ## Hints (may be stale)
 
-The update builder is shared with 14; the existing tests are in `tests/context.rs`.
+The update builder is shared with 14; the existing tests are in `apps/cli/tests/context.rs`.
 
 ## Open questions
 

@@ -34,7 +34,7 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
-- The backoff rule: min(500·2^(n−1), 32000) ms plus 0–25 %, at most 10 retries (`fixtures/print/retry-before-stream.json`, ADR 0009).
+- The backoff rule: min(500·2^(n−1), 32000) ms plus 0–25 %, at most 10 retries (`tests/fixtures/print/retry-before-stream.json`, ADR 0009).
 - Every retry and every fallback request goes to the Turn's destination or to the fallback Model the user named; nothing reroutes to another Provider (ADR 0001, ADR 0009).
 
 ## Plan
@@ -127,7 +127,7 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 - 11 cannot reach `delivered` before f01/R24 (partial messages) is delivered; its criterion says so, and its ledger row keeps that one gap.
 - 17's timing test fails under load today; its fourth criterion asks for a stable test.
 - No requirement of F05 is deferred, so the set holds no draft story. R44 is withdrawn (spec D9) and is covered by no ticket.
-- Agent's calls: 02 and 07 are ordered because both compare `fixtures/terminal/interactive-stream-endings-120x40.json`. 16, 20 and 23 are ordered because all three change `src/domain/retry.rs`. The rows are grouped by the code they change, not by the order of the spec.
+- Agent's calls: 02 and 07 are ordered because both compare `tests/fixtures/terminal/interactive-stream-endings-120x40.json`. 16, 20 and 23 are ordered because all three change `crates/ryuzi-engine/src/domain/retry.rs`. The rows are grouped by the code they change, not by the order of the spec.
 
 ## Out of scope
 

@@ -16,7 +16,7 @@ Every change crosses the boundaries between the terminal, the operating system, 
 
 ## Decision
 
-Ryuzi is one executable with layers whose dependencies point inward: `src/domain/`, `src/application/` and `src/adapters/`. Ports and adapters serve terminal, operating-system, persistence and Provider input and output. Terminal rendering and Provider I/O stay in adapters. [ADR 0063](0063-open-a-session-and-drive-a-turn-in-one-engine.md) later moves the terminal program and the engine into separate crates; that move keeps the same direction of dependencies.
+Ryuzi is one executable with layers whose dependencies point inward: `crates/ryuzi-engine/src/domain/`, `crates/ryuzi-engine/src/application/` and `apps/cli/src/adapters/` and `crates/ryuzi-engine/src/adapters/`. Ports and adapters serve terminal, operating-system, persistence and Provider input and output. Terminal rendering and Provider I/O stay in adapters. [ADR 0063](0063-open-a-session-and-drive-a-turn-in-one-engine.md) later moves the terminal program and the engine into separate crates; that move keeps the same direction of dependencies.
 
 ## Options not chosen
 

@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given each Write, Glob and Grep case of `fixtures/settings/permission-rule-forms-more-print.json`, when a print run calls the tool, then the decision and the result equal the recording. Verify: a test at the print seam compares the fixture.
+- [ ] AC1 Given each Write, Glob and Grep case of `tests/fixtures/settings/permission-rule-forms-more-print.json`, when a print run calls the tool, then the decision and the result equal the recording. Verify: a test at the print seam compares the fixture.
 - [ ] AC2 The ledger row of R17 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

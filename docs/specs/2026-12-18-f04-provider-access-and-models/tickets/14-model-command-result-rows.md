@@ -23,7 +23,7 @@ pr: ""
 
 ## Why
 
-Row R25 is partial: `fixtures/selection/model-command-result-rows-120x40.json` is compared by no test. Spec: f04-provider-access-and-models R25.
+Row R25 is partial: `tests/fixtures/selection/model-command-result-rows-120x40.json` is compared by no test. Spec: f04-provider-access-and-models R25.
 
 ## Interfaces
 
@@ -34,7 +34,7 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/selection/model-command-result-rows-120x40.json`, when replayed, then the one-token check request and the result rows equal the recording. Verify: a test at the terminal seam compares the fixture, with the mock Provider recording the request.
+- [ ] AC1 Given `tests/fixtures/selection/model-command-result-rows-120x40.json`, when replayed, then the one-token check request and the result rows equal the recording. Verify: a test at the terminal seam compares the fixture, with the mock Provider recording the request.
 - [ ] AC2 The ledger row of R25 names the new tests as proof and has no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -44,7 +44,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: selection/model-command.
-Touches shared: `src/adapters/input/tui/tests.rs` (new case).
+Touches shared: `apps/cli/src/adapters/input/tui/tests.rs` (new case).
 Out of scope: the picker (delivered, R24).
 
 ## Open questions

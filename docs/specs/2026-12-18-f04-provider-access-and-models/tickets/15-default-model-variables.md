@@ -45,7 +45,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: selection/default-model-variables.
-Touches shared: the Model resolver (`src/domain/model.rs`, one source of aliases).
+Touches shared: the Model resolver (`crates/ryuzi-engine/src/domain/model.rs`, one source of aliases).
 Out of scope: the allowlist and the denylist (18).
 
 ## Open questions

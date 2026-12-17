@@ -35,8 +35,8 @@ Produces (exact, because 43 builds on it):
 ## Acceptance criteria
 
 - [ ] AC1 Given `--scope` and `--json`, when `plugin marketplace add ./market` runs, then the output and the file it writes equal the recordings. Verify: a test at AS1 per option.
-- [ ] AC2 Given the 18 cases of `fixtures/extensions/plugin-marketplace-schema-print.json`, then each is compared by value. Verify: the schema test covers all 18.
-- [ ] AC3 Given `fixtures/extensions/plugin-marketplace-add-rewrites-print.json`, `fixtures/extensions/plugin-marketplace-basic-refusals-print.json`, `fixtures/extensions/plugin-marketplace-repeated-writes-print.json` and `fixtures/extensions/plugin-settings-key-order-print.json`, then tests name and compare them. Verify: `cargo test` names all four.
+- [ ] AC2 Given the 18 cases of `tests/fixtures/extensions/plugin-marketplace-schema-print.json`, then each is compared by value. Verify: the schema test covers all 18.
+- [ ] AC3 Given `tests/fixtures/extensions/plugin-marketplace-add-rewrites-print.json`, `tests/fixtures/extensions/plugin-marketplace-basic-refusals-print.json`, `tests/fixtures/extensions/plugin-marketplace-repeated-writes-print.json` and `tests/fixtures/extensions/plugin-settings-key-order-print.json`, then tests name and compare them. Verify: `cargo test` names all four.
 - [ ] AC4 The ledger row of R55 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

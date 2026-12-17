@@ -23,7 +23,7 @@ Ctrl+G edits the draft in the external editor that `VISUAL` or `EDITOR` names, a
 
 ## Why
 
-R49 is partial: the editor hint for grapheme clusters in `VISUAL` (`fixtures/terminal/editor-hint-graphemes-120x40.json`) is compared by no test. R51 is unmeasured: nothing records `--prefill`, and Ryuzi does not fill the draft from it. The root options `--prefill` and `--prefill-b64` are F01's; this ticket only puts their text in the draft. Spec: f02-terminal-interaction R49, R51.
+R49 is partial: the editor hint for grapheme clusters in `VISUAL` (`tests/fixtures/terminal/editor-hint-graphemes-120x40.json`) is compared by no test. R51 is unmeasured: nothing records `--prefill`, and Ryuzi does not fill the draft from it. The root options `--prefill` and `--prefill-b64` are F01's; this ticket only puts their text in the draft. Spec: f02-terminal-interaction R49, R51.
 
 ## Interfaces
 
@@ -34,7 +34,7 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for R51 is recorded as a fixture under `fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for R51 is recorded as a fixture under `tests/fixtures/terminal/` beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 R49: Ctrl+G edits the draft in the external editor that `VISUAL` or `EDITOR` names, and the newline hint names that editor as the reference names it. Verify: a test at the AS2 seam compares the recordings the ledger row names and the new ones, at 120x40 and 80x24.
 - [ ] AC3 R51: The text of F01's `--prefill` and `--prefill-b64` root options is put in the draft at launch without being submitted. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC4 The ledger rows of R49, R51 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

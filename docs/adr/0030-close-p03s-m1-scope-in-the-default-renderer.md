@@ -16,10 +16,10 @@ Source: D27 in the wave 6 report.
 
 [ADR 0028](0028-close-m1-with-p01-cycle-6-and-p05-cycle-3.md) completes M1 once the draft-editing ticket is integrated, but does not say which draft-editing entries. The draft-editing ticket's seven recorded entries are integrated at `ca04280312e0e9f245c0473e0000f9f914b0beb1`. Four F02 fixtures on `main` are characterized but not cleared:
 
-- [header path too long for its row](../../fixtures/terminal/header-path-overflow.json), evidence `325ce115-577a-4221-b1f8-1dc7e26da03f`;
-- [the classic header with a long path](../../fixtures/terminal/classic-header-path.json), evidence `f13118f7-2ef7-40cc-8f81-1386cb24a47e`;
-- [header paths with wide characters and spaces](../../fixtures/terminal/header-wide-and-space-paths-120x40.json), evidence `f13118f7-…`;
-- [the composer below 80 columns](../../fixtures/terminal/composer-narrow-widths.json), evidence `f13118f7-…`.
+- [header path too long for its row](../../tests/fixtures/terminal/header-path-overflow.json), evidence `325ce115-577a-4221-b1f8-1dc7e26da03f`;
+- [the classic header with a long path](../../tests/fixtures/terminal/classic-header-path.json), evidence `f13118f7-2ef7-40cc-8f81-1386cb24a47e`;
+- [header paths with wide characters and spaces](../../tests/fixtures/terminal/header-wide-and-space-paths-120x40.json), evidence `f13118f7-…`;
+- [the composer below 80 columns](../../tests/fixtures/terminal/composer-narrow-widths.json), evidence `f13118f7-…`.
 
 The terminal-input characterization's wave 6 node was stopped before it committed anything, so its entries are not on `main`; wave 7 measures them again. The draft-editing ticket also implements keys that no fixture measures (the draft-editing ticket's Unverified lists, and the item the draft-editing ticket queued in the terminal-input characterization).
 
@@ -27,11 +27,11 @@ The terminal-input characterization's wave 6 node was stopped before it committe
 
 **The comparator's default renderer is fullscreen.** With no `tui` key in `settings.json`, the comparator draws in the alternate screen. Fixtures that state this run condition:
 
-- [exit paths](../../fixtures/terminal/exit-paths.json): "until launch 5, the renderer setting is the default (fullscreen, in the alternate screen)";
-- [the second forced-kill strike](../../fixtures/terminal/forced-kill-second-strike.json): "the default renderer setting (no "tui" key in settings.json)";
-- [the lone-Esc hold](../../fixtures/terminal/lone-esc-hold-120x40.json): "the default fullscreen renderer".
+- [exit paths](../../tests/fixtures/terminal/exit-paths.json): "until launch 5, the renderer setting is the default (fullscreen, in the alternate screen)";
+- [the second forced-kill strike](../../tests/fixtures/terminal/forced-kill-second-strike.json): "the default renderer setting (no "tui" key in settings.json)";
+- [the lone-Esc hold](../../tests/fixtures/terminal/lone-esc-hold-120x40.json): "the default fullscreen renderer".
 
-The classic renderer appears only after `/tui classic`, which writes `"tui": "default"`, or as the fallback after a forced kill (exit paths, [forced kill mid-frame](../../fixtures/terminal/forced-kill-mid-frame.json)). The classic header fixture is therefore not part of M1.
+The classic renderer appears only after `/tui classic`, which writes `"tui": "default"`, or as the fallback after a forced kill (exit paths, [forced kill mid-frame](../../tests/fixtures/terminal/forced-kill-mid-frame.json)). The classic header fixture is therefore not part of M1.
 
 **The draft-editing ticket's M1 scope** is:
 

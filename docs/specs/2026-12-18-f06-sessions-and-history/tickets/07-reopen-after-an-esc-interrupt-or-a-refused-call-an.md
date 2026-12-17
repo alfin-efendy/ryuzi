@@ -34,9 +34,9 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 `fixtures/sessions/tty-reopen-refused-call-120x40.json`, `fixtures/sessions/esc-interrupt-resume-120x40.json`, `fixtures/sessions/print-first-without-key.json`, `fixtures/sessions/print-resume-without-key.json` and `fixtures/sessions/tty-first-without-key-120x40.json` exist and name the reference build. Verify: manual: the fixtures exist.
-- [ ] AC2 Given an Action refused at its prompt, when the Session is reopened, then the request sent and the grid equal the recording. Verify: a test at the shell seam compares `fixtures/sessions/tty-reopen-refused-call-120x40.json`.
-- [ ] AC3 Given a Turn interrupted with Esc, when the Session is reopened at the executable's seam, then the request sent equals the recording. Verify: a test at the executable seam compares `fixtures/sessions/esc-interrupt-resume-120x40.json`.
+- [ ] AC1 `tests/fixtures/sessions/tty-reopen-refused-call-120x40.json`, `tests/fixtures/sessions/esc-interrupt-resume-120x40.json`, `tests/fixtures/sessions/print-first-without-key.json`, `tests/fixtures/sessions/print-resume-without-key.json` and `tests/fixtures/sessions/tty-first-without-key-120x40.json` exist and name the reference build. Verify: manual: the fixtures exist.
+- [ ] AC2 Given an Action refused at its prompt, when the Session is reopened, then the request sent and the grid equal the recording. Verify: a test at the shell seam compares `tests/fixtures/sessions/tty-reopen-refused-call-120x40.json`.
+- [ ] AC3 Given a Turn interrupted with Esc, when the Session is reopened at the executable's seam, then the request sent equals the recording. Verify: a test at the executable seam compares `tests/fixtures/sessions/esc-interrupt-resume-120x40.json`.
 - [ ] AC4 Given a prompt refused before transport (no key), when the next request is answered, then the refused prompts are sent before the new one, and a launch whose only prompt was refused keeps a transcript and prints the resume hint. Verify: tests at the executable and shell seams compare the three no-key fixtures.
 - [ ] AC5 The ledger rows of R12, R14 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

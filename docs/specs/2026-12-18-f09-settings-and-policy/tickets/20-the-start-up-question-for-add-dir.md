@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a 48-character root and `--add-dir`, when the shell starts, then the question's frames equal the `adddir-no-48` case of `fixtures/settings/additional-directories-settings-120x40.json`. Verify: a test at the shell seam compares the fixture.
+- [ ] AC1 Given a 48-character root and `--add-dir`, when the shell starts, then the question's frames equal the `adddir-no-48` case of `tests/fixtures/settings/additional-directories-settings-120x40.json`. Verify: a test at the shell seam compares the fixture.
 - [ ] AC2 The ledger row of R42 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

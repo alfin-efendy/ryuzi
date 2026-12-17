@@ -119,10 +119,10 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 Acceptance examples:
 
-- R5: Given a user PreToolUse hook on matcher `Bash` that prints `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"}}`, when a print run asks for a Bash call, then the call does not run and the reason reaches the next request, as `fixtures/extensions/pretooluse-hook-bounds-and-json-print.json` records.
-- R11: Given a Stop hook that exits 2 with stderr `STOP_ETA` once and then exits 0, when a print run ends a reply, then a second request carries the block text and the second Stop run has `stop_hook_active` true, as `fixtures/extensions/stop-hook-print.json` records.
-- R33: Given a project skill `probe-skill`, when the Model calls `Skill` with `skill` `probe-skill`, then the result is `Launching skill: probe-skill` and the next request carries the skill's body, as `fixtures/extensions/skill-tool-print.json` records.
-- R46: Given a `--plugin-dir` folder with a valid manifest, when a print run starts with `--output-format stream-json --verbose`, then `system/init` lists the plugin first as `<name>@inline`, as `fixtures/extensions/plugin-dir-print.json` records.
+- R5: Given a user PreToolUse hook on matcher `Bash` that prints `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"}}`, when a print run asks for a Bash call, then the call does not run and the reason reaches the next request, as `tests/fixtures/extensions/pretooluse-hook-bounds-and-json-print.json` records.
+- R11: Given a Stop hook that exits 2 with stderr `STOP_ETA` once and then exits 0, when a print run ends a reply, then a second request carries the block text and the second Stop run has `stop_hook_active` true, as `tests/fixtures/extensions/stop-hook-print.json` records.
+- R33: Given a project skill `probe-skill`, when the Model calls `Skill` with `skill` `probe-skill`, then the result is `Launching skill: probe-skill` and the next request carries the skill's body, as `tests/fixtures/extensions/skill-tool-print.json` records.
+- R46: Given a `--plugin-dir` folder with a valid manifest, when a print run starts with `--output-format stream-json --verbose`, then `system/init` lists the plugin first as `<name>@inline`, as `tests/fixtures/extensions/plugin-dir-print.json` records.
 - R55: Given a marketplace folder whose `marketplace.json` names an owner and one plugin, when `plugin marketplace add ./market` runs, then the user settings gain `extraKnownMarketplaces` and the command prints the recorded success line.
 
 Notes on the rows:
@@ -142,7 +142,7 @@ The survey of 2026-12-17 traced 78 capabilities over F10 and F12 (notes in the r
 - Print mode runs command hooks of six events (SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, Stop) from the user, project and local files and from plugins, with the matcher rules, the JSON decisions and the timeouts the fixtures record; the interactive shell runs none.
 - SubagentStop, SessionEnd, Notification and PreCompact have fixtures and no code; the other 25 events, the four other hook types and the command keys beyond `command`, `args` and `timeout` have neither.
 - Skills from the user, the project and plugins, the Skill tool, `/skills`, `/reload-skills` and live discovery are built and pinned by tests; the front matter keys beyond the first seven, `context: fork` and inline shell are not.
-- `--plugin-dir`, `enabledPlugins`, `plugin marketplace add` and `plugin install` from a directory marketplace are built and pinned by `tests/plugins.rs`; the other `plugin` forms answer `unsupported invocation`, and the `/plugin` panel is built for its offline and local cases.
+- `--plugin-dir`, `enabledPlugins`, `plugin marketplace add` and `plugin install` from a directory marketplace are built and pinned by `apps/cli/tests/plugins.rs`; the other `plugin` forms answer `unsupported invocation`, and the `/plugin` panel is built for its offline and local cases.
 - `/output-style` is a row of the command table only.
 - The verbatim register part of this family is [research/register.md](research/register.md), and its part of the interaction contract is [research/interaction-contract.md](research/interaction-contract.md).
 
@@ -191,7 +191,7 @@ The survey of 2026-12-17 traced 78 capabilities over F10 and F12 (notes in the r
 ## Testing decisions
 
 - The seams are AS1 (print runs with pipes and a fresh profile: hook stdin and logs, requests, `system/init`, stdout and stderr, exit status and the plugin records) and AS2 on conhost (`/hooks`, `/skills`, `/plugin`, the slash menu and interactive hook notices), as the root spec defines them.
-- Contributions are compared at AS5 with versioned plugin, skill and hook folders in a temporary profile and workspace, against the fixtures under `fixtures/extensions/`.
+- Contributions are compared at AS5 with versioned plugin, skill and hook folders in a temporary profile and workspace, against the fixtures under `tests/fixtures/extensions/`.
 - This spec itself is checked by `spec.mjs check`, `make docs-check` and the verification sample.
 
 ## Rollout

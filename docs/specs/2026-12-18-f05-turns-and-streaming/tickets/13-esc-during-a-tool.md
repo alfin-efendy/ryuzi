@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-Esc while a tool runs ends the tool's process tree, a shell that resists interrupt included, as `fixtures/terminal/interrupt-resistant-shell-120x40.json` records. Demo path: run the new terminal test and see the recorded frames pass.
+Esc while a tool runs ends the tool's process tree, a shell that resists interrupt included, as `tests/fixtures/terminal/interrupt-resistant-shell-120x40.json` records. Demo path: run the new terminal test and see the recorded frames pass.
 
 ## Why
 
@@ -34,13 +34,13 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/terminal/interrupt-resistant-shell-120x40.json`, when Esc is pressed while a shell that resists interrupt runs, then the process tree ends, the call shows no result and the interruption row, and the frames equal the recording. Verify: a test at the interactive seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/terminal/interrupt-resistant-shell-120x40.json`, when Esc is pressed while a shell that resists interrupt runs, then the process tree ends, the call shows no result and the interruption row, and the frames equal the recording. Verify: a test at the interactive seam compares the fixture.
 - [ ] AC2 Given the same fixture, then no request is sent after the Esc, and the next request carries the tool use with an error result. Verify: the same test asserts the requests the mock Provider received.
 - [ ] AC3 The ledger row of R19 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
-The interactive shell at AS2 of the root spec, on conhost (ADR 0001), observed through the screen frames and compared with the fixtures under `fixtures/terminal/`.
+The interactive shell at AS2 of the root spec, on conhost (ADR 0001), observed through the screen frames and compared with the fixtures under `tests/fixtures/terminal/`.
 
 ## Scope
 
@@ -50,7 +50,7 @@ Out of scope: the tool's own permission and result display (F08).
 
 ## Hints (may be stale)
 
-The existing test is `src/adapters/input/tui/tests.rs::esc_during_a_running_call_ends_it_and_records_no_result`.
+The existing test is `apps/cli/src/adapters/input/tui/tests.rs::esc_during_a_running_call_ends_it_and_records_no_result`.
 
 ## Open questions
 

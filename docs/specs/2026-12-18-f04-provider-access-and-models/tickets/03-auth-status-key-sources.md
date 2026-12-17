@@ -23,18 +23,18 @@ pr: ""
 
 ## Why
 
-Row R1 is partial: `fixtures/access/auth-token-and-key-helper.json` is compared by no test. Spec: f04-provider-access-and-models R1.
+Row R1 is partial: `tests/fixtures/access/auth-token-and-key-helper.json` is compared by no test. Spec: f04-provider-access-and-models R1.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The source name that `auth status` reports for a bearer token or an `apiKeyHelper` key, as `fixtures/access/auth-token-and-key-helper.json` records it (from 02)
+- The source name that `auth status` reports for a bearer token or an `apiKeyHelper` key, as `tests/fixtures/access/auth-token-and-key-helper.json` records it (from 02)
 Produces (exact, because no other ticket builds on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/access/auth-token-and-key-helper.json`, when `ryuzi auth status` runs with each recorded credential, then stdout and the exit status equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/access/auth-token-and-key-helper.json`, when `ryuzi auth status` runs with each recorded credential, then stdout and the exit status equal the recording. Verify: a test at the executable seam compares the fixture.
 - [ ] AC2 The ledger row of R1 names the new tests as proof and has no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -44,7 +44,7 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 ## Scope
 
 Owns: access/auth-status.
-Touches shared: `tests/cli_auth.rs` (new cases).
+Touches shared: `apps/cli/tests/cli_auth.rs` (new cases).
 Out of scope: reading the credentials themselves (02).
 
 ## Open questions

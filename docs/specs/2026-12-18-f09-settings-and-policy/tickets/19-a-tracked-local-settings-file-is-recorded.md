@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a tracked local file in an untrusted repository, when a print run starts, then its grants are dropped with the notice and the profile equals `fixtures/settings/additional-directories-git-tracked-local-print.json`. Verify: a test at the print seam compares the fixture.
+- [ ] AC1 Given a tracked local file in an untrusted repository, when a print run starts, then its grants are dropped with the notice and the profile equals `tests/fixtures/settings/additional-directories-git-tracked-local-print.json`. Verify: a test at the print seam compares the fixture.
 - [ ] AC2 The ledger row of R39 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

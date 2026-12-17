@@ -34,9 +34,9 @@ Produces (exact, because 25 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/cli/version-operand-positions.json` and `fixtures/cli/short-version-help-precedence.json`, when each recorded invocation runs, then stdout, stderr and the exit status equal the recording after the substitutions of ADR 0001 and ADR 0003. Verify: a test at the executable seam compares both fixtures.
-- [ ] AC2 Given `fixtures/cli/combined-short-and-verbose-forms.json`, `fixtures/cli/combined-continue-prompt.json`, `fixtures/cli/parser-short-and-unknown.json` and `fixtures/cli/attached-value-and-subcommand-option-shapes.json`, when each recorded invocation runs, then stdout, stderr and the exit status equal the recording, `--verbose=1`, `-vx` and `mcp --verison` included. Verify: a test at the executable seam compares the four fixtures.
-- [ ] AC3 Given `fixtures/cli/sdk-url-duplicates.json`, when the recorded invocation runs, then stdout, stderr and the exit status equal the recording, with the substitution of ADR 0022. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/cli/version-operand-positions.json` and `tests/fixtures/cli/short-version-help-precedence.json`, when each recorded invocation runs, then stdout, stderr and the exit status equal the recording after the substitutions of ADR 0001 and ADR 0003. Verify: a test at the executable seam compares both fixtures.
+- [ ] AC2 Given `tests/fixtures/cli/combined-short-and-verbose-forms.json`, `tests/fixtures/cli/combined-continue-prompt.json`, `tests/fixtures/cli/parser-short-and-unknown.json` and `tests/fixtures/cli/attached-value-and-subcommand-option-shapes.json`, when each recorded invocation runs, then stdout, stderr and the exit status equal the recording, `--verbose=1`, `-vx` and `mcp --verison` included. Verify: a test at the executable seam compares the four fixtures.
+- [ ] AC3 Given `tests/fixtures/cli/sdk-url-duplicates.json`, when the recorded invocation runs, then stdout, stderr and the exit status equal the recording, with the substitution of ADR 0022. Verify: a test at the executable seam compares the fixture.
 - [ ] AC4 The ledger rows of R4 and R8 and R9 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -51,7 +51,7 @@ Out of scope: the effect of a hidden option, which belongs to the family of its 
 
 ## Hints (may be stale)
 
-The existing pins are in `tests/cli_root.rs`; the fixtures are under `fixtures/cli/`.
+The existing pins are in `apps/cli/tests/cli_root.rs`; the fixtures are under `tests/fixtures/cli/`.
 
 ## Open questions
 

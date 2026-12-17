@@ -37,7 +37,7 @@ Produces:
 - [ ] AC1 The reference's behaviour for `mcp add` with each of the options, in different orders is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given each of `-e`, `--client-id`, `--client-secret`, `--callback-port`, `-t` and `--transport stdio`, then the written entry equals the recording. Verify: a test at AS1 compares the fixture.
 - [ ] AC3 Given the options after the name and before the command, then they are read as recorded. Verify: a test at AS1.
-- [ ] AC4 The existing cases in `tests/cli_mcp.rs` still pass. Verify: `cargo test --test cli_mcp` passes.
+- [ ] AC4 The existing cases in `apps/cli/tests/cli_mcp.rs` still pass. Verify: `cargo test --test cli_mcp` passes.
 - [ ] AC5 The ledger row of R25 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

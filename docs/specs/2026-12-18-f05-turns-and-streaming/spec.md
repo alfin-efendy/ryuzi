@@ -88,8 +88,8 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 Acceptance examples:
 
-- R1: Given `-p --output-format stream-json --verbose` and a reply of one text block in two deltas, when the run ends, then stdout holds `system/init`, one `assistant` record with the whole block and `result/success`, as `fixtures/print/stream-json-two-deltas.json` records, and the exit status is 0.
-- R15: Given a print Turn whose stream is held after one text delta, when Ctrl+C arrives, then text mode prints `Execution error` with no LF and exits 0, as `fixtures/print/interrupt-held-stream.json` records.
+- R1: Given `-p --output-format stream-json --verbose` and a reply of one text block in two deltas, when the run ends, then stdout holds `system/init`, one `assistant` record with the whole block and `result/success`, as `tests/fixtures/print/stream-json-two-deltas.json` records, and the exit status is 0.
+- R15: Given a print Turn whose stream is held after one text delta, when Ctrl+C arrives, then text mode prints `Execution error` with no LF and exits 0, as `tests/fixtures/print/interrupt-held-stream.json` records.
 - R17: Given an interactive Turn streaming `Alpha`, when Esc is pressed, then `● Alpha` and the interruption row are committed, the late delta writes nothing, and the next request carries the partial text and `[Request interrupted by user]`.
 - R22: Given two 529 answers and then a reply, when a print run sends its prompt, then three byte-identical requests go to the same destination with waits of 500–625 ms and 1000–1250 ms, and the exit status is 0.
 - R24: Given three consecutive 529 answers and no fallback Model, when a print run sends its prompt, then stdout holds the repeated-529 message, three requests were sent and the exit status is 1.
@@ -110,8 +110,8 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 17 F05 capabilities (notes in the run's research folder of the main checkout, `ref-f04-f05-f06.md` and its detail file): 9 covered, 3 partial, 2 inventoried only and 3 missing. For F05:
 
-- The retry engine of ADR 0009 and ADR 0040 is built (`src/domain/retry.rs`), with the waits, the 10 retries, the 401 count, `retry-after`, `x-should-retry`, the interactive retry row and the print notice, pinned by `tests/stream_json.rs` and `tests/terminal_retry.rs`.
-- Print interrupts, interactive Esc, queued prompts, `--max-turns`, `--max-budget-usd`, `--fallback-model` and the no-visible-output follow-up are built (`tests/print_interrupt.rs`, `tests/print.rs`, `tests/stream_json.rs`).
+- The retry engine of ADR 0009 and ADR 0040 is built (`crates/ryuzi-engine/src/domain/retry.rs`), with the waits, the 10 retries, the 401 count, `retry-after`, `x-should-retry`, the interactive retry row and the print notice, pinned by `apps/cli/tests/stream_json.rs` and `apps/cli/tests/terminal_retry.rs`.
+- Print interrupts, interactive Esc, queued prompts, `--max-turns`, `--max-budget-usd`, `--fallback-model` and the no-visible-output follow-up are built (`apps/cli/tests/print_interrupt.rs`, `apps/cli/tests/print.rs`, `apps/cli/tests/stream_json.rs`).
 - Ryuzi always asks for adaptive thinking, lists `--thinking`, `--thinking-display`, `--max-thinking-tokens` and `--task-budget` as hidden options only, accepts the thinking, fallback, suggestion and cache settings without effect, reads none of the retry, timeout, thinking or caching variables, draws no stall row, and lists `/btw` and `/goal` without an effect.
 - Many characterization fixtures of the family are compared by no test; each is named in its ledger row's gap.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
@@ -121,7 +121,7 @@ The survey of 2026-12-17 traced 17 F05 capabilities (notes in the run's research
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
-- The backoff rule: min(500·2^(n−1), 32000) ms plus 0–25 %, at most 10 retries (`fixtures/print/retry-before-stream.json`, ADR 0009).
+- The backoff rule: min(500·2^(n−1), 32000) ms plus 0–25 %, at most 10 retries (`tests/fixtures/print/retry-before-stream.json`, ADR 0009).
 - Every retry and every fallback request goes to the Turn's destination or to the fallback Model the user named; nothing reroutes to another Provider (ADR 0001, ADR 0009).
 
 ## Approaches considered
@@ -160,7 +160,7 @@ The survey of 2026-12-17 traced 17 F05 capabilities (notes in the run's research
 ## Testing decisions
 
 - Print rows are observed at AS1 of the root spec: the executable with argv, pipes, a fresh profile and the mock Provider, through stdout and stderr bytes, the exit status and the requests the mock received.
-- Interactive rows (R2, R3, R17 to R20, R25, R27, R28) are observed at AS2 on conhost (ADR 0001), against the terminal fixtures under `fixtures/terminal/`.
+- Interactive rows (R2, R3, R17 to R20, R25, R27, R28) are observed at AS2 on conhost (ADR 0001), against the terminal fixtures under `tests/fixtures/terminal/`.
 - Retry timing is compared by the backoff rule's ranges, not by exact milliseconds.
 - This spec itself is checked by `spec.mjs check`, `make docs-check` and the verification sample.
 

@@ -74,4 +74,4 @@ Not reached:
 - `CLAUDE_CODE_USE_NATIVE_FILE_SEARCH` is registered in `chunk-gw03y702.js` as a boolean, and its name occurs nowhere else in the modules, so its reader could not be traced through the minified imports. It is left to F08, whose surface list takes it as a search tool's variable.
 - The slash-command descriptors whose `name` follows other fields were read only where the alias search led to them (`/bug`, `/resume`, `/clear`).
 - The tool server resource marker `◇` and the ` (MCP)` label of the menu were not given items of their own; R16 and R26 own them.
-- The ranking code of the filter (sort keys, fuzzy score) was not quoted item by item; `src/domain/fuzzy.rs` reproduces it (ADR 0047).
+- The ranking code of the filter (sort keys, fuzzy score) was not quoted item by item; `crates/ryuzi-engine/src/domain/fuzzy.rs` reproduces it (ADR 0047).

@@ -23,7 +23,7 @@ A server's tools are offered as `mcp__<server>__<tool>` with the description len
 
 ## Why
 
-There is no description length cap and none of the discovery variables, and Ryuzi refuses a server whose tool names would collide (`tests/common/mcp.rs::collision_on_stderr`), which the reference does not do. Spec: f11-peer-and-control-protocols R17.
+There is no description length cap and none of the discovery variables, and Ryuzi refuses a server whose tool names would collide (`apps/cli/tests/common/mcp.rs::collision_on_stderr`), which the reference does not do. Spec: f11-peer-and-control-protocols R17.
 
 ## Interfaces
 
@@ -37,7 +37,7 @@ Produces:
 - [ ] AC1 The reference's behaviour for a long tool description, a name collision between two servers, and each discovery variable is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a description above the cap, then the offered description is cut as recorded. Verify: a test at AS5 compares the fixture.
 - [ ] AC3 Given two servers whose tool names collide, then both start and the offered names are those of the recording. Verify: a test at AS5 compares the fixture.
-- [ ] AC4 The test `tests/common/mcp.rs::collision_on_stderr` is replaced by the case above. Verify: the test is gone and `cargo test --test mcp` passes.
+- [ ] AC4 The test `apps/cli/tests/common/mcp.rs::collision_on_stderr` is replaced by the case above. Verify: the test is gone and `cargo test --test mcp` passes.
 - [ ] AC5 The ledger row of R17 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

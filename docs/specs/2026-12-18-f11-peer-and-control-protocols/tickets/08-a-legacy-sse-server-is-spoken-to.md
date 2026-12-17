@@ -23,7 +23,7 @@ Ryuzi connects to a server of type `sse`: `GET /sse`, the `endpoint` event, and 
 
 ## Why
 
-Ryuzi has no SSE client; only `mcp add --transport sse` writes such an entry. The fixture `fixtures/protocols/mcp-sse-legacy-print.json` records the reference. Spec: f11-peer-and-control-protocols R8.
+Ryuzi has no SSE client; only `mcp add --transport sse` writes such an entry. The fixture `tests/fixtures/protocols/mcp-sse-legacy-print.json` records the reference. Spec: f11-peer-and-control-protocols R8.
 
 ## Interfaces
 
@@ -35,7 +35,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given an entry of type `sse`, when a print run starts, then the client reads the `endpoint` event from `GET /sse` and posts its requests to that endpoint. Verify: a test at AS5 compares `fixtures/protocols/mcp-sse-legacy-print.json`.
+- [ ] AC1 Given an entry of type `sse`, when a print run starts, then the client reads the `endpoint` event from `GET /sse` and posts its requests to that endpoint. Verify: a test at AS5 compares `tests/fixtures/protocols/mcp-sse-legacy-print.json`.
 - [ ] AC2 Given the connection ends or the endpoint event is missing, then the server is shown as failed as the fixture records. Verify: a test at AS5 with the controlled peer.
 - [ ] AC3 The ledger row of R8 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

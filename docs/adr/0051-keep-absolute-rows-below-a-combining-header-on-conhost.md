@@ -14,7 +14,7 @@
 
 Source: D56 in the wave 9 report.
 
-The terminal-input characterization's [mode footer below a header path of combining sequences](../../fixtures/terminal/header-combining-footer-row-120x40.json) (evidence `e28d5578-a39b-4ded-b73c-ab09b7ea57fc`) measures the comparator at 120x40 on conhost, the harness's console host. The workspace path holds 70 × (e U+0301) in the comb-long-fs case and 70 × U+00E9 in the comb-long-nf case:
+The terminal-input characterization's [mode footer below a header path of combining sequences](../../tests/fixtures/terminal/header-combining-footer-row-120x40.json) (evidence `e28d5578-a39b-4ded-b73c-ab09b7ea57fc`) measures the comparator at 120x40 on conhost, the harness's console host. The workspace path holds 70 × (e U+0301) in the comb-long-fs case and 70 × U+00E9 in the comb-long-nf case:
 
 - Once the path is normalized to NFC, the comparator writes the same bytes in both cases: the header row as 116 cells by its own count, then only relative moves down to the footer.
 - Conhost gives each combining mark a cell of its own. In comb-long-fs the header row wraps onto a second buffer row, and every later row lands one row lower. The footer's cursor-down from the last row is clamped, and its first half is written over the lower rule. On the harness, rows 35 to 39 show the effort notice, a rule, `❯`, `──⏵⏵─auto─mode─on` with the rest of the rule, and `(shift+tab to cycle) · ← for agents` alone from cell 18.

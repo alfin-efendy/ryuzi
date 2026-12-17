@@ -5,7 +5,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 ## Method
 
 - Every reference evidence quote of `spec.md` and `research/surface.md` (379 quotes before the fixes, 388 after) was searched as fixed text in the chunk it names. All were found.
-- Every proof of `ledger.md` (101) was looked up: each `<file>.rs::<function>` as a `fn` in that file, and each fixture path as a file of `fixtures/`. All exist. The three fixtures of the acceptance examples exist.
+- Every proof of `ledger.md` (101) was looked up: each `<file>.rs::<function>` as a `fn` in that file, and each fixture path as a file of `tests/fixtures/`. All exist. The three fixtures of the acceptance examples exist.
 - The keybinding-action, slash-command, option, env-var and setting-key searches of the root spec were run again. The counts equal the root spec's (178, 101, 124, 1427 and 390, 237). The 178 action strings equal the 178 keybinding rows of the surface list, one for one.
 - Every env-var name that the filter of spec D9 matches and the surface list did not hold was read at its call site, and the top-level setting keys were read for any whose effect is the screen.
 - The rows below were then read one by one against the reference and the code.
@@ -16,16 +16,16 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 
 | Row | Checked against | Result |
 |---|---|---|
-| R2 | `chunk-apeq4vjx.js`: the `theme` descriptor; `src/domain/command.rs`: `theme` listed, `Composer::run` returns `None` for it | matches |
+| R2 | `chunk-apeq4vjx.js`: the `theme` descriptor; `crates/ryuzi-engine/src/domain/command.rs`: `theme` listed, `Composer::run` returns `None` for it | matches |
 | R3 | `chunk-z0vtgbmd.js`: the ThemePicker context binds `ctrl+e` to `theme:editCustom` | matches |
 | R4 | `chunk-z0vtgbmd.js`: the ThemePicker context binds `ctrl+t` to `theme:toggleSyntaxHighlighting` | matches |
-| R7 | `src/adapters/input/tui/composer.rs`: `("tui", "classic")` and `("tui", "fullscreen")` switch the renderer | matches |
+| R7 | `apps/cli/src/adapters/input/tui/composer.rs`: `("tui", "classic")` and `("tui", "fullscreen")` switch the renderer | matches |
 | R17 | `chunk-z0vtgbmd.js`: the Transcript context binds `ctrl+e`, `ctrl+c`, `escape` and `q` | matches |
 | R19 | `chunk-q16xncwp.js`, `chunk-7efwbsvy.js`, `chunk-dtmdgz2w.js` | mismatch 1 |
 | R20 | `chunk-z0vtgbmd.js`: the Transcript and Scroll contexts bind the line, half-page, page and end keys and the wheel | matches |
 | R21 | `chunk-apeq4vjx.js`: `scroll-speed` is enabled in the fullscreen renderer outside the listed terminals | matches |
 | R22 | `chunk-z0vtgbmd.js`: the Scroll context binds the copy and the eight extend keys | matches |
-| R28 | `src/domain/command.rs`: `statusline` is a prompt command that `Composer::run` does not run | matches |
+| R28 | `crates/ryuzi-engine/src/domain/command.rs`: `statusline` is a prompt command that `Composer::run` does not run | matches |
 | R30 | `chunk-z0vtgbmd.js`: the Footer context binds its eight actions | matches |
 | R35 | `chunk-gw03y702.js`, the notification sender that reads the presence check | mismatch 2 |
 | R38 | `chunk-80qeha5t.js`, `chunk-whmb4qsf.js`: `breakReminder` and `quietHours` are read from the settings with `/wellbeing` disabled | matches |
@@ -36,7 +36,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 | R56 | `chunk-ajg1nr7c.js`: `CLAUDE_CODE_ALTGR_AS_TEXT` is read there and returned by neither env-var search | matches |
 | R57 | `chunk-z0vtgbmd.js`: the action list | mismatch 4 |
 | R58 | `chunk-apeq4vjx.js`: `/keybindings` is enabled by a vendor flag that defaults on (`tengu_keybinding_customization_release`, `!0`) | matches |
-| R60 | `chunk-apeq4vjx.js`: `exit` with the alias `quit`; `src/domain/command.rs` and `composer.rs`: `exit` with the alias `quit` runs `Effect::Exit` | matches |
+| R60 | `chunk-apeq4vjx.js`: `exit` with the alias `quit`; `crates/ryuzi-engine/src/domain/command.rs` and `composer.rs`: `exit` with the alias `quit` runs `Effect::Exit` | matches |
 | R64 | `chunk-gw03y702.js`, `chunk-1amd2jfc.js` | mismatch 5 |
 | R65 | `chunk-7efwbsvy.js`: "Review your answers" | matches |
 | R67 | `chunk-7efwbsvy.js`: `!` at the start of the draft sets the `bash` mode | matches |

@@ -35,7 +35,7 @@ Produces (exact, because 43 builds on it):
 ## Acceptance criteria
 
 - [ ] AC1 The reference's behaviour for a skill's `model`, `effort`, `shell`, `when_to_use`, `paths`, `disallowed-tools` and `version` keys is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given `fixtures/extensions/skill-front-matter-print.json` and `fixtures/extensions/skill-allowed-tools-120x40.json`, then tests name and compare them. Verify: `cargo test` names both fixtures.
+- [ ] AC2 Given `tests/fixtures/extensions/skill-front-matter-print.json` and `tests/fixtures/extensions/skill-allowed-tools-120x40.json`, then tests name and compare them. Verify: `cargo test` names both fixtures.
 - [ ] AC3 Given a skill with `model` and `effort`, then its invocation uses them as recorded. Verify: a test at AS1 compares the request.
 - [ ] AC4 Given `shell`, `when_to_use`, `paths`, `disallowed-tools` and `version`, then each acts as recorded. Verify: a test per key at AS5.
 - [ ] AC5 The ledger rows of R35, R36 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

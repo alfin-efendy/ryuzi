@@ -34,9 +34,9 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the destination question, when a digit is pressed, then the rule is written to that file only and the frames equal `fixtures/settings/permissions-destination-digits-120x40.json`. Verify: a test at the shell seam compares the fixture.
-- [ ] AC2 Given a save that fails, when the panel is left, then the warning equals `fixtures/settings/permissions-panel-save-failure-120x40.json` and the rule applies for the Session. Verify: a test at the shell seam compares the fixture.
-- [ ] AC3 Given a command-line rule deleted in the panel, when the next Turn calls the command, then it asks. Verify: the ignored test `src/adapters/input/tui/tests/panel.rs::a_rule_deleted_in_the_panel_leaves_its_file_and_the_session` is enabled and passes.
+- [ ] AC1 Given the destination question, when a digit is pressed, then the rule is written to that file only and the frames equal `tests/fixtures/settings/permissions-destination-digits-120x40.json`. Verify: a test at the shell seam compares the fixture.
+- [ ] AC2 Given a save that fails, when the panel is left, then the warning equals `tests/fixtures/settings/permissions-panel-save-failure-120x40.json` and the rule applies for the Session. Verify: a test at the shell seam compares the fixture.
+- [ ] AC3 Given a command-line rule deleted in the panel, when the next Turn calls the command, then it asks. Verify: the ignored test `apps/cli/src/adapters/input/tui/tests/panel.rs::a_rule_deleted_in_the_panel_leaves_its_file_and_the_session` is enabled and passes.
 - [ ] AC4 The ledger rows of R24, R25 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

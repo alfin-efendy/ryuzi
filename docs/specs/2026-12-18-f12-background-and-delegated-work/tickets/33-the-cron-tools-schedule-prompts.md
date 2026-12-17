@@ -34,7 +34,7 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R73 holds in Ryuzi: CronCreate schedules a recurring or one-shot prompt for the Session (durable on request), CronList lists the jobs and CronDelete cancels one; `CLAUDE_CODE_DISABLE_CRON` turns them off. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `fixtures/background/` that this ticket adds.
+- [ ] AC1 R73 holds in Ryuzi: CronCreate schedules a recurring or one-shot prompt for the Session (durable on request), CronList lists the jobs and CronDelete cancels one; `CLAUDE_CODE_DISABLE_CRON` turns them off. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
 - [ ] AC2 The ledger rows of R73 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam

@@ -37,7 +37,7 @@ Produces (exact, because 43 builds on it):
 - [ ] AC1 Given a `--settings` file that declares a hook for an event Ryuzi runs, when a print run reaches that event, then the hook runs, as the reference runs it. Verify: a test at AS1 compares the hook's stdin and the request that follows.
 - [ ] AC2 Given a hook in managed settings, when a print run reaches its event, then the hook runs. Verify: a test at AS1 with a managed settings file in a temporary profile.
 - [ ] AC3 Given a plugin whose `hooks/hooks.json` declares Stop handlers, when a print turn ends a reply, then they run in order after the settings hooks. Verify: a test at AS5 with a versioned plugin folder.
-- [ ] AC4 The test that pins the refusal of `--settings` hooks (`tests/print/hooks.rs::settings_option_is_unsupported_and_starts_no_hook`) is replaced by the cases above. Verify: the test is gone and `cargo test --test print` passes.
+- [ ] AC4 The test that pins the refusal of `--settings` hooks (`apps/cli/tests/print/hooks.rs::settings_option_is_unsupported_and_starts_no_hook`) is replaced by the cases above. Verify: the test is gone and `cargo test --test print` passes.
 - [ ] AC5 The ledger row of R1 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

@@ -35,9 +35,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R41 holds in Ryuzi: `agents` on a pipe refuses with a pointer to `--json`; `agents --json` prints the active Sessions as a JSON array with their state, `--all` adds the stopped ones, and `--cwd` filters by directory. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `fixtures/background/agents-list-piped.json`.
-- [ ] AC2 R43 holds in Ryuzi: `logs <id or name>` replays a background Session's screen, and fails with its own message after `stop`, after the service exited and after `rm`. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `fixtures/background/logs-piped.json`.
-- [ ] AC3 R45 holds in Ryuzi: `stop <id>` (alias `kill`) stops a background Session and keeps its conversation; an unknown id gives `No session matching '<id>'`, exit 1. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `fixtures/background/stop-and-kill.json`.
+- [ ] AC1 R41 holds in Ryuzi: `agents` on a pipe refuses with a pointer to `--json`; `agents --json` prints the active Sessions as a JSON array with their state, `--all` adds the stopped ones, and `--cwd` filters by directory. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `tests/fixtures/background/agents-list-piped.json`.
+- [ ] AC2 R43 holds in Ryuzi: `logs <id or name>` replays a background Session's screen, and fails with its own message after `stop`, after the service exited and after `rm`. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `tests/fixtures/background/logs-piped.json`.
+- [ ] AC3 R45 holds in Ryuzi: `stop <id>` (alias `kill`) stops a background Session and keeps its conversation; an unknown id gives `No session matching '<id>'`, exit 1. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `tests/fixtures/background/stop-and-kill.json`.
 - [ ] AC4 The ledger rows of R41, R43, R45 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
@@ -52,7 +52,7 @@ Out of scope: the agent view on a terminal (19).
 
 ## Hints (may be stale)
 
-- Fixtures of these rows: `fixtures/background/agents-list-piped.json`, `fixtures/background/logs-piped.json`, `fixtures/background/stop-and-kill.json`.
+- Fixtures of these rows: `tests/fixtures/background/agents-list-piped.json`, `tests/fixtures/background/logs-piped.json`, `tests/fixtures/background/stop-and-kill.json`.
 - The items of these rows are listed in `research/surface.md` of the family folder.
 
 ## Open questions

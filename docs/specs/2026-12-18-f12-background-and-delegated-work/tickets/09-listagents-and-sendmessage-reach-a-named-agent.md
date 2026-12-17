@@ -35,8 +35,8 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R18 holds in Ryuzi: The ListAgents tool and `/list-agents` list the sub-agents, teammates and other Sessions a message can reach, with their state; `CLAUDE_CODE_DISABLE_SUBAGENT_NAMES` turns sub-agent names off. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `fixtures/background/list-agents-and-send-message-120x40.json`.
-- [ ] AC2 R19 holds in Ryuzi: The SendMessage tool sends a message to a named sub-agent, a teammate or the main conversation, and an unreachable or malformed recipient gets the recorded result. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `fixtures/background/list-agents-and-send-message-120x40.json`.
+- [ ] AC1 R18 holds in Ryuzi: The ListAgents tool and `/list-agents` list the sub-agents, teammates and other Sessions a message can reach, with their state; `CLAUDE_CODE_DISABLE_SUBAGENT_NAMES` turns sub-agent names off. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/list-agents-and-send-message-120x40.json`.
+- [ ] AC2 R19 holds in Ryuzi: The SendMessage tool sends a message to a named sub-agent, a teammate or the main conversation, and an unreachable or malformed recipient gets the recorded result. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/list-agents-and-send-message-120x40.json`.
 - [ ] AC3 The ledger rows of R18, R19 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
@@ -51,7 +51,7 @@ Out of scope: messages to another Session (10).
 
 ## Hints (may be stale)
 
-- Fixtures of these rows: `fixtures/background/list-agents-and-send-message-120x40.json`.
+- Fixtures of these rows: `tests/fixtures/background/list-agents-and-send-message-120x40.json`.
 - The items of these rows are listed in `research/surface.md` of the family folder.
 
 ## Open questions

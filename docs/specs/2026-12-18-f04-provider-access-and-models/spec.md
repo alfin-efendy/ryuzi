@@ -100,8 +100,8 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 Acceptance examples:
 
-- R1: Given a fresh profile and no credential, when `ryuzi auth status` runs, then stdout is two-space-indented JSON with `loggedIn: false` for each Provider, as `fixtures/access/auth-status-no-key.json` records for the reference, and the exit status is the recorded one.
-- R6: Given the shell, when `/login` is entered and Esc pressed before a choice, then the panel closes with "Login interrupted", nothing is saved and no request is sent (`fixtures/access/login-menu-cancel-120x40.json`).
+- R1: Given a fresh profile and no credential, when `ryuzi auth status` runs, then stdout is two-space-indented JSON with `loggedIn: false` for each Provider, as `tests/fixtures/access/auth-status-no-key.json` records for the reference, and the exit status is the recorded one.
+- R6: Given the shell, when `/login` is entered and Esc pressed before a choice, then the panel closes with "Login interrupted", nothing is saved and no request is sent (`tests/fixtures/access/login-menu-cancel-120x40.json`).
 - R9: Given `ANTHROPIC_API_KEY` set at the first launch, when the user approves it, then the key is used and never written to the profile, and the next launch does not ask again.
 - R14: Given no credential and a configured Model, when a prompt is submitted, then it is echoed and refused with the recorded line and no Provider request is sent.
 - R24: Given a populated Session, when the user picks a Model of the same Provider in `/model` and confirms "Switch model?", then the next prompt goes to that Model and no history is sent before it.
@@ -121,10 +121,10 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 57 capabilities over F04, F05 and F06 (notes in the run's research folder of the main checkout, `ref-f04-f05-f06.md` and its detail file). For F04:
 
-- `auth status`, `auth status --text` and `auth logout` are compared with their fixtures in `tests/cli_auth.rs`. Ryuzi reports each Provider and logs out the Provider in use (ADR 0035).
-- The Login panel, the environment-key question, `/logout` and `/status` are compared at AS2 in `tests/terminal_access.rs` and the panel tests under `src/adapters/input/tui/tests/`.
-- The `/model` picker and the Effort panel replay their recordings in `src/adapters/input/tui/tests/model_picker.rs` and `effort_panel.rs`. Print mode's `--model` and `--effort` are compared in `tests/print.rs`.
-- Saved credentials use DPAPI (`src/adapters/output/credentials.rs`). The history-transfer consent, the one resolver, Combos and the subscription quota are built and tested offline (`src/application/chat/tests.rs`, `src/domain/model.rs`, `tests/provider_accounts.rs`), and the three-prompt route was run live against a local server (`tests/terminal_live.rs`).
+- `auth status`, `auth status --text` and `auth logout` are compared with their fixtures in `apps/cli/tests/cli_auth.rs`. Ryuzi reports each Provider and logs out the Provider in use (ADR 0035).
+- The Login panel, the environment-key question, `/logout` and `/status` are compared at AS2 in `apps/cli/tests/terminal_access.rs` and the panel tests under `apps/cli/src/adapters/input/tui/tests/`.
+- The `/model` picker and the Effort panel replay their recordings in `apps/cli/src/adapters/input/tui/tests/model_picker.rs` and `effort_panel.rs`. Print mode's `--model` and `--effort` are compared in `apps/cli/tests/print.rs`.
+- Saved credentials use DPAPI (`crates/ryuzi-engine/src/adapters/output/credentials.rs`). The history-transfer consent, the one resolver, Combos and the subscription quota are built and tested offline (`crates/ryuzi-engine/src/application/chat/tests.rs`, `crates/ryuzi-engine/src/domain/model.rs`, `apps/cli/tests/provider_accounts.rs`), and the three-prompt route was run live against a local server (`apps/cli/tests/terminal_live.rs`).
 - Ryuzi accepts `availableModels`, `maxEffortLevel`, `alwaysThinkingEnabled`, `forceLoginMethod` and the other F04 settings as known keys only, knows `--thinking`, `--max-thinking-tokens`, `--fast-mode` and `--enable-auth-status` only to refuse an invocation that uses them (`ryuzi: unsupported invocation`), and reads none of the cloud-platform variables.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
 

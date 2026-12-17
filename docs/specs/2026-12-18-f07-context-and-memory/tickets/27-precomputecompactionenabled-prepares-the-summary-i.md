@@ -35,7 +35,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `precomputeCompactionEnabled` is true and false with automatic compaction on, in print mode, then the observations are recorded in a new fixture. Verify: the new fixture fixtures/context/precompute-compaction-print.json exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `precomputeCompactionEnabled` is true and false with automatic compaction on, in print mode, then the observations are recorded in a new fixture. Verify: the new fixture tests/fixtures/context/precompute-compaction-print.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same Turns, then the background request is sent at the recorded point and its summary is used when the window fills. Verify: a test at the executable seam compares the fixture.
 - [ ] AC3 The ledger row of R40 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

@@ -34,9 +34,9 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/print/failures-json-and-stream-json.json` and `fixtures/print/retry-result-timing.json`, when each recorded failure runs, then the result's `is_error`, `terminal_reason`, `api_error`, `api_error_status`, the synthetic `assistant` message and the timing keys equal the recordings. Verify: a test at the executable seam compares both fixtures.
+- [ ] AC1 Given `tests/fixtures/print/failures-json-and-stream-json.json` and `tests/fixtures/print/retry-result-timing.json`, when each recorded failure runs, then the result's `is_error`, `terminal_reason`, `api_error`, `api_error_status`, the synthetic `assistant` message and the timing keys equal the recordings. Verify: a test at the executable seam compares both fixtures.
 - [ ] AC2 Given a prompt refused for want of a credential, in json and in stream-json, then the output and the exit status equal the recording. Verify: a test at the executable seam compares the fixture of AC1, or a new fixture recorded by the measuring rules of `AGENTS.md`.
-- [ ] AC3 Given `fixtures/print/print-usage-results.json`, when each recorded Turn runs, then `usage`, `modelUsage` and the cost equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC3 Given `tests/fixtures/print/print-usage-results.json`, when each recorded Turn runs, then `usage`, `modelUsage` and the cost equal the recording. Verify: a test at the executable seam compares the fixture.
 - [ ] AC4 The ledger rows of R32 and R33 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -51,7 +51,7 @@ Out of scope: the shape of the result record (f01/R19, f01/R21).
 
 ## Hints (may be stale)
 
-The existing tests are in `tests/stream_json.rs` and `tests/print.rs`.
+The existing tests are in `apps/cli/tests/stream_json.rs` and `apps/cli/tests/print.rs`.
 
 ## Open questions
 

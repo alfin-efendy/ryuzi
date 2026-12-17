@@ -121,8 +121,8 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 Acceptance examples:
 
-- R3: Given print mode and a Model reply with one Agent call that omits `run_in_background`, when the run ends, then the call's result is `Async agent launched successfully.`, a later request carries the task notification with the sub-agent's result, and the result record counts the sub-agent under `started_in_background`, as `fixtures/background/subagent-run-print.json` records.
-- R29: Given a background command started by Bash and loaded TaskStop, when TaskStop is called with `task_id` set to the command's id, then the result is the recorded success JSON with `task_type` `local_bash`, and stdout writes `task_updated` with status `killed` before the TaskStop user record, as `fixtures/background/bk-stop-print.json` records.
+- R3: Given print mode and a Model reply with one Agent call that omits `run_in_background`, when the run ends, then the call's result is `Async agent launched successfully.`, a later request carries the task notification with the sub-agent's result, and the result record counts the sub-agent under `started_in_background`, as `tests/fixtures/background/subagent-run-print.json` records.
+- R29: Given a background command started by Bash and loaded TaskStop, when TaskStop is called with `task_id` set to the command's id, then the result is the recorded success JSON with `task_type` `local_bash`, and stdout writes `task_updated` with status `killed` before the TaskStop user record, as `tests/fixtures/background/bk-stop-print.json` records.
 - R39: Given a trusted Workspace and a piped `--bg "<prompt>"`, when it runs, then stdout holds `backgrounded · <first 8 characters of the Session id>` and the four hint lines, and the exit status is 0 before the Turn's first request.
 - R45: Given no background Session with id `deadbeef`, when `stop deadbeef` runs, then stderr holds `No session matching 'deadbeef'` and the exit status is 1.
 - R46: Given a background Session started with `--bg -w`, when `rm <id>` runs, then the Session leaves every list and its worktree and branch are deleted while its conversation is kept.
@@ -140,10 +140,10 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced the F10 and F12 capabilities together (notes in the run's research folder of the main checkout, `ref-f10-f12.md` and its detail file). For F12:
 
-- Print mode runs the Agent tool in the foreground with the `general-purpose` type and the agent files of ADR 0066, and refuses `run_in_background` (`tests/tool_loop/agent.rs`). The shell offers no Agent tool.
-- Background Bash commands, their output files, notifications and TaskStop work in print mode and in the shell (`tests/tool_loop.rs`, `tests/terminal_shell.rs`, the background footer tests). The shell shows the shell count, the list, the detail and the stop key.
-- The task list tools work in print mode (`tests/tool_loop/tasks.rs`, ADR 0059).
-- Background Sessions (`--bg`, `agents`, `logs`, `attach`, `stop`, `rm`, `--bg --resume`) are characterized by fixtures under `fixtures/background/`, and Ryuzi has no code for them: the parser only knows the words.
+- Print mode runs the Agent tool in the foreground with the `general-purpose` type and the agent files of ADR 0066, and refuses `run_in_background` (`apps/cli/tests/tool_loop/agent.rs`). The shell offers no Agent tool.
+- Background Bash commands, their output files, notifications and TaskStop work in print mode and in the shell (`apps/cli/tests/tool_loop.rs`, `apps/cli/tests/terminal_shell.rs`, the background footer tests). The shell shows the shell count, the list, the detail and the stop key.
+- The task list tools work in print mode (`apps/cli/tests/tool_loop/tasks.rs`, ADR 0059).
+- Background Sessions (`--bg`, `agents`, `logs`, `attach`, `stop`, `rm`, `--bg --resume`) are characterized by fixtures under `tests/fixtures/background/`, and Ryuzi has no code for them: the parser only knows the words.
 - Monitor, ListAgents, SendMessage, worktrees, teams, workflows and the scheduling tools are not built. Monitor and the TaskStop names are mapped in the Provider adapter only.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
 
@@ -187,7 +187,7 @@ The survey of 2026-12-17 traced the F10 and F12 capabilities together (notes in 
 
 ## Testing decisions
 
-- Print-mode delegation and background tasks are observed at AS3 with the mock Provider: the requests, the tool results and the stream records, against the fixtures under `fixtures/background/`.
+- Print-mode delegation and background tasks are observed at AS3 with the mock Provider: the requests, the tool results and the stream records, against the fixtures under `tests/fixtures/background/`.
 - The interactive views (R4 to R9, R31, R32, R44) are observed at AS2 on conhost (ADR 0001).
 - Background Sessions, worktrees and their cleanup are observed at AS4 and AS5 in a temporary profile and repository: one writer, no duplicate Task, no unattended effect, and only owned resources removed.
 - This spec itself is checked by `spec.mjs check`, `make docs-check` and the verification sample.

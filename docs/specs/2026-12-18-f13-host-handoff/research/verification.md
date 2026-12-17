@@ -23,21 +23,21 @@ All 15 requirement rows, and 12 surface rows: 27 rows. The first author named R6
 | R14 | `chunk-7azygd57.js`: the desktop setters; `chunk-z3w6qp6z.js`, `chunk-jr8btpsj.js`, `chunk-jweyq8hm.js`, `chunk-c1zz3xbf.js`, `chunk-epp9py4g.js`, `chunk-0g8ftcwj.js`, `chunk-apeq4vjx.js` | mismatch 2 |
 | `CLAUDE_CODE_HOSTED_DESKTOP` | `chunk-3ttvc3vm.js`: read only as a member of the set of host and remote environment markers | mismatch 2 |
 | `CLAUDE_CODE_DESKTOP_PLUGIN_INSTALL_FRAMES`, `..._SKILLS_PLUGIN_DIR`, `..._SKILL_SWITCHES` | `chunk-7azygd57.js`: set from the variables in the host start-up; the orchestrator's ruling gives them to F13 | mismatch 2 (the row note) |
-| R1 | `chunk-sh96k28f.js`: `Wt`, the messages for no reply, a bad N and an N past the last reply; `src/domain/command.rs`: `copy` listed, no handler | matches |
+| R1 | `chunk-sh96k28f.js`: `Wt`, the messages for no reply, a bad N and an N past the last reply; `crates/ryuzi-engine/src/domain/command.rs`: `copy` listed, no handler | matches |
 | R2 | `chunk-sh96k28f.js`: `ge`, the picker with "Full response", each block, "Always copy full response" and the `w` row action | mismatch 3 |
 | R3 | `chunk-fkfff33e.js`: `vUt`; `chunk-g2fmx5fx.js`: `b0e`, `dG`, `ct` | mismatch 4 |
 | R4 | `chunk-g2fmx5fx.js`: `probe`, wl-copy, then xclip or xsel when `DISPLAY` is set, then the addon | matches |
 | R5 | `chunk-e0vrc82c.js`: `lMl`; `chunk-a14k6j9k.js`: called from housekeeping when `nl()`, the interactive launch | mismatch 5 |
-| R7 | `chunk-x2q84p4s.js`: `u`, the launch arguments `--deep-link-origin`, `--deep-link-repo`, `--deep-link-last-fetch`, `--deep-link-cwd-b64`, `--prefill-b64`; `src/adapters/input/cli/hidden.rs` | matches; wording changed by mismatch 6 |
+| R7 | `chunk-x2q84p4s.js`: `u`, the launch arguments `--deep-link-origin`, `--deep-link-repo`, `--deep-link-last-fetch`, `--deep-link-cwd-b64`, `--prefill-b64`; `apps/cli/src/adapters/input/cli/hidden.rs` | matches; wording changed by mismatch 6 |
 | R8 | `chunk-apeq4vjx.js`: the `ide` descriptor, hidden when a desktop host runs it; `chunk-qxc8x148.js`: the empty `/ide open` message | matches |
 | R9 | `chunk-brc4am3v.js`: `esn`, which also connects when started in a supported editor's terminal | mismatch 7 |
 | R10 | `chunk-brc4am3v.js`: `Eri` and `DAa` | matches |
 | R11 | `chunk-brc4am3v.js`: the lock file scan, `bri` (`CLAUDE_CODE_IDE_SKIP_VALID_CHECK`, `CLAUDE_CODE_SSE_PORT`), `Oe` (`CLAUDE_CODE_IDE_HOST_OVERRIDE`), `Zme` (`FORCE_CODE_TERMINAL`) | matches |
 | R12 | `chunk-9mrg4cy5.js`: `diffTool` and `openDiff`; `chunk-brc4am3v.js`: `ide_connected`, `closeAllDiffTabs`; `chunk-apeq4vjx.js`: `getDiagnostics` | matches |
-| R13 | `chunk-apeq4vjx.js`: the `desktop` descriptor, alias `app`, enabled by `zon()`; `chunk-ht86dyvc.js`: `--desktop` with `--continue` or `--resume`; `src/domain/command.rs`: `desktop` in `UNLISTED` | matches |
+| R13 | `chunk-apeq4vjx.js`: the `desktop` descriptor, alias `app`, enabled by `zon()`; `chunk-ht86dyvc.js`: `--desktop` with `--continue` or `--resume`; `crates/ryuzi-engine/src/domain/command.rs`: `desktop` in `UNLISTED` | matches |
 | R15 | `chunk-x2q84p4s.js`: `A` (Linux) and `S` (macOS) | added by mismatch 1 |
 | `--ide`, `--desktop`, `--deep-link-*` | the run's ownership rules: every root option is F01's | mismatch 6 |
-| Current state | `src/adapters/input/cli/help.rs` lists `--desktop` beside `--ide`; `src/adapters/output/process.rs`: `copy_to_clipboard`, called by the export dialog and the `/connect` screen | mismatch 8 |
+| Current state | `apps/cli/src/adapters/input/cli/help.rs` lists `--desktop` beside `--ide`; `crates/ryuzi-engine/src/adapters/output/process.rs`: `copy_to_clipboard`, called by the export dialog and the `/connect` screen | mismatch 8 |
 
 ## Mismatches and fixes
 

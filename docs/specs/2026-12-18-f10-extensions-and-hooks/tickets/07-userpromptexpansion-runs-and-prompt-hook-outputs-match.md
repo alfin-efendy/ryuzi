@@ -36,7 +36,7 @@ Produces (exact, because 43 builds on it):
 
 - [ ] AC1 The reference's behaviour for UserPromptExpansion is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a slash command that expands into a prompt, when it is submitted, then UserPromptExpansion runs with the recorded stdin before UserPromptSubmit. Verify: a test at AS1 compares the fixture.
-- [ ] AC3 Given `fixtures/extensions/user-prompt-submit-json-outputs-print.json`, then a test names it and compares each case. Verify: `cargo test` names the fixture in the test.
+- [ ] AC3 Given `tests/fixtures/extensions/user-prompt-submit-json-outputs-print.json`, then a test names it and compares each case. Verify: `cargo test` names the fixture in the test.
 - [ ] AC4 The ledger row of R8 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

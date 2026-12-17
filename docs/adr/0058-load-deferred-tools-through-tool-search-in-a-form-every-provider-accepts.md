@@ -16,17 +16,17 @@
 
 ## Decision
 
-The comparator's form depends on its Provider. A hit is a result of `tool_reference` blocks, the next request declares the matched tools with `defer_loading`, and the request names a tool-search beta ([select](../../fixtures/context/tool-search-select-print.json), [persistence](../../fixtures/context/tool-search-persistence-120x40.json)). The owner decided on 2026-12-14 that Ryuzi does not send that form. A hit is a text result: a `<functions>` block with one `<function>` line per matched tool, holding its name, description and parameters. From the next request on, each matched tool is an ordinary definition in the tool list. No Provider adapter changes, and every Model gets the same requests.
+The comparator's form depends on its Provider. A hit is a result of `tool_reference` blocks, the next request declares the matched tools with `defer_loading`, and the request names a tool-search beta ([select](../../tests/fixtures/context/tool-search-select-print.json), [persistence](../../tests/fixtures/context/tool-search-persistence-120x40.json)). The owner decided on 2026-12-14 that Ryuzi does not send that form. A hit is a text result: a `<functions>` block with one `<function>` line per matched tool, holding its name, description and parameters. From the next request on, each matched tool is an ordinary definition in the tool list. No Provider adapter changes, and every Model gets the same requests.
 
 This is a deliberate difference from the comparator. The text form is the one its bundle holds for a Model without reference support; it was read there and no run produced it.
 
 What stays compared with the comparator:
 
-- the announcement and its place, once for a Session and again after compaction, then also naming the tools loaded earlier ([persistence](../../fixtures/context/tool-search-persistence-120x40.json));
-- the query language, the ranking, the text of a miss and the input errors, in the 14 measured cases ([queries](../../fixtures/context/tool-search-queries-print.json)) and 44 further inputs ([inputs](../../fixtures/context/tool-search-inputs-print.json)), each compared as far as Ryuzi's own tools go: the comparator's runs also held tools Ryuzi does not have;
+- the announcement and its place, once for a Session and again after compaction, then also naming the tools loaded earlier ([persistence](../../tests/fixtures/context/tool-search-persistence-120x40.json));
+- the query language, the ranking, the text of a miss and the input errors, in the 14 measured cases ([queries](../../tests/fixtures/context/tool-search-queries-print.json)) and 44 further inputs ([inputs](../../tests/fixtures/context/tool-search-inputs-print.json)), each compared as far as Ryuzi's own tools go: the comparator's runs also held tools Ryuzi does not have;
 - a loaded tool staying loaded in later Turns and in a reopened Session;
-- the question an ask rule on ToolSearch opens ([interactive](../../fixtures/context/tool-search-120x40.json));
-- the switches: a deny rule on ToolSearch, `--disallowedTools ToolSearch`, or `ENABLE_TOOL_SEARCH=false`, sends the deferred tools in full with no announcement, and every enabled tool server's tools after the built-in tools, grouped by server in configuration order ([switches](../../fixtures/context/tool-search-switches-print.json)). A request to a Model that has no tool search carries the same list, whatever the switches say; the Model is told from its name.
+- the question an ask rule on ToolSearch opens ([interactive](../../tests/fixtures/context/tool-search-120x40.json));
+- the switches: a deny rule on ToolSearch, `--disallowedTools ToolSearch`, or `ENABLE_TOOL_SEARCH=false`, sends the deferred tools in full with no announcement, and every enabled tool server's tools after the built-in tools, grouped by server in configuration order ([switches](../../tests/fixtures/context/tool-search-switches-print.json)). A request to a Model that has no tool search carries the same list, whatever the switches say; the Model is told from its name.
 
 A tool that is already offered is found by its exact name or by `select:` and returned as a definition, as measured; the request's tool list does not change. A search loads definitions and grants nothing. A call of a loaded tool passes the checks it passed before, and a tool that a deny rule or a setting disables is neither announced nor found. A reopened Session restores loaded names only from the results of its own ToolSearch calls that ran, and only the names of deferred built-in tools.
 
@@ -44,4 +44,4 @@ None recorded.
 
 ## Evidence
 
-Evidence: `fixtures/background/bk-stop-print.json` and the other stop recordings, replayed by the `task_stop` tests and `tool_search_disabled` in `tests/tool_loop.rs`; `kill_shell_selects_task_stop` in `src/application/tools/tool_search.rs`.
+Evidence: `tests/fixtures/background/bk-stop-print.json` and the other stop recordings, replayed by the `task_stop` tests and `tool_search_disabled` in `apps/cli/tests/tool_loop.rs`; `kill_shell_selects_task_stop` in `crates/ryuzi-engine/src/application/tools/tool_search.rs`.

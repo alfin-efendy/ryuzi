@@ -50,7 +50,7 @@ The shell at AS2 of the root spec: the interactive terminal driven by the test h
 ## Scope
 
 Owns: terminal/release-notes.
-Touches shared: `src/domain/command.rs`.
+Touches shared: `crates/ryuzi-engine/src/domain/command.rs`.
 Out of scope: the notes' automatic display after an update (R16).
 
 ## Hints (may be stale)

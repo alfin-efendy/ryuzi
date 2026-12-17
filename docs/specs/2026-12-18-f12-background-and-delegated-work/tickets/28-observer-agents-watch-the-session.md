@@ -35,7 +35,7 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R64 holds in Ryuzi: Observer agents, turned on by `CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS`, watch the Session and its sub-agents. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `fixtures/background/` that this ticket adds.
+- [ ] AC1 R64 holds in Ryuzi: Observer agents, turned on by `CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS`, watch the Session and its sub-agents. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
 - [ ] AC2 The ledger rows of R64 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam

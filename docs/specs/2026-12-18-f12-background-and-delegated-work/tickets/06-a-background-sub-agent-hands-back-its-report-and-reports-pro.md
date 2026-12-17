@@ -35,8 +35,8 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R17 holds in Ryuzi: A sub-agent delivers its final report through the SubagentHandback tool unless `CLAUDE_CODE_DISABLE_SUBAGENT_HANDBACK` is set. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `fixtures/background/` that this ticket adds.
-- [ ] AC2 R22 holds in Ryuzi: Background sub-agents report progress summaries, switched by `CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES` and `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES`. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `fixtures/background/` that this ticket adds.
+- [ ] AC1 R17 holds in Ryuzi: A sub-agent delivers its final report through the SubagentHandback tool unless `CLAUDE_CODE_DISABLE_SUBAGENT_HANDBACK` is set. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
+- [ ] AC2 R22 holds in Ryuzi: Background sub-agents report progress summaries, switched by `CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES` and `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES`. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
 - [ ] AC3 The ledger rows of R17, R22 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam

@@ -34,9 +34,9 @@ Produces (exact, because 25 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/print/unicode-whitespace.json`, when each recorded input runs with `-p`, then stderr, the exit status and the absence of a request equal the recording. Verify: a test at the executable seam compares the fixture.
-- [ ] AC2 Given `fixtures/print/input-checks-before-provider-settings.json`, when each recorded invocation runs with no key and no model, then the input error comes before any Provider setting is read, as recorded. Verify: a test at the executable seam compares the fixture.
-- [ ] AC3 Given `fixtures/print/large-stdin.json`, when stdin beyond the recorded limit is piped to `-p`, then stderr and the exit status equal the recording and no request is sent. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/print/unicode-whitespace.json`, when each recorded input runs with `-p`, then stderr, the exit status and the absence of a request equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC2 Given `tests/fixtures/print/input-checks-before-provider-settings.json`, when each recorded invocation runs with no key and no model, then the input error comes before any Provider setting is read, as recorded. Verify: a test at the executable seam compares the fixture.
+- [ ] AC3 Given `tests/fixtures/print/large-stdin.json`, when stdin beyond the recorded limit is piped to `-p`, then stderr and the exit status equal the recording and no request is sent. Verify: a test at the executable seam compares the fixture.
 - [ ] AC4 The ledger rows of R13 and R14 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -51,7 +51,7 @@ Out of scope: input that is not valid UTF-8 and held pipes (06).
 
 ## Hints (may be stale)
 
-The existing tests are in `tests/print.rs`.
+The existing tests are in `apps/cli/tests/print.rs`.
 
 ## Open questions
 

@@ -12,7 +12,7 @@
 
 ## Context
 
-The comparator answers `--version --verbose`, `-v --verbose` and `-V --verbose` with the version line, then `Commit: ` and the 40-character lowercase hexadecimal build commit, each ending in LF. `--verbose --version` prints the version line only ([version verbose](../../fixtures/cli/version-verbose.json)). By static reading, a build that records no commit prints no commit line. No decision said whether a Ryuzi build records its commit.
+The comparator answers `--version --verbose`, `-v --verbose` and `-V --verbose` with the version line, then `Commit: ` and the 40-character lowercase hexadecimal build commit, each ending in LF. `--verbose --version` prints the version line only ([version verbose](../../tests/fixtures/cli/version-verbose.json)). By static reading, a build that records no commit prints no commit line. No decision said whether a Ryuzi build records its commit.
 
 ## Decision
 

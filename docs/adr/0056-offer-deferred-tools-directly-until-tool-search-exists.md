@@ -14,7 +14,7 @@
 
 Amended on 2026-12-14 by [ADR 0058](0058-load-deferred-tools-through-tool-search-in-a-form-every-provider-accepts.md), which supersedes this decision except for the last paragraph on checking the tool inventory from a real launch.
 
-The owner decided this on 2026-12-14 after a live test on three Providers. The comparator keeps the NotebookEdit, WebFetch and WebSearch schemas out of an ordinary request and loads them through ToolSearch; the [network tool](../../fixtures/authorization/web-tools-print.json) and [notebook](../../fixtures/authorization/notebook-edit-print.json) contracts record the deferred schemas. Ryuzi followed the first half without the second. The ticket that discovers deferred tools with ToolSearch is not delivered, so a Model never saw the three tools. Asked to change a notebook cell, it edited the file as JSON through other tools.
+The owner decided this on 2026-12-14 after a live test on three Providers. The comparator keeps the NotebookEdit, WebFetch and WebSearch schemas out of an ordinary request and loads them through ToolSearch; the [network tool](../../tests/fixtures/authorization/web-tools-print.json) and [notebook](../../tests/fixtures/authorization/notebook-edit-print.json) contracts record the deferred schemas. Ryuzi followed the first half without the second. The ticket that discovers deferred tools with ToolSearch is not delivered, so a Model never saw the three tools. Asked to change a notebook cell, it edited the file as JSON through other tools.
 
 ## Decision
 

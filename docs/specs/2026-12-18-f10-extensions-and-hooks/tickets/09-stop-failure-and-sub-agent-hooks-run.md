@@ -36,7 +36,7 @@ Produces (exact, because 43 builds on it):
 
 - [ ] AC1 The reference's behaviour for StopFailure and SubagentStart is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a turn that ends on an API error, then StopFailure runs with the recorded stdin. Verify: a test at AS1 compares the fixture.
-- [ ] AC3 Given a sub-agent, then SubagentStart runs when it starts and SubagentStop before it concludes, as `fixtures/extensions/subagent-stop-and-stop-print.json` records. Verify: a test at AS1 compares that fixture.
+- [ ] AC3 Given a sub-agent, then SubagentStart runs when it starts and SubagentStop before it concludes, as `tests/fixtures/extensions/subagent-stop-and-stop-print.json` records. Verify: a test at AS1 compares that fixture.
 - [ ] AC4 Given a SubagentStop hook that blocks, then the sub-agent runs on with the block text, as Stop does. Verify: a test at AS1.
 - [ ] AC5 The ledger rows of R11, R12 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

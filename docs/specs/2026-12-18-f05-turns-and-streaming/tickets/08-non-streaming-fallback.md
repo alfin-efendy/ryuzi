@@ -34,7 +34,7 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/print/connection-reset-non-streaming-fallback.json` and `fixtures/print/nonstreaming-switch.json`, when each recorded cut runs, then the request sequence (streaming, then without streaming, all to the same destination) and the output equal the recordings. Verify: a test at the executable seam compares both fixtures.
+- [ ] AC1 Given `tests/fixtures/print/connection-reset-non-streaming-fallback.json` and `tests/fixtures/print/nonstreaming-switch.json`, when each recorded cut runs, then the request sequence (streaming, then without streaming, all to the same destination) and the output equal the recordings. Verify: a test at the executable seam compares both fixtures.
 - [ ] AC2 The reference's behaviour for `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK` set, and `CLAUDE_CODE_NONSTREAMING_TIMEOUT_RETRIES` set to a value and to an invalid value, with the requests that follow a cut is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC3 Given each recorded setting of the two variables, then the requests sent and the result equal the recording. Verify: a test at the executable seam compares the fixtures.
 - [ ] AC4 Given the request without streaming, then no request goes to another Provider or destination. Verify: the same tests assert the destination of every request the mock Provider received.
@@ -52,7 +52,7 @@ Out of scope: a cut after the response started (R10, delivered; ADR 0009).
 
 ## Hints (may be stale)
 
-The existing test is `tests/stream_json.rs::a_cut_after_the_status_line_is_retried_and_then_sent_once_without_streaming`.
+The existing test is `apps/cli/tests/stream_json.rs::a_cut_after_the_status_line_is_retried_and_then_sent_once_without_streaming`.
 
 ## Open questions
 

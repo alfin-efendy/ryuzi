@@ -45,7 +45,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: access/managed-restrictions.
-Touches shared: the settings reader (`src/adapters/output/settings.rs`, key reads).
+Touches shared: the settings reader (`crates/ryuzi-engine/src/adapters/output/settings.rs`, key reads).
 Out of scope: the settings sources and policy (F09).
 
 ## Open questions

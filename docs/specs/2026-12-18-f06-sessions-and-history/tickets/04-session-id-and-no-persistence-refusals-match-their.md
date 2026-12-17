@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The refusals equal their recordings. Demo path: launch each refused combination in a pseudo-console and compare with `fixtures/sessions/trusted-refusals-120x40.json` and `fixtures/sessions/refusals-before-trust-120x40.json`.
+The refusals equal their recordings. Demo path: launch each refused combination in a pseudo-console and compare with `tests/fixtures/sessions/trusted-refusals-120x40.json` and `tests/fixtures/sessions/refusals-before-trust-120x40.json`.
 
 ## Why
 
@@ -34,9 +34,9 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The recordings `fixtures/sessions/trusted-refusals-120x40.json` and `fixtures/sessions/refusals-before-trust-120x40.json` hold every refusal of R6 and R7 in the shell. Verify: manual: the fixtures exist and name the reference build.
+- [ ] AC1 The recordings `tests/fixtures/sessions/trusted-refusals-120x40.json` and `tests/fixtures/sessions/refusals-before-trust-120x40.json` hold every refusal of R6 and R7 in the shell. Verify: manual: the fixtures exist and name the reference build.
 - [ ] AC2 Given an ID in use, an invalid ID, or `--session-id` with `--continue` or `--resume` without `--fork-session`, when the shell launches (trusted, and before the trust dialog), then the grid and exit status equal the recordings. Verify: a test at the shell seam compares both fixtures.
-- [ ] AC3 Given `--no-session-persistence` in the shell, when it launches, then the refusal equals the recording. Verify: a test at the shell seam compares `fixtures/sessions/trusted-refusals-120x40.json`.
+- [ ] AC3 Given `--no-session-persistence` in the shell, when it launches, then the refusal equals the recording. Verify: a test at the shell seam compares `tests/fixtures/sessions/trusted-refusals-120x40.json`.
 - [ ] AC4 The ledger rows of R6, R7 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

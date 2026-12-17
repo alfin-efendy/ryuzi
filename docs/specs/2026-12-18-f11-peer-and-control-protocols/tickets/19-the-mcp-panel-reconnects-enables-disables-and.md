@@ -23,7 +23,7 @@ pr: ""
 
 ## Why
 
-Reconnect, Enable, Disable and the arguments of `/mcp` (`fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json`) and Authenticate past its first rows (`fixtures/protocols/mcp-panel-authenticate-120x40.json`) are not built. Spec: f11-peer-and-control-protocols R21.
+Reconnect, Enable, Disable and the arguments of `/mcp` (`tests/fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json`) and Authenticate past its first rows (`tests/fixtures/protocols/mcp-panel-authenticate-120x40.json`) are not built. Spec: f11-peer-and-control-protocols R21.
 
 ## Interfaces
 
@@ -34,9 +34,9 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the panel's details of a server, then Reconnect, Enable and Disable act and draw as `fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json` records. Verify: a test at AS2 compares the fixture.
+- [ ] AC1 Given the panel's details of a server, then Reconnect, Enable and Disable act and draw as `tests/fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json` records. Verify: a test at AS2 compares the fixture.
 - [ ] AC2 Given `/mcp reconnect`, `/mcp enable` and `/mcp disable` with a server name or `all`, then each acts and prints as recorded. Verify: a test at AS2 compares the fixture.
-- [ ] AC3 Given Authenticate, then its screens beyond the first rows equal `fixtures/protocols/mcp-panel-authenticate-120x40.json`. Verify: a test at AS2 compares the fixture.
+- [ ] AC3 Given Authenticate, then its screens beyond the first rows equal `tests/fixtures/protocols/mcp-panel-authenticate-120x40.json`. Verify: a test at AS2 compares the fixture.
 - [ ] AC4 The ledger row of R21 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

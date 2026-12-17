@@ -35,8 +35,8 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R52 holds in Ryuzi: The `disableAgentView` setting and `CLAUDE_CODE_DISABLE_AGENT_VIEW` turn off the agent view, `--bg`, `/background` and the background service. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `fixtures/background/bg-launch-piped.json`.
-- [ ] AC2 R55 holds in Ryuzi: A background launch sends the recorded title, state classification and label requests, whose label names the Session; `CLAUDE_CODE_BG_CLASSIFIER_MODEL` chooses the classifier's Model. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `fixtures/background/bg-launch-piped.json`.
+- [ ] AC1 R52 holds in Ryuzi: The `disableAgentView` setting and `CLAUDE_CODE_DISABLE_AGENT_VIEW` turn off the agent view, `--bg`, `/background` and the background service. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `tests/fixtures/background/bg-launch-piped.json`.
+- [ ] AC2 R55 holds in Ryuzi: A background launch sends the recorded title, state classification and label requests, whose label names the Session; `CLAUDE_CODE_BG_CLASSIFIER_MODEL` chooses the classifier's Model. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `tests/fixtures/background/bg-launch-piped.json`.
 - [ ] AC3 The ledger rows of R52, R55 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
@@ -51,7 +51,7 @@ Out of scope: the service itself (16).
 
 ## Hints (may be stale)
 
-- Fixtures of these rows: `fixtures/background/bg-launch-piped.json`.
+- Fixtures of these rows: `tests/fixtures/background/bg-launch-piped.json`.
 - The items of these rows are listed in `research/surface.md` of the family folder.
 
 ## Open questions

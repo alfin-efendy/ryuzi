@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `--setting-sources` with one or two of the three names, when a print run starts, then only those files apply and `--settings` still applies, as `fixtures/settings/setting-sources-print.json` records. Verify: a test at the print seam compares the fixture.
+- [ ] AC1 Given `--setting-sources` with one or two of the three names, when a print run starts, then only those files apply and `--settings` still applies, as `tests/fixtures/settings/setting-sources-print.json` records. Verify: a test at the print seam compares the fixture.
 - [ ] AC2 Given an unknown source name, when a print run starts, then it ends with exit 1, the recorded stderr and no request. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 The ledger row of R6 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

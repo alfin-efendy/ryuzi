@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The picker shows explicit and AI titles as recorded, renames a Session in place, and Ryuzi stores the AI title of a valid JSON reply from its helper request. Demo path: submit a prompt, open `/resume` and compare with `fixtures/sessions/picker-title-sources-120x40.json`.
+The picker shows explicit and AI titles as recorded, renames a Session in place, and Ryuzi stores the AI title of a valid JSON reply from its helper request. Demo path: submit a prompt, open `/resume` and compare with `tests/fixtures/sessions/picker-title-sources-120x40.json`.
 
 ## Why
 
@@ -34,9 +34,9 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's title sources in the picker (`fixtures/sessions/picker-title-sources-120x40.json`) and the valid JSON title reply (`fixtures/sessions/title-reply-json-120x40.json`, `fixtures/sessions/print-title-and-persistence.json`) exist. Verify: manual: the fixtures exist and name the reference build.
-- [ ] AC2 Given a Session with an explicit title and one with an AI title, when the picker opens and one row is renamed, then the grid equals the recording. Verify: a test at the shell seam compares `fixtures/sessions/picker-title-sources-120x40.json`.
-- [ ] AC3 Given a helper reply that is valid JSON with a title, when the first prompt is submitted, then the title is stored in the journal and shown in the picker, as ADR 0007 allows. Verify: a test at the shell seam compares `fixtures/sessions/title-reply-json-120x40.json` after the substitutions of ADR 0007.
+- [ ] AC1 The reference's title sources in the picker (`tests/fixtures/sessions/picker-title-sources-120x40.json`) and the valid JSON title reply (`tests/fixtures/sessions/title-reply-json-120x40.json`, `tests/fixtures/sessions/print-title-and-persistence.json`) exist. Verify: manual: the fixtures exist and name the reference build.
+- [ ] AC2 Given a Session with an explicit title and one with an AI title, when the picker opens and one row is renamed, then the grid equals the recording. Verify: a test at the shell seam compares `tests/fixtures/sessions/picker-title-sources-120x40.json`.
+- [ ] AC3 Given a helper reply that is valid JSON with a title, when the first prompt is submitted, then the title is stored in the journal and shown in the picker, as ADR 0007 allows. Verify: a test at the shell seam compares `tests/fixtures/sessions/title-reply-json-120x40.json` after the substitutions of ADR 0007.
 - [ ] AC4 The ledger rows of R4, R16 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

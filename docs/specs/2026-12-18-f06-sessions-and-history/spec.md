@@ -106,9 +106,9 @@ Notes on rows:
 
 The survey of 2026-12-17 traced 21 F06 capabilities (notes in the run's research folder of the main checkout, `ref-f04-f05-f06.md` and its detail file): 9 covered, 7 partial, 3 inventoried only, 3 missing and 1 provider-specific. In the code at this spec's base:
 
-- Print mode creates, continues, resumes (by ID and by title), forks and names Sessions, refuses the invalid and taken IDs, keeps nothing without persistence, recovers a killed Action and a torn last record, and refuses a second writer (`tests/sessions.rs`).
-- The shell reopens Sessions with `--continue`, `--resume` and its picker, `/resume`, forks, `/clear`, `/export` and `/rewind` (`tests/terminal_sessions.rs`, `tests/terminal_compaction.rs`). `/branch`, `/fork`, `/rename`, `/recap` and `/insights` are listed in the command menu and do nothing on Enter.
-- Ryuzi appends the prompt history to `history.jsonl` (`src/adapters/output/history.rs`). It accepts `cleanupPeriodDays`, `fileCheckpointingEnabled`, `terminalTitleFromRename` and `awaySummaryEnabled` as settings keys and reads none of them. The hidden session options (`--rewind-files`, `--resume-session-at`, `--session-mirror` and others) are parsed only.
+- Print mode creates, continues, resumes (by ID and by title), forks and names Sessions, refuses the invalid and taken IDs, keeps nothing without persistence, recovers a killed Action and a torn last record, and refuses a second writer (`apps/cli/tests/sessions.rs`).
+- The shell reopens Sessions with `--continue`, `--resume` and its picker, `/resume`, forks, `/clear`, `/export` and `/rewind` (`apps/cli/tests/terminal_sessions.rs`, `apps/cli/tests/terminal_compaction.rs`). `/branch`, `/fork`, `/rename`, `/recap` and `/insights` are listed in the command menu and do nothing on Enter.
+- Ryuzi appends the prompt history to `history.jsonl` (`crates/ryuzi-engine/src/adapters/output/history.rs`). It accepts `cleanupPeriodDays`, `fileCheckpointingEnabled`, `terminalTitleFromRename` and `awaySummaryEnabled` as settings keys and reads none of them. The hidden session options (`--rewind-files`, `--resume-session-at`, `--session-mirror` and others) are parsed only.
 - A reopened Session reports this run's token counts in `modelUsage`, not the running counts that ADR 0049 rules.
 - The verbatim register part of this family is [research/register.md](research/register.md). The old interaction contract has no section for F06.
 
@@ -117,7 +117,7 @@ The survey of 2026-12-17 traced 21 F06 capabilities (notes in the run's research
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
-- Ryuzi keeps its own journal and does not copy the reference's record format, except a fork's ancestry (ADR 0010, ADR 0027). The record lists of the fixtures under `fixtures/sessions/` are the reference for what a Session holds and how it is chained.
+- Ryuzi keeps its own journal and does not copy the reference's record format, except a fork's ancestry (ADR 0010, ADR 0027). The record lists of the fixtures under `tests/fixtures/sessions/` are the reference for what a Session holds and how it is chained.
 
 ## Approaches considered
 
@@ -154,7 +154,7 @@ The survey of 2026-12-17 traced 21 F06 capabilities (notes in the run's research
 ## Testing decisions
 
 - The seam is AS4 of the root spec: public Session operations in a temporary workspace and profile, observed through the journal files, reopen and fork, with the mock Provider recording what each reopen sends. Print cases also observe stdout, stderr and the exit status at AS1; the picker, `/export`, `/rewind` and the exit hint are observed at AS2 on conhost (ADR 0001).
-- The fixtures under `fixtures/sessions/` record the reference's behaviour; a fixture that no test compares leaves its row `partial` or `measured`, with the fixture named in the gap.
+- The fixtures under `tests/fixtures/sessions/` record the reference's behaviour; a fixture that no test compares leaves its row `partial` or `measured`, with the fixture named in the gap.
 - This spec itself is checked by `spec.mjs check`, `make docs-check` and the verification sample.
 
 ## Rollout

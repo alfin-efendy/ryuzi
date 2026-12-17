@@ -78,9 +78,9 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 7 capabilities for F13 (notes in the run's research folder of the main checkout, `ref-f11-f13-f14.md` and its detail file): `/copy` and `/terminal-setup` partial, the others deferred.
 
-- `/copy`, `/ide` and `/desktop` are rows of Ryuzi's command catalog (`src/domain/command.rs`); `/copy` does nothing on Enter, and `/desktop` is hidden.
-- Ryuzi writes to the Windows clipboard only from the export dialog and the `/connect` sign-in screen (`src/adapters/output/process.rs`). It has no OSC 52 or tmux path and no temporary copy file.
-- `--ide` and `--desktop` are in Ryuzi's root help (`src/adapters/input/cli/help.rs`), and the four deep link options are in its list of hidden options (`src/adapters/input/cli/hidden.rs`); none has an effect. Ryuzi registers no protocol handler and has no `--handle-uri`.
+- `/copy`, `/ide` and `/desktop` are rows of Ryuzi's command catalog (`crates/ryuzi-engine/src/domain/command.rs`); `/copy` does nothing on Enter, and `/desktop` is hidden.
+- Ryuzi writes to the Windows clipboard only from the export dialog and the `/connect` sign-in screen (`crates/ryuzi-engine/src/adapters/output/process.rs`). It has no OSC 52 or tmux path and no temporary copy file.
+- `--ide` and `--desktop` are in Ryuzi's root help (`apps/cli/src/adapters/input/cli/help.rs`), and the four deep link options are in its list of hidden options (`apps/cli/src/adapters/input/cli/hidden.rs`); none has an effect. Ryuzi registers no protocol handler and has no `--handle-uri`.
 - No fixture records a reference behaviour of this family. The register part of this family holds no characterization entry ([research/register.md](research/register.md)); its row in the product surfaces table is in the root folder's register part.
 
 ## Constraints

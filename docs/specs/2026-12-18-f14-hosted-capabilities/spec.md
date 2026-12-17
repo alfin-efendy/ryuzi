@@ -103,8 +103,8 @@ Notes on the rows:
 The survey of 2026-12-17 traced 12 hosted capabilities for this family (notes in the run's research folder of the main checkout, `ref-f11-f13-f14.md` and its detail file). For F14:
 
 - Ryuzi has none of the hosted capabilities. The owner's rulings of 2026-12-16 put them on the roadmap, through Ryuzi's own hosts (product-parity/D17, D18, D19).
-- A hidden option that serves a hosted service is refused with `Error: <option> is not available in Ryuzi.` (`src/adapters/input/cli/hidden.rs`, ADR 0022). A listed hosted command (`/feedback`, `/mobile`, `/radio`) stays listed, and the off-for-setup names (`/artifacts`, `/remote-control`, `/teleport`, `/ultrareview`, `/voice`, `/web-setup` and the others ADR 0038 lists) are never listed; running either gives `/<name> is not available in Ryuzi.` (`src/domain/command.rs`, `src/adapters/input/tui/composer.rs`).
-- Ryuzi exports no OpenTelemetry data. Its git probe removes the `OTEL_*` and `ANT_OTEL_*` variables before git starts (`src/adapters/output/git/local/probe.rs`).
+- A hidden option that serves a hosted service is refused with `Error: <option> is not available in Ryuzi.` (`apps/cli/src/adapters/input/cli/hidden.rs`, ADR 0022). A listed hosted command (`/feedback`, `/mobile`, `/radio`) stays listed, and the off-for-setup names (`/artifacts`, `/remote-control`, `/teleport`, `/ultrareview`, `/voice`, `/web-setup` and the others ADR 0038 lists) are never listed; running either gives `/<name> is not available in Ryuzi.` (`crates/ryuzi-engine/src/domain/command.rs`, `apps/cli/src/adapters/input/tui/composer.rs`).
+- Ryuzi exports no OpenTelemetry data. Its git probe removes the `OTEL_*` and `ANT_OTEL_*` variables before git starts (`crates/ryuzi-engine/src/adapters/output/git/local/probe.rs`).
 - The quota of each Provider account, which the old plan listed with this family, is f04/R52 (ADR 0060).
 - The verbatim register part of this family is [research/register.md](research/register.md). The old interaction contract has no part for this family.
 

@@ -34,15 +34,15 @@ Produces (exact, because 25 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/print/stream-json-partial-messages.json`, when its recorded text run executes with the option, then the `stream_event` records equal the recording in type, keys and order. Verify: a test at the executable seam compares the fixture.
-- [ ] AC2 Given `fixtures/print/stream-json-partial-interrupt.json`, when the recorded run is interrupted, then the records equal the recording. Verify: a test at the executable seam compares the fixture.
-- [ ] AC3 Given `fixtures/print/stream-json-partial-thinking-and-tool.json`, when the recorded run with thinking and a tool call executes, then the records equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/print/stream-json-partial-messages.json`, when its recorded text run executes with the option, then the `stream_event` records equal the recording in type, keys and order. Verify: a test at the executable seam compares the fixture.
+- [ ] AC2 Given `tests/fixtures/print/stream-json-partial-interrupt.json`, when the recorded run is interrupted, then the records equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC3 Given `tests/fixtures/print/stream-json-partial-thinking-and-tool.json`, when the recorded run with thinking and a tool call executes, then the records equal the recording. Verify: a test at the executable seam compares the fixture.
 - [ ] AC4 Given the option, when `ryuzi -p --include-partial-messages` runs, then it does not end in `ryuzi: unsupported invocation`. Verify: a test at the executable seam.
 - [ ] AC5 The ledger row of R24 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
-The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr and the exit status, against the mock Provider. Record shapes are compared with the stream-json fixtures under `fixtures/print/`.
+The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the bytes of stdout and stderr and the exit status, against the mock Provider. Record shapes are compared with the stream-json fixtures under `tests/fixtures/print/`.
 
 ## Scope
 

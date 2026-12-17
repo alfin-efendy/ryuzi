@@ -35,7 +35,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The file names of the reference map to Ryuzi's names by ADR 0026: `CLAUDE.md` to `AGENTS.md`, `.claude/CLAUDE.md` to `.ryuzi/AGENTS.md`, `CLAUDE.local.md` to `AGENTS.local.md`, `.claude/rules/` to `.ryuzi/rules/`, the profile's `CLAUDE.md` to `~/.ryuzi/AGENTS.md`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS` to `RYUZI_DISABLE_AGENTS_MDS` and `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` to `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD`. The approval flags map by ADR 0043 to `hasAgentsMdExternalIncludesApproved` and `hasAgentsMdExternalIncludesWarningShown`.
-- The import depth is 4: the file at depth 5 is not loaded (`fixtures/context/imports-and-rules-print.json`).
+- The import depth is 4: the file at depth 5 is not loaded (`tests/fixtures/context/imports-and-rules-print.json`).
 - The system field has 3 blocks: no cache marker on the first, an ephemeral marker on the second and the third (ADR 0044).
 
 ## Plan

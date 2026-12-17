@@ -12,7 +12,7 @@
 
 ## Context
 
-The CLI arguments run's wave 4 fixture of [options hidden from help](../../fixtures/cli/hidden-options.json) (evidence `7cf8e3d3-5d21-4767-90ae-5fc4da4da429`) records 11 check messages that name a vendor-hosted service: remote and cloud sessions, self-hosted environments, Remote Control, or the vendor's endpoints. Each exits 1 with empty stdout before any connection. `--remote` reports itself as `--cloud`, and `--pool` as `--environment`. [ADR 0003](0003-substitute-identity-in-root-help.md) covers `--cloud` and `--environment` in root help, and makes invoking them unavailable until a Ryuzi counterpart exists. The fixture keeps the comparator's wording for the other nine, with no recorded decision.
+The CLI arguments run's wave 4 fixture of [options hidden from help](../../tests/fixtures/cli/hidden-options.json) (evidence `7cf8e3d3-5d21-4767-90ae-5fc4da4da429`) records 11 check messages that name a vendor-hosted service: remote and cloud sessions, self-hosted environments, Remote Control, or the vendor's endpoints. Each exits 1 with empty stdout before any connection. `--remote` reports itself as `--cloud`, and `--pool` as `--environment`. [ADR 0003](0003-substitute-identity-in-root-help.md) covers `--cloud` and `--environment` in root help, and makes invoking them unavailable until a Ryuzi counterpart exists. The fixture keeps the comparator's wording for the other nine, with no recorded decision.
 
 ## Decision
 

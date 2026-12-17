@@ -5,8 +5,8 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 ## Method
 
 - Every reference evidence quote of `spec.md` and `research/surface.md` was searched as fixed text in the chunk it names. All were found, the new quotes too.
-- Every proof of `ledger.md` was looked up as a `fn` in its file, or as a file of `fixtures/`. For each test the agent read whether it loads the fixture it names, replays the fixture's steps against expectations written by hand, or only tests the behaviour without a fixture.
-- Every fixture a gap names as "not compared" was searched for in `tests/` and `src/`, including the names built at run time (`format!("discovery/...-{name}.json")`).
+- Every proof of `ledger.md` was looked up as a `fn` in its file, or as a file of `tests/fixtures/`. For each test the agent read whether it loads the fixture it names, replays the fixture's steps against expectations written by hand, or only tests the behaviour without a fixture.
+- Every fixture a gap names as "not compared" was searched for in `apps/cli/tests/` and `apps/cli/src/` and `crates/ryuzi-engine/src/`, including the names built at run time (`format!("discovery/...-{name}.json")`).
 - The aliases of the built-in command descriptors were read again, each with its `isEnabled` (product-parity/D46).
 - The other families' drafts (the branches docs/rewrite-specs--08 and later, and the F09 spec merged on the integration branch) were searched, read-only, for this family's items and for items this family might own.
 
@@ -16,32 +16,32 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 
 | Row | Checked against | Result |
 |---|---|---|
-| R1 | `tests/terminal_discovery.rs::the_command_menu_in_the_fullscreen_renderer` (hand-written rows from `slash-menu-120x40.json` and `-80x24.json`); `composer.rs::wiring_menu_and_help_list_both_local_commands` loads `argument-hints-and-tie-order-120x40.json` and compares the menu order | mismatch 3 |
-| R2 | `tests/terminal_discovery.rs::narrow` | mismatch 4 |
+| R1 | `apps/cli/tests/terminal_discovery.rs::the_command_menu_in_the_fullscreen_renderer` (hand-written rows from `slash-menu-120x40.json` and `-80x24.json`); `composer.rs::wiring_menu_and_help_list_both_local_commands` loads `argument-hints-and-tie-order-120x40.json` and compares the menu order | mismatch 3 |
+| R2 | `apps/cli/tests/terminal_discovery.rs::narrow` | mismatch 4 |
 | R3 | `chunk-7efwbsvy.js`; `composer.rs::wiring_led_filters_replay_the_selected_row_and_menu` loads `no-match-row-and-unled-filters-120x40.json` | mismatch 5 and 12 |
 | R4 | `composer.rs::color_argument_rows_narrow_to_the_typed_prefix` loads `argument-rows-and-hidden-commands-120x40.json` (steps cq1, cq2); the `/config`, `/mcp`, `/model`, `/plugin` and `/tui` steps are not read by any test | mismatch 6 |
 | R5 | `alias-tab-capitals-and-wide-notices-120x40.json` is named by no test | matches |
-| R6 | `tests/terminal_discovery.rs::menu_keys` replays PageUp, PageDown, Backspace and Esc at 120x40 and 80x24 | matches |
+| R6 | `apps/cli/tests/terminal_discovery.rs::menu_keys` replays PageUp, PageDown, Backspace and Esc at 120x40 and 80x24 | matches |
 | R7 | `slash-args-masking-and-history-120x40.json` and `notice-exact-wrap-120x40.json` are named by no test | matches |
 | R8 | `chunk-7ret7g8y.js`; `composer.rs::unknown_commands_and_a_lone_slash_leave_a_notice` asserts the row and that only a history line and a transcript row result | matches |
 | R9 | the four proofs exist and test the hidden and off-for-setup names | matches |
-| R10 | `tests/terminal_discovery.rs` launches with `--disable-slash-commands` (`unavailable-commands.json`); the unit test uses an empty catalog | matches |
-| R11 | `tests/terminal_skill_reload.rs::a_selected_plugin_prompt_is_refused_after_the_plugin_is_disabled` disables the plugin between the listing and Enter and asserts no request | matches |
+| R10 | `apps/cli/tests/terminal_discovery.rs` launches with `--disable-slash-commands` (`unavailable-commands.json`); the unit test uses an empty catalog | matches |
+| R11 | `apps/cli/tests/terminal_skill_reload.rs::a_selected_plugin_prompt_is_refused_after_the_plugin_is_disabled` disables the plugin between the listing and Enter and asserts no request | matches |
 | R12 | `contributed_commands_in_the_default_renderer` replays launch 2 of `contributed-commands-120x40.json` and `-80x24.json`; `skills-120x40.json` is read only by the `/skills` panel tests | mismatch 7 |
-| R13 | `src/domain/command.rs::a_user_command_hides_the_project_command_of_its_name` | matches |
+| R13 | `crates/ryuzi-engine/src/domain/command.rs::a_user_command_hides_the_project_command_of_its_name` | matches |
 | R14 | `chunk-vat4xdyc.js`; `descriptions-yaml-120x40.json` is named by no test | mismatch 12 |
-| R15 | `plugin-contributions-120x40.json` is named only in a doc comment of `src/domain/command.rs` | matches |
-| R16 | `chunk-7efwbsvy.js`; `src/` builds no `/mcp__` menu entry; `tests/terminal_mcp.rs` uses the fixture for the trust dialog only | matches; evidence sharpened (12) |
-| R17 | `src/adapters/input/tui/tests/help.rs`: `fullscreen` replays `filter-and-help.json` | matches |
+| R15 | `plugin-contributions-120x40.json` is named only in a doc comment of `crates/ryuzi-engine/src/domain/command.rs` | matches |
+| R16 | `chunk-7efwbsvy.js`; `apps/cli/src/` and `crates/ryuzi-engine/src/` builds no `/mcp__` menu entry; `apps/cli/tests/terminal_mcp.rs` uses the fixture for the trust dialog only | matches; evidence sharpened (12) |
+| R17 | `apps/cli/src/adapters/input/tui/tests/help.rs`: `fullscreen` replays `filter-and-help.json` | matches |
 | R18 | `help.rs` tests `classic_general`, `classic_commands`, `classic_custom` and `classic_close` replay launch 2 (panels) of `classic-renderer-panels-80x24.json` | mismatch 8 |
 | R19 | `transcript-under-open-list-120x40.json` is named by no test | matches |
-| R20 | `tests/terminal_discovery.rs` module note and its tests: "has no agents yet (M6): its lists are the fixtures' without those rows" | mismatch 9 |
-| R21 | `src/`: `.ignore`, `.rgignore` and `respectGitignore` are read nowhere but the settings key list | matches |
+| R20 | `apps/cli/tests/terminal_discovery.rs` module note and its tests: "has no agents yet (M6): its lists are the fixtures' without those rows" | mismatch 9 |
+| R21 | `apps/cli/src/` and `crates/ryuzi-engine/src/`: `.ignore`, `.rgignore` and `respectGitignore` are read nowhere but the settings key list | matches |
 | R22 | `folder_suggestions_from_the_mention_list` loads `mention-folder-insert-{120x40,80x24}.json`; `mention_keys` replays `mention-keys-{size}` at both sizes | mismatch 10 |
 | R23 | `mention-word-rule-120x40.json` and `-git-` are named by no test | matches |
 | R24 | `chunk-7efwbsvy.js`: the quoting of a path with a space | matches; evidence sharpened (12) |
 | R25 | `agent_rows_in_the_mention_list`: "Built-in agent rows wait for M6" | mismatch 9 |
-| R26 | `src/` lists no resource in the @ list | matches |
+| R26 | `apps/cli/src/` and `crates/ryuzi-engine/src/` lists no resource in the @ list | matches |
 | R28 (draft) | the F02 draft's R52 | mismatch 2 |
 | aliases | `isEnabled` of each of the 21 aliased descriptors in `chunk-apeq4vjx.js` and the other chunks | mismatch 1 |
 | `CLAUDE_CODE_USE_NATIVE_FILE_SEARCH` | `chunk-gw03y702.js` and the F08 draft | mismatch 11 |

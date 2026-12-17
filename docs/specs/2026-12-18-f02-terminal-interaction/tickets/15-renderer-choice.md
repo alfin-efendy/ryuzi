@@ -23,7 +23,7 @@ The interactive screen has two renderers: fullscreen (the alternate screen with 
 
 ## Why
 
-R6 is partial: the renderer variables are not read, and the classic cases of `fixtures/terminal/console-mode-classic-80x24.json`, `fixtures/terminal/lone-esc-hold-classic-120x40.json` and `fixtures/terminal/esc-key-pairs-classic-120x40.json` are compared by no test. R7 is partial: `fixtures/terminal/kept-classic-frame-after-tui.json` and `fixtures/terminal/first-key-mode-rewrite-120x40.json` are compared by no test. Spec: f02-terminal-interaction R6, R7.
+R6 is partial: the renderer variables are not read, and the classic cases of `tests/fixtures/terminal/console-mode-classic-80x24.json`, `tests/fixtures/terminal/lone-esc-hold-classic-120x40.json` and `tests/fixtures/terminal/esc-key-pairs-classic-120x40.json` are compared by no test. R7 is partial: `tests/fixtures/terminal/kept-classic-frame-after-tui.json` and `tests/fixtures/terminal/first-key-mode-rewrite-120x40.json` are compared by no test. Spec: f02-terminal-interaction R6, R7.
 
 ## Interfaces
 

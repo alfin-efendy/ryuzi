@@ -35,7 +35,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `--permission-prompt-tool stdio` and a Write, then the client receives `can_use_tool`, and the right reply decides the Action, as `fixtures/protocols/stream-json-control-requests.json` records. Verify: a test at AS1 compares the fixture.
+- [ ] AC1 Given `--permission-prompt-tool stdio` and a Write, then the client receives `can_use_tool`, and the right reply decides the Action, as `tests/fixtures/protocols/stream-json-control-requests.json` records. Verify: a test at AS1 compares the fixture.
 - [ ] AC2 Given a reply with an unknown `request_id`, then nothing changes. Verify: a test at AS1.
 - [ ] AC3 Given `set_permission_mode`, then the mode changes as recorded and an unknown mode is refused. Verify: a test at AS1 compares the fixture.
 - [ ] AC4 The reference's behaviour for `list_permission_rules` and the override of a server's tool permissions is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.

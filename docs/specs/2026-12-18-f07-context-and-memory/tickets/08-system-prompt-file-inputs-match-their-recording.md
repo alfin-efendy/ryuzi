@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/context/system-prompt-file-inputs-print.json`, when `--system-prompt-file` names a directory or a locked file, then stderr and the exit status 1 equal the recording and no request is sent. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/context/system-prompt-file-inputs-print.json`, when `--system-prompt-file` names a directory or a locked file, then stderr and the exit status 1 equal the recording and no request is sent. Verify: a test at the executable seam compares the fixture.
 - [ ] AC2 Given the same fixture, when the argument is empty, or the file holds CRLF line ends or a byte order mark, then the system field equals the recording. Verify: a test at the executable seam compares the fixture.
 - [ ] AC3 The ledger row of R15 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 - [ ] AC4 R51: The `language` setting names the language of Claude's replies and of voice dictation. Verify: a test at the family's acceptance seam compares a new recording of the reference, and the ledger row of R51 names that test as its proof.
@@ -47,11 +47,11 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 
 Owns: context/system-prompt-file.
 Touches shared: none.
-Out of scope: the missing-file message, which `tests/context.rs` already compares.
+Out of scope: the missing-file message, which `apps/cli/tests/context.rs` already compares.
 
 ## Hints (may be stale)
 
-The existing tests are in `tests/context.rs`.
+The existing tests are in `apps/cli/tests/context.rs`.
 
 ## Open questions
 

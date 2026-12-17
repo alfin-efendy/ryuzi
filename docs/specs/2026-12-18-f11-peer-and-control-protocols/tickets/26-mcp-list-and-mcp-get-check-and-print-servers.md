@@ -34,8 +34,8 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given servers of each scope, then `mcp list` prints each with its state as `fixtures/protocols/mcp-cli-add-list-get-remove.json` records. Verify: a test at AS1 compares the fixture.
-- [ ] AC2 Given a stdio server, then `mcp get <name>` prints its details as `fixtures/protocols/mcp-cli-stdio-add-list-get-remove.json` records. Verify: a test at AS1 compares the fixture.
+- [ ] AC1 Given servers of each scope, then `mcp list` prints each with its state as `tests/fixtures/protocols/mcp-cli-add-list-get-remove.json` records. Verify: a test at AS1 compares the fixture.
+- [ ] AC2 Given a stdio server, then `mcp get <name>` prints its details as `tests/fixtures/protocols/mcp-cli-stdio-add-list-get-remove.json` records. Verify: a test at AS1 compares the fixture.
 - [ ] AC3 Given a `.mcp.json` server waiting for approval, then it is shown as pending and not connected. Verify: a test at AS1.
 - [ ] AC4 The ledger row of R27 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

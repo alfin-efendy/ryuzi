@@ -34,8 +34,8 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given allow, ask and deny rules in several sources and modes, when a call runs in print mode and in the shell, then each decision equals `fixtures/settings/permission-ask-rules-modes-120x40-and-print.json`. Verify: a test at each seam compares the fixture.
-- [ ] AC2 Given a settings deny and a `--allowedTools` allow of the same call, then the call is denied as `fixtures/settings/permission-rule-forms-more-print.json` records. Verify: a test at the print seam compares the fixture.
+- [ ] AC1 Given allow, ask and deny rules in several sources and modes, when a call runs in print mode and in the shell, then each decision equals `tests/fixtures/settings/permission-ask-rules-modes-120x40-and-print.json`. Verify: a test at each seam compares the fixture.
+- [ ] AC2 Given a settings deny and a `--allowedTools` allow of the same call, then the call is denied as `tests/fixtures/settings/permission-rule-forms-more-print.json` records. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 The ledger rows of R15, R19 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

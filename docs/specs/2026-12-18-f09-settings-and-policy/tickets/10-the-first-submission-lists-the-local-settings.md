@@ -23,7 +23,7 @@ The first submission in a trusted repository with a valid, untracked local setti
 
 ## Why
 
-`fixtures/settings/local-settings-git-ignore-first-submission-120x40.json` is compared by no test. Spec: f09-settings-and-policy R14.
+`tests/fixtures/settings/local-settings-git-ignore-first-submission-120x40.json` is compared by no test. Spec: f09-settings-and-policy R14.
 
 ## Interfaces
 

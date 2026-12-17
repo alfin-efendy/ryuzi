@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/extensions/skills-panel-empty-120x40.json` and `fixtures/extensions/skill-command-added-while-running-120x40.json`, then tests name and compare them. Verify: `cargo test` names both fixtures.
+- [ ] AC1 Given `tests/fixtures/extensions/skills-panel-empty-120x40.json` and `tests/fixtures/extensions/skill-command-added-while-running-120x40.json`, then tests name and compare them. Verify: `cargo test` names both fixtures.
 - [ ] AC2 Given a state changed in the panel, then `skillOverrides` records it and the Skill tool and the menu follow it. Verify: a test at AS2 and a settings file check.
 - [ ] AC3 The ledger rows of R39, R40 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

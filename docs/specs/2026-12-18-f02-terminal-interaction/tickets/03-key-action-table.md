@@ -23,7 +23,7 @@ The action table, the contexts and the first-match rule exist, with the referenc
 
 ## Why
 
-R57 is partial: Ryuzi parses a fixed set of keys with no action table, and most actions (among them Meta+P, Meta+T, Meta+O, Shift+Up and Shift+Down, Ctrl+T, Ctrl+X Ctrl+K and the Agents, Pane, Settings and Plugin contexts) have no key; `fixtures/terminal/composer-model-key-120x40.json` is compared by no test. This ticket builds the action table, the contexts and the first-match rule, with the default keys of the Global, Chat, Composer and Autocomplete contexts. Ticket 04 adds the default keys of the other contexts. Spec: f02-terminal-interaction R57.
+R57 is partial: Ryuzi parses a fixed set of keys with no action table, and most actions (among them Meta+P, Meta+T, Meta+O, Shift+Up and Shift+Down, Ctrl+T, Ctrl+X Ctrl+K and the Agents, Pane, Settings and Plugin contexts) have no key; `tests/fixtures/terminal/composer-model-key-120x40.json` is compared by no test. This ticket builds the action table, the contexts and the first-match rule, with the default keys of the Global, Chat, Composer and Autocomplete contexts. Ticket 04 adds the default keys of the other contexts. Spec: f02-terminal-interaction R57.
 
 ## Interfaces
 

@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the files of `fixtures/settings/settings-schema-errors-print.json`, `invalid-user-settings-print.json`, `invalid-project-settings-print.json` and `invalid-local-settings-print.json`, when a print run starts, then the file is skipped whole with its `env`, the other sources apply, and stderr equals the recording. Verify: a test at the print seam compares each fixture.
+- [ ] AC1 Given the files of `tests/fixtures/settings/settings-schema-errors-print.json`, `invalid-user-settings-print.json`, `invalid-project-settings-print.json` and `invalid-local-settings-print.json`, when a print run starts, then the file is skipped whole with its `env`, the other sources apply, and stderr equals the recording. Verify: a test at the print seam compares each fixture.
 - [ ] AC2 Given `--output-format json`, then stderr stays empty and the exit status is 0. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 Given a value the schema refuses, then each problem line names the key path and the schema's message, such as `Expected string, but received number`. Verify: a test at the print seam compares the fixture.
 - [ ] AC4 The ledger rows of R9, R10, R11 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

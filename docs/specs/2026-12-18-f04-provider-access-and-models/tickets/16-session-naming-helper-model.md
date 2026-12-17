@@ -23,7 +23,7 @@ A helper Model, chosen by the key form and the helper variable, names the Sessio
 
 ## Why
 
-Row R27 is measured: no test compares the session-naming request with `fixtures/selection/session-naming-key-form-120x40.json` and `fixtures/selection/session-naming-helper-variables-120x40.json`. Spec: f04-provider-access-and-models R27.
+Row R27 is measured: no test compares the session-naming request with `tests/fixtures/selection/session-naming-key-form-120x40.json` and `tests/fixtures/selection/session-naming-helper-variables-120x40.json`. Spec: f04-provider-access-and-models R27.
 
 ## Interfaces
 

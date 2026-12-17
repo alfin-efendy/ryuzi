@@ -34,7 +34,7 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/print/retry-header-cap.json`, when the overload retry variables raise the delay cap, then the waits equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC1 Given `tests/fixtures/print/retry-header-cap.json`, when the overload retry variables raise the delay cap, then the waits equal the recording. Verify: a test at the executable seam compares the fixture.
 - [ ] AC2 The reference's behaviour for `CLAUDE_CODE_MAX_RETRIES` set to a value, to zero and to an invalid value, with the number of retries and the clamp is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC3 The reference's behaviour for each retry watchdog variable, in an unattended print Turn that meets a usage limit and a model limit is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC4 Given each recorded variable, then the number of requests, the waits and the exit status equal the recording, within the backoff rule's ranges. Verify: a test at the executable seam compares the fixtures.
@@ -47,7 +47,7 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 ## Scope
 
 Owns: turn/retry-variables.
-Touches shared: `src/domain/retry.rs` (the limits).
+Touches shared: `crates/ryuzi-engine/src/domain/retry.rs` (the limits).
 Out of scope: the headers (16) and the fallback Model (23).
 
 ## Hints (may be stale)

@@ -34,9 +34,9 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's shell behaviour for `--continue` with `--model`, for `--resume` of an unknown ID (`fixtures/sessions/tty-resume-unknown-id-120x40.json`) and for a second writer of a Session, with the trust dialog before and after, is recorded, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's shell behaviour for `--continue` with `--model`, for `--resume` of an unknown ID (`tests/fixtures/sessions/tty-resume-unknown-id-120x40.json`) and for a second writer of a Session, with the trust dialog before and after, is recorded, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a Session in the working directory, when the shell launches with `--continue` and other launch options, then the newest Session opens on the named Model and the grid equals the recording. Verify: a test at the shell seam compares the fixture.
-- [ ] AC3 Given an unknown ID, when the shell launches with `--resume <id>`, then the grid, the exit status and the absence of any request equal the recording. Verify: a test at the shell seam compares `fixtures/sessions/tty-resume-unknown-id-120x40.json`.
+- [ ] AC3 Given an unknown ID, when the shell launches with `--resume <id>`, then the grid, the exit status and the absence of any request equal the recording. Verify: a test at the shell seam compares `tests/fixtures/sessions/tty-resume-unknown-id-120x40.json`.
 - [ ] AC4 Given a Session another live process owns, when the shell launches with `--continue` or `--resume`, then the refusal and its order against the trust dialog equal the recording. Verify: a test at the shell seam compares the fixture.
 - [ ] AC5 The ledger rows of R2, R3, R10 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

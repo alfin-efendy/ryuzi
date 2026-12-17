@@ -35,8 +35,8 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R14 holds in Ryuzi: `--agents <json-or-file>` defines custom agent types for the Session from JSON or, in print mode, from a file. Verify: a test of the command line, which compares the output and the exit status, against a new recording of the reference under `fixtures/background/` that this ticket adds.
-- [ ] AC2 R15 holds in Ryuzi: `--agent <agent>` and the `agent` setting run the main conversation as the named agent, with its system prompt, tool restrictions and Model. Verify: a test of the command line, which compares the output and the exit status, against a new recording of the reference under `fixtures/background/` that this ticket adds.
+- [ ] AC1 R14 holds in Ryuzi: `--agents <json-or-file>` defines custom agent types for the Session from JSON or, in print mode, from a file. Verify: a test of the command line, which compares the output and the exit status, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
+- [ ] AC2 R15 holds in Ryuzi: `--agent <agent>` and the `agent` setting run the main conversation as the named agent, with its system prompt, tool restrictions and Model. Verify: a test of the command line, which compares the output and the exit status, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
 - [ ] AC3 The ledger rows of R14, R15 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam

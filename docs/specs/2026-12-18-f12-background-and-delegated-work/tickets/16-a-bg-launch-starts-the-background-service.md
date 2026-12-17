@@ -34,8 +34,8 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R39 holds in Ryuzi: `--bg "<prompt>"` starts the Session in the background and prints `backgrounded · <short id>` and the four hint lines, exit 0, before the first request; `--bg -p` conflicts, an untrusted Workspace is refused, and `--bg` without a prompt starts an idle Session. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `fixtures/background/bg-launch-piped.json; fixtures/background/bg-start-1-print.json`.
-- [ ] AC2 R40 holds in Ryuzi: The first background launch starts a background service that owns the background Sessions, keeps its lock and log in the profile, restarts a Session whose process died, and exits after the last Session settled; `daemonColdStart` and `CLAUDE_CODE_DAEMON_COLD_START` choose a transient or an installed service. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `fixtures/background/bg-launch-piped.json`.
+- [ ] AC1 R39 holds in Ryuzi: `--bg "<prompt>"` starts the Session in the background and prints `backgrounded · <short id>` and the four hint lines, exit 0, before the first request; `--bg -p` conflicts, an untrusted Workspace is refused, and `--bg` without a prompt starts an idle Session. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `tests/fixtures/background/bg-launch-piped.json; tests/fixtures/background/bg-start-1-print.json`.
+- [ ] AC2 R40 holds in Ryuzi: The first background launch starts a background service that owns the background Sessions, keeps its lock and log in the profile, restarts a Session whose process died, and exits after the last Session settled; `daemonColdStart` and `CLAUDE_CODE_DAEMON_COLD_START` choose a transient or an installed service. Verify: an AS4 or AS5 test in a temporary profile and repository, which compares the visible results and checks that only owned resources change, against `tests/fixtures/background/bg-launch-piped.json`.
 - [ ] AC3 The ledger rows of R39, R40 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
@@ -50,7 +50,7 @@ Out of scope: agents, logs, attach and the other commands (17 to 21).
 
 ## Hints (may be stale)
 
-- Fixtures of these rows: `fixtures/background/bg-launch-piped.json; fixtures/background/bg-start-1-print.json`, `fixtures/background/bg-launch-piped.json`.
+- Fixtures of these rows: `tests/fixtures/background/bg-launch-piped.json; tests/fixtures/background/bg-start-1-print.json`, `tests/fixtures/background/bg-launch-piped.json`.
 - The items of these rows are listed in `research/surface.md` of the family folder.
 - Where Ryuzi puts worktrees and how its background service names processes, pipes and profile files is left to the builder: record the choice in an ADR (spec, "Left to the builder").
 

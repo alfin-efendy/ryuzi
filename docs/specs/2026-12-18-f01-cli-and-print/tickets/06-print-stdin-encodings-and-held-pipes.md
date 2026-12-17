@@ -34,9 +34,9 @@ Produces (exact, because 25 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `fixtures/print/non-utf8-input.json`, when each recorded input (cut sequences, Latin-1, a byte order mark, UTF-16LE, lone surrogates) is piped to `-p`, then the prompt block the Provider receives equals the recording. Verify: a test at the executable seam compares the fixture against the mock Provider.
-- [ ] AC2 Given `fixtures/print/unreadable-or-terminal-stdin.json`, when each recorded stdin runs, then stdout, stderr and the exit status equal the recording. Verify: a test at the executable seam compares the fixture.
-- [ ] AC3 Given `fixtures/cli/prompt-argument-with-held-stdin.json` and `fixtures/print/argv-refusals-with-held-stdin.json`, when each recorded invocation runs with stdin held open, then stdout, stderr and the exit status equal the recording, and the argv refusals come before stdin is read. Verify: a test at the executable seam compares both fixtures.
+- [ ] AC1 Given `tests/fixtures/print/non-utf8-input.json`, when each recorded input (cut sequences, Latin-1, a byte order mark, UTF-16LE, lone surrogates) is piped to `-p`, then the prompt block the Provider receives equals the recording. Verify: a test at the executable seam compares the fixture against the mock Provider.
+- [ ] AC2 Given `tests/fixtures/print/unreadable-or-terminal-stdin.json`, when each recorded stdin runs, then stdout, stderr and the exit status equal the recording. Verify: a test at the executable seam compares the fixture.
+- [ ] AC3 Given `tests/fixtures/cli/prompt-argument-with-held-stdin.json` and `tests/fixtures/print/argv-refusals-with-held-stdin.json`, when each recorded invocation runs with stdin held open, then stdout, stderr and the exit status equal the recording, and the argv refusals come before stdin is read. Verify: a test at the executable seam compares both fixtures.
 - [ ] AC4 Given a stdin pipe held open with no data, when `-p` runs without a prompt argument, then stderr carries the warning the recordings hold after 3 seconds and the run proceeds without stdin as recorded. Verify: a test at the executable seam with a held pipe.
 - [ ] AC5 The ledger rows of R15 and R16 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

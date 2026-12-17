@@ -117,11 +117,11 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 Acceptance examples:
 
-- R41: Given a draft `one` at 120x40 in the fullscreen renderer, when the user types Ctrl+J and `two`, then the draft holds two rows and the cursor sits after `two`, as `fixtures/terminal/composer-editing-120x40.json` records.
+- R41: Given a draft `one` at 120x40 in the fullscreen renderer, when the user types Ctrl+J and `two`, then the draft holds two rows and the cursor sits after `two`, as `tests/fixtures/terminal/composer-editing-120x40.json` records.
 - R42: Given an empty draft, when a paste of more than 800 characters arrives, then the draft holds `[Pasted text #1 +N lines]` and the paste hint, and Enter sends the whole pasted text.
 - R59: Given an empty draft, when the user presses Ctrl+C once, then the footer shows `Press Ctrl-C again to exit`, and a second Ctrl+C within the window exits with the terminal restored.
-- R61: Given a launch in the fullscreen renderer at 80x24, when it is killed, then the console modes equal those before the launch, as `fixtures/terminal/console-mode-ctrld-and-kill-80x24.json` records.
-- R45: Given three prompts in the history, when the user presses Ctrl+R and types a word of the second, then the search shows the second prompt, and Enter runs it, as `fixtures/terminal/composer-history-search-120x40.json` records.
+- R61: Given a launch in the fullscreen renderer at 80x24, when it is killed, then the console modes equal those before the launch, as `tests/fixtures/terminal/console-mode-ctrld-and-kill-80x24.json` records.
+- R45: Given three prompts in the history, when the user presses Ctrl+R and types a word of the second, then the search shows the second prompt, and Enter runs it, as `tests/fixtures/terminal/composer-history-search-120x40.json` records.
 - R57: Given the Chat context focused, when the user presses Meta+P, then the Model picker opens (its effect is F04's) and nothing is typed into the draft.
 
 Notes on the rows:
@@ -136,8 +136,8 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the run's research folder of the main checkout, `ref-f02-f03.md` and its detail file). For F02:
 
-- The screen, its two renderers, the header, the composer's editing and paste rules, the Esc hold and the exit paths are characterized on conhost by about 150 terminal fixtures, and most of them are compared by `tests/terminal_composer.rs`, `tests/terminal_default_renderer.rs`, `tests/terminal_exit.rs` and the unit tests under `src/adapters/input/tui/`.
-- Ryuzi parses a fixed set of keys (`src/adapters/input/tui/keys.rs`) and has no keybinding action table and no keybindings file. The reference's action list has 187 names, bound in its context blocks.
+- The screen, its two renderers, the header, the composer's editing and paste rules, the Esc hold and the exit paths are characterized on conhost by about 150 terminal fixtures, and most of them are compared by `apps/cli/tests/terminal_composer.rs`, `apps/cli/tests/terminal_default_renderer.rs`, `apps/cli/tests/terminal_exit.rs` and the unit tests under `apps/cli/src/adapters/input/tui/`.
+- Ryuzi parses a fixed set of keys (`apps/cli/src/adapters/input/tui/keys.rs`) and has no keybinding action table and no keybindings file. The reference's action list has 187 names, bound in its context blocks.
 - Ryuzi has no theme, status line, Vim mode, history search, draft stash, undo, image paste, notifications or screen-reader output. It knows the names of their settings only.
 - Ryuzi lists `/theme`, `/focus`, `/keybindings`, `/statusline`, `/terminal-setup`, `/scroll-speed` and `/color` and does nothing on Enter for them. `/tui` and `/exit` run.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).

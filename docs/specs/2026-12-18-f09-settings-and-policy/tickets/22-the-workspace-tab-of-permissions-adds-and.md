@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the Workspace tab, when a folder is added, removed or an empty path is entered, then each frame equals `fixtures/settings/permissions-add-dir-empty-enter-120x40.json` and `fixtures/settings/add-dir-form-enter-120x40.json`. Verify: a test at the shell seam compares the fixtures.
+- [ ] AC1 Given the Workspace tab, when a folder is added, removed or an empty path is entered, then each frame equals `tests/fixtures/settings/permissions-add-dir-empty-enter-120x40.json` and `tests/fixtures/settings/add-dir-form-enter-120x40.json`. Verify: a test at the shell seam compares the fixtures.
 - [ ] AC2 The ledger row of R44 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
