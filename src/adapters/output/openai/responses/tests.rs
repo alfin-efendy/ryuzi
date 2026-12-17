@@ -1757,7 +1757,14 @@ fn codex_usage_limit_tells_the_plans_next_step() {
         (json!("team"), workspace),
         (json!("business"), workspace),
         (json!("self_serve_business_prolite"), workspace),
+        (json!("self_serve_business_usage_based"), workspace),
+        (json!("ent26"), workspace),
+        (json!("hc_consumption"), workspace),
+        (json!("law"), workspace),
+        (json!("finserv"), workspace),
+        (json!("enterprise_cbp_automation"), workspace),
         (json!("enterprise_cbp_usage_based"), workspace),
+        (json!("sci"), workspace),
         (json!("sci_plus"), workspace),
         (json!("free"), free),
         (json!("go"), free),
@@ -1852,6 +1859,24 @@ fn codex_usage_limit_names_another_limit_and_a_workspaces_state_before_the_plan(
         );
     }
 
+    // The name is the server's text: no token, no control character, 160 characters at most.
+    for (name, told) in [
+        (
+            format!("Deep {TOKEN} Research"),
+            "Deep [redacted] Research".to_owned(),
+        ),
+        (
+            "Deep\u{1}Re\u{7f}search".to_owned(),
+            "DeepResearch".to_owned(),
+        ),
+        ("n".repeat(300), "n".repeat(160)),
+    ] {
+        assert_eq!(
+            codex_refusal(&named(&name), pro.clone()).message,
+            format!("{HIT_LIMIT} for {told}. Switch to another model now, or try again later.")
+        );
+    }
+
     let reached = |kind: &str| format!("X-Codex-Rate-Limit-Reached-Type: {kind}");
     let plus = json!({"type":"usage_limit_reached","plan_type":"plus"});
     for (kind, text) in WORKSPACE_TEXTS {
@@ -1935,6 +1960,46 @@ fn codex_spend_limit_tells_the_servers_guidance() {
         assert_eq!(answer.kind.as_deref(), Some("usage_limit_reached"));
         assert!(answer.limit.is_some());
     }
+    let leaking = format!("Ask {TOKEN}\u{1}for a budget");
+    assert_eq!(
+        codex_refusal(LIMITED, spend(Some(&leaking))).message,
+        "Ask [redacted] for a budget"
+    );
+}
+
+#[test]
+fn codex_refusal_longer_than_the_cut_body_is_final() {
+    let long = "m".repeat(100_000);
+    for (error, text) in [
+        (
+            json!({"type":"usage_limit_reached","plan_type":"team","message":long}),
+            "You’ve hit your usage limit. To get more access now, send a request to your admin \
+             or try again later.",
+        ),
+        (
+            json!({"type":"usage_not_included","message":long}),
+            "To use the Codex subscription with your ChatGPT plan, upgrade to Plus: \
+             https://chatgpt.com/explore/plus.",
+        ),
+        (
+            json!({"code":"credit_balance_exhausted","message":long}),
+            "Quota exceeded. Check your plan and billing details.",
+        ),
+    ] {
+        assert_eq!(codex_refusal(LIMITED, error).message, text);
+    }
+
+    // Another reply of that length keeps the cut body and its retry.
+    let body = json!({"error":{"type":"rate_limit_error","message":long}});
+    let (endpoint, worker) = mock(vec![(LIMITED, body.to_string())]);
+    let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
+    let key = Credential::api_key(TOKEN);
+    let TurnError::Answered(answer) = answered(reply, None, Access::Codex(&key, None)) else {
+        panic!()
+    };
+    assert_eq!(answer.message, "The provider request failed.");
+    assert_eq!(answer.should_retry.as_deref(), Some("true"));
+    worker.join().unwrap();
 }
 
 #[test]

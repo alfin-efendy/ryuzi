@@ -486,6 +486,66 @@ fn codex_reset_time_text() {
     }
 }
 
+/// The seconds by which calendar fields, read as UTC, lie ahead of a Unix second's minute. For
+/// local fields this is the zone's offset: whole quarters of an hour, from -12 to +14 hours.
+#[cfg(test)]
+fn ahead([year, month, day, hour, minute]: [u16; 5], seconds: u64) -> i64 {
+    let month = time::Month::try_from(month as u8).unwrap();
+    let date = time::Date::from_calendar_date(year.into(), month, day as u8).unwrap();
+    let fields = date.with_hms(hour as u8, minute as u8, 0).unwrap();
+    let ahead = fields.assume_utc().unix_timestamp() - (seconds - seconds % 60) as i64;
+    assert_eq!(ahead % 900, 0, "{seconds}");
+    assert!((-12 * 3600..=14 * 3600).contains(&ahead), "{seconds}");
+    ahead
+}
+
+#[cfg(test)]
+#[test]
+fn codex_reset_fields_are_the_unix_seconds_local_ones() {
+    // Dates, weekdays, hours and minutes that no exchange of two fields leaves a zone apart.
+    for seconds in [
+        1797500407, // 2026-12-17 09:40:07 UTC, a Thursday
+        1799010300, // 2027-01-03 21:05:00 UTC, a Sunday
+        1782864659, // 2026-07-01 00:10:59 UTC, a Wednesday
+        1804251300, // 2027-03-05 12:55:00 UTC, a Friday
+    ] {
+        let (fields, local) = local_time(seconds);
+        assert!(local, "{seconds}");
+        ahead(fields, seconds);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn codex_reset_time_tells_the_unix_second() {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    // Three days ahead is another date in every zone, so the text holds all five fields.
+    let seconds = now() + 3 * 86400;
+    let text = reset_time(seconds);
+    let (date, rest) = text.split_once(", ").unwrap();
+    let (month, day) = date.split_once(' ').unwrap();
+    let month = MONTHS.iter().position(|name| *name == month).unwrap() as u16 + 1;
+    let day = day.trim_end_matches(char::is_alphabetic).parse().unwrap();
+    let [year, clock, half] = rest.split(' ').collect::<Vec<_>>()[..] else {
+        panic!("{text}")
+    };
+    let (hour, minute) = clock.split_once(':').unwrap();
+    let hour = hour.parse::<u16>().unwrap() % 12 + if half == "PM" { 12 } else { 0 };
+    let fields = [
+        year.parse().unwrap(),
+        month,
+        day,
+        hour,
+        minute.parse().unwrap(),
+    ];
+    assert_eq!(
+        ahead(fields, seconds),
+        ahead(local_time(seconds).0, seconds)
+    );
+}
+
 /// A reset as the first-party client tells it, in the machine's time zone.
 pub(super) fn reset_time(seconds: u64) -> String {
     let (reset, local) = local_time(seconds);

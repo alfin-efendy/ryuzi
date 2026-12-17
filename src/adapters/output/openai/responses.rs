@@ -656,11 +656,21 @@ pub(in crate::adapters::output) fn answered(
     } else {
         None
     };
+    const CUT: u64 = 64 * 1024;
     let mut body = Vec::new();
-    let _ = response.body().take(64 * 1024).read_to_end(&mut body);
+    let mut reader = response.body();
+    let _ = reader.by_ref().take(CUT).read_to_end(&mut body);
     let json = serde_json::from_slice(&body).unwrap_or(Value::Null);
     if let Some(limits) = limits {
-        if limits.refusal(&json["error"], access, &mut answer) {
+        // A refusal stays final when its body is longer than the cut: it is read on, up to
+        // 1 MiB, for its kind alone. Every other reply keeps the cut body.
+        let mut whole = Value::Null;
+        if json.is_null() && body.len() as u64 == CUT {
+            let _ = reader.take(15 * CUT).read_to_end(&mut body);
+            whole = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        }
+        let read = if whole.is_null() { &json } else { &whole };
+        if limits.refusal(&read["error"], access, &mut answer) {
             return TurnError::Answered(Box::new(answer));
         }
     }
