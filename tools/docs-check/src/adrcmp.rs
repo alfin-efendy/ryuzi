@@ -32,6 +32,10 @@ fn values(text: &str) -> BTreeSet<Value> {
             continue;
         }
         if fenced {
+            let t = line.trim();
+            if !t.is_empty() {
+                out.insert(("fenced", t.to_string()));
+            }
             continue;
         }
         for s in paths::spans(line) {
@@ -95,7 +99,7 @@ fn evidence(s: &str, out: &mut BTreeSet<Value>) {
             .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
             .collect();
         let id = id.trim_end_matches(['.', '-']).to_string();
-        if id.chars().any(|c| c.is_ascii_digit()) && id.len() < rest.len() + 1 {
+        if id.chars().any(|c| c.is_ascii_digit()) {
             out.insert(("evidence", id));
         }
     }
@@ -112,6 +116,9 @@ fn show(v: &Value) -> String {
 /// Prints the report; returns the exit code (0, 1) or `None` when the base cannot be read.
 pub fn run(root: &Path, base: &str) -> Option<i32> {
     let listing = git(root, &["ls-tree", "--name-only", base, "docs/adr/"])?;
+    if !listing.lines().any(|n| n.ends_with(".md")) {
+        return None;
+    }
     let (mut missing, mut replaced) = (String::new(), String::new());
     for name in listing.lines().filter(|n| n.ends_with(".md")) {
         let old = git(root, &["show", &format!("{base}:{name}")])?;

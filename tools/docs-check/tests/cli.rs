@@ -693,3 +693,29 @@ fn compare_without_a_base_is_a_usage_error() {
         .unwrap();
     assert_eq!(o.status.code(), Some(2));
 }
+
+#[test]
+fn compare_lists_a_line_lost_from_a_fenced_block() {
+    let old = "# 0042. t\n\n```\nretries = 42\nmode = fast\n```\n";
+    let (root, base) = adr_repo(old, "# 0042. t\n\n```\nmode = fast\n```\n");
+    let o = compare(&root, &base);
+    let s = out(&o);
+    assert_eq!(o.status.code(), Some(1), "{s}");
+    assert!(s.contains("fenced: retries = 42"), "{s}");
+    assert!(!s.contains("mode = fast"), "{s}");
+}
+
+#[test]
+fn compare_without_adrs_at_the_base_is_an_error() {
+    let (root, _) = adr_repo("# a\n", "# a\n");
+    put(&root, "other.md", "x\n");
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "second"]);
+    let first = git(&root, &["rev-list", "--max-parents=0", "HEAD"]);
+    git(&root, &["rm", "-q", "-r", "docs"]);
+    git(&root, &["commit", "-q", "-m", "no adrs"]);
+    let empty = git(&root, &["rev-parse", "HEAD"]);
+    let _ = first;
+    let o = compare(&root, &empty);
+    assert_eq!(o.status.code(), Some(2), "{}", out(&o));
+}

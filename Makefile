@@ -51,7 +51,7 @@ help:
 	@echo   clean     Remove the build output
 	@echo   docs-check Check ledgers, surface lists, paths, ADRs, old ids and index.md
 	@echo   docs-index Write index.md in the product-parity folder
-	@echo   docs-compare-adrs Compare each ADR with its text at BASE=^<commit^> (one-time, R12)
+	@echo   docs-compare-adrs Compare each ADR with its text at BASE=COMMIT, one-time check of R12
 	@echo Variables:
 	@echo   ARGS      Arguments for run, test and e2e. Passed before run goals.
 	@echo             Use ARGS for quoting, spaces and special characters.
