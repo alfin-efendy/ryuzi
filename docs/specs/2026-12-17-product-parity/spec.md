@@ -1,11 +1,11 @@
 ---
 title: "Product parity: the rules every family spec of Ryuzi follows"
 spec_id: product-parity
-status: draft
+status: approved
 size: standard
 created: 2026-12-17
-approved: ""
-approved_digest: ""
+approved: "2026-12-17 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:63f74069aeee0ec62a679de25434fa54fecdc58685c7ff815bd4da9da8f1db8b"
 language: id
 published: []
 tickets: ""
@@ -584,14 +584,14 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D12 | Windows Terminal certification is in the first release, whole (2026-12-16) | in; deferred | in | user |
 | D13 | Install is in the first release in a minimal form: one Windows executable fetched by hand, with no installer (2026-12-16) | minimal; the reference's installer; deferred | minimal | user |
 | D14 | Update is in the first release in a minimal form: no automatic updater, and the executable is replaced by hand (2026-12-16) | minimal; the reference's updater; deferred | minimal | user |
-| D15 | Import of settings from the reference's profile only is in the first release; purge and uninstall are deferred (2026-12-16, as the import ticket's comment records) | import of settings only; import, purge and uninstall; all deferred | import of settings only | user |
+| D15 | Import of settings from the reference's profile, purge and uninstall are all deferred to after the first release; ticket 60 stays deferred and no exception to read the reference's profile was given (owner, 2026-12-16 afternoon, recorded outside the repository) | import of settings only; import, purge and uninstall; all deferred | all deferred | user |
 | D16 | Further platforms are deferred until after the Windows certification: Linux first, macOS only with a machine for it (2026-12-16) | after Windows; in the first release | after Windows | user |
 | D17 | Handing a Session to an editor or desktop host, and continuing a remotely owned Session, are deferred and delivered through Ryuzi's own desktop app, editor extension and self-hosted web app (2026-12-16) | deferred to Ryuzi's hosts; dropped; the first release | deferred to Ryuzi's hosts | user |
 | D18 | The measurements of host handoff and of hosted capabilities stay open for Ryuzi's own hosts; nothing is cleared for work until that host has its design (2026-12-16) | open for the hosts; closed | open for the hosts | user |
 | D19 | Hosted capabilities (browser, mobile, voice, hosted review, gateway, sharing) are out of the first release and on the roadmap, through Ryuzi's own self-hosted web app and mobile app (2026-12-16) | roadmap; dropped; the first release | roadmap | user |
 | D20 | Closing the release scope against evidence comes last, after the slices ruled in on 2026-12-16 (2026-12-16) | last; alongside | last | user |
 | D21 | Auto permission mode stays out until the daily core is done; [ADR 0025](../../adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md) and [ADR 0041](../../adr/0041-ask-and-approve-plans-without-the-hosted-check-or-auto-mode.md) stand. If it is wanted later, what the client sends to the check is measured first (2026-12-16) | out for now; in | out for now | user |
-| D22 | The phases of a `deferred` row are `server and web-app phase` (D5, D17, D19, and D10's organizational policy, which depends on the vendor's account services), `further platforms phase` (D16), `after the daily core` (D21) and `after the first release` (D15's purge and uninstall) | these four; one phase for all | these four | agent's call |
+| D22 | The phases of a `deferred` row are `server and web-app phase` (D5, D17, D19, and D10's organizational policy, which depends on the vendor's account services), `further platforms phase` (D16), `after the daily core` (D21) and `after the first release` (D15's import, purge and uninstall) | these four; one phase for all | these four | agent's call |
 | D23 | A reference item with no behaviour a user or a script can observe is grouped with similar items of its family under one `not-copied: not applicable` row (the Behaviour section of the docs-restructure-parity-audit spec) | one grouped row; one row per item; left out | one grouped row | agent's call |
 | D24 | The family order is F01 to F15 by number, and a capability belongs to the first family in that order whose subject names its behaviour (D27 of the docs-restructure-parity-audit spec) | first story; the family with more rows | first story | agent's call |
 | D25 | The subjects of the table "The families" decide ownership, with the tool, setting-key and environment-variable rules under it | a subject table; judgement per item | a subject table | agent's call |
