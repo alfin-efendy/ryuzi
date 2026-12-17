@@ -23,6 +23,115 @@ pub const SPEC: ToolSpec = ToolSpec {
 pub(super) const NOT_IN_PLAN_MODE: &str = "You are not in plan mode. To enter plan mode, call \
     the EnterPlanMode tool first. If your plan was already approved, continue with implementation.";
 
+/// EnterPlanMode: the Model asks to enter plan mode. Deferred and offered as ExitPlanMode is. A
+/// definition carries one text, which the comparator's prompt fills; its one-line description,
+/// "Requests permission to enter plan mode for complex tasks requiring exploration and design",
+/// has no place in a request.
+pub const ENTER: ToolSpec = ToolSpec {
+    name: "EnterPlanMode",
+    description: ENTER_PROMPT,
+    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{},"additionalProperties":false}"#,
+};
+
+/// What the Model is told about EnterPlanMode (the comparator's prompt, exact).
+const ENTER_PROMPT: &str = r#"Use this tool proactively when you're about to start a non-trivial implementation task. Getting user sign-off on your approach before writing code prevents wasted effort and ensures alignment. This tool transitions you into plan mode where you can explore the codebase and design an implementation approach for user approval.
+
+## When to Use This Tool
+
+**Prefer using EnterPlanMode** for implementation tasks unless they're simple. Use it when ANY of these conditions apply:
+
+1. **New Feature Implementation**: Adding meaningful new functionality
+   - Example: "Add a logout button" - where should it go? What should happen on click?
+   - Example: "Add form validation" - what rules? What error messages?
+
+2. **Multiple Valid Approaches**: The task can be solved in several different ways
+   - Example: "Add caching to the API" - could use Redis, in-memory, file-based, etc.
+   - Example: "Improve performance" - many optimization strategies possible
+
+3. **Code Modifications**: Changes that affect existing behavior or structure
+   - Example: "Update the login flow" - what exactly should change?
+   - Example: "Refactor this component" - what's the target architecture?
+
+4. **Architectural Decisions**: The task requires choosing between patterns or technologies
+   - Example: "Add real-time updates" - WebSockets vs SSE vs polling
+   - Example: "Implement state management" - Redux vs Context vs custom solution
+
+5. **Multi-File Changes**: The task will likely touch more than 2-3 files
+   - Example: "Refactor the authentication system"
+   - Example: "Add a new API endpoint with tests"
+
+6. **Unclear Requirements**: You need to explore before understanding the full scope
+   - Example: "Make the app faster" - need to profile and identify bottlenecks
+   - Example: "Fix the bug in checkout" - need to investigate root cause
+
+7. **User Preferences Matter**: The implementation could reasonably go multiple ways
+   - If you would use AskUserQuestion to clarify the approach, use EnterPlanMode instead
+   - Plan mode lets you explore first, then present options with context
+
+## When NOT to Use This Tool
+
+Only skip EnterPlanMode for simple tasks:
+- Single-line or few-line fixes (typos, obvious bugs, small tweaks)
+- Adding a single function with clear requirements
+- Tasks where the user has given very specific, detailed instructions
+- Pure research/exploration tasks
+
+## What Happens in Plan Mode
+
+In plan mode, you'll:
+1. Thoroughly explore the codebase using Glob, Grep, and Read
+2. Understand existing patterns and architecture
+3. Design an implementation approach
+4. Present your plan to the user for approval
+5. Use AskUserQuestion if you need to clarify approaches
+6. Exit plan mode with ExitPlanMode when ready to implement
+
+## Examples
+
+### GOOD - Use EnterPlanMode:
+User: "Add user authentication to the app"
+- Requires architectural decisions (session vs JWT, where to store tokens, middleware structure)
+
+User: "Optimize the database queries"
+- Multiple approaches possible, need to profile first, significant impact
+
+User: "Implement dark mode"
+- Architectural decision on theme system, affects many components
+
+User: "Add a delete button to the user profile"
+- Seems simple but involves: where to place it, confirmation dialog, API call, error handling, state updates
+
+User: "Update the error handling in the API"
+- Affects multiple files, user should approve the approach
+
+### BAD - Don't use EnterPlanMode:
+User: "Fix the typo in the README"
+- Straightforward, no planning needed
+
+User: "Add a console.log to debug this function"
+- Simple, obvious implementation
+
+User: "What files handle routing?"
+- Research task, not implementation planning
+
+## Important Notes
+
+- This tool REQUIRES user approval - they must consent to entering plan mode
+- If unsure whether to use it, err on the side of planning - it's better to get alignment upfront than to redo work
+- Users appreciate being consulted before significant changes are made to their codebase"#;
+
+/// EnterPlanMode's result once the Session is in plan mode (the comparator's, exact).
+pub const ENTERED: &str = "Entered plan mode. You should now focus on exploring the codebase and \
+designing an implementation approach.\n\nIn plan mode, you should:\n1. Thoroughly explore the \
+codebase to understand existing patterns\n2. Identify similar features and architectural \
+approaches\n3. Consider multiple approaches and their trade-offs\n4. Use AskUserQuestion if you \
+need to clarify the approach\n5. Design a concrete implementation strategy\n6. When ready, use \
+ExitPlanMode to present your plan for approval\n\nRemember: DO NOT write or edit any files yet. \
+This is a read-only exploration and planning phase.";
+
+/// EnterPlanMode's refusal of a sub-agent's call.
+pub(super) const ONLY_MAIN: &str = "Only the main session can enter plan mode.";
+
 /// What the plan approval dialog presents: the Session's plan file as read from disk,
 /// or none when the file is missing or blank (`Exit plan mode?`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1247,5 +1356,229 @@ mod exit_plan_tests {
             turn.messages[2],
             Message::System(exited_plan_mode(Some(&plan_path)))
         );
+    }
+
+    fn sha256(text: &str) -> String {
+        let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
+        digest.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// The comparator's prompt and result texts, by length and SHA-256 of their bytes.
+    #[test]
+    fn enter_plan_spec() {
+        assert_eq!(ENTER.name, "EnterPlanMode");
+        assert_eq!(
+            ENTER.schema,
+            r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{},"additionalProperties":false}"#
+        );
+        let prompt = ENTER.description;
+        assert_eq!(prompt.len(), 3967);
+        assert_eq!(
+            sha256(prompt),
+            "98baa4d42949990a3bdcaee2861860f633a8444a07da264164f9973d20d871c8"
+        );
+        assert_eq!(ENTERED.len(), 581);
+        assert_eq!(
+            sha256(ENTERED),
+            "be3a8000b03107224b32f3bdc5d9541a6835aff4d32ab575152d900a0694bc41"
+        );
+        assert!(super::super::TOOLS.contains(&ENTER));
+    }
+
+    #[test]
+    fn enter_plan_deferred_and_found_as_exit_plan_is() {
+        let actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
+        let judged = actions.judged();
+        let offered = judged.offered(false);
+        assert!(!offered
+            .iter()
+            .any(|t| t.name == ENTER.name || t.name == SPEC.name));
+        assert!(judged.announcement().unwrap().ends_with(
+            ":\nEnterPlanMode\nExitPlanMode\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch"
+        ));
+        let search = |query: &str| {
+            let call = call("s", "ToolSearch", json!({ "query": query }));
+            judged.search(&call, false, "").unwrap()
+        };
+        let selected = search("select:EnterPlanMode");
+        assert_eq!(selected.names, [ENTER.name]);
+        let definition = json!({"description":ENTER.description,"name":"EnterPlanMode",
+            "parameters":serde_json::from_str::<Value>(ENTER.schema).unwrap()});
+        assert_eq!(
+            selected.text,
+            format!("<functions>\n<function>{definition}</function>\n</functions>")
+        );
+        // Found through its search hint's words.
+        assert_eq!(search("switch design").names, [ENTER.name]);
+        drop(judged);
+        // Print offers neither plan tool and refuses a call as unknown.
+        let mut print = Actions::new(Policy::default(), places(), Disk::default());
+        assert!(!print
+            .judged()
+            .listed(false)
+            .iter()
+            .any(|t| t.name == ENTER.name || t.name == SPEC.name));
+        assert!(!print.judged().announcement().unwrap().contains("PlanMode"));
+        let Check::Refuse(result, Report::Refused) =
+            print.check(&call("p", "EnterPlanMode", json!({})))
+        else {
+            panic!("print must refuse EnterPlanMode");
+        };
+        assert_eq!(
+            result.content,
+            "<tool_use_error>Error: No such tool available: EnterPlanMode</tool_use_error>"
+        );
+    }
+
+    #[test]
+    fn enter_plan_refused_to_a_sub_agent() {
+        let mut actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
+        actions.judged().agents = super::super::agent::Scope::Child(vec![ENTER.name]);
+        let Check::Refuse(result, Report::Refused) =
+            actions.check(&call("p", "EnterPlanMode", json!({})))
+        else {
+            panic!("a sub-agent's call must be refused");
+        };
+        assert_eq!(
+            result.content,
+            "<tool_use_error>Only the main session can enter plan mode.</tool_use_error>"
+        );
+        assert_eq!(actions.mode(), Mode::Default);
+    }
+
+    /// A rule allowing EnterPlanMode settles nothing, and every mode but plan asks.
+    #[test]
+    fn enter_plan_always_asks_outside_plan_mode() {
+        use crate::domain::permission::{Launch, Rule};
+        let launch = Launch {
+            allow: vec![Rule::parse("EnterPlanMode").unwrap()],
+            ..Launch::default()
+        };
+        for mode in [
+            Mode::Default,
+            Mode::AcceptEdits,
+            Mode::DontAsk,
+            Mode::BypassPermissions,
+        ] {
+            let mut policy = Policy::new(&launch, &[], true);
+            policy.mode = mode;
+            let mut actions = Actions::new(policy, places(), Disk::default()).interactive();
+            let check = actions.check(&call("p", "EnterPlanMode", json!({})));
+            let Check::Ask(question) = check else {
+                panic!("{mode:?} must ask, not {check:?}");
+            };
+            assert_eq!(question.offer, super::super::Offer::Nothing, "{mode:?}");
+        }
+    }
+
+    /// Runs a Turn whose Model calls EnterPlanMode, answering its question with `answer`; the
+    /// call's result and how many questions were asked.
+    fn enter_turn(actions: &mut Actions<Disk>, answer: Answer) -> (ToolResult, usize, usize) {
+        let mut replies = vec![
+            make_reply(
+                vec![Content::ToolUse(call("p", "EnterPlanMode", json!({})))],
+                "tool_use",
+            ),
+            make_reply(vec![Content::Text("Planning.".into())], "end_turn"),
+        ]
+        .into_iter();
+        let (mut asked, mut reminded) = (0, 0);
+        let turn = run_turn(
+            actions,
+            &[Message::User("Add a feature.".into())],
+            &mut |request| {
+                let TurnRequest::Conversation(messages, ..) = request else {
+                    panic!()
+                };
+                reminded = messages.iter().filter(|m| is_reminder(m)).count();
+                Ok(replies.next().unwrap())
+            },
+            &mut |call, inquiry| {
+                let Inquiry::Permission(question) = inquiry else {
+                    panic!("EnterPlanMode asks a permission question");
+                };
+                assert_eq!(call.name, "EnterPlanMode");
+                assert_eq!(question.offer, super::super::Offer::Nothing);
+                asked += 1;
+                answer.clone()
+            },
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+        )
+        .unwrap();
+        let result = turn
+            .messages
+            .iter()
+            .find_map(|message| match message {
+                Message::UserBlocks(blocks) => match blocks.first() {
+                    Some(Content::ToolResult(result)) => Some(result.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("the call's result");
+        (result, asked, reminded)
+    }
+
+    fn entering() -> Actions<Disk> {
+        let mut actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
+        actions.set_plan_profile(Some(PathBuf::from(r"D:\p\profile")));
+        actions
+    }
+
+    #[test]
+    fn enter_plan_agreed() {
+        let mut actions = entering();
+        let (result, asked, reminded) = enter_turn(&mut actions, Answer::Yes);
+        assert_eq!(asked, 1);
+        assert_eq!(result.outcome, Outcome::Ran(None));
+        assert_eq!(result.content, ENTERED);
+        assert_eq!(actions.mode(), Mode::Plan);
+        // As a manual entry: the plan file is named and the next request has the reminder.
+        let manual = entering();
+        manual.judged().cycle_by_key(Mode::Plan);
+        manual.prepare_plan(Path::new(r"D:\p\profile"), "Add a feature.");
+        let (judged, by_hand) = (actions.judged().clone(), manual.judged().clone());
+        assert!(judged.plan.active && judged.plan.cycled && judged.plan.file().is_some());
+        assert_eq!(
+            (judged.plan.cycled, judged.policy.mode),
+            (by_hand.plan.cycled, by_hand.policy.mode)
+        );
+        assert_eq!(reminded, 1);
+    }
+
+    #[test]
+    fn enter_plan_declined() {
+        for answer in [Answer::No, Answer::Unanswerable] {
+            let mut actions = entering();
+            let (result, asked, reminded) = enter_turn(&mut actions, answer.clone());
+            assert_eq!(asked, 1);
+            assert_eq!(result.outcome, Outcome::NotRun);
+            let expected = match answer {
+                // A Session with no person to answer: as ExitPlanMode's approval there.
+                Answer::Unanswerable => super::super::unanswered_text(
+                    "EnterPlanMode",
+                    &crate::domain::permission::Ask::Rule,
+                ),
+                _ => super::super::REJECTED.to_owned(),
+            };
+            assert_eq!(result.content, expected);
+            assert_eq!(actions.mode(), Mode::Default);
+            assert_eq!(reminded, 0);
+        }
+    }
+
+    #[test]
+    fn enter_plan_in_plan_mode_asks_nothing() {
+        let mut actions = entering();
+        actions.set_shell_mode(Mode::Plan);
+        let revision = actions.judged().mode_revision;
+        let (result, asked, _) = enter_turn(&mut actions, Answer::No);
+        assert_eq!(asked, 0);
+        assert_eq!(result.outcome, Outcome::Ran(None));
+        assert_eq!(result.content, ENTERED);
+        assert_eq!(actions.mode(), Mode::Plan);
+        assert_eq!(actions.judged().mode_revision, revision);
     }
 }

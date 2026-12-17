@@ -49,8 +49,9 @@ pub const SHELL_OFFERED: [&str; 9] = [
 ];
 
 pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
-// fixtures/authorization/plan-mode-120x40.json: ExitPlanMode is deferred in the shell.
-pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nExitPlanMode\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
+// fixtures/authorization/plan-mode-120x40.json: EnterPlanMode and ExitPlanMode are deferred in
+// the shell.
+pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterPlanMode\nExitPlanMode\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
 
 /// The announcement for a Model that is offered the four Task tools: another vendor's Model by
 /// default (ADR 0059, a deliberate difference), or a Claude Model on the comparator's list.

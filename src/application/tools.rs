@@ -53,7 +53,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 19] = [
+pub const TOOLS: [ToolSpec; 20] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -112,6 +112,7 @@ pub const TOOLS: [ToolSpec; 19] = [
     },
     question::SPEC,
     plan::SPEC,
+    plan::ENTER,
     ToolSpec {
         name: "Skill",
         description: "Loads a skill: instructions that the user, the project or a plugin prepared \
@@ -1181,7 +1182,10 @@ impl Judgement {
         };
         (name == agent::SPEC.name && (self.interactive || self.agents != agent::Scope::Main))
             || (tasks::is_task(name) && !tasks::enabled_for(self.task_tools, model))
-            || ((name == question::SPEC.name || name == plan::SPEC.name) && !self.interactive)
+            || ((name == question::SPEC.name
+                || name == plan::SPEC.name
+                || name == plan::ENTER.name)
+                && !self.interactive)
             || (name == "Skill" && self.skills.is_none())
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
             || self.policy.disables(name)
@@ -1499,6 +1503,7 @@ fn deferred(name: &str) -> bool {
         || tasks::is_task(name)
         || name == bash::STOP.name
         || name == plan::SPEC.name
+        || name == plan::ENTER.name
         || is_web_tool(name)
         || name.starts_with("mcp__")
 }
@@ -2645,6 +2650,7 @@ impl<E: Effects> Actions<E> {
                 && TOOLS.iter().any(|tool| tool.name == name)
                 && (name != agent::SPEC.name || !judged.interactive)
                 && (name != plan::SPEC.name || judged.interactive)
+                && (name != plan::ENTER.name || judged.interactive)
                 && !(name == "ToolSearch" && judged.discovery.disabled);
             let text = match known {
                 true => format!(
@@ -2819,6 +2825,22 @@ impl<E: Effects> Actions<E> {
                 return refused(plan::NOT_IN_PLAN_MODE.into());
             }
             return Check::ApprovePlan(self.plan_approval(call, &judged));
+        }
+        // Only the person at the terminal can agree: no rule, hook answer or saved choice is
+        // consulted, and the question offers none. In plan mode the call succeeds at once.
+        if name == plan::ENTER.name {
+            if matches!(judged.agents, agent::Scope::Child(_)) {
+                return refused(plan::ONLY_MAIN.into());
+            }
+            if judged.shell_mode() == Mode::Plan {
+                return Check::Run(Grant::Mode);
+            }
+            return Check::Ask(Question {
+                mode_revision: judged.mode_revision,
+                ask: Ask::Rule,
+                offer: Offer::Nothing,
+                change: None,
+            });
         }
         let change = match (name, &path) {
             ("Write" | "Edit" | "NotebookEdit", Some(path)) => {
@@ -4715,6 +4737,22 @@ pub fn run_with_hooks<E: Effects>(
                         observe(Step::Stopped(stopped), meta);
                     }
                     (result, report)
+                } else if call.name == plan::ENTER.name {
+                    // The shell has already entered plan mode on the user's Yes, as Shift+Tab
+                    // does; any other asker gets the same entry here.
+                    let mut judged = actions.judged();
+                    if judged.shell_mode() != Mode::Plan {
+                        judged.cycle_by_key(Mode::Plan);
+                    }
+                    drop(judged);
+                    (
+                        ToolResult::ran(&call.id, plan::ENTERED, None),
+                        Report::Ran {
+                            grant,
+                            shell: None,
+                            change: None,
+                        },
+                    )
                 } else if call.name == agent::SPEC.name {
                     agent::run(actions, call, grant, send, cancel, &mut denials, before)?
                 } else if call.name.starts_with("mcp__") {

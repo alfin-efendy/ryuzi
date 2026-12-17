@@ -993,6 +993,23 @@ impl Running {
             self.call = None;
             return;
         }
+        if call.tool == tools::plan::ENTER.name {
+            use super::plan::Entering;
+            let entering = match report {
+                Report::Ran { .. } => Some(Entering::Entered),
+                Report::Rejected if call.phase == Phase::Stopped || self.cancel.stopped() => {
+                    Some(Entering::Interrupted)
+                }
+                Report::Rejected => Some(Entering::Declined),
+                _ => None,
+            };
+            match entering {
+                Some(entering) => transcript.push(super::plan::entry_rows(entering)),
+                None => super::plan::error(report, content, transcript),
+            }
+            self.call = None;
+            return;
+        }
         if call.tool == "ToolSearch" {
             search_error(content, transcript);
             self.call = None;
@@ -1937,6 +1954,28 @@ fn transcript(
                         search_error(&result.content, &mut entries);
                         continue;
                     }
+                    if call.tool == tools::plan::ENTER.name {
+                        use super::plan::Entering;
+                        let rejected = result.content == REJECTED;
+                        // A No leaves the result in a record of its own; an interruption's
+                        // marker can share it.
+                        let marked = blocks.iter().any(|block| {
+                            matches!(block, Content::Text(text)
+                                if text.trim_end_matches('\n') == INTERRUPTED)
+                        });
+                        let entering = match result.outcome {
+                            Outcome::Ran(None | Some(false)) => Entering::Entered,
+                            Outcome::NotRun if rejected && !marked => Entering::Declined,
+                            Outcome::NotRun if !rejected && result.content != tools::CANCELLED => {
+                                let report = Report::Refused;
+                                super::plan::error(&report, &result.content, &mut entries);
+                                continue;
+                            }
+                            _ => Entering::Interrupted,
+                        };
+                        entries.push(super::plan::entry_rows(entering));
+                        continue;
+                    }
                     if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
                         if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
                             let mut rows = vec![format!("● {header}")];
@@ -2157,6 +2196,9 @@ impl Prompt {
     /// acceptEdits (fixtures/authorization/bash-repeat-approval-120x40.json,
     /// prompt-digits-and-mode-cycle-120x40.json).
     fn choices(&self) -> Vec<String> {
+        if self.call.name == tools::plan::ENTER.name {
+            return super::plan::ENTER_CHOICES.map(str::to_owned).to_vec();
+        }
         let second = match &self.question.offer {
             Offer::Directory(dir) => Some(format!(
                 "Yes, and always allow access to {} from this project",
@@ -2241,9 +2283,11 @@ impl Prompt {
     /// (fixtures/authorization/bash-prompt-amend-120x40.json), on the WebSearch prompt too
     /// (web-tools-120x40.json: its hint offers Tab on choices 1 and 3). The WebFetch prompt has
     /// plain choices and no hint row (the same fixture; the comparator's Fetch dialog passes
-    /// its choices no feedback input, chunk-7efwbsvy.js).
+    /// its choices no feedback input, chunk-7efwbsvy.js). EnterPlanMode's question has plain
+    /// choices too.
     fn amendable(&self, index: usize) -> bool {
-        self.call.name != "WebFetch" && (index == 0 || index + 1 == self.choices().len())
+        !matches!(self.call.name.as_str(), "WebFetch" | "EnterPlanMode")
+            && (index == 0 || index + 1 == self.choices().len())
     }
 
     /// Where the input of choice `index` is kept: Yes and No each have their own.
@@ -4611,7 +4655,8 @@ impl Conversation {
                         let focus = prompt.focus;
                         self.answer(focus);
                     }
-                    Key::Char(digit @ '1'..='9') => {
+                    // EnterPlanMode's choices have no numbers to type.
+                    Key::Char(digit @ '1'..='9') if prompt.call.name != tools::plan::ENTER.name => {
                         let chosen = digit as usize - '1' as usize;
                         if chosen < count {
                             self.answer(chosen);
@@ -4821,7 +4866,17 @@ impl Conversation {
             .input(index)
             .map(|input| input.words.clone())
             .filter(|words| !words.is_empty());
-        let answer = if index == 0 {
+        let answer = if index == 0 && prompt.call.name == tools::plan::ENTER.name {
+            // Yes enters plan mode as Shift+Tab does, so that the running Turn's next call
+            // and a resumed Session see it as a manual entry.
+            let mut judged = tools::judged(&self.judgement);
+            if judged.shell_mode() != Mode::Plan {
+                judged.cycle_by_key(Mode::Plan);
+                drop(judged);
+                self.record_mode(Mode::Plan, ModeOrigin::Key);
+            }
+            Answer::Yes
+        } else if index == 0 {
             words.map_or(Answer::Yes, Answer::YesWith)
         } else if index + 1 == choices.len() {
             words.map_or(Answer::No, Answer::NoWith)
@@ -6870,7 +6925,7 @@ impl Conversation {
                 .filter(|call| {
                     !matches!(
                         call.tool.as_str(),
-                        "ToolSearch" | "AskUserQuestion" | "ExitPlanMode"
+                        "ToolSearch" | "AskUserQuestion" | "ExitPlanMode" | "EnterPlanMode"
                     )
                 })
                 .map(|call| call.rows(now, &running.cancel, width));
@@ -7821,6 +7876,9 @@ pub(super) fn web_permission_text(text: &str, multiline: bool) -> std::borrow::C
 /// authorization/prompt-choice-wrap-120x40-80x24.json).
 fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> {
     let call = &prompt.call;
+    if call.name == tools::plan::ENTER.name {
+        return super::plan::enter_rows(prompt.focus, width);
+    }
     let text = |key: &str| call.text(key).unwrap_or_default();
     let name = |path: &str| {
         std::path::Path::new(path)

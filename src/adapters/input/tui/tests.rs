@@ -33,6 +33,7 @@ mod connect_tests;
 mod default_footer;
 mod effort_notice;
 mod effort_panel;
+mod enter_plan;
 mod escape;
 mod help;
 mod hooks;

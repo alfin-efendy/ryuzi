@@ -572,6 +572,64 @@ pub(super) fn rejected_rows(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
+/// EnterPlanMode's choices, without numbers; the first has focus when the question opens.
+pub(super) const ENTER_CHOICES: [&str; 2] = ["Yes, enter plan mode", "No"];
+
+/// EnterPlanMode's question on a screen `width` columns wide, with `focus` on a choice from 0:
+/// the permission prompt's rule and title, what plan mode does, and where other questions give
+/// their reason, what it does not change. It offers no lasting choice.
+pub(super) fn enter_rows(focus: usize, width: usize) -> Vec<String> {
+    let text = |line: &str| {
+        wrap::words(line, width.saturating_sub(2).max(1))
+            .into_iter()
+            .map(|row| format!(" {row}"))
+            .collect::<Vec<_>>()
+    };
+    let mut rows = vec![
+        String::new(),
+        String::new(),
+        "─".repeat(width),
+        " Enter plan mode?".to_owned(),
+    ];
+    rows.extend(text(&format!(
+        "{} explores the code and writes a plan. No code changes until you approve it.",
+        view::PRODUCT
+    )));
+    rows.push(String::new());
+    rows.extend(text(
+        "In plan mode, you are still asked about every action that you would otherwise be \
+         asked about.",
+    ));
+    rows.push(String::new());
+    for (index, label) in ENTER_CHOICES.iter().enumerate() {
+        let marker = if index == focus { '❯' } else { ' ' };
+        rows.push(format!(" {marker} {label}"));
+    }
+    rows
+}
+
+/// How an EnterPlanMode call ended.
+pub(super) enum Entering {
+    Entered,
+    Declined,
+    Interrupted,
+}
+
+/// What an EnterPlanMode call leaves in the transcript; the call has no row of its own.
+pub(super) fn entry_rows(entering: Entering) -> Entry {
+    match entering {
+        Entering::Entered => Entry::Answered {
+            row: "● Entered plan mode".into(),
+            result: vec![format!(
+                "{} is exploring and planning an approach.",
+                view::PRODUCT
+            )],
+        },
+        Entering::Declined => Entry::Row("● Declined to enter plan mode".into()),
+        Entering::Interrupted => Entry::Row("● Interrupted while entering plan mode".into()),
+    }
+}
+
 pub(super) fn error(report: &Report, content: &str, transcript: &mut Vec<Entry>) {
     let text = content
         .strip_prefix("<tool_use_error>")
