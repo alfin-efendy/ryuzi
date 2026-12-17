@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-17
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:0a3fe40c8f15e74099f6db80b784ded4f823da960c775aafc38dc83576c6c899"
+approved_digest: "sha256:1b361f763abcb7fd06a55dbf1bd99d2862ae2ddb882843dbe483702c5cabd5b9"
 language: id
 published: []
 tickets: ""
@@ -303,8 +303,9 @@ rg -o -N --no-filename '"PreToolUse","PostToolUse","PostToolUseFailure"[^]]*\]' 
 rg -l 'searchHint:"' .
 rg -o -N 'searchHint:"' .
 
-# message-subtype: distinct type and subtype pairs
+# message-subtype: distinct type and subtype pairs, then the result subtypes written as a variant
 rg -o -N --no-filename 'type:"[a-z_]+",subtype:"[a-z_]+"' . | sort -u
+rg -o -N --no-filename 'variant:\{subtype:"[a-z_]+"' . | sort -u
 
 # control-subtype: the subtype list, then the distinct subtype names over all call sites
 rg -o -N --no-filename '\["interrupt","can_use_tool"[^]]*\]' chunk-f1f52pf1.js | tr ',' '\n'
@@ -321,8 +322,8 @@ rg -o -N --no-filename 'subtype:"[a-z_]+"' . | sort -u
 | `env-var` | lines of the first command; lines of the second | 1427; 390 |
 | `hook-event` | lines | 35 |
 | `tool` | lines of the first command (files); lines of the second (definitions) | 52; 93 |
-| `message-subtype` | lines (82 `system` pairs and 1 `result` pair) | 83 |
-| `control-subtype` | lines of the first command; lines of the second | 111; 177 |
+| `message-subtype` | lines of the first command; lines of the second. The items are the union as `<type>/<subtype>`, the second command's lines as `result/<subtype>`, counted once | 83; 5; 87 items (82 `system` and 5 `result`) |
+| `control-subtype` | lines of the first command; lines of the second. The names of the second that belong to no message subtype, that is, its names minus the `<subtype>` part of the 87 message-subtype items, are the call-site control subtypes | 111; 177, of which 90 remain after removing the 87 |
 
 Three kinds are read, not searched, and a family spec records the files it read in its completeness statement:
 
