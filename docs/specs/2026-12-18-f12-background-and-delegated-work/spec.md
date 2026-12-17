@@ -1,11 +1,11 @@
 ---
 title: "F12 background and delegated work: sub-agents, background tasks, background Sessions, teams, workflows, worktrees and scheduling"
 spec_id: f12-background-and-delegated-work
-status: draft
+status: approved
 size: standard
 created: 2026-12-18
-approved: ""
-approved_digest: ""
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:e697fd4e830973e3ef5ad040ebc730914ef7e4d2859fb656c74aca44b7e301b9"
 language: id
 published: []
 tickets: ""
@@ -49,7 +49,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R7** | Escape during a held sub-agent run interrupts the main request with the interruption marker, and the first Ctrl+C while background agents run stops them with `Background agents stopped`. | chunk-d6s07s7y.js: "text:"Background agents stopped""; research/register.md, "Escape during held sub-agent runs" | in |
 | **R8** | Down selects the main conversation and then each background agent; Enter on an agent opens its view with its prompt and a `Message @<type>…` composer, and Up, Left and Escape return as recorded. | chunk-7efwbsvy.js: "Message @"; research/register.md, "Down and Enter between main and sub-agent views" | in |
 | **R9** | Ctrl+O expands a background Agent call to its prompt and Model and a second Ctrl+O collapses it again. | chunk-d6s07s7y.js: "ctrl+o to expand"; research/register.md, "Ctrl+O expands and collapses a background call" | in |
-| **R10** | The built-in agent types `general-purpose`, `Explore`, `Plan`, `statusline-setup` and `claude-code-guide` are offered and listed in the environment, and `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS` removes Explore and Plan. | chunk-apeq4vjx.js: "agentType:"Explore""; research/register.md, "Agent tool offer in print mode" | in |
+| **R10** | The built-in agent types `general-purpose`, `Explore`, `Plan`, `statusline-setup` and `claude-code-guide` are offered and listed in the environment; `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS` removes Explore and Plan, and `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` removes every built-in type in a non-interactive Session. | chunk-apeq4vjx.js: "agentType:"Explore""; research/register.md, "Agent tool offer in print mode" | in |
 | **R11** | `subagent_type: "fork"` starts a sub-agent that inherits the conversation and the parent's Model and effort, switched by `CLAUDE_CODE_FORK_SUBAGENT`. | chunk-g998fret.js: "Ignored for subagent_type: "fork" \u2014 forks always inherit the parent model." | in |
 | **R12** | A sub-agent's Model and effort come from the call's `model` and `effort`, the agent definition, or the sub-agent variables (`CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS`, `CLAUDE_CODE_SUBAGENT_EFFORT`), in the recorded order. | chunk-g998fret.js: "Optional model override for this agent." | in |
 | **R13** | A file agent type is offered to the Agent tool with its name, description and tools, and its sub-agent gets only the tools its `tools` and `disallowedTools` leave. | chunk-ct0ywn12.js: "disallowedTools:P(n()).optional().describe("Array of tool names to explicitly disallow for this agent."; research/register.md, "Agent files and types (ADR 0066)" | in; Deviates: ADR 0066 |
@@ -59,7 +59,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R17** | A sub-agent delivers its final report through the SubagentHandback tool unless `CLAUDE_CODE_DISABLE_SUBAGENT_HANDBACK` is set. | chunk-dy1shxyf.js: "name:Qc,searchHint:"deliver your final report to the agent that spawned you"" | in |
 | **R18** | The ListAgents tool and `/list-agents` list the sub-agents, teammates and other Sessions a message can reach, with their state; `CLAUDE_CODE_DISABLE_SUBAGENT_NAMES` turns sub-agent names off. | chunk-k56wtb0k.js: "searchHint:"list agents you can SendMessage to""; research/register.md, "ListAgents and SendMessage after a tool search" | in |
 | **R19** | The SendMessage tool sends a message to a named sub-agent, a teammate or the main conversation, and an unreachable or malformed recipient gets the recorded result. | chunk-nkgzbsyw.js: "name:kn,searchHint:"send messages to agent teammates""; research/register.md, "ListAgents and SendMessage after a tool search" | in |
-| **R20** | Sessions on the same machine exchange messages and files (SendMessage to another Session, `notify_when_idle`, the SendFile tool), and `crossSessionInbound` accepts, holds or refuses inbound messages. | chunk-n5aqb1g2.js: "searchHint:"send files to another Claude Code session"" | in |
+| **R20** | Sessions on the same machine exchange messages (SendMessage to another Session, `notify_when_idle`), and `crossSessionInbound` accepts, holds or refuses inbound messages. | chunk-nkgzbsyw.js: "notify_when_idle:q0(M().optional()).describe("Ask a session ON THIS MACHINE" | in |
 | **R21** | Messages to Sessions on another machine or in the cloud, through Remote Control (`isolatePeerMachines`, the SendMessage `options`); they wait for Ryuzi's own hosts (product-parity/D17, product-parity/D19). | chunk-w5hzhzjk.js: "Require explicit approval before SendMessage can reach a peer session on another machine via Remote" | deferred: server and web-app phase |
 | **R22** | Background sub-agents report progress summaries, switched by `CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES` and `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES`. | chunk-gw03y702.js: "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES:()=>cR" | in |
 | **R23** | At most `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` sub-agents run at once (20 by default), and a background sub-agent that stalls beyond `CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS` is ended as recorded. | chunk-gw03y702.js: "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS:()=>KN" | in |
@@ -111,11 +111,12 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R69** | `skipWorkflowUsageWarning`, whose warning auto permission mode shows before a workflow; it waits for auto mode (product-parity/D21). | chunk-w5hzhzjk.js: "skipWorkflowUsageWarning:()=>M().optional().describe("@internal Whether the user has accepted the multi-" | deferred: after the daily core |
 | **R70** | The `ultracode` keyword in a prompt, switched by `workflowKeywordTriggerEnabled`, and the `ultracode` setting turn a Turn or the Session to workflow orchestration. | chunk-w5hzhzjk.js: "workflowKeywordTriggerEnabled:()=>M().optional().describe('Enabl" | in |
 | **R71** | `/workflows` browses the running and completed workflows. | chunk-z1v0c16v.js: "type:"local-jsx",name:"workflows",aliases:[],description:"Browse running and completed workflows"" | in |
-| **R72** | Server-launched workflow Sessions (`/workflow-launch-exec`, `/__remote-workflow`, `CLAUDE_WORKFLOW_NAME_ONLY`); they wait for Ryuzi's own server (product-parity/D5, product-parity/D19). | chunk-apeq4vjx.js: "type:"local",name:"workflow-launch-exec",description:"Execute a server-launched workflow handoff" | deferred: server and web-app phase |
+| **R72** | Server-launched workflow Sessions (`/workflow-launch-exec`, `CLAUDE_WORKFLOW_NAME_ONLY`); `/__remote-workflow` is F14's. They wait for Ryuzi's own server (product-parity/D5, product-parity/D19). | chunk-apeq4vjx.js: "type:"local",name:"workflow-launch-exec",description:"Execute a server-launched workflow handoff" | deferred: server and web-app phase |
 | **R73** | CronCreate schedules a recurring or one-shot prompt for the Session (durable on request), CronList lists the jobs and CronDelete cancels one; `CLAUDE_CODE_DISABLE_CRON` turns them off. | chunk-rz4hgjf2.js: "searchHint:"schedule a recurring or one-shot prompt"" | in |
 | **R74** | ScheduleWakeup self-paces the dynamic `/loop`: it schedules the next tick, records a no-op tick, or stops the loop, under `CLAUDE_CODE_LOOP_KEEPALIVE` and `CLAUDE_CODE_LOOP_PERSISTENT`. | chunk-706v46py.js: "The /loop input to fire on wake-up." | in |
 | **R75** | `--proactivity <level>`, `CLAUDE_CODE_PROACTIVE` and `CLAUDE_CODE_DISABLE_PROACTIVITY` set how much the Session acts on its own between prompts. | chunk-ht86dyvc.js: "new wi("--proactivity <level>",void 0)" | in |
 | **R76** | The variables the reference passes between its own processes for background Sessions, teammates and relaunches (the `CLAUDE_BG_*` handoff names, `CLAUDE_JOB_DIR`, `CLAUDE_CODE_SESSION_KIND` and the others in the surface list), `--parent-session-id` (analytics only) and the `taskOutputMaxChars` setting (no effect). | chunk-ht86dyvc.js: "new wi("--parent-session-id <id>","Parent session ID for analytics correlation")" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
+| **R77** | The SendFile tool, which sends files to another Session on the same machine; this build enables it only under `S("tengu_send_file",!1)`, a feature flag that defaults off and that only the vendor's service can turn on. | chunk-9183rhzk.js: "function fKt(){return Yl()&&S("tengu_send_file",!1)}" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D46) |
 
 Acceptance examples:
 
@@ -154,7 +155,7 @@ The survey of 2026-12-17 traced the F10 and F12 capabilities together (notes in 
 
 ## Approaches considered
 
-1. **One row per observable capability, with variables and settings grouped under the behaviour they change (chosen).** 98 environment variables share 30 rows, and the internal handoff variables share one withdrawn row. The surface list still names every item.
+1. **One row per observable capability, with variables and settings grouped under the behaviour they change (chosen).** 99 environment variables share 30 rows, and the internal handoff variables share one withdrawn row. The surface list still names every item.
 2. One row per environment variable. Rejected: rows that differ only in a name, and tickets that cut one behaviour many ways.
 3. Leaving the background MCP task tools to F11. Rejected: the run notes give the tools of background tasks to F12, and F11's subjects name the MCP client and protocol, not the task tools.
 
@@ -162,7 +163,7 @@ The survey of 2026-12-17 traced the F10 and F12 capabilities together (notes in 
 
 ### Ownership in this family
 
-- F12's tools are the Agent tool, the background task tools (TaskStop, Monitor, Yield, Poll, the McpTask tools), the task list tools, the team and messaging tools (ListAgents, SendMessage, SendFile, SubagentHandback), the Workflow tool, the worktree tools and the scheduling tools (CronCreate, CronDelete, CronList, ScheduleWakeup), with their input keys.
+- F12's tools are the Agent tool, the background task tools (TaskStop, Monitor, Yield, Poll, the McpTask tools), the task list tools, the team and messaging tools (ListAgents, SendMessage, SubagentHandback, and SendFile, withdrawn under product-parity/D46), the Workflow tool, the worktree tools and the scheduling tools (CronCreate, CronDelete, CronList, ScheduleWakeup), with their input keys.
 - F12's root options are those of sub-agents, background Sessions, teammates, worktrees and proactivity. F01 keeps `--forward-subagent-text`, F05 keeps `--task-budget`, F07 keeps `--append-subagent-system-prompt` and `--append-subagent-system-prompt-file`, and F08 keeps `--plan-mode-required` (f08/R28), which comes first in family order.
 - The background Session subcommands (`agents`, `attach`, `logs`, `stop`, `respawn`, `rm`) and their options are F12's, written `<subcommand path> <flag>` (product-parity/D45).
 - `/fork` belongs to F06, which names forking in its subjects and comes first in family order. The aliases `/bashes`, `/bg` and `/peers` are F03's `other` items.
@@ -200,7 +201,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 |---|---|---|---|---|
 | D1 | The tools of background MCP tasks (McpTaskCheck, McpTaskShowQuestion, McpTaskResumePolling) are F12's, by the run notes' rule for the tools of background tasks | F12; F11 | F12 | agent's call |
 | D2 | The task list tools (TaskCreate, TaskGet, TaskList, TaskUpdate) are F12's, because the root spec names "the task tools" among F12's tools; TodoWrite stays F08's | F12; F08 | F12 | agent's call |
-| D3 | SendFile and the cross-session messages are F12's with SendMessage, because they are the same messaging; messages through Remote Control or the cloud are deferred (R21) | F12; F11 | F12 | agent's call |
+| D3 | SendFile and the cross-session messages are F12's with SendMessage, because they are the same messaging; messages through Remote Control or the cloud are deferred (R21), and SendFile, behind a vendor flag that defaults off, is withdrawn (R77) | F12; F11 | F12 | agent's call |
 | D4 | The internal handoff variables, `--parent-session-id` and `taskOutputMaxChars` share one withdrawn row under product-parity/D23 | one withdrawn row; one row each | one withdrawn row | agent's call |
 | D5 | GetTask is withdrawn under product-parity/D46, because the reference registers it with `isEnabled(){return!1}` | withdrawn; in | withdrawn | agent's call |
 | D6 | The background launch row (R39) carries `Deviates: ADR 0025`, because the reference's background Session defaults to auto mode, which Ryuzi does not offer; the request row (R55) carries `Deviates: ADR 0037` for the headers and product values | mark them; leave `in` | mark them | agent's call |

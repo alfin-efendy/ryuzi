@@ -45,7 +45,6 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `respawn` | subcommand | chunk-sk23fbq3.js: "new ekt("respawn").argument("[id]")" | R48 |
 | `rm` | subcommand | chunk-sk23fbq3.js: "new ekt("rm").argument("<id>").description("If it's safe, remove a background session from the list" | R46 |
 | `stop` | subcommand | chunk-sk23fbq3.js: "new ekt("stop").alias("kill").argument("<id>").description("Stop a background session." | R45 |
-| `/__remote-workflow` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"__remote-workflow",description:"Run the workflow script delivered in this session environment" | R72 |
 | `/agents` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"agents",description:"(removed) Ask Claude to create/manage subagents" | R26 |
 | `/background` | slash-command | chunk-2r1tn8qs.js: "type:"local-jsx",name:"background",aliases:["bg"],description:"Send this session to the background" | R49 |
 | `/daemon` | slash-command | chunk-dq0qkezy.js: "type:"local-jsx",name:"daemon",description:"Manage background services and routines"" | R51 |
@@ -75,6 +74,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `worktree.sparsePaths` | setting-key | chunk-w5hzhzjk.js: "sparsePaths:P(n()).optional().describe("Directories to include when creating worktrees" | R59 |
 | `worktree.symlinkDirectories` | setting-key | chunk-w5hzhzjk.js: "worktree:()=>u({symlinkDirectories:P(n()).optional()" | R59 |
 | `CLAUDE_AGENTS_SELECT` | env-var | chunk-gw03y702.js: "CLAUDE_AGENTS_SELECT:()=>Pc" | R76 |
+| `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | env-var | chunk-apeq4vjx.js: "if(r.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS&&pe())return"none"" | R10 |
 | `CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS:()=>BN" | R23 |
 | `CLAUDE_AUTO_BACKGROUND_TASKS` | env-var | chunk-gw03y702.js: "CLAUDE_AUTO_BACKGROUND_TASKS:()=>ui" | R34 |
 | `CLAUDE_BG_AUTH_SNAPSHOT_PATH` | env-var | chunk-gw03y702.js: "CLAUDE_BG_AUTH_SNAPSHOT_PATH:()=>bc" | R76 |
@@ -186,7 +186,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Monitor` | tool | chunk-pttehbb1.js: "searchHint:"watch, monitor, or keep an eye on a process/log/command" | R30 |
 | `Poll` | tool | chunk-1bpw7cs3.js: "name:vr,searchHint:"wait for and receive queued harness events"" | R35 |
 | `ScheduleWakeup` | tool | chunk-706v46py.js: "name:Na,searchHint:" | R74 |
-| `SendFile` | tool | chunk-n5aqb1g2.js: "searchHint:"send files to another Claude Code session"" | R20 |
+| `SendFile` | tool | chunk-n5aqb1g2.js: "searchHint:"send files to another Claude Code session"" | R77 |
 | `SendMessage` | tool | chunk-nkgzbsyw.js: "name:kn,searchHint:"send messages to agent teammates"" | R19 |
 | `SubagentHandback` | tool | chunk-dy1shxyf.js: "name:Qc,searchHint:"deliver your final report to the agent that spawned you"" | R17 |
 | `TaskCreate` | tool | chunk-706v46py.js: "searchHint:"create a task in the task list"" | R37 |
@@ -235,9 +235,9 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `ScheduleWakeup.prompt` | tool-input-key | chunk-706v46py.js: "The /loop input to fire on wake-up." | R74 |
 | `ScheduleWakeup.reason` | tool-input-key | chunk-706v46py.js: "reason:n().optional().describe("One short sentence explaining the chosen delay." | R74 |
 | `ScheduleWakeup.stop` | tool-input-key | chunk-706v46py.js: "stop:M().optional().describe("Set to true to end the dynamic loop immediately" | R74 |
-| `SendFile.files` | tool-input-key | chunk-n5aqb1g2.js: "files:iu((e)=>typeof e==="string"?[e]:e,P(n()).min(1).max(Rce)).describe("File paths" | R20 |
-| `SendFile.message` | tool-input-key | chunk-n5aqb1g2.js: "message:n().optional().describe("Optional short message delivered alongside the files")" | R20 |
-| `SendFile.to` | tool-input-key | chunk-n5aqb1g2.js: "de=f(()=>Le({to:n().describe(" | R20 |
+| `SendFile.files` | tool-input-key | chunk-n5aqb1g2.js: "files:iu((e)=>typeof e==="string"?[e]:e,P(n()).min(1).max(Rce)).describe("File paths" | R77 |
+| `SendFile.message` | tool-input-key | chunk-n5aqb1g2.js: "message:n().optional().describe("Optional short message delivered alongside the files")" | R77 |
+| `SendFile.to` | tool-input-key | chunk-n5aqb1g2.js: "de=f(()=>Le({to:n().describe(" | R77 |
 | `SendMessage.message` | tool-input-key | chunk-nkgzbsyw.js: ",message:s?Ys(bt).default(Rs):Ys()" | R19 |
 | `SendMessage.notify_when_idle` | tool-input-key | chunk-nkgzbsyw.js: "notify_when_idle:q0(M().optional()).describe("Ask a session ON THIS MACHINE" | R20 |
 | `SendMessage.options` | tool-input-key | chunk-nkgzbsyw.js: "options:iu((g)=>g??void 0,u({priority:" | R21 |
@@ -303,10 +303,10 @@ Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modu
 
 - `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` lines over the five option files. F12 takes 15 root options of `chunk-ht86dyvc.js` (sub-agents, teammates, background Sessions, worktrees, tmux, proactivity), the 19 options of `agents` and `respawn --all`. The options of `rm` are written in its usage line, not registered, and are listed as `other` items. `--forward-subagent-text` stays F01's, `--task-budget` F05's, the `--append-subagent-system-prompt` options F07's, and `--plan-mode-required`, a teammate option whose effect is plan mode, F08's (f08/R28).
 - `subcommand`: 77 `.command(` lines and the `new ekt(` lines of `chunk-sk23fbq3.js`. F12 takes `agents`, `attach`, `logs`, `stop` (alias `kill`), `respawn` and `rm`.
-- `slash-command`: 101 names. F12 takes `/agents`, `/background`, `/daemon`, `/list-agents`, `/stop`, `/subtask`, `/tasks`, `/workflows`, `/workflow-launch-exec` and `/__remote-workflow`. `/fork` is F06's (spec D12), `/focus` F02's, and `/passes` and `/team-onboarding` F14's; the aliases `/bg`, `/bashes` and `/peers` are F03's `other` items.
+- `slash-command`: 101 names. F12 takes `/agents`, `/background`, `/daemon`, `/list-agents`, `/stop`, `/subtask`, `/tasks`, `/workflows` and `/workflow-launch-exec`. `/__remote-workflow` is F14's (run notes, 2026-12-18 02:50), `/fork` is F06's (spec D12), `/focus` F02's, and `/passes` and `/team-onboarding` F14's; the aliases `/bg`, `/bashes` and `/peers` are F03's `other` items.
 - `keybinding-action`: 178 strings. None is F12's: `task:background`, `chat:killAgents` and the `agents:*` actions are F02's.
 - `setting-key`: 237 members. F12 takes 14 top-level keys and the 5 nested keys of `worktree`. The plugin manifest members `agents`, `workflows` and `monitors` are F10's, and `remoteMessageReceipts` is F14's.
-- `env-var`: 1427 registry names and 390 `process.env` names, 1547 distinct. F12 takes the 98 names of spec D11; 40 of them are the internal handoff names of R76. `AI_AGENT` (F08), `CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH` (F10), `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT` (F01), `CLAUDE_CODE_HOLD_REPORT_PARK_AT_INIT` (F14) and `CLAUDE_SSH_DAEMON_CHILD` (F13) matched the filter and belong to other families, as do the names of cloud, bridge, host, gateway and self-hosted runners (`CCR_*`, `CLAUDE_BRIDGE*`, `CLAUDE_CODE_HOST_*`, `SELF_HOSTED_*`, `CLAUDE_REMOTE_WORKFLOW*` and the others).
+- `env-var`: 1427 registry names and 390 `process.env` names, 1547 distinct. F12 takes the 99 names of spec D11; 40 of them are the internal handoff names of R76. `AI_AGENT` (F08), `CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH` (F10), `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT` (F01), `CLAUDE_CODE_HOLD_REPORT_PARK_AT_INIT` (F14) and `CLAUDE_SSH_DAEMON_CHILD` (F13) matched the filter and belong to other families, as do the names of cloud, bridge, host, gateway and self-hosted runners (`CCR_*`, `CLAUDE_BRIDGE*`, `CLAUDE_CODE_HOST_*`, `SELF_HOSTED_*`, `CLAUDE_REMOTE_WORKFLOW*` and the others).
 - `hook-event`: 35 names. None is F12's: `SubagentStart`, `SubagentStop`, `TaskCreated`, `TaskCompleted`, `TeammateIdle`, `WorktreeCreate` and `WorktreeRemove` are F10's.
 - `tool`: 52 files and 93 definitions. F12 takes 24 tools. The `searchHint:"` search misses EnterWorktree (a getter) and ScheduleWakeup (a template literal), which were read in `chunk-706v46py.js`; SubagentHandback has a second definition in `chunk-r8434nwf.js`. GetTask is registered disabled (R38). ReadNotifications, RemoteTrigger and the cloud tools are F14's, and TodoWrite is F08's.
 - `tool-input-key`: read from each F12 tool's input schema in its chunk; 73 keys, nested keys dotted. Yield and Poll have empty input schemas.
