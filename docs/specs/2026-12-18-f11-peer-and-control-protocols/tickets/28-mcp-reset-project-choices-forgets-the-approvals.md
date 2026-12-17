@@ -29,7 +29,7 @@ Nothing records `mcp reset-project-choices`; Ryuzi only knows its name. Spec: f1
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

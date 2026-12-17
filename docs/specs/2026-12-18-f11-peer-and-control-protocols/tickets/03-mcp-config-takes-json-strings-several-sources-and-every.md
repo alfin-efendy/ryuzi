@@ -29,8 +29,8 @@ Ryuzi takes one file only and refuses JSON strings, several files and the entry 
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
-- Nothing that another ticket builds on.
+Produces:
+- The parsed entry fields of an `--mcp-config` server (`type`, `command`, `args`, `env`, `url`, `headers`, `headersHelper`, and the like), validated against the server schema before any server starts.
 
 ## Acceptance criteria
 

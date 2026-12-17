@@ -29,7 +29,7 @@ These options are not parsed, and the options are read only in one fixed order b
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

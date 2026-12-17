@@ -28,9 +28,9 @@ The `streamable-http` type is not accepted from `--mcp-config`, and `fixtures/pr
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The result of ticket 03, as its Outcome states it.
+- The parsed and validated entry fields of ticket 03 (`type`, `url`, `headers`, `headersHelper` and the others).
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

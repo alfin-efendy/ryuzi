@@ -29,7 +29,7 @@ The fixture `fixtures/protocols/mcp-slow-call-escape-120x40.json` is compared by
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

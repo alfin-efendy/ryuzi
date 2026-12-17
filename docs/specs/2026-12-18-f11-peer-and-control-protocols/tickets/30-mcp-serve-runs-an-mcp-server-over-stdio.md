@@ -29,8 +29,8 @@ Ryuzi has no MCP server. Spec: f11-peer-and-control-protocols R36, with ADR 0037
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
-- Nothing that another ticket builds on.
+Produces:
+- The stdio MCP server of `ryuzi mcp serve`: its `initialize` answer, its tool list and its tool-call handling.
 
 ## Acceptance criteria
 

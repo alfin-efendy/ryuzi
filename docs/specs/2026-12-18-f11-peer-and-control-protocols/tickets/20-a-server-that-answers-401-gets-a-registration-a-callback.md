@@ -29,8 +29,8 @@ Registration, the callback and the token exchange are not built, and nothing rec
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
-- Nothing that another ticket builds on.
+Produces:
+- The registration of a client, the loopback browser callback and the token exchange for a server that answers 401.
 
 ## Acceptance criteria
 

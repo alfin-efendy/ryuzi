@@ -28,9 +28,9 @@ The MCP HTTP client follows no proxy variable. Spec: f11-peer-and-control-protoc
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The result of ticket 08, as its Outcome states it.
+- The SSE client of ticket 08, where the transports are chosen.
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

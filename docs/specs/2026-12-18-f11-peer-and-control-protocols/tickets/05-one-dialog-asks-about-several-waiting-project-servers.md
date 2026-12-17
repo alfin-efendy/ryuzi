@@ -29,7 +29,7 @@ The reference asks about several waiting servers in one multi-select dialog; Ryu
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

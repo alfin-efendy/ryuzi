@@ -29,7 +29,7 @@ Ryuzi saves neither a large nor an image result. Spec: f11-peer-and-control-prot
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

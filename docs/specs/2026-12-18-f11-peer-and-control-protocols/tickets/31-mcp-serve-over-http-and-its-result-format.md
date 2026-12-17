@@ -28,9 +28,9 @@ Nothing records `mcp serve` over HTTP or `--result-format`. Spec: f11-peer-and-c
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The result of ticket 30, as its Outcome states it.
+- The stdio server of ticket 30 (`initialize`, `tools/list`, `tools/call`).
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

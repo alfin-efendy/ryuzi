@@ -29,8 +29,8 @@ Ryuzi reads a `control_request` line as unsupported input and writes no `control
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
-- Nothing that another ticket builds on.
+Produces:
+- The reader of `control_request` lines (subtype, `request_id`, payload) and the single writer of `control_response` (`success` or `error`) that carries the request's `request_id`; a later subtype ticket registers its handler there and never writes a reply itself.
 
 ## Acceptance criteria
 

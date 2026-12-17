@@ -28,10 +28,10 @@ There is no `initialize`; `--await-initialize` and `--initialize-fields` are not
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The result of ticket 02, as its Outcome states it.
+- The control reader and reply writer of ticket 02: one `control_response` per `control_request`, correlated by `request_id`.
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
-- Nothing that another ticket builds on.
+Produces:
+- The registered client state of `initialize`: its hooks, SDK servers, agents and output schema, readable by later control tickets.
 
 ## Acceptance criteria
 

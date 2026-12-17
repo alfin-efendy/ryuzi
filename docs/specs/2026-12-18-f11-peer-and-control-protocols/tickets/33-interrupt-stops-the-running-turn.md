@@ -28,9 +28,9 @@ There is no `interrupt` over the control protocol. Spec: f11-peer-and-control-pr
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The result of ticket 02, as its Outcome states it.
+- The control reader and reply writer of ticket 02: one `control_response` per `control_request`, correlated by `request_id`.
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

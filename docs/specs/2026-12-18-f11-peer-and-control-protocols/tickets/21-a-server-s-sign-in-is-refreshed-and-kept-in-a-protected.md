@@ -28,10 +28,10 @@ Refresh and the protected store are not built. Spec: f11-peer-and-control-protoc
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The result of ticket 20, as its Outcome states it.
+- The registration, loopback callback and token exchange of ticket 20.
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
-- Nothing that another ticket builds on.
+Produces:
+- The per-server sign-in state in the protected store of ADR 0050, and the refresh of its token before expiry or after a 401.
 
 ## Acceptance criteria
 

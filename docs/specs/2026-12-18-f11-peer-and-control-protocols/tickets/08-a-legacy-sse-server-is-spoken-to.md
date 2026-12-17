@@ -28,10 +28,10 @@ Ryuzi has no SSE client; only `mcp add --transport sse` writes such an entry. Th
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The result of ticket 03, as its Outcome states it.
+- The parsed and validated entry fields of ticket 03 (`type`, `url`, `headers`, `headersHelper` and the others).
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
-- Nothing that another ticket builds on.
+Produces:
+- The SSE client: a server of type `sse` connected by `GET /sse`, the `endpoint` event and requests by `POST`, in the place where the other transports are chosen.
 
 ## Acceptance criteria
 
