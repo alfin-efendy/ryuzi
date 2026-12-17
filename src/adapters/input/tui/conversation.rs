@@ -21,7 +21,7 @@ use super::hooks_panel;
 use super::keys::Key;
 use super::mcp_panel;
 use super::permissions::{AddDir, Host, Permissions, View};
-use super::plan::Dialog as PlanDialog;
+use super::plan::{entry_rows, Dialog as PlanDialog, Entering};
 use super::plugin_panel;
 use super::question::Dialog;
 use super::rewind::{Decision, Picker, Point};
@@ -1002,18 +1002,11 @@ impl Running {
             return;
         }
         if call.tool == tools::plan::ENTER.name {
-            use super::plan::Entering;
-            let entering = match report {
-                Report::Ran { .. } => Some(Entering::Entered),
-                Report::Rejected if call.phase == Phase::Stopped || self.cancel.stopped() => {
-                    Some(Entering::Interrupted)
-                }
-                Report::Rejected => Some(Entering::Declined),
-                _ => None,
-            };
-            match entering {
-                Some(entering) => transcript.push(super::plan::entry_rows(entering)),
-                None => super::plan::error(report, content, transcript),
+            match report {
+                Report::Ran { .. } => transcript.push(entry_rows(Entering::Entered)),
+                // The stopped batch determines whether the marker shares the result.
+                Report::Rejected => return,
+                _ => super::plan::error(report, content, transcript),
             }
             self.call = None;
             return;
@@ -1791,7 +1784,11 @@ fn transcript(
     let mut calls = Vec::new();
     let unrecorded = |calls: &mut Vec<Call>, entries: &mut Vec<Entry>| {
         for call in calls.drain(..) {
-            entries.push(Entry::Rows(call.stopped("No result recorded for 1 call")));
+            entries.push(if call.tool == tools::plan::ENTER.name {
+                entry_rows(Entering::Interrupted)
+            } else {
+                Entry::Rows(call.stopped("No result recorded for 1 call"))
+            });
         }
     };
     let mut checkpoints = recorder
@@ -1965,28 +1962,24 @@ fn transcript(
                         continue;
                     }
                     if call.tool == tools::plan::ENTER.name {
-                        use super::plan::Entering;
-                        if result.content == tools::CANCELLED {
-                            continue;
-                        }
-                        let rejected = result.content == REJECTED;
-                        // A No leaves the result in a record of its own; an interruption's
-                        // marker can share it.
-                        let marked = blocks.iter().any(|block| {
-                            matches!(block, Content::Text(text)
-                                if text.trim_end_matches('\n') == INTERRUPTED)
-                        });
-                        let entering = match result.outcome {
-                            Outcome::Ran(None | Some(false)) => Entering::Entered,
-                            Outcome::NotRun if rejected && !marked => Entering::Declined,
-                            Outcome::NotRun if !rejected => {
+                        // A separate tool marker follows both No and an ordinary Escape
+                        // before the question. Replacement can leave no tool marker at all.
+                        let entering = match (result.outcome, result.content.as_str()) {
+                            (Outcome::Ran(None | Some(false)), _) => Entering::Entered,
+                            (Outcome::NotRun, REJECTED)
+                                if tool_marker(records, at + 1).is_some() =>
+                            {
+                                Entering::Declined
+                            }
+                            (Outcome::NotRun, REJECTED | tools::CANCELLED) => Entering::Interrupted,
+                            (Outcome::NotRun, _) => {
                                 let report = Report::Refused;
                                 super::plan::error(&report, &result.content, &mut entries);
                                 continue;
                             }
                             _ => Entering::Interrupted,
                         };
-                        entries.push(super::plan::entry_rows(entering));
+                        entries.push(entry_rows(entering));
                         continue;
                     }
                     if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
@@ -4826,11 +4819,6 @@ impl Conversation {
                 if key == Key::Esc && self.finish_move(bash::AfterMove::Interrupt) {
                     return true;
                 }
-                if let (Key::CtrlC, Some(running)) = (key, &self.running) {
-                    if running.entered_plan().is_some() {
-                        return running.cancel.escape(false, false);
-                    }
-                }
                 return match key {
                     Key::Esc => {
                         let Some(running) = &mut self.running else {
@@ -6131,6 +6119,20 @@ impl Conversation {
         }
         let partial = partial.to_owned();
         let mut additions = Vec::new();
+        // Replacement can beat End after the worker recorded a rejection and
+        // its cancelled siblings. They get no separate tool marker here.
+        if let Some(Message::UserBlocks(blocks)) = saved.last() {
+            for call in running.call.iter().chain(&running.pending) {
+                if call.tool == tools::plan::ENTER.name
+                    && blocks.iter().any(|block| {
+                        matches!(block, Content::ToolResult(r) if r.tool_use_id == call.id
+                            && matches!(r.content.as_str(), REJECTED | tools::CANCELLED))
+                    })
+                {
+                    transcript.push(entry_rows(Entering::Interrupted));
+                }
+            }
+        }
         let unanswered = journal::unanswered(&saved);
         let tool = marker
             && running.call.as_ref().is_some_and(|call| {
@@ -6143,17 +6145,19 @@ impl Conversation {
                 // A queued prompt can close the log before the worker receives Yes.
                 // If the worker recorded it, it is no longer among the unanswered calls.
                 if running.entered_plan() == Some(call.id.as_str()) {
-                    transcript.push(super::plan::entry_rows(super::plan::Entering::Entered));
+                    transcript.push(entry_rows(Entering::Entered));
                     let entered = ToolResult::ran(&call.id, tools::plan::ENTERED, None);
                     return Content::ToolResult(entered);
                 }
                 let reason = if i == 0 { REJECTED } else { tools::CANCELLED };
-                let show = if i == 0 {
-                    call.name != "ToolSearch"
-                } else {
-                    call.name != tools::plan::ENTER.name
-                };
-                if tool && i == 0 {
+                if call.name == tools::plan::ENTER.name {
+                    let entering = if tool && i == 0 {
+                        Entering::Declined
+                    } else {
+                        Entering::Interrupted
+                    };
+                    transcript.push(entry_rows(entering));
+                } else if tool && i == 0 {
                     running.answered(
                         &call.id,
                         &Report::Rejected,
@@ -6162,7 +6166,7 @@ impl Conversation {
                         transcript,
                         &mut self.usage,
                     );
-                } else if show {
+                } else if i != 0 || call.name != "ToolSearch" {
                     let mut shown = Call::streaming(call.name.clone(), Instant::now(), &self.mcp);
                     shown.describe(call, self.places.as_ref(), self.mode());
                     transcript.push(Entry::Rows(shown.not_run()));
@@ -6647,15 +6651,6 @@ impl Conversation {
         };
         // A Turn stopped at a call the user refused or interrupted shows the call's rows only.
         let stopped = matches!(&ended, Ok(Some(turn)) if turn.stopped);
-        if stopped {
-            // A stopped batch records the later cancellations without an
-            // Answered event. Draw their targets as replay does.
-            for call in &running.pending {
-                if call.tool != tools::plan::ENTER.name {
-                    transcript.push(Entry::Rows(call.not_run()));
-                }
-            }
-        }
         if let Ok(Some(turn)) = &ended {
             self.usage.add(ReplyUsage::from(&turn.reply));
             self.usage.cached = self
@@ -6692,6 +6687,31 @@ impl Conversation {
         } else {
             (None, false)
         };
+        let waiting = queue
+            .iter()
+            .any(|effect| matches!(effect, super::Effect::Submit(_)));
+        if stopped {
+            if let Some(call) = running
+                .call
+                .as_ref()
+                .filter(|c| c.tool == tools::plan::ENTER.name)
+            {
+                let entering = if waiting && deferred_call.as_ref() == Some(&call.id) {
+                    Entering::Interrupted
+                } else {
+                    Entering::Declined
+                };
+                transcript.push(entry_rows(entering));
+            }
+            // Later cancellations have no Answered event.
+            for call in &running.pending {
+                transcript.push(if call.tool == tools::plan::ENTER.name {
+                    entry_rows(Entering::Interrupted)
+                } else {
+                    Entry::Rows(call.not_run())
+                });
+            }
+        }
         if stopped && running.cancel.stopped() && deferred_call.is_none() {
             running.collapse_call(transcript);
             transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
@@ -6737,9 +6757,6 @@ impl Conversation {
                             }
                         }
                     }
-                    let waiting = queue
-                        .iter()
-                        .any(|effect| matches!(effect, super::Effect::Submit(_)));
                     if turn.plan_rejected {
                         let marker =
                             Message::UserBlocks(vec![Content::Text(INTERRUPTED.to_owned())]);
@@ -8824,6 +8841,27 @@ impl Conversation {
     pub(super) fn turn_control(&self) -> (Cancel, Interrupt) {
         let running = self.running.as_ref().unwrap();
         (running.cancel.clone(), running.interrupt.clone())
+    }
+
+    /// Let the worker reach a gated reply with Answered still waiting for poll.
+    /// Normally the prompt handoff sits behind Answered on the same channel.
+    pub(super) fn handoff_before_answered(&mut self) {
+        let running = self.running.as_mut().unwrap();
+        let next = || {
+            running
+                .events
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+        };
+        let answered = next();
+        assert!(matches!(answered, Event::Answered { .. }));
+        let Event::TakePrompts(reply) = next() else {
+            panic!("expected prompt handoff");
+        };
+        let (send, events) = mpsc::channel();
+        send.send(answered).unwrap();
+        running.events = events;
+        reply.send(Ok(Vec::new())).unwrap();
     }
 
     pub(super) fn history(&self) -> &[Message] {

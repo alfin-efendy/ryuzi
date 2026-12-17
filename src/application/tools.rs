@@ -4674,13 +4674,13 @@ pub fn run_with_hooks<E: Effects>(
                 // A call starts under the mode in force at this last check.
                 // A change after it reaches the next call. Keep the plan
                 // snapshot for the write without holding the lock across I/O.
-                let plan = {
+                let (plan, mode) = {
                     let judged = actions.judged();
                     if automatic && judged.mode_revision != revision {
                         meta = Meta::Ordinary;
                         continue;
                     }
-                    judged.plan.clone()
+                    (judged.plan.clone(), judged.shell_mode())
                 };
                 if let Some(body) = skill_body {
                     let name = call.text("skill").expect("validated skill name");
@@ -4752,7 +4752,7 @@ pub fn run_with_hooks<E: Effects>(
                     (result, report)
                 } else if call.name == plan::ENTER.name {
                     // Only a call already in plan mode can succeed without the shell.
-                    if automatic && plan.active && grant == Grant::Mode {
+                    if automatic && mode == Mode::Plan && grant == Grant::Mode {
                         plan::entered(&call.id, grant)
                     } else {
                         plan::unanswered(&call.id)

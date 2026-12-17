@@ -1455,18 +1455,19 @@ mod exit_plan_tests {
 
     #[test]
     fn enter_plan_refused_to_a_sub_agent() {
-        let mut actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
-        actions.judged().agents = super::super::agent::Scope::Child(vec![ENTER.name]);
-        let Check::Refuse(result, Report::Refused) =
-            actions.check(&call("p", "EnterPlanMode", json!({})))
-        else {
-            panic!("a sub-agent's call must be refused");
-        };
-        assert_eq!(
-            result.content,
-            "<tool_use_error>Only the main session can enter plan mode.</tool_use_error>"
-        );
-        assert_eq!(actions.mode(), Mode::Default);
+        for mode in [Mode::Default, Mode::Plan] {
+            let mut actions = entering();
+            actions.set_shell_mode(mode);
+            actions.judged().agents = super::super::agent::Scope::Child(vec![ENTER.name]);
+            let (result, asked, _) = enter_turn(&mut actions, Answer::No);
+            assert_eq!(asked, 0);
+            assert_eq!(result.outcome, Outcome::NotRun);
+            assert_eq!(
+                result.content,
+                "<tool_use_error>Only the main session can enter plan mode.</tool_use_error>"
+            );
+            assert_eq!(actions.mode(), mode);
+        }
     }
 
     /// A rule allowing EnterPlanMode settles nothing, and every mode but plan asks.
@@ -1497,14 +1498,16 @@ mod exit_plan_tests {
     /// Runs a Turn whose Model calls EnterPlanMode, answering its question with `answer`; the
     /// call's result and how many questions were asked.
     fn enter_turn(actions: &mut Actions<Disk>, answer: Answer) -> (ToolResult, usize, usize) {
-        enter_with_hook(actions, answer, None)
+        enter_with_hook(actions, answer, |_| None)
     }
 
     fn enter_with_hook(
         actions: &mut Actions<Disk>,
         answer: Answer,
-        mut before: Option<Verdict>,
+        before: impl FnOnce(&Cancel) -> Option<Verdict>,
     ) -> (ToolResult, usize, usize) {
+        let cancel = Cancel::default();
+        let mut before = Some(before);
         let mut replies = vec![
             make_reply(
                 vec![Content::ToolUse(call("p", "EnterPlanMode", json!({})))],
@@ -1534,10 +1537,10 @@ mod exit_plan_tests {
                 answer.clone()
             },
             &mut |_, _| {},
-            &Cancel::default(),
+            &cancel,
             &mut |_, _| Ok(()),
             &mut |_, _, _| {
-                before.take().map(|verdict| ToolHooks {
+                before.take().unwrap()(&cancel).map(|verdict| ToolHooks {
                     before: Some(verdict),
                     ..Default::default()
                 })
@@ -1566,19 +1569,35 @@ mod exit_plan_tests {
 
     #[test]
     fn enter_plan_hooks() {
-        for verdict in [Verdict::Allow(None), Verdict::Ask("ask".into())] {
+        for verdict in [
+            Verdict::Allow(None),
+            Verdict::Allow(Some(json!({"changed":true}))),
+            Verdict::Ask("ask".into()),
+        ] {
             let mut actions = entering();
-            let (result, asked, _) = enter_with_hook(&mut actions, Answer::No, Some(verdict));
+            let (result, asked, _) = enter_with_hook(&mut actions, Answer::No, |_| Some(verdict));
             assert_eq!(asked, 1);
             assert_eq!(result.content, super::super::REJECTED);
             assert_eq!(actions.mode(), Mode::Default);
         }
         let mut actions = entering();
         let block = Verdict::Block("stop".into());
-        let (result, asked, _) = enter_with_hook(&mut actions, Answer::No, Some(block));
+        let (result, asked, _) = enter_with_hook(&mut actions, Answer::No, |_| Some(block));
         assert_eq!(asked, 0);
         assert_eq!(result.outcome, Outcome::NotRun);
         assert_eq!(result.content, "PreToolUse:EnterPlanMode hook error: stop");
+        assert_eq!(actions.mode(), Mode::Default);
+    }
+
+    #[test]
+    fn enter_plan_escape_during_pre_tool_use() {
+        let mut actions = entering();
+        let (result, asked, _) = enter_with_hook(&mut actions, Answer::No, |cancel| {
+            assert!(cancel.escape(false, false));
+            Some(Verdict::Allow(None))
+        });
+        assert_eq!(asked, 0);
+        assert_eq!(result.content, super::super::REJECTED);
         assert_eq!(actions.mode(), Mode::Default);
     }
 
@@ -1606,6 +1625,17 @@ mod exit_plan_tests {
             assert_eq!(actions.mode(), Mode::Default);
             assert_eq!(reminded, 0);
         }
+    }
+
+    #[test]
+    fn enter_plan_before_launch_mode_is_cycled() {
+        let mut actions = entering();
+        actions.set_mode(Mode::Plan);
+        assert!(!actions.judged().plan.active);
+        let (result, asked, _) = enter_turn(&mut actions, Answer::No);
+        assert_eq!(asked, 0);
+        assert_eq!(result.content, ENTERED);
+        assert_eq!(actions.mode(), Mode::Plan);
     }
 
     #[test]

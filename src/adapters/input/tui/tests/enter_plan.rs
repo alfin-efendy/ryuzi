@@ -6,6 +6,8 @@ use crate::application::tools;
 use serde_json::json;
 
 const ENTER: &str = "EnterPlanMode";
+const INTERRUPTED_ROW: &str = "● Interrupted while entering plan mode";
+const DECLINED_ROW: &str = "● Declined to enter plan mode";
 
 // A resume by identifier needs a UUID.
 const YES: &str = "11111111-1111-4111-8111-111111111111";
@@ -89,13 +91,20 @@ fn resumed(boot: &mut Boot, store: &Projects, id: &str) -> (Vec<Entry>, Mode) {
 
 /// The result of call `id` among `messages`.
 fn result_of(messages: &[Message], id: &str) -> Option<ToolResult> {
-    messages.iter().find_map(|message| match message {
-        Message::UserBlocks(blocks) => blocks.iter().find_map(|block| match block {
+    let mut results = messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::UserBlocks(blocks) => Some(blocks),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|block| match block {
             Content::ToolResult(result) if result.tool_use_id == id => Some(result.clone()),
             _ => None,
-        }),
-        _ => None,
-    })
+        });
+    let first = results.next();
+    assert!(results.next().is_none(), "duplicate result for {id}");
+    first
 }
 
 fn question_rows(focus: usize) -> Vec<String> {
@@ -282,6 +291,7 @@ fn enter_plan_immediate_key() {
         (Key::Esc, false),
         (Key::CtrlC, false),
         (Key::Esc, true),
+        (Key::SendNow, true),
         (Key::BackTab, false),
     ] {
         let scratch = Scratch::new("enter-immediate");
@@ -304,13 +314,12 @@ fn enter_plan_immediate_key() {
         finish_turn(&mut shell);
         let requests = record.provider.requests();
         let mut modes = vec![Mode::Plan];
+        let continued = queued || matches!(key, Key::BackTab | Key::CtrlC);
+        assert_eq!(requests.len(), 1 + usize::from(continued), "{key:?}");
         if key == Key::BackTab {
             modes.push(Mode::Default);
-            assert_eq!(requests.len(), 2);
             assert!(!requests[1].messages.iter().any(tools::plan::is_exit));
             assert!(!requests[1].messages.iter().any(tools::plan::is_reminder));
-        } else {
-            assert_eq!(requests.len(), if queued { 2 } else { 1 }, "{key:?}");
         }
         if let Some(next) = requests.get(1) {
             let result = result_of(&next.messages, "p1").unwrap();
@@ -328,6 +337,225 @@ fn enter_plan_immediate_key() {
         let (entries, reopened) = resumed(&mut boot, &store, YES);
         assert_eq!(reopened, mode);
         assert_eq!(entries.iter().filter(rows).count(), 1);
+    }
+}
+
+#[test]
+fn enter_plan_ctrl_c_then_escape_during_reply() {
+    let scratch = Scratch::new("enter-provider");
+    let store = store(&scratch);
+    let mut boot = Boot::default();
+    let (provider, gate) = anthropic()
+        .turns(vec![vec![tool_call("p1", ENTER, json!({}))]])
+        .gated(&["Later."]);
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        Vec::new(),
+        true,
+    );
+    shell
+        .conversation
+        .open_journal(Recorder::new(store.create(YES)), &Reopened::default());
+    shell.enter("Plan it.");
+    shell.wait(|s| s.conversation.modal());
+    shell.key(Key::Enter);
+    shell.conversation.handoff_before_answered();
+    let until = Instant::now() + Duration::from_secs(10);
+    while record.provider.requests().len() < 2 {
+        assert!(Instant::now() < until);
+        thread::yield_now();
+    }
+    let (cancel, interrupt) = shell.conversation.turn_control();
+    shell.key(Key::CtrlC);
+    assert!(!cancel.stopped());
+    shell.key(Key::Esc);
+    assert!(interrupt.is_set());
+    assert!(!shell.conversation.busy());
+    drop(gate);
+    shell.prompt("Continue.");
+    for request in &record.provider.requests()[1..] {
+        let result = result_of(&request.messages, "p1").unwrap();
+        assert_eq!(result.content, tools::plan::ENTERED);
+    }
+    drop(shell);
+    let saved = journal::reopen(kept(&store.find(YES).unwrap().location));
+    let result = result_of(&saved.history, "p1").unwrap();
+    assert_eq!(result.content, tools::plan::ENTERED);
+}
+
+#[test]
+fn enter_plan_behind_panel() {
+    for cycle in [false, true] {
+        let scratch = Scratch::new("enter-panel");
+        let mut boot = Boot::default();
+        let turns = vec![vec![tool_call("p1", ENTER, json!({}))], text("Done.")];
+        let (mut shell, record) =
+            session(&mut boot, turns, Policy::default(), &store(&scratch), KEY);
+        let steps = shell.conversation.hold_steps();
+        shell.enter("Plan it.");
+        shell.enter("/status");
+        let resume = at_step(&steps, ToolStep::Question);
+        drop(steps);
+        shell.tick(Instant::now());
+        assert!(shell.conversation.modal());
+        assert_ne!(shell.conversation.panel(WIDTH).unwrap(), question_rows(0));
+        if cycle {
+            shell.conversation.cycle_mode();
+            shell.conversation.cycle_mode();
+        }
+        shell.key(Key::Esc);
+        resume.send(()).unwrap();
+        if !cycle {
+            shell.wait(|s| s.conversation.modal());
+            assert_eq!(shell.conversation.panel(WIDTH).unwrap(), question_rows(0));
+            shell.key(Key::Enter);
+        }
+        finish_turn(&mut shell);
+        assert_eq!(shell.conversation.mode(), Mode::Plan);
+        let requests = record.provider.requests();
+        let result = result_of(&requests[1].messages, "p1").unwrap();
+        assert_eq!(result.content, tools::plan::ENTERED);
+    }
+}
+
+#[test]
+fn enter_plan_interrupted_before_question() {
+    for (key, queued, behind_panel, step) in [
+        (Key::Esc, false, false, ToolStep::Ready),
+        (Key::Esc, true, false, ToolStep::Ready),
+        (Key::SendNow, true, false, ToolStep::Ready),
+        (Key::Esc, true, false, ToolStep::Question),
+        (Key::SendNow, true, false, ToolStep::Question),
+        (Key::Esc, false, true, ToolStep::Question),
+        (Key::SendNow, true, true, ToolStep::Question),
+    ] {
+        let scratch = Scratch::new("enter-interrupt");
+        let store = store(&scratch);
+        let mut boot = Boot::default();
+        let mut calls = vec![
+            tool_call("p1", ENTER, json!({})),
+            tool_call("p2", ENTER, json!({})),
+        ];
+        if behind_panel {
+            calls.insert(0, read_call("r", r"D:\p\ws\unread.txt"));
+        }
+        let (mut shell, record) = session(
+            &mut boot,
+            vec![calls, text("Done.")],
+            Policy::default(),
+            &store,
+            ESC,
+        );
+        let steps = shell.conversation.hold_steps();
+        shell.enter("Plan it.");
+        // Queue after Esc at Ready so the deferred result shares the marker.
+        let queue_later = queued && key == Key::Esc && step == ToolStep::Ready;
+        if queued && !queue_later {
+            shell.enter("Next.");
+        }
+        if behind_panel {
+            shell.enter("/status");
+            for step in [ToolStep::Running, ToolStep::Recorded, ToolStep::Answered] {
+                at_step(&steps, step).send(()).unwrap();
+            }
+        }
+        let resume = at_step(&steps, step);
+        drop(steps);
+        if behind_panel {
+            shell.tick(Instant::now());
+            assert!(shell.conversation.modal());
+            shell.key(Key::Esc);
+        }
+        shell.key(key);
+        if queue_later {
+            shell.enter("Next.");
+        }
+        resume.send(()).unwrap();
+        shell.wait(|s| !s.conversation.busy());
+        assert_eq!(shell.conversation.mode(), Mode::Default);
+        let requests = record.provider.requests();
+        assert_eq!(requests.len(), 1 + usize::from(queued));
+        let live = shell.transcript.clone();
+        drop(shell);
+        let saved = journal::reopen(kept(&store.find(ESC).unwrap().location));
+        for history in
+            std::iter::once(&saved.history).chain(requests.iter().skip(1).map(|r| &r.messages))
+        {
+            if behind_panel {
+                assert!(result_of(history, "r")
+                    .unwrap()
+                    .content
+                    .contains("unread line"));
+            }
+            assert_eq!(result_of(history, "p1").unwrap().content, tools::REJECTED);
+            assert_eq!(result_of(history, "p2").unwrap().content, tools::CANCELLED);
+        }
+        let (entries, _) = resumed(&mut boot, &store, ESC);
+        for transcript in [live, entries] {
+            let rows: Vec<_> = transcript.iter().flat_map(|e| e.rows(WIDTH)).collect();
+            assert!(!rows.iter().any(|r| r.contains("Did not run")), "{rows:?}");
+            let plan: Vec<_> = rows
+                .iter()
+                .filter(|r| r.contains("plan mode"))
+                .map(String::as_str)
+                .collect();
+            let first = if queued {
+                INTERRUPTED_ROW
+            } else {
+                DECLINED_ROW
+            };
+            assert_eq!(plan, [first, INTERRUPTED_ROW], "{key:?} {rows:?}");
+        }
+    }
+}
+
+#[test]
+fn enter_plan_replacement_after_recorded_rejection() {
+    let scratch = Scratch::new("enter-replace-rejection");
+    let store = store(&scratch);
+    let mut boot = Boot::default();
+    let calls = vec![
+        tool_call("p1", ENTER, json!({})),
+        tool_call("p2", ENTER, json!({})),
+    ];
+    let (mut shell, record) = session(
+        &mut boot,
+        vec![calls, text("Done.")],
+        Policy::default(),
+        &store,
+        NO,
+    );
+    let steps = shell.conversation.hold_steps();
+    shell.enter("Plan it.");
+    shell.enter("Next.");
+    let resume = at_step(&steps, ToolStep::Question);
+    shell.wait(|s| s.conversation.modal());
+    shell.key(Key::Esc);
+    resume.send(()).unwrap();
+    for step in [ToolStep::Recorded, ToolStep::Answered] {
+        at_step(&steps, step).send(()).unwrap();
+    }
+    let resume = at_step(&steps, ToolStep::End);
+    drop(steps);
+    shell.key(Key::SendNow);
+    resume.send(()).unwrap();
+    finish_turn(&mut shell);
+    let messages = &record.provider.requests()[1].messages;
+    assert_eq!(result_of(messages, "p1").unwrap().content, tools::REJECTED);
+    assert_eq!(result_of(messages, "p2").unwrap().content, tools::CANCELLED);
+    let live = shell.transcript.clone();
+    drop(shell);
+    let (entries, _) = resumed(&mut boot, &store, NO);
+    for transcript in [live, entries] {
+        let count = transcript
+            .iter()
+            .filter(|entry| entry.rows(WIDTH) == [INTERRUPTED_ROW])
+            .count();
+        assert_eq!(count, 2);
     }
 }
 
@@ -378,6 +606,10 @@ fn enter_plan_batch() {
         let calls = vec![tool_call("p1", ENTER, json!({})), second];
         let turns = vec![calls, text("Done.")];
         let (mut shell, record) = session(&mut boot, turns, Policy::default(), &store, YES);
+        if edit {
+            shell.key(Key::BackTab);
+            assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
+        }
         shell.enter("Plan it.");
         shell.wait(|s| s.conversation.modal());
         assert_eq!(shell.conversation.panel(WIDTH).unwrap(), question_rows(0));
@@ -422,12 +654,85 @@ fn enter_plan_batch() {
         } else {
             assert_eq!(first.content, tools::REJECTED);
             assert_eq!(second.content, tools::CANCELLED);
+            assert!(live.iter().any(|r| r == INTERRUPTED_ROW));
             assert!(live.iter().any(|r| r == "● Declined to enter plan mode"));
         }
         let (entries, reopened) = resumed(&mut boot, &store, YES);
         assert_eq!(reopened, mode);
         assert_eq!(rows(&entries), live);
     }
+}
+
+#[test]
+fn enter_plan_after_mode_change_in_same_reply() {
+    for exit in [false, true] {
+        let scratch = Scratch::new("enter-after-change");
+        let store = store(&scratch);
+        let mut boot = Boot::default();
+        let path = r"D:\p\ws\unread.txt";
+        let first = if exit {
+            tool_call("first", "ExitPlanMode", json!({}))
+        } else {
+            edit_call("first", path, "unread line", "edited line", None)
+        };
+        let calls = vec![first, tool_call("p", ENTER, json!({}))];
+        let (mut shell, record) = session(
+            &mut boot,
+            vec![calls, text("Done.")],
+            Policy::default(),
+            &store,
+            YES,
+        );
+        if exit {
+            shell.key(Key::BackTab);
+            shell.key(Key::BackTab);
+        }
+        shell.enter("Plan it.");
+        shell.wait(|s| s.conversation.modal());
+        shell.key(if exit { Key::Enter } else { Key::Char('2') });
+        shell.wait(|s| s.conversation.modal() || !s.conversation.busy());
+        let mode = if exit {
+            Mode::Default
+        } else {
+            Mode::AcceptEdits
+        };
+        assert_eq!(shell.conversation.mode(), mode);
+        assert_eq!(shell.conversation.panel(WIDTH).unwrap(), question_rows(0));
+        shell.key(Key::Enter);
+        finish_turn(&mut shell);
+        assert_eq!(shell.conversation.mode(), Mode::Plan);
+        let requests = record.provider.requests();
+        let last = &requests[1].messages;
+        assert!(result_of(last, "first").is_some());
+        assert_eq!(result_of(last, "p").unwrap().content, tools::plan::ENTERED);
+        if !exit {
+            assert_eq!(record.file(path).as_deref(), Some("edited line\n"));
+        }
+        drop(shell);
+        assert_eq!(resumed(&mut boot, &store, YES).1, Mode::Plan);
+    }
+}
+
+#[test]
+fn enter_plan_already_in_plan_mode() {
+    let scratch = Scratch::new("enter-already");
+    let mut boot = Boot::default();
+    let turns = vec![vec![tool_call("p", ENTER, json!({}))], text("Done.")];
+    let (mut shell, record) = session(&mut boot, turns, Policy::default(), &store(&scratch), KEY);
+    shell.key(Key::BackTab);
+    shell.key(Key::BackTab);
+    let revision = tools::judged(&record.judgement).mode_revision;
+    shell.enter("Plan it.");
+    finish_turn(&mut shell);
+    assert_eq!(tools::judged(&record.judgement).mode_revision, revision);
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    let requests = record.provider.requests();
+    let result = result_of(&requests[1].messages, "p").unwrap();
+    assert_eq!(result.content, tools::plan::ENTERED);
+    assert!(shell
+        .transcript
+        .iter()
+        .any(|e| e.rows(WIDTH) == ENTERED_ROWS));
 }
 
 #[test]
