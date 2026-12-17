@@ -97,7 +97,8 @@ pub fn with_ryuzi_identity(lines: &[String], columns: usize) -> Vec<String> {
             .filter(|(row, _, _)| starts(row))
             .map(|(_, span, with)| (*span, *with))
             .collect();
-        if row_spans.is_empty() && row_decided.is_empty() {
+        let add_yolo = starts("--dangerously-skip-permissions");
+        if row_spans.is_empty() && row_decided.is_empty() && !add_yolo {
             out.push(line.clone());
             continue;
         }
@@ -125,6 +126,14 @@ pub fn with_ryuzi_identity(lines: &[String], columns: usize) -> Vec<String> {
             false => out.push(term.to_owned()),
         }
         out.extend(wrapped.map(|line| format!("{continuation}{line}")));
+        if add_yolo {
+            push_row(
+                &mut out,
+                columns,
+                "--yolo",
+                "Same as --dangerously-skip-permissions.",
+            );
+        }
     }
     assert_eq!(replaced, spans.len(), "identity spans replaced");
     assert_eq!(decided, DECIDED.len(), "decided rows replaced");
@@ -142,6 +151,16 @@ pub fn with_own_section(lines: &[String], columns: usize) -> Vec<String> {
 /// The section of Ryuzi's own commands `columns` wide, led by its blank line, each row laid out
 /// by the recorded rule. No line is wider than `columns`, so each takes one terminal row.
 pub fn own_section(columns: usize) -> Vec<String> {
+    let mut out = vec![String::new(), OWN_TITLE.to_owned()];
+    for (term, description) in OWN_COMMANDS {
+        push_row(&mut out, columns, term, description);
+    }
+    let widest = out.iter().map(|line| line.chars().count()).max();
+    assert!(widest <= Some(columns), "a line is wider than {columns}");
+    out
+}
+
+fn push_row(out: &mut Vec<String>, columns: usize, term: &str, description: &str) {
     let beside = beside(columns);
     let column = if beside {
         DESCRIPTION_COLUMN
@@ -149,19 +168,13 @@ pub fn own_section(columns: usize) -> Vec<String> {
         ALONE_COLUMN
     };
     let continuation = " ".repeat(column);
-    let mut out = vec![String::new(), OWN_TITLE.to_owned()];
-    for (term, description) in OWN_COMMANDS {
-        let mut wrapped = wrap(description, columns - column).into_iter();
-        let first = wrapped.next().unwrap();
-        match beside {
-            true => out.push(format!("  {term:<TERM_WIDTH$}  {first}")),
-            false => out.extend([format!("  {term}"), format!("{continuation}{first}")]),
-        }
-        out.extend(wrapped.map(|line| format!("{continuation}{line}")));
+    let mut wrapped = wrap(description, columns - column).into_iter();
+    let first = wrapped.next().unwrap();
+    match beside {
+        true => out.push(format!("  {term:<TERM_WIDTH$}  {first}")),
+        false => out.extend([format!("  {term}"), format!("{continuation}{first}")]),
     }
-    let widest = out.iter().map(|line| line.chars().count()).max();
-    assert!(widest <= Some(columns), "a line is wider than {columns}");
-    out
+    out.extend(wrapped.map(|line| format!("{continuation}{line}")));
 }
 
 /// The rows root help leaves at the bottom of a console `columns` wide, from the `recorded` rows

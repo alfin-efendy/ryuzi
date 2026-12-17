@@ -49,6 +49,7 @@ const OPTIONS: &[Row] = &[
     ("--cloud [description|session_id|url]", "Create a cloud session with the given description, or attach to an existing one by session ID or hosted session URL"),
     ("-c, --continue", "Continue the most recent conversation in the current directory"),
     ("--dangerously-skip-permissions", "Bypass all permission checks. Recommended only for sandboxes with no internet access."),
+    ("--yolo", "Same as --dangerously-skip-permissions."),
     ("-d, --debug [filter]", "Enable debug mode with optional category filtering (e.g., --debug=hooks,mcp or --debug='!hooks,!mcp')"),
     ("--debug-file <path>", "Write debug logs to a specific file path (implicitly enables debug mode)"),
     ("--desktop", "Open in the desktop app instead of the terminal (with --continue or --resume <id> to pick the session)"),

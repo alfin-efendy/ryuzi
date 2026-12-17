@@ -3509,7 +3509,7 @@ fn cancelling_catalog_reload_keeps_the_picker_open() {
         Some(vec!["anthropic::late".into()])
     });
     let mut shell = shell(&mut boot, conversation);
-    shell.enter("/models");
+    shell.enter("/model");
     let before = shell.screen();
     shell.key(Key::Char('r'));
     assert!(shell.screen().iter().any(|r| r.contains("Reloading")));

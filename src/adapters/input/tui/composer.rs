@@ -1342,14 +1342,6 @@ impl Composer {
                 provider: provider.to_owned(),
                 line: line.clone(),
             },
-            ("models", "") => Effect::Model {
-                selector: String::new(),
-                line: line.clone(),
-            },
-            ("models", _) => Effect::Transcript(Entry::Submitted {
-                line: line.clone(),
-                result: vec!["Open /models to pick or refresh, or use /model NAME. Check a connection in /connect.".into()],
-            }),
             ("logout", provider) => Effect::Logout {
                 provider: provider.to_owned(),
                 line: line.clone(),
@@ -2663,6 +2655,7 @@ mod tests {
         for (name, operands) in [
             ("account", ["", "openai work", "list"]),
             ("combo", ["", "openai work", "list"]),
+            ("models", ["", "openai", "unavailable --test-all"]),
             ("test", ["", "openai work", "list"]),
             ("setup", ["x", "openai work", "list"]),
         ] {
@@ -2711,25 +2704,12 @@ mod tests {
                     }
                 }
                 // Omit the bundled /doctor skill and move descriptions from column 32 to 23.
-                let mut expected: Vec<_> = rows
+                let expected: Vec<_> = rows
                     .iter()
                     .filter(|row| !row.is_empty() && !row.contains("{bundledSkillDescription"))
                     .map(|row| row.replacen(&" ".repeat(32 - 23), "", 1))
                     .collect();
-                let mut focus = step["selected"].as_str().unwrap();
-                // ADR 0061 adds a second match for /mode-s. Down now reaches /models.
-                if query == "/mode-s" {
-                    let marker = if step["input"]["keys"][0] == "Down" {
-                        expected[0] = expected[0].replace('❯', " ");
-                        focus = "/models";
-                        '❯'
-                    } else {
-                        ' '
-                    };
-                    expected.push(format!(
-                        "  {marker} /models            Choose a Model, its effort or a Combo"
-                    ));
-                }
+                let focus = step["selected"].as_str().unwrap();
                 let mut window = vec![String::new(); 5 - expected.len()];
                 window.extend(expected);
                 assert_eq!(menu_window(&composer), window, "{query}");
@@ -2747,7 +2727,6 @@ mod tests {
 
     #[test]
     fn wiring_menu_and_help_list_both_local_commands() {
-        // ADR 0061 adds these two rows in the normal alphabetical order.
         let mut composer = fresh();
         typed(&mut composer, "/", Instant::now());
         let Some(Menu::Commands { items, .. }) = composer.menu() else {
@@ -2766,12 +2745,8 @@ mod tests {
             .map(|step| step["input"]["text"].as_str().unwrap().trim())
             .take_while(|name| *name != "/reset")
             .collect();
-        for (after, new) in [("/config", "/connect"), ("/model", "/models")] {
-            names.insert(
-                names.iter().position(|name| *name == after).unwrap() + 1,
-                new,
-            );
-        }
+        let config = names.iter().position(|name| *name == "/config").unwrap();
+        names.insert(config + 1, "/connect");
         assert!(items
             .iter()
             .map(|item| item.label.as_str())
@@ -2780,7 +2755,7 @@ mod tests {
         assert!(help.iter().map(|row| row.item.label.as_str()).eq(names));
         for (name, description) in [
             ("/connect", "Connect a Provider and manage its accounts"),
-            ("/models", "Choose a Model, its effort or a Combo"),
+            ("/model", "Choose a Model, its effort or a Combo"),
         ] {
             let item = Item {
                 label: name.into(),

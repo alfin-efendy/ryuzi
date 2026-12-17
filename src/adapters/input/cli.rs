@@ -137,7 +137,7 @@ pub struct PrintOptions {
     pub records: bool,
     pub include_hook_events: bool,
     pub verbose: bool,
-    /// `--dangerously-skip-permissions`, `--permission-mode`, `--allowedTools` and
+    /// `--dangerously-skip-permissions` (`--yolo`), `--permission-mode`, `--allowedTools` and
     /// `--disallowedTools`, and the `--add-dir` directories, as given.
     pub permissions: Launch,
     /// The system prompt options, their files not read yet.
@@ -791,7 +791,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 slash_commands = false;
                 continue;
             }
-            "--dangerously-skip-permissions" => {
+            "--dangerously-skip-permissions" | "--yolo" => {
                 permissions.skip = true;
                 continue;
             }
@@ -1922,10 +1922,60 @@ mod tests {
     }
 
     #[test]
+    fn print_skip_permissions_aliases_share_precedence_and_restrictions() {
+        use crate::domain::permission::{Policy, Source, SourceSettings};
+
+        let disabled = SourceSettings {
+            disable_bypass: true,
+            ..SourceSettings::default()
+        };
+        for flags in [
+            &["--dangerously-skip-permissions"][..],
+            &["--yolo"],
+            &["--yolo", "--dangerously-skip-permissions"],
+        ] {
+            for mode in [None, Some(Mode::Plan)] {
+                let mut args = flags.to_vec();
+                args.extend(["-p", "hello"]);
+                if mode.is_some() {
+                    args.extend(["--permission-mode", "plan"]);
+                }
+                let Ok(Invocation::Print(options)) = parsed(&args) else {
+                    panic!("{args:?}: expected print mode");
+                };
+                let launch = &options.permissions;
+                assert!(launch.skip);
+                assert_eq!(launch.mode, mode);
+                assert_eq!(Policy::new(launch, &[], true).mode, Mode::BypassPermissions);
+                assert_eq!(
+                    Policy::new(launch, &[(Source::User, &disabled)], true).mode,
+                    mode.unwrap_or(Mode::Default)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn help_lists_yolo_directly_after_skip_permissions() {
+        let help = help::render(help::PIPED_WIDTH);
+        let mut options = help.lines().filter(|s| s.starts_with("  --"));
+        assert!(options.any(|s| s.starts_with("  --dangerously-skip-permissions ")));
+        let alias = options.next().unwrap();
+        assert_eq!(
+            alias.strip_prefix("  --yolo ").unwrap().trim(),
+            "Same as --dangerously-skip-permissions."
+        );
+        assert!(!is_unknown_option("--yolo"));
+    }
+
+    #[test]
     fn interactive_permission_mode_errors_and_refusals() {
         for args in [
             &["--permission-mode", "bypassPermissions"][..],
             &["--continue", "--permission-mode", "bypassPermissions"],
+            &["--yolo"],
+            &["--yolo", "--permission-mode", "plan"],
+            &["--dangerously-skip-permissions", "--yolo"],
             &["--dangerously-skip-permissions"],
             &[
                 "--dangerously-skip-permissions",

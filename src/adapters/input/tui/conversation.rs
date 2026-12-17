@@ -1,5 +1,5 @@
 //! The conversation in the shell (ADR 0001, plans/001-product-design.md "Routing, access and
-//! consent"): `/connect` and `/models` with their aliases (ADR 0061), the consent panel a
+//! consent"): `/connect` (also `/login`) and `/model` (ADR 0061), the consent panel a
 //! transfer of history waits on, and submitted prompts, each sent on its own thread while the
 //! spinner runs, with the reply drawn once its text block ends
 //! (fixtures/terminal/stream-two-chunks-120x40.json). Wording without a comparator equivalent is
@@ -5253,7 +5253,7 @@ impl Conversation {
                 Some("Antigravity does not accept API keys. Sign in through /connect.")
             }
             Some("opencode-free") => {
-                Some("Public requests may be refused. Open /models to choose a Model.")
+                Some("Public requests may be refused. Open /model to choose a Model.")
             }
             _ => None,
         };

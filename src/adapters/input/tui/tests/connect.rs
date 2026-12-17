@@ -40,15 +40,13 @@ fn provider(id: &str, name: &str, state: connect::State, available: bool) -> con
 
 #[test]
 fn wiring_aliases_share_the_first_screen() {
-    for (primary, alias) in [("/connect", "/login"), ("/models", "/model")] {
-        let mut boot = Boot::default();
-        let mut shell = shell(&mut boot, talk(chat(&[anthropic().shared()])).0);
-        shell.enter(alias);
-        let expected = panel_rows(&shell);
-        shell.key(Key::Esc);
-        shell.enter(primary);
-        assert_eq!(panel_rows(&shell), expected);
-    }
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic().shared()])).0);
+    shell.enter("/login");
+    let expected = panel_rows(&shell);
+    shell.key(Key::Esc);
+    shell.enter("/connect");
+    assert_eq!(panel_rows(&shell), expected);
 }
 
 #[test]
@@ -66,24 +64,6 @@ fn wiring_provider_operand_selects_accounts_or_methods() {
     shell.key(Key::Esc);
     shell.enter("/login openai");
     assert!(panel_rows(&shell).join("\n").contains("Sign in to OpenAI"));
-}
-
-#[test]
-fn wiring_models_refuses_operands_without_opening_a_panel() {
-    let mut boot = Boot::default();
-    let mut shell = shell(&mut boot, talk(chat(&[anthropic().shared()])).0);
-    for line in [
-        "/models x",
-        "/models openai",
-        "/models unavailable --test-all",
-    ] {
-        shell.enter(line);
-        assert_eq!(
-            shell.transcript.last(),
-            Some(&result(line, "Open /models to pick or refresh, or use /model NAME. Check a connection in /connect."))
-        );
-        assert!(!shell.conversation.modal() && !shell.conversation.busy());
-    }
 }
 
 #[test]

@@ -26,22 +26,32 @@ endif
 # adding one is enough for `make e2e` to run it.
 E2E_TESTS := $(foreach f,$(wildcard tests/e2e_*.rs),--test $(basename $(notdir $(f))))
 
-.PHONY: help build release run test e2e fmt lint check clean
+.PHONY: help build release run install uninstall test e2e fmt lint check clean
+
+ifeq ($(firstword $(MAKECMDGOALS)),run)
+RUN_ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
+# The extra goals are arguments, not targets: a recipe that does nothing keeps make quiet about them.
+$(filter-out run,$(sort $(RUN_ARGS))):
+	@$(if $(filter Windows_NT,$(OS)),rem,:)
+else
 
 help:
 	@echo Usage: make TARGET
 	@echo Targets:
 	@echo   build     Debug build
 	@echo   release   Release build
-	@echo   run       Run the shell
+	@echo   run       Run Ryuzi with make run -- --yolo -p hello
+	@echo   install   Install ryuzi in the Cargo bin folder
+	@echo   uninstall Remove ryuzi from the Cargo bin folder
 	@echo   test      Run every test
-	@echo   e2e       Run tests/e2e_*.rs; none exist yet
+	@echo   e2e       Run tests/e2e_*.rs
 	@echo   fmt       Format the code
 	@echo   lint      Run Clippy on every target
 	@echo   check     Type-check without linking
 	@echo   clean     Remove the build output
 	@echo Variables:
-	@echo   ARGS      Extra arguments for run, test and e2e
+	@echo   ARGS      Arguments for run, test and e2e. Passed before run goals.
+	@echo             Use ARGS for quoting, spaces and special characters.
 
 build:
 	$(CARGO) build --locked
@@ -49,8 +59,14 @@ build:
 release:
 	$(CARGO) build --locked --release
 
-run:
-	$(CARGO) run --locked -- $(ARGS)
+CARGO_HOME ?= $(if $(filter Windows_NT,$(OS)),$(USERPROFILE),$(HOME))/.cargo
+
+install:
+	$(CARGO) install --locked --path .
+	@echo Installed ryuzi in "$(CARGO_HOME)/bin" - this folder must be on PATH.
+
+uninstall:
+	$(CARGO) uninstall ryuzi
 
 test:
 	$(TEST) $(ARGS)
@@ -74,3 +90,7 @@ check:
 
 clean:
 	cargo clean
+endif
+
+run:
+	$(CARGO) run --locked -- $(ARGS) $(RUN_ARGS)

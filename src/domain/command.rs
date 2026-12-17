@@ -266,8 +266,7 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("mcp", "Manage MCP servers", &[], "[reconnect|enable|disable (<server>|all)]", Origin::Local),
     ("memory", "Inspect loaded instruction files", &[], "", Origin::Local),
     ("mobile", "Show QR code to download the hosted mobile app", &["ios", "android"], "", Origin::Local),
-    ("model", "Switch model", &[], "[model]", Origin::Local),
-    ("models", "Choose a Model, its effort or a Combo", &[], "", Origin::Local),
+    ("model", "Choose a Model, its effort or a Combo", &[], "[model]", Origin::Local),
     ("plugin", "Manage Ryuzi plugins", &["plugins", "marketplace"], "", Origin::Local),
     ("release-notes", "View release notes", &[], "", Origin::Local),
     ("reload-plugins", "Activate pending plugin changes in the current session", &[], "[--force]", Origin::Local),
@@ -961,16 +960,16 @@ mod tests {
         };
         let catalog = Catalog::new(vec![user("deploy", "Deploy")], vec![project], false);
         let listed = names(&catalog, &catalog.listed());
-        // ADR 0061 adds /connect and /models to the local group.
-        assert_eq!(listed.len(), 66);
+        assert_eq!(listed.len(), 65);
+        assert!(!listed.iter().any(|name| name == "models"));
         assert_eq!(listed[..3], ["add-dir", "auto-mode-setup", "autocompact"]);
-        assert_eq!(listed[59..62], ["workflows", "deploy", "build"]);
+        assert_eq!(listed[58..61], ["workflows", "deploy", "build"]);
         assert_eq!(
-            listed[62..],
+            listed[61..],
             ["init", "insights", "statusline", "team-onboarding"]
         );
         let classic = Catalog::new(Vec::new(), Vec::new(), true);
-        assert_eq!(classic.listed().len(), 63);
+        assert_eq!(classic.listed().len(), 62);
     }
 
     #[test]
@@ -993,9 +992,11 @@ mod tests {
         assert_eq!(search("qui"), ["exit (quit)"]);
         assert_eq!(search("exit"), ["exit", "context"]);
         assert_eq!(
-            search("mo")[..5],
-            ["model", "mobile", "models", "auto-mode-setup", "memory"]
+            search("mo")[..4],
+            ["model", "mobile", "auto-mode-setup", "memory"]
         );
+        assert_eq!(search("model")[0], "model");
+        assert!(!search("models").iter().any(|name| name == "models"));
         assert_eq!(search("rese")[0], "clear (reset)");
         assert_eq!(search("ren"), ["rename", "tui"]);
         assert_eq!(search("quit"), ["exit (quit)"]);
@@ -1038,7 +1039,7 @@ mod tests {
         );
         let listed = names(&catalog, &catalog.listed());
         assert_eq!(
-            listed[58..67],
+            listed[57..66],
             [
                 "usage",
                 "workflows",
