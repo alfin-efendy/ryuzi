@@ -313,7 +313,7 @@ mod tests {
         for model in [
             "gpt-4o",
             "gpt-6.2-sol",
-            "gemini-4-neon-medium",
+            "gemini-4-hydrogen-medium",
             "big-pickle",
         ] {
             assert!(enabled_for(TaskTools::Unset, model), "{model}");
