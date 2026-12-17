@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-17
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:cff28d5784ae1f13caada91501bf899958ce9f163e55004abd35ceb305a839f2"
+approved_digest: "sha256:e4bd78607426ffad5a1632256322c0bfab5cb11120c495023f20aefbcda8a1ee"
 language: id
 published: []
 tickets: ""
@@ -574,6 +574,8 @@ Old ids and old paths that no row allows are replaced by the new requirement or 
 | `fixtures/authorization/webfetch-limits-print.json` | `C08 large page` | Fixture values: a page the reference fetched. |
 | `fixtures/settings/custom-header-control-characters-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
 | `fixtures/settings/custom-header-names-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `fixtures/settings/custom-header-control-characters-print.json` | `X-C09 header line` | Fixture values: the probe header prefix as the coverage field names the header lines recorded at the relay. |
+| `fixtures/settings/custom-header-names-print.json` | `X-C09 and own header line` | Fixture values: the probe header prefix as the coverage field names the header lines recorded at the relay. |
 | `fixtures/settings/invalid-local-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
 | `fixtures/settings/invalid-project-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
 | `fixtures/settings/invalid-user-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
