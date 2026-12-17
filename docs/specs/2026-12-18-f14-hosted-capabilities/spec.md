@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:72135960426c32c391866f37b5d55ad177740468adc822cb53ab297654e24161"
+approved_digest: "sha256:ddc58f789ca7f3db681968c2a9f416b05267e94728a3490816bffbf0e77abc9c"
 language: id
 published: []
 tickets: ""
@@ -81,6 +81,8 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R39** | The vendor's account programs: `/access` shows the verification programs the account is in, and `/use-case` chooses the account's Life Sciences use case. | chunk-apeq4vjx.js: "name:"access",description:"View the verification programs your account is in"" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 | **R40** | `/ultraplan` drafts an editable plan in a cloud Session, with the prompt file that `ULTRAPLAN_PROMPT_FILE` names (product-parity/D17). | chunk-apeq4vjx.js: "type:"local-jsx",name:"ultraplan",get description(){return" | deferred: server and web-app phase |
 | **R41** | The design product's tools: the hidden `design-login` subcommand and its options authorize access from a script, the ClaudeDesign and DesignSync tools work with the account's design projects, and the design variables set the sign-in client and turn the sync on (product-parity/D19). | chunk-gy5ybzep.js: "searchHint:"work with Claude Design (claude.ai/design) projects",background" | deferred: server and web-app phase |
+| **R42** | The vendor's feature-flag service and its local overrides: the flag service's address, refresh and kick variables, `DISABLE_GROWTHBOOK`, and the codename variables `CLAUDE_CODE_<ADJECTIVE>_<NOUN>` that each force one flag, which switch only features the vendor's flag service controls (product-parity/D46). | chunk-gw03y702.js: "CLAUDE_CODE_AMBER_ASTROLABE:()=>Vs" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
+| **R43** | Usage attribution to the vendor's claude.ai Projects: `/project`, `--workload`, `attributionProject`, `attributionProjectPolicy` and the attribution variables, which report usage to the vendor's organization accounts. | chunk-ht86dyvc.js: "new wi("--workload <tag>","Workload tag for billing-header attribution (cc_workload). Process-scope" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 
 Acceptance examples:
 
@@ -109,7 +111,7 @@ The survey of 2026-12-17 traced 12 hosted capabilities for this family (notes in
 ## Constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - A `deferred` row of this family names the root decision it waits on in its capability text: product-parity/D5 (a host or the vendor's services), D10 (organizational policy), D17 (remotely owned Sessions) or D19 (browser, mobile, voice, hosted review, gateway and sharing).
 

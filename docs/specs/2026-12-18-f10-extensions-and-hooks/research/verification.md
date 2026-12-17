@@ -1,6 +1,6 @@
 # Verification: F10 Extensions and hooks
 
-The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context. It read this folder, the reference (`D:\Documents\repo\reference\claude-code-2.1.337\modules\`, searched, never run) and the code of the repository, and only then the first author's report. It checked first the rows that report named as weakest: R5, R9, R35, R55 and R58.
+The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context. It read this folder, the reference (the `modules/` folder of the reference build 2.1.337, searched, never run) and the code of the repository, and only then the first author's report. It checked first the rows that report named as weakest: R5, R9, R35, R55 and R58.
 
 ## Method
 

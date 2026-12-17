@@ -4,7 +4,7 @@ type: story
 title: "The verbose setting and the detailed transcript show everything"
 status: ready-for-agent
 blocked_by: [04]
-covers: [R16, R17]
+covers: [R16, R17, R74]
 areas: [screen/detailed-transcript]
 size: M
 risk: low
@@ -23,7 +23,7 @@ The `verbose` setting shows full tool output instead of truncated summaries, and
 
 ## Why
 
-R16 is unmeasured: nothing records `verbose` or `viewMode` on the screen, and Ryuzi reads neither. R17 is partial: Ctrl+E (show all) and the Transcript context's other keys are not built or measured. Spec: f02-terminal-interaction R16, R17.
+R16 is unmeasured: nothing records `verbose` or `viewMode` on the screen, and Ryuzi reads neither. R17 is partial: Ctrl+E (show all) and the Transcript context's other keys are not built or measured. Spec: f02-terminal-interaction R16, R17, R74.
 
 ## Interfaces
 
@@ -38,6 +38,7 @@ Produces (exact, because other tickets build on it):
 - [ ] AC2 R16: The `verbose` setting shows full tool output instead of truncated summaries, and `viewMode` chooses the transcript view a Session starts in. Verify: a test at the AS2 seam compares the new recording, at 120x40 and 80x24.
 - [ ] AC3 R17: Ctrl+O opens the detailed transcript, which shows everything (Ctrl+E) and closes on Esc, q or Ctrl+C while keeping the draft. Verify: a test at the AS2 seam compares the recordings the ledger row names and the new ones, at 120x40 and 80x24.
 - [ ] AC4 The ledger rows of R16, R17 in `ledger.md` have the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 R74: On a wide screen a diff sidebar opens beside the transcript, and `diffSidebarOpen` keeps whether the user left it open or closed. Verify: a test at the family's acceptance seam compares a new recording of the reference, and the ledger row of R74 names that test as its proof.
 
 ## Test seam
 

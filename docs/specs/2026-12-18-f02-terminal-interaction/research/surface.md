@@ -4,11 +4,16 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 | Item | Kind | Reference evidence | Requirement |
 |---|---|---|---|
+| `--ax-screen-reader` | option | chunk-ht86dyvc.js: "new wi("--ax-screen-reader","Render screen-reader friendly output (flat text, no decorative borders or anim" | R40 |
+| `--brief` | option | chunk-ht86dyvc.js: "new wi("--brief","Turn on the SendUserMessage tool, which Claude uses to message you")),o.addOpt" | R19 |
+| `--prefill` | option | chunk-ht86dyvc.js: "new wi("--prefill <text>","Pre-fill the prompt input with text without submitting it").hideHelp())" | R51 |
+| `--prefill-b64` | option | chunk-ht86dyvc.js: "new wi("--prefill-b64 <b64>","Base64url-encoded --prefill value (deep-link shell-safe launch paths)")." | R51 |
 | `/brief` | slash-command | chunk-q16xncwp.js: "type:"local-jsx",name:"brief"" | R19 |
 | `/color` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"color"" | R31 |
 | `/exit` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"exit"" | R60 |
 | `/focus` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"focus"" | R18 |
 | `/keybindings` | slash-command | chunk-apeq4vjx.js: "name:"keybindings",description:"Open your keyboard shortcuts file"" | R58 |
+| `/powerup` | slash-command | chunk-apeq4vjx.js: "name:"powerup",description:"Learn Claude Code features in short lessons",requires:{ink:!0}};var oms={des" | R73 |
 | `/scroll-speed` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"scroll-speed"" | R21 |
 | `/statusline` | slash-command | chunk-apeq4vjx.js: "aliases:[],name:"statusline"" | R28 |
 | `/terminal-setup` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"terminal-setup"" | R63 |
@@ -205,9 +210,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `agentPushNotifEnabled` | setting-key | chunk-w5hzhzjk.js: "agentPushNotifEnabled:()=>M().optional().describe("Allow Claude to push proactive mobile notifications"" | R36 |
 | `autoScrollEnabled` | setting-key | chunk-w5hzhzjk.js: "autoScrollEnabled:()=>M().optional().describe("Auto-scroll the conversation view to bottom (fullscreen mode only)"" | R20 |
 | `breakReminder` | setting-key | chunk-w5hzhzjk.js: "breakReminder:()=>u({enabled:M().optional().describe("Show a friendly nudge after sustained continuous use (default false). Must be true for the" | R38 |
+| `clawdFileProgressEnabled` | setting-key | chunk-w5hzhzjk.js: ",clawdFileProgressEnabled:()=>M().optional().describe("@internal Whether to show Clawd, Claude Code's mascot, " | R72 |
 | `companyAnnouncements` | setting-key | chunk-w5hzhzjk.js: "companyAnnouncements:()=>P(n()).optional().describe("Company announcements to display at startup (one will be randomly selected if multiple are provided)"" | R37 |
+| `defaultShell` | setting-key | chunk-w5hzhzjk.js: ",defaultShell:()=>B(["bash","powershell"]).optional().describe("Default shell for input-box ! commands. Defa" | R67 |
+| `diffSidebarOpen` | setting-key | chunk-48dbct1s.js: ""diffSidebarOpen","messageIdleNotifThresholdMs","autoConnectIde","autoInstall" | R74 |
 | `editorMode` | setting-key | chunk-w5hzhzjk.js: "editorMode:()=>B(WSl).optional().catch(void 0).describe("Key binding mode for the prompt input"" | R50 |
 | `emojiCompletionEnabled` | setting-key | chunk-w5hzhzjk.js: "emojiCompletionEnabled:()=>M().optional().describe("When false, the :emoji: shortcode typeahead (the suggestion popup and the :name: inline replacement) is" | R52 |
+| `externalEditorContext` | setting-key | chunk-48dbct1s.js: ""externalEditorContext","showMessageTimestamps","diffTool","env","tipsHistory","tod" | R49 |
 | `feedbackSurveyRate` | setting-key | chunk-w5hzhzjk.js: "feedbackSurveyRate:()=>T().min(0).max(1).optional().describe("Probability (0\u20131) that the session quality survey appears when eligible. 0.05 is a reasonable starting" | R39 |
 | `footerLinksRegexes` | setting-key | chunk-w5hzhzjk.js: "footerLinksRegexes:()=>P(Op().catch(Di)).transform((l)=>l.filter((c)=>c!==Di)).optional().catch(void 0).describe("Extra clickable footer badges that appear when a regex matches turn output (tool results" | R30 |
 | `inputNeededNotifEnabled` | setting-key | chunk-w5hzhzjk.js: "inputNeededNotifEnabled:()=>M().optional().describe("Push to mobile when a permission prompt or question is waiting"" | R36 |
@@ -215,9 +224,10 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `maxProseWidth` | setting-key | chunk-w5hzhzjk.js: "maxProseWidth:()=>T().int().min(40).optional().catch(void 0).describe("Maximum width, in terminal columns, of the prose in Claude's responses (paragraphs, headings, lists," | R13 |
 | `preferredNotifChannel` | setting-key | chunk-w5hzhzjk.js: "preferredNotifChannel:()=>B($Ue).optional().catch(void 0).describe("Preferred OS notification channel"" | R35 |
 | `prefersReducedMotion` | setting-key | chunk-w5hzhzjk.js: "prefersReducedMotion:()=>M().optional().describe("Reduce or disable animations for accessibility (spinner shimmer, flash effects, etc.)"" | R25 |
+| `prUrlTemplate` | setting-key | chunk-w5hzhzjk.js: ",prUrlTemplate:()=>n().optional().describe('URL template for PR links in the footer link badges and inline me" | R30 |
 | `quietHours` | setting-key | chunk-w5hzhzjk.js: "quietHours:()=>u({enabled:M().optional().describe("Show a one-time nudge when you start or keep using the CLI inside your quiet-hours" | R38 |
+| `respondToBashCommands` | setting-key | chunk-w5hzhzjk.js: ",respondToBashCommands:()=>M().optional().describe("Whether Claude responds after an input-box ! bash command " | R67 |
 | `showMessageTimestamps` | setting-key | chunk-w5hzhzjk.js: "showMessageTimestamps:()=>M().optional().describe("Stamp each message with its arrival time"" | R23 |
-| `showTurnDuration` | setting-key | chunk-w5hzhzjk.js: "showTurnDuration:()=>M().optional().describe('Show "Cooked for Nm Ns" after each assistant turn'" | R26 |
 | `spellcheck` | setting-key | chunk-w5hzhzjk.js: "spellcheck:()=>u({enabled:M().optional().catch(void 0).describe("Turn on spell checking of the prompt input (default: false)"" | R53 |
 | `spinnerTipsEnabled` | setting-key | chunk-w5hzhzjk.js: "spinnerTipsEnabled:()=>M().optional().describe("Whether to show tips in the spinner"" | R24 |
 | `spinnerTipsOverride` | setting-key | chunk-w5hzhzjk.js: "spinnerTipsOverride:()=>u({excludeDefault:M().optional().catch(void 0),tips:kyl().optional(),tipsFile:n().optional().catch(void 0).describe("Absolute or ~/ local path to a JSON file holding an array of" | R24 |
@@ -237,6 +247,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `wheelScrollAccelerationEnabled` | setting-key | chunk-w5hzhzjk.js: "wheelScrollAccelerationEnabled:()=>M().optional().describe("Ramp mouse-wheel scroll speed during fast scrolls (fullscreen mode only)"" | R21 |
 | `ALACRITTY_LOG` | env-var | chunk-gw03y702.js: "ALACRITTY_LOG:()=>NT" | R64 |
 | `ALACRITTY_WINDOW_ID` | env-var | chunk-gw03y702.js: "ALACRITTY_WINDOW_ID:()=>lT" | R64 |
+| `CLAUDE_AFK_COUNTDOWN_MS` | env-var | chunk-gw03y702.js: "CLAUDE_AFK_COUNTDOWN_MS:()=>MN" | R72 |
+| `CLAUDE_AFK_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_AFK_TIMEOUT_MS:()=>aN" | R72 |
 | `CLAUDE_AX_ANNOUNCEMENT_HOLD_MS` | env-var | chunk-gw03y702.js: "CLAUDE_AX_ANNOUNCEMENT_HOLD_MS:()=>ME" | R40 |
 | `CLAUDE_AX_PREPARK_MS` | env-var | chunk-gw03y702.js: "CLAUDE_AX_PREPARK_MS:()=>PE" | R40 |
 | `CLAUDE_AX_REWRITE_HELD_ANNOUNCEMENT` | env-var | chunk-gw03y702.js: "CLAUDE_AX_REWRITE_HELD_ANNOUNCEMENT:()=>aE" | R40 |
@@ -248,25 +260,42 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_ALTGR_AS_TEXT` | env-var | chunk-ajg1nr7c.js: "let t=e.CLAUDE_CODE_ALTGR_AS_TEXT" | R56 |
 | `CLAUDE_CODE_DEBUG_REPAINTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DEBUG_REPAINTS:()=>B_" | R66 |
 | `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN:()=>vr" | R6 |
+| `CLAUDE_CODE_DISABLE_AWAITING_USER_IDLE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_AWAITING_USER_IDLE:()=>Zr" | R72 |
+| `CLAUDE_CODE_DISABLE_EARLY_KEY_GUARD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_EARLY_KEY_GUARD:()=>Ke" | R72 |
+| `CLAUDE_CODE_DISABLE_EMPTY_CLASSIC_DISPATCH_SKIP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_EMPTY_CLASSIC_DISPATCH_SKIP:()=>Ue" | R72 |
 | `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY:()=>Ne" | R39 |
+| `CLAUDE_CODE_DISABLE_IN_PLACE_DELTAS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_IN_PLACE_DELTAS:()=>Cs" | R72 |
+| `CLAUDE_CODE_DISABLE_LAUNCH_COMPOSER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_LAUNCH_COMPOSER:()=>Be" | R72 |
+| `CLAUDE_CODE_DISABLE_LAYOUT_CHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_LAYOUT_CHECK:()=>zr" | R72 |
+| `CLAUDE_CODE_DISABLE_LONE_SEC_DEFAULT_SHORTCUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_LONE_SEC_DEFAULT_SHORTCUT:()=>ue" | R72 |
 | `CLAUDE_CODE_DISABLE_MOUSE_CLICKS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MOUSE_CLICKS:()=>Ye" | R22 |
 | `CLAUDE_CODE_DISABLE_MOUSE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MOUSE:()=>We" | R22 |
 | `CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK:()=>we" | R35 |
 | `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_TERMINAL_TITLE:()=>Is" | R32 |
 | `CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL:()=>Ps" | R6 |
+| `CLAUDE_CODE_ENABLE_LAUNCH_COMPOSER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_LAUNCH_COMPOSER:()=>Ws" | R72 |
+| `CLAUDE_CODE_ENABLE_MENU_KIND_LANES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_MENU_KIND_LANES:()=>Ys" | R72 |
 | `CLAUDE_CODE_EXIT_AFTER_FIRST_RENDER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EXIT_AFTER_FIRST_RENDER:()=>zi" | R66 |
+| `CLAUDE_CODE_FLEETVIEW_SIMPLE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FLEETVIEW_SIMPLE:()=>gs" | R72 |
 | `CLAUDE_CODE_FOOTER_INDICATOR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FOOTER_INDICATOR:()=>ip" | R30 |
 | `CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL:()=>_x" | R8 |
 | `CLAUDE_CODE_FORCE_STRIKETHROUGH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORCE_STRIKETHROUGH:()=>_D" | R5 |
+| `CLAUDE_CODE_FORCE_SYNC_OUTPUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORCE_SYNC_OUTPUT:()=>Ca" | R72 |
 | `CLAUDE_CODE_FORCE_TERMINAL_IMAGES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORCE_TERMINAL_IMAGES:()=>tD" | R34 |
 | `CLAUDE_CODE_FORCE_TIP_ID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORCE_TIP_ID:()=>lp" | R24 |
 | `CLAUDE_CODE_FRAME_TIMING_LOG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FRAME_TIMING_LOG:()=>d_" | R66 |
 | `CLAUDE_CODE_FRAME_TIMING_SAMPLE_EVERY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FRAME_TIMING_SAMPLE_EVERY:()=>f_" | R66 |
 | `CLAUDE_CODE_HIDE_CWD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HIDE_CWD:()=>qC" | R10 |
 | `CLAUDE_CODE_HIDE_SETTINGS_HINT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HIDE_SETTINGS_HINT:()=>up" | R30 |
+| `CLAUDE_CODE_HOVER_REST` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HOVER_REST:()=>vs" | R72 |
+| `CLAUDE_CODE_KB_COHESION_FIXES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_KB_COHESION_FIXES:()=>Nn" | R72 |
 | `CLAUDE_CODE_NATIVE_CURSOR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NATIVE_CURSOR:()=>LD" | R40 |
+| `CLAUDE_CODE_NEW_INIT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NEW_INIT:()=>cD" | R72 |
 | `CLAUDE_CODE_NEW_RENDERER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NEW_RENDERER:()=>TD" | R6 |
 | `CLAUDE_CODE_NO_FLICKER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NO_FLICKER:()=>RD" | R6 |
+| `CLAUDE_CODE_PLAIN_DELTA_DIRECT_WRITE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PLAIN_DELTA_DIRECT_WRITE:()=>Gx" | R72 |
+| `CLAUDE_CODE_PLAIN_DELTA_FAST_PATH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PLAIN_DELTA_FAST_PATH:()=>Hx" | R72 |
+| `CLAUDE_CODE_POWERUP_ONBOARDING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_POWERUP_ONBOARDING:()=>nU" | R73 |
 | `CLAUDE_CODE_QUESTION_PREVIEW_FORMAT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT:()=>DU" | R65 |
 | `CLAUDE_CODE_RELAUNCH_TERMINAL_SIZE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_TERMINAL_SIZE:()=>NU" | R7 |
 | `CLAUDE_CODE_SCROLL_SPEED` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SCROLL_SPEED:()=>WU" | R21 |
@@ -297,6 +326,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `TERM` | env-var | chunk-gw03y702.js: "TERM:()=>nT" | R64 |
 | `TERMINAL_EMULATOR` | env-var | chunk-gw03y702.js: "TERMINAL_EMULATOR:()=>LT" | R64 |
 | `TERMINATOR_UUID` | env-var | chunk-gw03y702.js: "TERMINATOR_UUID:()=>TT" | R64 |
+| `TILIX_ID` | env-var | chunk-gw03y702.js: "TILIX_ID:()=>cT" | R64 |
 | `TMUX` | env-var | chunk-gw03y702.js: "TMUX:()=>uT" | R64 |
 | `VISUAL` | env-var | chunk-gw03y702.js: "VISUAL:()=>ZA" | R49 |
 | `VTE_VERSION` | env-var | chunk-gw03y702.js: "VTE_VERSION:()=>xT" | R64 |
@@ -304,6 +334,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `WT_SESSION` | env-var | chunk-gw03y702.js: "WT_SESSION:()=>MT" | R64 |
 | `XTERM_VERSION` | env-var | chunk-gw03y702.js: "XTERM_VERSION:()=>IT" | R64 |
 | `ZED_TERM` | env-var | chunk-gw03y702.js: "ZED_TERM:()=>GT" | R64 |
+| `ZELLIJ` | env-var | chunk-gw03y702.js: "ZELLIJ:()=>HT" | R64 |
 | `!` | other | chunk-7efwbsvy.js: "Tt.startsWith("!"))z.setMode("bash")" | R67 |
 | `? for shortcuts` | other | chunk-7efwbsvy.js: "? for shortcuts" | R30 |
 | `[keybindings] Chord timeout - cancelling` | other | chunk-b91r404j.js: "[keybindings] Chord timeout - cancelling" | R58 |
@@ -320,7 +351,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 Searched on 2026-12-18, with the commands of the root spec's extraction method, from the reference's `modules` folder. Every count equals the root spec's count of that day:
 
-- `option`: 124 and 121 lines. None is F02's. Every root option is F01's, among them `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief`, whose screen and draft behaviour R40, R51 and R19 own (spec D11); subcommand options belong to their subcommands' families.
+- `option`: 124 and 121 lines. F02 takes the root options `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief`, whose screen and draft behaviour R40, R51 and R19 own (spec D13); subcommand options belong to their subcommands' families.
 - `subcommand`: 77 lines. None is F02's.
 - `slash-command`: 101 names. F02 takes `/brief`, `/color`, `/exit`, `/focus`, `/scroll-speed`, `/terminal-setup`, `/theme`, `/tui` and `/wellbeing`. Reading the 23 files that `rg -l 'type:"(local|local-jsx|prompt)"' .` lists added `/keybindings` and `/statusline`, whose `name` follows other fields. `/copy` (F13), `/btw` (F05), `/powerup` and `/clear` were read and left to their families.
 - `keybinding-action`: 178 lines, all F02's (spec D1). Each points to the row of the feature it serves, or to R57. The search's `[a-zA-Z]+` misses the nine actions `strip:jump1` to `strip:jump9` of the same action list; `rg -o -N --no-filename '"[a-zA-Z]+:[a-zA-Z0-9]+"' chunk-z0vtgbmd.js | sort -u` returns 187 lines, and the nine are listed under R57. The item is written as the action list writes it, with a lowercase context (`chat:submit`, spec D3).
@@ -337,7 +368,8 @@ Not reached:
 - The env-var names outside the filter of spec D9 were not read one by one. Names whose effect may be F02's without showing it in the name (for example `LANG`, `LC_ALL`, `LC_TIME` and `TZ`, which may change the times R23 draws, and `CLAUDE_CODE_RESUME_HINT_COMMAND`, the resume hint at exit, left to F06) are left to the families that read them.
 - `TERMINAL` and `TMUX_PANE` were read and left out: the first names a terminal program to launch (F13), the second a pane for teammates (F12).
 - The verification of 2026-12-18 read every name of the filter that this list did not hold. It added `CLAUDE_AX_PREPARK_MS` (R40) and `INTELLIJ_TERMINAL_COMMAND_BLOCKS` and `INTELLIJ_TERMINAL_COMMAND_BLOCKS_REWORKED` (R64), and left `FORCE_CODE_TERMINAL` and `CLAUDE_CODE_NOTIFICATIONS_HOST` (hosts, F13), `CLAUDE_CODE_TMUX_SESSION`, `CLAUDE_CODE_TMUX_PREFIX` and `CLAUDE_CODE_TMUX_PREFIX_CONFLICTS` (the tmux session hint of background Sessions, F12), `CLAUDE_CODE_BRIEF` (brief mode, with `--brief`), `TERMUX_VERSION` (a temporary folder) and the names whose filter match is a coincidence (`MAX_`, `ACCESS_`, `STATUS_` and the like) to their families.
-- The `@internal` setting `clawdFileProgressEnabled` (the progress line of a file sent to or from a connector) was read and left to F14.
+- The `@internal` setting `clawdFileProgressEnabled` (the progress line of a file sent to or from a connector) was read; it is listed under R72.
 - The keybinding contexts' descriptions and the per-action description table in `chunk-z0vtgbmd.js` and its neighbours were not listed as items; the action names are.
 - The exit codes of the interactive shell: the trust dialog's exit 1 belongs to F09, and the exit status of the double Ctrl+C is recorded in `fixtures/terminal/exit-paths.json`.
 - A `/vim` descriptor was searched (`name:"vim"`) and not found in this build; Vim editing is reached through `editorMode` (R50).
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 32 rows here (4 `option`, 1 `slash-command`, 6 `setting-key`, 21 `env-var`) under R19, R30, R40, R49, R51, R64, R67, R72, R73, R74. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

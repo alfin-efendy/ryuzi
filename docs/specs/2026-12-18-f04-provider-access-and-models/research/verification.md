@@ -1,6 +1,6 @@
 # Verification: F04 Provider access and models
 
-The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context. It read only this folder, the reference (`D:\Documents\repo\reference\claude-code-2.1.337\modules\`, searched and never run) and the code of the repository. No report of the first author existed.
+The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context. It read only this folder, the reference (the `modules/` folder of the reference build 2.1.337, searched and never run) and the code of the repository. No report of the first author existed.
 
 ## Method
 

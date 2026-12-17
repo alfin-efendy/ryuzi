@@ -54,7 +54,7 @@ Out of scope: ADR 0070 and the links it adds to ADRs 0011 and 0029 (42), rewordi
 
 ## Hints (may be stale)
 
-- The survey's note on the ADRs: `D:\Documents\repo\project\ryuzi\.agent-work\docs-restructure-parity-audit\research\fmt-adr.md`, with its `.detail.md`.
+- The survey's note on the ADRs: `.agent-work\docs-restructure-parity-audit\research\fmt-adr.md` of the main checkout, with its `.detail.md`.
 - The base commit of the branch is `74b054fb`.
 
 ## Open questions

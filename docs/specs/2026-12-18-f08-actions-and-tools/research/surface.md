@@ -18,6 +18,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `auto-mode defaults --label` | option | chunk-sk23fbq3.js: ".option("--label <prefix>"" | R32 |
 | `auto-mode reset --yes / -y` | option | chunk-sk23fbq3.js: ".option("-y, --yes" | R32 |
 | `sandbox uninstall --json` | option | chunk-sk23fbq3.js: ".option("--json","Print one JSON line: {" | R48 |
+| `accept-program` | subcommand | chunk-sk23fbq3.js: ".command("accept-program [path]").description("Let Claude Code run a moved or newly installed program, su" | R48 |
 | `auto-mode` | subcommand | chunk-sk23fbq3.js: "s.command("auto-mode").description("Inspect or reset auto mode configuration");_" | R32 |
 | `auto-mode config` | subcommand | chunk-sk23fbq3.js: "_.command("config").description("Print the auto mode config in use as" | R32 |
 | `auto-mode critique` | subcommand | chunk-sk23fbq3.js: "_.command("critique").description("Get AI feedback on your custom auto mode rule" | R32 |
@@ -40,17 +41,24 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `disableWindowsBashCommandSplit` | setting-key | chunk-w5hzhzjk.js: "disableWindowsBashCommandSplit:()=>M().optional().describe("Windows on" | R5 |
 | `fileCheckpointingEnabled` | setting-key | chunk-w5hzhzjk.js: "fileCheckpointingEnabled:()=>M().optional().describe("Snapshot files b" | R45 |
 | `permissionModes` | setting-key | chunk-w5hzhzjk.js: "permissionModes:()=>cv.filter((e)=>!Tj.includes(e))},deepLink:{buildGa" | R32 |
+| `permissions.defaultMode` | setting-key | chunk-w5hzhzjk.js: ",defaultMode:iu(aE,B([...Tj,...uo(e)])).optional().describe("Default perm" | R29 |
+| `permissions.denyInsteadOfPrompting` | setting-key | chunk-w5hzhzjk.js: ",denyInsteadOfPrompting:M().optional().describe("Never wait for a person to answer a" | R29 |
+| `permissions.disableAutoMode` | setting-key | chunk-w5hzhzjk.js: ",disableAutoMode:()=>B(["disable"]).optional().describe("Disable auto mode"),remoteTools:()=>u({allowUnattende" | R32 |
+| `permissions.disableBypassPermissionsMode` | setting-key | chunk-w5hzhzjk.js: ",disableBypassPermissionsMode:B(["disable"]).optional().describe("Disable the ability to b" | R30 |
 | `plansDirectory` | setting-key | chunk-w5hzhzjk.js: "plansDirectory:()=>n().optional().describe("Custom directory for plan" | R27 |
 | `sandbox` | setting-key | chunk-w5hzhzjk.js: "sandbox:()=>fe(()=>hwn()),...!1,feedbackSurveyRate:()=>T().min(0).max(" | R46 |
 | `showClearContextOnPlanAccept` | setting-key | chunk-w5hzhzjk.js: "showClearContextOnPlanAccept:()=>M().optional().describe('When true, t" | R26 |
 | `skipDangerousModePermissionPrompt` | setting-key | chunk-w5hzhzjk.js: "skipDangerousModePermissionPrompt:()=>M().optional().describe("Whether" | R30 |
 | `skipWebFetchPreflight` | setting-key | chunk-w5hzhzjk.js: "skipWebFetchPreflight:()=>M().optional().describe("Skip the WebFetch b" | R18 |
 | `todoFeatureEnabled` | setting-key | chunk-w5hzhzjk.js: "todoFeatureEnabled:()=>M().optional().describe("Enable the todo / task" | R21 |
+| `AI_AGENT` | env-var | chunk-gw03y702.js: "AI_AGENT:()=>Ii" | R5 |
 | `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "BASH_DEFAULT_BACKGROUND_TIMEOUT_MS:()=>lN,BASH_MAX_OUTPUT_LE" | R4 |
 | `BASH_DEFAULT_TIMEOUT_MS` | env-var | chunk-6bmrh44s.js: "BASH_DEFAULT_TIMEOUT_MS","BASH_MAX_OUTPUT_LENGTH","BASH_MAX_" | R2 |
 | `BASH_MAX_OUTPUT_LENGTH` | env-var | chunk-gw03y702.js: "BASH_MAX_OUTPUT_LENGTH:()=>PN,CCR_BYOC_RESOURCE_WATCHDOG_TEL" | R3 |
 | `BASH_MAX_TIMEOUT_MS` | env-var | chunk-6bmrh44s.js: "BASH_MAX_TIMEOUT_MS","CLAUDE_CODE_MAX_OUTPUT_TOKENS","MAX_MC" | R2 |
 | `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR:()=>bi,CLAUDE_BG_AU" | R5 |
+| `CLAUDE_CODE_ACT_DONT_REDERIVE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ACT_DONT_REDERIVE:()=>Pn" | R56 |
+| `CLAUDE_CODE_ADDITIONAL_PROTECTION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ADDITIONAL_PROTECTION:()=>mi" | R56 |
 | `CLAUDE_CODE_AUTO_MODE_EXTERNAL_PERMISSIONS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AUTO_MODE_EXTERNAL_PERMISSIONS:()=>Fi,CLAUDE_COD" | R32 |
 | `CLAUDE_CODE_AUTO_MODE_FULL_CONTEXT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AUTO_MODE_FULL_CONTEXT:()=>cC,CLAUDE_CODE_AUTO_M" | R32 |
 | `CLAUDE_CODE_AUTO_MODE_MODEL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AUTO_MODE_MODEL:()=>bP,CLAUDE_CODE_BG_CLASSIFIER" | R32 |
@@ -60,23 +68,38 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_BASH_OUTPUT_AUDIENCE_NOTE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BASH_OUTPUT_AUDIENCE_NOTE:()=>mn,CLAUDE_CODE_BAS" | R3 |
 | `CLAUDE_CODE_BASH_SANDBOX_SHOW_INDICATOR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BASH_SANDBOX_SHOW_INDICATOR:()=>pC,CLAUDE_CODE_B" | R46 |
 | `CLAUDE_CODE_BRIEF` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BRIEF:()=>fi,CLAUDE_CODE_BRIEF_UPLOAD:()=>Ki" | R52 |
+| `CLAUDE_CODE_BUBBLEWRAP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BUBBLEWRAP:()=>UC" | R46 |
+| `CLAUDE_CODE_CFC_REFUSED` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CFC_REFUSED:()=>ms" | R56 |
+| `CLAUDE_CODE_CLASSIFIER_SUMMARY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CLASSIFIER_SUMMARY:()=>vR" | R56 |
+| `CLAUDE_CODE_CONTAINER_ID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CONTAINER_ID:()=>VR" | R46 |
 | `CLAUDE_CODE_COWORK_SHELL_CHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_COWORK_SHELL_CHECK:()=>Pr,CLAUDE_CODE_COZY_TEAPOT" | R32 |
 | `CLAUDE_CODE_DIFF_COPY_ROOT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DIFF_COPY_ROOT:()=>XR,CLAUDE_CODE_DISABLE_ATTRIBUTION" | R44 |
 | `CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT:()=>Te,CLAUDE_CODE_" | R7 |
 | `CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME:()=>oN,CLAUDE_CODE_" | R22 |
+| `CLAUDE_CODE_DISABLE_EXPLORE_INHERIT_CAP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_EXPLORE_INHERIT_CAP:()=>dP" | R56 |
+| `CLAUDE_CODE_DISABLE_EXPORTED_VARIABLE_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_EXPORTED_VARIABLE_PROMPT:()=>Ss" | R8 |
 | `CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING:()=>Pe,CLAUDE_CODE_DI" | R45 |
 | `CLAUDE_CODE_DISABLE_IN_PROCESS_SHELL_READS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_IN_PROCESS_SHELL_READS:()=>As,CLAUDE_COD" | R5 |
 | `CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT:()=>ns,CLAUDE_COD" | R7 |
+| `CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT:()=>Ts" | R8 |
 | `CLAUDE_CODE_DISABLE_POWERSHELL_ALIAS_SHADOW_CHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_POWERSHELL_ALIAS_SHADOW_CHECK:()=>rs,CLA" | R10 |
 | `CLAUDE_CODE_DISABLE_POWERSHELL_CMD_RM_DENY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_POWERSHELL_CMD_RM_DENY:()=>Ze,CLAUDE_COD" | R10 |
 | `CLAUDE_CODE_DISABLE_POWERSHELL_LIBRARY_LOAD_GUARD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_POWERSHELL_LIBRARY_LOAD_GUARD:()=>es,CLA" | R10 |
 | `CLAUDE_CODE_DISABLE_POWERSHELL_PARSER_OVERLAP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_POWERSHELL_PARSER_OVERLAP:()=>ss,CLAUDE_" | R10 |
+| `CLAUDE_CODE_DISABLE_REDIRECT_DENY_RECHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_REDIRECT_DENY_RECHECK:()=>cs" | R8 |
+| `CLAUDE_CODE_DISABLE_RESPONSE_COMPARISON` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_RESPONSE_COMPARISON:()=>le" | R56 |
 | `CLAUDE_CODE_DISABLE_SHELL_HEAD_START` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_SHELL_HEAD_START:()=>Ds,CLAUDE_CODE_DISA" | R5 |
+| `CLAUDE_CODE_DISABLE_SHIP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_SHIP:()=>ce" | R56 |
+| `CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT:()=>Es" | R8 |
+| `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR:()=>ZR" | R56 |
 | `CLAUDE_CODE_DISABLE_WEB_FETCH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_WEB_FETCH:()=>Ms,CLAUDE_CODE_DISABLE_WIN" | R18 |
 | `CLAUDE_CODE_DISABLE_WINDOWS_SHELL_LAUNCHER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_WINDOWS_SHELL_LAUNCHER:()=>cO,CLAUDE_COD" | R5 |
+| `CLAUDE_CODE_DONT_INHERIT_ENV` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DONT_INHERIT_ENV:()=>yi" | R5 |
 | `CLAUDE_CODE_DROP_UNAVAILABLE_DEFERRED_TOOL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DROP_UNAVAILABLE_DEFERRED_TOOL:()=>qx,CLAUDE_COD" | R22 |
+| `CLAUDE_CODE_ENABLE_CFC` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_CFC:()=>Gs" | R56 |
 | `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING:()=>$s,CLAUDE_CODE" | R45 |
 | `CLAUDE_CODE_ENABLE_TODO_TOOLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_TODO_TOOLS:()=>_n,CLAUDE_CODE_ENABLE_TOKE" | R21 |
+| `CLAUDE_CODE_ENABLE_WRAP_UP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_WRAP_UP:()=>En" | R55 |
 | `CLAUDE_CODE_ENDPOINT_SERVES_WEB_SEARCH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENDPOINT_SERVES_WEB_SEARCH:()=>Ia,CLAUDE_CODE_FE" | R19 |
 | `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS:()=>Rs,CL" | R30 |
 | `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` | env-var | chunk-8wnzpmd9.js: "sqe.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE===void 0&&sqe.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE_RESTART===void 0" | R53 |
@@ -84,10 +107,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_FILE_READ_MAX_PDF_PAGES_PER_MESSAGE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FILE_READ_MAX_PDF_PAGES_PER_MESSAGE:()=>NM,CLAUD" | R11 |
 | `CLAUDE_CODE_FILE_READ_MAX_PDF_PAGES_PER_TURN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FILE_READ_MAX_PDF_PAGES_PER_TURN:()=>lM,CLAUDE_C" | R11 |
 | `CLAUDE_CODE_GIT_BASH_PATH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GIT_BASH_PATH:()=>Pp,CLAUDE_CODE_GIT_CHECK_ONLY_" | R5 |
+| `CLAUDE_CODE_GIT_CHECK_ONLY_IN_REPOSITORY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GIT_CHECK_ONLY_IN_REPOSITORY:()=>Zi" | R5 |
 | `CLAUDE_CODE_GLOB_HIDDEN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GLOB_HIDDEN:()=>zC,CLAUDE_CODE_GLOB_NO_IGNORE:()" | R14 |
 | `CLAUDE_CODE_GLOB_NO_IGNORE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GLOB_NO_IGNORE:()=>$C,CLAUDE_CODE_GORSE_PLOVER:(" | R14 |
 | `CLAUDE_CODE_GLOB_TIMEOUT_SECONDS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GLOB_TIMEOUT_SECONDS:()=>GN,CLAUDE_CODE_GOAL_CHE" | R14 |
+| `CLAUDE_CODE_HIDE_REPLY_SERVER_NAME` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HIDE_REPLY_SERVER_NAME:()=>Mp" | R56 |
 | `CLAUDE_CODE_INLINE_TOOLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_INLINE_TOOLS:()=>rD,CLAUDE_CODE_JOYFUL_DOVE:()=>" | R22 |
+| `CLAUDE_CODE_LINKED_SPINDLE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_LINKED_SPINDLE:()=>vE" | R56 |
 | `CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY:()=>PM,CLAUDE_CODE_MAX_" | R24 |
 | `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION:()=>YN,CLAUDE_CODE_" | R19 |
 | `CLAUDE_CODE_PARKED_PERMISSION_WAIT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PARKED_PERMISSION_WAIT_MS:()=>Zx,CLAUDE_CODE_PAR" | R43 |
@@ -99,19 +125,25 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_PWSH_PARSE_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PWSH_PARSE_TIMEOUT_MS:()=>wN,CLAUDE_CODE_QUESTIO" | R10 |
 | `CLAUDE_CODE_QUESTION_EXTENDED` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_QUESTION_EXTENDED:()=>OU,CLAUDE_CODE_QUESTION_OP" | R20 |
 | `CLAUDE_CODE_QUESTION_OPTIONAL_DESCRIPTIONS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_QUESTION_OPTIONAL_DESCRIPTIONS:()=>AU,CLAUDE_COD" | R20 |
-| `CLAUDE_CODE_QUESTION_PREVIEW_FORMAT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT:()=>DU,CLAUDE_CODE_RELAU" | R20 |
 | `CLAUDE_CODE_RELAUNCH_BYPASS_SWITCH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_BYPASS_SWITCH:()=>SU,CLAUDE_CODE_RELAUN" | R30 |
 | `CLAUDE_CODE_RELAUNCH_SANDBOX_HOLD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_SANDBOX_HOLD:()=>TU,CLAUDE_CODE_RELAUNC" | R46 |
+| `CLAUDE_CODE_RELOAD_LOCAL_NETWORK_RULES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELOAD_LOCAL_NETWORK_RULES:()=>AD" | R46 |
 | `CLAUDE_CODE_REPL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REPL:()=>Ux,CLAUDE_CODE_REPORT_REPO_PROVENANCE:(" | R53 |
+| `CLAUDE_CODE_REPLY_GATE_POLICY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REPLY_GATE_POLICY:()=>PD" | R56 |
+| `CLAUDE_CODE_REPORT_FINDINGS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REPORT_FINDINGS:()=>ts" | R56 |
 | `CLAUDE_CODE_SANDBOX_LEAVE_DENIES_TO_SRT_WIN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SANDBOX_LEAVE_DENIES_TO_SRT_WIN:()=>aD,CLAUDE_CO" | R46 |
 | `CLAUDE_CODE_SANDBOX_LEAVE_PARENT_FOLDERS_ALONE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SANDBOX_LEAVE_PARENT_FOLDERS_ALONE:()=>BD,CLAUDE" | R46 |
 | `CLAUDE_CODE_SANDBOXED` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SANDBOXED:()=>Wx,CLAUDE_CODE_SCRATCHPAD_DIR:()=>" | R46 |
+| `CLAUDE_CODE_SCRIPT_CAPS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SCRIPT_CAPS:()=>jN" | R5 |
+| `CLAUDE_CODE_SESSION_ID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SESSION_ID:()=>gU" | R5 |
 | `CLAUDE_CODE_SHELL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SHELL:()=>ZU,CLAUDE_CODE_SHELL_PREFIX:()=>JU,CLA" | R5 |
 | `CLAUDE_CODE_SHELL_PREFIX` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SHELL_PREFIX:()=>JU,CLAUDE_CODE_SHOWN_PLUGINS_DI" | R5 |
 | `CLAUDE_CODE_STRICT_INLINE_SHELL_RM_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_STRICT_INLINE_SHELL_RM_PROMPT:()=>Ls,CLAUDE_CODE" | R7 |
+| `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB:()=>yx" | R5 |
 | `CLAUDE_CODE_TODO_REMINDER_MODE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TODO_REMINDER_MODE:()=>Dn,CLAUDE_CODE_TOTAL_TOKE" | R21 |
 | `CLAUDE_CODE_TOOL_MEMORY_CGROUP_EXCLUDE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TOOL_MEMORY_CGROUP_EXCLUDE:()=>AN,CLAUDE_CODE_TO" | R9 |
 | `CLAUDE_CODE_TOOL_MEMORY_LIMIT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TOOL_MEMORY_LIMIT:()=>LN,CLAUDE_CODE_TOOL_PICTUR" | R9 |
+| `CLAUDE_CODE_TWO_STAGE_CLASSIFIER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TWO_STAGE_CLASSIFIER:()=>XD" | R56 |
 | `CLAUDE_CODE_UPFRONT_TOOLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_UPFRONT_TOOLS:()=>wl,CLAUDE_CODE_USER_DELEGATED_" | R22 |
 | `CLAUDE_CODE_USE_NATIVE_FILE_SEARCH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_USE_NATIVE_FILE_SEARCH:()=>jD,CLAUDE_CODE_USE_PO" | R15 |
 | `CLAUDE_CODE_USE_POWERSHELL_TOOL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_USE_POWERSHELL_TOOL:()=>ZD,CLAUDE_CODE_WEBFETCH_" | R10 |
@@ -127,11 +159,16 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_WEBSEARCH_CITATIONS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WEBSEARCH_CITATIONS:()=>EO,CLAUDE_CODE_WEBSEARCH" | R19 |
 | `CLAUDE_CODE_WEBSEARCH_USE_CCR_PROXY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WEBSEARCH_USE_CCR_PROXY:()=>tO,CLAUDE_CODE_WEB_F" | R19 |
 | `CLAUDE_ENV_FILE` | env-var | chunk-gw03y702.js: "CLAUDE_ENV_FILE:()=>FI,CLAUDE_FORCE_DISPLAY_SURVEY:()=>IN,CL" | R5 |
+| `CLAUDECODE` | env-var | chunk-gw03y702.js: "CLAUDECODE:()=>Pi" | R5 |
+| `COMPUTER_USE_SWIFT_NODE_PATH` | env-var | chunk-7pst6nva.js: "vailable on macOS");var hM=Yt(process.env.COMPUTER_USE_SWIFT_NODE_PATH??Fy.resolve(__dirname,"../prebuilds/com" | R56 |
 | `DISABLE_BRIEF_MODE_STOP_HOOK` | env-var | chunk-gw03y702.js: "DISABLE_BRIEF_MODE_STOP_HOOK:()=>dO,DISABLE_BUG_COMMAND" | R52 |
 | `EMBEDDED_SEARCH_TOOLS` | env-var | chunk-gw03y702.js: "EMBEDDED_SEARCH_TOOLS:()=>xA,ENABLE_BETA_TRACING_DETAILED:()" | R15 |
 | `ENABLE_LSP_TOOL` | env-var | chunk-gw03y702.js: "ENABLE_LSP_TOOL:()=>eA,ENABLE_MCP_LARGE_OUTPUT_FILES:()=>sA," | R17 |
 | `ENABLE_TOOL_SEARCH` | env-var | chunk-gw03y702.js: "ENABLE_TOOL_SEARCH:()=>RA,FORCE_AUTOUPDATE_PLUGINS:()=>pA,FO" | R22 |
 | `IS_SANDBOX` | env-var | chunk-gw03y702.js: "IS_SANDBOX:()=>cc,ITERM_SESSION_ID:()=>RT,JAVA_HOME:()=>$L,J" | R46 |
+| `SAFEUSER` | env-var | chunk-gw03y702.js: "SAFEUSER:()=>xL" | R46 |
+| `SANDBOX_OFFICE_PDF_DIR` | env-var | chunk-gw03y702.js: "SANDBOX_OFFICE_PDF_DIR:()=>ni" | R46 |
+| `SANDBOX_OFFICE_PDF_SEND` | env-var | chunk-gw03y702.js: "SANDBOX_OFFICE_PDF_SEND:()=>Ci" | R46 |
 | `SANDBOX_RUNTIME` | env-var | chunk-gw03y702.js: "SANDBOX_RUNTIME:()=>Rc,SESSIONNAME:()=>aT,SHELL:()=>YA,SPACE" | R46 |
 | `USE_BUILTIN_RIPGREP` | env-var | chunk-gw03y702.js: "USE_BUILTIN_RIPGREP:()=>Sc,UV_THREADPOOL_SIZE:()=>ZL,VERCEL:" | R15 |
 | `AskUserQuestion` | tool | chunk-8a0csnnw.js: "searchHint:"prompt the user with a multiple-choice question"" | R20 |
@@ -287,7 +324,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 ## Completeness
 
-Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modules\`, with the commands of the root spec; every count equals the root spec's count of the same day:
+Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, with the commands of the root spec; every count equals the root spec's count of the same day:
 
 - `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` lines over the five option files. F08 takes the 10 root options whose effect is a permission mode, a permission prompt, plan mode or the tool set (spec, "Ownership in this family"), and the 4 options of the `auto-mode` and `sandbox` subcommands that the first command lists.
 - `subcommand`: 77 `.command(` lines. F08 takes `auto-mode` with `config`, `critique`, `defaults` and `reset`, `sandbox` with `install`, `status` and `uninstall`, and `edit-sandbox-settings`. `edit-permission-rules` is F09's (spec D3).
@@ -309,3 +346,4 @@ Not reached:
 - The gate of each F08 tool was traced in the reference (`research/verification.md`). The env-var names outside the filter of spec D10 and the regular expression above were not read one by one. Names read and left to other families: `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` (hooks, F10), `CLAUDE_BG_SESSION_PERMISSION_RULES` (F09), `CLAUDE_CHROME_PERMISSION_MODE` and the `CLAUDE_CODE_REMOTE_TOOLS_*` names (F14), `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING` and `CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES` (F05), the advisor tool switches (F04), `CLAUDE_CODE_ENABLE_TASKS`, `CLAUDE_CODE_DISABLE_MCP_TASKS`, `CLAUDE_CODE_COORDINATOR_EXTRA_TOOLS`, `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS` and the worktree names (F12), the `MCP_*` and `CLAUDE_CODE_MCP_*` names (F11), the host diff names `CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF` and `CLAUDE_CODE_HOST_READS_NO_BASH_EDIT_DIFF` (F13), the `SELF_HOSTED_RUNNER_*` names (F14), `SHELL`, which is read for more than the Bash tool, `CLAUDE_CODE_REPORT_FINDINGS` (how a review sub-agent is launched, F12), `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP` (background shells, F12), `CLAUDE_CODE_BRIEF_UPLOAD` (how attachments are uploaded, with `CLAUDE_CODE_ATTACHMENTS_BY_PATH`), `CLAUDE_CODE_TOOL_PICTURE_SERVERS`, `CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT`, `CLAUDE_CODE_TERMINAL_MCP_TOOLS` and `CLAUDE_CODE_EVAL_MOCKED_TOOLS` (tool-server tools, F11), `CLAUDE_CODE_TRANSCRIPT_SLIM_TOOL_RESULTS` (F06), `SLASH_COMMAND_TOOL_CHAR_BUDGET` (F03), `OTEL_LOG_TOOL_CONTENT` and `OTEL_LOG_TOOL_DETAILS` (with the other `OTEL_*` names, F04), `CCR_CHECKPOINT_URL`, `SANDBOX_OFFICE_PDF_DIR`, `SANDBOX_OFFICE_PDF_SEND`, `CLAUDE_RUNNER_HOST_DISABLES_AUTO_MODE` and `ULTRAPLAN_PROMPT_FILE` (remote and runner hosts, F14), `CLAUDE_CODE_COWORK_GUEST_WRITES_CONFIG` and `CONTAINER_SANDBOX_MOUNT_POINT` (host and container detection, F13 and F15), and the names whose match is a coincidence of letters, which belong to the families of their subjects: `CLAUDE_AX_REWRITE_HELD_ANNOUNCEMENT`, `CLAUDE_AX_SCREEN_READER`, `CLAUDE_AX_SCREEN_READER_FROM_EDITOR`, `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE`, `CLAUDE_CODE_DISABLE_TRANSCRIPT_READ_AHEAD`, `CLAUDE_CODE_EDITOR_CODELIVERY`, `CLAUDE_CODE_HIDE_REPLY_SERVER_NAME`, `CLAUDE_CODE_HOOKS_SAME_THREAD`, `CLAUDE_CODE_MAIN_REPLY_HOLD_MS`, `CLAUDE_CODE_MODEL_CAPABILITIES`, `CLAUDE_CODE_MODEL_CATALOG`, `CLAUDE_CODE_MODEL_CATALOG_URL`, `CLAUDE_CODE_MODEL_NOBODY_CHOSE`, `CLAUDE_CODE_PERFETTO_WRITE_INTERVAL_S`, `CLAUDE_CODE_PLAIN_DELTA_DIRECT_WRITE`, `CLAUDE_CODE_REPLY_GATE_POLICY`, `CLAUDE_CODE_SDK_READS_SESSION_STATE`, `CLAUDE_CODE_SDK_READS_STARTUP_MARKS`, `CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS`, `CLAUDE_CODE_THREAD_CPU_ONE_IN`, `CLAUDE_CODE_UNWATCHED_REPLY_HOLD_MS`, `CLAUDE_RUNNER_REPORT_READY_IDLE`, `EDITOR`, `GIT_CONFIG_GLOBAL`, `INK_SCREEN_READER`, `JAVA_TOOL_OPTIONS`, `NPM_CONFIG_GLOBALCONFIG`, `REPL_ID`, `REPL_SLUG`, `UV_THREADPOOL_SIZE`.
 - The option `--json` of `edit-sandbox-settings` is a `.requiredOption(`, which the option search does not return; it belongs to R49.
 - The result texts of every tool, the rule-lint warnings (F09) and the hosted tools' dialogs were not listed one by one.
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 38 rows here (1 `subcommand`, 4 `setting-key`, 33 `env-var`) under R5, R8, R29, R30, R32, R46, R48, R55, R56. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

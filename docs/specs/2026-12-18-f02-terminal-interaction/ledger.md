@@ -31,7 +31,6 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R23 | unmeasured | gap: nothing records message timestamps, and Ryuzi has none | f02-terminal-interaction/28 |
 | R24 | partial | `src/adapters/input/tui/tests.rs::the_spinner_plays_its_frames_forward_then_back; src/adapters/input/tui/tests.rs::the_spinner_shows_the_elapsed_seconds_after_16_seconds_without_reply_text` gap: `fixtures/terminal/turn-spinner-row-120x40.json` is compared by no test, and the spinner verbs and tips settings are not read | f02-terminal-interaction/29 |
 | R25 | unmeasured | gap: nothing records reduced motion, and Ryuzi does not read `prefersReducedMotion` | f02-terminal-interaction/28 |
-| R26 | partial | `src/adapters/input/tui/tests.rs::a_turn_of_a_minute_or_more_shows_minutes_and_rounded_seconds` gap: Ryuzi counts the time a permission prompt was open, where the reference leaves it out, and does not read `showTurnDuration` | f02-terminal-interaction/29 |
 | R27 | unmeasured | gap: nothing records a configured status line, and Ryuzi runs none | f02-terminal-interaction/30 |
 | R28 | unmeasured | gap: nothing records the setup that `/statusline` starts; Ryuzi lists it and does nothing on Enter | f02-terminal-interaction/31 |
 | R29 | unmeasured | gap: nothing records `subagentStatusLine`, and Ryuzi has none | f02-terminal-interaction/31 |
@@ -71,3 +70,5 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R65 | partial | `tests/terminal_questions.rs::question_three_questions; src/adapters/input/tui/question.rs::single_multi_select_shows_submit_tab_and_review; src/adapters/input/tui/question.rs::revisit_change_untoggle_and_review_cancel` gap: the preview-format variable is not read | f02-terminal-interaction/38 |
 | R66 | unmeasured | gap: nothing records the screen diagnostics, and Ryuzi has none | f02-terminal-interaction/39 |
 | R67 | measured | `fixtures/terminal/composer-shell-mode-120x40.json; fixtures/terminal/composer-shell-history-120x40.json; fixtures/terminal/composer-shell-escape-120x40.json; fixtures/terminal/composer-shell-completion-120x40.json; fixtures/terminal/composer-shell-background-120x40.json` gap: Ryuzi has no shell mode in the composer | f02-terminal-interaction/13 |
+| R73 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f02-terminal-interaction/19 |
+| R74 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f02-terminal-interaction/24 |

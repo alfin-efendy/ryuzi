@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F10 Extensions and hooks into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:a0e7c2356ecae42d54c041af4191ebe18b95208ab8ce8f8de6fce6026399e077"
+approved_digest: "sha256:de2f7593741ed88eda9301aab2dd2135595e1c358b11684d9e04976320a71408"
 spec: docs/specs/2026-12-18-f10-extensions-and-hooks/spec.md
-spec_digest: "sha256:b9ca2e186bee6f569afec5096d54483363851abf5df6d2434ba3591cd532e19c"
+spec_digest: "sha256:d0da023e3094da1fbd18960c62ba1ec2cadbf4eac092cc34648f7e5fe29ae064"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Ryuzi keeps the reference's hook, plugin and skill vocabulary under its own names (ADR 0046): `.ryuzi-plugin/` for the plugin folder, `RYUZI=1` and `RYUZI_ENTRYPOINT` for the hook environment, and the profile's own plugin cache.
 - In print mode an untrusted workspace's hooks and the plugins its files enable run nothing (ADR 0052, owned by `f09/R38`).
@@ -164,6 +164,8 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | R71 | 44 |
 | R72 | 42 |
 | R73 | 43 |
+| R75 | 16 |
+| R76 | 39 |
 | SC1 | 01 |
 | SC2 | 01 |
 

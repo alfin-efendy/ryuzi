@@ -4,8 +4,8 @@ type: epic
 title: "Cut the open work of F15 Distribution and support into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:f44353724266503d249d413d66dfe0f24dd0cebaca17907558e47e0e2dc0cb75"
-spec_digest: "sha256:eade8050c5ad111d0f9c258baccf0fb192d35eabd91b460629d9807e4fba209c"
+approved_digest: "sha256:266d8b011e258530ad28bf93d9a15d44b78b125f6132d31a43b1c7c9113b88c3"
+spec_digest: "sha256:76f67ae632b6a4477daffe56783791b77569da44bf556fc46b02b2be2047b119"
 spec: docs/specs/2026-12-18-f15-distribution-and-support/spec.md
 method: flow
 tracker: local
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f15-distribution-
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family covers every requirement row (research/verification.md).
 
 ## Plan

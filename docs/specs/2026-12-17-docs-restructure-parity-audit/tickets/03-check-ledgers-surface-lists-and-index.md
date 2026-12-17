@@ -60,7 +60,7 @@ Out of scope: checks 4, 5 and 6 (04), the ADR comparison (05), the repository's 
 
 - Other dev-only packages: `tools/mock-provider`, `tools/mcp-peer`. They stay outside the root crate's checks.
 - On Windows the Makefile runs cargo through `$(CARGO)`, which enters the Visual Studio developer shell first.
-- The skills' format checkers: `C:\Users\alfin\agent-plugins-main\plugins\dev\skills\brainstorming\scripts\spec.mjs` and `C:\Users\alfin\agent-plugins-main\plugins\dev\skills\to-ticket\scripts\tickets.mjs`.
+- The skills' format checkers: `scripts/spec.mjs` of the `brainstorming` skill and `scripts/tickets.mjs` of the `to-ticket` skill.
 
 ## Open questions
 

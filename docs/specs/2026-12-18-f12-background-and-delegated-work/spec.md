@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:e697fd4e830973e3ef5ad040ebc730914ef7e4d2859fb656c74aca44b7e301b9"
+approved_digest: "sha256:243ae0629539fbbd06695deb0b9c0b92030f4abd97f089832e9957f82223e0ca"
 language: id
 published: []
 tickets: docs/specs/2026-12-18-f12-background-and-delegated-work/tickets/
@@ -42,7 +42,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 |---|---|---|---|
 | **R1** | The Agent tool is offered with its recorded description and input schema (`description`, `prompt`, `subagent_type`, `model`, `effort`, `run_in_background`, `name`, `team_name`, `mode`, `isolation`, `cwd`), and a call with `cwd` runs the sub-agent in that directory. | chunk-g998fret.js: "name:yt,searchHint:"delegate work to a subagent""; research/register.md, "Agent tool offer in print mode" | in |
 | **R2** | A foreground sub-agent (`run_in_background` false) runs its own requests with its own tools, and its final reply returns to the calling conversation as one hand-back tool result. | chunk-7pst6nva.js: "Subagent hand-back enforcement failed"; research/register.md, "Sub-agent with run_in_background omitted and false" | in |
-| **R3** | A sub-agent launched without `run_in_background` false runs in the background: the call returns `Async agent launched successfully.` at once, a task notification brings its result to a later request, and the result counts it under `started_in_background`. | chunk-g998fret.js: "run_in_background:M().optional().describe("Agents run in the background by default;" | in |
+| **R3** | A sub-agent launched without `run_in_background` false runs in the background: the call returns `Async agent launched successfully.` at once, a task notification brings its result to a later request, and the result counts it under `started_in_background`. | chunk-g998fret.js: "run_in_background:M().optional().describe("Agents run in the background by default;" | in; Deviates: ADR 0072 |
 | **R4** | On the interactive screen a background Agent call shows `Backgrounded agent (↓ to manage · ctrl+o to expand)`, the waiting line for unfinished agents and a completion row per agent. | chunk-d6s07s7y.js: ""Fetching in background":"Backgrounded agent""; research/register.md, "Background sub-agent and the Sessions view" | in |
 | **R5** | Several Agent calls in one reply launch together under one grouped row (`2 background agents launched (↓ to manage)`), and their completions reach the next request in order. | chunk-d6s07s7y.js: "" background agents launched""; research/register.md, "Two Agent calls in one reply" | in |
 | **R6** | A sub-agent may launch a nested sub-agent up to the spawn depth limit (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`); only the outer call shows in the main transcript, and the nested metadata records `parentAgentId` and `spawnDepth`. | chunk-gw03y702.js: "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH:()=>WN"; research/register.md, "Nested sub-agent launched by an outer agent" | in |
@@ -69,7 +69,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R27** | A background command gets a task id and an output file, its output file ends with `[exited with code <n>]`, and its end reaches the model as a task notification, inside the running Turn or in a new Turn. | chunk-kcay3hjs.js: "[exited with code ${N}]"; research/register.md, "Background Bash command returns task ID, print mode" | in |
 | **R28** | A background task's output file is read with the Read tool, while it runs and after it ended. | chunk-w5hzhzjk.js: "Read a background task's output file with the Read tool instead."; research/register.md, "Print-mode Read of a background command's output" | in |
 | **R29** | The TaskStop tool (aliases KillShell and KillBash) stops a running background task by `task_id` or by the deprecated `shell_id`, and refuses an unknown, ended or missing id with the recorded errors. | chunk-706v46py.js: "name:pa,searchHint:"kill a running background task""; research/register.md, the TaskStop rows | in |
-| **R30** | The Monitor tool runs a command or a WebSocket watch in the background, delivers each output line as a task notification, and ends at `timeout_ms` unless `persistent` is set. | chunk-pttehbb1.js: "searchHint:"watch, monitor, or keep an eye on a process/log/command"; research/register.md, "Monitor streams events as task notifications, print mode" | in |
+| **R30** | The Monitor tool runs a command or a WebSocket watch in the background, delivers each output line as a task notification, and ends at `timeout_ms` unless `persistent` is set. | chunk-pttehbb1.js: "searchHint:"watch, monitor, or keep an eye on a process/log/command"; research/register.md, "Monitor streams events as task notifications, print mode" | in; Deviates: ADR 0070 |
 | **R31** | The interactive footer counts background shells (`1 shell · ↓ to manage`); Down and Enter open the list and a shell's detail with its runtime and last lines, `x` stops the shell, and the exit dialog names the shells still running. | chunk-rn5fv340.js: "S?"No output yet":"No output""; research/register.md, the background shell rows | in |
 | **R32** | `/tasks` (alias `/bashes`) opens the background work of the Session, shells and sub-agents, as a detail for one running item or as the `Background` list. | chunk-apeq4vjx.js: "type:"local-jsx",name:"tasks",aliases:["bashes"],description:"View and manage this session's background work""; research/register.md, "`/tasks` with one running sub-agent and after completion" | in |
 | **R33** | Print mode waits for running background work after its last Turn, up to `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, and runs a notification Turn for each end that arrives. | chunk-gw03y702.js: "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:()=>Oa" | in |
@@ -117,6 +117,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R75** | `--proactivity <level>`, `CLAUDE_CODE_PROACTIVE` and `CLAUDE_CODE_DISABLE_PROACTIVITY` set how much the Session acts on its own between prompts. | chunk-ht86dyvc.js: "new wi("--proactivity <level>",void 0)" | in |
 | **R76** | The variables the reference passes between its own processes for background Sessions, teammates and relaunches (the `CLAUDE_BG_*` handoff names, `CLAUDE_JOB_DIR`, `CLAUDE_CODE_SESSION_KIND` and the others in the surface list), `--parent-session-id` (analytics only) and the `taskOutputMaxChars` setting (no effect). | chunk-ht86dyvc.js: "new wi("--parent-session-id <id>","Parent session ID for analytics correlation")" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 | **R77** | The SendFile tool, which sends files to another Session on the same machine; this build enables it only under `S("tengu_send_file",!1)`, a feature flag that defaults off and that only the vendor's service can turn on. | chunk-9183rhzk.js: "function fKt(){return Yl()&&S("tengu_send_file",!1)}" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D46) |
+| **R78** | `/batch` researches and plans a large change, then runs it in parallel background agents that each open a pull request. | chunk-q28p4etq.js: "name:"batch",menuDescription:"Plan a large change; background agents each open a PR",description:"Rese" | in |
 
 Acceptance examples:
 
@@ -149,7 +150,7 @@ The survey of 2026-12-17 traced the F10 and F12 capabilities together (notes in 
 ## Constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - One writer per Session: a detach succeeds only after the background service owns the Session, and a second writer is refused (product-parity, "Detached work: owner and observers").
 

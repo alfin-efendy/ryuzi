@@ -2,9 +2,9 @@
 id: f05-turns-and-streaming/26
 type: story
 title: "Prompt cache marks and lifetimes follow promptCacheTtl and the caching variables"
-status: ready-for-agent
+status: cancelled
 blocked_by: []
-covers: [R41]
+covers: []
 areas: [turn/prompt-caching]
 size: M
 risk: medium
@@ -18,6 +18,8 @@ pr: ""
 # 26: Prompt cache marks and lifetimes follow promptCacheTtl and the caching variables
 
 ## Outcome
+
+Cancelled on 2026-12-18 by the final review of the docs-restructure-parity-audit plan: its items are listed once, in f07-context-and-memory R28, R29 and R30 (tickets f07-context-and-memory/18, 19 and 20) (product-parity R6).
 
 Requests mark the conversation for prompt caching with the lifetime that `promptCacheTtl` and the prompt-caching variables choose, and carry no marks when a variable turns caching off. Demo path: run a print Turn with each setting and read the cache marks of the requests.
 

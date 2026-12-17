@@ -2,9 +2,9 @@
 id: f05-turns-and-streaming/03
 type: story
 title: "Thinking options choose what a request asks for"
-status: ready-for-agent
+status: cancelled
 blocked_by: []
-covers: [R4]
+covers: []
 areas: [turn/thinking-request]
 size: M
 risk: medium
@@ -18,6 +18,8 @@ pr: ""
 # 03: Thinking options choose what a request asks for
 
 ## Outcome
+
+Cancelled on 2026-12-18 by the final review of the docs-restructure-parity-audit plan: its items are listed once, in f04-provider-access-and-models R38 (ticket f04-provider-access-and-models/22) (product-parity R6).
 
 `--thinking`, `--max-thinking-tokens`, the `alwaysThinkingEnabled` setting and the thinking variables choose whether a request asks for thinking, adaptive or with a token budget, as the reference does. Demo path: run `ryuzi -p --thinking disabled` against the mock Provider and read that the request carries no thinking.
 

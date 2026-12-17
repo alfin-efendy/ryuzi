@@ -32,13 +32,14 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `awaySummaryEnabled` | setting-key | chunk-w5hzhzjk.js: "awaySummaryEnabled:()=>M().optional()" | R30 |
 | `cleanupPeriodDays` | setting-key | chunk-w5hzhzjk.js: "cleanupPeriodDays:()=>T().int().positive().optional()" | R26 |
 | `desktopSessionCleanupPeriodDays` | setting-key | chunk-w5hzhzjk.js: "desktopSessionCleanupPeriodDays:()=>T().int().nonnegative().optional()" | R27 |
-| `terminalTitleFromRename` | setting-key | chunk-w5hzhzjk.js: "terminalTitleFromRename:()=>M().optional()" | R17 |
 | `CLAUDE_CODE_CHILD_SESSION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CHILD_SESSION:()=>KC" | R29 |
 | `CLAUDE_CODE_DISABLE_RESUME_LOAD_GOODBYE_SKIP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_RESUME_LOAD_GOODBYE_SKIP:()=>os" | R33 |
 | `CLAUDE_CODE_DISABLE_TRANSCRIPT_READ_AHEAD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_TRANSCRIPT_READ_AHEAD:()=>Ns" | R33 |
 | `CLAUDE_CODE_ENABLE_AWAY_SUMMARY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_AWAY_SUMMARY:()=>bs" | R30 |
 | `CLAUDE_CODE_ENABLE_REMOTE_RECAP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_REMOTE_RECAP:()=>zs" | R33 |
 | `CLAUDE_CODE_FORCE_SESSION_PERSISTENCE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE:()=>oD" | R29 |
+| `CLAUDE_CODE_PROJECT_DIR_NAME` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROJECT_DIR_NAME:()=>CU" | R42 |
+| `CLAUDE_CODE_PROJECTS_SESSION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROJECTS_SESSION:()=>sO" | R42 |
 | `CLAUDE_CODE_RELAUNCH_RESUME_HINT_FLAGS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_RESUME_HINT_FLAGS:()=>iU" | R15 |
 | `CLAUDE_CODE_RESUME_CACHE_WARM` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RESUME_CACHE_WARM:()=>Nx" | R34 |
 | `CLAUDE_CODE_RESUME_FILES_KEPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RESUME_FILES_KEPT:()=>zx" | R32 |
@@ -55,12 +56,16 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_RESUME_TOKEN_THRESHOLD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RESUME_TOKEN_THRESHOLD:()=>kN" | R31 |
 | `CLAUDE_CODE_RESUME_TOLERATES_CONTEXT_APPENDS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RESUME_TOLERATES_CONTEXT_APPENDS:()=>Jx" | R32 |
 | `CLAUDE_CODE_RESUME_TOLERATES_CONTEXT_SEEDS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RESUME_TOLERATES_CONTEXT_SEEDS:()=>$x" | R32 |
+| `CLAUDE_CODE_SESSION_ATTENDED` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SESSION_ATTENDED:()=>yC" | R42 |
 | `CLAUDE_CODE_SESSION_BEGAN_AS_COPY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SESSION_BEGAN_AS_COPY:()=>YU" | R33 |
+| `CLAUDE_CODE_SKIP_PROJECT_BACKFILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SKIP_PROJECT_BACKFILL:()=>dD" | R42 |
 | `CLAUDE_CODE_SKIP_PROMPT_HISTORY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SKIP_PROMPT_HISTORY:()=>fD" | R28 |
+| `CLAUDE_CODE_STARTER_SAVES_NOTHING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_STARTER_SAVES_NOTHING:()=>YC" | R42 |
 | `CLAUDE_CODE_TRANSCRIPT_LOCAL_GC` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TRANSCRIPT_LOCAL_GC:()=>hD" | R26 |
 | `CLAUDE_CODE_TRANSCRIPT_SLIM_TOOL_RESULTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TRANSCRIPT_SLIM_TOOL_RESULTS:()=>Mx" | R33 |
 | `CLAUDE_CODE_TRANSCRIPT_TAIL_LOAD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TRANSCRIPT_TAIL_LOAD:()=>ax" | R33 |
 | `CLAUDE_IMPORT_CONVERSATIONS` | env-var | chunk-gw03y702.js: "CLAUDE_IMPORT_CONVERSATIONS:()=>xO" | R37 |
+| `CLAUDE_SNIP` | env-var | chunk-gw03y702.js: "CLAUDE_SNIP:()=>zI" | R42 |
 | `ENABLE_SESSION_PERSISTENCE` | env-var | chunk-gw03y702.js: "ENABLE_SESSION_PERSISTENCE:()=>cA" | R41 |
 | `.last-cleanup` | other | chunk-a14k6j9k.js: "await Ge(pe(rt(),".last-cleanup"))" | R26 |
 | `[Tool call interrupted: the session ended before this call's result was recorded` | other | chunk-w02vvyx8.js: "rE="[Tool call interrupted: the session ended before this call's result was recorded" | R8 |
@@ -107,3 +112,4 @@ Not reached:
 - The second `/fork` descriptor, "Start a background agent with the full conversation", enabled when its condition holds, was not traced; it shares the item `/fork` (R21).
 - `--parent-session-id` (analytics correlation, registered on a teammate command) was left to F12.
 - `--session-tunnel` (an HTTP transport option that dials the session tunnel for tool calls, F11) and `--remote-control-session-name-prefix` (Remote Control Session names, F14) hold `session` and were left to their families.
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 6 rows here (6 `env-var`) under R42. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

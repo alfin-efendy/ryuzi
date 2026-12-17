@@ -1,6 +1,6 @@
 # Verification: F05 Turns and streaming
 
-The second agent's check of the draft (docs-restructure-parity-audit R10, AC4 of ticket 11), on 2026-12-18. It read only this folder, the reference `D:\Documents\repo\reference\claude-code-2.1.337\modules\` and the code at the start commit `224cef4e`, which already holds the root spec's D45 and D46 and the approved F01 spec. The checks were run again after the merges of the integration tips `655b7792` (F09) and `de214a67` (F02 and F04); the code the proofs cite did not change in them.
+The second agent's check of the draft (docs-restructure-parity-audit R10, AC4 of ticket 11), on 2026-12-18. It read only this folder, the `modules/` folder of the reference build 2.1.337 and the code at the start commit `224cef4e`, which already holds the root spec's D45 and D46 and the approved F01 spec. The checks were run again after the merges of the integration tips `655b7792` (F09) and `de214a67` (F02 and F04); the code the proofs cite did not change in them.
 
 ## Method
 

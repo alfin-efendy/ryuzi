@@ -1,6 +1,6 @@
 # Verification: F13 host handoff
 
-The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context and read only this folder, the reference (`D:\Documents\repo\reference\claude-code-2.1.337\modules\`, searched, never run) and the code of the repository, before it read the first author's report. It merged the integration tip first (the amended root spec with D45 and D46, and the approved F01 to F09 specs) and applied the run's ownership rules for the family verifiers and the orchestrator's ruling for this ticket.
+The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context and read only this folder, the reference (the `modules/` folder of the reference build 2.1.337, searched, never run) and the code of the repository, before it read the first author's report. It merged the integration tip first (the amended root spec with D45 and D46, and the approved F01 to F09 specs) and applied the run's ownership rules for the family verifiers and the orchestrator's ruling for this ticket.
 
 ## Method
 

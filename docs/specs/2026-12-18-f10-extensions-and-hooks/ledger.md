@@ -74,3 +74,5 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R68 | unmeasured | gap: managed settings are unmeasured (product-parity/D35), and Ryuzi reads none of these keys | f10-extensions-and-hooks/41 |
 | R72 | unmeasured | gap: the old ticket recorded no fixture; `/output-style` is a row of the command table only, and `outputStyle` and the style files are not read | f10-extensions-and-hooks/42 |
 | R73 | partial | `tests/tool_loop/agent.rs::custom_type; tests/tool_loop/agent.rs::file_exclusions; tests/tool_loop/agent.rs::malformed_star` gap: a plugin's agents are not offered (`tests/tool_loop/agent.rs::plugin_agents_are_no_types` pins the refusal), and the shell offers no agent type | f10-extensions-and-hooks/43 |
+| R75 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f10-extensions-and-hooks/16 |
+| R76 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f10-extensions-and-hooks/39 |

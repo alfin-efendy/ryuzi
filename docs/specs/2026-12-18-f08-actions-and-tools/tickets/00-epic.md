@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F08 Actions and tools into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:358c41a5dbfcf369fbc20079ee8d6bd59eeea0cf8aa4599bdca39483aef73f01"
+approved_digest: "sha256:8ac9fc06164e19893751da53e1cd6b819b03f664b0e748b6d7889551f065d50d"
 spec: docs/specs/2026-12-18-f08-actions-and-tools/spec.md
-spec_digest: "sha256:18add27199f70823a4f4005354948a7a9663f2d2164d43fe91ce211d9ea8a810"
+spec_digest: "sha256:160526de580f8ac87a39e5a53cc795e1b27f0b6ebde20c7e4718cecba853b58d"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f08-actions-and-t
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Bash's recorded limits: a default timeout of 120000 ms, a maximum of 600000 ms, and 30000 characters of output inline (`fixtures/authorization/bash-process-control-print.json`).
 

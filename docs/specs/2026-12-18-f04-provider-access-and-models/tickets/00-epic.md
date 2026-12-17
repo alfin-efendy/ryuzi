@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F04 Provider access and models into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:d98a8492a06e0fbc1558d492f01c15bfdf446a780c2de84dae26fac591f408a3"
+approved_digest: "sha256:624580915203ae939feb4282fac6f44aeca1316f1c8ec53f7f823ad30d385200"
 spec: docs/specs/2026-12-18-f04-provider-access-and-models/spec.md
-spec_digest: "sha256:389df5e32b998915ebd81819f407c0dcc300511bd25a44762ae0d2d752513151"
+spec_digest: "sha256:e7f283437ff9e3bcbdab51cbb337bfadceacae04c525b7c723bc6d278ac54f75"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53.
 - Live Provider proof uses a local Ollama server; a subscription Provider is checked only until login succeeds and one prompt gets a reply (ADR 0014, ADR 0017).
@@ -131,6 +131,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | R53 | 01 |
 | R54 | 29 |
 | R55 | 30 |
+| R57 | 06 |
 | SC1 | 01 |
 | SC2 | 01 |
 

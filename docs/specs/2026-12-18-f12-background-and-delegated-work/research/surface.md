@@ -13,6 +13,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `--agents-view-if-allowed` | option | chunk-ht86dyvc.js: "new wi("--agents-view-if-allowed")" | R42 |
 | `--bg / --background` | option | chunk-ht86dyvc.js: "new wi("--bg, --background","Start the session in the background" | R39 |
 | `--lead-verify-key` | option | chunk-ht86dyvc.js: "new wi("--lead-verify-key <time.key>"" | R63 |
+| `--messaging-socket-path` | option | chunk-ht86dyvc.js: "new wi("--messaging-socket-path <path>","Cross-session messaging server path: a Unix domain socket on Mac/Linu" | R20 |
 | `--parent-session-id` | option | chunk-ht86dyvc.js: "new wi("--parent-session-id <id>","Parent session ID for analytics correlation")" | R76 |
 | `--proactivity` | option | chunk-ht86dyvc.js: "new wi("--proactivity <level>",void 0)" | R75 |
 | `--team-name` | option | chunk-ht86dyvc.js: "new wi("--team-name <name>","Team name for teammate coordination")" | R63 |
@@ -47,8 +48,10 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `stop` | subcommand | chunk-sk23fbq3.js: "new ekt("stop").alias("kill").argument("<id>").description("Stop a background session." | R45 |
 | `/agents` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"agents",description:"(removed) Ask Claude to create/manage subagents" | R26 |
 | `/background` | slash-command | chunk-2r1tn8qs.js: "type:"local-jsx",name:"background",aliases:["bg"],description:"Send this session to the background" | R49 |
+| `/batch` | slash-command | chunk-q28p4etq.js: "name:"batch",menuDescription:"Plan a large change; background agents each open a PR",description:"Rese" | R78 |
 | `/daemon` | slash-command | chunk-dq0qkezy.js: "type:"local-jsx",name:"daemon",description:"Manage background services and routines"" | R51 |
 | `/list-agents` | slash-command | chunk-p24nzdnr.js: "type:"local",name:"list-agents",aliases:["peers"],description:"List subagents, teammates, and other Claude sessions" | R18 |
+| `/loop` | slash-command | chunk-0mvcjxqh.js: ""loop";let D=L(h,m);if(D!==null)return D;continue}}m=M}return a.on" | R74 |
 | `/stop` | slash-command | chunk-t1ea5qt1.js: "type:"local-jsx",name:"stop",description:"Stop this background session; transcript and worktree are kept"" | R50 |
 | `/subtask` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"subtask",description:"Send a subagent off with your full context" | R25 |
 | `/tasks` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"tasks",aliases:["bashes"],description:"View and manage this session's background work"" | R32 |
@@ -61,6 +64,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `disableWorkflows` | setting-key | chunk-w5hzhzjk.js: "disableWorkflows:()=>M().optional().describe("Disable the Workflows feature. Code Review on pull" | R67 |
 | `enableWorkflows` | setting-key | chunk-w5hzhzjk.js: "enableWorkflows:()=>M().optional().describe("Enable or disable the Workflows feature for this u" | R67 |
 | `isolatePeerMachines` | setting-key | chunk-w5hzhzjk.js: "isolatePeerMachines:()=>M().optional().describe("Require explicit approval before SendMessage can r" | R21 |
+| `processWrapper` | setting-key | chunk-w5hzhzjk.js: ",processWrapper:()=>n().optional().describe("Corporate launcher argv prefix for the background-agent superviso" | R40 |
 | `skipWorkflowUsageWarning` | setting-key | chunk-w5hzhzjk.js: "skipWorkflowUsageWarning:()=>M().optional().describe("@internal Whether the user has accepted the multi-" | R69 |
 | `taskOutputMaxChars` | setting-key | chunk-w5hzhzjk.js: "taskOutputMaxChars:()=>T().int().positive().optional(" | R76 |
 | `teammateMode` | setting-key | chunk-w5hzhzjk.js: "teammateMode:()=>B(mbr).optional().catch(void 0" | R62 |
@@ -101,8 +105,11 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_BG_STARTUP_WEDGE_MS` | env-var | chunk-gw03y702.js: "CLAUDE_BG_STARTUP_WEDGE_MS:()=>uN" | R76 |
 | `CLAUDE_BG_TCC_DISCLAIMED` | env-var | chunk-gw03y702.js: "CLAUDE_BG_TCC_DISCLAIMED:()=>Qc" | R76 |
 | `CLAUDE_BG_WORKSPACE_TRUSTED` | env-var | chunk-gw03y702.js: "CLAUDE_BG_WORKSPACE_TRUSTED:()=>zc" | R76 |
+| `CLAUDE_CLIENT_PRESENCE_FILE` | env-var | chunk-gw03y702.js: "CLAUDE_CLIENT_PRESENCE_FILE:()=>OR" | R76 |
 | `CLAUDE_CODE_AGENT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AGENT:()=>TR" | R76 |
 | `CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES:()=>cR" | R22 |
+| `CLAUDE_CODE_BASE_REF` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BASE_REF:()=>HR" | R65 |
+| `CLAUDE_CODE_BASE_REFS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BASE_REFS:()=>GR" | R65 |
 | `CLAUDE_CODE_BG_CLASSIFIER_MODEL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BG_CLASSIFIER_MODEL:()=>HP" | R55 |
 | `CLAUDE_CODE_BG_TASKS_REPORT_RUNNING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BG_TASKS_REPORT_RUNNING:()=>nr" | R34 |
 | `CLAUDE_CODE_COORDINATOR_EXTRA_TOOLS` | env-var | chunk-cny1t91e.js: "process.env.CLAUDE_CODE_COORDINATOR_EXTRA_TOOLS" | R65 |
@@ -120,6 +127,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS:()=>ie" | R10 |
 | `CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND:()=>Qr" | R36 |
 | `CLAUDE_CODE_DISABLE_MCP_TASKS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MCP_TASKS:()=>$r" | R36 |
+| `CLAUDE_CODE_DISABLE_NESTED_CHAIN_IDLE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_NESTED_CHAIN_IDLE:()=>ge" | R76 |
+| `CLAUDE_CODE_DISABLE_NESTED_SESSION_ID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_NESTED_SESSION_ID:()=>gC" | R76 |
 | `CLAUDE_CODE_DISABLE_PROACTIVITY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_PROACTIVITY:()=>Qe" | R75 |
 | `CLAUDE_CODE_DISABLE_QUIET_BACKGROUND_WAIT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_QUIET_BACKGROUND_WAIT:()=>$R" | R34 |
 | `CLAUDE_CODE_DISABLE_SUBAGENT_HANDBACK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_SUBAGENT_HANDBACK:()=>kC" | R17 |
@@ -129,12 +138,18 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS:()=>ZC" | R62 |
 | `CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS:()=>JC" | R64 |
 | `CLAUDE_CODE_FORK_SUBAGENT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORK_SUBAGENT:()=>QC" | R11 |
+| `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT:()=>sD" | R76 |
+| `CLAUDE_CODE_HARBOR_KITE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HARBOR_KITE:()=>en" | R76 |
+| `CLAUDE_CODE_HARBOR_KITE_PACING_OFF` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HARBOR_KITE_PACING_OFF:()=>sn" | R76 |
+| `CLAUDE_CODE_HOLD_REPORT_PARK_AT_INIT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HOLD_REPORT_PARK_AT_INIT:()=>sN" | R76 |
 | `CLAUDE_CODE_LAZY_WORKTREE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_LAZY_WORKTREE:()=>Ax" | R56 |
 | `CLAUDE_CODE_LOOP_KEEPALIVE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_LOOP_KEEPALIVE:()=>sx" | R74 |
 | `CLAUDE_CODE_LOOP_PERSISTENT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_LOOP_PERSISTENT:()=>nx" | R74 |
 | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS:()=>KN" | R23 |
 | `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH:()=>WN" | R6 |
 | `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS:()=>Kl" | R36 |
+| `CLAUDE_CODE_MESSAGING_TOKEN` | env-var | chunk-nve6b5rm.js: ".stringify({type:'auth',token:process.env.CLAUDE_CODE_MESSAGING_TOKEN})+'\\n'+JSON.stringify({type:'user',mes" | R76 |
+| `CLAUDE_CODE_OWNER_TYPING_WAKE_AT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OWNER_TYPING_WAKE_AT:()=>eO" | R76 |
 | `CLAUDE_CODE_PARKED_RUN_BEFORE_CLEAR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PARKED_RUN_BEFORE_CLEAR:()=>rN" | R76 |
 | `CLAUDE_CODE_PARKED_STOP_RETIRES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PARKED_STOP_RETIRES:()=>EN" | R76 |
 | `CLAUDE_CODE_POLL_EVENT_DECLARATIONS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_POLL_EVENT_DECLARATIONS:()=>ND" | R35 |
@@ -142,11 +157,17 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:()=>Oa" | R33 |
 | `CLAUDE_CODE_PROACTIVE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROACTIVE:()=>MD" | R75 |
 | `CLAUDE_CODE_QUEUED_NOTIFICATIONS_BY_POLL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_QUEUED_NOTIFICATIONS_BY_POLL:()=>lD" | R35 |
+| `CLAUDE_CODE_RELAUNCH_FOLDERS_LEFT_OUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_FOLDERS_LEFT_OUT:()=>IU" | R76 |
+| `CLAUDE_CODE_RELAUNCH_HOME_TRUST` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_HOME_TRUST:()=>LU" | R76 |
 | `CLAUDE_CODE_RELAUNCH_PROACTIVITY_BASELINE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_PROACTIVITY_BASELINE:()=>cU" | R76 |
 | `CLAUDE_CODE_RELAUNCH_PROACTIVITY_DECIDED` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_PROACTIVITY_DECIDED:()=>RU" | R76 |
 | `CLAUDE_CODE_RELAUNCH_PROACTIVITY_EVER_ON` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_PROACTIVITY_EVER_ON:()=>pU" | R76 |
 | `CLAUDE_CODE_RELAUNCH_PROACTIVITY_LEVEL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_PROACTIVITY_LEVEL:()=>UU" | R76 |
+| `CLAUDE_CODE_RELAUNCH_SEAT_LAUNCH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_SEAT_LAUNCH:()=>xU" | R76 |
+| `CLAUDE_CODE_REPO_CHECKOUTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REPO_CHECKOUTS:()=>mU" | R65 |
 | `CLAUDE_CODE_SESSION_KIND` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SESSION_KIND:()=>VU" | R76 |
+| `CLAUDE_CODE_SESSION_LOG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SESSION_LOG:()=>K_" | R76 |
+| `CLAUDE_CODE_SESSION_NAME` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SESSION_NAME:()=>wU" | R76 |
 | `CLAUDE_CODE_SPAWN_TIMESTAMP_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SPAWN_TIMESTAMP_MS:()=>JN" | R76 |
 | `CLAUDE_CODE_SPAWNED_BY_SERVER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SPAWNED_BY_SERVER:()=>_i" | R76 |
 | `CLAUDE_CODE_SUBAGENT_CONFIG_WARNING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SUBAGENT_CONFIG_WARNING:()=>Un" | R24 |
@@ -155,20 +176,30 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_SUBAGENT_MODEL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SUBAGENT_MODEL:()=>PP" | R12 |
 | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SUBAGENT_MODEL_FORCE:()=>aP" | R12 |
 | `CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS:()=>BP" | R12 |
+| `CLAUDE_CODE_SUPERVISED` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SUPERVISED:()=>vx" | R76 |
 | `CLAUDE_CODE_TASK_LIST_ID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TASK_LIST_ID:()=>nI" | R37 |
 | `CLAUDE_CODE_TEAM_TEARDOWN_PARK_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TEAM_TEARDOWN_PARK_TIMEOUT_MS:()=>el" | R62 |
 | `CLAUDE_CODE_TMUX_PREFIX` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TMUX_PREFIX:()=>DI" | R53 |
 | `CLAUDE_CODE_TMUX_PREFIX_CONFLICTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TMUX_PREFIX_CONFLICTS:()=>DN" | R53 |
 | `CLAUDE_CODE_TMUX_SESSION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TMUX_SESSION:()=>OI" | R53 |
+| `CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR:()=>Po" | R76 |
 | `CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS:()=>GO" | R66 |
 | `CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS:()=>HO" | R66 |
 | `CLAUDE_CODE_WORKFLOW_SIZE_WARNING_AGENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_AGENTS:()=>uO" | R68 |
 | `CLAUDE_CODE_WORKFLOW_SIZE_WARNING_TOKENS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WORKFLOW_SIZE_WARNING_TOKENS:()=>bO" | R68 |
 | `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL:()=>uP" | R66 |
 | `CLAUDE_CODE_WORKFLOWS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WORKFLOWS:()=>Bs" | R67 |
+| `CLAUDE_DISABLE_ADOPT` | env-var | chunk-gw03y702.js: "CLAUDE_DISABLE_ADOPT:()=>iO" | R76 |
 | `CLAUDE_INTERNAL_ASSISTANT_TEAM_NAME` | env-var | chunk-gw03y702.js: "CLAUDE_INTERNAL_ASSISTANT_TEAM_NAME:()=>dI" | R76 |
 | `CLAUDE_INTERNAL_SESSION_TASK_LIST_ID` | env-var | chunk-gw03y702.js: "CLAUDE_INTERNAL_SESSION_TASK_LIST_ID:()=>KI" | R76 |
 | `CLAUDE_JOB_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_JOB_DIR:()=>WI" | R76 |
+| `CLAUDE_PTY_HEARTBEAT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_PTY_HEARTBEAT_MS:()=>Ll" | R76 |
+| `CLAUDE_PTY_HOST_EXEC` | env-var | chunk-gw03y702.js: "CLAUDE_PTY_HOST_EXEC:()=>yI" | R76 |
+| `CLAUDE_PTY_HOST_NO_STABLE_PATH` | env-var | chunk-gw03y702.js: "CLAUDE_PTY_HOST_NO_STABLE_PATH:()=>vI" | R76 |
+| `CLAUDE_PTY_ORPHAN_CHECK_MS` | env-var | chunk-gw03y702.js: "CLAUDE_PTY_ORPHAN_CHECK_MS:()=>Tl" | R76 |
+| `CLAUDE_PTY_RECORD` | env-var | chunk-gw03y702.js: "CLAUDE_PTY_RECORD:()=>W_" | R76 |
+| `CLAUDE_RELAUNCH_SESSION_ADD_DIRS` | env-var | chunk-gw03y702.js: "CLAUDE_RELAUNCH_SESSION_ADD_DIRS:()=>VI" | R76 |
+| `CLAUDE_STAGE_FILE_ROOT` | env-var | chunk-gw03y702.js: "CLAUDE_STAGE_FILE_ROOT:()=>Ei" | R65 |
 | `CLAUDE_WORKFLOW_NAME_ONLY` | env-var | chunk-gw03y702.js: "CLAUDE_WORKFLOW_NAME_ONLY:()=>BO" | R72 |
 | `ENABLE_SESSION_BACKGROUNDING` | env-var | chunk-gw03y702.js: "ENABLE_SESSION_BACKGROUNDING:()=>TA" | R76 |
 | `TMUX_PANE` | env-var | chunk-gw03y702.js: "TMUX_PANE:()=>bT" | R62 |
@@ -299,7 +330,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 ## Completeness
 
-Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modules\`, with the commands of the root spec; every count equals the root spec's count of the same day:
+Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, with the commands of the root spec; every count equals the root spec's count of the same day:
 
 - `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` lines over the five option files. F12 takes 15 root options of `chunk-ht86dyvc.js` (sub-agents, teammates, background Sessions, worktrees, tmux, proactivity), the 19 options of `agents` and `respawn --all`. The options of `rm` are written in its usage line, not registered, and are listed as `other` items. `--forward-subagent-text` stays F01's, `--task-budget` F05's, the `--append-subagent-system-prompt` options F07's, and `--plan-mode-required`, a teammate option whose effect is plan mode, F08's (f08/R28).
 - `subcommand`: 77 `.command(` lines and the `new ekt(` lines of `chunk-sk23fbq3.js`. F12 takes `agents`, `attach`, `logs`, `stop` (alias `kill`), `respawn` and `rm`.
@@ -320,3 +351,4 @@ Not reached:
 - The env-var names that the filter of spec D11 did not select were not read one by one. A name whose effect is F12's but whose name does not show it is left to the family that reads it.
 - The front-matter keys of agent files (`tools`, `disallowedTools`, `model` and the others) were not listed: they are F10's contributions, and R13 cites `disallowedTools` only as evidence.
 - The keys of the Agent tool's output and of the task records were not listed one by one; the fixtures under `fixtures/background/` record them where they are measured.
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 31 rows here (1 `option`, 2 `slash-command`, 1 `setting-key`, 27 `env-var`) under R20, R40, R65, R74, R76, R78. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

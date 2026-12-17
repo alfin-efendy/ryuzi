@@ -1,6 +1,6 @@
 # Verification: F07 Context and memory
 
-The second agent's check of [spec.md](../spec.md), its [ledger](../ledger.md) and the [surface list](surface.md) (R10 of the docs-restructure-parity-audit spec), done on 2026-12-18 with a fresh context. The check read the family folder, the reference's modules under `D:\Documents\repo\reference\claude-code-2.1.337\modules\`, the fixtures and the code, and read the first author's notes only after its own pass. The reference binary was not run.
+The second agent's check of [spec.md](../spec.md), its [ledger](../ledger.md) and the [surface list](surface.md) (R10 of the docs-restructure-parity-audit spec), done on 2026-12-18 with a fresh context. The check read the family folder, the `modules/` folder of the reference build 2.1.337, the fixtures and the code, and read the first author's notes only after its own pass. The reference binary was not run.
 
 ## Method
 

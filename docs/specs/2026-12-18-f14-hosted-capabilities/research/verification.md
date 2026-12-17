@@ -1,6 +1,6 @@
 # Verification: F14 Hosted capabilities
 
-The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context and read only this folder, the reference (`D:\Documents\repo\reference\claude-code-2.1.337\modules\`, searched, never run) and the code of the repository. It merged the integration tip first, which holds the amended root spec (product-parity/D45, D46) and the approved families F01 to F09, and applied the run's ownership rules of 2026-12-18 and the owners named for the items listed by two families.
+The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context and read only this folder, the reference (the `modules/` folder of the reference build 2.1.337, searched, never run) and the code of the repository. It merged the integration tip first, which holds the amended root spec (product-parity/D45, D46) and the approved families F01 to F09, and applied the run's ownership rules of 2026-12-18 and the owners named for the items listed by two families.
 
 ## Method
 

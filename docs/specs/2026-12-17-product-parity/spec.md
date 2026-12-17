@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-17
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:d9e5068a49f09aab7ee49ee7a98ae1cc4c9e8ac5322b4a505a53f8d0357dde7e"
+approved_digest: "sha256:c45e1f9bea68db6e16782bb706ec11bfe633085ed9ed508d4081626dbe50821a"
 language: id
 published: []
 tickets: ""
@@ -109,7 +109,7 @@ Every other open behaviour decision of the delivery map is answered by D3: it is
 - A repository path is a text in backticks, or a Markdown link target, that starts with a top-level entry of the repository. The top-level entries are those `git ls-files` lists, such as `src/`, `tests/`, `fixtures/`, `docs/`, `tools/` or `Cargo.toml`. A text holding `<`, `*` or `...` is not a path. A relative link target is resolved from its file's folder, and an anchor after `#` is not checked.
 - Old-id pattern for the check: `\b(C(0[1-9]|1[0-5])|P(0[1-9]|[1-5][0-9]|60))\b`, case-sensitive.
 - Old documentation paths for the check: the three texts that R17 of the docs-restructure-parity-audit spec lists (the old ticket archive, the old plans folder under `docs/` and the old agents folder under `docs/`), each with its trailing `/`. Check 6 reports a line when it holds one of the three texts as written, or one of them with every `/` replaced by `\`, case-sensitive; and when a Markdown link target or a backticked relative path of the line, resolved from its file's folder against the repository root (a leading `./` or `../` is resolved, an anchor after `#` is cut), starts with one of the three texts. The three texts are the only match texts: a bare folder name without the `/` is not an old path. The word "plans" where it means plan mode is never an old path.
-- The reference: `D:\Documents\repo\reference\claude-code-2.1.337\`, with its extracted modules in `modules\` and its evidence folders in `evidence\`. The reference binary is never run by the extraction method.
+- The reference: the reference build 2.1.337, outside the repository, with its extracted modules in `modules\` and its evidence folders in `evidence\`. The reference binary is never run by the extraction method.
 - Verification sample: at least 20 rows per family, or all rows when there are fewer.
 - A family spec is approved through `spec.mjs approve` only, after the owner's yes to that file.
 
@@ -266,7 +266,7 @@ Each family's surface list comes from these searches over the reference's module
 
 How to search:
 
-- Search `D:\Documents\repo\reference\claude-code-2.1.337\modules\` with `rg -o` and a bounded pattern, such as `.{0,80}needle.{0,80}`. Minified lines can be megabytes long, so a whole line is never printed. Use `rg -c` or `rg -l` first, then narrow.
+- Search the `modules/` folder of the reference build 2.1.337 with `rg -o` and a bounded pattern, such as `.{0,80}needle.{0,80}`. Minified lines can be megabytes long, so a whole line is never printed. Use `rg -c` or `rg -l` first, then narrow.
 - For each hit, keep the chunk file name and a quote of at most 15 words, in the reference evidence form of Constraints.
 - Find definitions, not every use: an option table, a descriptor, a schema, a name list.
 - Place each item in a family by the ownership rules under "The families", and give it the requirement that owns it.
@@ -274,7 +274,7 @@ How to search:
 The searches, one per kind, are the commands below. Run them in Git Bash from the `modules` folder of the reference. Each prints the lines that the count rule counts. The counts are those of a run on 2026-12-18; a new run is compared against them, and a difference is reported, not hidden.
 
 ```bash
-cd 'D:/Documents/repo/reference/claude-code-2.1.337/modules'
+cd "$REFERENCE/modules"   # REFERENCE: the folder of the reference build 2.1.337
 OPT="chunk-ht86dyvc.js chunk-sk23fbq3.js chunk-4nc4k4gj.js chunk-vvyf5z0n.js chunk-gj0z18zb.js"
 
 # option: distinct registrations (visible and hidden); then the two option classes
@@ -333,6 +333,8 @@ Three kinds are read, not searched, and a family spec records the files it read 
 - A slash-command descriptor whose `name` follows other fields is found by reading the files that `rg -l 'type:"(local|local-jsx|prompt)"' .` lists; it is not in the count above.
 
 The completeness statement of each surface list names the searches that were run with their counts, and what was not reached. A search with no hit for the family is named too.
+
+A name that the searches print, or that a family's boundary notes name, and that is no product item (a variable of the operating system, the shell, another program, a bundled library or the reference's own tests, or a false hit of a search) is listed once, with its reason, in the table of [research/not-product-items.md](research/not-product-items.md), and in no surface list (D47). Message subtypes are also searched in their schema form, `type:x("<type>"),subtype:x("<subtype>")`, which the search above does not print.
 
 ### Product rules
 
@@ -705,6 +707,7 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D44 | The `.gitignore` line for the local ticket archive stays until ticket 44 of the docs-restructure-parity-audit plan deletes the folder, and has an allowlist row | row and line stay; remove the line at ticket 43 | row and line stay | agent's call |
 | D45 | A subcommand's option is written `<subcommand path> <flag>` (for example `mcp serve --debug`), and a root option keeps the bare flag, so that a subcommand's option never collides with a root option of the same flag in another family's surface list | path and flag; the bare flag for every option | path and flag | agent's call |
 | D46 | An item that the reference registers but disables (such as `/version`, with `isEnabled:()=>!1`) is `not-copied: not applicable` under D23, because no user or script can reach it | not-copied under D23; `in` | not-copied under D23 | agent's call |
+| D47 | A searched name that is no product item is listed once, with its reason, in the root table `research/not-product-items.md`; a root option goes to the family of its effect even where a family ruling gave it to F01 (the final review of the docs-restructure-parity-audit plan) | one root table; a row in each family; left out | one root table | agent's call |
 
 ## Left to the builder
 
@@ -729,5 +732,5 @@ None.
 - ADRs: [the parity contract](../../adr/0001-parity-contract.md), [providers and subscription login](../../adr/0014-providers-and-subscription-login.md), [live proof against a local Ollama server](../../adr/0017-live-proof-against-a-local-ollama-server.md), [AGENTS.md where the reference reads CLAUDE.md](../../adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md), [clearing a ticket on its own prerequisites](../../adr/0029-clear-a-ticket-on-its-own-prerequisites.md)
 - Domain terms: [GLOSSARY.md](../../../GLOSSARY.md)
 - Comparison terminal harness: [conpty-capture](../../../tools/conpty-capture/README.md)
-- Spec format: `C:\Users\alfin\agent-plugins-main\plugins\dev\skills\brainstorming\references\spec-format.md`
-- Decision record rules: `C:\Users\alfin\agent-plugins-main\plugins\dev\skills\brainstorming\references\decision-records.md`
+- Spec format: `references/spec-format.md` of the `brainstorming` skill
+- Decision record rules: `references/decision-records.md` of the `brainstorming` skill

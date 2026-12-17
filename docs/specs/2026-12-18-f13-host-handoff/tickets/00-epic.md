@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F13 host handoff into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:85d3449930b109bb95f304278565e4d184bb791a9dc1241df0a9a41c0b9944c4"
+approved_digest: "sha256:7c15dc8eb2828569e79dd22ecfb76ea6f56778eb5faed2483a1f2c5e6a6c156d"
 spec: docs/specs/2026-12-18-f13-host-handoff/spec.md
-spec_digest: "sha256:ff623075ec501222a3ce5072988bba283871a673b85083eae19b0347836632e8"
+spec_digest: "sha256:02a3e8bde9aaa97a397a22e69b45387f1887b27d224aee860aa8e6ae7f263b98"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f13-host-handoff 
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is all 15 requirement rows and surface rows up to at least 20 rows in all (product-parity Constraints; the orchestrator's ruling for ticket 19).
 - The first release is the terminal program on Windows (product-parity/D7). Local terminal and clipboard integration is in it, whole (product-parity/D9). Handing a Session to an editor or desktop host is deferred to Ryuzi's own hosts (product-parity/D17), and its measurements stay open for them (product-parity/D18).
 - Identity: Ryuzi never registers the reference's protocol scheme, installs the reference's editor extension or opens the vendor's desktop app (product-parity/D1, ADR 0001).
@@ -71,6 +71,8 @@ The open work of the family, cut from its approved spec. Spec: f13-host-handoff 
 | R13 | 08 |
 | R14 | 08 |
 | R15 | 08 |
+| R16 | 08 |
+| R17 | 08 |
 | SC1 | 01 |
 | SC2 | 01 |
 

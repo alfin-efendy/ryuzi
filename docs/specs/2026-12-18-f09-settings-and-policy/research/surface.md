@@ -48,15 +48,19 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `strictPluginOnlyCustomization` | setting-key | chunk-w5hzhzjk.js: ",strictPluginOnlyCustomization:()=>Zi().optional().catch(void 0).describe('When set in" | R30 |
 | `wslInheritsWindowsSettings` | setting-key | chunk-w5hzhzjk.js: ",wslInheritsWindowsSettings:()=>M().optional().describe("When set to true in either" | R32 |
 | `CLAUDE_CODE_CONFIG_LOCK_WAIT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CONFIG_LOCK_WAIT_MS:()=>Up" | R35 |
+| `CLAUDE_CODE_CONFIG_PROBE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CONFIG_PROBE:()=>Rp" | R48 |
+| `CLAUDE_CODE_CONFIG_WATCH_EVENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CONFIG_WATCH_EVENTS:()=>pp" | R48 |
 | `CLAUDE_CODE_DISABLE_ADMIN_ENV_UNION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ADMIN_ENV_UNION:()=>fr" | R28 |
-| `CLAUDE_CODE_HIDE_SETTINGS_HINT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HIDE_SETTINGS_HINT:()=>up" | R21 |
+| `CLAUDE_CODE_DISABLE_STARTUP_WORK_GATE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_STARTUP_WORK_GATE:()=>Us" | R48 |
 | `CLAUDE_CODE_IGNORE_PERSISTED_TRUST` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_IGNORE_PERSISTED_TRUST:()=>ap" | R40 |
+| `CLAUDE_CODE_JIT_POLICY_AFTER_STARTUP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_JIT_POLICY_AFTER_STARTUP:()=>bx" | R48 |
 | `CLAUDE_CODE_MANAGED_CONFIG_PREFETCH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MANAGED_CONFIG_PREFETCH:()=>fC" | R31 |
 | `CLAUDE_CODE_MANAGED_SETTINGS_PATH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MANAGED_SETTINGS_PATH:()=>Zp" | R27 |
 | `CLAUDE_CODE_REMOTE_SETTINGS_PATH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REMOTE_SETTINGS_PATH:()=>GU" | R31 |
 | `CLAUDE_CODE_REMOTE_SETTINGS_POLL_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REMOTE_SETTINGS_POLL_MS:()=>hN" | R31 |
 | `CLAUDE_CODE_RESTRICTED` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RESTRICTED:()=>ix" | R8 |
 | `CLAUDE_CODE_SAFE_MODE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SAFE_MODE:()=>Fx" | R7 |
+| `CLAUDE_CODE_STOP_ON_UNUSABLE_PROFILE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_STOP_ON_UNUSABLE_PROFILE:()=>bA" | R48 |
 | `CLAUDE_CONFIG_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_CONFIG_DIR:()=>uI" | R2 |
 | `".config","git","ignore"` | other | chunk-3ttvc3vm.js: "return ct(rn(),".config","git","ignore")}async function" | R14 |
 | `Adding a new directory:` | other | chunk-wzsfm6gq.js: "r?"Adding a new directory:":"Moving to a" | R43 |
@@ -83,7 +87,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 ## Completeness
 
-Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modules\`, with the commands of the root spec; every count equals the root spec's count of the same day:
+Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, with the commands of the root spec; every count equals the root spec's count of the same day:
 
 - `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` lines over the five option files. F09 takes the 11 root options that choose settings sources, managed settings, permission rules, trust or working directories (spec D4), and the three options of its two subcommands. `--permission-mode` and the options that skip permission checks are F08's; `--bare` is F10's (spec D4).
 - `subcommand`: 77 `.command(` lines. F09 takes the hidden `workspace-trust` and `edit-permission-rules` (R41). `auto-mode` and its subcommands are F08's.
@@ -103,3 +107,4 @@ Not reached:
 - `CLAUDE_CODE_MOCK_REMOTE_SETTINGS` is not in the registry and was found only by name; it belongs to the withdrawn remote settings of R31 and is not listed.
 - The members of managed-only keys nested below the top level of the schema (for example the members of `policyHelper`) were not listed one by one.
 - The `/config` list's entries were not listed one by one; each entry's setting key is owned by the family of its behaviour.
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 5 rows here (5 `env-var`) under R48. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

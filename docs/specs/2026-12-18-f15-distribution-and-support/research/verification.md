@@ -1,6 +1,6 @@
 # Verification: F15 Distribution and support
 
-The second agent's check of the draft (docs-restructure-parity-audit R10, AC4 of ticket 21), on 2026-12-18. It read this folder, the reference `D:\Documents\repo\reference\claude-code-2.1.337\modules\` and the code, after merging the integration tip `f1577035`, which holds the root spec's D45 and D46. It then read the first implementer's report and checked the rows it named as weakest (its rulings on the small form of the diagnosis command, `import`, `/feedback` and `/bug`, `/restart` and the version limits) first.
+The second agent's check of the draft (docs-restructure-parity-audit R10, AC4 of ticket 21), on 2026-12-18. It read this folder, the `modules/` folder of the reference build 2.1.337 and the code, after merging the integration tip `f1577035`, which holds the root spec's D45 and D46. It then read the first implementer's report and checked the rows it named as weakest (its rulings on the small form of the diagnosis command, `import`, `/feedback` and `/bug`, `/restart` and the version limits) first.
 
 ## Method
 

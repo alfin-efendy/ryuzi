@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F06 Sessions and history into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:36005c35d83d9b127f5ce73f730986d01e9c1e08494e918323f840eb40045e0e"
+approved_digest: "sha256:f4263da69f4e628288a44d09cb2b2c5cb84c36510905c4c42ece39f8b1d7b5f8"
 spec: docs/specs/2026-12-18-f06-sessions-and-history/spec.md
-spec_digest: "sha256:d58b3f7197865ca2d643eed07fc97e78094ecc065ce90a8072dd1b39e5c01b25"
+spec_digest: "sha256:72fb6d0d0035e71dab5e21bfb85dbc9369e3109cbec3af66c82989bd7521ed32"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Ryuzi keeps its own journal and does not copy the reference's record format, except a fork's ancestry (ADR 0010, ADR 0027). The record lists of the fixtures under `fixtures/sessions/` are the reference for what a Session holds and how it is chained.
 

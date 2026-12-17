@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F05 Turns and streaming into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:b3d489d586e11c39ac6be64186893a9c740fff15afe182427ad73ffb04ee17f9"
+approved_digest: "sha256:f4c9c3d7858c2035b75167b56901fdfa7a992b84b41d2876f3bf28421d658be1"
 spec: docs/specs/2026-12-18-f05-turns-and-streaming/spec.md
-spec_digest: "sha256:bf7b85449c8c80d05574f76b892c9b55546ac817c69e4bb58b5499aba1601a7d"
+spec_digest: "sha256:95e0407241f29d0c0d5e53332cf79ca89360624082b82723cc112bdee61ec966"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The backoff rule: min(500·2^(n−1), 32000) ms plus 0–25 %, at most 10 retries (`fixtures/print/retry-before-stream.json`, ADR 0009).
 - Every retry and every fallback request goes to the Turn's destination or to the fallback Model the user named; nothing reroutes to another Provider (ADR 0001, ADR 0009).
@@ -43,7 +43,6 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 |---|---|---|---|---|---|---|
 | 1 | 01 Delivered before this plan | task | none | XS | low | review |
 | 1 | 02 The spinner row and the completion row match their fixtures and showTurnDuration | story | none | M | low | review |
-| 1 | 03 Thinking options choose what a request asks for | story | none | M | medium | review |
 | 1 | 04 Thinking display options choose how thinking content appears | story | none | S | low | review |
 | 1 | 05 CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING sets how tool input streams | story | none | S | low | review |
 | 1 | 06 The no-visible-output and output-limit follow-ups match their fixtures | story | none | M | low | review |
@@ -63,14 +62,13 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 | 1 | 22 The silent-turn reminder follows the recorded count and variables | story | none | S | low | review |
 | 1 | 24 The max-turns stream and CLAUDE_CODE_MAX_TURNS match the reference | story | none | S | low | review |
 | 1 | 25 --task-budget sends the API-side task budget | story | none | S | low | review |
-| 1 | 26 Prompt cache marks and lifetimes follow promptCacheTtl and the caching variables | story | none | M | medium | review |
 | 1 | 27 Prompt suggestions follow --prompt-suggestions and its setting | story | none | M | medium | review |
 | 1 | 28 /goal sets a goal that is checked before a Turn stops | story | none | M | medium | review |
 | 2 | 07 Stream endings around message_delta match their fixtures | story | 02 | M | low | review |
 | 2 | 20 The retry variables and the retry watchdog set the retries and the waits | story | 16 | M | medium | review |
 | 2 | 23 The fallback Model and refused replies match the reference | story | 16 | M | medium | review |
 
-2 waves; at most 25 tickets to build at the same time.
+2 waves; at most 23 tickets to build at the same time.
 
 ## Coverage
 
@@ -79,7 +77,6 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 | R1 | 01 |
 | R2 | 02 |
 | R3 | 01 |
-| R4 | 03 |
 | R5 | 04 |
 | R6 | 05 |
 | R7 | 06 |
@@ -116,7 +113,6 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 | R38 | 24 |
 | R39 | 01 |
 | R40 | 25 |
-| R41 | 26 |
 | R42 | 27 |
 | R43 | 28 |
 | SC1 | 01 |

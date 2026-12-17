@@ -86,7 +86,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 ## Completeness
 
-Searched on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modules\`, with the commands of the root spec. After the verification's changes the searches were run again (see [verification.md](verification.md), "Rerun of the searches"): every count below equals the root spec's count of 2026-12-18.
+Searched on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, with the commands of the root spec. After the verification's changes the searches were run again (see [verification.md](verification.md), "Rerun of the searches"): every count below equals the root spec's count of 2026-12-18.
 
 - `option`: 124 registrations and 121 option-class lines. F15 takes no root option. It takes the options of its subcommands: `install --force`, `import --dry-run` and `import --yes`, and the four options that one function of `chunk-sk23fbq3.js` registers on both `purge` and its hidden old name `project purge` (11 rows).
 - `subcommand`: 77 registrations. F15 takes `doctor`, `install [target]`, `update` (alias `upgrade`), `import`, `purge [path]`, `project` and `project purge`. The `install` and `uninstall` of `sandbox` are F08's, the `install <plugin>`, `uninstall <plugin>`, `update <plugin>` and `update [name]` of `plugin` are F10's, and `import-conversations` is F06's.

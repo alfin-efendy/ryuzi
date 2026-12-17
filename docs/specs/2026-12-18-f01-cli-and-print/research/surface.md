@@ -61,6 +61,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `system/feedback_draft_queued` | message-subtype | chunk-706v46py.js: "type:"system",subtype:"feedback_draft_queued"" | R39 |
 | `system/file_attachments_missing` | message-subtype | chunk-f1eyh2mj.js: "type:"system",subtype:"file_attachments_missing"" | R35 |
 | `system/file_snapshot` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"file_snapshot"" | R35 |
+| `system/files_persisted` | message-subtype | chunk-ct0ywn12.js: "type:x("system"),subtype:x("files_persisted")" | R37 |
 | `system/hook_progress` | message-subtype | chunk-56csbrsp.js: "type:"system",subtype:"hook_progress"" | R26 |
 | `system/hook_response` | message-subtype | chunk-56csbrsp.js: "type:"system",subtype:"hook_response"" | R26 |
 | `system/hook_started` | message-subtype | chunk-56csbrsp.js: "type:"system",subtype:"hook_started"" | R26 |
@@ -70,6 +71,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `system/instruction_size_warning` | message-subtype | chunk-hmb9b88s.js: "type:"system",subtype:"instruction_size_warning"" | R35 |
 | `system/late_allow_not_run` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"late_allow_not_run"" | R33 |
 | `system/local_command` | message-subtype | chunk-2sj6tf57.js: "type:"system",subtype:"local_command"" | R37 |
+| `system/local_command_output` | message-subtype | chunk-ct0ywn12.js: "type:x("system"),subtype:x("local_command_output")" | R37 |
 | `system/memory_recall` | message-subtype | chunk-nnhbb6n2.js: "type:"system",subtype:"memory_recall"" | R35 |
 | `system/memory_saved` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"memory_saved"" | R35 |
 | `system/mirror_error` | message-subtype | chunk-reem340j.js: "type:"system",subtype:"mirror_error"" | R39 |
@@ -98,11 +100,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `system/status` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"status"" | R31 |
 | `system/stop_hook_summary` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"stop_hook_summary"" | R26 |
 | `system/subagent_file_changes` | message-subtype | chunk-apeq4vjx.js: "type:"system",subtype:"subagent_file_changes"" | R32 |
+| `system/task_list_statuses` | message-subtype | chunk-ct0ywn12.js: "type:x("system"),subtype:x("task_list_statuses")" | R38 |
 | `system/task_notification` | message-subtype | chunk-7grrcnna.js: "type:"system",subtype:"task_notification"" | R32 |
 | `system/task_progress` | message-subtype | chunk-hh90ry20.js: "type:"system",subtype:"task_progress"" | R32 |
 | `system/task_started` | message-subtype | chunk-s8tbmrxs.js: "type:"system",subtype:"task_started"" | R32 |
 | `system/task_summary` | message-subtype | chunk-3c7cc3zk.js: "type:"system",subtype:"task_summary"" | R32 |
 | `system/task_updated` | message-subtype | chunk-4zpg8dzx.js: "type:"system",subtype:"task_updated"" | R32 |
+| `system/thinking` | message-subtype | chunk-ct0ywn12.js: "type:x("system"),subtype:x("thinking")" | R36 |
 | `system/thinking_tokens` | message-subtype | chunk-7efwbsvy.js: "type:"system",subtype:"thinking_tokens"" | R30 |
 | `system/tool_host_result` | message-subtype | chunk-zm3v3y1y.js: "type:"system",subtype:"tool_host_result"" | R38 |
 | `system/turn_began_before_init` | message-subtype | chunk-2nx44caz.js: "type:"system",subtype:"turn_began_before_init"" | R36 |
@@ -121,6 +125,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `system/ui_scroll` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_scroll"" | R38 |
 | `system/ui_status` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_status"" | R38 |
 | `system/ui_toast` | message-subtype | chunk-jweyq8hm.js: "type:"system",subtype:"ui_toast"" | R38 |
+| `system/upgrade_relay_marker` | message-subtype | chunk-9p64a4yc.js: "relay_marker:u({type:x("system"),subtype:x("upgrade_relay_marker"),uuid:n(),content:n()})" | R39 |
 | `system/vcs_state_changed` | message-subtype | chunk-19h2agpx.js: "type:"system",subtype:"vcs_state_changed"" | R37 |
 | `system/voice_call_talk` | message-subtype | chunk-37jzrm2a.js: "type:"system",subtype:"voice_call_talk"" | R39 |
 | `system/worker_shutting_down` | message-subtype | chunk-zkbxjb42.js: "type:"system",subtype:"worker_shutting_down"" | R36 |
@@ -145,7 +150,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 ## Completeness
 
-Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modules\`, with the commands of the root spec; every count equals the root spec's count of the same day:
+Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, with the commands of the root spec; every count equals the root spec's count of the same day:
 
 - `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` lines over the five option files. F01 takes the 13 root options of `chunk-ht86dyvc.js` whose whole effect is the invocation, its input, its output or its debug output, plus `--version / -v / -V`, which `.version(` registers and neither search lists. The other root options and every subcommand option belong to other families.
 - `subcommand`: 77 `.command(` lines. None is F01's. The implicit `help [command]` comes from the `new ekt("help")` line of the option search, and is F01's.
@@ -164,3 +169,4 @@ Not reached:
 - The env-var names that the filter of spec D8 did not select were not read one by one. Names whose effect may be F01's but whose name does not show it (for example `CLAUDE_CODE_NONBLOCKING_STDOUT`, `CLAUDE_CODE_EXIT_AFTER_STOP_DELAY` or `CLAUDE_CODE_TEE_SDK_STDOUT`) are left to the families that read them. The verification of 2026-12-18 read the names with `DEBUG`, `TMP`, `TEMP`, `STDOUT` or `PRINT` in them: it added `DEBUG_SDK` (it turns on debug mode as `DEBUG` does) and `TMP` (R17), and left `DEBUG_CLAUDE_AGENT_SDK` (the programmatic client, F11), `CLAUDE_CODE_DEBUG_REPAINTS` (screen drawing, F02), `CLAUDE_CODE_HOST_SHORT_TEMP_DIRS` (a host, F13), `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (background tasks after the last Turn, F12) and `SystemRoot` and `SYSTEMROOT` (the system folder, read for more than the temporary root) to their families.
 - The exit codes other than 0 and 1: the `process.exit(2)` and `process.exit(130)` call sites found are in subcommands and prompts of other families, and were not traced further.
 - The keys of each record subtype were not listed one by one; the stream-json fixtures under `fixtures/print/` record them where they are measured.
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 5 rows here (5 `message-subtype`) under R36, R37, R38, R39. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

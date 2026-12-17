@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F14 Hosted capabilities into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:745a30d749bed1eafabc384387c65dc260b6cfc170a5d09e780f2a90b07a18d3"
+approved_digest: "sha256:529c9dcb55e0a2058e5851a1193fd6e68c52398b24a1a4883fc89f422d7abba0"
 spec: docs/specs/2026-12-18-f14-hosted-capabilities/spec.md
-spec_digest: "sha256:72135960426c32c391866f37b5d55ad177740468adc822cb53ab297654e24161"
+spec_digest: "sha256:ddc58f789ca7f3db681968c2a9f416b05267e94728a3490816bffbf0e77abc9c"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f14-hosted-capabi
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - A `deferred` row of this family names the root decision it waits on in its capability text: product-parity/D5 (a host or the vendor's services), D10 (organizational policy), D17 (remotely owned Sessions) or D19 (browser, mobile, voice, hosted review, gateway and sharing).
 

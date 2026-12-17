@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F01 CLI and print into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:9965aacd0dc72c2133d40b2be4f92d16a4b0ca0f1b92ddc9500a5318025cdded"
+approved_digest: "sha256:17e787eb304fd41b6a837ed39894ba381df0c4c2584ab10bf97609de7f3e7926"
 spec: docs/specs/2026-12-18-f01-cli-and-print/spec.md
-spec_digest: "sha256:fbc23e748e4ee68e124c11427c1fdd37a9c892e2bce217c0241507e6f4bc3f0c"
+spec_digest: "sha256:d61d1a042db73417b61d4b031b076f958f8c25fd32917c64b79154b20d35d3bf"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The root help's recorded facts: 315 LF-terminated lines piped at 80 columns, 66 option signatures and 19 command signatures (`fixtures/cli/root-help.json`).
 - The json result has 26 top-level keys in a fixed order (`fixtures/print/json-result.json`).

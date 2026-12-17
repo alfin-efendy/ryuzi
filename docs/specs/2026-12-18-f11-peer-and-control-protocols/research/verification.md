@@ -1,6 +1,6 @@
 # Verification: F11 Peer and control protocols
 
-The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context. It read this folder, the reference (`D:\Documents\repo\reference\claude-code-2.1.337\modules\`, searched, never run) and the code of the repository before it read the first implementer's report. Before the check it merged the integration tip, which holds the amended root spec (D45, D46) and the approved specs of F01 to F09.
+The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context. It read this folder, the reference (the `modules/` folder of the reference build 2.1.337, searched, never run) and the code of the repository before it read the first implementer's report. Before the check it merged the integration tip, which holds the amended root spec (D45, D46) and the approved specs of F01 to F09.
 
 ## Method
 

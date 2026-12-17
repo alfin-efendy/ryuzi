@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:fbc23e748e4ee68e124c11427c1fdd37a9c892e2bce217c0241507e6f4bc3f0c"
+approved_digest: "sha256:d61d1a042db73417b61d4b031b076f958f8c25fd32917c64b79154b20d35d3bf"
 language: id
 published: []
 tickets: ""
@@ -120,7 +120,7 @@ The survey of 2026-12-17 traced 95 capabilities over F01 and F15 (notes in the r
 ## Constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The root help's recorded facts: 315 LF-terminated lines piped at 80 columns, 66 option signatures and 19 command signatures (`fixtures/cli/root-help.json`).
 - The json result has 26 top-level keys in a fixed order (`fixtures/print/json-result.json`).

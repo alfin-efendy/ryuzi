@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:dab69e790acdb29b2ee558d10297911e49b90274797a2f84abd6fedf8699ea4d"
+approved_digest: "sha256:475a34e1d88a18e60574cf15003d409b25ed1c11f2ef640e8aaa8d2f77c8be40"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
-spec_digest: "sha256:df374ad9fdb10be9add4eea2ff910945a080dc15b5f93faa0a7675fa35cf0354"
+spec_digest: "sha256:b16f9b2988186972d18e9cd5583d03bb186c241a46924d8ec009323393ef4eeb"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The comparison terminal is conhost under `tools/conpty-capture/` until the Windows Terminal certification (ADR 0001, product-parity/D33). No AS2 result before it is a Windows Terminal result.
 - The reference's default renderer is fullscreen (ADR 0030).
@@ -113,7 +113,6 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R23 | 28 |
 | R24 | 29 |
 | R25 | 28 |
-| R26 | 29 |
 | R27 | 30 |
 | R28 | 31 |
 | R29 | 31 |
@@ -157,6 +156,8 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | R67 | 13 |
 | R68 | 40 |
 | R69 | 40 |
+| R73 | 19 |
+| R74 | 24 |
 | SC1 | 01 |
 | SC2 | 01 |
 

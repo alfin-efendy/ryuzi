@@ -50,3 +50,6 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R44 | unmeasured | gap: nothing records memory consolidation; Ryuzi has none | f07-context-and-memory/31 |
 | R46 | unmeasured | gap: nothing records `/init`; Ryuzi lists it, and its run does nothing | f07-context-and-memory/28 |
 | R48 | partial | `src/application/tools.rs::choice_two_for_a_path_outside_grants_its_folder; src/application/tools.rs::granting_the_primary_folder_announces_it_once` gap: the cache marker on the update and its plain-string form in later requests (`fixtures/authorization/grant-update-request-120x40.json`) are compared by no test of the request on the wire | f07-context-and-memory/14 |
+| R49 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f07-context-and-memory/12 |
+| R50 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f07-context-and-memory/13 |
+| R51 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f07-context-and-memory/08 |

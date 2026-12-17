@@ -4,7 +4,7 @@ type: story
 title: "plugin init, tag and eval run"
 status: ready-for-agent
 blocked_by: []
-covers: [R64, R65]
+covers: [R64, R65, R76]
 areas: [plugins/authoring]
 size: M
 risk: low
@@ -23,7 +23,7 @@ pr: ""
 
 ## Why
 
-Nothing records the five forms, and Ryuzi answers them as unsupported. Spec: f10-extensions-and-hooks R64, R65.
+Nothing records the five forms, and Ryuzi answers them as unsupported. Spec: f10-extensions-and-hooks R64, R65, R76.
 
 ## Interfaces
 
@@ -38,6 +38,7 @@ Produces (exact, because 43 builds on it):
 - [ ] AC2 Given an empty folder, then `plugin init` writes the recorded files and `plugin tag` tags as recorded. Verify: a test at AS1 compares the fixtures.
 - [ ] AC3 Given a plugin with evaluation cases, then `plugin eval`, `plugin eval init` and `plugin test` run and scaffold as recorded. Verify: a test per form at AS1 against the mock Provider.
 - [ ] AC4 The ledger rows of R64, R65 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 R76: The hidden `code-review` subcommand tests the code review on a repository: `code-review eval` sets up the cases, reviews them and scores the comments, shows and labels them, exports them and finds reverts in the history. Verify: a test at the family's acceptance seam compares a new recording of the reference, and the ledger row of R76 names that test as its proof.
 
 ## Test seam
 

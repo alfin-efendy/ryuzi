@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:d58b3f7197865ca2d643eed07fc97e78094ecc065ce90a8072dd1b39e5c01b25"
+approved_digest: "sha256:72fb6d0d0035e71dab5e21bfb85dbc9369e3109cbec3af66c82989bd7521ed32"
 language: id
 published: []
 tickets: ""
@@ -40,7 +40,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 | Id | Capability | Reference evidence | Scope |
 |---|---|---|---|
-| **R1** | A Session with persistence writes one append-only journal named by its Session ID under the profile's project folder, whose key is the working directory with every character outside `A-Z`, `a-z` and `0-9` replaced by `-` (cut with a hash past 200 characters); the same ID is the result's `session_id` and the request's Session header. | chunk-37jzrm2a.js: "function Op(){return S(rt(),"projects")}"; chunk-s76dz0sg.js: "function _Oo(r){return r.replace(/[^a-zA-Z0-9]/g,"-")}"; research/register.md, "Print create" | in; Deviates: ADR 0010 |
+| **R1** | A Session with persistence writes one append-only journal named by its Session ID under the profile's project folder, whose key is the working directory with every character outside `A-Z`, `a-z` and `0-9` replaced by `-` (cut with a hash past 200 characters); the same ID is the result's `session_id` and the request's Session header. | chunk-37jzrm2a.js: "function Op(){return S(rt(),"projects")}"; chunk-s76dz0sg.js: "function _Oo(r){return r.replace(/[^a-zA-Z0-9]/g,"-")}"; research/register.md, "Print create" | in; Deviates: ADR 0010, ADR 0054 |
 | **R2** | `-c`/`--continue` reopens the newest Session of the working directory with its whole history; in print mode with none it starts a new Session silently, and in the shell it prints `No conversation found to continue` and exits 1. | chunk-ht86dyvc.js: ".option("-c, --continue","Continue the most recent conversation"; research/register.md, "Print continue" | in |
 | **R3** | `-r`/`--resume <value>` reopens the Session the value names, by ID or by title, from any workspace, and refuses an unknown ID or a value that is neither with the recorded message, exit 1, no request and no file change. | chunk-ht86dyvc.js: ".option("-r, --resume [value]","Resume a conversation by session ID or name"; research/register.md, "Print resume" and "Resume by title" | in |
 | **R4** | `--resume` without a value and `/resume` open the Session picker: the project's interactive Sessions newest first with age, branch and size, search, preview, project and branch filters, rename, Enter to reopen and Esc to cancel (`Resume cancelled`). | chunk-apeq4vjx.js: "name:"resume",get description(){return"Resume a previous session"}"; research/register.md, "Resume picker and '--continue'" | in |
@@ -56,7 +56,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R14** | A prompt refused before transport (no key) is kept in the Session: the next answered request sends the refused prompts before the new one, and a shell launch whose only prompt was refused keeps a transcript and prints the resume hint. | chunk-apeq4vjx.js: "var GXs="Not logged in"; research/register.md, "Empty-key print refusal then continue" | in |
 | **R15** | Exiting a shell that kept a transcript prints `Resume this session with:` and the resume command, repeating the launch options the reference repeats, after Turns and after the command-only launches it keeps. | chunk-apeq4vjx.js: ""Resume this session with:",_,""]"; research/register.md, "Resume hint options and retained flags" | in |
 | **R16** | After a submitted prompt the Session gets an AI title from a helper request; a valid JSON title reply is stored and shown, and the picker shows AI and explicit titles. | chunk-apeq4vjx.js: "{type:"ai-title",aiTitle:o,sessionId:e}"; research/register.md, "Valid JSON title" | in; Deviates: ADR 0007 |
-| **R17** | `-n`/`--name <name>` and `/rename` (alias `/name`) name the Session in the prompt box, the picker and the terminal title (unless `terminalTitleFromRename` is false), and `/rename` reports `Session renamed to: <name>`. | chunk-ht86dyvc.js: ".option("-n, --name <name>","Set a display name for this session"; chunk-cve7j00x.js: "Session renamed to: ${n}" | in |
+| **R17** | `-n`/`--name <name>` and `/rename` (alias `/name`) name the Session in the prompt box, the picker and the terminal title (which `terminalTitleFromRename` of f02/R32 can turn off), and `/rename` reports `Session renamed to: <name>`. | chunk-ht86dyvc.js: ".option("-n, --name <name>","Set a display name for this session"; chunk-cve7j00x.js: "Session renamed to: ${n}" | in |
 | **R18** | `/clear` (aliases `/reset`, `/new`, with an optional name) starts a new Session with empty context and keeps the old one for `/resume`. | chunk-apeq4vjx.js: "name:"clear",description:"Start a new session with empty context"; research/register.md, "'/clear' and '/export'" | in; Deviates: ADR 0027 |
 | **R19** | `/export [filename]` writes the transcript as plain text to a file or the clipboard, through its dialog when no name is given, with the recorded paths, wrapping and refusals, and with known credentials masked. | chunk-apeq4vjx.js: "name:"export",description:"Export this session to a file or clipboard""; research/register.md, "'/export' dialog and paths" | in; Deviates: ADR 0027 |
 | **R20** | `/branch [name]` creates a branch of the current conversation at this point. | chunk-apeq4vjx.js: "name:"branch",description:"Create a branch of the current conversation" | in |
@@ -81,6 +81,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R39** | A Session reopened by `--resume`, `--continue`, a fork or `/resume` starts in the permission mode the reference picks after print Turns, plan dialog choices and write choices. | chunk-apeq4vjx.js: "z.push({type:"permission-mode",permissionMode:Q,sessionId:_})"; research/register.md, "Permission modes across '--resume', '--continue', forks, '/resume' and dialogs" | in |
 | **R40** | The Session's task list survives a resume, is separate in a second Session, and is handled by `/clear` as the reference handles it. | chunk-apeq4vjx.js: "The TodoWrite tool hasn't been used recently." | in |
 | **R41** | `ENABLE_SESSION_PERSISTENCE`, which the reference registers and never reads. | chunk-gw03y702.js: "ENABLE_SESSION_PERSISTENCE:()=>cA" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
+| **R42** | Internal switches of Session storage that change no behaviour a user or a script can observe: the project folder name and its backfill, an attended marker, a starter that saves nothing and a snip marker. | chunk-gw03y702.js: "CLAUDE_CODE_PROJECTS_SESSION:()=>sO" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 
 Acceptance examples:
 
@@ -114,7 +115,7 @@ The survey of 2026-12-17 traced 21 F06 capabilities (notes in the run's research
 ## Constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Ryuzi keeps its own journal and does not copy the reference's record format, except a fork's ancestry (ADR 0010, ADR 0027). The record lists of the fixtures under `fixtures/sessions/` are the reference for what a Session holds and how it is chained.
 

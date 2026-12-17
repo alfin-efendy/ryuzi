@@ -74,11 +74,20 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_AGENT_SDK_DISABLE_MCP_MANIFESTS` | env-var | chunk-gw03y702.js: "CLAUDE_AGENT_SDK_DISABLE_MCP_MANIFESTS:()=>ai" | R39 |
 | `CLAUDE_AGENT_SDK_MCP_NO_PREFIX` | env-var | chunk-gw03y702.js: "CLAUDE_AGENT_SDK_MCP_NO_PREFIX:()=>Bi" | R47 |
 | `CLAUDE_AGENT_SDK_VERSION` | env-var | chunk-gw03y702.js: "CLAUDE_AGENT_SDK_VERSION:()=>ac" | R54 |
+| `CLAUDE_CODE_AWAIT_FIRST_MESSAGE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AWAIT_FIRST_MESSAGE:()=>_N" | R39 |
+| `CLAUDE_CODE_DISABLE_BOOT_IDLE_REPORT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_BOOT_IDLE_REPORT:()=>lO" | R39 |
+| `CLAUDE_CODE_DISABLE_FEATURE_FLAGS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_FEATURE_FLAGS:()=>xe" | R39 |
 | `CLAUDE_CODE_DISABLE_MCP_INDEX_ROOM_COUNT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MCP_INDEX_ROOM_COUNT:()=>qr" | R39 |
+| `CLAUDE_CODE_EAGER_FLUSH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EAGER_FLUSH:()=>na" | R39 |
+| `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS:()=>vi" | R54 |
+| `CLAUDE_CODE_EMIT_STARTUP_TIMING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_STARTUP_TIMING:()=>hi" | R54 |
+| `CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES:()=>Xi" | R39 |
 | `CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS:()=>Qs" | R20 |
 | `CLAUDE_CODE_ENABLE_XAA` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_XAA:()=>rn" | R24 |
 | `CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS:()=>sp" | R54 |
 | `CLAUDE_CODE_ENTRYPOINT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENTRYPOINT:()=>ep" | R54 |
+| `CLAUDE_CODE_EXIT_AFTER_STOP_DELAY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EXIT_AFTER_STOP_DELAY:()=>HN" | R39 |
+| `CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS:()=>yU" | R39 |
 | `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH:()=>$l" | R17 |
 | `CLAUDE_CODE_MCP_ALLOWLIST_ENV` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_ALLOWLIST_ENV:()=>Jp" | R31 |
 | `CLAUDE_CODE_MCP_ALWAYS_LOAD_JOIN_BEFORE_INPUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_ALWAYS_LOAD_JOIN_BEFORE_INPUT:()=>kl" | R12 |
@@ -94,12 +103,17 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_MCP_STARTUP_WAIT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_STARTUP_WAIT_MS:()=>Yl" | R12 |
 | `CLAUDE_CODE_MCP_TOOL_DISCOVERY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_TOOL_DISCOVERY:()=>zl" | R17 |
 | `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT:()=>dl" | R12 |
+| `CLAUDE_CODE_NONBLOCKING_STDOUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NONBLOCKING_STDOUT:()=>pD" | R39 |
 | `CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT:()=>fl" | R47 |
 | `CLAUDE_CODE_SDK_READS_SESSION_STATE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SDK_READS_SESSION_STATE:()=>Vi" | R54 |
 | `CLAUDE_CODE_SDK_READS_STARTUP_MARKS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SDK_READS_STARTUP_MARKS:()=>wi" | R54 |
 | `CLAUDE_CODE_SKIP_MCP_DEBUG_LOG_FILES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SKIP_MCP_DEBUG_LOG_FILES:()=>hl" | R39 |
+| `CLAUDE_CODE_SPARE_DEFER_ALL_MCP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SPARE_DEFER_ALL_MCP:()=>gl" | R39 |
+| `CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE:()=>WC" | R34 |
+| `CLAUDE_CODE_STARTUP_FAILURE_RESULTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_STARTUP_FAILURE_RESULTS:()=>zp" | R39 |
 | `CLAUDE_CODE_TEE_SDK_STDOUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TEE_SDK_STDOUT:()=>g_" | R58 |
 | `CLAUDE_CODE_TERMINAL_MCP_TOOLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TERMINAL_MCP_TOOLS:()=>sI" | R17 |
+| `CLAUDE_CODE_TOOL_PICTURE_SERVERS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TOOL_PICTURE_SERVERS:()=>AI" | R39 |
 | `DEBUG_CLAUDE_AGENT_SDK` | env-var | chunk-gw03y702.js: "DEBUG_CLAUDE_AGENT_SDK:()=>b_" | R39 |
 | `ENABLE_CLAUDEAI_MCP_SERVERS` | env-var | chunk-gw03y702.js: "ENABLE_CLAUDEAI_MCP_SERVERS:()=>tA" | R34 |
 | `ENABLE_MCP_LARGE_OUTPUT_FILES` | env-var | chunk-gw03y702.js: "ENABLE_MCP_LARGE_OUTPUT_FILES:()=>sA" | R16 |
@@ -121,6 +135,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `MCP_TOOL_TIMEOUT` | env-var | chunk-gw03y702.js: "MCP_TOOL_TIMEOUT:()=>Fl" | R12 |
 | `MCP_TRUNCATION_PROMPT_OVERRIDE` | env-var | chunk-gw03y702.js: "MCP_TRUNCATION_PROMPT_OVERRIDE:()=>si" | R16 |
 | `MCP_XAA_IDP_CLIENT_SECRET` | env-var | chunk-gw03y702.js: "MCP_XAA_IDP_CLIENT_SECRET:()=>io" | R24 |
+| `SDK_NATIVE_BIN` | env-var | chunk-gw03y702.js: "SDK_NATIVE_BIN:()=>Di" | R39 |
 | `ListMcpResourcesTool` | tool | chunk-rk6sjbvx.js: "aliases:["ListMcpResources"],searchHint:"list resources from connected MCP servers" | R19 |
 | `ReadMcpResourceDirTool` | tool | chunk-rk6sjbvx.js: "aliases:["ReadMcpResourceDir"],searchHint:"list the children of an MCP directory resource" | R19 |
 | `ReadMcpResourceTool` | tool | chunk-rk6sjbvx.js: "aliases:["ReadMcpResource"],searchHint:"read a specific MCP resource by URI" | R19 |
@@ -271,7 +286,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 ## Completeness
 
-Searched on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modules\`, with the commands of the root spec. Every count equals the root spec's count of 2026-12-18.
+Searched on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, with the commands of the root spec. Every count equals the root spec's count of 2026-12-18.
 
 - `option`: 124 registrations and 121 option-class lines. F11 takes 8 root options (`--mcp-config`, `--strict-mcp-config`, `--channels`, `--dangerously-load-development-channels`, `--await-initialize`, `--initialize-fields`, `--sdk-url`, `--await-claim`) and 26 options of the `mcp` subcommands. `mcp xaa setup --issuer` and `mcp xaa setup --client-id` are `.requiredOption(` registrations, which the option search does not return; they were found by reading `chunk-4nc4k4gj.js`. The `--mcp-config` and `--strict-mcp-config` registrations in `chunk-sk23fbq3.js` are options of the agent view's dispatched sessions and are left to F12. `--permission-prompt-tool` is F08's.
 - `subcommand`: 77 registrations. F11 takes `mcp` and its 15 subcommands, `mcp xaa` and its four included (the tree read in `chunk-4nc4k4gj.js`, function `ue`).
@@ -297,3 +312,4 @@ Not reached:
 - The body of each control subtype was not read field by field; the rows name each request's purpose from its schema's description.
 - The MCP client library's own request set (`chunk-5mcbtv1b.js`, `chunk-841v65wt.js`) beyond the methods the rows name, the `/mcp` panel's full menu and the wording of `mcp list` were not listed as items.
 - The `type` values of the server schema (`stdio`, `sse`, `http`, `streamable-http`, `ws`, `sdk`, `claudeai-proxy`, `sse-ide`, `ws-ide`) are not items of any kind; R6 to R9, R34 and R47 own them, and the IDE types are F13's.
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 15 rows here (15 `env-var`) under R34, R39, R54. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

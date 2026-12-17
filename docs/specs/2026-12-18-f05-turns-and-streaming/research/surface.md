@@ -6,47 +6,46 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 |---|---|---|---|
 | `--fallback-model` | option | chunk-ht86dyvc.js: ".option("--fallback-model <model>"" | R36 |
 | `--max-budget-usd` | option | chunk-ht86dyvc.js: "new wi("--max-budget-usd <amount>"" | R39 |
-| `--max-thinking-tokens` | option | chunk-ht86dyvc.js: "new wi("--max-thinking-tokens <tokens>"" | R4 |
 | `--max-turns` | option | chunk-ht86dyvc.js: "new wi("--max-turns <turns>"" | R38 |
 | `--prompt-suggestions` | option | chunk-ht86dyvc.js: "new wi("--prompt-suggestions [value]"" | R42 |
 | `--task-budget` | option | chunk-ht86dyvc.js: "new wi("--task-budget <tokens>"" | R40 |
-| `--thinking` | option | chunk-ht86dyvc.js: "new wi("--thinking <mode>"" | R4 |
 | `--thinking-display` | option | chunk-ht86dyvc.js: "new wi("--thinking-display <display>"" | R5 |
 | `/btw` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"btw",description:"Ask a side question without interrupting Claude" | R21 |
 | `/goal` | slash-command | chunk-j4tysghb.js: "type:"local-jsx",name:"goal",description:"Set a goal Claude checks before stopping" | R43 |
-| `alwaysThinkingEnabled` | setting-key | chunk-w5hzhzjk.js: "alwaysThinkingEnabled:()=>" | R4 |
 | `fallbackModel` | setting-key | chunk-w5hzhzjk.js: "fallbackModel:()=>" | R36 |
 | `modelProposedGoals` | setting-key | chunk-w5hzhzjk.js: "modelProposedGoals:()=>" | R43 |
-| `promptCacheTtl` | setting-key | chunk-w5hzhzjk.js: "promptCacheTtl:()=>" | R41 |
 | `promptSuggestionEnabled` | setting-key | chunk-w5hzhzjk.js: "promptSuggestionEnabled:()=>" | R42 |
 | `showThinkingSummaries` | setting-key | chunk-w5hzhzjk.js: "showThinkingSummaries:()=>" | R5 |
 | `showTurnDuration` | setting-key | chunk-w5hzhzjk.js: "showTurnDuration:()=>" | R2 |
 | `API_FORCE_IDLE_TIMEOUT` | env-var | chunk-gw03y702.js: "API_FORCE_IDLE_TIMEOUT:()=>dM" | R13 |
 | `API_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "API_TIMEOUT_MS:()=>bM" | R14 |
 | `CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS:()=>zM" | R13 |
-| `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING:()=>Wr" | R4 |
+| `CLAUDE_CODE_DISABLE_HELD_MESSAGE_RECOGNITION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_HELD_MESSAGE_RECOGNITION:()=>eN" | R45 |
 | `CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK:()=>FP" | R36 |
+| `CLAUDE_CODE_DISABLE_NESTED_USER_REPAIR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_NESTED_USER_REPAIR:()=>ye" | R45 |
 | `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK:()=>Ve" | R11 |
 | `CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK:()=>ze" | R37 |
 | `CLAUDE_CODE_DISABLE_REFUSAL_RETRY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_REFUSAL_RETRY:()=>$e" | R37 |
 | `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE:()=>qe" | R29 |
+| `CLAUDE_CODE_DISABLE_STOP_OF_HELD_MESSAGES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_STOP_OF_HELD_MESSAGES:()=>tN" | R45 |
 | `CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_STREAM_DAMAGE_CHECK:()=>_e" | R12 |
-| `CLAUDE_CODE_DISABLE_THINKING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_THINKING:()=>xs" | R4 |
-| `CLAUDE_CODE_DISABLE_ULTRATHINK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ULTRATHINK:()=>ls" | R4 |
 | `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING:()=>Ks" | R6 |
 | `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION:()=>Js" | R42 |
+| `CLAUDE_CODE_FIRST_CALL_THINKING_TITLES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FIRST_CALL_THINKING_TITLES:()=>dn" | R45 |
+| `CLAUDE_CODE_FORCE_MID_CONVERSATION_SYSTEM` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORCE_MID_CONVERSATION_SYSTEM:()=>ED" | R45 |
+| `CLAUDE_CODE_FORWARD_USER_INTENT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORWARD_USER_INTENT:()=>Or" | R45 |
 | `CLAUDE_CODE_GOAL_CHECKIN_MINUTES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GOAL_CHECKIN_MINUTES:()=>mN" | R43 |
+| `CLAUDE_CODE_MAIN_REPLY_HOLD_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAIN_REPLY_HOLD_MS:()=>kM" | R45 |
 | `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_OUTPUT_TOKENS:()=>IM" | R8 |
 | `CLAUDE_CODE_MAX_RETRIES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_RETRIES:()=>UM" | R30 |
 | `CLAUDE_CODE_MAX_TURNS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_TURNS:()=>MM" | R38 |
-| `CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL:()=>LA" | R41 |
 | `CLAUDE_CODE_NO_MODEL_FALLBACK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NO_MODEL_FALLBACK:()=>mP" | R36 |
 | `CLAUDE_CODE_NONSTREAMING_TIMEOUT_RETRIES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NONSTREAMING_TIMEOUT_RETRIES:()=>HM" | R11 |
 | `CLAUDE_CODE_OVERLOADED_RETRY_BASE_DELAY_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OVERLOADED_RETRY_BASE_DELAY_MS:()=>GM" | R30 |
 | `CLAUDE_CODE_OVERLOADED_RETRY_MAX_DELAY_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OVERLOADED_RETRY_MAX_DELAY_MS:()=>mM" | R30 |
 | `CLAUDE_CODE_OVERLOADED_RETRY_MAX_WAIT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OVERLOADED_RETRY_MAX_WAIT_MS:()=>FM" | R30 |
-| `CLAUDE_CODE_PROMPT_CACHE_TTL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROMPT_CACHE_TTL:()=>OA" | R41 |
 | `CLAUDE_CODE_REFUSAL_FALLBACK_CATCH_ALL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REFUSAL_FALLBACK_CATCH_ALL:()=>_s" | R37 |
+| `CLAUDE_CODE_RESULT_NONCE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RESULT_NONCE:()=>yR" | R45 |
 | `CLAUDE_CODE_RETRY_WATCHDOG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RETRY_WATCHDOG:()=>oa" | R31 |
 | `CLAUDE_CODE_RETRY_WATCHDOG_END_AT_ADMIN_LIMIT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RETRY_WATCHDOG_END_AT_ADMIN_LIMIT:()=>ea" | R31 |
 | `CLAUDE_CODE_RETRY_WATCHDOG_MAX_SUBAGENT_MODEL_LIMIT_WAIT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RETRY_WATCHDOG_MAX_SUBAGENT_MODEL_LIMIT_WAIT_MS:()=>Ea" | R31 |
@@ -59,25 +58,19 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_SILENT_TURN_REMINDER_TEXT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SILENT_TURN_REMINDER_TEXT:()=>Gn" | R35 |
 | `CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS:()=>bn" | R35 |
 | `CLAUDE_CODE_STALL_TIMEOUT_MS_FOR_TESTING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_STALL_TIMEOUT_MS_FOR_TESTING:()=>tI" | R44 |
+| `CLAUDE_CODE_STOP_HOLD_SECONDS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_STOP_HOLD_SECONDS:()=>zN" | R45 |
+| `CLAUDE_CODE_STREAMED_BUMBLEBEE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_STREAMED_BUMBLEBEE:()=>Rn" | R45 |
+| `CLAUDE_CODE_STREAMED_BUMBLEBEE_TEXT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_STREAMED_BUMBLEBEE_TEXT:()=>pn" | R45 |
+| `CLAUDE_CODE_TAG_ISMETA_MESSAGES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TAG_ISMETA_MESSAGES:()=>wD" | R45 |
 | `CLAUDE_CODE_THINKING_DISPLAY_UPDATES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_THINKING_DISPLAY_UPDATES:()=>Fn" | R5 |
+| `CLAUDE_CODE_UNWATCHED_REPLY_HOLD_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_UNWATCHED_REPLY_HOLD_MS:()=>XM" | R45 |
 | `CLAUDE_ENABLE_BYTE_WATCHDOG` | env-var | chunk-gw03y702.js: "CLAUDE_ENABLE_BYTE_WATCHDOG:()=>fM" | R13 |
 | `CLAUDE_ENABLE_BYTE_WATCHDOG_BEDROCK` | env-var | chunk-gw03y702.js: "CLAUDE_ENABLE_BYTE_WATCHDOG_BEDROCK:()=>KM" | R13 |
 | `CLAUDE_ENABLE_STREAM_WATCHDOG` | env-var | chunk-gw03y702.js: "CLAUDE_ENABLE_STREAM_WATCHDOG:()=>WM" | R13 |
 | `CLAUDE_SLOW_FIRST_BYTE_MS` | env-var | chunk-gw03y702.js: "CLAUDE_SLOW_FIRST_BYTE_MS:()=>qM" | R13 |
 | `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS:()=>$M" | R13 |
 | `CLAUDE_STREAM_IDLE_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_STREAM_IDLE_TIMEOUT_MS:()=>QM" | R13 |
-| `DISABLE_INTERLEAVED_THINKING` | env-var | chunk-gw03y702.js: "DISABLE_INTERLEAVED_THINKING:()=>wO" | R4 |
-| `DISABLE_PROMPT_CACHING` | env-var | chunk-gw03y702.js: "DISABLE_PROMPT_CACHING:()=>kO" | R41 |
-| `DISABLE_PROMPT_CACHING_FABLE` | env-var | chunk-gw03y702.js: "DISABLE_PROMPT_CACHING_FABLE:()=>QO" | R41 |
-| `DISABLE_PROMPT_CACHING_HAIKU` | env-var | chunk-gw03y702.js: "DISABLE_PROMPT_CACHING_HAIKU:()=>jO" | R41 |
-| `DISABLE_PROMPT_CACHING_MYTHOS` | env-var | chunk-gw03y702.js: "DISABLE_PROMPT_CACHING_MYTHOS:()=>zO" | R41 |
-| `DISABLE_PROMPT_CACHING_OPUS` | env-var | chunk-gw03y702.js: "DISABLE_PROMPT_CACHING_OPUS:()=>ZO" | R41 |
-| `DISABLE_PROMPT_CACHING_SONNET` | env-var | chunk-gw03y702.js: "DISABLE_PROMPT_CACHING_SONNET:()=>JO" | R41 |
-| `ENABLE_PROMPT_CACHING_1H` | env-var | chunk-gw03y702.js: "ENABLE_PROMPT_CACHING_1H:()=>CA" | R41 |
-| `ENABLE_PROMPT_CACHING_1H_BEDROCK` | env-var | chunk-gw03y702.js: "ENABLE_PROMPT_CACHING_1H_BEDROCK:()=>DA" | R41 |
 | `FALLBACK_FOR_ALL_PRIMARY_MODELS` | env-var | chunk-gw03y702.js: "FALLBACK_FOR_ALL_PRIMARY_MODELS:()=>GP" | R36 |
-| `FORCE_PROMPT_CACHING_5M` | env-var | chunk-gw03y702.js: "FORCE_PROMPT_CACHING_5M:()=>iA" | R41 |
-| `MAX_THINKING_TOKENS` | env-var | chunk-gw03y702.js: "MAX_THINKING_TOKENS:()=>aM" | R4 |
 | `anthropic-ratelimit-unified-representative-claim` | other | chunk-1b4j8rqh.js: "anthropic-ratelimit-unified-representative-claim" | R27 |
 | `API Error` | other | chunk-1b4j8rqh.js: "var gf="API Error"" | R28 |
 | `API Error: Request was aborted.` | other | chunk-612xhxs5.js: "API Error: Request was aborted." | R16 |
@@ -109,7 +102,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 ## Completeness
 
-Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modules\`, with the commands of the root spec; every count equals the root spec's count of the same day:
+Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, with the commands of the root spec; every count equals the root spec's count of the same day:
 
 - `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` lines over the five option files. F05 takes the 8 root options of `chunk-ht86dyvc.js` whose effect is a Turn's thinking, fallback Model, limits, budgets or suggestions (spec, "Ownership in this family"). `--effort`, `--fast-mode` and `--advisor` are F04's, `--autocompact` is F07's, and every subcommand option belongs to its subcommand's family.
 - `subcommand`: 77 `.command(` lines. None is F05's.
@@ -128,3 +121,4 @@ Not reached:
 - The env-var names that spec D4's filter did not select were not read one by one. Names whose effect may touch a Turn but whose name does not show it are left to the families that read them. These names matched the filter's words and were left to other families after reading: `CLAUDE_CODE_DISABLE_TURN_HANDOFF` (a remote handoff, F14), `CLAUDE_CODE_RATE_LIMIT_TIER` (the account's tier, F04), `CLAUDE_CODE_THINKING_RESUMPTION` (read only for remote Sessions, F14), `CLAUDE_CODE_FIRST_CALL_THINKING_TITLES` (Session titles, F06), `CLAUDE_CODE_TURN_UPDATES` (the system prompt's reply style, F07), `CLAUDE_CODE_RESUME_INTERRUPTED_TURN` and `CLAUDE_CODE_RESUME_INTERRUPTED_TURN_MAX_AGE_MS` (resume, F06), `CLAUDE_CODE_TOTAL_TOKENS_REMINDER_AFTER_USER_TURN` and `CLAUDE_CODE_TOTAL_TOKENS_REMINDER_BUDGET` (the system prompt, F07), `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` (sub-agents, F12), `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_SUBAGENT_EFFORT`, `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT` and `CLAUDE_CODE_MAX_EFFORT_REMINDER` (effort, F04), and `CLAUDE_CODE_STREAMED_BUMBLEBEE` and `CLAUDE_CODE_STREAMED_BUMBLEBEE_TEXT` (a feature-flagged message whose subject was not established).
 - The `other` kind has no exhaustive search: the strings listed are those the register part records and those found next to them. Other error texts of the API error formatter in `chunk-apeq4vjx.js` and `chunk-1b4j8rqh.js` (for example the credit-balance and gateway messages) were not listed one by one; R28 owns them.
 - The keys of each record a Turn writes are F01's and were not read here.
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 13 rows here (13 `env-var`) under R45. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

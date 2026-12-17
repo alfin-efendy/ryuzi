@@ -1,6 +1,6 @@
 # Verification: F01 CLI and print
 
-The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context and read only this folder, the reference (`D:\Documents\repo\reference\claude-code-2.1.337\modules\`, searched, never run) and the code of the repository, before it read the first author's report.
+The second agent's check of the draft (R10 of the docs-restructure-parity-audit spec), on 2026-12-18. The agent started with a fresh context and read only this folder, the reference (the `modules/` folder of the reference build 2.1.337, searched, never run) and the code of the repository, before it read the first author's report.
 
 ## Method
 

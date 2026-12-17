@@ -74,7 +74,12 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `modelPicker` | setting-key | chunk-w5hzhzjk.js: "modelPicker:()=>u({options:P(dwr()).describe("Rows to show in the /model picker, in order." | R28 |
 | `modelPricing` | setting-key | chunk-w5hzhzjk.js: "modelPricing:()=>u({multiplier:Tyl(),overrides:Te(n(),Eyl()).optional()}).optional().describe("Price usage at your organization's contracted rates instead of list pr" | R42 |
 | `modelSettings` | setting-key | chunk-w5hzhzjk.js: "modelSettings:()=>iu((l)=>typeof l==="object" | R36 |
+| `proxyAuthHelper` | setting-key | chunk-w5hzhzjk.js: ",proxyAuthHelper:()=>n().optional().describe("Shell command that outputs a Proxy-Authorization header value (E" | R57 |
 | `switchModelsOnFlag` | setting-key | chunk-w5hzhzjk.js: "switchModelsOnFlag:()=>M().optional().describe("When safeguards flag a message, automatically switch to a different mo" | R55 |
+| `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL` | env-var | chunk-gw03y702.js: "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL:()=>" | R56 |
+| `AGENT_PROXY_AUTH_TOKEN` | env-var | chunk-gw03y702.js: "AGENT_PROXY_AUTH_TOKEN:()=>po" | R57 |
+| `AGENT_PROXY_URL` | env-var | chunk-gw03y702.js: "AGENT_PROXY_URL:()=>WB" | R57 |
+| `ALL_PROXY` | env-var | chunk-gw03y702.js: "ALL_PROXY:()=>_M" | R57 |
 | `ANTHROPIC_API_KEY` | env-var | chunk-gw03y702.js: "ANTHROPIC_API_KEY:()=>ro" | R9 |
 | `ANTHROPIC_AUTH_TOKEN` | env-var | chunk-gw03y702.js: "ANTHROPIC_AUTH_TOKEN:()=>eo" | R10 |
 | `ANTHROPIC_AWS_API_KEY` | env-var | chunk-gw03y702.js: "ANTHROPIC_AWS_API_KEY:()=>Co" | R17 |
@@ -158,16 +163,29 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `AZURE_TENANT_ID` | env-var | chunk-fe0de598.js: "process.env.AZURE_TENANT_ID" | R17 |
 | `AZURE_TOKEN_CREDENTIALS` | env-var | chunk-fe0de598.js: "process.env.AZURE_TOKEN_CREDENTIALS" | R17 |
 | `AZURE_USERNAME` | env-var | chunk-fe0de598.js: "process.env.AZURE_USERNAME" | R17 |
+| `CLAUDE_CODE_3P_PROBE_WROTE_HAIKU_DEFAULT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_3P_PROBE_WROTE_HAIKU_DEFAULT:()=>pP" | R56 |
+| `CLAUDE_CODE_3P_PROBE_WROTE_OPUS_DEFAULT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_3P_PROBE_WROTE_OPUS_DEFAULT:()=>RP" | R56 |
+| `CLAUDE_CODE_3P_PROBE_WROTE_SONNET_DEFAULT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_3P_PROBE_WROTE_SONNET_DEFAULT:()=>cP" | R56 |
+| `CLAUDE_CODE_3P_SEEDED_OPUS_DEFAULT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_3P_SEEDED_OPUS_DEFAULT:()=>IP" | R56 |
+| `CLAUDE_CODE_3P_SEEDED_SONNET_DEFAULT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_3P_SEEDED_SONNET_DEFAULT:()=>UP" | R56 |
 | `CLAUDE_CODE_ACCOUNT_TAGGED_ID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ACCOUNT_TAGGED_ID:()=>U_" | R19 |
 | `CLAUDE_CODE_ACCOUNT_UUID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ACCOUNT_UUID:()=>p_" | R19 |
 | `CLAUDE_CODE_ALLOW_OTHER_MODELS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ALLOW_OTHER_MODELS:()=>ZP" | R31 |
 | `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ALWAYS_ENABLE_EFFORT:()=>WP" | R35 |
+| `CLAUDE_CODE_API_BASE_URL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_API_BASE_URL:()=>Ua" | R56 |
 | `CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR:()=>xo" | R10 |
 | `CLAUDE_CODE_API_KEY_HELPER_TTL_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_API_KEY_HELPER_TTL_MS:()=>o_" | R10 |
+| `CLAUDE_CODE_AUTH_FAIL_EXIT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AUTH_FAIL_EXIT_MS:()=>qo" | R56 |
 | `CLAUDE_CODE_AWS_CHAIN_RESOLVE_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AWS_CHAIN_RESOLVE_TIMEOUT_MS:()=>O_" | R17 |
+| `CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE:()=>mR" | R54 |
+| `CLAUDE_CODE_CERT_STORE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CERT_STORE:()=>OM" | R57 |
+| `CLAUDE_CODE_CLIENT_CERT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CLIENT_CERT:()=>eM" | R57 |
 | `CLAUDE_CODE_CLIENT_DATA_URL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CLIENT_DATA_URL:()=>jP" | R31 |
+| `CLAUDE_CODE_CLIENT_KEY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CLIENT_KEY:()=>sM" | R57 |
+| `CLAUDE_CODE_CLIENT_KEY_PASSPHRASE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE:()=>nM" | R57 |
 | `CLAUDE_CODE_CUSTOM_OAUTH_URL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CUSTOM_OAUTH_URL:()=>Go" | R45 |
 | `CLAUDE_CODE_DISABLE_1M_CONTEXT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_1M_CONTEXT:()=>VP" | R30 |
+| `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG:()=>dr" | R56 |
 | `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING:()=>Wr" | R38 |
 | `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ADVISOR_TOOL:()=>Yr" | R44 |
 | `CLAUDE_CODE_DISABLE_AUTH_REFRESH_LOCK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_AUTH_REFRESH_LOCK:()=>kr" | R11 |
@@ -175,26 +193,48 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_DISABLE_BEDROCK_CONTENT_TYPE_GUARD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_BEDROCK_CONTENT_TYPE_GUARD:()=>te" | R17 |
 | `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS:()=>Re" | R40 |
 | `CLAUDE_CODE_DISABLE_FAST_MODE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_FAST_MODE:()=>gP" | R39 |
+| `CLAUDE_CODE_DISABLE_HTTPS_AGENT_KEEPING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_HTTPS_AGENT_KEEPING:()=>QR" | R56 |
+| `CLAUDE_CODE_DISABLE_LAUNCHER_SIGN_IN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_LAUNCHER_SIGN_IN:()=>Wo" | R19 |
 | `CLAUDE_CODE_DISABLE_LEGACY_MODEL_REMAP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_LEGACY_MODEL_REMAP:()=>fP" | R29 |
-| `CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK:()=>FP" | R29 |
+| `CLAUDE_CODE_DISABLE_LOOPED_CROSS_CERT_DROP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_LOOPED_CROSS_CERT_DROP:()=>AM" | R56 |
+| `CLAUDE_CODE_DISABLE_MTLS_RELOAD_ON_STALE_CONNECTION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MTLS_RELOAD_ON_STALE_CONNECTION:()=>CM" | R56 |
+| `CLAUDE_CODE_DISABLE_POOLED_CONNECTION_IDLE_LIMIT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_POOLED_CONNECTION_IDLE_LIMIT:()=>zR" | R56 |
+| `CLAUDE_CODE_DISABLE_PROXY_SCHEME_REPAIR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_PROXY_SCHEME_REPAIR:()=>DM" | R56 |
+| `CLAUDE_CODE_DISABLE_REDIRECT_CHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_REDIRECT_CHECK:()=>Ee" | R56 |
+| `CLAUDE_CODE_DISABLE_RESPONSE_COMPRESSION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_RESPONSE_COMPRESSION:()=>YM" | R56 |
+| `CLAUDE_CODE_DISABLE_SELF_NAMED_CERT_DROP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_SELF_NAMED_CERT_DROP:()=>LM" | R56 |
 | `CLAUDE_CODE_DISABLE_THINKING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_THINKING:()=>xs" | R38 |
 | `CLAUDE_CODE_DISABLE_ULTRATHINK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ULTRATHINK:()=>ls" | R38 |
 | `CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT:()=>hP" | R30 |
 | `CLAUDE_CODE_EFFORT_LEVEL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EFFORT_LEVEL:()=>KP" | R35 |
 | `CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL:()=>ds" | R44 |
 | `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY:()=>sB" | R21 |
+| `CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER:()=>__" | R57 |
+| `CLAUDE_CODE_EXTRA_BODY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EXTRA_BODY:()=>cM" | R40 |
+| `CLAUDE_CODE_EXTRA_METADATA` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EXTRA_METADATA:()=>RM" | R40 |
+| `CLAUDE_CODE_FEDERATION_CACHE_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FEDERATION_CACHE_DIR:()=>T_" | R56 |
+| `CLAUDE_CODE_FORCE_WINDOWS_CREDMAN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORCE_WINDOWS_CREDMAN:()=>eD" | R56 |
+| `CLAUDE_CODE_FULL_SIGN_IN_LINK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FULL_SIGN_IN_LINK:()=>mo" | R56 |
 | `CLAUDE_CODE_GATEWAY_MODEL_DISCOVERY_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GATEWAY_MODEL_DISCOVERY_TIMEOUT_MS:()=>nB" | R21 |
 | `CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR:()=>lo" | R21 |
+| `CLAUDE_CODE_GZIP_REQUEST_BODIES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GZIP_REQUEST_BODIES:()=>gM" | R56 |
+| `CLAUDE_CODE_GZIP_REQUEST_BODY_BLOCKS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GZIP_REQUEST_BODY_BLOCKS:()=>wM" | R56 |
+| `CLAUDE_CODE_GZIP_REQUEST_BODY_LEVEL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GZIP_REQUEST_BODY_LEVEL:()=>VM" | R56 |
 | `CLAUDE_CODE_HOST_AUTH_ASK_AT_START` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HOST_AUTH_ASK_AT_START:()=>yo" | R19 |
 | `CLAUDE_CODE_HOST_AUTH_ENV_VAR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HOST_AUTH_ENV_VAR:()=>Vo" | R19 |
 | `CLAUDE_CODE_HOST_AUTH_REFRESH_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HOST_AUTH_REFRESH_TIMEOUT_MS:()=>vo" | R19 |
+| `CLAUDE_CODE_HOST_CREDS_FILE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HOST_CREDS_FILE:()=>wo" | R19 |
+| `CLAUDE_CODE_HOST_STARTED_TO_SIGN_IN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HOST_STARTED_TO_SIGN_IN:()=>Wp" | R19 |
+| `CLAUDE_CODE_HTTP_PROXY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HTTP_PROXY:()=>EM" | R57 |
+| `CLAUDE_CODE_HTTPS_PROXY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HTTPS_PROXY:()=>rM" | R57 |
+| `CLAUDE_CODE_INCREMENTAL_REQUEST_BODY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_INCREMENTAL_REQUEST_BODY:()=>hM" | R56 |
+| `CLAUDE_CODE_KEEP_LAUNCH_SIGN_IN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_KEEP_LAUNCH_SIGN_IN:()=>PI" | R19 |
 | `CLAUDE_CODE_LAUNCHER_RUNS_API_KEY_HELPER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_LAUNCHER_RUNS_API_KEY_HELPER:()=>Yo" | R10 |
 | `CLAUDE_CODE_MAX_EFFORT_REMINDER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_EFFORT_REMINDER:()=>YP" | R35 |
 | `CLAUDE_CODE_MODEL_CAPABILITIES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MODEL_CAPABILITIES:()=>an" | R31 |
 | `CLAUDE_CODE_MODEL_CATALOG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MODEL_CATALOG:()=>XP" | R31 |
 | `CLAUDE_CODE_MODEL_CATALOG_URL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MODEL_CATALOG_URL:()=>kP" | R31 |
 | `CLAUDE_CODE_MODEL_NOBODY_CHOSE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MODEL_NOBODY_CHOSE:()=>NI" | R29 |
-| `CLAUDE_CODE_NO_MODEL_FALLBACK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NO_MODEL_FALLBACK:()=>mP" | R29 |
 | `CLAUDE_CODE_OAUTH_401_WAIT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OAUTH_401_WAIT_MS:()=>$o" | R11 |
 | `CLAUDE_CODE_OAUTH_CLIENT_ID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OAUTH_CLIENT_ID:()=>uo" | R45 |
 | `CLAUDE_CODE_OAUTH_REFRESH_TOKEN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OAUTH_REFRESH_TOKEN:()=>Bo" | R11 |
@@ -203,9 +243,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR:()=>No" | R11 |
 | `CLAUDE_CODE_ORGANIZATION_UUID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ORGANIZATION_UUID:()=>I_" | R19 |
 | `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST:()=>Qa" | R19 |
+| `CLAUDE_CODE_PROXY_AUTH_HELPER_TTL_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROXY_AUTH_HELPER_TTL_MS:()=>t_" | R57 |
+| `CLAUDE_CODE_PROXY_RESOLVES_HOSTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROXY_RESOLVES_HOSTS:()=>qa" | R57 |
 | `CLAUDE_CODE_RATE_LIMIT_TIER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RATE_LIMIT_TIER:()=>N_" | R19 |
 | `CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH:()=>go" | R19 |
 | `CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH:()=>Fo" | R19 |
+| `CLAUDE_CODE_SESSION_IDENTITY_TOKEN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SESSION_IDENTITY_TOKEN:()=>Xo" | R56 |
+| `CLAUDE_CODE_SIMULATE_PROXY_USAGE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SIMULATE_PROXY_USAGE:()=>$a" | R56 |
 | `CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH:()=>s_" | R17 |
 | `CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH:()=>n_" | R17 |
 | `CLAUDE_CODE_SKIP_AWS_CRED_CACHE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SKIP_AWS_CRED_CACHE:()=>D_" | R17 |
@@ -224,24 +268,34 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_USE_GATEWAY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_USE_GATEWAY:()=>Abl" | R21 |
 | `CLAUDE_CODE_USE_MANTLE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_USE_MANTLE:()=>Ra" | R17 |
 | `CLAUDE_CODE_USE_VERTEX` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_USE_VERTEX:()=>La" | R17 |
+| `CLAUDE_CODE_USER_EMAIL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_USER_EMAIL:()=>i_" | R56 |
 | `CLAUDE_LOCAL_OAUTH_API_BASE` | env-var | chunk-gw03y702.js: "CLAUDE_LOCAL_OAUTH_API_BASE:()=>Jo" | R45 |
 | `CLAUDE_LOCAL_OAUTH_APPS_BASE` | env-var | chunk-gw03y702.js: "CLAUDE_LOCAL_OAUTH_APPS_BASE:()=>Qo" | R45 |
 | `CLAUDE_LOCAL_OAUTH_CONSOLE_BASE` | env-var | chunk-gw03y702.js: "CLAUDE_LOCAL_OAUTH_CONSOLE_BASE:()=>zo" | R45 |
+| `CLAUDE_SECURESTORAGE_CONFIG_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_SECURESTORAGE_CONFIG_DIR:()=>QI" | R56 |
 | `CLOUD_ML_REGION` | env-var | chunk-gw03y702.js: "CLOUD_ML_REGION:()=>ma" | R17 |
 | `CLOUDSDK_ACTIVE_CONFIG_NAME` | env-var | chunk-gw03y702.js: "CLOUDSDK_ACTIVE_CONFIG_NAME:()=>oc" | R17 |
 | `CLOUDSDK_AUTH_ACCESS_TOKEN` | env-var | chunk-gw03y702.js: "CLOUDSDK_AUTH_ACCESS_TOKEN:()=>co" | R17 |
 | `CLOUDSDK_CONFIG` | env-var | chunk-gw03y702.js: "CLOUDSDK_CONFIG:()=>qS" | R17 |
 | `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE` | env-var | chunk-gw03y702.js: "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE:()=>KL" | R17 |
 | `DETECT_GCP_RETRIES` | env-var | chunk-8122j025.js: "process.env.DETECT_GCP_RETRIES" | R17 |
+| `DISABLE_COST_WARNINGS` | env-var | chunk-gw03y702.js: "DISABLE_COST_WARNINGS:()=>KO" | R41 |
 | `DISABLE_EXTRA_USAGE_COMMAND` | env-var | chunk-gw03y702.js: "DISABLE_EXTRA_USAGE_COMMAND:()=>gO" | R43 |
 | `DISABLE_INTERLEAVED_THINKING` | env-var | chunk-gw03y702.js: "DISABLE_INTERLEAVED_THINKING:()=>wO" | R38 |
 | `DISABLE_LOGIN_COMMAND` | env-var | chunk-gw03y702.js: "DISABLE_LOGIN_COMMAND:()=>hO" | R16 |
 | `DISABLE_LOGOUT_COMMAND` | env-var | chunk-gw03y702.js: "DISABLE_LOGOUT_COMMAND:()=>XO" | R16 |
+| `DISABLE_UPGRADE_COMMAND` | env-var | chunk-gw03y702.js: "DISABLE_UPGRADE_COMMAND:()=>oA" | R43 |
 | `GCLOUD_PROJECT` | env-var | chunk-gw03y702.js: "GCLOUD_PROJECT:()=>ZS" | R17 |
 | `GOOGLE_APPLICATION_CREDENTIALS` | env-var | chunk-gw03y702.js: "GOOGLE_APPLICATION_CREDENTIALS:()=>JS" | R17 |
 | `GOOGLE_CLOUD_PROJECT` | env-var | chunk-gw03y702.js: "GOOGLE_CLOUD_PROJECT:()=>jS" | R17 |
 | `GOOGLE_CLOUD_QUOTA_PROJECT` | env-var | chunk-8122j025.js: "process.env.GOOGLE_CLOUD_QUOTA_PROJECT" | R17 |
+| `HTTP_PROXY` | env-var | chunk-gw03y702.js: "HTTP_PROXY:()=>JP" | R57 |
+| `HTTPS_PROXY` | env-var | chunk-gw03y702.js: "HTTPS_PROXY:()=>QP" | R57 |
 | `MAX_THINKING_TOKENS` | env-var | chunk-gw03y702.js: "MAX_THINKING_TOKENS:()=>aM" | R38 |
+| `NO_PROXY` | env-var | chunk-gw03y702.js: "NO_PROXY:()=>zP" | R57 |
+| `NODE_EXTRA_CA_CERTS` | env-var | chunk-gw03y702.js: "NODE_EXTRA_CA_CERTS:()=>GL" | R57 |
+| `SSL_CERT_DIR` | env-var | chunk-gw03y702.js: "SSL_CERT_DIR:()=>FL" | R57 |
+| `SSL_CERT_FILE` | env-var | chunk-gw03y702.js: "SSL_CERT_FILE:()=>mL" | R57 |
 | `USE_LOCAL_OAUTH` | env-var | chunk-gw03y702.js: "USE_LOCAL_OAUTH:()=>jo" | R45 |
 | `USE_STAGING_OAUTH` | env-var | chunk-gw03y702.js: "USE_STAGING_OAUTH:()=>Zo" | R45 |
 | `Do you want to use this API key?` | other | chunk-nc8spxrb.js: "children:"Do you want to use this API key?"" | R9 |
@@ -254,7 +308,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 ## Completeness
 
-Searched on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modules\`, with the commands of the root spec. Every count equals the root spec's count of 2026-12-18.
+Searched on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, with the commands of the root spec. Every count equals the root spec's count of 2026-12-18.
 
 - `option`: 124 registrations and 121 option-class lines. F04 takes 13 root options (`--model`, `--effort`, `--betas`, `--fast-mode`, `--thinking`, `--max-thinking-tokens`, `--include-unsupported-models`, `--launch-model-request`, `--client-data-url`, `--allow-other-models`, `--advisor`, `--enable-auth-status`, `--host-auth-is-org-sign-in`) and the 9 options of the `auth` subcommands. The `--model` and `--effort` registrations of other subcommands (the agent view, `eval`, `auto-mode critique`) and `--judge-model` belong to the families of those subcommands.
 - `subcommand`: 77 registrations. F04 takes `auth`, `auth login`, `auth logout`, `auth status` and `setup-token`. `gateway`, `xaa`, `xaa login` and the MCP server `login <name>` and `logout <name>` are not F04's (F14, F11).
@@ -274,3 +328,4 @@ Not reached:
 - Names without a filter word whose effect may be F04's (for example `CLAUDE_CODE_HOST_CREDS_FILE`, `CLAUDE_CODE_KEEP_LAUNCH_SIGN_IN` or `CLAUDE_CODE_EXTRA_BODY`) were not read one by one.
 - The nested members of `modelPicker` and `modelSettings` were not listed as items; the member search returns only their top-level keys.
 - The `/usage` panel's internals and the reference's signed-in states were not read; they stay unmeasured until the end-of-parity pass (product-parity/D35).
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 56 rows here (1 `setting-key`, 55 `env-var`) under R19, R40, R41, R43, R54, R56, R57. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

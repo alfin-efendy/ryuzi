@@ -76,3 +76,4 @@ The ticket cell of a `partial`, `measured` or `unmeasured` row names the work ti
 | R73 | unmeasured | gap: no recording of the Cron tools, and Ryuzi has none | f12-background-and-delegated-work/33 |
 | R74 | unmeasured | gap: no recording of ScheduleWakeup or the dynamic `/loop` | f12-background-and-delegated-work/34 |
 | R75 | unmeasured | gap: no recording of proactivity | f12-background-and-delegated-work/35 |
+| R78 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f12-background-and-delegated-work/26 |

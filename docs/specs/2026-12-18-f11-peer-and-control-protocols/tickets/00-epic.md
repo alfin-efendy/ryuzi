@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F11 Peer and control protocols into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:b59b714e24f057baa0b52f79a287d047ae53fb07bcda52c2ce4578f94722f6d7"
+approved_digest: "sha256:96d7b13fd6a1b6f6566f1db994165aa9cda00284f99870893bcd247b17aba7d2"
 spec: docs/specs/2026-12-18-f11-peer-and-control-protocols/spec.md
-spec_digest: "sha256:0b4ad0730a045955f32396eb5c6ce358c1b91f533680871b149580b55f56b273"
+spec_digest: "sha256:e7a47fea0dace7f262defaf85219d85d2b04bbf0752f4866b8154af22b7fb4a4"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f11-peer-and-cont
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Protocol keys and shapes stay as the reference writes them; only values that name the product change (ADR 0037). MCP over HTTP and its sign-in state follow ADR 0050.
 - A control reply carries the `request_id` of the request it answers, and a request that a client cannot answer ends with the recorded non-interactive outcome (ADR 0063, "What a client can answer").

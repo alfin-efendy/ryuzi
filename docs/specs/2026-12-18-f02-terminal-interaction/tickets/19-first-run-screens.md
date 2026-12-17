@@ -4,7 +4,7 @@ type: story
 title: "A first launch shows the theme picker and the other first-run screens"
 status: ready-for-agent
 blocked_by: [17]
-covers: [R1]
+covers: [R1, R73]
 areas: [terminal/first-run]
 size: M
 risk: medium
@@ -23,7 +23,7 @@ A first launch shows the theme picker first, then the other first-run screens; a
 
 ## Why
 
-R1 is measured: Ryuzi shows no first-run screens (`tests/terminal_shell.rs` pins a profile without onboarding as unsupported), and no test compares the relaunch. The trust dialog is F09's. Spec: f02-terminal-interaction R1.
+R1 is measured: Ryuzi shows no first-run screens (`tests/terminal_shell.rs` pins a profile without onboarding as unsupported), and no test compares the relaunch. The trust dialog is F09's. Spec: f02-terminal-interaction R1, R73.
 
 ## Interfaces
 
@@ -36,6 +36,7 @@ Produces (exact, because other tickets build on it):
 
 - [ ] AC1 R1: A first launch shows the theme picker first, then the other first-run screens; a relaunch in an accepted workspace opens on the composer frame with no first-run screen. Verify: a test at the AS2 seam compares the recordings the ledger row names and the new ones, at 120x40 and 80x24.
 - [ ] AC2 The ledger row of R1 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC3 R73: `/powerup` teaches the product's features in short lessons, and `CLAUDE_CODE_POWERUP_ONBOARDING` (`banner` or `step`) offers them after onboarding. Verify: a test at the family's acceptance seam compares a new recording of the reference, and the ledger row of R73 names that test as its proof.
 
 ## Test seam
 

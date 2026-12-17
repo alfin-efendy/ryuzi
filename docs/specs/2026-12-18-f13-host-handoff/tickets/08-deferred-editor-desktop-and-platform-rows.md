@@ -4,7 +4,7 @@ type: story
 title: "Hand a Session to an editor or desktop host, and the Linux and macOS terminals"
 status: draft
 blocked_by: []
-covers: [R4, R8, R9, R10, R11, R12, R13, R14, R15]
+covers: [R4, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17]
 areas: [host/deferred]
 size: M
 risk: low
@@ -23,7 +23,7 @@ The editor integration (R8 to R12), the desktop handoff and the desktop host's v
 
 ## Why
 
-R4 and R15 are deferred to the further platforms phase, and R8 to R14 to the server and web-app phase. Spec: f13-host-handoff R4, R8, R9, R10, R11, R12, R13, R14, R15.
+R4 and R15 are deferred to the further platforms phase, and R8 to R14 to the server and web-app phase. Spec: f13-host-handoff R4, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17.
 
 ## Interfaces
 
@@ -35,6 +35,8 @@ Produces (exact, because no ticket builds on it):
 ## Acceptance criteria
 
 - [ ] AC1 Given Ryuzi's own editor extension, desktop app and further platforms, when each capability of the nine rows runs, then it behaves as the reference's row records. Verify: waits for the specs of the server and web-app phase and of the further platforms phase, which restate this criterion.
+- [ ] AC2 R16: SSH connections of the desktop app (`sshConfigs`, `sshHostCommands`) and the `CLAUDE_SSH_*` variables of its remote helper; they wait for Ryuzi's own desktop app (product-parity/D17). Verify: the tests of the phase that builds them, named when the phase starts.
+- [ ] AC3 R17: The hidden subcommands that the vendor's editor extension and desktop app run: `edit-memory-settings` applies one memory-settings edit read from stdin, and `worktree-hook` runs the WorktreeCreate or WorktreeRemove hooks and reports JSON; they wait for Ryuzi's own editor extension and desktop app (product-parity/D17). Verify: the tests of the phase that builds them, named when the phase starts.
 
 ## Test seam
 

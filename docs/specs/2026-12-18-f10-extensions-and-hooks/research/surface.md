@@ -4,6 +4,10 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 | Item | Kind | Reference evidence | Requirement |
 |---|---|---|---|
+| `--bare` | option | chunk-ht86dyvc.js: ".option("--bare","Minimal mode: skip hooks (those defined in settings and by installed plugins;" | R75 |
+| `--init` | option | chunk-ht86dyvc.js: "new wi("--init","Run Setup hooks with init trigger, then continue").hideHelp()).addOption(new w" | R17 |
+| `--init-only` | option | chunk-ht86dyvc.js: "new wi("--init-only","Run Setup and SessionStart:startup hooks, then exit").hideHelp()).addOption(ne" | R17 |
+| `--maintenance` | option | chunk-ht86dyvc.js: "new wi("--maintenance","Run Setup hooks with maintenance trigger, then continue").hideHelp()).addOptio" | R17 |
 | `--plugin-dir` | option | chunk-ht86dyvc.js: ".option("--plugin-dir <path>","Load a plugin from a directory or .zip for this session" | R46 |
 | `--plugin-dir-no-mcp` | option | chunk-ht86dyvc.js: "new wi("--plugin-dir-no-mcp <path>","Like --plugin-dir but doesn't read this plugin's .mcp.json (caller owns" | R46 |
 | `--plugin-url` | option | chunk-ht86dyvc.js: ".option("--plugin-url <url>","Fetch a plugin .zip from a URL for this session only" | R47 |
@@ -104,6 +108,14 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `plugin validate --json` | option | chunk-vvyf5z0n.js: ".option("--json","Output the validation report as JSON (same exit codes)").addOption(r()).addOption(new wi("--" | R63 |
 | `plugin validate --profile` | option | chunk-vvyf5z0n.js: "new wi("--profile <name>","Also exit 1 when the plugin directory (the catalog that" | R63 |
 | `plugin validate --strict` | option | chunk-vvyf5z0n.js: ".option("--strict","Treat warnings as errors (exit 1). Use in CI to fail on" | R63 |
+| `code-review` | subcommand | chunk-bpn1k3jq.js: ".command("code-review",{hidden:!0}).description("Test code review on a repo").configureHelp(z_e()).com" | R76 |
+| `code-review eval` | subcommand | chunk-bpn1k3jq.js: ".command("eval").description("Test code review on this repo's past bugs: run a reviewer on each" | R76 |
+| `code-review eval export` | subcommand | chunk-bpn1k3jq.js: ".command("export").description("Zip config.yaml and cases.yaml, without results, as <repo>-evals." | R76 |
+| `code-review eval find` | subcommand | chunk-bpn1k3jq.js: ".command("find",{hidden:!0}).description("List reverts and fixes in the git history, each with" | R76 |
+| `code-review eval init` | subcommand | chunk-bpn1k3jq.js: ".command("init").description("Set up the eval folder: config.yaml, an empty cases.yaml, and a ." | R76 |
+| `code-review eval label` | subcommand | chunk-bpn1k3jq.js: ".command("label <answer> <ids...>").description("Save your answer, real or not_worth_raising, on" | R76 |
+| `code-review eval run` | subcommand | chunk-bpn1k3jq.js: ".command("run").description("Review every case, score the comments, and print the results. Eac" | R76 |
+| `code-review eval show` | subcommand | chunk-4nc4k4gj.js: ".command("show").description("Show the current IdP connection config").action(async()=>{let s=q" | R76 |
 | `edit-hook` | subcommand | chunk-sk23fbq3.js: "o.command("edit-hook",{hidden:!0}).allowExcessArguments(!1).description("Apply one hook edit read as JSON from" | R31 |
 | `edit-skill-overrides` | subcommand | chunk-gj0z18zb.js: "s.command("edit-skill-overrides",{hidden:!0}).allowExcessArguments(!1).description("Apply one skill state edit" | R44 |
 | `plugin` | subcommand | chunk-vvyf5z0n.js: "command("plugin").alias("plugins").description("Manage Claude Code plugins").configureHelp(z_e());n.hook("preA" | R62 |
@@ -128,13 +140,27 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `plugin uninstall` | subcommand | chunk-vvyf5z0n.js: "command("uninstall <plugin>").aliases(UH.uninstall.aliases).description(UH.uninstall.description).option("-s," | R59 |
 | `plugin update` | subcommand | chunk-vvyf5z0n.js: "command("update <plugin>").description(UH.update.description).option("-s, --scope <scope>"," | R61 |
 | `plugin validate` | subcommand | chunk-vvyf5z0n.js: "command("validate <path>").description(UH.validate.description).option("--strict","Treat warnings as errors (e" | R63 |
+| `/claude-code-docs` | slash-command | chunk-2zmtbxr0.js: ""claude-code-docs","code-review","commit","dataviz","debug","explain-usage","f" | R42 |
+| `/code-review` | slash-command | chunk-6rxf49x5.js: "name:"code-review",async review(e,o){let{level:s,max_findings:a}=e.config.review,l=await o({cwd:e.checkout.d" | R42 |
+| `/commit` | slash-command | chunk-19h2agpx.js: ""commit");function XEd(e){return Vi.test(e)}function Sy(e){return e." | R42 |
+| `/dataviz` | slash-command | chunk-2zmtbxr0.js: ""dataviz","debug","explain-usage","fewer-permission-prompts","keybind" | R42 |
+| `/explain-usage` | slash-command | chunk-2zmtbxr0.js: ""explain-usage","fewer-permission-prompts","keybindings-help","loop","memor" | R42 |
+| `/fewer-permission-prompts` | slash-command | chunk-q28p4etq.js: "name:"fewer-permission-prompts",readsOtherSessions:!0,requires:{workspace:!0},menuDescription:"Pre-approve saf" | R42 |
 | `/hooks` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"hooks",description:"View hook configurations for tool events",immediate:!0,requires:{wo" | R28 |
+| `/keybindings-help` | slash-command | chunk-q28p4etq.js: "name:"keybindings-help",description:'Use when the user wants to customize keyboard shortcuts, rebind keys, add" | R42 |
+| `/memory-types` | slash-command | chunk-2zmtbxr0.js: ""memory-types","plugin-authoring","pr","simplify","update-config","verify"" | R42 |
 | `/output-style` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"output-style",supportsNonInteractive:!0,thinClientDispatch:"post-text",description:"List ou" | R72 |
 | `/plugin` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"plugin",aliases:["plugins","marketplace"],description:"Manage Claude Code plugins",imme" | R66 |
+| `/plugin-authoring` | slash-command | chunk-16ng3sg7.js: ""plugin-authoring",M={name:"scan_secrets",description:"Scans the files in a mo" | R42 |
+| `/pr` | slash-command | chunk-19h2agpx.js: ""pr": "owner/repo#N"\) and the event's fields, including commen" | R42 |
 | `/reload-plugins` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"reload-plugins",description:"Activate pending plugin changes in the current session",argume" | R67 |
 | `/reload-skills` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"reload-skills",description:"Pick up skills added or changed on disk during this session",su" | R39 |
+| `/simplify` | slash-command | chunk-2zmtbxr0.js: ""simplify","update-config","verify","workflow-authoring"];" | R42 |
 | `/skill-doctor` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"skill-doctor",description:"Show which loaded skills are unused and costing context",imm" | R41 |
 | `/skills` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"skills",description:"List available skills",immediate:!0,thinClientDispatch:"control-re" | R40 |
+| `/update-config` | slash-command | chunk-q28p4etq.js: "name:"update-config",menuDescription:"Change settings: hooks, permissions, environment variables",description:" | R42 |
+| `/verify` | slash-command | chunk-1p5983y6.js: ""verify"]).then(function(v){return mo.globalScope.crypto.subtle.expo" | R42 |
+| `/workflow-authoring` | slash-command | chunk-2zmtbxr0.js: ""workflow-authoring"];" | R42 |
 | `additionalMarketplaces` | setting-key | chunk-w5hzhzjk.js: "additionalMarketplaces:()=>fe(()=>s("additionalMarketplaces")).describe("Alias for extraKnownMarketplaces: thi" | R55 |
 | `agents` | setting-key | chunk-w5hzhzjk.js: "agents:()=>Tr().partial().shape.agents,skills:()=>Dr().partial().shape.skills,outputStyles:()=>Zn().partial()." | R73 |
 | `allowedHttpHookUrls` | setting-key | chunk-w5hzhzjk.js: "allowedHttpHookUrls:()=>P(n()).optional().describe('Allowlist of URL patterns that HTTP hooks may target. Supp" | R24 |
@@ -164,6 +190,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `keywords` | setting-key | chunk-w5hzhzjk.js: "keywords:()=>de().shape.keywords,defaultEnabled:()=>de().shape.defaultEnabled,dependencies:()=>de().shape.depe" | R48 |
 | `license` | setting-key | chunk-w5hzhzjk.js: "license:()=>de().shape.license,keywords:()=>de().shape.keywords,defaultEnabled:()=>de().shape.defaultEnabled,d" | R48 |
 | `lspServers` | setting-key | chunk-w5hzhzjk.js: "lspServers:()=>$r().partial().shape.lspServers,monitors:()=>Qn().partial().shape.monitors,settings:()=>Wr().pa" | R50 |
+| `mcpServers` | setting-key | chunk-w5hzhzjk.js: ",mcpServers:()=>Nr().partial().shape.mcpServers,lspServers:()=>$r().partial().shape.lspServers,monitors:()" | R49 |
 | `metadata` | setting-key | chunk-w5hzhzjk.js: "metadata:()=>de().shape.metadata,engines:()=>de().shape.engines,network:()=>de().shape.network,hooks:()=>Pr()." | R48 |
 | `monitors` | setting-key | chunk-w5hzhzjk.js: "monitors:()=>Qn().partial().shape.monitors,settings:()=>Wr().partial().shape.settings,types:()=>Br().partial()" | R50 |
 | `name` | setting-key | chunk-w5hzhzjk.js: "name:()=>de().shape.name,displayName:()=>de().shape.displayName,version:()=>de().shape.version,description:()=" | R48 |
@@ -186,6 +213,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `types` | setting-key | chunk-w5hzhzjk.js: "types:()=>Br().partial().shape.types,userConfig:()=>Ur().partial().shape.userConfig,binaries:()=>Fr().partial(" | R50 |
 | `userConfig` | setting-key | chunk-w5hzhzjk.js: "userConfig:()=>Ur().partial().shape.userConfig,binaries:()=>Fr().partial().shape.binaries,experimental:()=>Kr(" | R51 |
 | `version` | setting-key | chunk-w5hzhzjk.js: "version:()=>de().shape.version,description:()=>de().shape.description,author:()=>de().shape.author,homepage:()" | R48 |
+| `workflows` | setting-key | chunk-w5hzhzjk.js: ",workflows:()=>Mr().shape.workflows,channels:()=>jr().partial().shape.channels,mcpServers:()=>Nr().partia" | R49 |
 | `CLAUDE_CODE_COWORK_PLUGIN_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_COWORK_PLUGIN_SKILL:()=>hC,CLAUDE_CODE_COWORK_SA" | R71 |
 | `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS:()=>se,CLAUDE_CODE_DISABL" | R42 |
 | `CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL:()=>De,CLAUDE_CODE_DISA" | R42 |
@@ -198,6 +226,10 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_EMIT_STOP_HOOK_EVENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_STOP_HOOK_EVENTS:()=>ji,CLAUDE_CODE_EMIT_TO" | R29 |
 | `CLAUDE_CODE_EMIT_USER_PROMPT_SUBMIT_HOOK_EVENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_USER_PROMPT_SUBMIT_HOOK_EVENTS:()=>ki,CLAUD" | R29 |
 | `CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH:()=>Hs,CLAUDE_C" | R67 |
+| `CLAUDE_CODE_EVAL_AWAIT_SETTINGS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EVAL_AWAIT_SETTINGS:()=>Kx" | R65 |
+| `CLAUDE_CODE_EVAL_CONFINED` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EVAL_CONFINED:()=>fx" | R65 |
+| `CLAUDE_CODE_EVAL_INTERVIEW_SESSION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EVAL_INTERVIEW_SESSION:()=>JD" | R65 |
+| `CLAUDE_CODE_EVAL_MOCKED_TOOLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EVAL_MOCKED_TOOLS:()=>dx" | R65 |
 | `CLAUDE_CODE_HOOK_HEARTBEAT_INTERVAL_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HOOK_HEARTBEAT_INTERVAL_MS:()=>jx,CLAUDE_CODE_HO" | R2 |
 | `CLAUDE_CODE_HOOKS_SAME_THREAD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HOOKS_SAME_THREAD:()=>lA,CLAUDE_CODE_HOST_ARTIFA" | R74 |
 | `CLAUDE_CODE_HOST_FIRST_TURN_PLUGIN_FETCH_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HOST_FIRST_TURN_PLUGIN_FETCH_TIMEOUT_MS:()=>yp,C" | R71 |
@@ -220,7 +252,9 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_REQUIRED_PLUGINS_HOLD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REQUIRED_PLUGINS_HOLD:()=>Ji,CLAUDE_CODE_RESTRIC" | R71 |
 | `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS:()=>ZN,CLAUDE_CODE_S" | R10 |
 | `CLAUDE_CODE_SHOWN_PLUGINS_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SHOWN_PLUGINS_DIR:()=>Vp,CLAUDE_CODE_SIDE_CHAT:(" | R71 |
+| `CLAUDE_CODE_SIMPLE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SIMPLE:()=>gx" | R75 |
 | `CLAUDE_CODE_SKILL_ATTRIBUTION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SKILL_ATTRIBUTION:()=>zU,CLAUDE_CODE_SKIP_MCP_DE" | R71 |
+| `CLAUDE_CODE_SKILL_PROPOSALS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SKILL_PROPOSALS:()=>uD" | R70 |
 | `CLAUDE_CODE_SKIP_PLUGIN_LOCAL_MCP_SERVERS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SKIP_PLUGIN_LOCAL_MCP_SERVERS:()=>bD,CLAUDE_CODE" | R49 |
 | `CLAUDE_CODE_SKIP_PLUGIN_MCP_BUNDLES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SKIP_PLUGIN_MCP_BUNDLES:()=>HD,CLAUDE_CODE_SKIP_" | R49 |
 | `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS:()=>GD,CLAUDE_CODE_SKIP_" | R49 |
@@ -234,11 +268,14 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_SYNC_PLUGINS_DOWNLOAD_STALL_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SYNC_PLUGINS_DOWNLOAD_STALL_MS:()=>kx,CLAUDE_COD" | R70 |
 | `CLAUDE_CODE_SYNC_PLUGINS_INSTALL_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SYNC_PLUGINS_INSTALL_TIMEOUT_MS:()=>ol,CLAUDE_CO" | R70 |
 | `CLAUDE_CODE_SYNC_PLUGINS_MCP_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SYNC_PLUGINS_MCP_TIMEOUT_MS:()=>_l,CLAUDE_CODE_S" | R70 |
+| `CLAUDE_CODE_SYNC_REUSE_WITHIN_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SYNC_REUSE_WITHIN_MS:()=>tl" | R70 |
+| `CLAUDE_CODE_SYNC_SESSION_REFS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SYNC_SESSION_REFS:()=>nN" | R70 |
 | `CLAUDE_CODE_SYNC_SKILLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SYNC_SKILLS:()=>VD,CLAUDE_CODE_TAG_ISMETA_MESSAG" | R70 |
 | `CLAUDE_CODE_SYNC_SKILLS_INSTALL_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SYNC_SKILLS_INSTALL_TIMEOUT_MS:()=>El,CLAUDE_COD" | R70 |
 | `CLAUDE_CODE_SYNC_SKILLS_WAIT_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SYNC_SKILLS_WAIT_TIMEOUT_MS:()=>rl,CLAUDE_CODE_S" | R70 |
 | `CLAUDE_CODE_USE_COWORK_PLUGINS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_USE_COWORK_PLUGINS:()=>kD,CLAUDE_CODE_USE_NATIVE" | R71 |
 | `FORCE_AUTOUPDATE_PLUGINS` | env-var | chunk-gw03y702.js: "FORCE_AUTOUPDATE_PLUGINS:()=>pA,FORCE_CODE_TERMINAL:()=>IA,F" | R57 |
+| `SLASH_COMMAND_TOOL_CHAR_BUDGET` | env-var | chunk-gw03y702.js: "SLASH_COMMAND_TOOL_CHAR_BUDGET:()=>ql" | R33 |
 | `ConfigChange` | hook-event | chunk-j0xdkw92.js: "ConfigChange:{summary:"When configuration files change during a session",description:" | R19 |
 | `CwdChanged` | hook-event | chunk-j0xdkw92.js: "CwdChanged:{summary:"After the working directory changes",description:" | R19 |
 | `DirectoryAdded` | hook-event | chunk-j0xdkw92.js: "DirectoryAdded:{summary:"After a working directory is added mid-session",description:" | R19 |
@@ -277,6 +314,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Skill` | tool | chunk-zd8df33b.js: "name:$n,searchHint:"invoke a slash-command skill",isEnabled(){return!Pm()},backgrounding:"self",maxResultSizeC" | R33 |
 | `Skill.args` | tool-input-key | chunk-zd8df33b.js: "args:n().optional().describe("Optional arguments for the skill")})),Rn=f(()=>{let e=u({success:M().describe("W" | R33 |
 | `Skill.skill` | tool-input-key | chunk-zd8df33b.js: "skill:n().describe("The name of a skill from the available-skills list. Do not guess" | R33 |
+| `/ship` | other | chunk-0g8ftcwj.js: "$r(){return!pe()_A()}var Cto=new Set(["ship",y3,Xb,"ship:steward"]);function Z6l(e){if(!Cto.h" | R42 |
+| `/ship:steward` | other | chunk-0g8ftcwj.js: "e()_A()}var Cto=new Set(["ship",y3,Xb,"ship:steward"]);function Z6l(e){if(!Cto.has(e)r.CLAUDE_CODE_" | R42 |
 | `Base directory for this skill:` | other | chunk-apeq4vjx.js: "Base directory for this skill: ${Je}" | R33 |
 | `force-for-plugin` | other | chunk-apeq4vjx.js: "if(_["force-for-plugin"]!==void 0)t(" | R72 |
 | `hooks.json` | other | chunk-apeq4vjx.js: "R$t(o,"hooks","hooks.json"),...s])}import{relative as ZOo,resolve as kTi}from"path";function zfd(e,o){let s=e." | R49 |
@@ -289,7 +328,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 ## Completeness
 
-Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modules\`, with the commands of the root spec; every count equals the root spec's count of the same day:
+Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, with the commands of the root spec; every count equals the root spec's count of the same day:
 
 - `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` lines over the five option files. F10 takes the root options `--plugin-dir`, `--plugin-dir-no-mcp` and `--plugin-url` (spec D3), and the 97 options of the `plugin` subcommands, read in order in `chunk-vvyf5z0n.js` and written `plugin <path> <flag>`; the hidden `--cowork` that fifteen of them add through one shared definition is listed once per subcommand (spec D11). `--disable-slash-commands` is F03's, `--include-hook-events` is F01's, `--bare` is F01's under the run's rule, and `agents --plugin-dir` (in `chunk-sk23fbq3.js`) is F12's.
 - `subcommand`: 77 `.command(` lines. F10 takes `plugin` and its 21 subcommand paths, and the hidden `edit-hook` and `edit-skill-overrides` (spec D4). The hidden `worktree-hook` is left to F12 (worktrees) and `remote-control-only-plugins` to F14 (remote control).
@@ -310,3 +349,4 @@ Not reached:
 - The front matter keys of skills, commands, agent files and output styles are owned by R35 to R37, R45, R72 and R73; the extraction method has no kind for them, so they are not listed one by one.
 - The input members of the 35 hook events and the members of each event's `hookSpecificOutput` were not listed one by one; R3 and the event rows own them.
 - The descriptors whose `name` follows other fields were not read.
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 39 rows here (4 `option`, 8 `subcommand`, 14 `slash-command`, 2 `setting-key`, 9 `env-var`, 2 `other`) under R17, R33, R42, R49, R65, R70, R75, R76. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

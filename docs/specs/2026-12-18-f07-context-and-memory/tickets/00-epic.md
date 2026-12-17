@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F07 context and memory into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:0513c2a05994ff30bbad61544dcd5a0190a1552f867e0f146f01503ad2f29c01"
+approved_digest: "sha256:3d2b8ff173fc96e228a8c09059dc011f618480fd72abd30533843e35e9be0865"
 spec: docs/specs/2026-12-18-f07-context-and-memory/spec.md
-spec_digest: "sha256:0291486b55367ad4385fb07b678b51ffff4c049ba9e0aad84114ba8062777acc"
+spec_digest: "sha256:b5d407291d2b437e33dd1930d9c099696e1bd409dc0b5ca379d24f6c8c350f17"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The file names of the reference map to Ryuzi's names by ADR 0026: `CLAUDE.md` to `AGENTS.md`, `.claude/CLAUDE.md` to `.ryuzi/AGENTS.md`, `CLAUDE.local.md` to `AGENTS.local.md`, `.claude/rules/` to `.ryuzi/rules/`, the profile's `CLAUDE.md` to `~/.ryuzi/AGENTS.md`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS` to `RYUZI_DISABLE_AGENTS_MDS` and `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` to `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD`. The approval flags map by ADR 0043 to `hasAgentsMdExternalIncludesApproved` and `hasAgentsMdExternalIncludesWarningShown`.
 - The import depth is 4: the file at depth 5 is not loaded (`fixtures/context/imports-and-rules-print.json`).
@@ -127,6 +127,9 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | R45 | 32 |
 | R46 | 28 |
 | R48 | 14 |
+| R49 | 12 |
+| R50 | 13 |
+| R51 | 08 |
 | SC1 | 01 |
 | SC2 | 01 |
 

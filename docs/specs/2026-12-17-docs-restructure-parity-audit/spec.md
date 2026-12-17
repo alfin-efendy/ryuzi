@@ -4,8 +4,8 @@ spec_id: docs-restructure-parity-audit
 status: in-progress
 size: standard
 created: 2026-12-17
-approved: "2026-12-17 by alfin-efendy"
-approved_digest: "sha256:d3cddb05a95bfe50f0c33e94f7ddaf5eff338bf11aecc415e941f4efe1713ad8"
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:557cfc5173bc32d29bfe327e08483c9be03bd06f42b07c3f3da215dfcb6faee1"
 language: id
 published: []
 tickets: docs/specs/2026-12-17-docs-restructure-parity-audit/tickets/
@@ -21,7 +21,7 @@ All of Ryuzi's planning documents, specs, decision records and tickets are rewri
 
 ## Intent and success
 
-The owner's words: "ubah format dokumentasi project ini untuk plan, spec, dan adr sesuai dengan skill /meditap-dev:brainstorming audit juga ticket-ticket, plan, atau task existing di @.scratch\ dan @docs\ untuk checklist nya kemungkinan banyak terlewat ... untuk mengetahui source of truth dari pengerjaan rewirte D:\Documents\repo\reference\claude-code-2.1.337 ke project ini yang harus nya 1:1 dengan pengecualian bagian provider yang agnostic ke claude, codex, antigravity, dan opencode".
+The owner's words: "ubah format dokumentasi project ini untuk plan, spec, dan adr sesuai dengan skill /meditap-dev:brainstorming audit juga ticket-ticket, plan, atau task existing di @.scratch\ dan @docs\ untuk checklist nya kemungkinan banyak terlewat ... untuk mengetahui source of truth dari pengerjaan rewirte [the reference build 2.1.337] ke project ini yang harus nya 1:1 dengan pengecualian bagian provider yang agnostic ke claude, codex, antigravity, dan opencode".
 
 On rewriting everything: "tidak apa di tulis ulang semua nya agar tidak terjadi lagi dan rapih, nanti lo kerjakan di worktree dan branch baru, ini akan di pakai oleh agent".
 
@@ -139,7 +139,7 @@ Ryuzi is a 1:1 rewrite of the reference's observable behaviour. Provider access,
 
 ## Current state
 
-Thirteen read-only agents surveyed the repository and the reference on 2026-12-17. Their notes are in `D:\Documents\repo\project\ryuzi\.agent-work\docs-restructure-parity-audit\research\`, one per area, with full tables in the `*.detail.md` files beside them. The notes are a reading, not proof. R10 exists because of that.
+Thirteen read-only agents surveyed the repository and the reference on 2026-12-17. Their notes are in `.agent-work\docs-restructure-parity-audit\research\` of the main checkout, one per area, with full tables in the `*.detail.md` files beside them. The notes are a reading, not proof. R10 exists because of that.
 
 Documents:
 
@@ -174,7 +174,7 @@ Examples of gaps the register does not even list:
 
 36 of the 63 built-in slash commands that Ryuzi lists do nothing on Enter.
 
-Evidence: 77 of the 649 evidence ids that the fixtures cite are missing from `D:\Documents\repo\reference\claude-code-2.1.337\evidence\`. Only 20 evidence folders are newer than 2026-12-14.
+Evidence: 77 of the 649 evidence ids that the fixtures cite are missing from the `evidence/` folder of the reference build 2.1.337. Only 20 evidence folders are newer than 2026-12-14.
 
 Instruction files: `CLAUDE.md` and `GEMINI.md` only point at `AGENTS.md`. The reference loads `AGENTS.md` as project instructions when a project has no `CLAUDE.md`. Its module `chunk-s73cn1e7.js` reads: "AGENTS.md as project instructions: by default loaded where the project has no CLAUDE.md".
 
@@ -415,9 +415,9 @@ None.
 
 ## Links
 
-- Spec format: `C:\Users\alfin\agent-plugins-main\plugins\dev\skills\brainstorming\references\spec-format.md`
-- ADR rules: `C:\Users\alfin\agent-plugins-main\plugins\dev\skills\brainstorming\references\decision-records.md`
-- Ticket format: `C:\Users\alfin\agent-plugins-main\plugins\dev\skills\to-ticket\references\ticket-format.md`
-- Research notes: `D:\Documents\repo\project\ryuzi\.agent-work\docs-restructure-parity-audit\research\` (not committed, D22)
+- Spec format: `references/spec-format.md` of the `brainstorming` skill
+- ADR rules: `references/decision-records.md` of the `brainstorming` skill
+- Ticket format: `references/ticket-format.md` of the `to-ticket` skill
+- Research notes: `.agent-work\docs-restructure-parity-audit\research\` of the main checkout (not committed, D22)
 - ADRs that ADR 0070 amends or supersedes (R26): `docs/adr/0011-tools-clearances-records-and-raw-captures.md`, `docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md`
 - ADRs it relies on: `docs/adr/0001-parity-contract.md`, `docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md`

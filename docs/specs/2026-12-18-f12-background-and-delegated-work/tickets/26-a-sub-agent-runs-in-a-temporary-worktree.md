@@ -4,7 +4,7 @@ type: story
 title: "A sub-agent runs in a temporary worktree"
 status: ready-for-agent
 blocked_by: [01, 22]
-covers: [R61]
+covers: [R61, R78]
 areas: [agent-worktree]
 size: M
 risk: low
@@ -23,7 +23,7 @@ R61 of the family spec holds in Ryuzi, as the ledger row describes the gap today
 
 ## Why
 
-The open work of R61. Spec: f12-background-and-delegated-work R61.
+The open work of R61. Spec: f12-background-and-delegated-work R61, R78.
 
 ## Interfaces
 
@@ -38,6 +38,7 @@ Produces (exact, because later tickets and the ledger build on it):
 
 - [ ] AC1 R61 holds in Ryuzi: An Agent call with `isolation: "worktree"` runs the sub-agent in a temporary git worktree, kept when it changed something. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `fixtures/background/` that this ticket adds.
 - [ ] AC2 The ledger rows of R61 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [ ] AC3 R78: `/batch` researches and plans a large change, then runs it in parallel background agents that each open a pull request. Verify: a test at the family's acceptance seam compares a new recording of the reference, and the ledger row of R78 names that test as its proof.
 
 ## Test seam
 

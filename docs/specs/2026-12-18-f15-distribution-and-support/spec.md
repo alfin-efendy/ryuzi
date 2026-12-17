@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:eade8050c5ad111d0f9c258baccf0fb192d35eabd91b460629d9807e4fba209c"
+approved_digest: "sha256:76f67ae632b6a4477daffe56783791b77569da44bf556fc46b02b2be2047b119"
 language: id
 published: []
 tickets: ""
@@ -101,7 +101,7 @@ The survey of 2026-12-17 traced 95 capabilities over F01 and F15 (notes in the r
 ## Constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family covers every requirement row (research/verification.md).
 - Ryuzi's names replace the reference's where it names itself, its profile or its files (ADR 0001, ADR 0004). `DISABLE_AUTOUPDATER` is a generic name that ADR 0004 keeps unchanged.
 - The first-release scope: install by hand (product-parity/D13), replacement by hand with no automatic updater (product-parity/D14), a diagnosis command in a small form that discloses no data (product-parity/D11), import, purge and uninstall after the first release (product-parity/D15), the Windows Terminal certification whole (product-parity/D12), and further platforms after it (product-parity/D16).

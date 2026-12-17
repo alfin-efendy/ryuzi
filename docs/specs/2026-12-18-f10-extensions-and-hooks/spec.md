@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:b9ca2e186bee6f569afec5096d54483363851abf5df6d2434ba3591cd532e19c"
+approved_digest: "sha256:d0da023e3094da1fbd18960c62ba1ec2cadbf4eac092cc34648f7e5fe29ae064"
 language: id
 published: []
 tickets: ""
@@ -50,7 +50,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R8** | UserPromptSubmit runs when a prompt is submitted and can block it or add context; UserPromptExpansion runs when a typed slash command expands into a prompt. | chunk-j0xdkw92.js: "UserPromptSubmit:{summary:"When the user submits a prompt",description:"; chunk-j0xdkw92.js: "UserPromptExpansion:{summary:"When a user-typed slash command expands into a prompt",description:" | in |
 | **R9** | SessionStart runs at start-up, resume, clear and compaction with its source, and its stdout or `additionalContext` opens the first request's context. | chunk-j0xdkw92.js: "SessionStart:{summary:"When a new session is started",description:"; research/register.md, the SessionStart rows of 2026-12-15 and 2026-12-16 | in |
 | **R10** | SessionEnd runs when a session ends, within the time `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` allows. | chunk-j0xdkw92.js: "SessionEnd:{summary:"When a session is ending",description:"; chunk-gw03y702.js: "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS:()=>ZN,CLAUDE_CODE_S" | in |
-| **R11** | Stop runs before a reply concludes and can block it with `stop_hook_active` set on the next run, up to the consecutive-block cap that `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` changes; StopFailure runs when the turn ends on an API error. | chunk-j0xdkw92.js: "Stop:{summary:"Right before Claude concludes its response",description:"; chunk-j0xdkw92.js: "StopFailure:{summary:"When the turn ends due to an API error",description:"Fires"; chunk-gw03y702.js: "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP:()=>$N,CLAUDE_CODE_SUBPROCES" | in |
+| **R11** | Stop runs before a reply concludes and can block it with `stop_hook_active` set on the next run, up to the consecutive-block cap that `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` changes; StopFailure runs when the turn ends on an API error. | chunk-j0xdkw92.js: "Stop:{summary:"Right before Claude concludes its response",description:"; chunk-j0xdkw92.js: "StopFailure:{summary:"When the turn ends due to an API error",description:"Fires"; chunk-gw03y702.js: "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP:()=>$N,CLAUDE_CODE_SUBPROCES" | in; Deviates: ADR 0068 |
 | **R12** | SubagentStart and SubagentStop run when a sub-agent starts and before it concludes, and SubagentStop can block it as Stop does. | chunk-j0xdkw92.js: "SubagentStart:{summary:"When a subagent (Agent tool call) is started",description:"; chunk-j0xdkw92.js: "SubagentStop:{summary:"Right before a subagent (Agent tool call) concludes its" | in |
 | **R13** | PreCompact and PostCompact run before and after a compaction, manual or automatic. | chunk-j0xdkw92.js: "PreCompact:{summary:"Before conversation compaction",description:"; chunk-j0xdkw92.js: "PostCompact:{summary:"After conversation compaction",description:" | in |
 | **R14** | Notification runs when a notification is sent, unless `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` stops it for permission prompts; PermissionRequest runs when a permission dialog shows and PermissionDenied when auto mode denies a call. | chunk-j0xdkw92.js: "Notification:{summary:"When notifications are sent",description:"; chunk-j0xdkw92.js: "PermissionRequest:{summary:"When a permission dialog is displayed",description:"; chunk-j0xdkw92.js: "PermissionDenied:{summary:"After auto mode denies a tool call",description:" | in |
@@ -114,6 +114,8 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R72** | `/output-style` lists the output styles or switches to one, `outputStyle` keeps the choice, and the built-in styles, the custom style files and a plugin's `outputStyles` change the system prompt as `keep-coding-instructions` and `force-for-plugin` say. | chunk-apeq4vjx.js: "type:"local",name:"output-style",supportsNonInteractive:!0,thinClientDispatch:"post-text",description:"List ou"; chunk-w5hzhzjk.js: "outputStyle:()=>n().optional().describe("Controls the output style for assistant responses"),viewMode:()=>B([""; chunk-apeq4vjx.js: "le=rze(_["keep-coding-instructions"]);if(_["force-for-plugin"]!==void 0)t(" | in |
 | **R73** | Agent files in the user's and the project's `agents` folders and a plugin's `agents` register as agent types (a plugin's as `<plugin>:<agent>`), with their front matter keys read and checked as the reference reads them. | chunk-w5hzhzjk.js: "agents:()=>Tr().partial().shape.agents,skills:()=>Dr().partial().shape.skills,outputStyles:()=>Zn().partial()."; chunk-pahkf1dq.js: "Agent identifier. Required" | in |
 | **R74** | `CLAUDE_CODE_HOOKS_SAME_THREAD` chooses where function hooks run inside the process, with no effect a user or a script can see. | chunk-gw03y702.js: "CLAUDE_CODE_HOOKS_SAME_THREAD:()=>lA,CLAUDE_CODE_HOST_ARTIFA" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
+| **R75** | `--bare` (and `CLAUDE_CODE_SIMPLE`) starts a minimal mode that skips the hooks of settings and installed plugins, LSP, plugin sync and the other parts its help lists. | chunk-ht86dyvc.js: ".option("--bare","Minimal mode: skip hooks (those defined in settings and by installed plugins;" | in |
+| **R76** | The hidden `code-review` subcommand tests the code review on a repository: `code-review eval` sets up the cases, reviews them and scores the comments, shows and labels them, exports them and finds reverts in the history. | chunk-bpn1k3jq.js: ".command("code-review",{hidden:!0}).description("Test code review on a repo").configureHelp(z_e()).com" | in |
 
 Acceptance examples:
 
@@ -147,7 +149,7 @@ The survey of 2026-12-17 traced 78 capabilities over F10 and F12 (notes in the r
 ## Constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Ryuzi keeps the reference's hook, plugin and skill vocabulary under its own names (ADR 0046): `.ryuzi-plugin/` for the plugin folder, `RYUZI=1` and `RYUZI_ENTRYPOINT` for the hook environment, and the profile's own plugin cache.
 - In print mode an untrusted workspace's hooks and the plugins its files enable run nothing (ADR 0052, owned by `f09/R38`).

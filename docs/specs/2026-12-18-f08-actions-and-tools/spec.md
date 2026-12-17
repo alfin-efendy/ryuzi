@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:18add27199f70823a4f4005354948a7a9663f2d2164d43fe91ce211d9ea8a810"
+approved_digest: "sha256:160526de580f8ac87a39e5a53cc795e1b27f0b6ebde20c7e4718cecba853b58d"
 language: id
 published: []
 tickets: ""
@@ -59,7 +59,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R17** | Once a language server has connected, the LSP tool answers definition, reference, symbol and hover operations. | chunk-706v46py.js: "searchHint:"code intelligence (definitions, references, symbols, hover)"" | in |
 | **R18** | The WebFetch tool fetches `url`, answers `prompt` about the page from `offset`, follows the recorded redirect, size and cache limits and the WebFetch variables, and checks the domain before the request. | chunk-apeq4vjx.js: "searchHint:"fetch and extract content from a URL""; research/register.md, the WebFetch rows | in; Deviates: ADR 0042 |
 | **R19** | The WebSearch tool searches the web for `query` within `allowed_domains` and `blocked_domains` and returns its sources, following the web search variables. | chunk-706v46py.js: "searchHint:"search the web for current information""; research/register.md, the WebSearch rows | in; Deviates: ADR 0057 |
-| **R20** | The AskUserQuestion tool shows one to four questions with options, previews and an Other input, returns the answers with the call's id, and follows `askUserQuestionTimeout` and the question variables. | chunk-8a0csnnw.js: "searchHint:"prompt the user with a multiple-choice question""; research/register.md, the AskUserQuestion rows | in |
+| **R20** | The AskUserQuestion tool shows one to four questions with options, previews and an Other input, returns the answers with the call's id, and follows `askUserQuestionTimeout` and the question variables; the preview format variable is f02/R65's. | chunk-8a0csnnw.js: "searchHint:"prompt the user with a multiple-choice question""; research/register.md, the AskUserQuestion rows | in |
 | **R21** | The TodoWrite tool replaces the Session's checklist of `todos` and shows it, offered in place of the task tools when `CLAUDE_CODE_ENABLE_TASKS` is false, where `CLAUDE_CODE_ENABLE_TODO_TOOLS`, the Model and `todoFeatureEnabled` allow. | chunk-706v46py.js: "searchHint:"manage the session task checklist"" | in |
 | **R22** | Deferred tools are offered by name and loaded through the ToolSearch tool (`select:` lookups and keyword searches, `max_results`), following the tool search variables. | chunk-mhtjeqr1.js: "Reserved placeholder that keeps deferred tool loading active; never call this tool." | in; Deviates: ADR 0058 |
 | **R23** | `--tools` sets which built-in tools a Session offers. | chunk-ht86dyvc.js: ".option("--tools <tools...>"" | in |
@@ -95,6 +95,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R53** | With REPL mode turned on (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` and its opt-in), the REPL tool runs JavaScript with programmatic access to the other tools. | chunk-ar95wx5w.js: "searchHint:"execute JavaScript with programmatic tool access"" | in |
 | **R54** | The Monitor tool's permission prompt shows the command to watch as a "Monitor command" and runs, refuses or saves as chosen; the Monitor tool itself is F12's. | chunk-7efwbsvy.js: "Monitor commands cannot safely reference" | in |
 | **R55** | The EndConversation, WrapUp, SetGoal, GetGoal and PauseGoal tools, which only the vendor's feature flags turn on (product-parity/D46). | chunk-p7298pm7.js: "function ahs(){return S("tengu_propose_goal",!1)}" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
+| **R56** | Internal switches of the permission checks and the tools that change no behaviour a user or a script can observe: classifier variants and summaries, reply gates, response comparison, internal protections and the computer-use helper path. | chunk-gw03y702.js: "CLAUDE_CODE_ACT_DONT_REDERIVE:()=>Pn" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 
 Acceptance examples:
 
@@ -126,7 +127,7 @@ The survey of 2026-12-17 traced 60 capabilities for F08 (notes in the run's rese
 ## Constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Bash's recorded limits: a default timeout of 120000 ms, a maximum of 600000 ms, and 30000 characters of output inline (`fixtures/authorization/bash-process-control-print.json`).
 

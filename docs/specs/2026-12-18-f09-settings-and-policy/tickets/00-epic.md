@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F09 Settings and policy into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:4e13e1bfd9529eb7646e6eb07011ae31c3e68689f43ad1db5af425dfabf5ba2f"
+approved_digest: "sha256:0f843fe7cfa0f4f75af89c7f4b5b818ec03e87125d7e36c574a0b7135f511597"
 spec: docs/specs/2026-12-18-f09-settings-and-policy/spec.md
-spec_digest: "sha256:2fbbfe6a88db0ba710a52a67931e57e5fda555eda426b75fccbb7ab40422c787"
+spec_digest: "sha256:410b70834eb286bdd30a0177125bd97d6fd8859533c4d808d5947531bc320a1b"
 method: flow
 tracker: local
 tracker_container: ""
@@ -32,7 +32,7 @@ The open work of the family, cut from its approved spec. Spec: f09-settings-and-
 ## Binding constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Ryuzi's profile is `~/.ryuzi/` with `~/.ryuzi.json` (ADR 0004), and its project settings are `.ryuzi/settings.json` and `.ryuzi/settings.local.json` (ADR 0005); its git excludes rule is `**/.ryuzi/settings.local.json`.
 - Ryuzi never requests remote managed settings or policy limits (ADR 0016). File-based managed settings stay in this family at Ryuzi's own locations, and stay unmeasured until the end-of-parity pass (product-parity/D35).

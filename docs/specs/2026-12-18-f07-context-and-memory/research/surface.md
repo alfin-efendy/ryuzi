@@ -15,11 +15,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `--system-prompt-file` | option | chunk-ht86dyvc.js: "new wi("--system-prompt-file <file>"" | R13 |
 | `--system-prompt-snapshot` | option | chunk-ht86dyvc.js: "new wi("--system-prompt-snapshot <on" | R17 |
 | `/autocompact` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"autocompact",description:"Set how full the context gets" | R38 |
+| `/cd` | slash-command | chunk-apeq4vjx.js: "name:"cd",description:"Move this session to a new working directory",argumentHint:"<path>"},wKn=Gus" | R50 |
 | `/compact` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"compact",description:"Free up context by summarizing" | R35 |
 | `/context` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"context",supportsNonInteractive:!0,description:"Show current context usage"" | R34 |
 | `/init` | slash-command | chunk-apeq4vjx.js: "type:"prompt",name:"init"" | R46 |
 | `/memory` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"memory",description:"Edit CLAUDE.md files and memory settings"" | R32 |
 | `/pause-memory` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"pause-memory",aliases:["memory-pause","toggle-memory"]" | R43 |
+| `attribution` | setting-key | chunk-w5hzhzjk.js: ",attribution:()=>{let l=u({commit:n().optional().describe("Attribution text for git commits, including any" | R49 |
 | `autoCompactEnabled` | setting-key | chunk-w5hzhzjk.js: "autoCompactEnabled:()=>M(" | R37 |
 | `autoCompactOfferAnswer` | setting-key | chunk-w5hzhzjk.js: "autoCompactOfferAnswer:()=>u(" | R41 |
 | `autoCompactRaisedForLoad` | setting-key | chunk-w5hzhzjk.js: "autoCompactRaisedForLoad:()=>M(" | R41 |
@@ -29,20 +31,35 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `autoMemoryEnabled` | setting-key | chunk-w5hzhzjk.js: "autoMemoryEnabled:()=>M(" | R42 |
 | `claudeMd` | setting-key | chunk-w5hzhzjk.js: "claudeMd:()=>n(" | R9 |
 | `claudeMdExcludes` | setting-key | chunk-w5hzhzjk.js: "claudeMdExcludes:()=>P(" | R8 |
+| `doneMeansMerged` | setting-key | chunk-w5hzhzjk.js: ",doneMeansMerged:()=>M().optional().describe("@internal When true, Claude keeps working until the PR is ready " | R47 |
 | `idleCompaction` | setting-key | chunk-w5hzhzjk.js: "idleCompaction:()=>M(" | R39 |
+| `includeCoAuthoredBy` | setting-key | chunk-w5hzhzjk.js: ",includeCoAuthoredBy:()=>M().optional().describe("Deprecated: Use attribution instead. Whether to include Clau" | R49 |
 | `includeGitInstructions` | setting-key | chunk-w5hzhzjk.js: "includeGitInstructions:()=>M(" | R19 |
+| `language` | setting-key | chunk-w5hzhzjk.js: ",language:()=>n().optional().describe('Preferred language for Claude responses and voice dictation (e.g." | R51 |
 | `precomputeArmTokens` | setting-key | chunk-w5hzhzjk.js: "precomputeArmTokens:()=>T(" | R41 |
 | `precomputeCompactionEnabled` | setting-key | chunk-w5hzhzjk.js: "precomputeCompactionEnabled:()=>M(" | R40 |
 | `promptCacheTtl` | setting-key | chunk-w5hzhzjk.js: "promptCacheTtl:()=>B(" | R30 |
 | `subagentPromptCacheTtl` | setting-key | chunk-w5hzhzjk.js: "subagentPromptCacheTtl:()=>B(" | R30 |
+| `totalTokensReminder` | setting-key | chunk-w5hzhzjk.js: ",totalTokensReminder:()=>B(["off","infinite","fixed","countdown","padded-countdown"]).optional().describe("@in" | R47 |
+| `totalTokensReminderAfterUserTurn` | setting-key | chunk-w5hzhzjk.js: ",totalTokensReminderAfterUserTurn:()=>M().optional().describe("@internal When true, emit the totalTokensRemind" | R47 |
+| `totalTokensReminderBudget` | setting-key | chunk-w5hzhzjk.js: ",totalTokensReminderBudget:()=>T().int().positive().optional().describe("@internal Starting budget (tokens) fo" | R47 |
+| `CLAUDE_AFTER_LAST_COMPACT` | env-var | chunk-gw03y702.js: "CLAUDE_AFTER_LAST_COMPACT:()=>lc" | R47 |
 | `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` | env-var | chunk-gw03y702.js: "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE:()=>uc" | R37 |
 | `CLAUDE_BG_AUTO_MEMORY_OFF` | env-var | chunk-gw03y702.js: "CLAUDE_BG_AUTO_MEMORY_OFF:()=>Yc" | R47 |
 | `CLAUDE_BG_MEMORY_TOGGLED_OFF` | env-var | chunk-gw03y702.js: "CLAUDE_BG_MEMORY_TOGGLED_OFF:()=>Wc" | R47 |
 | `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD:()=>LR" | R7 |
+| `CLAUDE_CODE_APPEND_PROMPT_HEAD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_APPEND_PROMPT_HEAD:()=>RR" | R47 |
+| `CLAUDE_CODE_ATTACHMENTS_IN_USER_DATA` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ATTACHMENTS_IN_USER_DATA:()=>FC" | R47 |
+| `CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT:()=>Mn" | R47 |
+| `CLAUDE_CODE_ATTRIBUTION_STATUS_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ATTRIBUTION_STATUS_TIMEOUT_MS:()=>BR" | R47 |
 | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AUTO_COMPACT_WINDOW:()=>bR" | R37 |
+| `CLAUDE_CODE_CHILD_NOTES_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CHILD_NOTES_DIR:()=>vU" | R47 |
 | `CLAUDE_CODE_COLD_COMPACT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_COLD_COMPACT:()=>wC" | R47 |
 | `CLAUDE_CODE_DISABLE_ATTACHMENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ATTACHMENTS:()=>wr" | R26 |
+| `CLAUDE_CODE_DISABLE_ATTRIBUTION_BASELINE_REUSE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ATTRIBUTION_BASELINE_REUSE:()=>uR" | R47 |
+| `CLAUDE_CODE_DISABLE_ATTRIBUTION_CROSS_REPO` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ATTRIBUTION_CROSS_REPO:()=>hr" | R47 |
 | `CLAUDE_CODE_DISABLE_AUTO_MEMORY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_AUTO_MEMORY:()=>jr" | R42 |
+| `CLAUDE_CODE_DISABLE_CFC_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CFC_PROMPT:()=>Ce" | R47 |
 | `CLAUDE_CODE_DISABLE_CLAUDE_MDS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_MDS:()=>Ae" | R6 |
 | `CLAUDE_CODE_DISABLE_FILE_MENTIONS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_FILE_MENTIONS:()=>Me" | R26 |
 | `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS:()=>ae" | R19 |
@@ -55,9 +72,12 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP:()=>Je" | R47 |
 | `CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT:()=>us" | R18 |
 | `CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT:()=>tn" | R27 |
+| `CLAUDE_CODE_FETCH_PERSONAL_CLOUD_CONFIGURATION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FETCH_PERSONAL_CLOUD_CONFIGURATION:()=>ci" | R47 |
 | `CLAUDE_CODE_FORCE_EVALUATE_MEMORY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORCE_EVALUATE_MEMORY:()=>ox" | R47 |
 | `CLAUDE_CODE_FORCE_MEMORY_SURVEY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FORCE_MEMORY_SURVEY:()=>tx" | R47 |
 | `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS:()=>jp" | R39 |
+| `CLAUDE_CODE_IDLE_THRESHOLD_MINUTES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_IDLE_THRESHOLD_MINUTES:()=>dN" | R39 |
+| `CLAUDE_CODE_IDLE_TOKEN_THRESHOLD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_IDLE_TOKEN_THRESHOLD:()=>fN" | R39 |
 | `CLAUDE_CODE_KEEP_AGENT_MEMORY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_KEEP_AGENT_MEMORY:()=>Si" | R42 |
 | `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_CONTEXT_TOKENS:()=>iM" | R37 |
 | `CLAUDE_CODE_MEMORY_CONTEXT_NO_WAIT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MEMORY_CONTEXT_NO_WAIT:()=>Li" | R45 |
@@ -66,20 +86,31 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL:()=>LA" | R30 |
 | `CLAUDE_CODE_NORMALIZE_PREFIX_CACHE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NORMALIZE_PREFIX_CACHE:()=>UD" | R47 |
 | `CLAUDE_CODE_NORMALIZE_PREFIX_CACHE_VERIFY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NORMALIZE_PREFIX_CACHE_VERIFY:()=>v_" | R47 |
+| `CLAUDE_CODE_PERFORCE_MODE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PERFORCE_MODE:()=>$p" | R20 |
+| `CLAUDE_CODE_PERSONAL_CONFIG_FIX` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PERSONAL_CONFIG_FIX:()=>qp" | R47 |
 | `CLAUDE_CODE_POST_TURN_MEMORY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_POST_TURN_MEMORY:()=>Dx" | R45 |
 | `CLAUDE_CODE_POST_TURN_MEMORY_CONFIG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_POST_TURN_MEMORY_CONFIG:()=>sU" | R45 |
 | `CLAUDE_CODE_POST_TURN_MEMORY_SYNC` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_POST_TURN_MEMORY_SYNC:()=>Ox" | R45 |
 | `CLAUDE_CODE_PROMPT_CACHE_TTL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROMPT_CACHE_TTL:()=>OA" | R30 |
 | `CLAUDE_CODE_REMOTE_MEMORY_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REMOTE_MEMORY_DIR:()=>MU" | R45 |
-| `CLAUDE_CODE_RESUME_CACHE_WARM` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RESUME_CACHE_WARM:()=>Nx" | R47 |
+| `CLAUDE_CODE_REMOVE_PROMPT_STRINGS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REMOVE_PROMPT_STRINGS:()=>ks" | R47 |
+| `CLAUDE_CODE_RESTRICT_PERSONAL_CONFIG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RESTRICT_PERSONAL_CONFIG:()=>xx" | R47 |
+| `CLAUDE_CODE_SCRATCHPAD_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SCRATCHPAD_DIR:()=>KU" | R47 |
+| `CLAUDE_CODE_SESSION_START_ANNOUNCEMENTS_BEFORE_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SESSION_START_ANNOUNCEMENTS_BEFORE_PROMPT:()=>Yx" | R47 |
 | `CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT:()=>QU" | R47 |
 | `CLAUDE_CODE_SLEEP_COMPACT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SLEEP_COMPACT:()=>$U" | R39 |
 | `CLAUDE_CODE_SLEEP_COMPACT_AFTER_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SLEEP_COMPACT_AFTER_MS:()=>qU" | R39 |
 | `CLAUDE_CODE_SUBAGENT_CACHE_EVICT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SUBAGENT_CACHE_EVICT:()=>WD" | R47 |
 | `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL:()=>AA" | R30 |
 | `CLAUDE_CODE_SUBAGENT_PROMPT_SNAPSHOT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SUBAGENT_PROMPT_SNAPSHOT:()=>YD" | R17 |
+| `CLAUDE_CODE_SUPPRESS_SESSION_ATTRIBUTION` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SUPPRESS_SESSION_ATTRIBUTION:()=>gD" | R49 |
 | `CLAUDE_CODE_SYSTEM_PROMPT_FEATURE_FLAG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SYSTEM_PROMPT_FEATURE_FLAG:()=>EI" | R47 |
 | `CLAUDE_CODE_SYSTEM_PROMPT_GB_FEATURE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SYSTEM_PROMPT_GB_FEATURE:()=>rI" | R47 |
+| `CLAUDE_CODE_TOTAL_TOKENS_REMINDER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TOTAL_TOKENS_REMINDER:()=>On" | R47 |
+| `CLAUDE_CODE_TOTAL_TOKENS_REMINDER_AFTER_USER_TURN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TOTAL_TOKENS_REMINDER_AFTER_USER_TURN:()=>xn" | R47 |
+| `CLAUDE_CODE_TOTAL_TOKENS_REMINDER_BUDGET` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TOTAL_TOKENS_REMINDER_BUDGET:()=>An" | R47 |
+| `CLAUDE_CODE_TURN_UPDATES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_TURN_UPDATES:()=>Bn" | R47 |
+| `CLAUDE_CODE_UPLOADS_KEPT_IN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_UPLOADS_KEPT_IN:()=>dC" | R47 |
 | `CLAUDE_COWORK_MEMORY_EXTRA_GUIDELINES` | env-var | chunk-gw03y702.js: "CLAUDE_COWORK_MEMORY_EXTRA_GUIDELINES:()=>bI" | R45 |
 | `CLAUDE_COWORK_MEMORY_GUIDELINES` | env-var | chunk-gw03y702.js: "CLAUDE_COWORK_MEMORY_GUIDELINES:()=>HI" | R45 |
 | `CLAUDE_COWORK_MEMORY_INDEX_CONTENT` | env-var | chunk-gw03y702.js: "CLAUDE_COWORK_MEMORY_INDEX_CONTENT:()=>GI" | R45 |
@@ -145,3 +176,4 @@ Not reached:
 - `CLAUDE_CODE_SIMPLE`, which `--bare` sets, goes with `--bare` to F01 (spec D2).
 - `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` and `CLAUDE_CODE_SIMULATE_PROXY_USAGE` move the cache marker (`fixtures/context/message-cache-marker-print.json`), but their main effect is the request's betas and usage; they are left to F04 and F05.
 - The text of the reference's own prompts (the main system prompt, the compaction instructions, the `/init` prompt, the reminders) was not listed: Ryuzi writes its own (ADR 0025).
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 32 rows here (1 `slash-command`, 7 `setting-key`, 24 `env-var`) under R20, R39, R47, R49, R50, R51. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

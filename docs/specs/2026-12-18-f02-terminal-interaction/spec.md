@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:df374ad9fdb10be9add4eea2ff910945a080dc15b5f93faa0a7675fa35cf0354"
+approved_digest: "sha256:b16f9b2988186972d18e9cd5583d03bb186c241a46924d8ec009323393ef4eeb"
 language: id
 published: []
 tickets: ""
@@ -40,7 +40,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 
 | Id | Capability | Reference evidence | Scope |
 |---|---|---|---|
-| **R1** | A first launch shows the theme picker first, then the other first-run screens; a relaunch in an accepted workspace opens on the composer frame with no first-run screen. | chunk-k4y2synw.js: "Choose the text style that looks best with your terminal"; research/register.md, the first run and relaunch rows | in |
+| **R1** | A first launch shows the theme picker first, then the other first-run screens; a relaunch in an accepted workspace opens on the composer frame with no first-run screen. | chunk-k4y2synw.js: "Choose the text style that looks best with your terminal"; research/register.md, the first run and relaunch rows | in; Deviates: ADR 0021 |
 | **R2** | `/theme` and the `theme` setting choose one of the built-in themes (auto, dark, light, their colorblind-friendly and ANSI forms) in a picker that previews the choice, saves it on Enter and restores the prior theme on Esc. | chunk-d1n3ca8w.js: ""dark-daltonized":"Dark mode (colorblind-friendly)""; chunk-apeq4vjx.js: "type:"local-jsx",name:"theme",description:"Change the theme""; research/register.md, the theme picker row | in |
 | **R3** | A custom theme, `custom:<slug>`, is created and edited from the theme picker (Ctrl+E) and saved in the profile's themes folder. | chunk-w5hzhzjk.js: "n().startsWith("custom:")"; chunk-z0vtgbmd.js: ""ctrl+t":"theme:toggleSyntaxHighlighting","ctrl+e":"theme:editCustom"" | in |
 | **R4** | Code blocks and diffs are syntax highlighted, and highlighting is turned off by Ctrl+T in the theme picker, the `syntaxHighlightingDisabled` setting or the syntax-highlight environment variable. | chunk-w5hzhzjk.js: "describe("Whether to disable syntax highlighting in diffs" | in |
@@ -58,14 +58,14 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R16** | The `verbose` setting shows full tool output instead of truncated summaries, and `viewMode` chooses the transcript view a Session starts in. | chunk-w5hzhzjk.js: "describe("Show full tool output instead of truncated summaries")"; chunk-w5hzhzjk.js: "describe("Default transcript view mode on startup")" | in |
 | **R17** | Ctrl+O opens the detailed transcript, which shows everything (Ctrl+E) and closes on Esc, q or Ctrl+C while keeping the draft. | chunk-7efwbsvy.js: "Showing detailed transcript" | in |
 | **R18** | `/focus` toggles the focus view, which shows only the prompt, a summary and the reply. | chunk-apeq4vjx.js: "name:"focus",description:"Toggle focus view: just your prompt, summary, and response"" | in |
-| **R19** | When brief mode is on (F01's `--brief` root option or its variable), `/brief` and Ctrl+Shift+B toggle the brief-only view. | chunk-q16xncwp.js: "name:"brief",description:"Toggle brief-only mode"" | in |
+| **R19** | When brief mode is on (the `--brief` root option or its variable), `/brief` and Ctrl+Shift+B toggle the brief-only view. | chunk-q16xncwp.js: "name:"brief",description:"Toggle brief-only mode"" | in |
 | **R20** | The fullscreen transcript scrolls by line, half page, page and to either end with the scroll keys and the mouse wheel, follows new output when `autoScrollEnabled` is on, and draws its top row as the reference does when an entry is cut there. | chunk-w5hzhzjk.js: "describe("Auto-scroll the conversation view to bottom (fullscreen mode only)" | in |
 | **R21** | The mouse wheel's speed is set by `/scroll-speed` and the scroll-speed variable, and ramps during fast scrolls when `wheelScrollAccelerationEnabled` is on. | chunk-apeq4vjx.js: "name:"scroll-speed",description:"Adjust mouse wheel scroll speed"" | in |
 | **R22** | In the fullscreen renderer the mouse selects text, the selection extends with Shift and the arrow keys and is copied, and the mouse variables turn mouse reporting or clicks off. | chunk-z0vtgbmd.js: ""ctrl+shift+c":"selection:copy"" | in |
 | **R23** | `showMessageTimestamps` stamps each message with its arrival time, written in `timeFormat` and `timeZone`. | chunk-w5hzhzjk.js: "describe("Stamp each message with its arrival time" | in |
 | **R24** | The spinner row shows a verb, its frames, the elapsed time and tips, with the verbs and tips that `spinnerVerbs`, `spinnerTipsEnabled` and `spinnerTipsOverride` set. | chunk-w5hzhzjk.js: "describe('Customize spinner verbs."; research/register.md, the spinner rows | in |
 | **R25** | `prefersReducedMotion` reduces or turns off the animations (the spinner shimmer and flashes). | chunk-w5hzhzjk.js: "describe("Reduce or disable animations for accessibility" | in |
-| **R26** | After a Turn a completion row names the time it worked, leaving out time spent at a permission prompt, as `showTurnDuration` allows. | chunk-w5hzhzjk.js: "describe('Show "Cooked for Nm Ns" after each assistant turn" | in |
+| **R26** | After a Turn a completion row names the time it worked, leaving out time spent at a permission prompt, as `showTurnDuration` allows. | chunk-w5hzhzjk.js: "describe('Show "Cooked for Nm Ns" after each assistant turn" | Withdrawn (2026-12-18: listed once, under f05/R2, by product-parity R6) |
 | **R27** | The `statusLine` command runs with the Session's JSON on stdin and its output is drawn below the composer, with its padding, its refresh interval and the option to hide the Vim mode indicator. | chunk-w5hzhzjk.js: "describe("Custom status line display configuration")" | in |
 | **R28** | `/statusline` sets up the status line from the user's shell prompt through a delegated setup that edits the user settings. | chunk-apeq4vjx.js: "name:"statusline"" | in |
 | **R29** | `subagentStatusLine` draws a custom status line for each sub-agent row of the agent panel. | chunk-w5hzhzjk.js: "Custom per-subagent status line shown in the agent panel" | in |
@@ -79,7 +79,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R37** | `companyAnnouncements` shows one of its announcements at startup. | chunk-w5hzhzjk.js: "describe("Company announcements to display at startup" | in |
 | **R38** | `breakReminder` and `quietHours` show their nudges after sustained use and inside the quiet-hours window. | chunk-w5hzhzjk.js: "describe("Show a friendly nudge after sustained continuous use" | in |
 | **R39** | The session quality survey and its rating keys, whose answers go to the vendor's feedback service (product-parity/D5). | chunk-w5hzhzjk.js: "that the session quality survey appears when eligible" | deferred: server and web-app phase |
-| **R40** | The screen-reader mode (F01's `--ax-screen-reader` root option) and the accessibility variables draw screen-reader output (flat text, no decorative borders or animations, the native cursor) and time its announcements. | chunk-ht86dyvc.js: "Render screen-reader friendly output (flat text, no decorative borders or animations" | in |
+| **R40** | The screen-reader mode (the `--ax-screen-reader` root option) and the accessibility variables draw screen-reader output (flat text, no decorative borders or animations, the native cursor) and time its announcements. | chunk-ht86dyvc.js: "Render screen-reader friendly output (flat text, no decorative borders or animations" | in |
 | **R41** | The composer edits a multiline draft: Enter submits, Ctrl+J, backslash and Enter, and Alt+Enter insert a newline, and the readline keys move and delete by character, word and line. | chunk-z0vtgbmd.js: ""ctrl+j":"chat:newline""; research/register.md, the composer editing rows | in |
 | **R42** | A long paste becomes a numbered `[Pasted text #N +M lines]` placeholder past the threshold, with its hint, its expansion on a second paste and its edges, and a shorter paste is inserted whole. | chunk-19h2agpx.js: "D.match.startsWith("[Pasted text #")"; research/register.md, the paste rows | in |
 | **R43** | Ctrl+V pastes an image from the clipboard as an attachment, and the attachments row is browsed and edited with the arrow keys, Backspace and Delete. | chunk-z0vtgbmd.js: ""ctrl+v":"chat:imagePaste"" | in |
@@ -90,7 +90,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R48** | Ctrl+L clears the draft, Esc twice clears it into the history, and Cmd+K clears the screen. | chunk-z0vtgbmd.js: ""ctrl+l":"chat:clearInput","cmd+k":"chat:clearScreen"" | in |
 | **R49** | Ctrl+G edits the draft in the external editor that `VISUAL` or `EDITOR` names, and the newline hint names that editor as the reference names it. | chunk-z0vtgbmd.js: ""ctrl+g":"chat:externalEditor""; research/register.md, the editor name rows | in |
 | **R50** | `editorMode` `vim` turns on Vim editing of the draft (NORMAL, INSERT and VISUAL modes, motions, operators and the mode indicator), with the INSERT-mode remaps of `vimInsertModeRemaps`. | chunk-w5hzhzjk.js: "describe("Key binding mode for the prompt input"; chunk-w5hzhzjk.js: "Vim INSERT-mode key-sequence remaps" | in |
-| **R51** | The text of F01's `--prefill` and `--prefill-b64` root options is put in the draft at launch without being submitted. | chunk-ht86dyvc.js: "new wi("--prefill <text>","Pre-fill the prompt input with text without submitting it"" | in |
+| **R51** | The text of the `--prefill` and `--prefill-b64` root options is put in the draft at launch without being submitted. | chunk-ht86dyvc.js: "new wi("--prefill <text>","Pre-fill the prompt input with text without submitting it"" | in |
 | **R52** | Typing `:name` offers emoji shortcodes and replaces a complete `:name:`, unless `emojiCompletionEnabled` is false. | chunk-w5hzhzjk.js: "describe("When false, the :emoji: shortcode typeahead" | in |
 | **R53** | `spellcheck` turns on spell checking of the draft. | chunk-w5hzhzjk.js: "describe("Turn on spell checking of the prompt input" | in |
 | **R54** | The hidden-characters variable shows invisible characters of the draft and the transcript. | chunk-wt4btwz5.js: "r.CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS" | in |
@@ -111,6 +111,9 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R69** | Ctrl+] opens a cloud artifact, which waits for Ryuzi's own hosts (product-parity/D19). | chunk-z0vtgbmd.js: "{"ctrl+]":"app:openArtifact"}" | deferred: server and web-app phase |
 | **R70** | `/wellbeing`, which this build registers with `isEnabled:()=>!1`, so that no user or script can reach it. | chunk-apeq4vjx.js: "name:"wellbeing",aliases:["breaks","break-reminder","downtime"]" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 | **R71** | The deprecated `keybindingFlavor` setting, which has no effect. | chunk-w5hzhzjk.js: "Deprecated: no longer has any effect." | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
+| **R72** | Internal switches of the renderer, the composer and the idle notice that change no behaviour a user or a script can observe: the away countdown and timeout, the early-key, layout and lone-key guards, in-place and plain deltas, forced synchronized output, the launch composer, menu lanes, the hover rest, keybinding fixes and the file-progress mascot (`clawdFileProgressEnabled`). | chunk-w5hzhzjk.js: ",clawdFileProgressEnabled:()=>M().optional().describe("@internal Whether to show Clawd, Claude Code's mascot, " | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
+| **R73** | `/powerup` teaches the product's features in short lessons, and `CLAUDE_CODE_POWERUP_ONBOARDING` (`banner` or `step`) offers them after onboarding. | chunk-apeq4vjx.js: "name:"powerup",description:"Learn Claude Code features in short lessons",requires:{ink:!0}};var oms={des" | in |
+| **R74** | On a wide screen a diff sidebar opens beside the transcript, and `diffSidebarOpen` keeps whether the user left it open or closed. | chunk-knvn4k26.js: "let n=_e().diffSidebarOpen;if(n===!1)return!1;return t>=(n===!0?zwe:bNn)" | in |
 
 Acceptance examples:
 
@@ -142,7 +145,7 @@ The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the r
 ## Constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The comparison terminal is conhost under `tools/conpty-capture/` until the Windows Terminal certification (ADR 0001, product-parity/D33). No AS2 result before it is a Windows Terminal result.
 - The reference's default renderer is fullscreen (ADR 0030).
@@ -204,8 +207,9 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D8 | The composer's shell mode (R67) is F02's and the Bash tool it runs F08's | split; all F08 | split | agent's call |
 | D9 | F02's environment variables are the names of the two env-var searches whose effect is the screen, the renderer, colours, the terminal's identity, accessibility, the editor or screen diagnostics; the terminal identity variables share one row (R64) | this reading; every name read one by one | this reading | agent's call |
 | D10 | A setting key that switches on another family's feature belongs to that family even when the feature is drawn (`showThinkingSummaries` to F05, `todoFeatureEnabled` to F12) | that family; F02 because the screen draws it | that family | agent's call |
-| D11 | `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief` are root options and F01's items; R40, R51 and R19 own the screen and draft behaviour they start (the orchestrator's ruling under the owner's delegation) | F01; F02 | F01 | agent's call |
+| D11 | `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief` are root options and F01's items; R40, R51 and R19 own the screen and draft behaviour they start (the orchestrator's ruling under the owner's delegation); replaced by D13 | F01; F02 | F01 | agent's call |
 | D12 | The screen diagnostic variables (R66) are `in`, because each has an effect a user can observe (a log file, a recording, an early exit) | in; not-copied under product-parity/D23 | in | agent's call |
+| D13 | The root options `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief` are F02's items under R40, R51 and R19, because product-parity R6 and D47 give a root option to the family of its effect (the final review of the docs-restructure-parity-audit plan); this replaces D11 | F02; F01 | F02 | agent's call |
 
 ## Left to the builder
 

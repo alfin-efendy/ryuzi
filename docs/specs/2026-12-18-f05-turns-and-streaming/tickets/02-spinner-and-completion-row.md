@@ -38,7 +38,8 @@ Produces (exact, because 07 builds on it):
 - [ ] AC2 Given `fixtures/terminal/interactive-stream-endings-120x40.json`, when each recorded ending runs, then the completion row that replaces the spinner row equals the recording. Verify: a test at the interactive seam compares the fixture.
 - [ ] AC3 The reference's behaviour for a Turn with `showTurnDuration` set to false, at 120x40 is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC4 Given `showTurnDuration` set to false, when a Turn completes, then no completion row is drawn, as recorded; given it unset, the row is drawn. Verify: a test at the interactive seam compares the fixture.
-- [ ] AC5 The ledger row of R2 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 Given a Turn with a permission prompt in it, when the Turn completes, then the completion row names the time the Turn worked without the time the prompt was open, as the reference does. Verify: a test at the interactive seam compares a new recording of the reference, made by the measuring rules of `AGENTS.md`.
+- [ ] AC6 The ledger row of R2 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 

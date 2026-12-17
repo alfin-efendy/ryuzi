@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:0b4ad0730a045955f32396eb5c6ce358c1b91f533680871b149580b55f56b273"
+approved_digest: "sha256:e7a47fea0dace7f262defaf85219d85d2b04bbf0752f4866b8154af22b7fb4a4"
 language: id
 published: []
 tickets: ""
@@ -132,7 +132,7 @@ The survey of 2026-12-17 traced 71 capabilities in F11 (notes in the run's resea
 ## Constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
-- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Protocol keys and shapes stay as the reference writes them; only values that name the product change (ADR 0037). MCP over HTTP and its sign-in state follow ADR 0050.
 - A control reply carries the `request_id` of the request it answers, and a request that a client cannot answer ends with the recorded non-interactive outcome (ADR 0063, "What a client can answer").
