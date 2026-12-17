@@ -129,6 +129,22 @@ need to clarify the approach\n5. Design a concrete implementation strategy\n6. W
 ExitPlanMode to present your plan for approval\n\nRemember: DO NOT write or edit any files yet. \
 This is a read-only exploration and planning phase.";
 
+pub(super) fn entered(id: &str, grant: Grant) -> (ToolResult, super::Report) {
+    (
+        ToolResult::ran(id, ENTERED, None),
+        super::Report::Ran {
+            grant,
+            shell: None,
+            change: None,
+        },
+    )
+}
+
+pub(super) fn unanswered(id: &str) -> (ToolResult, super::Report) {
+    let text = super::unanswered_text(ENTER.name, &crate::domain::permission::Ask::Rule);
+    (ToolResult::not_run(id, text), super::Report::Denied)
+}
+
 /// EnterPlanMode's refusal of a sub-agent's call.
 pub(super) const ONLY_MAIN: &str = "Only the main session can enter plan mode.";
 
@@ -645,6 +661,7 @@ sing sketch sleep slide smile spin swim travel turn walk wander watch weave whis
 #[cfg(test)]
 mod exit_plan_tests {
     use super::*;
+    use crate::application::hooks::{ToolHooks, Verdict};
     use crate::application::tools::{
         judged, run_turn, Answer, Cancel, Check, Inquiry, Report, TurnRequest,
     };
@@ -1419,6 +1436,12 @@ mod exit_plan_tests {
             .iter()
             .any(|t| t.name == ENTER.name || t.name == SPEC.name));
         assert!(!print.judged().announcement().unwrap().contains("PlanMode"));
+        for query in ["select:EnterPlanMode", "switch design"] {
+            let search = call("s", "ToolSearch", json!({ "query": query }));
+            let found = print.judged().search(&search, false, "").unwrap();
+            assert!(!found.names.contains(&ENTER.name));
+            assert!(!found.text.contains(ENTER.name));
+        }
         let Check::Refuse(result, Report::Refused) =
             print.check(&call("p", "EnterPlanMode", json!({})))
         else {
@@ -1474,6 +1497,14 @@ mod exit_plan_tests {
     /// Runs a Turn whose Model calls EnterPlanMode, answering its question with `answer`; the
     /// call's result and how many questions were asked.
     fn enter_turn(actions: &mut Actions<Disk>, answer: Answer) -> (ToolResult, usize, usize) {
+        enter_with_hook(actions, answer, None)
+    }
+
+    fn enter_with_hook(
+        actions: &mut Actions<Disk>,
+        answer: Answer,
+        mut before: Option<Verdict>,
+    ) -> (ToolResult, usize, usize) {
         let mut replies = vec![
             make_reply(
                 vec![Content::ToolUse(call("p", "EnterPlanMode", json!({})))],
@@ -1483,7 +1514,7 @@ mod exit_plan_tests {
         ]
         .into_iter();
         let (mut asked, mut reminded) = (0, 0);
-        let turn = run_turn(
+        let turn = super::super::run_with_hooks(
             actions,
             &[Message::User("Add a feature.".into())],
             &mut |request| {
@@ -1502,9 +1533,15 @@ mod exit_plan_tests {
                 asked += 1;
                 answer.clone()
             },
-            &mut |_| {},
+            &mut |_, _| {},
             &Cancel::default(),
             &mut |_, _| Ok(()),
+            &mut |_, _, _| {
+                before.take().map(|verdict| ToolHooks {
+                    before: Some(verdict),
+                    ..Default::default()
+                })
+            },
         )
         .unwrap();
         let result = turn
@@ -1528,40 +1565,42 @@ mod exit_plan_tests {
     }
 
     #[test]
-    fn enter_plan_agreed() {
+    fn enter_plan_hooks() {
+        for verdict in [Verdict::Allow(None), Verdict::Ask("ask".into())] {
+            let mut actions = entering();
+            let (result, asked, _) = enter_with_hook(&mut actions, Answer::No, Some(verdict));
+            assert_eq!(asked, 1);
+            assert_eq!(result.content, super::super::REJECTED);
+            assert_eq!(actions.mode(), Mode::Default);
+        }
         let mut actions = entering();
-        let (result, asked, reminded) = enter_turn(&mut actions, Answer::Yes);
-        assert_eq!(asked, 1);
-        assert_eq!(result.outcome, Outcome::Ran(None));
-        assert_eq!(result.content, ENTERED);
-        assert_eq!(actions.mode(), Mode::Plan);
-        // As a manual entry: the plan file is named and the next request has the reminder.
-        let manual = entering();
-        manual.judged().cycle_by_key(Mode::Plan);
-        manual.prepare_plan(Path::new(r"D:\p\profile"), "Add a feature.");
-        let (judged, by_hand) = (actions.judged().clone(), manual.judged().clone());
-        assert!(judged.plan.active && judged.plan.cycled && judged.plan.file().is_some());
-        assert_eq!(
-            (judged.plan.cycled, judged.policy.mode),
-            (by_hand.plan.cycled, by_hand.policy.mode)
-        );
-        assert_eq!(reminded, 1);
+        let block = Verdict::Block("stop".into());
+        let (result, asked, _) = enter_with_hook(&mut actions, Answer::No, Some(block));
+        assert_eq!(asked, 0);
+        assert_eq!(result.outcome, Outcome::NotRun);
+        assert_eq!(result.content, "PreToolUse:EnterPlanMode hook error: stop");
+        assert_eq!(actions.mode(), Mode::Default);
     }
 
     #[test]
     fn enter_plan_declined() {
-        for answer in [Answer::No, Answer::Unanswerable] {
+        for answer in [
+            Answer::No,
+            Answer::Unanswerable,
+            Answer::Yes,
+            Answer::YesWith("ok".into()),
+            Answer::Granted(Grant::Mode, None),
+        ] {
             let mut actions = entering();
             let (result, asked, reminded) = enter_turn(&mut actions, answer.clone());
             assert_eq!(asked, 1);
             assert_eq!(result.outcome, Outcome::NotRun);
             let expected = match answer {
-                // A Session with no person to answer: as ExitPlanMode's approval there.
-                Answer::Unanswerable => super::super::unanswered_text(
-                    "EnterPlanMode",
-                    &crate::domain::permission::Ask::Rule,
-                ),
-                _ => super::super::REJECTED.to_owned(),
+                Answer::No => super::super::REJECTED.to_owned(),
+                _ => {
+                    use crate::domain::permission::Ask;
+                    super::super::unanswered_text(ENTER.name, &Ask::Rule)
+                }
             };
             assert_eq!(result.content, expected);
             assert_eq!(actions.mode(), Mode::Default);

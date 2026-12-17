@@ -872,6 +872,14 @@ struct CallContext<'a> {
 }
 
 impl Running {
+    /// The shell has completed this call but has yet to receive its result.
+    fn entered_plan(&self) -> Option<&str> {
+        self.call
+            .as_ref()
+            .filter(|call| call.phase == Phase::PlanEntered)
+            .map(|call| call.id.as_str())
+    }
+
     /// The same tool rows are due whether poll or replacement takes the event.
     fn tool_event(
         &mut self,
@@ -1300,6 +1308,8 @@ enum Phase {
     Stopped,
     /// The prompt asks about it.
     Asking,
+    /// The shell entered plan mode and the worker still owes the result.
+    PlanEntered,
     Running,
     /// It ran; it collapses once the reply after it ends.
     Ran,
@@ -1956,6 +1966,9 @@ fn transcript(
                     }
                     if call.tool == tools::plan::ENTER.name {
                         use super::plan::Entering;
+                        if result.content == tools::CANCELLED {
+                            continue;
+                        }
                         let rejected = result.content == REJECTED;
                         // A No leaves the result in a record of its own; an interruption's
                         // marker can share it.
@@ -1966,7 +1979,7 @@ fn transcript(
                         let entering = match result.outcome {
                             Outcome::Ran(None | Some(false)) => Entering::Entered,
                             Outcome::NotRun if rejected && !marked => Entering::Declined,
-                            Outcome::NotRun if !rejected && result.content != tools::CANCELLED => {
+                            Outcome::NotRun if !rejected => {
                                 let report = Report::Refused;
                                 super::plan::error(&report, &result.content, &mut entries);
                                 continue;
@@ -4601,6 +4614,10 @@ impl Conversation {
             // Backspace acts at the cursor. Esc is a plain No inside an input too (the comparator
             // measured on the Bash prompt, 2026-12-14, ticket 34).
             Some(Panel::Permission(prompt)) => {
+                if key == Key::BackTab && prompt.call.name == tools::plan::ENTER.name {
+                    self.cycle_mode();
+                    return true;
+                }
                 // IGt in chunk-7efwbsvy.js closes Yes, then No, before
                 // considering the session choice, even if focus moved.
                 if key == Key::BackTab && matches!(prompt.call.name.as_str(), "Write" | "Edit") {
@@ -4809,6 +4826,11 @@ impl Conversation {
                 if key == Key::Esc && self.finish_move(bash::AfterMove::Interrupt) {
                     return true;
                 }
+                if let (Key::CtrlC, Some(running)) = (key, &self.running) {
+                    if running.entered_plan().is_some() {
+                        return running.cancel.escape(false, false);
+                    }
+                }
                 return match key {
                     Key::Esc => {
                         let Some(running) = &mut self.running else {
@@ -4875,7 +4897,7 @@ impl Conversation {
                 drop(judged);
                 self.record_mode(Mode::Plan, ModeOrigin::Key);
             }
-            Answer::Yes
+            Answer::PlanEntered
         } else if index == 0 {
             words.map_or(Answer::Yes, Answer::YesWith)
         } else if index + 1 == choices.len() {
@@ -4914,12 +4936,13 @@ impl Conversation {
                 log.directories.push(dir.clone());
             }
             // Escape can arrive before the worker's Running notification.
-            if matches!(
-                answer,
-                Answer::Yes | Answer::YesWith(_) | Answer::Granted(..)
-            ) {
-                if let Some(call) = &mut running.call {
-                    call.phase = Phase::Running;
+            if let Some(call) = &mut running.call {
+                match answer {
+                    Answer::PlanEntered => call.phase = Phase::PlanEntered,
+                    Answer::Yes | Answer::YesWith(_) | Answer::Granted(..) => {
+                        call.phase = Phase::Running;
+                    }
+                    _ => {}
                 }
             }
             if let Answer::YesWith(words) = &answer {
@@ -6117,7 +6140,19 @@ impl Conversation {
             .into_iter()
             .enumerate()
             .map(|(i, call)| {
+                // A queued prompt can close the log before the worker receives Yes.
+                // If the worker recorded it, it is no longer among the unanswered calls.
+                if running.entered_plan() == Some(call.id.as_str()) {
+                    transcript.push(super::plan::entry_rows(super::plan::Entering::Entered));
+                    let entered = ToolResult::ran(&call.id, tools::plan::ENTERED, None);
+                    return Content::ToolResult(entered);
+                }
                 let reason = if i == 0 { REJECTED } else { tools::CANCELLED };
+                let show = if i == 0 {
+                    call.name != "ToolSearch"
+                } else {
+                    call.name != tools::plan::ENTER.name
+                };
                 if tool && i == 0 {
                     running.answered(
                         &call.id,
@@ -6127,7 +6162,7 @@ impl Conversation {
                         transcript,
                         &mut self.usage,
                     );
-                } else if call.name != "ToolSearch" || reason == tools::CANCELLED {
+                } else if show {
                     let mut shown = Call::streaming(call.name.clone(), Instant::now(), &self.mcp);
                     shown.describe(call, self.places.as_ref(), self.mode());
                     transcript.push(Entry::Rows(shown.not_run()));
@@ -6616,7 +6651,9 @@ impl Conversation {
             // A stopped batch records the later cancellations without an
             // Answered event. Draw their targets as replay does.
             for call in &running.pending {
-                transcript.push(Entry::Rows(call.not_run()));
+                if call.tool != tools::plan::ENTER.name {
+                    transcript.push(Entry::Rows(call.not_run()));
+                }
             }
         }
         if let Ok(Some(turn)) = &ended {

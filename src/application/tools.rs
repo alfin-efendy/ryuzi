@@ -778,6 +778,8 @@ pub enum Offer {
 pub enum Answer {
     Selected(Vec<(String, Vec<String>)>),
     Chat(Vec<(String, Vec<String>)>),
+    /// The shell completed this EnterPlanMode call when the person chose Yes.
+    PlanEntered,
     /// The plan dialog approved the plan and switched the Session's mode on the shell side.
     PlanApproved {
         mode: Mode,
@@ -4601,6 +4603,16 @@ pub fn run_with_hooks<E: Effects>(
                     }
                     Check::Ask(question) => match ask(call, Inquiry::Permission(&question)) {
                         Answer::Recheck => continue,
+                        Answer::PlanEntered if call.name == plan::ENTER.name => {
+                            // The answer is the effect. A later interrupt or mode change
+                            // cannot undo it, even before the worker receives the answer.
+                            break plan::entered(&call.id, Grant::Rule(Source::Session));
+                        }
+                        Answer::Yes | Answer::YesWith(_) | Answer::Granted(..)
+                            if call.name == plan::ENTER.name =>
+                        {
+                            break plan::unanswered(&call.id);
+                        }
                         Answer::Unanswerable
                             if matches!(
                                 question.ask,
@@ -4645,6 +4657,7 @@ pub fn run_with_hooks<E: Effects>(
                             grant
                         }
                         Answer::No
+                        | Answer::PlanEntered
                         | Answer::Selected(_)
                         | Answer::Chat(_)
                         | Answer::PlanApproved { .. } => {
@@ -4738,21 +4751,12 @@ pub fn run_with_hooks<E: Effects>(
                     }
                     (result, report)
                 } else if call.name == plan::ENTER.name {
-                    // The shell has already entered plan mode on the user's Yes, as Shift+Tab
-                    // does; any other asker gets the same entry here.
-                    let mut judged = actions.judged();
-                    if judged.shell_mode() != Mode::Plan {
-                        judged.cycle_by_key(Mode::Plan);
+                    // Only a call already in plan mode can succeed without the shell.
+                    if automatic && plan.active && grant == Grant::Mode {
+                        plan::entered(&call.id, grant)
+                    } else {
+                        plan::unanswered(&call.id)
                     }
-                    drop(judged);
-                    (
-                        ToolResult::ran(&call.id, plan::ENTERED, None),
-                        Report::Ran {
-                            grant,
-                            shell: None,
-                            change: None,
-                        },
-                    )
                 } else if call.name == agent::SPEC.name {
                     agent::run(actions, call, grant, send, cancel, &mut denials, before)?
                 } else if call.name.starts_with("mcp__") {
