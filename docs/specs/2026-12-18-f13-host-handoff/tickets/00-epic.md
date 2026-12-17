@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F13 host handoff into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:029d4558e05f1fee1a6e5e75cd44bce659b783fd38313dfb615f42240a0c7e98"
+approved_digest: "sha256:50070c0ee17e336766c4500e24817324d48bf8c13c0ac4c2b3c9589703fe56d0"
 spec: docs/specs/2026-12-18-f13-host-handoff/spec.md
 spec_digest: "sha256:ff623075ec501222a3ce5072988bba283871a673b85083eae19b0347836632e8"
 method: flow
@@ -31,7 +31,7 @@ The open work of the family, cut from its approved spec. Spec: f13-host-handoff 
 
 ## Binding constraints
 
-- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
+- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
 - The verification sample of this family is all 15 requirement rows and surface rows up to at least 20 rows in all (product-parity Constraints; the orchestrator's ruling for ticket 19).
 - The first release is the terminal program on Windows (product-parity/D7). Local terminal and clipboard integration is in it, whole (product-parity/D9). Handing a Session to an editor or desktop host is deferred to Ryuzi's own hosts (product-parity/D17), and its measurements stay open for them (product-parity/D18).
