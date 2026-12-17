@@ -1679,9 +1679,378 @@ fn codex_usage_limit_stops() {
     assert_eq!(answer.kind.as_deref(), Some("usage_limit_reached"));
     assert_eq!(answer.limit.unwrap().reset, Some(reset));
     assert!((1..=3600).contains(&answer.retry_after.unwrap().parse::<u64>().unwrap()));
-    assert!(answer.message.contains("300"));
-    assert!(answer.message.contains("local"));
+    assert_eq!(
+        answer.message,
+        format!(
+            "{HIT_LIMIT}. Upgrade to Pro (https://chatgpt.com/explore/pro), visit \
+             https://chatgpt.com/settings/usage to purchase more credits or try again at {}.",
+            limits::reset_time(reset)
+        )
+    );
     assert_eq!(worker.join().unwrap().len(), 1);
+}
+
+const HIT_LIMIT: &str = "You’ve hit your usage limit";
+const LIMITED: &str = "429 Too Many Requests";
+const PLUS_LATER: &str = "You’ve hit your usage limit. Upgrade to Pro \
+    (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more \
+    credits or try again later.";
+const PRO_LATER: &str = "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage \
+    to purchase more credits or try again later.";
+const WORKSPACE_TEXTS: [(&str, &str); 4] = [
+    (
+        "workspace_owner_credits_depleted",
+        "Your workspace is out of credits. Add credits to continue.",
+    ),
+    (
+        "workspace_member_credits_depleted",
+        "Your workspace is out of credits. Ask your workspace owner to refill in order to \
+         continue.",
+    ),
+    (
+        "workspace_owner_usage_limit_reached",
+        "You hit your spend cap set in your workspace. Increase your spend cap to continue.",
+    ),
+    (
+        "workspace_member_usage_limit_reached",
+        "You hit your spend cap set by the owner of your workspace. Ask an owner to increase \
+         your spend cap to continue.",
+    ),
+];
+
+/// The answer to one request on the ChatGPT subscription whose only reply is a refusal: the
+/// mock's advice to retry is outranked, and nothing is sent again.
+fn codex_refusal(head: &str, error: Value) -> Box<Answer> {
+    let (endpoint, worker) = mock(vec![(head, json!({ "error": error }).to_string())]);
+    let key = Credential::api_key(TOKEN);
+    let result = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        &mut |_| {},
+        &mut |event| assert!(!matches!(event, Event::Retry(_)), "{head} {error}"),
+        &Interrupt::default(),
+    );
+    let Err(TurnError::Answered(answer)) = result else {
+        panic!("{result:?}")
+    };
+    assert_eq!(answer.should_retry.as_deref(), Some("false"), "{error}");
+    assert_eq!(worker.join().unwrap().len(), 1, "{error}");
+    answer
+}
+
+fn seconds_ahead(seconds: u64) -> u64 {
+    time::OffsetDateTime::now_utc().unix_timestamp() as u64 + seconds
+}
+
+#[test]
+fn codex_usage_limit_tells_the_plans_next_step() {
+    let workspace = "You’ve hit your usage limit. To get more access now, send a request to \
+                     your admin or try again later.";
+    let free = "You’ve hit your usage limit. Upgrade to Plus to continue using the Codex \
+                subscription (https://chatgpt.com/explore/plus), or try again later.";
+    let plain = "You’ve hit your usage limit. Try again later.";
+    for (plan, text) in [
+        (json!("plus"), PLUS_LATER),
+        (json!("team"), workspace),
+        (json!("business"), workspace),
+        (json!("self_serve_business_prolite"), workspace),
+        (json!("enterprise_cbp_usage_based"), workspace),
+        (json!("sci_plus"), workspace),
+        (json!("free"), free),
+        (json!("go"), free),
+        (json!("pro"), PRO_LATER),
+        (json!("prolite"), PRO_LATER),
+        (json!("promax"), PRO_LATER),
+        (json!("enterprise"), plain),
+        (json!("edu"), plain),
+        (json!("Plus"), plain),
+        (json!("unknown-plan"), plain),
+        (Value::Null, plain),
+        (json!(7), plain),
+    ] {
+        let mut error = json!({"type":"usage_limit_reached"});
+        if !plan.is_null() {
+            error["plan_type"] = plan.clone();
+        }
+        let answer = codex_refusal(LIMITED, error);
+        assert_eq!(answer.message, text, "{plan}");
+        assert_eq!(answer.kind.as_deref(), Some("usage_limit_reached"));
+    }
+}
+
+#[test]
+fn codex_usage_limit_tells_the_bodys_reset_as_a_local_time() {
+    let soon = seconds_ahead(3600);
+    let limited = |plan: &str, reset: u64| json!({"type":"usage_limit_reached","plan_type":plan,"resets_at":reset});
+    let answer = codex_refusal(LIMITED, limited("team", soon));
+    assert_eq!(
+        answer.message,
+        format!(
+            "{HIT_LIMIT}. To get more access now, send a request to your admin or try again at \
+             {}.",
+            limits::reset_time(soon)
+        )
+    );
+    assert_eq!(answer.limit.unwrap().reset, Some(soon));
+    let answer = codex_refusal(LIMITED, limited("enterprise", soon));
+    assert_eq!(
+        answer.message,
+        format!("{HIT_LIMIT}. Try again at {}.", limits::reset_time(soon))
+    );
+    let days = seconds_ahead(3 * 86400);
+    let time = limits::reset_time(days);
+    assert!(time.contains(", 20"), "{time}");
+    let answer = codex_refusal(LIMITED, limited("pro", days));
+    assert!(
+        answer
+            .message
+            .ends_with(&format!(" more credits or try again at {time}.")),
+        "{}",
+        answer.message
+    );
+    assert_eq!(answer.limit.unwrap().reset, Some(days));
+
+    // A window's reset feeds the remembered limit and the wait, never the text.
+    let reset = seconds_ahead(3600);
+    let answer = codex_refusal(
+        &format!(
+            "{LIMITED}\r\nX-Codex-Primary-Used-Percent: 100\r\n\
+             X-Codex-Primary-Window-Minutes: 300\r\nX-Codex-Primary-Reset-At: {reset}"
+        ),
+        json!({"type":"usage_limit_reached"}),
+    );
+    assert_eq!(answer.message, format!("{HIT_LIMIT}. Try again later."));
+    assert_eq!(answer.limit.unwrap().reset, Some(reset));
+    assert!(answer.retry_after.is_some());
+}
+
+#[test]
+fn codex_usage_limit_names_another_limit_and_a_workspaces_state_before_the_plan() {
+    let active = format!("{LIMITED}\r\nX-Codex-Active-Limit: CODEX_OTHER");
+    let named = |name: &str| format!("{active}\r\nX-Codex-Other-Limit-Name: {name}");
+    let other = "You’ve hit your usage limit for codex_other. Switch to another model now, or \
+                 try again later.";
+    let pro = json!({"type":"usage_limit_reached","plan_type":"pro"});
+    assert_eq!(
+        codex_refusal(&named("codex_other"), pro.clone()).message,
+        other
+    );
+    for head in [
+        named("codex"),
+        named("Codex"),
+        named("GPT-Reserve"),
+        named(""),
+        active.clone(),
+    ] {
+        assert_eq!(
+            codex_refusal(&head, pro.clone()).message,
+            PRO_LATER,
+            "{head}"
+        );
+    }
+
+    let reached = |kind: &str| format!("X-Codex-Rate-Limit-Reached-Type: {kind}");
+    let plus = json!({"type":"usage_limit_reached","plan_type":"plus"});
+    for (kind, text) in WORKSPACE_TEXTS {
+        let head = format!("{LIMITED}\r\n{}", reached(kind));
+        assert_eq!(codex_refusal(&head, plus.clone()).message, text);
+        let timed = json!({"type":"usage_limit_reached","plan_type":"plus",
+            "resets_at":seconds_ahead(3600)});
+        assert_eq!(codex_refusal(&head, timed).message, text);
+    }
+    for kind in ["rate_limit_reached", "future_rate_limit_reached_type"] {
+        let head = format!("{LIMITED}\r\n{}", reached(kind));
+        assert_eq!(
+            codex_refusal(&head, plus.clone()).message,
+            PLUS_LATER,
+            "{kind}"
+        );
+    }
+    let head = format!(
+        "{}\r\n{}",
+        named("codex_other"),
+        reached("workspace_owner_credits_depleted")
+    );
+    assert_eq!(codex_refusal(&head, plus).message, other);
+}
+
+#[test]
+fn codex_usage_limit_tells_a_bounded_promotion() {
+    let promoted = |text: &str| format!("{LIMITED}\r\nX-Codex-Promo-Message: {text}");
+    let reset = seconds_ahead(3600);
+    let plus = json!({"type":"usage_limit_reached","plan_type":"plus","resets_at":reset});
+    assert_eq!(
+        codex_refusal(&promoted("Start a trial today"), plus.clone()).message,
+        format!(
+            "{HIT_LIMIT}. Start a trial today, or try again at {}.",
+            limits::reset_time(reset)
+        )
+    );
+    let (kind, text) = WORKSPACE_TEXTS[3];
+    let head = format!(
+        "{}\r\nX-Codex-Rate-Limit-Reached-Type: {kind}",
+        promoted("Start a trial today")
+    );
+    assert_eq!(codex_refusal(&head, plus).message, text);
+
+    let later = json!({"type":"usage_limit_reached","plan_type":"plus"});
+    let answer = codex_refusal(&promoted(&format!("Use {TOKEN} today")), later.clone());
+    assert_eq!(
+        answer.message,
+        format!("{HIT_LIMIT}. Use [redacted] today, or try again later.")
+    );
+    let answer = codex_refusal(&promoted(&"x".repeat(300)), later);
+    assert_eq!(
+        answer.message,
+        format!("{HIT_LIMIT}. {}, or try again later.", "x".repeat(160))
+    );
+}
+
+#[test]
+fn codex_spend_limit_tells_the_servers_guidance() {
+    let fixed = "You've reached your spend limit. Contact your administrator for more access.";
+    let guidance = "Request access at https://example.com/budget";
+    let spend = |message: Option<&str>| {
+        let mut error = json!({"type":"usage_limit_reached","code":"spend_limit_reached",
+            "resets_at":"end of month"});
+        if let Some(message) = message {
+            error["message"] = message.into();
+        }
+        error
+    };
+    let owner = format!(
+        "{LIMITED}\r\nX-Codex-Rate-Limit-Reached-Type: workspace_owner_usage_limit_reached"
+    );
+    for (head, message, text) in [
+        (LIMITED, Some(guidance), guidance),
+        (LIMITED, None, fixed),
+        (LIMITED, Some("  \n"), fixed),
+        (owner.as_str(), Some(guidance), guidance),
+    ] {
+        let answer = codex_refusal(head, spend(message));
+        assert_eq!(answer.message, text);
+        assert_eq!(answer.kind.as_deref(), Some("usage_limit_reached"));
+        assert!(answer.limit.is_some());
+    }
+}
+
+#[test]
+fn codex_usage_outside_the_plan_and_an_exhausted_quota_are_final() {
+    let not_included = "To use the Codex subscription with your ChatGPT plan, upgrade to Plus: \
+                        https://chatgpt.com/explore/plus.";
+    let quota = "Quota exceeded. Check your plan and billing details.";
+    for (error, kind, text) in [
+        (
+            json!({"type":"usage_not_included"}),
+            "usage_not_included",
+            not_included,
+        ),
+        (
+            json!({"type":"usage_not_included","code":"credit_balance_exhausted"}),
+            "usage_not_included",
+            not_included,
+        ),
+        (
+            json!({"type":"insufficient_quota"}),
+            "insufficient_quota",
+            quota,
+        ),
+        (
+            json!({"code":"insufficient_quota"}),
+            "insufficient_quota",
+            quota,
+        ),
+        (
+            json!({"code":"credit_balance_exhausted"}),
+            "insufficient_quota",
+            quota,
+        ),
+        (
+            json!({"code":"organization_usage_limit_exceeded"}),
+            "insufficient_quota",
+            quota,
+        ),
+        (
+            json!({"type":"insufficient_quota","code":"spend_limit_reached"}),
+            "insufficient_quota",
+            quota,
+        ),
+        (
+            json!({"type":"other","code":"insufficient_quota","message":"upstream detail"}),
+            "insufficient_quota",
+            quota,
+        ),
+    ] {
+        let answer = codex_refusal(&format!("{LIMITED}\r\nRetry-After: 1"), error.clone());
+        assert_eq!(answer.status, 429);
+        assert_eq!(answer.message, text, "{error}");
+        assert_eq!(answer.kind.as_deref(), Some(kind), "{error}");
+        assert_eq!(answer.limit, None, "{error}");
+        assert!(!answer.account_refused, "{error}");
+        assert_eq!(answer.retry_after.as_deref(), Some("1"), "{error}");
+    }
+    let both = json!({"type":"usage_limit_reached","code":"insufficient_quota"});
+    assert_eq!(
+        codex_refusal(LIMITED, both).message,
+        format!("{HIT_LIMIT}. Try again later.")
+    );
+}
+
+#[test]
+fn codex_refusal_kinds_count_only_in_the_error_of_a_429() {
+    let key = Credential::api_key(TOKEN);
+    let codex = Access::Codex(&key, None);
+    for (head, body, access, message) in [
+        (
+            LIMITED,
+            json!({"error":"usage_limit_reached"}),
+            codex,
+            "usage_limit_reached",
+        ),
+        (
+            LIMITED,
+            json!({"type":"usage_not_included"}),
+            codex,
+            "usage_not_included",
+        ),
+        (
+            LIMITED,
+            json!({"error":{"type":"rate_limit_error","code":"rate_limit_exceeded"}}),
+            codex,
+            "rate_limit_exceeded",
+        ),
+        (
+            "400 Bad Request",
+            json!({"error":{"type":"usage_not_included"}}),
+            codex,
+            "usage_not_included",
+        ),
+        (
+            "400 Bad Request",
+            json!({"error":{"type":"insufficient_quota"}}),
+            codex,
+            "insufficient_quota",
+        ),
+        (
+            LIMITED,
+            json!({"error":{"type":"usage_limit_reached","plan_type":"plus"}}),
+            Access::Zen,
+            "usage_limit_reached",
+        ),
+    ] {
+        let (endpoint, worker) = mock(vec![(head, body.to_string())]);
+        let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
+        let TurnError::Answered(answer) = answered(reply, None, access) else {
+            panic!("{body}")
+        };
+        assert_eq!(answer.message, message, "{body}");
+        assert_eq!(answer.should_retry.as_deref(), Some("true"), "{body}");
+        assert_eq!(answer.limit, None, "{body}");
+        worker.join().unwrap();
+    }
 }
 
 #[test]

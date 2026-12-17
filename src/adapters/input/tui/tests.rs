@@ -3354,6 +3354,15 @@ fn a_failure_after_the_last_attempt_shows_the_api_error_notice() {
             "❯\u{a0}",
         ),
         (
+            not_to_retry(429, "You’ve hit your usage limit. Try again later."),
+            vec![
+                "∷ API Error: Request rejected (429) · You’ve hit your usage limit. Try again \
+                 later."
+                    .to_owned(),
+            ],
+            "❯\u{a0}",
+        ),
+        (
             TurnError::Answered(Box::new(Answer {
                 status: 429,
                 gateway: Some("opencode.ai".into()),

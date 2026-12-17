@@ -660,8 +660,7 @@ pub(in crate::adapters::output) fn answered(
     let _ = response.body().take(64 * 1024).read_to_end(&mut body);
     let json = serde_json::from_slice(&body).unwrap_or(Value::Null);
     if let Some(limits) = limits {
-        if json["error"]["type"] == "usage_limit_reached" {
-            limits.usage_limit(&json["error"], access, &mut answer);
+        if limits.refusal(&json["error"], access, &mut answer) {
             return TurnError::Answered(Box::new(answer));
         }
     }
