@@ -263,10 +263,26 @@ fn shell_permissions(
     for folder in approved {
         places.add(folder.clone());
     }
-    let mut policy = Policy::new(launch, &sources, true);
-    // Check the configured mode before the shell's bypass fallback to default.
-    policy.mode = interactive_start(resumed_mode(policy.mode, saved, launch, opening));
+    let policy = shell_policy(launch, &sources, saved, opening);
     (policy, places, web_search)
+}
+
+fn shell_policy(
+    launch: &permission::Launch,
+    sources: &[(Source, &permission::SourceSettings)],
+    saved: Option<SavedMode>,
+    opening: ModeOpening<'_>,
+) -> Policy {
+    let mut policy = Policy::new(launch, sources, true);
+    policy.mode = resumed_mode(policy.mode, saved, launch, opening);
+    // A picker re-reads settings. It cannot grant consent or override a new disable.
+    policy.bypass_available = launch.bypass_confirmed
+        && (launch.allow_skip || policy.mode == Mode::BypassPermissions)
+        && !launch.bypass_disabled(sources);
+    if policy.mode == Mode::BypassPermissions && !policy.bypass_available {
+        policy.mode = Mode::Default;
+    }
+    policy
 }
 
 #[derive(Clone, Copy)]
@@ -367,14 +383,28 @@ fn shell_actions(
     Arc::new(Mutex::new(actions.interactive()))
 }
 
-/// The mode the shell starts in for the start mode `mode`: bypassPermissions needs the
-/// comparator's consent dialog first, which is not delivered, so the shell starts in the default
-/// mode instead; every other mode starts as given.
-fn interactive_start(mode: Mode) -> Mode {
-    match mode {
-        Mode::BypassPermissions => Mode::Default,
-        mode => mode,
+/// Only the user's own file records consent. Even a disabled --allow launch asks,
+/// but the disable still takes precedence when building the Session policy.
+fn confirm_bypass(
+    launch: &mut permission::Launch,
+    sources: &[(Source, &permission::SourceSettings)],
+    user_file: Option<&Path>,
+    ask: impl FnOnce() -> io::Result<Answer>,
+) -> io::Result<Result<bool, Ending>> {
+    let requested = launch.requests_bypass(sources);
+    let blocked = requested && launch.bypass_disabled(sources);
+    if launch.allow_skip || (requested && !blocked) {
+        let file = user_file.ok_or_else(|| io::Error::other("No user settings folder."))?;
+        if !settings::bypass_consent(file) {
+            match ask()? {
+                Answer::Proceed => settings::record_bypass_consent(file)?,
+                Answer::End(ending) | Answer::Erase(ending) => return Ok(Err(ending)),
+                _ => unreachable!("the bypass warning requires explicit acceptance"),
+            }
+        }
+        launch.bypass_confirmed = true;
     }
+    Ok(Ok(blocked))
 }
 
 /// The folders `--add-dir` names that the launch asks about: each existing folder outside the
@@ -661,9 +691,20 @@ fn session<P: Profile>(
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
     }
-    let permissions = permission::Launch {
+    let mut permissions = permission::Launch {
         directories: Vec::new(),
         ..launch.permissions
+    };
+    let (_, sources) = settings::tool_settings(&workspace);
+    let sources: Vec<_> = sources.iter().map(|(source, s)| (*source, s)).collect();
+    let bypass_blocked = match confirm_bypass(
+        &mut permissions,
+        &sources,
+        settings::user_settings_file().as_deref(),
+        || ask(console, &Dialog::Bypass),
+    )? {
+        Ok(blocked) => blocked,
+        Err(ending) => return Ok(ending),
     };
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
@@ -793,6 +834,9 @@ fn session<P: Profile>(
             .map(|failure| Entry::Notice(conversation::login_failed(failure))),
     );
     let mut composer = Composer::new(catalog, Some(Box::new(paths))).with_agents(agents);
+    if bypass_blocked {
+        composer.bypass_disabled();
+    }
     composer.set_mcp_configured(has_mcp);
     composer.set_renderer(renderer);
     let mut shell = Shell {
@@ -1010,6 +1054,7 @@ fn approved(console: &mut Console, key: &EnvironmentKey) -> io::Result<Result<bo
 
 /// A decision on screen.
 enum Dialog<'a> {
+    Bypass,
     /// The environment's key for `variable`, shown by its last characters, `tail`.
     ApiKey {
         variable: &'a str,
@@ -1061,6 +1106,7 @@ enum Answer {
 impl Dialog<'_> {
     fn rows(&self, width: usize, focus: usize, armed: bool) -> Vec<String> {
         match self {
+            Dialog::Bypass => view::bypass_dialog(width, focus, armed),
             Dialog::ApiKey { variable, tail } => {
                 view::api_key_dialog(width, variable, tail, focus, armed)
             }
@@ -1091,7 +1137,7 @@ impl Dialog<'_> {
 
     fn choices(&self) -> usize {
         match self {
-            Dialog::ApiKey { .. } => 2,
+            Dialog::Bypass | Dialog::ApiKey { .. } => 2,
             Dialog::Trust { .. } => 2,
             Dialog::Settings(_) => 3,
             Dialog::Transfer(_) | Dialog::AddDirectory(_) => 2,
@@ -1113,6 +1159,8 @@ impl Dialog<'_> {
     /// What Enter on the focused choice does.
     fn choose(&self, focus: usize) -> Answer {
         match (self, focus) {
+            (Dialog::Bypass, 1) => Answer::Proceed,
+            (Dialog::Bypass, _) => Answer::End(quit(1)),
             (Dialog::ApiKey { .. }, focus) => Answer::Approve(focus == 0),
             (Dialog::Transfer(_), 0) => Answer::Proceed,
             (Dialog::Transfer(_), _) => Answer::Erase(quit(0)),
@@ -1138,6 +1186,7 @@ impl Dialog<'_> {
     fn escape(&self) -> Answer {
         match self {
             Dialog::ApiKey { .. } | Dialog::ExternalImports(_) => Answer::Approve(false),
+            Dialog::Bypass => Answer::End(quit(0)),
             Dialog::Trust { .. } => declined(0),
             Dialog::Settings(_) => Answer::End(quit(1)),
             Dialog::ProjectMcp(_) => Answer::Mcp(settings::McpChoice::Continue),
@@ -1151,6 +1200,7 @@ impl Dialog<'_> {
     /// are erased too (not measured).
     fn interrupt(&self) -> Answer {
         match self {
+            Dialog::Bypass => Answer::End(quit(1)),
             Dialog::ApiKey { .. } => Answer::Erase(quit(1)),
             Dialog::Trust { .. } => declined(1),
             Dialog::Settings(_) => Answer::Erase(quit(1)),
@@ -1652,6 +1702,7 @@ impl Shell<'_> {
             }
             Input::Key(Key::BackTab) => {
                 self.conversation.cycle_mode();
+                self.conversation.bypass_plan_notice(&mut self.transcript);
                 return Vec::new();
             }
             Input::Paste(text) if self.conversation.modal() => {
@@ -2907,7 +2958,10 @@ impl Shell<'_> {
         let busy = self.conversation.busy() && empty;
         let footer = match (self.conversation.mode(), busy) {
             (Mode::Default, _) => return Some(self.conversation.shell_footer(empty)),
-            (Mode::BypassPermissions, _) => return None,
+            (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+            (Mode::BypassPermissions, true) => {
+                "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"
+            }
             (Mode::AcceptEdits, false) => "  ⏵⏵ accept edits on (shift+tab to cycle)",
             (Mode::AcceptEdits, true) => {
                 "  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt"

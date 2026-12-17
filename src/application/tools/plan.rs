@@ -165,7 +165,7 @@ impl Approval {
         let shown_plan_digest = self
             .plan
             .as_ref()
-            .filter(|_| mode == crate::domain::permission::Mode::AcceptEdits)
+            .filter(|_| matches!(mode, Mode::AcceptEdits | Mode::BypassPermissions))
             .map(|text| {
                 let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
                 digest

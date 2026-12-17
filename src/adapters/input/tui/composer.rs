@@ -289,6 +289,7 @@ pub struct Composer {
     empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
     effort_notice: Option<(Instant, String)>,
+    bypass_notice: Option<Instant>,
     /// The placeholder of the last long paste, and when it was pasted.
     paste_hint: Option<(usize, Instant)>,
     /// Last number issued this launch, including placeholders since removed or expanded.
@@ -1502,6 +1503,7 @@ impl Composer {
             self.refresh(false, now);
         }
         let over = |since: Option<Instant>, period| since.filter(|since| now < *since + period);
+        self.bypass_notice = self.bypass_notice.filter(|end| now < *end);
         self.exit = self.exit.filter(|(_, since)| now < *since + EXIT_WINDOW);
         self.esc = over(self.esc, ESC_WINDOW);
         self.empty_esc = over(self.empty_esc, ESC_WINDOW);
@@ -1531,6 +1533,7 @@ impl Composer {
             self.exit.map(|(_, since)| since + EXIT_WINDOW),
             self.esc.map(|since| since + ESC_WINDOW),
             self.editor_hint.map(|since| since + EDITOR_HINT),
+            self.bypass_notice,
             self.effort_notice.as_ref().map(|(end, _)| *end),
             self.paste_hint
                 .as_ref()
@@ -1540,6 +1543,12 @@ impl Composer {
         .into_iter()
         .flatten()
         .min()
+    }
+
+    /// The disabled notice precedes the effort indicator on row 35. The
+    /// snapshots bracket its timeout between 6.5 and 9.9 seconds.
+    pub fn bypass_disabled(&mut self) {
+        self.bypass_notice = Some(Instant::now() + Duration::from_secs(8));
     }
 
     /// The launch or a picker can post a timed effort notice; a panel clears it.
@@ -1579,6 +1588,9 @@ impl Composer {
     pub fn notice(&self) -> Option<String> {
         if self.esc.is_some() {
             return Some("esc again to clear".into());
+        }
+        if self.bypass_notice.is_some() {
+            return Some("Bypass permissions mode was disabled by settings".into());
         }
         self.editor_hint
             .map(|_| format!("ctrl+g to edit in {}", editor_name()))

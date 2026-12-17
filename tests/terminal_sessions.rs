@@ -592,6 +592,104 @@ fn permission_mode_mock(probe: &Probe, tool: &str, input: serde_json::Value) -> 
     )
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn permission_mode_bypass_warning_and_cycle() {
+    let fixture = common::fixture("settings/permission-default-mode-and-bypass-120x40.json");
+    let screens = &fixture["screens"];
+    let mut warning = permission_mode_rows(&screens["consentDialog"]["rows"]);
+    for (_, text) in &mut warning {
+        *text = text.replace("Claude Code", PRODUCT);
+    }
+    for flag in ["--dangerously-skip-permissions", "--yolo"] {
+        let probe = Probe::new();
+        let ws = probe.dir("ws");
+        probe.seed_profile(&[&ws]);
+        probe.write_settings(r#"{"theme":"auto"}"#);
+        let mut steps = vec![
+            wait_for("warning", "Yes, I accept"),
+            keys("down", &["Down"]),
+            wait_for("focus", "❯ Yes, I accept"),
+            keys("yes", &["Enter"]),
+            wait_for("accepted", "bypass permissions on"),
+            keys("next", &["Shift+Tab"]),
+            wait_for("manual", "manual mode on"),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(&[flag], &ws, SIZE, &steps, &[]);
+        assert_eq!(capture.exit_code(), 0);
+        assert_rows(capture.screen("warning"), &warning, flag);
+        for (label, screen) in [
+            ("focus", "consentAcceptFocused"),
+            ("accepted", "userBypassAccepted"),
+        ] {
+            assert_rows(
+                capture.screen(label),
+                &permission_mode_rows(&screens[screen]["rows"]),
+                flag,
+            );
+        }
+        assert_eq!(
+            row(capture.screen("manual"), 39),
+            common::shell::DEFAULT_FOOTER
+        );
+        assert_eq!(
+            probe.settings(),
+            Json::parse(r#"{"theme":"auto","skipDangerousModePermissionPrompt":true}"#)
+        );
+        let mut steps = vec![wait_for("saved", "bypass permissions on")];
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(&[flag], &ws, SIZE, &steps, &[]);
+        assert_eq!(capture.exit_code(), 0);
+        assert_rows(
+            capture.screen("saved"),
+            &permission_mode_rows(&screens["dspConsented"]["rows"]),
+            flag,
+        );
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn permission_mode_bypass_decline_and_disable() {
+    let fixture = common::fixture("settings/permission-default-mode-and-bypass-120x40.json");
+    let screens = &fixture["screens"];
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let default = r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#;
+    for (args, key, status) in [
+        (&[][..], "Enter", 1),
+        (&["--allow-dangerously-skip-permissions"][..], "Esc", 0),
+    ] {
+        let seed = if args.is_empty() { default } else { "{}" };
+        probe.write_settings(seed);
+        let steps = [
+            wait_for("warning", "No, exit"),
+            keys("decline", &[key]),
+            wait_exit("exit"),
+        ];
+        let capture = probe.launch_with(args, &ws, SIZE, &steps, &[]);
+        assert_eq!(capture.exit_code(), status);
+        assert_eq!(probe.settings(), Json::parse(seed));
+        assert_eq!(row(capture.screen("exit"), 13), "  ❯ No, exit");
+    }
+
+    let notice = screens["disableDspFirst"]["rows"]["35"].str();
+    let disabled = r#"{"permissions":{"disableBypassPermissionsMode":"disable"}}"#;
+    probe.write_settings(disabled);
+    for flag in ["--dangerously-skip-permissions", "--yolo"] {
+        let mut steps = vec![wait_for("disabled", notice.trim_start())];
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(&[flag], &ws, SIZE, &steps, &[]);
+        assert_eq!(capture.exit_code(), 0);
+        let screen = capture.screen("disabled");
+        assert_eq!(row(screen, 35), notice);
+        assert_eq!(row(screen, 39), common::shell::DEFAULT_FOOTER);
+        assert_eq!(probe.settings(), Json::parse(disabled));
+    }
+}
+
 /// fixtures/settings/permission-default-mode-first-prompt-120x40.json, userAcceptEditsComposer
 /// and the acceptEdits Edit result: the flag starts with the same footer and an Edit runs
 /// without asking. Shift+Tab next shows the plan footer measured in

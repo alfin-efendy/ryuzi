@@ -91,6 +91,47 @@ pub fn trust_dialog(
     rows
 }
 
+/// Keep the warning's recorded line breaks at 120 columns after substituting the name.
+pub fn bypass_dialog(width: usize, focus: usize, armed: bool) -> Vec<String> {
+    let mut rows = vec![String::new(), rule(width)];
+    let warning = format!(
+        "In Bypass Permissions mode, {PRODUCT} will not ask for your approval before running \
+         potentially dangerous"
+    );
+    for line in [
+        &format!("WARNING: {PRODUCT} running in Bypass Permissions mode"),
+        "",
+        &warning,
+        "commands.",
+        "This mode should only be used in a sandboxed container/VM that has restricted internet \
+         access and can easily be",
+        "restored if damaged.",
+        "",
+        "By proceeding, you accept all responsibility for actions taken while running in Bypass \
+         Permissions mode.",
+        "",
+        "https://code.claude.com/docs/en/security",
+    ] {
+        if line.is_empty() {
+            rows.push(String::new());
+        } else {
+            rows.extend(
+                wrap::words(line, width.saturating_sub(4))
+                    .into_iter()
+                    .map(|row| format!("  {row}")),
+            );
+        }
+    }
+    rows.push(String::new());
+    for (index, label) in ["No, exit", "Yes, I accept"].iter().enumerate() {
+        let marker = if index == focus { '❯' } else { ' ' };
+        rows.push(format!("  {marker} {label}"));
+    }
+    rows.push(String::new());
+    rows.push(format!("  {}", if armed { CTRL_C_HINT } else { FOOTER }));
+    rows
+}
+
 /// The add-directory dialog's rows, from the blank row above its rule to its footer, in the
 /// comparator's layout and words with Ryuzi's name, re-wrapped (ADR 0003;
 /// fixtures/authorization/read-outside-prompt-120x40.json, cases[1]). `focus` is 0 for 'No, start

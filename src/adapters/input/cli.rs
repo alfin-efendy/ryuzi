@@ -18,7 +18,7 @@ use std::process::ExitCode;
 use serde_json::{json, Map, Value};
 
 use super::{print, selection};
-use crate::adapters::output::temporary;
+use crate::adapters::output::{settings, temporary};
 use crate::application::chat::{Access, Source};
 use crate::application::session;
 use crate::domain::permission::{Launch, Mode, Rule};
@@ -43,7 +43,7 @@ pub enum Invocation {
     Interactive {
         slash_commands: bool,
         model: Option<String>,
-        /// `--permission-mode`.
+        /// Permission mode, rules and bypass options.
         permissions: Launch,
         reopen: Reopen,
         plugin_dirs: Vec<String>,
@@ -524,6 +524,16 @@ const SHELL_OPTIONS: &[(&[&str], Values, bool)] = &[
     (&["--disable-slash-commands"], Values::None, true),
     (&["--plugin-dir"], Values::One, true),
     (&["--permission-mode"], Values::One, true),
+    (
+        &["--dangerously-skip-permissions", "--yolo"],
+        Values::None,
+        true,
+    ),
+    (
+        &["--allow-dangerously-skip-permissions"],
+        Values::None,
+        true,
+    ),
     (&["--model"], Values::One, true),
     (&["--add-dir"], Values::Many, true),
     (&["--allowedTools", "--allowed-tools"], Values::Many, true),
@@ -986,7 +996,15 @@ fn tool_rules<'a>(
 }
 
 /// The options [`interactive_launch`] reads besides `--model`.
-const LAUNCH_OPTIONS: [&str; 6] = [
+const BYPASS_OPTIONS: [&str; 3] = [
+    "--dangerously-skip-permissions",
+    "--yolo",
+    "--allow-dangerously-skip-permissions",
+];
+
+const LAUNCH_OPTIONS: [&str; 8] = [
+    "--settings",
+    "--managed-settings",
     "--add-dir",
     "--permission-mode",
     "--allowedTools",
@@ -1053,17 +1071,19 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let has_mcp = args.iter().any(|arg| {
         matches!(*arg, "--mcp-config" | "--strict-mcp-config") || arg.starts_with("--mcp-config=")
     });
-    if has_mcp && args.iter().any(|arg| matches!(*arg, "-p" | "--print")) {
+    let has_settings = args.contains(&"--settings") || args.contains(&"--managed-settings");
+    if (has_mcp || has_settings) && args.iter().any(|arg| matches!(*arg, "-p" | "--print")) {
         return None;
     }
-    if !has_mcp && !args.iter().any(|arg| LAUNCH_OPTIONS.contains(arg)) {
+    let bypass = args.iter().any(|arg| BYPASS_OPTIONS.contains(arg));
+    if !has_mcp && !bypass && !args.iter().any(|arg| LAUNCH_OPTIONS.contains(arg)) {
         return None;
     }
     let mut mcp_config = None;
     let mut strict_mcp_config = false;
     let mut permissions = Launch::default();
     let mut model = None;
-    let extended = has_mcp || args.contains(&"--permission-mode");
+    let extended = has_mcp || bypass || args.contains(&"--permission-mode");
     let mut slash_commands = true;
     let mut plugin_dirs = Vec::new();
     let mut session_args = Vec::new();
@@ -1089,8 +1109,16 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
                     refuse(Err(error));
                 }
             }
+            "--settings" | "--managed-settings" => {
+                let value = words.next_if(|value| !value.starts_with('-'))?;
+                if !settings::explicit_bypass_disable(value, word == "--managed-settings") {
+                    return None;
+                }
+                permissions.disable_bypass = true;
+            }
+            "--dangerously-skip-permissions" | "--yolo" => permissions.skip = true,
+            "--allow-dangerously-skip-permissions" => permissions.allow_skip = true,
             "--permission-mode" => match words.next().map(permission_mode) {
-                Some(Ok(Mode::BypassPermissions)) => refuse(Ok(Invocation::Unsupported)),
                 Some(Ok(mode)) => permissions.mode = Some(mode),
                 Some(Err(error)) => refuse(Err(error)),
                 None => refuse(Err(UsageError::MissingValue(PERMISSION_MODE))),
@@ -1671,7 +1699,8 @@ mod tests {
         ));
         assert!(matches!(
             parsed(&["--add-dir", "x", "--permission-mode", "bypassPermissions"]),
-            Ok(Invocation::Unsupported)
+            Ok(Invocation::Interactive { permissions, .. })
+                if permissions.mode == Some(Mode::BypassPermissions) && permissions.directories == ["x"]
         ));
     }
 
@@ -1720,7 +1749,8 @@ mod tests {
                 "--allowedTools",
                 "Bash"
             ]),
-            Ok(Invocation::Unsupported)
+            Ok(Invocation::Interactive { permissions, .. })
+                if permissions.mode == Some(Mode::BypassPermissions) && permissions.allow.len() == 1
         ));
         assert!(matches!(
             parsed(&["--allowedTools", "Bash", "-p", "x"]),
@@ -1818,7 +1848,8 @@ mod tests {
                 "--permission-mode",
                 "bypassPermissions"
             ]),
-            Ok(Invocation::Unsupported)
+            Ok(Invocation::Interactive { permissions, .. })
+                if permissions.mode == Some(Mode::BypassPermissions) && permissions.allow.len() == 1
         ));
     }
 
@@ -1969,25 +2000,31 @@ mod tests {
     }
 
     #[test]
-    fn interactive_permission_mode_errors_and_refusals() {
-        for args in [
-            &["--permission-mode", "bypassPermissions"][..],
-            &["--continue", "--permission-mode", "bypassPermissions"],
-            &["--yolo"],
-            &["--yolo", "--permission-mode", "plan"],
-            &["--dangerously-skip-permissions", "--yolo"],
-            &["--dangerously-skip-permissions"],
-            &[
-                "--dangerously-skip-permissions",
-                "--permission-mode",
-                "plan",
-            ],
-        ] {
-            assert!(
-                matches!(parsed(args), Ok(Invocation::Unsupported)),
-                "{args:?}"
-            );
+    fn interactive_bypass_permissions() {
+        assert_interactive_permission_mode("bypassPermissions", Mode::BypassPermissions);
+        assert!(matches!(
+            parsed(&["--continue", "--permission-mode", "bypassPermissions"]),
+            Ok(Invocation::Interactive { permissions, reopen: Reopen::Continue, .. })
+                if permissions.mode == Some(Mode::BypassPermissions)
+        ));
+        for flag in ["--yolo", "--dangerously-skip-permissions"] {
+            for args in [
+                &[flag][..],
+                &[flag, "--permission-mode", "plan"],
+                &["--dangerously-skip-permissions", flag],
+            ] {
+                let Ok(Invocation::Interactive { permissions, .. }) = parsed(args) else {
+                    panic!("{args:?}");
+                };
+                assert!(permissions.skip);
+                let mode = args.contains(&"plan").then_some(Mode::Plan);
+                assert_eq!(permissions.mode, mode);
+            }
         }
+    }
+
+    #[test]
+    fn interactive_permission_mode_errors_and_refusals() {
         for args in [
             &["--permission-mode", "unknown"][..],
             &["--model", "claude-opus-5-5", "--permission-mode", "unknown"],

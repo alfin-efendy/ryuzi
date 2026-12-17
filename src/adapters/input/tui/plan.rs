@@ -14,6 +14,7 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 pub(super) struct Dialog {
+    pub bypass: bool,
     approval: Approval,
     shown_path: Option<String>,
     focus: usize,
@@ -92,6 +93,7 @@ impl Dialog {
         Self {
             approval,
             shown_path,
+            bypass: false,
             focus: 0,
             past: 0,
             scroll: 0,
@@ -294,7 +296,14 @@ impl Dialog {
             String::new(),
         ]);
         let mut choices = [
-            format!("   {} 1. Yes, auto-accept edits", marker(0)),
+            if self.bypass {
+                format!(
+                    "   {} 1. Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session",
+                    marker(0)
+                )
+            } else {
+                format!("   {} 1. Yes, auto-accept edits", marker(0))
+            },
             format!("   {} 2. Yes, manually approve edits", marker(1)),
             format!("   {} 3. Tell {} what to change", marker(2), view::PRODUCT),
         ];
@@ -354,6 +363,11 @@ impl Dialog {
             }
             return false;
         }
+        let first_mode = if self.bypass {
+            Mode::BypassPermissions
+        } else {
+            Mode::AcceptEdits
+        };
         match key {
             Key::PageDown | Key::PageUp | Key::WheelUp | Key::WheelDown => {
                 let viewport = Self::viewport(height);
@@ -369,12 +383,7 @@ impl Dialog {
             Key::Up if self.past > 0 => self.past -= 1,
             Key::Up => self.focus = (self.focus + 2) % 3,
             Key::BackTab => {
-                self.approve(
-                    Mode::AcceptEdits,
-                    trimmed(&self.feedback),
-                    judgement,
-                    transcript,
-                );
+                self.approve(first_mode, trimmed(&self.feedback), judgement, transcript);
                 return true;
             }
             Key::Esc => {
@@ -394,12 +403,7 @@ impl Dialog {
                 return true;
             }
             Key::Enter if self.focus == 0 => {
-                self.approve(
-                    Mode::AcceptEdits,
-                    trimmed(&self.feedback),
-                    judgement,
-                    transcript,
-                );
+                self.approve(first_mode, trimmed(&self.feedback), judgement, transcript);
                 return true;
             }
             Key::Enter => {
@@ -412,12 +416,7 @@ impl Dialog {
                 return true;
             }
             Key::Char('1') => {
-                self.approve(
-                    Mode::AcceptEdits,
-                    trimmed(&self.feedback),
-                    judgement,
-                    transcript,
-                );
+                self.approve(first_mode, trimmed(&self.feedback), judgement, transcript);
                 return true;
             }
             Key::Char('2') => {

@@ -6373,7 +6373,7 @@ fn plan_reminder_after_write_matches_reopened_history() {
     let mut boot = Boot::default();
     let launch = || {
         let mut policy = Policy::default();
-        policy.mode = interactive_start(Mode::Plan);
+        policy.mode = Mode::Plan;
         let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(|_| None, false));
         Actions::new(policy, read_places(), effects).interactive()
     };
@@ -6472,7 +6472,7 @@ fn plan_reminder_reopen_before_write() {
     let journal = scratch.0.join("session.jsonl");
     let mut boot = Boot::default();
     let mut policy = Policy::default();
-    policy.mode = interactive_start(Mode::Plan);
+    policy.mode = Mode::Plan;
     let (mut first, record) = journal_shell(
         &mut boot,
         vec![text("Ready.")],
@@ -6716,7 +6716,7 @@ fn plan_reminder_join_failed_turn() {
     let path = scratch.0.join("session.jsonl");
     let mut boot = Boot::default();
     let mut policy = Policy::default();
-    policy.mode = interactive_start(Mode::Plan);
+    policy.mode = Mode::Plan;
     let (provider, release) = anthropic().scripted(vec![], Some(answered(400, "failed")));
     drop(release);
     let (mut shell, record) = tool_shell_with(
@@ -7022,16 +7022,6 @@ fn the_shell_starts_in_its_settings_mode_and_the_cycle_leaves_dont_ask() {
                 assert_eq!(shell.screen()[39], footer);
             }
         }
-    }
-}
-
-/// A start in bypassPermissions needs the comparator's consent dialog, which Ryuzi does not draw
-/// yet, so the shell starts in the default mode instead; the other modes start as given.
-#[test]
-fn the_shell_does_not_start_in_bypass_permissions_without_its_consent() {
-    assert_eq!(interactive_start(Mode::BypassPermissions), Mode::Default);
-    for mode in [Mode::Default, Mode::AcceptEdits, Mode::Plan, Mode::DontAsk] {
-        assert_eq!(interactive_start(mode), mode);
     }
 }
 
@@ -7882,6 +7872,12 @@ fn question_page_change_drops_before_prompt_after_draw() {
 const PLAN: &str = "## Plan\n\n1. Create the marker directory.\n2. Report back.\n";
 
 fn planning<'a>(boot: &'a mut Boot, plan: &str) -> Shell<'a> {
+    let mut policy = Policy::default();
+    policy.mode = Mode::Plan;
+    planning_with(boot, plan, policy)
+}
+
+fn planning_with<'a>(boot: &'a mut Boot, plan: &str, policy: Policy) -> Shell<'a> {
     let files = Files::default();
     let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
         ran: Default::default(),
@@ -7889,8 +7885,6 @@ fn planning<'a>(boot: &'a mut Boot, plan: &str) -> Shell<'a> {
         files: files.clone(),
         ended: Default::default(),
     });
-    let mut policy = Policy::default();
-    policy.mode = Mode::Plan;
     let actions = Actions::new(policy, read_places(), effects).interactive();
     let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
     let provider = anthropic()
@@ -8260,17 +8254,14 @@ fn plan_dialog_reopen_and_fork_keep_launch_mode() {
         Mode::BypassPermissions,
     ] {
         let mut policy = Policy::default();
-        policy.mode = interactive_start(launch);
+        policy.mode = launch;
         let (mut child, _) = tool_shell(&mut boot, vec![], policy.clone(), None);
         let recorder = Recorder::forked(Box::new(crate::application::session::Unsaved), &reopened);
         child.conversation.open_journal(recorder, &reopened);
         let fork_mode = child.conversation.mode();
         drop(child);
         let (resumed, _) = journal_shell(&mut boot, vec![], policy, None, &path);
-        assert_eq!(
-            [resumed.conversation.mode(), fork_mode],
-            [interactive_start(launch); 2]
-        );
+        assert_eq!([resumed.conversation.mode(), fork_mode], [launch; 2]);
     }
 }
 

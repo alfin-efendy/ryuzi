@@ -585,6 +585,38 @@ fn set_tui(settings: &mut Map<String, Value>, renderer: Renderer) {
     settings.insert("tui".into(), value.into());
 }
 
+/// The shell currently supports only the bypass disable in an explicit
+/// settings argument. Leave other settings invocations unsupported.
+pub fn explicit_bypass_disable(input: &str, managed: bool) -> bool {
+    let parsed = if managed || input.trim_start().starts_with('{') {
+        serde_json::from_str::<Value>(input).ok()
+    } else {
+        fs::read(input)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    };
+    parsed
+        .as_ref()
+        .and_then(permissions)
+        .is_some_and(|settings| settings.disable_bypass)
+}
+
+const BYPASS_CONSENT: &str = "skipDangerousModePermissionPrompt";
+
+pub fn bypass_consent(file: &Path) -> bool {
+    fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .is_some_and(|settings| settings[BYPASS_CONSENT] == true)
+}
+
+pub fn record_bypass_consent(file: &Path) -> io::Result<()> {
+    change(file, |settings| {
+        let previous = settings.insert(BYPASS_CONSENT.into(), true.into());
+        Ok(previous != Some(true.into()))
+    })
+}
+
 /// The user settings file, `settings.json` in the global data directory.
 pub fn user_settings_file() -> Option<PathBuf> {
     profile::data_dir().as_deref().map(user_settings_file_in)

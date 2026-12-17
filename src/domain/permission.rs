@@ -166,6 +166,12 @@ pub struct Launch {
     pub local_tracked: bool,
     /// `--dangerously-skip-permissions`.
     pub skip: bool,
+    /// Offer bypass in the interactive cycle without selecting it.
+    pub allow_skip: bool,
+    /// A disable from an explicit settings argument.
+    pub disable_bypass: bool,
+    /// Consent verified by the shell at startup, never supplied by an option.
+    pub bypass_confirmed: bool,
     /// `--permission-mode`.
     pub mode: Option<Mode>,
     /// `--allowedTools` and `--disallowedTools`.
@@ -176,6 +182,14 @@ pub struct Launch {
 }
 
 impl Launch {
+    pub fn bypass_disabled(&self, sources: &[(Source, &SourceSettings)]) -> bool {
+        self.disable_bypass || sources.iter().any(|(_, s)| s.disable_bypass)
+    }
+
+    pub fn requests_bypass(&self, sources: &[(Source, &SourceSettings)]) -> bool {
+        start_mode(self, sources, false) == Mode::BypassPermissions
+    }
+
     /// Before trust, neither the shared file nor a tracked local file can grant access.
     pub fn accepts_grants(&self, source: Source, trusted: bool) -> bool {
         match source {
@@ -608,6 +622,8 @@ enum HookShell {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Policy {
     pub mode: Mode,
+    /// Interactive only. Leaving bypass does not revoke its place in the cycle.
+    pub bypass_available: bool,
     allow: Vec<(Rule, Source)>,
     deny: Vec<(Rule, Source)>,
     ask: Vec<(Rule, Source)>,
@@ -622,7 +638,7 @@ impl Policy {
     /// (fixtures/settings/permission-local-rules-print.json, permission-ask-rules-print.json).
     pub fn new(launch: &Launch, sources: &[(Source, &SourceSettings)], trusted: bool) -> Policy {
         let mut policy = Policy {
-            mode: start_mode(launch, sources),
+            mode: start_mode(launch, sources, launch.bypass_disabled(sources)),
             ..Policy::default()
         };
         for rule in &launch.allow {
@@ -1542,8 +1558,7 @@ fn edit_rule<'a>(
 /// default mode. bypassPermissions is not acceptable when any source disables it, nor as a
 /// project or local default (fixtures/settings/permission-default-mode-print.json and
 /// disable-bypass-permissions-mode-print.json).
-fn start_mode(launch: &Launch, sources: &[(Source, &SourceSettings)]) -> Mode {
-    let disabled = sources.iter().any(|(_, settings)| settings.disable_bypass);
+fn start_mode(launch: &Launch, sources: &[(Source, &SourceSettings)], disabled: bool) -> Mode {
     let merged = sources
         .iter()
         .rev()

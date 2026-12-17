@@ -3788,6 +3788,21 @@ impl Conversation {
         tools::judged(&self.judgement).shell_mode()
     }
 
+    pub fn bypass_plan_notice(&self, transcript: &mut Vec<Entry>) {
+        const NOTICE: &str = "Session was started with bypass permissions, so plan mode won't ask \
+            before most edits or commands. Start a new session without bypass permissions for \
+            prompts in plan mode.";
+        let judged = tools::judged(&self.judgement);
+        if judged.shell_mode() == Mode::Plan
+            && judged.policy.bypass_available
+            && !transcript
+                .iter()
+                .any(|e| matches!(e, Entry::Notice(s) if s == NOTICE))
+        {
+            transcript.push(Entry::Notice(NOTICE.into()));
+        }
+    }
+
     pub(super) fn refresh_skills(&self, catalog: super::Catalog) -> super::Catalog {
         tools::judged(&self.judgement).set_skills(catalog).clone()
     }
@@ -3802,6 +3817,7 @@ impl Conversation {
         let mode = match judged.shell_mode() {
             Mode::Default => Mode::AcceptEdits,
             Mode::AcceptEdits => Mode::Plan,
+            Mode::Plan if judged.policy.bypass_available => Mode::BypassPermissions,
             Mode::Plan | Mode::DontAsk | Mode::BypassPermissions => Mode::Default,
         };
         judged.cycle_by_key(mode);
@@ -3903,7 +3919,7 @@ impl Conversation {
             self.chat.restore_journal(reopened);
         }
         let mut points = Vec::new();
-        let rows = transcript(
+        let mut rows = transcript(
             &reopened.records,
             self.places.as_ref(),
             self.mode(),
@@ -3916,6 +3932,7 @@ impl Conversation {
         self.install_recorder(recorder);
         self.prompts = prompts;
         self.points = points;
+        self.bypass_plan_notice(&mut rows);
         rows
     }
 
@@ -6590,7 +6607,8 @@ impl Conversation {
                         let _ = reply.send(Answer::Recheck);
                         continue;
                     }
-                    let dialog = PlanDialog::new(approval, self.places.as_ref(), reply);
+                    let mut dialog = PlanDialog::new(approval, self.places.as_ref(), reply);
+                    dialog.bypass = tools::judged(&self.judgement).policy.bypass_available;
                     match self.panel.is_some() {
                         true => running.waiting = Some(Panel::Plan(dialog)),
                         false => self.panel = Some(Panel::Plan(dialog)),
