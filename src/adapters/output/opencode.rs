@@ -231,7 +231,12 @@ pub(super) fn free_answer(
     response: super::http::Response,
     request_id: Option<String>,
 ) -> TurnError {
-    super::openai::responses::answered(response, request_id, super::openai::responses::Access::Zen)
+    super::openai::responses::answered(
+        response,
+        request_id,
+        super::openai::responses::Access::Zen,
+        "",
+    )
 }
 
 pub struct OpenCode;

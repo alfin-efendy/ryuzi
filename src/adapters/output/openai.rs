@@ -32,6 +32,9 @@ const BASE_URL: &str = "OPENAI_BASE_URL";
 /// OpenAI's own clients, a base URL includes the API's `/v1`.
 const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 
+/// The code OpenAI gives an unknown Model, and the kind of the answer that tells it.
+const MODEL_NOT_FOUND: &str = "model_not_found";
+
 pub(super) const CODEX_BASE: &str = "https://chatgpt.com/backend-api/codex";
 /// The Codex client identity the backend requires on subscription requests.
 pub(super) const CODEX_VERSION: &str = "0.177.4";
@@ -240,7 +243,7 @@ impl OpenAi {
             Err(TurnError::Answered(answer))
                 if !attempted_unstreamed
                     && answer.status == 404
-                    && answer.kind.as_deref() == Some("model_not_found") =>
+                    && answer.kind.as_deref() == Some(MODEL_NOT_FOUND) =>
             {
                 let (delta, event) = sinks.into_inner();
                 delta(Delta::Resent);
@@ -388,8 +391,8 @@ pub(super) fn answered(
     // OpenAI identifies an unknown Model by code even when the type is invalid_request_error.
     let code = error["code"].as_str();
     let kind = error["type"].as_str();
-    answer.kind = if code == Some("model_not_found") {
-        Some("model_not_found".to_owned())
+    answer.kind = if code == Some(MODEL_NOT_FOUND) {
+        Some(MODEL_NOT_FOUND.to_owned())
     } else {
         kind.map(str::to_owned)
     };

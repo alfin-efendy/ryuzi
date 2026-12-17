@@ -3404,6 +3404,36 @@ fn a_failure_after_the_last_attempt_shows_the_api_error_notice() {
         assert_eq!(screen[8 + notice.len()], "");
         assert_eq!(composer_row(&shell), composer);
     }
+
+    // A typed denial of the ChatGPT subscription is longer than a row and offers no resend.
+    let text = "This Codex subscription account needs a stronger sign-in. Sign in again with a \
+                passkey or SSO, then retry.";
+    let denial = TurnError::Answered(Box::new(Answer {
+        status: 403,
+        kind: Some("strong_session_required".into()),
+        message: text.into(),
+        should_retry: Some("false".into()),
+        ..Answer::default()
+    }));
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, Vec::new(), Some(denial));
+    shell.enter("Say hello.");
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    let rows: Vec<&str> = screen[8..]
+        .iter()
+        .take_while(|row| !row.is_empty())
+        .map(|row| row.trim())
+        .collect();
+    assert!(
+        rows[0].starts_with(
+            "∷ API Error: 403 This Codex subscription account needs a stronger sign-in."
+        ),
+        "{screen:#?}"
+    );
+    assert_eq!(rows.join(" "), format!("∷ API Error: 403 {text}"));
+    assert_eq!(composer_row(&shell), "❯\u{a0}");
 }
 
 /// fixtures/terminal/esc-during-retry-wait-120x40.json (evidence

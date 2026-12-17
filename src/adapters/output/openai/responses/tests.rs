@@ -1721,23 +1721,32 @@ const WORKSPACE_TEXTS: [(&str, &str); 4] = [
 /// The answer to one request on the ChatGPT subscription whose only reply is a refusal: the
 /// mock's advice to retry is outranked, and nothing is sent again.
 fn codex_refusal(head: &str, error: Value) -> Box<Answer> {
-    let (endpoint, worker) = mock(vec![(head, json!({ "error": error }).to_string())]);
-    let key = Credential::api_key(TOKEN);
+    codex_final(
+        head,
+        &json!({ "error": error }).to_string(),
+        &Credential::api_key(TOKEN),
+        &request(),
+    )
+}
+
+/// The same for a whole body, an account and a request of the caller's choice.
+fn codex_final(head: &str, body: &str, key: &Credential, request: &Request) -> Box<Answer> {
+    let (endpoint, worker) = mock(vec![(head, body.to_owned())]);
     let result = send_to(
         Target {
             endpoint: &endpoint,
-            access: Access::Codex(&key, None),
+            access: Access::Codex(key, None),
         },
-        &request(),
+        request,
         &mut |_| {},
-        &mut |event| assert!(!matches!(event, Event::Retry(_)), "{head} {error}"),
+        &mut |event| assert!(!matches!(event, Event::Retry(_)), "{head} {body}"),
         &Interrupt::default(),
     );
     let Err(TurnError::Answered(answer)) = result else {
         panic!("{result:?}")
     };
-    assert_eq!(answer.should_retry.as_deref(), Some("false"), "{error}");
-    assert_eq!(worker.join().unwrap().len(), 1, "{error}");
+    assert_eq!(answer.should_retry.as_deref(), Some("false"), "{body}");
+    assert_eq!(worker.join().unwrap().len(), 1, "{body}");
     answer
 }
 
@@ -1994,7 +2003,9 @@ fn codex_refusal_longer_than_the_cut_body_is_final() {
     let (endpoint, worker) = mock(vec![(LIMITED, body.to_string())]);
     let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
     let key = Credential::api_key(TOKEN);
-    let TurnError::Answered(answer) = answered(reply, None, Access::Codex(&key, None)) else {
+    let TurnError::Answered(answer) =
+        answered(reply, None, Access::Codex(&key, None), "fixture-model")
+    else {
         panic!()
     };
     assert_eq!(answer.message, "The provider request failed.");
@@ -2108,13 +2119,446 @@ fn codex_refusal_kinds_count_only_in_the_error_of_a_429() {
     ] {
         let (endpoint, worker) = mock(vec![(head, body.to_string())]);
         let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
-        let TurnError::Answered(answer) = answered(reply, None, access) else {
+        let TurnError::Answered(answer) = answered(reply, None, access, "fixture-model") else {
             panic!("{body}")
         };
         assert_eq!(answer.message, message, "{body}");
         assert_eq!(answer.should_retry.as_deref(), Some("true"), "{body}");
         assert_eq!(answer.limit, None, "{body}");
         worker.join().unwrap();
+    }
+}
+
+const FORBIDDEN: &str = "403 Forbidden";
+const NO_SUCH: &str = "404 Not Found";
+const PLAIN_FAILURE: &str = "The provider request failed.";
+const DENIED_WORKSPACE: &str = "This Codex subscription account is not allowed to use Codex in \
+    its ChatGPT workspace. Ask the workspace's administrator for access, or sign in again and \
+    choose another workspace.";
+const STRONGER_SESSION: &str = "This Codex subscription account needs a stronger sign-in. Sign \
+    in again with a passkey or SSO, then retry.";
+const UNAVAILABLE_MODEL: &str = "This Codex subscription account cannot use the selected model \
+    (fixture-model). It may not exist or the account may not have access to it. Choose another \
+    model.";
+/// The header whose value is the base64 of `{"error":{"code":"invalid_workspace_selected"}}`.
+const WORKSPACE_HEADER: &str =
+    "X-Error-Json: eyJlcnJvciI6eyJjb2RlIjoiaW52YWxpZF93b3Jrc3BhY2Vfc2VsZWN0ZWQifX0=";
+
+/// The final answer to the fixture request of an account without a label.
+fn codex_denial(head: &str, body: &str) -> Box<Answer> {
+    codex_final(head, body, &Credential::api_key(TOKEN), &request())
+}
+
+/// What one reply becomes, read without the retry engine, which may send its request again.
+fn codex_answer(head: &str, body: &str, access: Access<'_>) -> TurnError {
+    let (endpoint, worker) = mock(vec![(head, body.to_owned())]);
+    let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
+    let error = answered(reply, None, access, "fixture-model");
+    worker.join().unwrap();
+    error
+}
+
+#[test]
+fn codex_workspace_denial_is_typed_from_the_body() {
+    for body in [
+        json!({"detail":{"code":"invalid_workspace_selected"}}),
+        json!({"detail":{"code":"codex_workspace_access_denied"}}),
+        json!({"error":{"code":"invalid_workspace_selected"}}),
+        json!({"error":{
+            "code":"codex_workspace_access_denied",
+            "message":format!("upstream detail {TOKEN}")
+        }}),
+    ] {
+        let answer = codex_denial(FORBIDDEN, &body.to_string());
+        assert_eq!(answer.status, 403, "{body}");
+        assert_eq!(
+            answer.kind.as_deref(),
+            Some("workspace_access_denied"),
+            "{body}"
+        );
+        assert_eq!(answer.message, DENIED_WORKSPACE, "{body}");
+        assert!(!answer.account_refused, "{body}");
+        assert_eq!(answer.limit, None, "{body}");
+    }
+    assert!(!DENIED_WORKSPACE.contains("upstream detail") && !DENIED_WORKSPACE.contains(TOKEN));
+}
+
+#[test]
+fn codex_workspace_denial_is_typed_from_the_header_when_the_body_has_no_code() {
+    let head = format!("{FORBIDDEN}\r\n{WORKSPACE_HEADER}");
+    for body in ["", r#"{"detail":"Forbidden"}"#] {
+        let answer = codex_denial(&head, body);
+        assert_eq!(
+            answer.kind.as_deref(),
+            Some("workspace_access_denied"),
+            "{body}"
+        );
+        assert_eq!(answer.message, DENIED_WORKSPACE, "{body}");
+    }
+    // A code of the body outranks the header's, also when it is none of the typed ones.
+    let other = codex_denial(&head, r#"{"detail":{"code":"route_rate_limited"}}"#);
+    assert_eq!(other.status, 403);
+    assert_eq!(other.kind, None);
+    assert_eq!(other.message, PLAIN_FAILURE);
+}
+
+#[test]
+fn codex_error_header_without_a_readable_code_types_nothing() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let padded = |pad: usize| {
+        let json = json!({"error":{"code":"invalid_workspace_selected"},"pad":"p".repeat(pad)});
+        STANDARD.encode(json.to_string())
+    };
+    let (within, beyond) = (padded(2000), padded(4000));
+    assert!(within.len() <= 4096 && beyond.len() > 4096);
+    for value in [
+        "bm90IGpzb24=",                 // not json
+        "eyJlcnJvciI6eyJjb2RlIjo3fX0=", // {"error":{"code":7}}
+        "%%%",
+        &beyond,
+    ] {
+        let answer = codex_denial(&format!("{FORBIDDEN}\r\nX-Error-Json: {value}"), "");
+        assert_eq!(answer.kind, None, "{value}");
+        assert_eq!(answer.message, PLAIN_FAILURE, "{value}");
+    }
+    let answer = codex_denial(&format!("{FORBIDDEN}\r\nX-Error-Json: {within}"), "");
+    assert_eq!(answer.message, DENIED_WORKSPACE);
+}
+
+#[test]
+fn codex_demand_for_a_stronger_session_is_typed_and_final() {
+    const CODE: &str = "daybreak_red_strong_session_required";
+    let waiting = format!("{FORBIDDEN}\r\nRetry-After: 300");
+    // The base64 of `{"error":{"code":"daybreak_red_strong_session_required"}}`.
+    let header = format!(
+        "{FORBIDDEN}\r\nX-Error-Json: \
+         eyJlcnJvciI6eyJjb2RlIjoiZGF5YnJlYWtfcmVkX3N0cm9uZ19zZXNzaW9uX3JlcXVpcmVkIn19"
+    );
+    for (head, body, retry_after) in [
+        (
+            &waiting,
+            json!({"error":{"code":CODE}}).to_string(),
+            Some("300"),
+        ),
+        (
+            &waiting,
+            json!({"error":{
+                "message":"Sign in again with SSO.",
+                "type":"invalid_request_error",
+                "code":CODE
+            }})
+            .to_string(),
+            Some("300"),
+        ),
+        (
+            &waiting,
+            json!({"detail":{"code":CODE}}).to_string(),
+            Some("300"),
+        ),
+        (&header, String::new(), None),
+    ] {
+        let answer = codex_denial(head, &body);
+        assert_eq!(answer.status, 403, "{body}");
+        assert_eq!(
+            answer.kind.as_deref(),
+            Some("strong_session_required"),
+            "{body}"
+        );
+        assert_eq!(answer.message, STRONGER_SESSION, "{body}");
+        assert!(!answer.account_refused, "{body}");
+        assert_eq!(answer.retry_after.as_deref(), retry_after, "{body}");
+    }
+    assert!(!STRONGER_SESSION.contains("SSO."));
+}
+
+#[test]
+fn codex_unavailable_model_is_typed_under_each_of_its_statuses() {
+    for (head, status) in [("400 Bad Request", 400), (FORBIDDEN, 403), (NO_SUCH, 404)] {
+        for error in [
+            json!({"code":"model_not_found"}),
+            json!({
+                "message":"The model does not exist or you do not have access to it.",
+                "type":"invalid_request_error",
+                "code":"model_not_found"
+            }),
+            json!({
+                "code":"model_not_found",
+                "message":"model_not_in_accessible_catalog",
+                "subreason":"model_not_in_accessible_catalog"
+            }),
+        ] {
+            let answer = codex_refusal(head, error.clone());
+            assert_eq!(answer.status, status, "{error}");
+            assert_eq!(answer.kind.as_deref(), Some("model_not_found"), "{error}");
+            assert_eq!(answer.message, UNAVAILABLE_MODEL, "{head} {error}");
+            assert!(!answer.account_refused, "{error}");
+        }
+    }
+}
+
+#[test]
+fn codex_denials_name_the_account_by_its_label() {
+    let workspace = json!({"detail":{"code":"invalid_workspace_selected"}}).to_string();
+    let mut key = Credential::api_key(TOKEN);
+    key.account_label = Some("work".into());
+    for (head, body, text) in [
+        (
+            FORBIDDEN,
+            workspace.clone(),
+            "Codex subscription account work is not allowed to use Codex in its ChatGPT \
+             workspace. Ask the workspace's administrator for access, or sign in again and \
+             choose another workspace.",
+        ),
+        (
+            FORBIDDEN,
+            json!({"error":{"code":"daybreak_red_strong_session_required"}}).to_string(),
+            "Codex subscription account work needs a stronger sign-in. Sign in again with a \
+             passkey or SSO, then retry.",
+        ),
+        (
+            NO_SUCH,
+            json!({"error":{"code":"model_not_found"}}).to_string(),
+            "Codex subscription account work cannot use the selected model (fixture-model). It \
+             may not exist or the account may not have access to it. Choose another model.",
+        ),
+    ] {
+        let answer = codex_final(head, &body, &key, &request());
+        assert_eq!(answer.message, text);
+    }
+    key.account_label = Some("  ".into());
+    let unnamed = codex_final(FORBIDDEN, &workspace, &key, &request());
+    assert_eq!(unnamed.message, DENIED_WORKSPACE);
+    // A label is bounded as the Model ID is.
+    key.account_label = Some(format!("w\u{1b}-{TOKEN}-{}", "k".repeat(300)));
+    let bounded = codex_final(FORBIDDEN, &workspace, &key, &request());
+    let named = format!(
+        "Codex subscription account w-[redacted]-{} is not allowed",
+        "k".repeat(160 - "w-fixture-chatgpt-token-".len())
+    );
+    assert!(bounded.message.starts_with(&named), "{}", bounded.message);
+}
+
+#[test]
+fn codex_unavailable_model_text_bounds_the_model_id() {
+    let key = Credential::api_key(TOKEN);
+    for (model, shown) in [
+        (format!("m-{TOKEN}"), "(m-[redacted])".to_owned()),
+        ("a".repeat(300), format!("({})", "a".repeat(160))),
+        ("a\u{1b}[31mb".to_owned(), "(a[31mb)".to_owned()),
+    ] {
+        let mut request = request();
+        request.model = model;
+        let body = r#"{"error":{"code":"model_not_found"}}"#;
+        let answer = codex_final(NO_SUCH, body, &key, &request);
+        assert!(answer.message.contains(&shown), "{}", answer.message);
+        assert!(!answer.message.contains(TOKEN), "{}", answer.message);
+    }
+}
+
+#[test]
+fn codex_typed_denial_beside_a_revoked_token_refuses_no_account() {
+    for (head, error, kind, text) in [
+        (
+            FORBIDDEN,
+            json!({"type":"session_revoked","code":"codex_workspace_access_denied"}),
+            "workspace_access_denied",
+            DENIED_WORKSPACE,
+        ),
+        (
+            FORBIDDEN,
+            json!({"type":"token_revoked","code":"daybreak_red_strong_session_required"}),
+            "strong_session_required",
+            STRONGER_SESSION,
+        ),
+        (
+            "400 Bad Request",
+            json!({"type":"token_revoked","code":"model_not_found"}),
+            "model_not_found",
+            UNAVAILABLE_MODEL,
+        ),
+    ] {
+        let answer = codex_refusal(head, error.clone());
+        assert!(!answer.account_refused, "{error}");
+        assert_eq!(answer.kind.as_deref(), Some(kind), "{error}");
+        assert_eq!(answer.message, text, "{error}");
+    }
+    assert!(codex_refusal(FORBIDDEN, json!({"code":"session_revoked"})).account_refused);
+}
+
+#[test]
+fn codex_typed_denial_gets_no_recovery_and_no_resend() {
+    let key = Credential::api_key(TOKEN);
+    for (head, body) in [
+        (
+            FORBIDDEN,
+            json!({"detail":{"code":"invalid_workspace_selected"}}),
+        ),
+        (
+            FORBIDDEN,
+            json!({"error":{"code":"daybreak_red_strong_session_required"}}),
+        ),
+        (NO_SUCH, json!({"error":{"code":"model_not_found"}})),
+    ] {
+        let recovered = std::cell::Cell::new(0);
+        let mut resends = 0;
+        let (endpoint, worker) = mock(vec![(head, body.to_string())]);
+        let result = send_with_recovery(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(&key, None),
+            },
+            &request(),
+            Sinks {
+                delta: &mut |part| resends += usize::from(matches!(part, Delta::Resent)),
+                event: &mut |_| {},
+            },
+            &Interrupt::default(),
+            Some(Box::new(|| {
+                recovered.set(recovered.get() + 1);
+                Ok(Credential::api_key("synthetic-renewed"))
+            })),
+        );
+        assert!(matches!(result, Err(TurnError::Answered(_))), "{body}");
+        assert_eq!((recovered.get(), resends), (0, 0), "{body}");
+        assert_eq!(worker.join().unwrap().len(), 1, "{body}");
+    }
+}
+
+#[test]
+fn codex_service_restriction_comes_before_a_typed_denial() {
+    let limited = json!({"type":"FreeUsageLimitError","code":"model_not_found"});
+    let answer = codex_refusal(FORBIDDEN, limited);
+    assert_eq!(answer.kind.as_deref(), Some("FreeUsageLimitError"));
+    assert_ne!(answer.message, UNAVAILABLE_MODEL);
+    assert!(!answer.account_refused);
+    let key = Credential::api_key(TOKEN);
+    let failed = codex_answer(
+        FORBIDDEN,
+        r#"{"error":{"name":"FreeTierError","code":"invalid_workspace_selected"}}"#,
+        Access::Codex(&key, None),
+    );
+    assert!(matches!(failed, TurnError::Failed(_)), "{failed:?}");
+}
+
+#[test]
+fn codex_replies_outside_the_typed_denials_keep_their_path() {
+    const UNAVAILABLE: &str = "503 Service Unavailable";
+    const NAMED: &str = r#"{"error":{"code":"model_not_found","message":"No such model"}}"#;
+    let key = Credential::api_key(TOKEN);
+    let codex = Access::Codex(&key, None);
+    for (head, body, access, message, retry) in [
+        (
+            "401 Unauthorized",
+            r#"{"detail":{"code":"invalid_workspace_selected"}}"#,
+            codex,
+            Some(PLAIN_FAILURE),
+            "false",
+        ),
+        (
+            UNAVAILABLE,
+            r#"{"detail":{"code":"codex_workspace_access_denied"}}"#,
+            codex,
+            Some(PLAIN_FAILURE),
+            "true",
+        ),
+        (
+            UNAVAILABLE,
+            r#"{"error":{"code":"daybreak_red_strong_session_required"}}"#,
+            codex,
+            Some("daybreak_red_strong_session_required"),
+            "true",
+        ),
+        (
+            FORBIDDEN,
+            "invalid_workspace_selected",
+            codex,
+            Some(PLAIN_FAILURE),
+            "false",
+        ),
+        (FORBIDDEN, "", codex, Some(PLAIN_FAILURE), "false"),
+        (
+            FORBIDDEN,
+            r#"{"error":{"code":"access_program_not_enabled"}}"#,
+            codex,
+            Some("access_program_not_enabled"),
+            "false",
+        ),
+        (
+            FORBIDDEN,
+            r#"{"error":{"code":"inference_hook_denied","message":"blocked"}}"#,
+            codex,
+            Some("inference_hook_denied: blocked"),
+            "false",
+        ),
+        (
+            "422 Unprocessable Entity",
+            NAMED,
+            codex,
+            Some("model_not_found: No such model"),
+            "true",
+        ),
+        (
+            "500 Internal Server Error",
+            NAMED,
+            codex,
+            Some("model_not_found: No such model"),
+            "true",
+        ),
+        (
+            NO_SUCH,
+            r#"{"error":{"type":"model_not_found"}}"#,
+            codex,
+            Some("model_not_found"),
+            "true",
+        ),
+        (
+            NO_SUCH,
+            r#"{"detail":{"code":"model_not_found"}}"#,
+            codex,
+            None,
+            "true",
+        ),
+        (
+            NO_SUCH,
+            r#"{"error":"model_not_found"}"#,
+            codex,
+            None,
+            "true",
+        ),
+        (
+            FORBIDDEN,
+            r#"{"detail":{"code":"invalid_workspace_selected"}}"#,
+            Access::Zen,
+            None,
+            "false",
+        ),
+        (
+            NO_SUCH,
+            r#"{"error":{"code":"model_not_found"}}"#,
+            Access::Zen,
+            None,
+            "true",
+        ),
+    ] {
+        let TurnError::Answered(answer) = codex_answer(head, body, access) else {
+            panic!("{head} {body}")
+        };
+        if let Some(message) = message {
+            assert_eq!(answer.message, message, "{head} {body}");
+        }
+        assert!(
+            ![DENIED_WORKSPACE, STRONGER_SESSION, UNAVAILABLE_MODEL]
+                .contains(&answer.message.as_str()),
+            "{head} {body}"
+        );
+        assert!(
+            !matches!(
+                answer.kind.as_deref(),
+                Some("workspace_access_denied" | "strong_session_required")
+            ),
+            "{head} {body}"
+        );
+        assert_eq!(answer.should_retry.as_deref(), Some(retry), "{head} {body}");
     }
 }
 

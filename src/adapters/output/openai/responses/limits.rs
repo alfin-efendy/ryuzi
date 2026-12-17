@@ -272,8 +272,8 @@ impl Limits {
     }
 }
 
-/// Text the server chose, cut to what a notice may carry.
-fn bounded(text: &str, access: Access<'_>) -> String {
+/// Text that is not Ryuzi's own, cut to what a notice may carry.
+pub(super) fn bounded(text: &str, access: Access<'_>) -> String {
     access.redact(
         &text
             .chars()
@@ -431,7 +431,7 @@ fn codex_reset_bounds() {
         let reply = http::post(&endpoint, "/responses", &[], b"{}", &mut |_| {}).unwrap();
         let key = super::Credential::api_key("fixture");
         let super::TurnError::Answered(answer) =
-            super::answered(reply, None, Access::Codex(&key, None))
+            super::answered(reply, None, Access::Codex(&key, None), "fixture-model")
         else {
             panic!()
         };

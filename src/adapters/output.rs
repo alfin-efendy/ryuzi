@@ -83,6 +83,7 @@ mod combo_tests {
                 response(),
                 None,
                 openai::responses::Access::Codex(&key, None),
+                "fixture-model",
             ),
             "antigravity" => antigravity::answered(response(), None, key.secret()),
             "opencode-free" => opencode::free_answer(response(), None),
@@ -180,6 +181,23 @@ mod combo_tests {
                 ),
                 (403, r#"{"error":{"message":"Permission denied"}}"#, false),
                 (404, r#"{"error":{"code":"model_not_found"}}"#, false),
+                (
+                    403,
+                    r#"{"detail":{"code":"invalid_workspace_selected"}}"#,
+                    false,
+                ),
+                // A typed denial of the ChatGPT subscription refuses no account, whatever
+                // stands beside its code.
+                (
+                    403,
+                    r#"{"error":{"type":"session_revoked","code":"codex_workspace_access_denied"}}"#,
+                    matches!(provider, "openai" | "anthropic"),
+                ),
+                (
+                    400,
+                    r#"{"error":{"type":"token_revoked","code":"model_not_found"}}"#,
+                    matches!(provider, "openai" | "anthropic"),
+                ),
                 (
                     400,
                     r#"{"error":{"type":"invalid_request_error","message":"token was revoked"}}"#,
@@ -349,6 +367,22 @@ mod combo_tests {
             failure::reason(&generic),
             "API Error: 403 Permission denied"
         );
+    }
+
+    #[test]
+    fn a_denied_workspace_is_told_in_the_frame_on_the_subscription_path_alone() {
+        let body = r#"{"detail":{"code":"invalid_workspace_selected"}}"#;
+        assert_eq!(
+            failure::reason(&error("codex", 403, body)),
+            "API Error: 403 This Codex subscription account is not allowed to use Codex in its \
+             ChatGPT workspace. Ask the workspace's administrator for access, or sign in again \
+             and choose another workspace."
+        );
+        let TurnError::Answered(answer) = error("openai", 403, body) else {
+            unreachable!()
+        };
+        assert_eq!(answer.kind, None);
+        assert_eq!(answer.message, body);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Responses streaming for Zen and registered Codex grants.
 
+mod denial;
 mod input;
 mod limits;
 mod stream;
@@ -498,7 +499,12 @@ fn exchange(
             .find_map(|name| response.header(name).filter(|id| !id.is_empty()))
             .map(|id| target.access.redact(id));
         if response.status != 200 {
-            return Err(answered(response, request_id, target.access));
+            return Err(answered(
+                response,
+                request_id,
+                target.access,
+                &request.model,
+            ));
         }
         if matches!(target.access, Access::Codex(..)) {
             *policy = retry::Policy::CodexStream;
@@ -632,6 +638,7 @@ pub(in crate::adapters::output) fn answered(
     response: Response,
     request_id: Option<String>,
     access: Access<'_>,
+    model: &str,
 ) -> TurnError {
     let zen_limit = matches!(access, Access::Zen) && response.status == 429;
     let mut answer = Answer {
@@ -656,6 +663,7 @@ pub(in crate::adapters::output) fn answered(
     } else {
         None
     };
+    let error_json = response.header("x-error-json").map(str::to_owned);
     const CUT: u64 = 64 * 1024;
     let mut body = Vec::new();
     let mut reader = response.body();
@@ -680,8 +688,12 @@ pub(in crate::adapters::output) fn answered(
     }
     answer.kind = kind.map(|value| access.redact(&value));
     answer.message = access.redact(&message);
-    // A service restriction says so itself; it never reads as a refused account.
+    // A service restriction says so itself; it never reads as a refused account. Neither does
+    // a typed denial, which is final as it stands.
     if matches!(access, Access::Codex(..)) && !answer.is_service_restriction() {
+        if denial::typed(error_json.as_deref(), &json, access, model, &mut answer) {
+            return TurnError::Answered(Box::new(answer));
+        }
         let error = &json["error"];
         answer.account_refused = super::super::credentials::refused(
             answer.status,
