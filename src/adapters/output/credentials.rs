@@ -225,15 +225,14 @@ impl Protected<Dpapi> {
         )
     }
 
-    /// The subscription key for one request, refreshed when due, and whether it was refreshed
-    /// for this request, with a refusal of the account typed as `grant_failure` gives it.
     pub(super) fn subscription_key(
         &self,
         provider: &str,
         credential: &Credential,
         stop: &Interrupt,
-    ) -> Result<(Credential, bool), TurnError> {
+    ) -> Result<Credential, TurnError> {
         self.load_plan(provider, credential, stop, None)
+            .map(|(key, _)| key)
             .map_err(|error| grant_failure(credential.combo, error))
     }
 
@@ -588,7 +587,7 @@ impl<P: Protect> Protected<P> {
         }
     }
 
-    fn oauth_key_with(
+    pub(super) fn oauth_key_with(
         &self,
         provider: &str,
         credential: &Credential,
@@ -621,7 +620,9 @@ impl<P: Protect> Protected<P> {
             .authorization
             .as_deref()
             .ok_or("The account changed. Sign in again.")?;
+        let codex = provider == "openai" && expected["plan_provider"] == "openai";
         if expected["plan_provider"] != auth["plan_provider"]
+            || (codex && expected["chatgpt_account_id"] != auth["chatgpt_account_id"])
             || expected["client_id"] != auth["client_id"]
             || auth["client_id"].as_str().is_none_or(str::is_empty)
         {
@@ -631,9 +632,18 @@ impl<P: Protect> Protected<P> {
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|error| error.to_string())?
             .as_secs();
-        // Another worker may already have rotated the rejected token under this lock.
-        let rejected_current = rejected.is_some_and(|key| auth["access_token"] == key.secret());
-        if !rejected_current && auth["expires_at"].as_u64().unwrap_or(0) > now + 60 {
+        // On a Codex 401 a concurrent rotation wins even if its expiry is close.
+        // Compare the full grant, since the refresh value alone can rotate.
+        let due = if codex {
+            rejected.map_or_else(
+                || super::enrollment::codex_due(auth, now),
+                |key| key.authorization.as_deref() == Some(auth),
+            )
+        } else {
+            rejected.is_some_and(|key| auth["access_token"] == key.secret())
+                || auth["expires_at"].as_u64().unwrap_or(0) <= now + 60
+        };
+        if !due {
             let token = auth["access_token"]
                 .as_str()
                 .ok_or("Missing OAuth authorization.")?;
@@ -642,9 +652,34 @@ impl<P: Protect> Protected<P> {
                 .map_err(|error| error.0.into());
         }
 
-        let updated = refresh(auth)?;
+        let updated = match refresh(auth) {
+            Err(GrantError::Refused(status, reason)) if codex => {
+                // A sign-in may replace this account during the exchange. Only
+                // recommend replacing the grant the service actually refused.
+                let current = self
+                    .current(provider, credential)
+                    .map_err(|error| error.0)?;
+                let current = current
+                    .filter(|key| key == &saved)
+                    .ok_or("The subscription account changed. Select it again.")?;
+                let label = current
+                    .account_label
+                    .as_deref()
+                    .ok_or("Missing account label.")?;
+                label_ok(label).map_err(|error| error.0)?;
+                let label = crate::domain::secret::masked(label);
+                return Err(GrantError::Refused(
+                    status,
+                    format!(
+                        "OpenAI ChatGPT subscription grant {reason}. Sign in again with ryuzi auth login openai --account {label} --method codex --replace"
+                    ),
+                ));
+            }
+            result => result?,
+        };
         if updated["plan_provider"] != auth["plan_provider"]
             || updated["client_id"] != auth["client_id"]
+            || (codex && updated["chatgpt_account_id"] != auth["chatgpt_account_id"])
         {
             return Err("Authorization changed during refresh.".into());
         }

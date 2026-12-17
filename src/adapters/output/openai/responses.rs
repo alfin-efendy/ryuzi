@@ -216,17 +216,9 @@ fn send_to(
     event: &mut dyn FnMut(Event),
     interrupt: &Interrupt,
 ) -> Result<Reply, TurnError> {
-    send_with_recovery(
-        target,
-        request,
-        Sinks { delta, event },
-        interrupt,
-        false,
-        None,
-    )
+    send_with_recovery(target, request, Sinks { delta, event }, interrupt, None)
 }
 
-/// Without `recover`, the key was refreshed just before this request and a 401 is final.
 pub(super) fn send_codex(
     key: &Credential,
     effort: Option<&str>,
@@ -234,10 +226,9 @@ pub(super) fn send_codex(
     delta: &mut dyn FnMut(Delta),
     event: &mut dyn FnMut(Event),
     interrupt: &Interrupt,
-    recover: Option<impl FnOnce() -> Result<Credential, TurnError>>,
+    recover: impl FnOnce() -> Result<Credential, TurnError>,
 ) -> Result<Reply, TurnError> {
     let endpoint = Endpoint::parse(super::CODEX_BASE).expect("valid Codex endpoint");
-    let refreshed = recover.is_none();
     send_with_recovery(
         Target {
             endpoint: &endpoint,
@@ -246,20 +237,16 @@ pub(super) fn send_codex(
         request,
         Sinks { delta, event },
         interrupt,
-        refreshed,
-        recover.map(|recover| Box::new(recover) as Box<dyn FnOnce() -> _>),
+        Some(Box::new(recover)),
     )
 }
 
-/// A 401 is answered by one `recover` and one resend, unless the key was already `refreshed`
-/// for this request: a 401 after a refresh refuses the account. A 401 that is a service
-/// restriction is final either way.
+/// Allow a single recovery before content. Service restrictions are final.
 fn send_with_recovery(
     target: Target<'_>,
     request: &Request,
     mut sinks: Sinks<'_>,
     interrupt: &Interrupt,
-    mut refreshed: bool,
     mut recover: Option<Box<dyn FnOnce() -> Result<Credential, TurnError> + '_>>,
 ) -> Result<Reply, TurnError> {
     let helper;
@@ -278,42 +265,40 @@ fn send_with_recovery(
         }
     }
     let mut renewed = None;
-    let mut send = |follow_up: Option<&str>, sinks: &mut Sinks<'_>| loop {
-        let access = match (target.access, &renewed) {
-            (Access::Codex(_, effort), Some(key)) => Access::Codex(key, effort),
-            (access, _) => access,
+    let mut send = |follow_up: Option<&str>, sinks: &mut Sinks<'_>, can_recover: bool| {
+        let attempt = |key: Option<&Credential>, sinks: &mut Sinks<'_>| {
+            let access = match (target.access, key) {
+                (Access::Codex(_, effort), Some(key)) => Access::Codex(key, effort),
+                (access, _) => access,
+            };
+            attempts(
+                Target { access, ..target },
+                request,
+                follow_up,
+                sinks,
+                interrupt,
+                |due| interrupt.sleep_until(due),
+            )
         };
-        let mut result = attempts(
-            Target { access, ..target },
-            request,
-            follow_up,
-            sinks,
-            interrupt,
-            |due| interrupt.sleep_until(due),
-        );
-        if matches!(result, Err(TurnError::Interrupted)) {
-            if let Some(turn) = interrupt.turn() {
-                turn.discard_state();
+        let mut result = attempt(renewed.as_ref(), sinks);
+        fn unauthorized(result: &Result<Reply, TurnError>) -> bool {
+            matches!(result, Err(TurnError::Answered(a)) if a.status == 401 && !a.is_service_restriction())
+        }
+        if can_recover && unauthorized(&result) && !interrupt.is_set() {
+            if let Some(recover) = recover.take() {
+                renewed = Some(recover()?);
+                (sinks.delta)(Delta::Resent);
+                result = attempt(renewed.as_ref(), sinks);
             }
         }
-        let Err(TurnError::Answered(answer)) = &mut result else {
-            return result;
-        };
-        if answer.status != 401 || answer.is_service_restriction() {
-            return result;
+        if renewed.is_some() && unauthorized(&result) {
+            if let Err(TurnError::Answered(answer)) = &mut result {
+                super::super::credentials::refuse_refreshed(answer);
+            }
         }
-        if refreshed {
-            super::super::credentials::refuse_refreshed(answer);
-            return result;
-        }
-        let Some(recover) = recover.take() else {
-            return result;
-        };
-        renewed = Some(recover()?);
-        refreshed = true;
-        (sinks.delta)(Delta::Resent);
+        result
     };
-    let reply = send(None, &mut sinks)?;
+    let reply = send(None, &mut sinks, true)?;
     if reply
         .content
         .iter()
@@ -325,7 +310,7 @@ fn send_with_recovery(
         return Ok(reply);
     };
     (sinks.event)(Event::FollowUp(follow_up));
-    let next = send(Some(follow_up), &mut sinks)?;
+    let next = send(Some(follow_up), &mut sinks, reply.content.is_empty())?;
     Ok(reply.followed_by(next))
 }
 

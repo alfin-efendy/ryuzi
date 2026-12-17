@@ -457,17 +457,13 @@ impl Provider for OpenAi {
             if interrupt.is_set() {
                 return Err(TurnError::Interrupted);
             }
-            // `send_codex` with `recover_codex` alone answers a 401: one
-            // refresh and one resend, a second 401 is final. A key refreshed
-            // just now for this request already had its refresh: no recovery.
-            let (key, refreshed) = store.subscription_key(Self::PROVIDER, credential, interrupt)?;
-            let recover = (!refreshed).then_some(|| {
-                let fresh = recover_codex(&store, &key, interrupt, |grant| {
-                    super::enrollment::refresh(Self::PROVIDER, grant)
-                })?;
+            let key = store.subscription_key(Self::PROVIDER, credential, interrupt)?;
+            let recover = || {
+                let fresh =
+                    recover_codex(&store, &key, interrupt, super::enrollment::recover_codex)?;
                 credential.note_rotation(Self::PROVIDER, &fresh);
                 Ok(fresh)
-            });
+            };
             return responses::send_codex(
                 &key,
                 effort.as_deref(),
@@ -509,59 +505,26 @@ fn recover_codex(
     interrupt: &Interrupt,
     refresh: impl FnOnce(&Value) -> Result<Value, super::enrollment::GrantError>,
 ) -> Result<Credential, TurnError> {
-    let changed = || TurnError::Invalid("The Codex account changed. Select it again.".into());
-    let id = key.account_id.as_deref().ok_or_else(changed)?;
-    let previous = key.authorization.as_deref().ok_or_else(changed)?;
-    let same_account = |grant: &Value| {
-        ["plan_provider", "client_id", "chatgpt_account_id"]
-            .iter()
-            .all(|field| grant[*field] == previous[*field])
-    };
-    let reload = || {
-        let saved = store.by_id(OpenAi::PROVIDER, id).map_err(|_| changed())?;
-        if key.revision.is_none()
-            || saved.revision != key.revision
-            || !saved.authorization.as_deref().is_some_and(same_account)
-        {
-            return Err(changed());
-        }
-        Ok(saved)
-    };
     if interrupt.is_set() {
         return Err(TurnError::Interrupted);
     }
-    let mut saved = reload()?;
-    if saved.authorization == key.authorization {
-        let mut result = Ok(());
-        let commit = store.update_authorization(OpenAi::PROVIDER, key, |data| {
-            result = (|| {
-                if interrupt.is_set() {
-                    return Err(TurnError::Interrupted);
-                }
-                let grant = refresh(previous)
-                    .map_err(|error| super::credentials::grant_failure(key.combo, error))?;
-                if !same_account(&grant) {
-                    return Err(changed());
-                }
-                *data = grant.as_object().ok_or_else(changed)?.clone();
-                Ok(())
-            })();
-        });
-        result?;
-        saved = reload()?;
-        if let Err(error) = commit {
-            if saved.authorization == key.authorization {
-                return Err(TurnError::Invalid(error.0));
+    let mut fresh = store
+        .oauth_key_with(OpenAi::PROVIDER, key, Some(key), |grant| {
+            if interrupt.is_set() {
+                return Err("Cancelled.".into());
             }
-        }
-    }
-    let grant = saved.authorization.as_deref().ok_or_else(changed)?;
-    super::enrollment::validate(OpenAi::PROVIDER, grant).map_err(TurnError::Invalid)?;
-    let token = grant["access_token"]
-        .as_str()
-        .ok_or_else(changed)?
-        .to_owned();
-    let mut fresh = saved.with_access_token(token);
+            refresh(grant)
+        })
+        .map_err(|error| super::credentials::grant_failure(key.combo, error))?;
+    super::enrollment::validate(
+        OpenAi::PROVIDER,
+        fresh.authorization.as_deref().ok_or_else(|| {
+            TurnError::Invalid("The Codex account changed. Select it again.".into())
+        })?,
+    )
+    .map_err(TurnError::Invalid)?;
+    fresh.account_id.clone_from(&key.account_id);
+    fresh.revision.clone_from(&key.revision);
     fresh.combo = key.combo;
     Ok(fresh)
 }

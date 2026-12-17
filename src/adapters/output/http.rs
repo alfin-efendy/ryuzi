@@ -1121,6 +1121,32 @@ pub(super) fn post_stream(
     Ok(response)
 }
 
+/// One deadline across connection, proxy, TLS, request and response body.
+pub(super) fn post_with_timeout(
+    endpoint: &Endpoint,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    timeout: Duration,
+) -> Result<Response, Failure> {
+    let clock = PageClock::new(Instant::now() + timeout, timeout, Cancel::default());
+    let proxy = proxy_for(endpoint, |name| env::var(name).ok()).map_err(Failure::Connect)?;
+    request_with(
+        endpoint,
+        &endpoint.target(path),
+        headers,
+        Some(body),
+        proxy.as_ref(),
+        None,
+        |peer| {
+            Ok(Box::new(TimedSocket {
+                socket: clock.connect(peer)?,
+                clock: Arc::new(std::sync::Mutex::new(clock)),
+            }))
+        },
+    )
+}
+
 /// A bounded GET or POST to a path below the endpoint's base URL.
 pub fn discovery(
     endpoint: &Endpoint,

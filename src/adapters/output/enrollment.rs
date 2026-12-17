@@ -141,10 +141,7 @@ impl GrantError {
 }
 
 pub(super) fn exchange_error(status: u16, data: &Value, refresh: bool) -> GrantError {
-    let message = match oauth_error(data) {
-        Some(detail) => format!("Subscription authorization failed (HTTP {status}): {detail}."),
-        None => format!("Subscription authorization failed (HTTP {status})."),
-    };
+    let message = authorization_error(status, oauth_error(data));
     if refresh
         && matches!(status, 400 | 401 | 403)
         && matches!(
@@ -158,10 +155,93 @@ pub(super) fn exchange_error(status: u16, data: &Value, refresh: bool) -> GrantE
     }
 }
 
+enum CodexRefusal {
+    Expired,
+    Reused,
+    Revoked,
+    InvalidGrant,
+    Unauthorized,
+}
+
+impl CodexRefusal {
+    fn classify(status: u16, data: &Value) -> Option<Self> {
+        let code = [&data["error"], &data["error"]["code"], &data["code"]]
+            .into_iter()
+            .filter_map(Value::as_str)
+            .find(|value| !value.trim().is_empty())
+            .map(str::to_ascii_lowercase);
+        match code.as_deref() {
+            Some("refresh_token_expired") => Some(Self::Expired),
+            Some("refresh_token_reused") => Some(Self::Reused),
+            Some("refresh_token_invalidated") => Some(Self::Revoked),
+            Some("invalid_grant") if status == 400 => Some(Self::InvalidGrant),
+            _ if status == 401 => Some(Self::Unauthorized),
+            _ => None,
+        }
+    }
+
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Expired => "expired",
+            Self::Reused => "already used",
+            Self::Revoked => "revoked",
+            Self::InvalidGrant => "invalid",
+            Self::Unauthorized => "refused",
+        }
+    }
+}
+
+/// Strip submitted and returned values before clipping, including wire encodings.
+fn masked_detail(text: &str, fields: &[(&str, &str)], data: &Value) -> String {
+    let submitted = fields.iter().filter_map(|&(name, value)| {
+        matches!(name, "code" | "code_verifier" | "refresh_token").then_some(value)
+    });
+    let returned = [data, &data["error"]].into_iter().flat_map(|object| {
+        object
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(key, _)| key.ends_with("_token") || *key == "token")
+            .filter_map(|(_, value)| value.as_str())
+    });
+    let mut secrets = Vec::new();
+    for value in submitted.chain(returned).filter(|v| !v.is_empty()) {
+        secrets.push(value.to_owned());
+        secrets.push(form_urlencoded::byte_serialize(value.as_bytes()).collect());
+        let escaped = json!(value).to_string();
+        secrets.push(escaped[1..escaped.len() - 1].to_owned());
+    }
+    // Merge overlaps in the original text so a shorter value cannot expose
+    // part of a longer one or match inside a replacement.
+    let mut ranges = Vec::new();
+    for secret in secrets {
+        ranges.extend(
+            text.match_indices(&secret)
+                .map(|(at, s)| (at, at + s.len())),
+        );
+    }
+    ranges.sort_unstable();
+    let mut clean = String::new();
+    let mut end = 0;
+    for (start, stop) in ranges {
+        if start >= end {
+            clean.push_str(&text[end..start]);
+            clean.push_str("[redacted]");
+        }
+        end = end.max(stop);
+    }
+    clean.push_str(&text[end..]);
+    crate::domain::secret::masked(&clean).replace(char::is_control, " ")
+}
+
 /// The OAuth error code and description, bounded and stripped of control
 /// characters. A failed refresh can then name `invalid_grant` or
 /// `unauthorized_client` instead of only an HTTP status.
 fn oauth_error(data: &Value) -> Option<String> {
+    oauth_detail(data, None)
+}
+
+fn oauth_detail(data: &Value, fields: Option<&[(&str, &str)]>) -> Option<String> {
     let code = oauth_code(data)?;
     let description = data["error_description"]
         .as_str()
@@ -171,6 +251,10 @@ fn oauth_error(data: &Value) -> Option<String> {
         code.to_owned()
     } else {
         format!("{code}: {description}")
+    };
+    let text = match fields {
+        Some(fields) => masked_detail(&text, fields, data),
+        None => text,
     };
     let clean: String = text
         .chars()
@@ -204,6 +288,13 @@ impl From<String> for Refusal {
     }
 }
 
+fn authorization_error(status: u16, detail: Option<String>) -> String {
+    match detail {
+        Some(detail) => format!("Subscription authorization failed (HTTP {status}): {detail}."),
+        None => format!("Subscription authorization failed (HTTP {status})."),
+    }
+}
+
 /// The code from a pasted `code#state`, only when the state is this flow's.
 fn manual_code(pasted: &str, state: &str) -> Result<String, String> {
     const FORM: &str =
@@ -217,6 +308,24 @@ fn manual_code(pasted: &str, state: &str) -> Result<String, String> {
         return Err(FORM.into());
     }
     Ok(code.to_owned())
+}
+
+/// The JWT is only a scheduling hint. Opaque tokens use the saved expiry,
+/// and a missing or unusable expiry is due immediately.
+pub(super) fn codex_due(saved: &Value, now: u64) -> bool {
+    let expiry = || {
+        let mut parts = saved["access_token"].as_str()?.split('.');
+        let (header, payload, signature) = (parts.next()?, parts.next()?, parts.next()?);
+        if header.is_empty() || signature.is_empty() {
+            return None;
+        }
+        let claims: Value = serde_json::from_slice(&B64.decode(payload).ok()?).ok()?;
+        Some(claims["exp"].as_i64()?.max(0) as u64)
+    };
+    expiry()
+        .or_else(|| saved["expires_at"].as_u64())
+        .unwrap_or(0)
+        <= now.saturating_add(300)
 }
 
 /// The ChatGPT account and plan an OpenAI id_token names, wherever it puts them.
@@ -388,13 +497,33 @@ impl Registration<'_> {
         if self.provider == "openai" {
             headers.push(("originator", "codex_cli_rs"));
         }
-        let resp = http::discovery(&endpoint, self.path, &headers, Some(body.as_bytes()), stop)
-            .map_err(|_| "Could not reach the subscription sign-in service.".to_owned())?;
+        let resp = if self.provider == "openai" && refresh {
+            http::post_with_timeout(
+                &endpoint,
+                self.path,
+                &headers,
+                body.as_bytes(),
+                Duration::from_secs(45),
+            )
+        } else {
+            http::discovery(&endpoint, self.path, &headers, Some(body.as_bytes()), stop)
+        }
+        .map_err(|_| "Could not reach the subscription sign-in service.".to_owned())?;
         if resp.status != 200 {
             let status = resp.status;
             let mut text = String::new();
             let _ = resp.body().take(8192).read_to_string(&mut text);
             let data = serde_json::from_str(&text).unwrap_or(Value::Null);
+            if self.provider == "openai" {
+                let error = match CodexRefusal::classify(status, &data) {
+                    Some(kind) if refresh => GrantError::Refused(status, kind.reason().into()),
+                    _ => GrantError::Invalid(authorization_error(
+                        status,
+                        oauth_detail(&data, Some(fields)),
+                    )),
+                };
+                return Err(Refusal { error, code: None });
+            }
             return Err(Refusal {
                 code: oauth_code(&data).map(str::to_owned),
                 error: exchange_error(status, &data, refresh),
@@ -404,6 +533,8 @@ impl Registration<'_> {
             .map_err(|_| INVALID.to_owned())?;
         match self.grant(&data, previous) {
             Ok(grant) => Ok(grant),
+            // Even keys and scope in a malformed response can echo a secret.
+            Err(error) if self.provider == "openai" => Err(error.into()),
             Err(error) => {
                 // Non-secret shape of the rejected grant, so a failed sign-in
                 // can be told apart from a refused one. Tokens never appear.
@@ -440,6 +571,14 @@ pub(super) fn refresh(provider: &str, saved: &Value) -> Result<Value, GrantError
 /// never an account refusal; `invalid_grant` and the revoked kinds come back
 /// typed as `GrantError::Refused` and are not asked again.
 fn refresh_with(cfg: &Registration, saved: &Value) -> Result<Value, GrantError> {
+    refresh_for(cfg, saved, false)
+}
+
+pub(super) fn recover_codex(saved: &Value) -> Result<Value, GrantError> {
+    refresh_for(&registration("openai")?, saved, true)
+}
+
+fn refresh_for(cfg: &Registration, saved: &Value, unauthorized: bool) -> Result<Value, GrantError> {
     cfg.check(saved)?;
     let mut fields = vec![
         ("grant_type", "refresh_token"),
@@ -448,6 +587,14 @@ fn refresh_with(cfg: &Registration, saved: &Value) -> Result<Value, GrantError> 
     ];
     if !cfg.secret.is_empty() {
         fields.push(("client_secret", cfg.secret));
+    }
+    if cfg.provider == "openai" {
+        let reason = if unauthorized {
+            "unauthorized_recovery"
+        } else {
+            "proactive_expiry"
+        };
+        fields.push(("refresh_reason", reason));
     }
     // Claude asks for the stored scopes again, as the first-party client
     // does; refused as invalid_scope, it asks once more without them.
@@ -748,7 +895,7 @@ fn login_with(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::adapters::output::{credentials::tests::Scrambling, profile::tests::Scratch};
     #[test]
@@ -882,6 +1029,13 @@ mod tests {
     fn token_server(
         replies: Vec<(&'static str, String)>,
     ) -> (&'static str, std::thread::JoinHandle<Served>) {
+        token_server_with(replies, || {})
+    }
+
+    fn token_server_with(
+        replies: Vec<(&'static str, String)>,
+        mut received: impl FnMut() + Send + 'static,
+    ) -> (&'static str, std::thread::JoinHandle<Served>) {
         use std::io::{BufRead, BufReader};
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let issuer = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
@@ -904,13 +1058,21 @@ mod tests {
                         .map_or(0, |value| value.trim().parse().unwrap());
                     let mut body = vec![0; length];
                     reader.read_exact(&mut body).unwrap();
+                    received();
                     write!(
                         reader.get_mut(),
                         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
                         reply.len()
                     )
                     .unwrap();
-                    (head, serde_json::from_slice(&body).unwrap())
+                    let fields = if head.contains("application/x-www-form-urlencoded") {
+                        let form: std::collections::HashMap<_, _> =
+                            form_urlencoded::parse(&body).into_owned().collect();
+                        json!(form)
+                    } else {
+                        serde_json::from_slice(&body).unwrap()
+                    };
+                    (head, fields)
                 })
                 .collect();
             (requests, listener)
@@ -1291,6 +1453,255 @@ mod tests {
             Some("access_deniedforged")
         );
         assert!(oauth_error(&json!({"ok":true})).is_none());
+    }
+
+    #[test]
+    fn codex_deadline_includes_a_stalled_response_body() {
+        use std::io::BufRead;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let endpoint =
+            Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut reader = std::io::BufReader::new(&socket);
+            let mut head = String::new();
+            while !head.ends_with("\r\n\r\n") {
+                assert_ne!(reader.read_line(&mut head).unwrap(), 0);
+            }
+            reader.read_exact(&mut [0; 2]).unwrap();
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
+                .unwrap();
+            wait.recv_timeout(Duration::from_secs(2)).unwrap();
+        });
+        let Ok(response) = http::post_with_timeout(
+            &endpoint,
+            "/oauth/token",
+            &[],
+            b"{}",
+            Duration::from_millis(500),
+        ) else {
+            panic!("missing response head")
+        };
+        assert!(response.body().read_exact(&mut [0; 2]).is_err());
+        release.send(()).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn codex_expiry_window_is_inclusive() {
+        for (end, due) in [(999, true), (1299, true), (1300, true), (1301, false)] {
+            let mut saved = json!({"expires_at":end});
+            assert_eq!(codex_due(&saved, 1000), due);
+            let payload = B64.encode(json!({"exp":end}).to_string());
+            saved["access_token"] = json!(format!("fake.{payload}.fake"));
+            saved["expires_at"] = json!(u64::MAX);
+            assert_eq!(codex_due(&saved, 1000), due);
+        }
+        assert!(codex_due(&json!({}), 1000));
+    }
+
+    pub(in crate::adapters::output) fn codex_rotation(
+        grant: &Value,
+        received: impl FnMut() + Send + 'static,
+    ) -> Result<Value, GrantError> {
+        let response = json!({"access_token":"synthetic-renewed","refresh_token":"fake-new-refresh",
+            "token_type":"Bearer","expires_in":120});
+        let (issuer, server) = token_server_with(vec![("200 OK", response.to_string())], received);
+        let cfg = Registration {
+            issuer,
+            ..registration("openai").unwrap()
+        };
+        let result = refresh_for(&cfg, grant, true);
+        let requests = served(server);
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].0.starts_with("POST /oauth/token HTTP/1.1"));
+        let expected = json!({"grant_type":"refresh_token","client_id":CODEX_CLIENT,
+            "refresh_token":grant["refresh_token"],"refresh_reason":"unauthorized_recovery"});
+        assert!(requests[0].1 == expected);
+        result
+    }
+
+    fn fake_codex() -> Value {
+        json!({"plan_provider":"openai","client_id":CODEX_CLIENT,"scope":CODEX_SCOPES,
+            "expires_at":1,"access_token":"fake-old-access","refresh_token":"fake-old-refresh"})
+    }
+
+    #[test]
+    fn codex_refusals_preserve_the_saved_grant() {
+        use crate::adapters::output::credentials::grant_failure;
+        use crate::domain::turn::TurnError;
+
+        let (_scratch, path, mut store) = scratch_store("codex-refusals");
+        let initial = Credential::oauth(fake_codex(), None).unwrap();
+        store
+            .change("openai", Change::Add("sample", &initial, false))
+            .unwrap();
+        let key = store.named("openai", "sample").unwrap();
+        let original = std::fs::read(&path).unwrap();
+        for (status, mut data, reason) in [
+            (
+                "403 Forbidden",
+                json!({"error":"refresh_token_expired"}),
+                Some("expired"),
+            ),
+            (
+                "400 Bad Request",
+                json!({"error":{"code":"Refresh_Token_Reused"}}),
+                Some("already used"),
+            ),
+            (
+                "401 Unauthorized",
+                json!({"code":"refresh_token_invalidated"}),
+                Some("revoked"),
+            ),
+            ("401 Unauthorized", json!({}), Some("refused")),
+            (
+                "400 Bad Request",
+                json!({"error":"INVALID_GRANT"}),
+                Some("invalid"),
+            ),
+            ("403 Forbidden", json!({"error":"invalid_grant"}), None),
+            (
+                "503 Unavailable",
+                json!({"error":"temporarily_unavailable"}),
+                None,
+            ),
+        ] {
+            data["error_description"] = json!("fake-old-refresh\nfake-returned");
+            data["access_token"] = json!("fake-returned");
+            let (issuer, server) = token_server(vec![(status, data.to_string())]);
+            let cfg = Registration {
+                issuer,
+                ..registration("openai").unwrap()
+            };
+            let result =
+                store.oauth_key_with("openai", &key, None, |saved| refresh_with(&cfg, saved));
+            let Err(error) = result else {
+                panic!("unexpected success")
+            };
+            let requests = served(server);
+            assert_eq!(requests.len(), 1);
+            assert!(requests[0].1["refresh_reason"] == "proactive_expiry");
+            assert!(std::fs::read(&path).unwrap() == original);
+            let message = match (reason, grant_failure(true, error)) {
+                (Some(reason), TurnError::Answered(answer)) => {
+                    assert!(
+                        answer.account_refused && answer.should_retry.as_deref() == Some("false")
+                    );
+                    assert!(answer.message.contains(reason));
+                    assert!(answer.message.contains("OpenAI"));
+                    let command =
+                        "ryuzi auth login openai --account sample --method codex --replace";
+                    assert!(answer.message.contains(command));
+                    answer.message
+                }
+                (None, TurnError::Invalid(message)) => {
+                    assert!(message.contains("Subscription authorization failed"));
+                    message
+                }
+                _ => panic!("unexpected classification"),
+            };
+            assert!(!message.contains("fake-") && !message.contains(char::is_control));
+        }
+    }
+
+    #[test]
+    fn codex_exchange_masks_before_clipping() {
+        let fields = [
+            ("grant_type", "authorization_code"),
+            ("code", "fake-code+"),
+            ("code_verifier", "fake-verifier"),
+        ];
+        let response = json!({
+            "error":{"code":"fake-code+", "message":format!(
+                "fake-code%2B fake-verifier\nfake-access fake-refresh fake-id {}fake-verifier", "x".repeat(280)
+            )},
+            "access_token":"fake-access","refresh_token":"fake-refresh","id_token":"fake-id"
+        });
+        let (issuer, server) = token_server(vec![("400 Bad Request", response.to_string())]);
+        let cfg = Registration {
+            issuer,
+            ..registration("openai").unwrap()
+        };
+        let Err(GrantError::Invalid(message)) = cfg.exchange(&fields, None, None) else {
+            panic!("unexpected exchange result")
+        };
+        assert!(!message.contains("fake-") && !message.contains(char::is_control));
+        assert!(message.contains("[redacted]") && message.len() <= 350);
+        assert_eq!(served(server).len(), 1);
+    }
+
+    #[test]
+    fn codex_concurrent_recovery_rotates_once() {
+        use std::net::TcpStream;
+        const RENEWED: &str = "synthetic-renewed";
+        const REPLACEMENT: &str = "fake-replacement";
+        const CHILD: &str = "RYUZI_TEST_CODEX_BARRIER";
+        const TEST: &str =
+            "adapters::output::enrollment::tests::codex_concurrent_recovery_rotates_once";
+        if let Ok(port) = std::env::var(CHILD) {
+            let port: u16 = port.parse().unwrap();
+            let mut ready = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let path = std::env::var_os("RYUZI_TEST_CODEX_STORE").unwrap();
+            let mut store = Protected::at(Some(path.into()), Scrambling);
+            let key = store.named("openai", "sample").unwrap();
+            ready.write_all(&[1]).unwrap();
+            let mut start = [0];
+            ready.read_exact(&mut start).unwrap();
+            let result =
+                store.oauth_key_with("openai", &key, Some(&key), |_| panic!("second exchange"));
+            assert!(result.is_ok_and(|key| key.secret() == RENEWED));
+            ready.write_all(&[1]).unwrap();
+
+            // Replace the account during the next exchange.
+            ready.read_exact(&mut start).unwrap();
+            let mut replacement = fake_codex();
+            replacement["access_token"] = json!(REPLACEMENT);
+            let key = Credential::oauth(replacement, None).unwrap();
+            store
+                .change("openai", Change::Add("sample", &key, true))
+                .unwrap();
+            ready.write_all(&[1]).unwrap();
+            return;
+        }
+
+        let (_scratch, path, mut store) = scratch_store("codex-race");
+        let original = Credential::oauth(fake_codex(), None).unwrap();
+        store
+            .change("openai", Change::Add("sample", &original, false))
+            .unwrap();
+        let saved = store.named("openai", "sample").unwrap();
+        let barrier = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST])
+            .env(CHILD, barrier.local_addr().unwrap().port().to_string())
+            .env("RYUZI_TEST_CODEX_STORE", path)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let (mut ready, _) = barrier.accept().unwrap();
+        ready.read_exact(&mut [0]).unwrap();
+        let mut start = ready.try_clone().unwrap();
+        let result = store.oauth_key_with("openai", &saved, Some(&saved), |grant| {
+            // Both processes hold the old grant. Let the second try while the POST is in flight.
+            codex_rotation(grant, move || start.write_all(&[1]).unwrap())
+        });
+        assert!(result.is_ok_and(|key| key.secret() == RENEWED));
+        ready.read_exact(&mut [0]).unwrap();
+
+        let rotated = store.named("openai", "sample").unwrap();
+        let result = store.oauth_key_with("openai", &rotated, Some(&rotated), |grant| {
+            codex_rotation(grant, move || {
+                ready.write_all(&[1]).unwrap();
+                ready.read_exact(&mut [0]).unwrap();
+            })
+        });
+        assert!(result.is_err());
+        assert!(child.wait().unwrap().success());
+        let current = store.named("openai", "sample").unwrap();
+        assert!(current.authorization.as_deref().unwrap()["access_token"] == REPLACEMENT);
     }
 
     #[test]

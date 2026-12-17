@@ -932,7 +932,7 @@ fn a_codex_401_after_its_refresh_refuses_the_account_whatever_the_body() {
         let stop = Interrupt::default();
         let mut retries = 0;
         let recovered = std::cell::Cell::new(0);
-        let mut send = |endpoint: &Endpoint, recover: bool, refreshed: bool| {
+        let mut send = |endpoint: &Endpoint, recover: bool| {
             type Recover<'a> = Box<dyn FnOnce() -> Result<Credential, TurnError> + 'a>;
             let renewed = || {
                 recovered.set(recovered.get() + 1);
@@ -954,27 +954,18 @@ fn a_codex_401_after_its_refresh_refuses_the_account_whatever_the_body() {
                     event: &mut |_| {},
                 },
                 &stop,
-                refreshed,
                 recover.then(|| Box::new(renewed) as Recover<'_>),
             )
         };
         let (endpoint, worker) = mock(vec![unauthorized.clone()]);
-        let first = send(&endpoint, false, false);
+        let first = send(&endpoint, false);
         assert!(
             matches!(first, Err(TurnError::Answered(a)) if a.status == 401 && !a.account_refused)
         );
         assert_eq!(worker.join().unwrap().len(), 1);
-        // A key refreshed just before this request (the expiry margin): its 401 is final, with no
-        // second refresh and no resend.
-        let (endpoint, worker) = mock(vec![unauthorized.clone()]);
-        let proactive = send(&endpoint, true, true);
-        assert!(
-            matches!(proactive, Err(TurnError::Answered(a)) if a.status == 401 && a.account_refused && a.should_retry.as_deref() == Some("false"))
-        );
-        assert_eq!(worker.join().unwrap().len(), 1);
         assert_eq!(recovered.get(), 0);
         let (endpoint, worker) = mock(vec![unauthorized.clone(), unauthorized]);
-        let second = send(&endpoint, true, false);
+        let second = send(&endpoint, true);
         assert_eq!(recovered.get(), 1);
         assert!(
             matches!(second, Err(TurnError::Answered(a)) if a.status == 401 && a.account_refused && a.should_retry.as_deref() == Some("false"))
@@ -989,7 +980,7 @@ fn a_codex_401_after_its_refresh_refuses_the_account_whatever_the_body() {
 }
 
 /// A 401 that is a service restriction is final after one request, with no refresh and no
-/// resend, and it does not refuse the account, whether or not the key was just refreshed.
+/// resend, and it does not refuse the account.
 #[test]
 fn a_codex_401_service_restriction_gets_no_recovery() {
     let key = Credential::api_key(TOKEN);
@@ -998,7 +989,7 @@ fn a_codex_401_service_restriction_gets_no_recovery() {
         // A type that alone refuses the account still names no refused account here.
         json!({"error":{"type":"authentication_error","code":"FreeUsageLimitError","message":"limit"}}),
     ];
-    for (body, refreshed) in bodies.iter().flat_map(|body| [(body, false), (body, true)]) {
+    for body in bodies {
         let restricted = ("401 Unauthorized", body.to_string());
         let recovered = std::cell::Cell::new(0);
         let mut resends = 0;
@@ -1014,7 +1005,6 @@ fn a_codex_401_service_restriction_gets_no_recovery() {
                 event: &mut |_| {},
             },
             &Interrupt::default(),
-            refreshed,
             Some(Box::new(|| {
                 recovered.set(recovered.get() + 1);
                 Ok(Credential::api_key("synthetic-renewed"))
@@ -1038,7 +1028,7 @@ fn a_codex_401_service_restriction_gets_no_recovery() {
 fn codex_401_recovery() {
     use crate::adapters::output::{
         credentials::{Change, Dpapi, Protected},
-        enrollment::GrantError,
+        enrollment::{tests::codex_rotation, GrantError},
         profile::tests::Scratch,
     };
     let scratch = Scratch::new("codex-recovery");
@@ -1068,7 +1058,6 @@ fn codex_401_recovery() {
             event: &mut |_| {},
         },
         &stop,
-        false,
         Some(Box::new(|| {
             super::super::recover_codex(&store, &key, &stop, |_| Err("invalid_grant".into()))
         })),
@@ -1093,8 +1082,8 @@ fn codex_401_recovery() {
         );
     }
     // First recover by refresh. Then race another process using the original key.
-    for rotated in [false, true] {
-        let second = if rotated {
+    for (rotated, rejected) in [(false, false), (true, false), (true, true)] {
+        let second = if rejected {
             unauthorized.clone()
         } else {
             sse(&[final_text("OK")])
@@ -1103,9 +1092,7 @@ fn codex_401_recovery() {
         let recover = || {
             super::super::recover_codex(&store, &key, &stop, |grant| {
                 assert!(!rotated, "must reuse the saved rotation");
-                let mut fresh = grant.clone();
-                fresh["access_token"] = json!("synthetic-renewed");
-                Ok(fresh)
+                codex_rotation(grant, || {})
             })
         };
         let mut resends = 0;
@@ -1120,11 +1107,10 @@ fn codex_401_recovery() {
                 event: &mut |_| {},
             },
             &stop,
-            false,
             Some(Box::new(recover)),
         );
         assert_eq!(resends, 1);
-        if rotated {
+        if rejected {
             assert!(matches!(result, Err(TurnError::Answered(answer)) if answer.status == 401));
         } else {
             assert_eq!(result.unwrap().text, "OK");
@@ -1935,6 +1921,30 @@ fn explicit_service_refusals_and_codex_authentication_failures_stop() {
             assert!(answer.message.contains("[redacted]"));
         }
     }
+    assert_eq!(worker.join().unwrap().len(), 2);
+}
+
+#[test]
+fn codex_does_not_recover_after_content() {
+    let key = Credential::api_key(TOKEN);
+    let (endpoint, worker) = mock(vec![
+        sse(&[final_text(" ")]),
+        ("401 Unauthorized", "{}".into()),
+    ]);
+    let result = send_with_recovery(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        Sinks {
+            delta: &mut |_| {},
+            event: &mut |_| {},
+        },
+        &Interrupt::default(),
+        Some(Box::new(|| panic!("replayed after content"))),
+    );
+    assert!(matches!(result, Err(TurnError::Answered(a)) if a.status == 401));
     assert_eq!(worker.join().unwrap().len(), 2);
 }
 
