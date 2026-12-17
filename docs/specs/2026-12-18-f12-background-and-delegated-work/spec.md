@@ -8,7 +8,7 @@ approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
 approved_digest: "sha256:e697fd4e830973e3ef5ad040ebc730914ef7e4d2859fb656c74aca44b7e301b9"
 language: id
 published: []
-tickets: ""
+tickets: docs/specs/2026-12-18-f12-background-and-delegated-work/tickets/
 tracker: ""
 tracker_epic: ""
 ---
