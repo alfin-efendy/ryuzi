@@ -266,6 +266,11 @@ impl Persistent {
         self.reader.fill_buf().is_ok_and(|buf| !buf.is_empty())
     }
 
+    /// Reads the rest of a held stream under `clock` instead of its request's.
+    pub(super) fn hold(&mut self, clock: PageClock) {
+        *self.clock.lock().unwrap() = clock;
+    }
+
     /// A POST stream can stay open after the answer. Return whether the
     /// response framing is complete and another request can use this socket.
     pub(super) fn read_stream<T>(

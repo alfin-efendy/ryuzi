@@ -1039,6 +1039,10 @@ pub struct Judgement {
     launch_model: Option<String>,
     task_list: tasks::List,
     mcp_tools: Vec<ToolSpec>,
+    /// The server tools a list change added: ToolSearch finds them, while the deferred-tool list
+    /// of every request and the tools offered without tool search stay as at start-up
+    /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1]).
+    mcp_added: std::collections::BTreeSet<&'static str>,
     pub(super) mcp_instructions: String,
     skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
@@ -1254,14 +1258,38 @@ impl Judgement {
             );
             tools.sort_by_key(|tool| tool.name);
         } else {
+            // A tool a list change added is not offered without tool search: unrecorded, this
+            // keeps the definitions the Model has.
             tools.extend(
                 self.mcp_tools
                     .iter()
                     .copied()
+                    .filter(|tool| !self.mcp_added.contains(tool.name))
                     .filter(|tool| !self.disabled_for(tool.name, model)),
             );
         }
         tools
+    }
+
+    /// Adds the server tools a list change brought, and returns the announcement of those
+    /// ToolSearch finds: an added system-role message naming only the new tools
+    /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
+    /// cases[1].expect.providerRequests).
+    pub(super) fn add_mcp_tools(&mut self, specs: Vec<ToolSpec>) -> Option<String> {
+        let names = specs.iter().map(|tool| tool.name).collect::<Vec<_>>();
+        self.mcp_added.extend(&names);
+        self.mcp_tools.extend(specs);
+        let model = self.launch_model.clone().unwrap_or_default();
+        if !tool_search::has_tool_search(&model) {
+            return None;
+        }
+        let found = self
+            .pool_for(&model)
+            .into_iter()
+            .filter(|tool| names.contains(&tool.name))
+            .map(|tool| tool.name)
+            .collect::<Vec<_>>();
+        (!found.is_empty()).then(|| format!("{}{}", tool_search::NOW_AVAILABLE, found.join("\n")))
     }
 }
 
@@ -1558,6 +1586,7 @@ impl<E: Effects> Actions<E> {
                 launch_model: None,
                 task_list: Default::default(),
                 mcp_tools: Vec::new(),
+                mcp_added: Default::default(),
                 mcp_instructions: String::new(),
                 skills: None,
                 interactive: false,

@@ -195,9 +195,17 @@ pub struct Client {
     needs_auth: Vec<String>,
     peers: BTreeMap<String, Peer>,
     refused: Refused,
+    owners: Owners,
+    /// The full names of the tools a list change added since the tool loop last asked.
+    added: Vec<String>,
 }
 
 type Refused = BTreeMap<String, Protocol<http::Session>>;
+/// Each offered full name with the server and the place in its tools that hold it.
+type Owners = BTreeMap<String, (String, usize)>;
+/// A server's tools listed again after its notifications/tools/list_changed, until a call takes
+/// them up.
+type Relisted = Arc<Mutex<Option<Vec<Tool>>>>;
 
 const START_LIMIT: Duration = Duration::from_secs(30);
 // The three-second wait is a local choice, not measured against the comparator.
@@ -470,6 +478,45 @@ fn session_names(env: &mut BTreeMap<String, String>, workspace: &Path, entrypoin
     }
 }
 
+/// Adds the listed `tools` to `server`: a tool without a name is skipped, and so is one whose
+/// full name another tool already holds, each with a notice. Both a server's first list and a
+/// list after a change come through here. Only the first list prefers an unchanged name over a
+/// rewritten one of the same server: after a change, the tool already offered keeps its name.
+fn admit(
+    server: &mut Server,
+    tools: Vec<Tool>,
+    owners: &mut Owners,
+    notices: &mut Vec<String>,
+    first: bool,
+) {
+    let count = tools.iter().filter(|tool| tool.name.is_empty()).count();
+    if count > 0 {
+        let noun = if count == 1 { "tool" } else { "tools" };
+        notices.push(format!(
+            "MCP server {:?} skipped {count} {noun} without a name. First: \"\".",
+            server.name
+        ));
+    }
+    for mut tool in tools.into_iter().filter(|tool| !tool.name.is_empty()) {
+        let full = server.full_name(&tool);
+        if let Some(&(ref earlier, index)) = owners.get(&full) {
+            if first && earlier == &server.name && plain_name(&tool.name) {
+                let previous: &mut Tool = &mut server.tools[index];
+                if !plain_name(&previous.name) {
+                    std::mem::swap(previous, &mut tool);
+                }
+            }
+            notices.push(format!(
+                "MCP tool {:?} of server {:?} is not offered: {full:?} is already a tool of {earlier:?}.",
+                tool.name, server.name
+            ));
+            continue;
+        }
+        owners.insert(full, (server.name.clone(), server.tools.len()));
+        server.tools.push(tool);
+    }
+}
+
 impl Client {
     /// `entrypoint` is the launch's entry point as the journal names it.
     pub fn start(
@@ -578,32 +625,7 @@ impl Client {
                         }
                         server.display_name = Some(peer.info.name.clone());
                         server.instructions = peer.info.instructions.take();
-                        let count = tools.iter().filter(|tool| tool.name.is_empty()).count();
-                        if count > 0 {
-                            let noun = if count == 1 { "tool" } else { "tools" };
-                            notices.push(format!(
-                                "MCP server {:?} skipped {count} {noun} without a name. First: \"\".",
-                                server.name
-                            ));
-                        }
-                        for mut tool in tools.into_iter().filter(|tool| !tool.name.is_empty()) {
-                            let full = server.full_name(&tool);
-                            if let Some(&(ref earlier, index)) = owners.get(&full) {
-                                if earlier == &server.name && plain_name(&tool.name) {
-                                    let previous: &mut Tool = &mut server.tools[index];
-                                    if !plain_name(&previous.name) {
-                                        std::mem::swap(previous, &mut tool);
-                                    }
-                                }
-                                notices.push(format!(
-                                    "MCP tool {:?} of server {:?} is not offered: {full:?} is already a tool of {earlier:?}.",
-                                    tool.name, server.name
-                                ));
-                                continue;
-                            }
-                            owners.insert(full, (server.name.clone(), server.tools.len()));
-                            server.tools.push(tool);
-                        }
+                        admit(&mut server, tools, &mut owners, notices, true);
                         peers.insert(server.name.clone(), peer);
                     }
                     Err(Error::Http(http::Fault::NeedsAuth | http::Fault::Forbidden(_))) => {
@@ -636,7 +658,32 @@ impl Client {
             needs_auth,
             peers,
             refused,
+            owners,
+            added: Vec::new(),
         }
+    }
+
+    /// Takes up `server`'s tools listed again after a list change, through the checks of its
+    /// first list ([`admit`]), and returns the full names it adds. A tool already offered keeps
+    /// its first definition, and one that is no longer listed stays offered: a call of it goes to
+    /// the server, which answers it. Neither case is recorded
+    /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json coverage); this keeps
+    /// the list Ryuzi has.
+    fn relist(&mut self, server: &str, tools: Vec<Tool>) -> Vec<String> {
+        let Some(server) = self.servers.iter_mut().find(|s| s.name == server) else {
+            return Vec::new();
+        };
+        let new = tools
+            .into_iter()
+            .filter(|tool| !server.tools.iter().any(|known| known.name == tool.name))
+            .collect();
+        let before = server.tools.len();
+        // Ryuzi has no place to show a notice during a Turn; the tools are skipped all the same.
+        admit(server, new, &mut self.owners, &mut Vec::new(), false);
+        server.tools[before..]
+            .iter()
+            .map(|tool| server.full_name(tool))
+            .collect()
     }
 
     /// The connected servers, in configuration order, with how they were configured and the
@@ -705,19 +752,28 @@ impl Mcp for Client {
         }) {
             return Err(format!("MCP tool {} is unavailable", call.name));
         }
-        self.peers
+        let peer = self
+            .peers
             .get_mut(server)
-            .ok_or_else(|| format!("MCP server {server} is unavailable"))?
-            .call_tool(tool, Value::Object(call.input.clone()), &call.id)
-            .map_err(|error| match error {
-                Error::Failed(text) => text,
-                Error::Timeout | Error::StdioTimeout(_) => "MCP request timed out".into(),
-                Error::Http(_) => format!("MCP server {server:?} request failed"),
-                Error::Rpc(error) => error["message"]
-                    .as_str()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| error.to_string()),
-            })
+            .ok_or_else(|| format!("MCP server {server} is unavailable"))?;
+        let result = peer.call_tool(tool, Value::Object(call.input.clone()), &call.id);
+        if let Some(tools) = peer.relisted.take() {
+            let added = self.relist(server, tools);
+            self.added.extend(added);
+        }
+        result.map_err(|error| match error {
+            Error::Failed(text) => text,
+            Error::Timeout | Error::StdioTimeout(_) => "MCP request timed out".into(),
+            Error::Http(_) => format!("MCP server {server:?} request failed"),
+            Error::Rpc(error) => error["message"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| error.to_string()),
+        })
+    }
+
+    fn take_added(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.added)
     }
 }
 
@@ -747,15 +803,57 @@ impl From<io::Error> for Error {
 pub struct Peer {
     pub info: ServerInfo,
     transport: Transport,
+    /// The tools listed again after a list change that the last call took up.
+    relisted: Option<Vec<Tool>>,
 }
 
+type StdioProtocol = Arc<Mutex<Protocol<Pipes<PipeWriter>>>>;
+
 enum Transport {
-    // Fields drop in order. Close stdin before waiting for the server to exit.
+    // Fields drop in order. Close stdin before waiting for the server to exit. Only a listing
+    // after a list change holds the protocol besides the Peer, and only while it runs.
     Stdio {
-        protocol: Protocol<Pipes<PipeWriter>>,
+        protocol: StdioProtocol,
+        relisted: Relisted,
         process: Arc<stdio::Process>,
     },
     Http(Box<Protocol<http::Session>>),
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// For a stdio server that declared tools.listChanged true, lists its tools again at each
+/// notifications/tools/list_changed, as soon as no call holds the pipe
+/// (fixtures/protocols/mcp-stdio-list-changed-print.json peerTranscript: the notification after
+/// the call's answer, then tools/list). Each notification gets its own listing; several in a row
+/// are not recorded. A failed listing keeps the tools Ryuzi has (the comparator's code keeps them
+/// too, by static reading; not measured).
+fn relist_stdio(
+    changed: mpsc::Receiver<()>,
+    protocol: Weak<Mutex<Protocol<Pipes<PipeWriter>>>>,
+) -> Relisted {
+    let relisted = Relisted::default();
+    let slot = relisted.clone();
+    // The reader ends this loop at the server's EOF. Without the thread, nothing reacts.
+    let _ = thread::Builder::new().spawn(move || {
+        for () in changed {
+            let Some(protocol) = protocol.upgrade() else {
+                break;
+            };
+            let mut protocol = lock(&protocol);
+            if protocol.io.frames.is_none() {
+                break;
+            }
+            // Stored while the pipe is held, so a call takes up only a listing finished before
+            // its answer.
+            if let Ok(tools) = protocol.list_tools(Instant::now() + START_LIMIT) {
+                *lock(&slot) = Some(tools);
+            }
+        }
+    });
+    relisted
 }
 
 impl Peer {
@@ -830,10 +928,28 @@ impl Peer {
             }
             let (info, tools) = result.map_err(|e| process.failure(e, deadline))?;
             state.ready = true;
+            // A notification before the first list ended is answered by that list.
+            let changed = protocol.io.changed.take();
+            while changed.as_ref().is_some_and(|c| c.try_recv().is_ok()) {}
+            let protocol = Arc::new(Mutex::new(protocol));
+            let relisted = match changed {
+                Some(changed) if info.capabilities["tools"]["listChanged"] == true => {
+                    relist_stdio(changed, Arc::downgrade(&protocol))
+                }
+                // A server that declared false gets no reaction
+                // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
+                // expected.rule).
+                _ => Relisted::default(),
+            };
             return Ok((
                 Self {
                     info,
-                    transport: Transport::Stdio { protocol, process },
+                    transport: Transport::Stdio {
+                        protocol,
+                        relisted,
+                        process,
+                    },
+                    relisted: None,
                 },
                 tools,
             ));
@@ -848,16 +964,29 @@ impl Peer {
         tool_use_id: &str,
     ) -> Result<CallResult, Error> {
         let mut result = match &mut self.transport {
-            Transport::Stdio { protocol, process } => {
+            Transport::Stdio {
+                protocol,
+                relisted,
+                process,
+            } => {
+                let mut protocol = lock(protocol);
                 let result = protocol.call_tool(name, &arguments, tool_use_id, None);
+                // A listing that follows the answer is taken up by a later call: the second
+                // request of the recorded Turn has no announcement
+                // (fixtures/protocols/mcp-stdio-list-changed-print.json expected.rule).
+                self.relisted = lock(relisted).take();
                 if protocol.io.frames.is_none() {
                     process.end_tree();
                 }
                 result.map_err(|error| process.mask(error))
             }
-            Transport::Http(protocol) => protocol
-                .call_http(name, arguments, tool_use_id)
-                .map_err(|error| protocol.io.mask(error)),
+            Transport::Http(protocol) => {
+                let result = protocol
+                    .call_http(name, arguments, tool_use_id)
+                    .map_err(|error| protocol.io.mask(error));
+                self.relisted = protocol.io.take_relisted();
+                result
+            }
         }?;
         if result.is_error {
             for block in &mut result.content {
@@ -933,6 +1062,8 @@ struct Pipes<W> {
     #[cfg(test)]
     reader: Box<thread::JoinHandle<()>>,
     frames: Option<mpsc::Receiver<io::Result<Value>>>,
+    /// One message per notifications/tools/list_changed the server sent.
+    changed: Option<mpsc::Receiver<()>>,
     list_page: usize,
     retry: bool,
     unanswered: bool,
@@ -944,6 +1075,11 @@ struct Pipes<W> {
 trait Exchange {
     fn probe(&mut self, probe: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
         self.exchange(probe, deadline)
+    }
+    /// The ID of the next request, given the protocol's next ID, which it advances.
+    fn allocate(&mut self, next: &mut u64) -> u64 {
+        *next += 1;
+        *next - 1
     }
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error>;
 }
@@ -970,6 +1106,7 @@ impl<W: Write> Protocol<Pipes<W>> {
         // One reader keeps partial frames intact across the discovery deadline.
         // Bound the queue even when the server sends unsolicited messages.
         let (send, frames) = mpsc::sync_channel(1);
+        let (notify, changed) = mpsc::channel();
         let writer = writer(send.clone())?;
         let _reader = thread::Builder::new().spawn(move || loop {
             let mut line = Vec::new();
@@ -989,6 +1126,10 @@ impl<W: Write> Protocol<Pipes<W>> {
                 )),
                 Ok(_) => match serde_json::from_slice::<Value>(&line) {
                     Ok(message) if message.get("id").is_some() => Ok(message),
+                    Ok(message) if message["method"] == "notifications/tools/list_changed" => {
+                        let _ = notify.send(());
+                        continue;
+                    }
                     _ => continue,
                 },
             };
@@ -1004,6 +1145,7 @@ impl<W: Write> Protocol<Pipes<W>> {
                 #[cfg(test)]
                 reader: Box::new(_reader),
                 frames: Some(frames),
+                changed: Some(changed),
                 list_page: 0,
                 retry: false,
                 unanswered: false,
@@ -1165,11 +1307,12 @@ impl<T: Exchange> Protocol<T> {
         tool_use_id: &str,
         deadline: Option<Instant>,
     ) -> Result<CallResult, Error> {
+        let id = self.io.allocate(&mut self.next_id);
         let params = json!({
             "name":name, "arguments":arguments,
-            "_meta":{"ryuzi/toolUseId":tool_use_id,"progressToken":self.next_id}
+            "_meta":{"ryuzi/toolUseId":tool_use_id,"progressToken":id}
         });
-        let mut result = self.request("tools/call", Some(params), deadline)?;
+        let mut result = self.send_request(id, "tools/call", Some(params), deadline)?;
         let Value::Array(content) = result["content"].take() else {
             return Err(Error::Failed("Missing tool result content".into()));
         };
@@ -1187,6 +1330,17 @@ impl<T: Exchange> Protocol<T> {
         params: Option<Value>,
         deadline: Option<Instant>,
     ) -> Result<Value, Error> {
+        let id = self.io.allocate(&mut self.next_id);
+        self.send_request(id, method, params, deadline)
+    }
+
+    fn send_request(
+        &mut self,
+        id: u64,
+        method: &str,
+        params: Option<Value>,
+        deadline: Option<Instant>,
+    ) -> Result<Value, Error> {
         // Keep the recorded insertion order, including the absence of params for tools/list.
         let mut message = json!({"method":method});
         if let Some(params) = params {
@@ -1198,8 +1352,7 @@ impl<T: Exchange> Protocol<T> {
             }
         }
         message["jsonrpc"] = json!("2.0");
-        message["id"] = json!(self.next_id);
-        self.next_id += 1;
+        message["id"] = json!(id);
         let mut reply = self.io.exchange(&message, deadline)?;
         if let Some(error) = reply.get_mut("error") {
             return Err(Error::Rpc(error.take()));
@@ -1669,6 +1822,74 @@ mod tests {
                 .unwrap()
                 .contains(r#""protocolVersion":"2025-06-18""#));
         }
+    }
+
+    /// A list after a change goes through the checks of the first list: a nameless tool and one
+    /// whose full name is taken are skipped, and a description is kept whole, as at start-up
+    /// (stdio::tests::half_megabyte_tools_line_survives_the_pipe). Offered tools keep their
+    /// definitions, and a tool no longer listed stays.
+    #[test]
+    fn a_relisted_tool_is_checked_as_at_start_up() {
+        let tool = |name: &str, description: &str| Tool {
+            name: name.into(),
+            title: None,
+            description: Some(description.into()),
+            input_schema: json!({"type":"object"}),
+        };
+        let long = "x".repeat(500_000);
+        let listed = |extra: &str| {
+            vec![
+                tool("", "Nameless."),
+                tool("x_y_", "Taken after rewriting."),
+                tool("late", &long),
+                tool(extra, "Twice."),
+            ]
+        };
+        let mut start = Vec::new();
+        let mut server = Server {
+            name: "probe".into(),
+            source: "dynamic",
+            display_name: Some("probe".into()),
+            instructions: None,
+            tools: Vec::new(),
+        };
+        let mut owners = Owners::new();
+        let first = vec![tool("echo", "Echo."), tool("x(y)", "Rewritten.")];
+        admit(&mut server, first, &mut owners, &mut start, true);
+        let mut client = Client {
+            servers: vec![server],
+            needs_auth: Vec::new(),
+            peers: BTreeMap::new(),
+            refused: BTreeMap::new(),
+            owners,
+            added: Vec::new(),
+        };
+        let mut relisted = listed("late");
+        relisted.push(tool("echo", "Changed."));
+        assert_eq!(client.relist("probe", relisted), ["mcp__probe__late"]);
+        let tools = &client.servers[0].tools;
+        let names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(names, ["echo", "x(y)", "late"]);
+        assert_eq!(tools[0].description.as_deref(), Some("Echo."));
+        assert_eq!(tools[2].description.as_deref(), Some(long.as_str()));
+
+        // In a first list the same tools meet the same checks; only there does x_y_'s unchanged
+        // name take the place of x(y).
+        let mut server = Server {
+            name: "probe".into(),
+            source: "dynamic",
+            display_name: Some("probe".into()),
+            instructions: None,
+            tools: Vec::new(),
+        };
+        let mut notices = Vec::new();
+        let mut first = vec![tool("x(y)", "Rewritten.")];
+        first.extend(listed("late"));
+        admit(&mut server, first, &mut Owners::new(), &mut notices, true);
+        let names: Vec<_> = server.tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(names, ["x_y_", "late"]);
+        assert_eq!(notices.len(), 3);
+        assert!(start.is_empty());
     }
 
     #[test]

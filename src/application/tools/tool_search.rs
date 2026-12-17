@@ -17,6 +17,9 @@ pub(super) const SPEC: ToolSpec = ToolSpec {
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"query":{"description":"Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.","type":"string"},"max_results":{"description":"Maximum number of results to return (default: 5)","default":5,"type":"number"}},"required":["query"],"additionalProperties":false}"#,
 };
 
+/// The first line of an announcement of deferred tools, before their names.
+pub(super) const NOW_AVAILABLE: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\n";
+
 /// Whether the Model with this name has tool search. The six strings are read from the
 /// comparator's code; `claude-3-5-sonnet` is measured (measurement n99, case ts-unsupported-model).
 pub(super) fn has_tool_search(model: &str) -> bool {
@@ -161,7 +164,12 @@ impl Judgement {
         if pool.is_empty() {
             return None;
         }
-        let names = pool.iter().map(|t| t.name).collect::<Vec<_>>();
+        // A tool a list change added has its own announcement after the call's result.
+        let names = pool
+            .iter()
+            .map(|t| t.name)
+            .filter(|name| !self.mcp_added.contains(name))
+            .collect::<Vec<_>>();
         let mut text = String::new();
         if let Some(prior) = &self.discovery.prior {
             let loaded = names
@@ -176,7 +184,7 @@ impl Judgement {
             }
             text.push_str("The following deferred tools are available via ToolSearch. Their schemas are NOT loaded. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\n");
         } else {
-            text.push_str("The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\n");
+            text.push_str(NOW_AVAILABLE);
         }
         text.push_str(&names.join("\n"));
         Some(text)

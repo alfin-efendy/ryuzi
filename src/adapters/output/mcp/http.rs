@@ -1,7 +1,11 @@
 //! Streamable HTTP for print-mode MCP peers. Only the corresponding POST
-//! supplies a request's answer. The independent GET stays open until shutdown.
+//! supplies a request's answer. The independent GET stays open until shutdown;
+//! it is read only for a server that declared tools.listChanged true.
 use std::collections::BTreeMap;
 use std::io::{self, Read};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use ::http::{HeaderName, HeaderValue, Uri};
@@ -9,7 +13,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
 use super::{
-    CallResult, Connection, Error, Exchange, Peer, Protocol, Transport, BODY_LIMIT, START_LIMIT,
+    lock, CallResult, Connection, Error, Exchange, Peer, Protocol, Relisted, Tool, Transport,
+    BODY_LIMIT, START_LIMIT,
 };
 use crate::adapters::output::http::{Endpoint, PageClock, Persistent};
 use crate::application::tools::Cancel;
@@ -158,12 +163,47 @@ pub(super) struct Session {
     retry: Option<PageClock>,
     retry_after: Option<(Instant, String)>,
     post: Option<Persistent>,
-    stream: Option<Persistent>,
+    stream: Option<Stream>,
     version: Option<String>,
     id: Option<String>,
     relist: bool,
     failed: bool,
+    /// Whether initialize answered capabilities.tools.listChanged true.
+    list_changed: bool,
+    /// The next request ID, which the stream's listing shares.
+    ids: Arc<AtomicU64>,
+    relisted: Relisted,
+    cancel: Cancel,
 }
+
+/// The independent GET stream: held unread, or read for list changes. Either one only keeps the
+/// stream open until it is dropped.
+#[allow(dead_code)]
+enum Stream {
+    Held(Persistent),
+    Read(Watch),
+}
+
+/// The thread that reads a GET stream. Dropping it ends the thread, which closes the stream
+/// before print mode ends (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
+/// cases[1].expect.peer: at exit no DELETE, conn 1 reaches end of stream).
+struct Watch {
+    cancel: Cancel,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        // Each read and each listing gives up within a poll of the cancel (100 ms).
+        self.cancel.cancel();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+// A held stream has no deadline of its own: the session's end closes it.
+const HELD: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
 fn session_for(name: String, config: Config) -> Result<Session, Error> {
     let invalid = || Error::Failed("Invalid MCP URL".into());
@@ -190,6 +230,10 @@ fn session_for(name: String, config: Config) -> Result<Session, Error> {
         id: None,
         relist: false,
         failed: false,
+        list_changed: false,
+        ids: Arc::default(),
+        relisted: Relisted::default(),
+        cancel: Cancel::default(),
     })
 }
 
@@ -217,6 +261,7 @@ pub(super) fn connect(
         Peer {
             info,
             transport: Transport::Http(Box::new(protocol)),
+            relisted: None,
         },
         tools,
     ))
@@ -276,7 +321,7 @@ impl Session {
             PageClock::new(
                 deadline,
                 deadline.saturating_duration_since(Instant::now()),
-                Cancel::default(),
+                self.cancel.clone(),
             )
         })
     }
@@ -560,12 +605,16 @@ impl Session {
     ) -> Result<Value, Fault> {
         let header = |name: &str| header(headers, name);
         let length = content_length(headers)?;
-        if message.is_none() && status == 200 {
-            self.stream = Some(connection);
-            return Ok(Value::Null);
-        }
         let chunked =
             header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
+        if message.is_none() && status == 200 {
+            self.stream = Some(if self.list_changed {
+                self.watch(connection, length, chunked)
+            } else {
+                Stream::Held(connection)
+            });
+            return Ok(Value::Null);
+        }
         let media = header("content-type")
             .unwrap_or_default()
             .split(';')
@@ -635,8 +684,56 @@ impl Session {
             self.version = answer["result"]["protocolVersion"]
                 .as_str()
                 .map(str::to_owned);
+            self.list_changed = answer["result"]["capabilities"]["tools"]["listChanged"] == true;
         }
         Ok(answer)
+    }
+
+    /// Reads the GET stream of a server that declared tools.listChanged true. At each
+    /// notifications/tools/list_changed it lists the tools again at once, on a connection of its
+    /// own with the headers of the first tools/list and the next request ID, even while a call
+    /// waits for its answer (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
+    /// cases[1].expect.peer and cases[2]; expected.rule). Each notification gets its own listing;
+    /// several in a row are not recorded. A failed listing keeps the tools Ryuzi has (the
+    /// comparator's code keeps them too, by static reading; not measured). A stream the server
+    /// ends is not opened again, which is not recorded either.
+    fn watch(&self, mut connection: Persistent, length: Option<u64>, chunked: bool) -> Stream {
+        let Ok(mut lister) = session_for(self.name.clone(), self.config.clone()) else {
+            return Stream::Held(connection);
+        };
+        let cancel = Cancel::default();
+        lister.first_request = false;
+        lister.version.clone_from(&self.version);
+        lister.id.clone_from(&self.id);
+        lister.ids = self.ids.clone();
+        lister.cancel = cancel.clone();
+        let relisted = self.relisted.clone();
+        connection.hold(PageClock::new(Instant::now() + HELD, HELD, cancel.clone()));
+        let thread = thread::Builder::new().spawn(move || {
+            let mut protocol = Protocol {
+                io: lister,
+                next_id: 0,
+                meta: None,
+            };
+            let _ = connection.read_stream(length, chunked, |reader| {
+                events(reader, |data| {
+                    if list_changed(data) {
+                        if let Ok(tools) = protocol.list_tools(Instant::now() + START_LIMIT) {
+                            *lock(&relisted) = Some(tools);
+                        }
+                    }
+                    None::<()>
+                })
+            });
+        });
+        Stream::Read(Watch {
+            cancel,
+            thread: thread.ok(),
+        })
+    }
+
+    pub(super) fn take_relisted(&mut self) -> Option<Vec<Tool>> {
+        lock(&self.relisted).take()
     }
 
     fn close(&mut self) {
@@ -644,7 +741,15 @@ impl Session {
         self.post = None;
         self.version = None;
         self.id = None;
+        // A new session numbers its requests from its own initialize.
+        self.ids = Arc::default();
     }
+}
+
+fn list_changed(data: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(data).is_ok_and(|message| {
+        message["method"] == "notifications/tools/list_changed" && message.get("id").is_none()
+    })
 }
 
 fn session_not_found(bytes: &[u8]) -> bool {
@@ -670,6 +775,11 @@ fn answer(media: &str, bytes: &[u8], id: &Value) -> Result<Value, Fault> {
 }
 
 fn event_answer(reader: impl Read, id: &Value) -> Result<Value, Fault> {
+    events(reader, |data| matching_reply(data, id))
+}
+
+/// Passes the data of each message event to `dispatch` until it returns a value.
+fn events<T>(reader: impl Read, mut dispatch: impl FnMut(&[u8]) -> Option<T>) -> Result<T, Fault> {
     let mut line = Vec::new();
     let mut data = Vec::new();
     let mut message = true;
@@ -697,8 +807,8 @@ fn event_answer(reader: impl Read, id: &Value) -> Result<Value, Fault> {
         };
         if field.is_empty() {
             if message && !data.is_empty() {
-                if let Some(reply) = matching_reply(&data, id) {
-                    return Ok(reply);
+                if let Some(found) = dispatch(&data) {
+                    return Ok(found);
                 }
             }
             message = true;
@@ -724,6 +834,20 @@ fn event_answer(reader: impl Read, id: &Value) -> Result<Value, Fault> {
 }
 
 impl Exchange for Session {
+    // The stream's listing takes IDs from the same sequence while a call waits
+    // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1]: tools/list
+    // id 3 during tools/call id 2).
+    fn allocate(&mut self, next: &mut u64) -> u64 {
+        let shared = self
+            .ids
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |shared| {
+                Some(shared.max(*next) + 1)
+            })
+            .unwrap_or_else(|shared| shared);
+        *next = shared.max(*next) + 1;
+        *next - 1
+    }
+
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
         let deadline = deadline.unwrap_or_else(|| Instant::now() + self.config.timeout);
         let result = self.send(Some(message), deadline).map_err(Error::Http)?;
@@ -794,17 +918,18 @@ impl Protocol<Session> {
         if self.io.failed {
             return Err(Error::Failed(format!("MCP server {server:?} failed")));
         }
-        let mut id = self.next_id;
         let mut result = self.call_tool(name, &arguments, tool_use_id, None);
+        // The call's own ID: a listing after a list change can take the IDs before it.
+        let mut id = self.next_id - 1;
         let relist = std::mem::take(&mut self.io.relist);
         let expired = matches!(result, Err(Error::Http(Fault::SessionExpired)));
         if expired {
             self.reconnect();
             if !self.io.failed && self.io.id.is_some() {
-                id = self.next_id;
                 // The server refused the request for lack of a session before running
                 // the tool, so it is safe to repeat this call once.
                 result = self.call_tool(name, &arguments, tool_use_id, None);
+                id = self.next_id - 1;
             }
         }
         let plain_error = matches!(
@@ -888,6 +1013,10 @@ mod tests {
             id: None,
             relist: false,
             failed: false,
+            list_changed: false,
+            ids: Arc::default(),
+            relisted: Relisted::default(),
+            cancel: Cancel::default(),
         }
     }
 

@@ -17,6 +17,11 @@ pub trait Mcp: Send {
         None
     }
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String>;
+    /// The full names of the tools that a server's list change added to [`Mcp::servers`] since
+    /// the last time this was asked.
+    fn take_added(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 pub struct Server {
@@ -65,6 +70,15 @@ impl Server {
     }
 }
 
+// ToolSpec borrows static strings. A server's tool is interned once, when it is first offered.
+fn spec(server: &Server, tool: &Tool) -> ToolSpec {
+    ToolSpec {
+        name: server.full_name(tool).leak(),
+        description: tool.description.clone().unwrap_or_default().leak(),
+        schema: tool.input_schema.to_string().leak(),
+    }
+}
+
 pub fn text(blocks: &[Value]) -> Result<String, String> {
     let mut parts = Vec::new();
     for block in blocks {
@@ -99,13 +113,7 @@ impl<E: Effects> Actions<E> {
                     server.name
                 ));
             }
-            for tool in &server.tools {
-                specs.push(ToolSpec {
-                    name: server.full_name(tool).leak(),
-                    description: tool.description.clone().unwrap_or_default().leak(),
-                    schema: tool.input_schema.to_string().leak(),
-                });
-            }
+            specs.extend(server.tools.iter().map(|tool| spec(server, tool)));
         }
         {
             let mut judged = self.judged();
@@ -113,6 +121,23 @@ impl<E: Effects> Actions<E> {
             judged.mcp_instructions = instructions.join("\n\n");
         }
         self.mcp = Some(Box::new(client));
+    }
+
+    /// Interns the tools a list change added, and returns the announcement of those the Model
+    /// can find with ToolSearch.
+    fn add_mcp_tools(&mut self, added: &[String]) -> Option<String> {
+        let specs = self
+            .servers()
+            .iter()
+            .flat_map(|server| {
+                server
+                    .tools
+                    .iter()
+                    .filter(|tool| added.contains(&server.full_name(tool)))
+                    .map(|tool| spec(server, tool))
+            })
+            .collect();
+        self.judged().add_mcp_tools(specs)
     }
 
     pub fn servers(&self) -> &[Server] {
@@ -145,9 +170,17 @@ impl<E: Effects> Actions<E> {
         grant: Grant,
         announcements: &mut Vec<Message>,
     ) -> (ToolResult, Report) {
-        let reply = self
-            .call_mcp(call)
-            .and_then(|reply| Ok((text(&reply.content)?, reply)));
+        let reply = self.call_mcp(call);
+        // A list change taken up during the call is announced after its result
+        // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1]).
+        let added = self.mcp.as_mut().map(|mcp| mcp.take_added());
+        if let Some(announcement) = added
+            .filter(|added| !added.is_empty())
+            .and_then(|added| self.add_mcp_tools(&added))
+        {
+            announcements.push(Message::System(announcement));
+        }
+        let reply = reply.and_then(|reply| Ok((text(&reply.content)?, reply)));
         let plain_error = reply.as_ref().is_ok_and(|(_, reply)| reply.plain_error);
         let (text, error, blocks) = match reply {
             Ok((text, reply)) => {

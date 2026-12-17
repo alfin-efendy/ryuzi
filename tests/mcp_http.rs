@@ -10,12 +10,15 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 const NAME: &str = "mcp__peer__echo";
 const LIFECYCLE: &str = include_str!("../fixtures/protocols/mcp-http-client-lifecycle-print.json");
 const HEADERS: &str = include_str!("../fixtures/protocols/mcp-http-headers-and-helper-print.json");
 const FAULTS: &str = include_str!("../fixtures/protocols/mcp-http-faults-print.json");
 const AUTH: &str = include_str!("../fixtures/protocols/mcp-http-auth-discovery-print.json");
+const LIST_CHANGED: &str =
+    include_str!("../fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json");
 const FORBIDDEN: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/fixtures/protocols/mcp-http-server-403-print.json"
@@ -37,6 +40,8 @@ impl Drop for Peer {
 
 struct Run {
     requests: Vec<Value>,
+    /// Every record of the peer's log.
+    log: Vec<Value>,
     records: Vec<Value>,
     bodies: Vec<Value>,
     port: String,
@@ -78,9 +83,12 @@ fn launch(case: &Value, allowed: bool) -> Run {
         .to_owned();
     let mut run = print(&dirs, case, allowed, port);
     drop(peer);
-    run.requests = lines(&fs::read_to_string(log).unwrap())
-        .into_iter()
+    run.log = lines(&fs::read_to_string(log).unwrap());
+    run.requests = run
+        .log
+        .iter()
         .filter(|r| r["type"] == "request")
+        .cloned()
         .collect();
     assert!(!run.requests.iter().any(|r| r["method"] == "DELETE"));
     run
@@ -173,6 +181,7 @@ fn print(dirs: &FreshDirs, case: &Value, allowed: bool, port: String) -> Run {
         .any(|b| b.to_string().contains("failure-marker")));
     Run {
         requests: Vec::new(),
+        log: Vec::new(),
         records,
         bodies,
         port,
@@ -1184,5 +1193,147 @@ fn access_denied_during_call_marks_peer_failed() {
     assert_eq!(
         run.result(2)["content"],
         "<tool_use_error>MCP server \"peer\" failed</tool_use_error>"
+    );
+}
+
+const LIST_CHANGED_NOTE: &str = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
+
+fn message_text(message: &Value) -> &str {
+    let content = &message["content"];
+    content
+        .as_str()
+        .or_else(|| content[0]["text"].as_str())
+        .unwrap()
+}
+
+fn roles(body: &Value) -> Vec<&str> {
+    body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["role"].as_str().unwrap())
+        .collect()
+}
+
+/// Print mode ends promptly while the server holds the GET stream open: a stuck listing or a
+/// stream that kept the process would take at least the 30 s start-up limit.
+fn launch_timed(case: &Value) -> Run {
+    let started = Instant::now();
+    let run = launch(case, true);
+    assert!(
+        started.elapsed() < Duration::from_secs(15),
+        "{:?}",
+        started.elapsed()
+    );
+    run
+}
+
+/// fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json case `index`: the GET
+/// stream carries notifications/tools/list_changed while tools/call id 2 waits 1000 ms.
+fn list_changed(index: usize) -> Run {
+    let fixture: Value = serde_json::from_str(LIST_CHANGED).unwrap();
+    let case = &fixture["cases"][index];
+    let run = launch_timed(case);
+    let expect = &case["expect"];
+    let kinds: Vec<_> = run
+        .records
+        .iter()
+        .map(|record| {
+            let kind = record["type"].as_str().unwrap();
+            match record["subtype"].as_str() {
+                Some(subtype) => format!("{kind}/{subtype}"),
+                None => kind.to_owned(),
+            }
+        })
+        .collect();
+    assert_eq!(json!(kinds), expect["records"]);
+    assert_eq!(run.result(1)["content"], expect["toolResult"][0]["text"]);
+    assert!(run
+        .log
+        .iter()
+        .any(|record| record["type"] == "event" && record["data"] == LIST_CHANGED_NOTE));
+    // The init record and the first request's deferred-tool list end with mcp__peer__echo.
+    run.connected();
+    let (first, second) = (&run.bodies[0], &run.bodies[1]);
+    assert_eq!(first["tools"], second["tools"]);
+    assert_eq!(
+        message_text(&second["messages"][1]),
+        message_text(&first["messages"][1])
+    );
+    // The start-up of mcp-http-client-lifecycle-print, then tools/call id 2 on conn 2.
+    run.lifecycle_requests(&run.requests[..6], false, &[]);
+    run
+}
+
+#[test]
+fn list_change_of_an_undeclared_server_gets_no_reaction() {
+    let run = list_changed(0);
+    run.lifecycle(false, &[]);
+    assert_eq!(
+        roles(&run.bodies[1]),
+        ["user", "system", "assistant", "user"]
+    );
+}
+
+fn declared_list_change(index: usize) {
+    let fixture: Value = serde_json::from_str(LIST_CHANGED).unwrap();
+    let run = list_changed(index);
+    let expect = &fixture["cases"][1]["expect"];
+    assert_eq!(run.requests.len(), 7);
+    let (call, relist) = (&run.requests[5], &run.requests[6]);
+    assert_eq!(
+        relist["msg"],
+        json!({"method":"tools/list","jsonrpc":"2.0","id":3})
+    );
+    assert_eq!(relist["conn"], 3);
+    assert_eq!(relist["headers"], run.requests[4]["headers"]);
+    let at = |found: &dyn Fn(&Value) -> bool| run.log.iter().position(found).unwrap();
+    let notified = at(&|r| r["type"] == "event" && r["data"] == LIST_CHANGED_NOTE);
+    let listed = at(&|r| r["type"] == "request" && r["seq"] == relist["seq"]);
+    let answered = at(&|r| r["type"] == "response" && r["seq"] == call["seq"]);
+    assert!(notified < listed && listed < answered);
+
+    let announcement = expect["providerRequests"]
+        .as_str()
+        .unwrap()
+        .split_once("whose only text is '")
+        .unwrap()
+        .1
+        .split_once("'. It names")
+        .unwrap()
+        .0
+        .replace("\\n", "\n");
+    let second = &run.bodies[1];
+    assert_eq!(
+        roles(second),
+        ["user", "system", "assistant", "user", "system"]
+    );
+    assert_eq!(second["messages"][3]["content"][0]["type"], "tool_result");
+    assert_eq!(message_text(&second["messages"][4]), announcement);
+    assert!(!message_text(&second["messages"][1]).contains("mcp__peer__approve"));
+    for (key, value) in expect["result"].as_object().unwrap() {
+        assert_eq!(&run.records.last().unwrap()[key], value, "{key}");
+    }
+}
+
+#[test]
+fn declared_list_change_lists_again_during_the_call() {
+    declared_list_change(1);
+}
+
+#[test]
+fn declared_list_change_with_event_stream_answers() {
+    declared_list_change(2);
+}
+
+/// A server that declares tools.listChanged but never says its list changed gets the requests of
+/// the lifecycle replay and no other.
+#[test]
+fn declared_server_without_a_change_gets_no_new_request() {
+    let run = launch_timed(&json!({"peerArgs":["--declare-list-changed"]}));
+    run.lifecycle(false, &[]);
+    assert_eq!(
+        roles(&run.bodies[1]),
+        ["user", "system", "assistant", "user"]
     );
 }

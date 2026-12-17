@@ -630,6 +630,184 @@ fn inexact_rules() {
     assert!(!log(&run).iter().any(|l| l["msg"]["method"] == "tools/call"));
 }
 
+fn list_changed_fixture() -> Value {
+    serde_json::from_str(include_str!(
+        "../../fixtures/protocols/mcp-stdio-list-changed-print.json"
+    ))
+    .unwrap()
+}
+
+/// The tools of fixtures/protocols/mcp-stdio-list-changed-print.json's peer, before its list
+/// changed and after.
+fn probe_tools(changed: bool) -> Vec<Value> {
+    let fixture = list_changed_fixture();
+    let mut tools = vec![
+        json!({"name":"echo","description":"Echo the text back.","inputSchema":{"type":"object",
+            "properties":{"text":{"type":"string"}},"required":["text"]}}),
+        json!({"name":"fail","description":"Fail with an error.",
+            "inputSchema":{"type":"object","properties":{}}}),
+    ];
+    if changed {
+        tools.push(
+            json!({"name":"late","description":"A tool that appears after the list changed.",
+            "inputSchema":fixture["peerTranscript"]["secondList"]["lateInputSchema"]}),
+        );
+    }
+    tools
+}
+
+/// The stdio peer of fixtures/protocols/mcp-stdio-list-changed-print.json, served by this test
+/// executable when Ryuzi starts it with LIST_CHANGED_LOG naming the file of the lines it
+/// receives: after answering tools/call it says its tool list changed, as recorded, and lists
+/// `late` from then on. Run as an ordinary test, it does nothing.
+#[test]
+fn list_changed_peer() {
+    let Some(log) = std::env::var_os("LIST_CHANGED_LOG") else {
+        return;
+    };
+    let fixture = list_changed_fixture();
+    let peer = &fixture["peer"];
+    let transcript = fixture["peerTranscript"]["lines"].as_array().unwrap();
+    let recorded = |index: usize| -> Value {
+        serde_json::from_str(transcript[index]["line"].as_str().unwrap()).unwrap()
+    };
+    let mut log = fs::File::create(log).unwrap();
+    let mut out = std::io::stdout();
+    let mut lists = 0;
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        writeln!(log, "{line}").unwrap();
+        let request: Value = serde_json::from_str(&line).unwrap();
+        let id = &request["id"];
+        let replies = match request["method"].as_str().unwrap() {
+            "server/discover" => vec![json!({"jsonrpc":"2.0","id":id,
+                "error":{"code":-32601,"message":"Method not found"}})],
+            "initialize" => vec![json!({"jsonrpc":"2.0","id":id,"result":{
+                "protocolVersion":peer["protocolVersion"],"capabilities":peer["capabilities"],
+                "serverInfo":peer["serverInfo"],"instructions":peer["instructions"]}})],
+            "tools/list" => {
+                lists += 1;
+                let tools = probe_tools(lists > 1);
+                vec![json!({"jsonrpc":"2.0","id":id,"result":{"tools":tools}})]
+            }
+            "tools/call" => {
+                // The recorded answer with this call's ID, then the notification.
+                let mut answer = recorded(3);
+                answer["id"] = id.clone();
+                vec![answer, recorded(4)]
+            }
+            _ => Vec::new(),
+        };
+        for reply in replies {
+            writeln!(out, "{reply}").unwrap();
+            out.flush().unwrap();
+        }
+    }
+}
+
+/// fixtures/protocols/mcp-stdio-list-changed-print.json: the peer says its tool list changed
+/// after answering the call. Ryuzi lists the tools again at once, and the Turn's second request
+/// replays the first one's deferred-tool list with no mcp__probe__late and no added message.
+#[test]
+fn list_changed_over_stdio() {
+    let fixture = list_changed_fixture();
+    let expected = &fixture["expected"];
+    let lengths = |changed: bool| {
+        probe_tools(changed)
+            .iter()
+            .map(|tool| json!(tool["description"].as_str().unwrap().chars().count()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        json!(lengths(false)),
+        fixture["peer"]["descriptionCharacters"]
+    );
+    assert_eq!(
+        json!(lengths(true)),
+        fixture["peerTranscript"]["secondList"]["descriptionCharacters"]
+    );
+    let scripts = &fixture["provider"]["scripts"];
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let run = launch(
+        |root| {
+            json!({"probe":{"command":std::env::current_exe().unwrap(),
+                "args":["--exact","mcp::list_changed_peer","--nocapture","--quiet"],
+                "env":{"LIST_CHANGED_LOG":root.join("probe.jsonl")}}})
+        },
+        &["--allowedTools", "mcp__probe__echo"],
+        &[
+            tool_use_script(
+                &text(&scripts[0]["messageId"]),
+                &text(&scripts[0]["id"]),
+                &text(&scripts[0]["tool"]),
+                &scripts[0]["input"].to_string(),
+            ),
+            common::mock::text_script(&text(&scripts[1]["messageId"]), &text(&scripts[1]["text"])),
+        ],
+        true,
+    );
+    assert_eq!(json!(run.requests.len()), expected["providerRequests"]);
+    let (first, second) = (body(&run, 0), body(&run, 1));
+    let listing = |body: &Value| {
+        let content = &body["messages"][1]["content"];
+        content
+            .as_str()
+            .unwrap_or_else(|| content[0]["text"].as_str().unwrap())
+            .to_owned()
+    };
+    let deferred = listing(&first);
+    for marker in expected["mainRequests"]["deferredTools"]["markers"]
+        .as_array()
+        .unwrap()
+    {
+        assert!(deferred.contains(marker.as_str().unwrap()), "{deferred}");
+    }
+    assert!(deferred.contains(&format!(
+        "{}\nmcp__probe__echo\nmcp__probe__fail",
+        common::ANNOUNCEMENT
+    )));
+    assert_eq!(listing(&second), deferred);
+    assert_eq!(first["tools"], second["tools"]);
+    assert!(!second.to_string().contains("mcp__probe__late"));
+    let roles: Vec<_> = second["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["role"].as_str().unwrap())
+        .collect();
+    assert_eq!(roles, ["user", "system", "assistant", "user"]);
+    let mut sent: Value = serde_json::from_str(&run.tool_results(1)[0].to_text()).unwrap();
+    sent["content"] = json!([{"type":"text","text":sent["content"]}]);
+    assert_eq!(sent, expected["secondRequestToolResult"]);
+    fields(&lines(run.stdout()).pop().unwrap(), &expected["result"]);
+
+    // The peer received the recorded methods, but no prompts/list or resources/list: Ryuzi asks
+    // a server for its tools only. The call and the listing after the change follow the record,
+    // numbered after Ryuzi's own start-up.
+    let log = fs::read_to_string(run.dirs.harness().join("probe.jsonl")).unwrap();
+    let received: Vec<&str> = log.lines().collect();
+    let methods: Vec<_> = lines(&log)
+        .iter()
+        .map(|message| message["method"].as_str().unwrap().to_owned())
+        .collect();
+    let recorded: Vec<_> = fixture["peerTranscript"]["received"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|method| method.as_str().unwrap())
+        .filter(|method| !matches!(*method, "prompts/list" | "resources/list"))
+        .collect();
+    assert_eq!(methods, recorded);
+    let transcript = fixture["peerTranscript"]["lines"].as_array().unwrap();
+    let line = |index: usize| transcript[index]["line"].as_str().unwrap();
+    let call = line(2)
+        .replace("claudecode/toolUseId", "ryuzi/toolUseId")
+        .replace(r#""progressToken":4"#, r#""progressToken":2"#)
+        .replace(r#""id":4}"#, r#""id":2}"#);
+    assert_eq!(received[4], call);
+    assert_eq!(received[5], line(5).replace(r#""id":5}"#, r#""id":3}"#));
+}
+
 const TS_ECHO: &str = "mcp__ts__echo";
 
 /// Ryuzi's print tools with tool search off, in order.

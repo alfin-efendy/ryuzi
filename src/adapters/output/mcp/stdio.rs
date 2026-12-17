@@ -664,6 +664,10 @@ mod tests {
             discovery_peer(&mode);
             return;
         }
+        if let Some(capability) = mode.strip_prefix("list-changed:") {
+            list_changed_peer(capability == "declared");
+            return;
+        }
         io::stderr().write_all(&vec![b'x'; 256 * 1024]).unwrap();
         let mut descendant = None;
         for line in io::stdin().lines() {
@@ -846,6 +850,105 @@ mod tests {
                 _ => panic!("{method}"),
             };
             println!("{}", json!({"jsonrpc":"2.0","id":id,"result":result}));
+        }
+    }
+
+    /// The peer of fixtures/protocols/mcp-stdio-list-changed-print.json: after answering
+    /// tools/call it says its tool list changed, and lists `late` from then on. Every method it
+    /// receives goes to the file `requests`.
+    fn list_changed_peer(declared: bool) {
+        let mut log = fs::File::create("requests").unwrap();
+        let mut lists = 0;
+        for line in io::stdin().lines() {
+            let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
+            let method = request["method"].as_str().unwrap();
+            writeln!(log, "{method}").unwrap();
+            let id = &request["id"];
+            let result = match method {
+                "server/discover" => {
+                    let error = json!({"code":-32601,"message":"Method not found"});
+                    println!("{}", json!({"jsonrpc":"2.0","id":id,"error":error}));
+                    continue;
+                }
+                "initialize" => json!({"protocolVersion":"2025-11-25",
+                    "capabilities":{"tools":{"listChanged":declared}},
+                    "serverInfo":{"name":"probe","version":"1.0.0"}}),
+                "tools/list" => {
+                    lists += 1;
+                    let mut tools = vec![json!({"name":"echo","inputSchema":{}})];
+                    if lists > 1 {
+                        tools.push(json!({"name":"late","inputSchema":{}}));
+                    }
+                    json!({ "tools": tools })
+                }
+                "tools/call" => {
+                    let content = json!([{"type":"text","text":"ECHO:one"}]);
+                    println!(
+                        "{}",
+                        json!({"jsonrpc":"2.0","id":id,"result":{"content":content}})
+                    );
+                    json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"})
+                }
+                _ => continue,
+            };
+            if method == "tools/call" {
+                println!("{result}");
+            } else {
+                println!("{}", json!({"jsonrpc":"2.0","id":id,"result":result}));
+            }
+        }
+    }
+
+    fn methods(scratch: &Scratch) -> Vec<String> {
+        fs::read_to_string(scratch.0.join("requests"))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// fixtures/protocols/mcp-stdio-list-changed-print.json: the notification after the call's
+    /// answer gets tools/list at once, and the call that it followed does not take the new list
+    /// up; a later call does. A server that declared false gets no tools/list.
+    #[test]
+    fn a_list_change_after_the_answer_is_taken_up_by_the_next_call() {
+        for declared in [true, false] {
+            let scratch = Scratch::new("mcp-list-changed");
+            let capability = if declared { "declared" } else { "undeclared" };
+            let mode = format!("list-changed:{capability}");
+            let (mut peer, tools) = Peer::connect(&server(&mode), &scratch.0, None).unwrap();
+            assert_eq!(tools.len(), 1);
+            let call = || json!({"text":"one"});
+            assert_eq!(
+                peer.call_tool("echo", call(), "t1").unwrap().content,
+                [json!({"type":"text","text":"ECHO:one"})]
+            );
+            assert!(peer.relisted.is_none());
+            let mut expected = [
+                "server/discover",
+                "initialize",
+                "notifications/initialized",
+                "tools/list",
+                "tools/call",
+            ]
+            .map(str::to_owned)
+            .to_vec();
+            if declared {
+                expected.push("tools/list".into());
+                wait_for_peer(|| methods(&scratch).len() == expected.len());
+            } else {
+                thread::sleep(Duration::from_millis(300));
+            }
+            assert_eq!(methods(&scratch), expected);
+            peer.call_tool("echo", call(), "t2").unwrap();
+            let relisted = peer
+                .relisted
+                .take()
+                .map(|tools| tools.into_iter().map(|tool| tool.name).collect::<Vec<_>>());
+            assert_eq!(
+                relisted,
+                declared.then(|| vec!["echo".into(), "late".into()])
+            );
         }
     }
 
@@ -1246,6 +1349,7 @@ mod tests {
             unreachable!();
         };
         wait_for_peer(|| {
+            let protocol = super::super::lock(protocol);
             protocol.io.writer.worker.is_finished() && protocol.io.reader.is_finished()
         });
         let err = peer.call_tool("env", json!({}), "t").unwrap_err();
