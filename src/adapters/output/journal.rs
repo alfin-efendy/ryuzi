@@ -25,8 +25,8 @@ mod backups;
 use super::{files, history, process};
 use crate::application::chat::CredentialMask;
 use crate::application::session::{
-    Choice, Journal, Opened, Recorder, Refusal, Saved, SkillDecision, Store, ToolRecord, Unopened,
-    Unsaved,
+    Choice, Journal, Opened, Recorder, Refusal, Refused, Saved, SkillDecision, Store, ToolRecord,
+    Unopened, Unsaved,
 };
 use crate::application::tools::Change;
 use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
@@ -1752,6 +1752,13 @@ fn encode_tool(
     let [Content::ToolResult(result)] = blocks else {
         return;
     };
+    // Only the two members the recordings show; the rest of the record stays as it was.
+    if let ToolRecord::Refused(refused) = detail {
+        let (kind, decision) = refusal_members(refused);
+        object.insert("toolDenialKind".into(), json!(kind));
+        object.insert("permissionDecision".into(), decision);
+        return;
+    }
     object.insert("sourceToolAssistantUUID".into(), json!(assistant));
     let value = match detail {
         ToolRecord::Task { result, .. } => {
@@ -1798,9 +1805,38 @@ fn encode_tool(
             );
             json!(format!("Error: {}", result.content))
         }
-        ToolRecord::Body(_) => unreachable!(),
+        ToolRecord::Body(_) | ToolRecord::Refused(_) => unreachable!(),
     };
     object.insert("toolUseResult".into(), value);
+}
+
+/// The toolDenialKind and permissionDecision of a refused call's result, as recorded:
+/// fixtures/authorization/default-mode-workspace-removal-print.json (tw-nohook-a, -e, -f) and
+/// extensions/pretooluse-allow-reach-print.json (ha-plan) for an unanswered approval;
+/// extensions/pretooluse-allow-protected-inside-print.json, -outside-print.json and
+/// pretooluse-allow-outside-print.json (hc-out-p) for the safety check;
+/// extensions/user-tool-hook-inputs-and-matchers-print.json (hk-pre-block, hk-pre-json-deny) for a
+/// hook's block; pretooluse-allow-reach-print.json (ha-two-hooks-b) for a hook's ask.
+fn refusal_members(refused: Refused) -> (&'static str, Value) {
+    match refused {
+        Refused::Unanswered => (
+            "user-rejected",
+            json!({"decision":"reject","source":"config","reasonCode":"unknown"}),
+        ),
+        Refused::SafetyCheck => (
+            "user-rejected",
+            json!({"decision":"reject","source":"config","reasonCode":"safetyCheck"}),
+        ),
+        Refused::HookBlocked => (
+            "permission-rule",
+            json!({"decision":"reject","source":"hook","reasonType":"hook",
+                "reasonCode":"hook:PreToolUse"}),
+        ),
+        Refused::HookAsked => (
+            "user-rejected",
+            json!({"decision":"reject","source":"config","reasonCode":"hook:PreToolUse"}),
+        ),
+    }
 }
 
 // ADR 0041, plan-dialog-no-auto-outcomes-120x40.json expected.transcript.
@@ -3397,5 +3433,124 @@ mod tests {
         assert_eq!(find(data, "s1"), Some(path(data, workspace, "s1")));
         assert_eq!(find(data, "s9"), None);
         assert_eq!(session_of(&path(data, workspace, "s1")), "s1");
+    }
+
+    /// A refused call's decision members (session::Refused) are additions to its result's
+    /// record and nothing else: the line is the plain line plus toolDenialKind and
+    /// permissionDecision. A Session with them reopens, resumes, rewinds and forks as the same
+    /// Session written before them, which still opens unchanged.
+    #[test]
+    fn refusal_members_keep_a_session_readable() {
+        let kinds = [
+            Refused::Unanswered,
+            Refused::SafetyCheck,
+            Refused::HookBlocked,
+            Refused::HookAsked,
+        ];
+        let scratch = Scratch::new("refusal-members");
+        let store = mode_store(&scratch);
+        let submit = |text: &str| Record::Prompt {
+            message: Message::User(text.into()),
+            model: "p::m".into(),
+        };
+        let write = |id: &str, members: bool| {
+            let mut journal = store.create(id);
+            for (turn, text) in ["First.", "Second."].into_iter().enumerate() {
+                journal.append(&submit(text)).unwrap();
+                for (i, &kind) in kinds.iter().enumerate() {
+                    let call = format!("t{turn}{i}");
+                    let tool = Content::ToolUse(ToolUse {
+                        id: call.clone(),
+                        name: "Bash".into(),
+                        input: Map::new(),
+                    });
+                    journal
+                        .append(&Record::Message(Message::AssistantBlocks(vec![tool])))
+                        .unwrap();
+                    let refused = ToolResult::not_run(&call, "Refused.");
+                    let result =
+                        Record::Message(Message::UserBlocks(vec![Content::ToolResult(refused)]));
+                    match members {
+                        true => journal.append_tool(&result, ToolRecord::Refused(kind)),
+                        false => journal.append(&result),
+                    }
+                    .unwrap();
+                }
+                let done = Message::Assistant("Done.".into());
+                journal.append(&Record::Message(done)).unwrap();
+            }
+            store.find(id).unwrap()
+        };
+        let with = write("with", true);
+        let before = write("before", false);
+        let result_lines = |saved: &Saved| -> Vec<String> {
+            let text = fs::read_to_string(&saved.location).unwrap();
+            text.lines()
+                .filter(|line| line.contains(r#""type":"tool_result""#))
+                .map(str::to_owned)
+                .collect()
+        };
+        let (new, old) = (result_lines(&with), result_lines(&before));
+        assert_eq!((new.len(), old.len()), (2 * kinds.len(), 2 * kinds.len()));
+        for ((new, old), &kind) in new.iter().zip(&old).zip(kinds.iter().cycle()) {
+            let mut object = checked_object(new.as_bytes()).unwrap();
+            let plain = checked_object(old.as_bytes()).unwrap();
+            assert!(!plain.contains_key("toolDenialKind"));
+            assert!(!plain.contains_key("permissionDecision"));
+            let (denial, decision) = refusal_members(kind);
+            assert_eq!(object.shift_remove("toolDenialKind"), Some(json!(denial)));
+            assert_eq!(object.shift_remove("permissionDecision"), Some(decision));
+            // Byte for byte the plain line once that line's own identity is put in.
+            for key in ["uuid", "parentUuid", "sessionId", "timestamp"] {
+                object.insert(key.into(), plain[key].clone());
+            }
+            assert_eq!(&with_checksum(object), old);
+        }
+        let read = |saved: &Saved| {
+            let (journal, reopened) = store.open(saved).unwrap();
+            drop(journal);
+            (reopened.records, reopened.history, reopened.repairs)
+        };
+        assert_eq!(read(&with), read(&before));
+        let refused = |records: &[Record]| {
+            let result = |r: &&Record| {
+                matches!(r, Record::Message(Message::UserBlocks(b))
+                    if matches!(b.as_slice(), [Content::ToolResult(_)]))
+            };
+            records.iter().filter(result).count()
+        };
+        assert_eq!(refused(&read(&with).0), 2 * kinds.len());
+        // Rewind to the first prompt, then resume with another.
+        let rewound = [&with, &before].map(|saved| {
+            let (mut journal, _) = store.open(saved).unwrap();
+            let kept = journal.rewind(1).unwrap();
+            journal.append(&submit("Again.")).unwrap();
+            (kept.records, kept.history)
+        });
+        assert_eq!(rewound[0], rewound[1]);
+        assert_eq!(refused(&rewound[0].0), kinds.len());
+        assert_eq!(read(&with), read(&before));
+        let (records, _, _) = read(&with);
+        assert_eq!(records.last(), Some(&submit("Again.")));
+        // A fork copies the members with the records and reads as the plain fork.
+        let fork = |saved: &Saved, id: &str| {
+            let mut child = store.fork(saved, id, true).unwrap();
+            let reopened = child.reopened.clone();
+            child.recorder.command("/help", &[]).unwrap();
+            drop(child);
+            (reopened.records, reopened.history)
+        };
+        assert_eq!(fork(&with, "with-fork"), fork(&before, "before-fork"));
+        let with_fork = store.find("with-fork").unwrap();
+        let before_fork = store.find("before-fork").unwrap();
+        assert_eq!(read(&with_fork), read(&before_fork));
+        let copied = result_lines(&with_fork);
+        assert!(!copied.is_empty());
+        assert!(copied
+            .iter()
+            .all(|line| line.contains(r#""toolDenialKind""#)));
+        assert!(result_lines(&before_fork)
+            .iter()
+            .all(|line| !line.contains(r#""toolDenialKind""#)));
     }
 }

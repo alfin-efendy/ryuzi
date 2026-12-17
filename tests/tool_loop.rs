@@ -1648,29 +1648,38 @@ fn workspace_removal(name: &str) {
         None => assert!(stdin.is_err(), "{name}: no hook runs"),
     }
 
-    if dangerous {
+    // The journal's decision members of a refusal as recorded: the dangerous removal's
+    // (tw-nohook-b, -c, -d, tw-hook-b, -c, -d) and the unanswered path's (tw-nohook-a, -e, -f).
+    // tw-hook-e is Ryuzi's own bound on a hook's allow, which no recording shows refused: its
+    // record keeps neither member.
+    let journal = &expect["journal"][0];
+    let recorded = journal["toolDenialKind"].as_array().unwrap();
+    if listed {
         let config = run.dirs.dir("config");
-        let journal = run
+        let file = run
             .dirs
             .entries("config")
             .into_iter()
             .find(|path| path.ends_with(".jsonl"))
             .unwrap();
-        let record = fs::read_to_string(config.join(journal))
+        let record = fs::read_to_string(config.join(file))
             .unwrap()
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .find(|record| record["message"]["content"][0]["tool_use_id"] == id.as_str())
             .unwrap();
-        let journal = &expect["journal"][0];
-        assert_eq!(
-            record["permissionDecision"], journal["permissionDecision"][0],
-            "{name}"
-        );
-        assert_eq!(
-            record["toolDenialKind"], journal["toolDenialKind"][0],
-            "{name}"
-        );
+        if recorded.is_empty() {
+            assert_eq!(name, "tw-hook-e");
+            assert_eq!(record.get("permissionDecision"), None, "{name}");
+            assert_eq!(record.get("toolDenialKind"), None, "{name}");
+        } else {
+            assert!(dangerous || name.starts_with("tw-nohook-"), "{name}");
+            assert_eq!(
+                record["permissionDecision"], journal["permissionDecision"][0],
+                "{name}"
+            );
+            assert_eq!(record["toolDenialKind"], recorded[0], "{name}");
+        }
     }
 
     for (key, want) in expect["filesAfterExit"].as_object().unwrap() {

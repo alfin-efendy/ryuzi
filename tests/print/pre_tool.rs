@@ -16,6 +16,12 @@ const RULES: &str =
     include_str!("../../fixtures/extensions/pretooluse-decision-vs-deny-and-ask-rules-print.json");
 pub(super) const TOOL_HOOKS: &str =
     include_str!("../../fixtures/extensions/tool-use-hooks-print.json");
+const REACH: &str = include_str!("../../fixtures/extensions/pretooluse-allow-reach-print.json");
+const OUTSIDE: &str = include_str!("../../fixtures/extensions/pretooluse-allow-outside-print.json");
+const PROTECTED_INSIDE: &str =
+    include_str!("../../fixtures/extensions/pretooluse-allow-protected-inside-print.json");
+const PROTECTED_OUTSIDE: &str =
+    include_str!("../../fixtures/extensions/pretooluse-allow-protected-outside-print.json");
 
 pub(super) fn mkdir() -> Value {
     json!({"command":"mkdir marker","description":"Create a marker directory"})
@@ -502,6 +508,32 @@ fn hk(index: usize) {
     }
     assert!(!dirs.workspace.join("miss").exists());
     assert!(!replay.bodies[1].to_string().contains("ALLOW_IOTA"));
+    let members = decision_members(&dirs, &replay, id);
+    match index {
+        // Recorded as user-rejected with reasonCode unknown, for the comparator's redirection
+        // inside the Workspace; Ryuzi asks about the command, a cause no recording gives a
+        // decision for, so the record stays plain.
+        0 => assert_eq!(members, (Value::Null, Value::Null)),
+        1 => assert_eq!(
+            members,
+            (
+                exp["journal"]["toolDenialKind"].clone(),
+                exp["journal"]["permissionDecision"].clone()
+            )
+        ),
+        // The recording states the decision in words: pretooluse-hook-bounds-and-json-print.json
+        // $.cases[6]'s {decision reject, source hook, reason_type hook}, with reasonType for
+        // reason_type and reasonCode "hook:PreToolUse" added.
+        2 => assert_eq!(
+            members,
+            (
+                exp["journal"]["toolDenialKind"].clone(),
+                json!({"decision":"reject","source":"hook","reasonType":"hook",
+                    "reasonCode":"hook:PreToolUse"})
+            )
+        ),
+        _ => {}
+    }
 }
 
 #[test]
@@ -1599,12 +1631,16 @@ fn hook_crossing_link_refusal() {
         link.display(),
         target.display()
     );
-    hb_replay(
+    let replay = hb_replay(
         &dirs,
         &[("Bash", ID, json!({"command":"touch hc_link.txt"}))],
         &[],
         &[(json!(text), json!(true))],
         None,
+    );
+    assert_eq!(
+        decision_members(&dirs, &replay, ID),
+        recorded_members(OUTSIDE, "hc-out-p")
     );
 }
 
@@ -1707,7 +1743,7 @@ fn ha_replay(
     answers: &[Value],
     text: &str,
     error: Value,
-) {
+) -> Replay {
     let (name, id, input) = call;
     let settings = ha_settings(dirs, name, answers);
     let replay = execute(dirs, &settings, &[(name, id, input.clone())], flags, "json");
@@ -1739,6 +1775,49 @@ fn ha_replay(
         replay.tool().get("is_error"),
         (!error.is_null()).then_some(&error)
     );
+    replay
+}
+
+/// The journal's toolDenialKind and permissionDecision on the result of call `id`, null where
+/// the record has none.
+fn decision_members(dirs: &FreshDirs, replay: &Replay, id: &str) -> (Value, Value) {
+    let session = replay.result()["session_id"].as_str().unwrap();
+    let file = dirs
+        .entries("config")
+        .into_iter()
+        .find(|p| p.ends_with(&format!("{session}.jsonl")))
+        .unwrap();
+    let record = fs::read_to_string(dirs.dir("config").join(file))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|record| record["message"]["content"][0]["tool_use_id"] == id)
+        .unwrap();
+    (
+        record["toolDenialKind"].clone(),
+        record["permissionDecision"].clone(),
+    )
+}
+
+/// The two members as `fixture`'s case `name` records them in expect.journal, written whole or
+/// as one-item lists.
+fn recorded_members(fixture: &str, name: &str) -> (Value, Value) {
+    let fixture: Value = serde_json::from_str(fixture).unwrap();
+    let case = fixture["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == name)
+        .unwrap();
+    let journal = match &case["expect"]["journal"] {
+        Value::Array(entries) => entries[0].clone(),
+        journal => journal.clone(),
+    };
+    let member = |key: &str| match &journal[key] {
+        Value::Array(values) => values[0].clone(),
+        value => value.clone(),
+    };
+    (member("toolDenialKind"), member("permissionDecision"))
 }
 
 // ha-dontask, measurement n98, evidence 70aa0bac
@@ -1781,7 +1860,7 @@ fn ha_plan() {
     let dirs = FreshDirs::new();
     let path = dirs.workspace.join("ha_marker");
     let text = format!("mkdir in '{}' needs approval. The path is inside the working directories for this session ('{}'), and Ryuzi asks before a shell command creates, changes or removes files there.", path.display(), dirs.workspace.display());
-    ha_replay(
+    let replay = ha_replay(
         &dirs,
         ("Bash", "tu_ha_plan", json!({"command":"mkdir ha_marker"})),
         &["--permission-mode", "plan"],
@@ -1790,6 +1869,10 @@ fn ha_plan() {
         json!(true),
     );
     assert!(!path.exists());
+    assert_eq!(
+        decision_members(&dirs, &replay, "tu_ha_plan"),
+        recorded_members(REACH, "ha-plan")
+    );
 }
 
 fn ha_protected(dirs: &FreshDirs, path: &std::path::Path, call: (&str, &str, Value)) {
@@ -1798,8 +1881,16 @@ fn ha_protected(dirs: &FreshDirs, path: &std::path::Path, call: (&str, &str, Val
         "Ryuzi requested permissions to write to {}, but you haven't granted it yet.",
         path.display()
     );
-    ha_replay(dirs, call, &[], &[ha_allow()], &text, json!(true));
+    let id = call.1;
+    let replay = ha_replay(dirs, call, &[], &[ha_allow()], &text, json!(true));
     assert!(!path.exists());
+    // A settings path is recorded with circuitBreaker claudeSettingsFile here and without it
+    // for hb-protected-inside-g; Ryuzi's cause does not tell them apart, so the record stays
+    // plain.
+    assert_eq!(
+        decision_members(dirs, &replay, id),
+        (Value::Null, Value::Null)
+    );
 }
 
 // ha-protected-a, measurement n98, evidence 70aa0bac
@@ -1919,7 +2010,7 @@ fn ha_two_hooks_a() {
 fn ha_two_hooks_b() {
     let dirs = FreshDirs::new();
     let ask = json!({"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"HA_ASK"});
-    ha_replay(
+    let replay = ha_replay(
         &dirs,
         ("Bash", "tu_ha_two_b", json!({"command":"mkdir ha_marker"})),
         &[],
@@ -1928,6 +2019,10 @@ fn ha_two_hooks_b() {
         json!(true),
     );
     assert!(!dirs.workspace.join("ha_marker").exists());
+    assert_eq!(
+        decision_members(&dirs, &replay, "tu_ha_two_b"),
+        recorded_members(REACH, "ha-two-hooks-b")
+    );
 }
 
 fn hb_dirs() -> (FreshDirs, std::path::PathBuf) {
@@ -1943,7 +2038,7 @@ fn hb_replay(
     flags: &[&str],
     expected: &[(Value, Value)],
     written: Option<(&std::path::Path, &str)>,
-) {
+) -> Replay {
     let mut allow = ha_allow();
     allow["permissionDecisionReason"] = json!("HB_ALLOW");
     let replay = execute(
@@ -1983,6 +2078,7 @@ fn hb_replay(
         (results, &replay.result()["permission_denials"]),
         (expected, &json!(denials))
     );
+    replay
 }
 
 fn hb_bash(dirs: &FreshDirs, id: &str, command: String, text: &str) {
@@ -2360,9 +2456,23 @@ fn hb_protected(id: &str, relative: &str, outside: bool, outcome: ProtectedResul
         Created => (format!("File created successfully at: {shown} (file state is current in your context — no need to Read it back)"),Value::Null),
     };
     let written = (outcome == Created).then_some((path.as_path(), "x"));
-    hb_replay(&dirs, &[call], &[], &[(json!(text), error)], written);
+    let replay = hb_replay(&dirs, &[call], &[], &[(json!(text), error)], written);
     if outcome != Created {
         assert!(!path.exists());
+    }
+    // A sensitive path is the safety check as recorded. A settings path is recorded with
+    // circuitBreaker claudeSettingsFile (h, outside-a) and without it (g), which Ryuzi's cause
+    // does not tell apart, so its record stays plain, as does a file that was written.
+    let members = decision_members(&dirs, &replay, id);
+    if outcome == Sensitive {
+        let (fixture, place) = match outside {
+            true => (PROTECTED_OUTSIDE, "outside"),
+            false => (PROTECTED_INSIDE, "inside"),
+        };
+        let name = format!("hb-protected-{place}-{}", &id[id.len() - 1..]);
+        assert_eq!(members, recorded_members(fixture, &name));
+    } else {
+        assert_eq!(members, (Value::Null, Value::Null));
     }
 }
 

@@ -37,8 +37,26 @@ pub enum ToolRecord<'a> {
     Denied,
     /// A refused removal of the working directory or one of its ancestors.
     DangerousRemoval,
+    /// A call refused for a cause the journal records with the result.
+    Refused(Refused),
     /// A TaskStop result as the journal keeps it: the stopped command's object or the error.
     Stop(serde_json::Value),
+}
+
+/// Why a call was refused, where a recording shows how the journal keeps it. Every other
+/// refusal keeps its plain record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// A command that changes files in the working directories, or reaches outside them,
+    /// needed approval and nobody could be asked.
+    Unanswered,
+    /// A hook's allow could not settle a sensitive path or a link that leaves the working
+    /// directories.
+    SafetyCheck,
+    /// A PreToolUse hook blocked or denied the call.
+    HookBlocked,
+    /// A PreToolUse hook asked and nobody could be asked.
+    HookAsked,
 }
 
 /// A Session's journal, behind a port: only its current owner appends.

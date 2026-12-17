@@ -1388,6 +1388,9 @@ pub struct Actions<E: Effects> {
     skill_body: Option<String>,
     /// The last check refused a dangerous removal, which the journal records as a safety check.
     dangerous_removal: bool,
+    /// The last check refused a hook's allow for a sensitive path or a link that leaves the
+    /// working directories, which the journal records as a safety check.
+    safety_check: bool,
     effects: E,
     read: Reads,
     proposed: Option<(String, Change)>,
@@ -1572,6 +1575,7 @@ impl<E: Effects> Actions<E> {
             find_skills: None,
             skill_body: None,
             dangerous_removal: false,
+            safety_check: false,
             read: Reads::default(),
             proposed: None,
             attachments: None,
@@ -2510,6 +2514,7 @@ impl<E: Effects> Actions<E> {
     ) -> Check {
         self.skill_body = None;
         self.dangerous_removal = false;
+        self.safety_check = false;
         let name = call.name.as_str();
         let absent = matches!(&judged.agents, agent::Scope::Child(names) if !names.contains(&name));
         if absent || !self.available_in(name, &judged, model) {
@@ -2839,6 +2844,12 @@ impl<E: Effects> Actions<E> {
                 ) | Decision::Deny(Denial::DontAsk)
             )
         {
+            // A settings path (HookBlock::Write) is recorded with two different decisions,
+            // which this cause does not tell apart; it keeps its plain record.
+            self.safety_check = matches!(
+                blocked,
+                Some(permission::HookBlock::Sensitive(_) | permission::HookBlock::Symlink { .. })
+            );
             let text = match blocked {
                 Some(permission::HookBlock::Write(path)) => {
                     Some(unanswered_text(name, &Ask::Edit(path)))
@@ -4150,7 +4161,7 @@ pub fn run_with_hooks<E: Effects>(
     record: &mut RecordMessage<'_>,
     before: &mut BeforeTool<'_>,
 ) -> Result<Turn, TurnError> {
-    use super::session::{SkillDecision, ToolRecord};
+    use super::session::{Refused, SkillDecision, ToolRecord};
     use crate::domain::journal::PlanDecision;
     let mut record = |message: &Message, change: Option<RecordDetail<'_>>| {
         record(message, change)
@@ -4314,6 +4325,7 @@ pub fn run_with_hooks<E: Effects>(
             let mut meta = Meta::Ordinary;
             // A call that ended before its check was read leaves no mark for the next one.
             actions.dangerous_removal = false;
+            actions.safety_check = false;
             let mut initial = verdict.as_ref().map(|verdict| {
                 let (decision, details) =
                     hooks::decide(call, Some(verdict), child, |call, allow| {
@@ -4335,6 +4347,7 @@ pub fn run_with_hooks<E: Effects>(
                 });
                 let skill_body = actions.skill_body.take();
                 let dangerous_removal = std::mem::take(&mut actions.dangerous_removal);
+                let safety_check = std::mem::take(&mut actions.safety_check);
                 if revision != actions.judged().mode_revision
                     && !matches!(verdict, Some(Verdict::Block(_) | Verdict::Ask(_)))
                 {
@@ -4376,9 +4389,13 @@ pub fn run_with_hooks<E: Effects>(
                                 break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                             }
                         }
-                        if dangerous_removal {
-                            tool_record = Some(ToolRecord::DangerousRemoval);
-                        }
+                        tool_record = match meta {
+                            _ if dangerous_removal => Some(ToolRecord::DangerousRemoval),
+                            _ if safety_check => Some(ToolRecord::Refused(Refused::SafetyCheck)),
+                            Meta::Blocked => Some(ToolRecord::Refused(Refused::HookBlocked)),
+                            Meta::Asked => Some(ToolRecord::Refused(Refused::HookAsked)),
+                            _ => None,
+                        };
                         break (result, report);
                     }
                     Check::ModeDenied(result) => break (result, Report::Denied),
@@ -4454,6 +4471,13 @@ pub fn run_with_hooks<E: Effects>(
                                 ) if matches!(meta, Meta::Unanswered) => &Ask::Rule,
                                 (_, ask) => ask,
                             };
+                            // Only a path's approval without a hook's word is recorded; the
+                            // other unanswered questions keep their plain record.
+                            if matches!(verdict, None | Some(Verdict::Pass))
+                                && matches!(ask, Ask::ShellPath { .. } | Ask::ShellOutside { .. })
+                            {
+                                tool_record = Some(ToolRecord::Refused(Refused::Unanswered));
+                            }
                             break (
                                 ToolResult::not_run(&call.id, unanswered_text(&call.name, ask)),
                                 Report::Denied,
@@ -4789,6 +4813,7 @@ mod tests {
             &mut |message, _| record(message),
         )
     }
+    use crate::application::session::{Refused, ToolRecord};
     use crate::domain::action::Outcome;
     use crate::domain::permission::{Launch, SourceSettings};
     use crate::domain::turn::{Timeline, Usage};
@@ -5656,6 +5681,116 @@ mod tests {
         let (_, _, report, meta) = hook_bash(policy, "mkdir marker", Verdict::Pass);
         assert_eq!(report, Report::Denied);
         assert!(matches!(meta, Meta::Ordinary));
+    }
+
+    /// What the loop hands the journal with one Bash call's result: the recorded cause of its
+    /// refusal, or `None` for the plain record, and the question nobody could answer, if any.
+    fn journaled(
+        policy: Policy,
+        command: &str,
+        verdict: Option<Verdict>,
+    ) -> (Report, Option<Refused>, Option<Ask>) {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(policy, places(), &mut memory);
+        let mut replies = [
+            reply(vec![Content::ToolUse(hook_command(command))], "tool_use"),
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+        ]
+        .into_iter();
+        let mut verdict = verdict;
+        let (mut asked, mut answered, mut recorded) = (None, None, Vec::new());
+        run_with_hooks(
+            &mut actions,
+            &[],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, inquiry| {
+                if let Inquiry::Permission(question) = inquiry {
+                    asked = Some(question.ask.clone());
+                }
+                Answer::Unanswerable
+            },
+            &mut |step, _| {
+                if let Step::Answered(_, _, report) = step {
+                    answered = Some(report.clone());
+                }
+            },
+            &Cancel::default(),
+            &mut |message, detail| {
+                if let Message::UserBlocks(blocks) = message {
+                    if matches!(blocks.first(), Some(Content::ToolResult(_))) {
+                        recorded.push(match detail {
+                            Some(RecordDetail::Tool(ToolRecord::Refused(refused))) => Some(refused),
+                            Some(RecordDetail::Report(_)) => None,
+                            _ => panic!("another record for {command}"),
+                        });
+                    }
+                }
+                Ok(())
+            },
+            &mut |_, _, _| {
+                let before = Some(verdict.take()?);
+                Some(hooks::ToolHooks {
+                    before,
+                    ..Default::default()
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(recorded.len(), 1, "{command}");
+        (answered.unwrap(), recorded[0], asked)
+    }
+
+    /// The journal's decision members come from the cause the loop refused the call for, and
+    /// only for the refusals a recording shows (session::Refused). The others are handed to the
+    /// journal as before, as a plain report.
+    #[test]
+    fn refusals_the_journal_records() {
+        let path = |ask: &Option<Ask>| matches!(ask, Some(Ask::ShellPath { .. }));
+        // bash-no-hook-baseline-print.json hc-nohook-f, subagent-bash-permissions-print.json pm-base.
+        let refused_for = |refused| (Report::Denied, Some(refused));
+        let (report, refused, ask) = journaled(Policy::default(), "mkdir marker", None);
+        assert_eq!((report, refused), refused_for(Refused::Unanswered));
+        assert!(path(&ask), "{ask:?}");
+        // pretooluse-allow-reach-print.json ha-plan: plan mode sets the hook's allow aside.
+        let mut plan = Policy::default();
+        plan.mode = Mode::Plan;
+        let allow = Some(Verdict::Allow(None));
+        let (report, refused, ask) = journaled(plan, "mkdir marker", allow);
+        assert_eq!((report, refused), refused_for(Refused::Unanswered));
+        assert!(path(&ask), "{ask:?}");
+        // user-tool-hook-inputs-and-matchers-print.json hk-pre-block and hk-pre-json-deny.
+        let block = Some(Verdict::Block("PRE_BLOCK_GAMMA".into()));
+        let (report, refused, ask) = journaled(Policy::default(), "echo one", block);
+        assert_eq!((report, refused), refused_for(Refused::HookBlocked));
+        assert_eq!(ask, None);
+        // pretooluse-allow-reach-print.json ha-two-hooks-b.
+        let hook_ask = Some(Verdict::Ask("HA_ASK".into()));
+        let (report, refused, ask) = journaled(Policy::default(), "mkdir marker", hook_ask);
+        assert_eq!((report, refused), refused_for(Refused::HookAsked));
+        assert_eq!(ask, None);
+        // Kinds no recording shows keep the plain record: dontAsk, a deny rule, and a command
+        // no rule allows (hk-pre-allow's redirection, which Ryuzi asks about as a command).
+        let mut dont_ask = Policy::default();
+        dont_ask.mode = Mode::DontAsk;
+        let mut deny = Policy::default();
+        deny.add(
+            permission::Kind::Deny,
+            Rule::parse("Bash(mkdir *)").unwrap(),
+            Source::User,
+        );
+        for (policy, command, verdict) in [
+            (dont_ask, "mkdir marker", None),
+            (deny, "mkdir marker", None),
+            (
+                Policy::default(),
+                "echo one > pre_allow_marker.txt",
+                Some(Verdict::Pass),
+            ),
+        ] {
+            let (report, refused, ask) = journaled(policy, command, verdict);
+            assert_eq!((report, refused), (Report::Denied, None), "{command}");
+            assert!(!path(&ask), "{command}: {ask:?}");
+        }
     }
 
     #[test]
