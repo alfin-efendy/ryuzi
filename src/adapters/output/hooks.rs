@@ -81,10 +81,22 @@ impl Matcher {
             });
         }
         match Parser::new().parse(text) {
-            Err(error) => match error.kind() {
-                ErrorKind::UnsupportedLookAround | ErrorKind::UnsupportedBackreference => None,
-                _ => Some(Self::Nothing),
-            },
+            Err(error) => {
+                let (before, rest) = text.split_at(error.span().start.offset);
+                let untestable = match error.kind() {
+                    ErrorKind::UnsupportedLookAround | ErrorKind::UnsupportedBackreference => true,
+                    // A back-reference by name, which the library takes for an unknown escape.
+                    ErrorKind::EscapeUnrecognized => rest.starts_with(r"\k<"),
+                    _ => false,
+                };
+                // The first fault decides: the comparator compiles nothing after a group it
+                // refuses, so such a text is not valid and nothing is told.
+                if untestable && !refused_before(before) {
+                    None
+                } else {
+                    Some(Self::Nothing)
+                }
+            }
             Ok(tree) if comparator_refuses(&tree) => Some(Self::Nothing),
             Ok(_) => Some(regex::Regex::new(text).map_or(Self::Nothing, Self::Pattern)),
         }
@@ -125,6 +137,32 @@ fn comparator_refuses(tree: &regex_syntax::ast::Ast) -> bool {
         Ast::Concat(concat) => concat.asts.iter().any(comparator_refuses),
         _ => false,
     }
+}
+
+/// The same question as `comparator_refuses` for the part of an expression before a refusal
+/// of the regex library, which has no syntax tree. Classes are read as the comparator's engine
+/// reads them: a `[` inside a class opens nothing.
+fn refused_before(before: &str) -> bool {
+    let bytes = before.as_bytes();
+    let (mut at, mut in_class) = (0, false);
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => at += 1,
+            b'[' => in_class = true,
+            b']' => in_class = false,
+            b'(' if !in_class && bytes.get(at + 1) == Some(&b'?') => {
+                let group = &before[at + 2..];
+                let after_flags =
+                    group.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '-');
+                if group.starts_with('P') || after_flags.starts_with(')') {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    false
 }
 
 #[derive(Clone)]
@@ -1648,6 +1686,51 @@ mod tests {
             ["(?<=B)ash", "^(?!Bash)", r"(B)ash\1?"]
                 .map(|matcher| ("PreToolUse", matcher.to_owned()))
         );
+    }
+
+    #[test]
+    fn tool_matcher_refusals_inside_an_expression() {
+        // Not measured on the comparator: decided from its expression language. A flag group
+        // without a colon or a group named with `(?P<` makes the whole text not valid wherever
+        // it stands, and before look-around or a back-reference it is the first fault.
+        const TOOLS: [&str; 3] = ["Bash", "Read", "Glob"];
+        let rows: [(&str, &[&str], bool); 17] = [
+            ("Bash|(?i)read", &[], false),
+            ("((?i)bash)", &[], false),
+            ("(?:(?P<n>B))+ash", &[], false),
+            ("(?:(?i)b)*Bash", &[], false),
+            ("Bash|(?i:read)", &["Bash", "Read"], false),
+            ("((?i:bash))", &["Bash"], false),
+            ("(?:(?<n>B))+ash", &["Bash"], false),
+            ("(?i)bash(?=x)", &[], false),
+            (r"(?P<n>B)ash\1", &[], false),
+            ("(B(?i)a)sh(?<!x)", &[], false),
+            (r"(?P<n>B)ash\k<n>", &[], false),
+            ("[a[b](?i)]ash(?=x)", &[], false),
+            ("(?i:b)ash(?=x)", &[], true),
+            (r"(?<n>B)ash\1", &[], true),
+            ("[(?i)]ash(?=x)", &[], true),
+            (r"\(?i\)(?=x)", &[], true),
+            // A back-reference by name: the comparator runs it, the regex library cannot.
+            (r"(?<t>B)ash\k<t>?", &[], true),
+        ];
+        for (matcher, expected, told) in rows {
+            let commands = tool_group("PreToolUse", Some(json!(matcher)));
+            let fitted: Vec<_> = TOOLS
+                .into_iter()
+                .filter(|tool| commands.pre.iter().any(|h| h.matches(tool)))
+                .collect();
+            assert_eq!(fitted, expected, "{matcher:?}");
+            let reported = told.then(|| ("PreToolUse", matcher.to_owned()));
+            assert_eq!(commands.invalid, Vec::from_iter(reported), "{matcher:?}");
+        }
+        // Another escape the regex library does not know stays a text that is not valid.
+        assert!(tool_group("PreToolUse", Some(json!(r"Bash\k")))
+            .invalid
+            .is_empty());
+        assert!(tool_group("PreToolUse", Some(json!(r"Bash\q<t>")))
+            .invalid
+            .is_empty());
     }
 
     #[test]
