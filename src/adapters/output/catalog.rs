@@ -12,11 +12,13 @@ use super::anthropic::identity as claude;
 use super::credentials::{Protect, Protected};
 use super::http::{self, Endpoint, Response};
 use super::openai::identity as openai;
+use super::opencode::identity as opencode;
 use super::sse::read_events;
 use crate::application::chat::{Credential, CredentialStore};
 use crate::application::retry::Interrupt;
 use crate::domain::model::ModelRef;
 use crate::domain::turn::{ModelLimits, TurnError};
+#[cfg(test)]
 use crate::identity::USER_AGENT;
 
 const PROMPT: &str = "Reply with OK.";
@@ -518,7 +520,7 @@ impl Provider {
         match self {
             Self::Anthropic => ("ANTHROPIC_BASE_URL", claude::DEFAULT_BASE_URL),
             Self::OpenAi => ("OPENAI_BASE_URL", openai::DEFAULT_BASE_URL),
-            Self::Zen => ("", "https://opencode.ai/zen/v1"),
+            Self::Zen => ("", opencode::ZEN_BASE),
             Self::Antigravity => ("", super::antigravity::identity::BASE_URL),
         }
     }
@@ -557,7 +559,7 @@ impl Provider {
             if label.is_some() {
                 return Err("OpenCode Free uses public access.".into());
             }
-            return Ok(Credential::api_key("public"));
+            return Ok(Credential::api_key(opencode::PUBLIC_KEY));
         }
         if let Some(label) = label {
             return store.named(self.id(), label).map_err(|error| error.0);
@@ -887,7 +889,7 @@ fn report(
 pub fn free_models() -> Result<Vec<(String, String)>, String> {
     let provider = Provider::Zen;
     let endpoint = provider.endpoint(&env_value)?;
-    let credential = Credential::api_key("public");
+    let credential = Credential::api_key(opencode::PUBLIC_KEY);
     let models = Client::new(provider, &endpoint, &credential)?.models()?;
     Ok(models
         .into_iter()
@@ -899,6 +901,13 @@ pub fn free_models() -> Result<Vec<(String, String)>, String> {
 struct Listing {
     models: BTreeMap<String, Format>,
     effort: BTreeMap<String, Levels>,
+}
+
+#[cfg(test)]
+pub(super) fn exercise_zen(endpoint: &Endpoint, args: &[&str]) {
+    let key = Credential::api_key(opencode::PUBLIC_KEY);
+    let client = Client::new(Provider::Zen, endpoint, &key).unwrap();
+    client.run(options(args).unwrap().0).unwrap();
 }
 
 #[cfg(test)]
@@ -978,17 +987,7 @@ impl<'a> Client<'a> {
                 self.account.as_deref(),
             );
         }
-        let accept = if stream {
-            "text/event-stream"
-        } else {
-            "application/json"
-        };
-        vec![
-            ("Accept", accept),
-            ("Content-Type", "application/json"),
-            ("Authorization", &self.auth),
-            ("User-Agent", USER_AGENT),
-        ]
+        opencode::catalog_headers(&self.auth, stream)
     }
 
     fn run(&self, operation: Operation<'_>) -> Result<String, String> {
@@ -1324,8 +1323,8 @@ fn zen_format(row: &Value) -> Option<Format> {
             let (name, metadata) = entries.iter().next()?;
             let format = declared_format(&Value::String(name.clone()))?;
             let expected = match format {
-                Format::Chat | Format::Responses => "https://opencode.ai/inference/openai/v1",
-                Format::Messages => "https://opencode.ai/inference/anthropic/v1",
+                Format::Chat | Format::Responses => opencode::DECLARED_OPENAI_BASE,
+                Format::Messages => opencode::DECLARED_ANTHROPIC_BASE,
             };
             if metadata["base_url"] != expected {
                 return None;

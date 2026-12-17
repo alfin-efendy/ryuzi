@@ -190,18 +190,15 @@ impl OpenAi {
         let body = request_body(request, follow_up, streaming, effort);
         let authorization = identity::authorization(api_key);
         let headers = if let Some(session) = self.free_session.as_deref() {
-            vec![
+            let [agent, rest @ ..] = super::opencode::identity::free_headers(session);
+            let mut headers = vec![
                 ("Accept", "application/json"),
                 ("Content-Type", "application/json"),
-                ("User-Agent", super::opencode::FREE_USER_AGENT),
+                agent,
                 ("Authorization", authorization.as_str()),
-                ("x-opencode-client", "cli"),
-                ("x-opencode-session", session),
-                ("x-opencode-session-id", session),
-                ("x-session-affinity", session),
-                ("x-session-id", session),
-                ("x-opencode-project", "global"),
-            ]
+            ];
+            headers.extend(rest);
+            headers
         } else {
             identity::chat_headers(&authorization)
         };

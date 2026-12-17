@@ -1,4 +1,9 @@
 //! A keyless Zen request always uses Ryuzi's own identity and the public free catalog.
+pub(super) mod identity;
+
+#[cfg(test)]
+pub(super) use identity::FREE_USER_AGENT;
+
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,10 +19,6 @@ use crate::domain::{
     session::Message,
     turn::{Block, Event, Reply, TurnError},
 };
-
-/// The User-Agent the free lane sends: the OpenCode v2 CLI shape, which the upstream
-/// requires since it refuses the v1 form with 403 `FreeTierError`.
-pub(super) const FREE_USER_AGENT: &str = "opencode/latest/2.0.26/cli";
 
 /// OpenCode's own `read` tool, verbatim from the v2 CLI: the free tier answers a
 /// stubbed description or schema with 429 `FreeUsageLimitError`.
@@ -279,7 +280,7 @@ impl Provider for OpenCode {
             .iter()
             .find(|(id, _)| *id == request.model)
             .map(|(_, format)| format.as_str());
-        let public = Credential::api_key("public");
+        let public = Credential::api_key(identity::PUBLIC_KEY);
         let session = free_session();
         let request = fingerprint_request(request);
         // Calls arrive under their free-lane aliases; restore Ryuzi's names on
@@ -296,13 +297,13 @@ impl Provider for OpenCode {
         };
         let result = match format {
             // The free tier moved from /zen/v1 to /inference/v1 (OpenCode v2).
-            Some("chat") => OpenAi::new(|key| {
-                (key == "OPENAI_BASE_URL").then(|| "https://opencode.ai/inference/v1".into())
-            })
-            .opencode_free(session)
-            .stream(&request, &public, &mut delta, &mut event, interrupt),
+            Some("chat") => {
+                OpenAi::new(|key| (key == "OPENAI_BASE_URL").then(|| identity::FREE_BASE.into()))
+                    .opencode_free(session)
+                    .stream(&request, &public, &mut delta, &mut event, interrupt)
+            }
             Some("messages") => Anthropic::new(|key| {
-                (key == "ANTHROPIC_BASE_URL").then(|| "https://opencode.ai/inference".into())
+                (key == "ANTHROPIC_BASE_URL").then(|| identity::MESSAGES_BASE.into())
             })
             .opencode_free(session)
             .stream(&request, &public, &mut delta, &mut event, interrupt),

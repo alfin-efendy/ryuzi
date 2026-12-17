@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::super::http::{self, Endpoint, Response};
+use super::super::opencode;
 use super::super::sse::read_events;
 use super::identity::{self, CodexClient, CodexIdentity};
 #[cfg(test)]
@@ -47,7 +48,7 @@ impl Access<'_> {
     fn base_url(self) -> &'static str {
         match self {
             Self::Codex(..) => identity::CODEX_BASE,
-            Self::Zen => "https://opencode.ai/inference/v1",
+            Self::Zen => opencode::identity::FREE_BASE,
         }
     }
 
@@ -257,7 +258,7 @@ fn attempts(
 }
 
 #[cfg(test)]
-pub(super) fn test_responses(
+pub(in crate::adapters::output) fn test_responses(
     base: &str,
     request: &Request,
     access: Access<'_>,
@@ -323,19 +324,15 @@ fn exchange(
             .and_then(|grant| grant["chatgpt_account_id"].as_str());
         identity.codex_headers(&client, &authorization, streaming, &metadata, account)
     } else {
-        session_id = super::super::opencode::free_session();
-        vec![
+        session_id = opencode::free_session();
+        authorization = identity::authorization(opencode::identity::PUBLIC_KEY);
+        let mut headers = vec![
             ("Accept", "text/event-stream"),
             ("Content-Type", "application/json"),
-            ("Authorization", "Bearer public"),
-            ("User-Agent", super::super::opencode::FREE_USER_AGENT),
-            ("x-opencode-client", "cli"),
-            ("x-opencode-session", session_id.as_str()),
-            ("x-opencode-session-id", session_id.as_str()),
-            ("x-session-affinity", session_id.as_str()),
-            ("x-session-id", session_id.as_str()),
-            ("x-opencode-project", "global"),
-        ]
+            ("Authorization", authorization.as_str()),
+        ];
+        headers.extend(opencode::identity::free_headers(&session_id));
+        headers
     };
     let path = target.endpoint.target(identity::RESPONSES_PATH);
     let sent = Instant::now();

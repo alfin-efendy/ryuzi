@@ -116,13 +116,7 @@ pub(super) fn messages_headers<'a>(lane: Lane<'a>, custom: &'a [(String, String)
             beta,
         } => {
             headers.push(("Authorization", authorization));
-            headers.push(("User-Agent", opencode::FREE_USER_AGENT));
-            headers.push(("x-opencode-client", "cli"));
-            headers.push(("x-opencode-session", session));
-            headers.push(("x-opencode-session-id", session));
-            headers.push(("x-session-affinity", session));
-            headers.push(("x-session-id", session));
-            headers.push(("x-opencode-project", "global"));
+            headers.extend(opencode::identity::free_headers(session));
             if let Some(beta) = beta {
                 headers.push(("anthropic-beta", beta));
             }
