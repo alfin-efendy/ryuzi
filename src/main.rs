@@ -1,6 +1,8 @@
 mod adapters;
 mod application;
+mod comparator;
 mod domain;
+mod identity;
 
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};

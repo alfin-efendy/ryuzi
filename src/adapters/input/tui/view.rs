@@ -18,9 +18,7 @@ use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
 use crate::domain::workspace::{SettingsError, TrustRoot};
 
-pub const PRODUCT: &str = "Ryuzi";
-pub const COMMAND: &str = "ryuzi";
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub use crate::identity::{COMMAND, PRODUCT, VERSION};
 
 /// Ryuzi's eight-cell mark with a space on each side. The header adds the gap before the text.
 pub(super) const LOGO: [&str; 3] = [" ▀▀▀▀▀▜█▌ ", "   ▜▄▄▛▘  ", "    ▝▜▖   "];

@@ -114,7 +114,7 @@ fn search_with(
         let mut headers = vec![
             ("Content-Type", "application/json"),
             ("Accept", "application/json, text/event-stream"),
-            ("User-Agent", concat!("ryuzi/", env!("CARGO_PKG_VERSION"))),
+            ("User-Agent", crate::identity::USER_AGENT),
         ];
         if let Some(key) = key.as_deref() {
             headers.push(("x-api-key", key));

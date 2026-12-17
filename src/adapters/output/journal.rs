@@ -1079,7 +1079,7 @@ impl Writer {
         if let Some(recipient) = &self.recipient {
             object.insert("recipient".into(), json!(recipient));
         }
-        object.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
+        object.insert("version".into(), json!(crate::identity::VERSION));
         if let Some(prompt_id) = self
             .prompt_id
             .as_ref()

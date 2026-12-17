@@ -15,8 +15,8 @@ use crate::application::chat::{Credential, CredentialStore};
 use crate::application::retry::Interrupt;
 use crate::domain::model::ModelRef;
 use crate::domain::turn::{ModelLimits, TurnError};
+use crate::identity::USER_AGENT;
 
-const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
 const PROMPT: &str = "Reply with OK.";
 const MAX_OUTPUT: u32 = 32;
 const MAX_LISTING_BYTES: u64 = 8 * 1024 * 1024;

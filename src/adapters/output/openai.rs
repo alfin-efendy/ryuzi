@@ -24,9 +24,8 @@ use crate::domain::session::Message;
 use crate::domain::turn::{
     reminder, Answer, Block, Event, Part, Reply, Timeline, TurnError, Usage,
 };
+use crate::identity::USER_AGENT;
 
-/// Ryuzi's own User-Agent.
-const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
 /// The variable the base URL comes from, which a dropped connection's message names.
 const BASE_URL: &str = "OPENAI_BASE_URL";
 /// The base URL of the OpenAI API, which requests go to when `OPENAI_BASE_URL` is unset. As in

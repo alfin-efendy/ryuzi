@@ -18,8 +18,7 @@ use super::{
 };
 use crate::adapters::output::http::{Endpoint, PageClock, Persistent};
 use crate::application::tools::Cancel;
-
-const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
+use crate::identity::USER_AGENT;
 
 #[derive(Clone)]
 pub struct Config {

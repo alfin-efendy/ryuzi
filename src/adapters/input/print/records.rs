@@ -140,7 +140,7 @@ impl Records {
             ("slash_commands", json!(slash_commands).to_string()),
             ("terminal_slash_commands", empty()),
             ("apiKeySource", string(key_source)),
-            ("claude_code_version", string(env!("CARGO_PKG_VERSION"))),
+            ("claude_code_version", string(crate::identity::VERSION)),
             ("output_style", string("default")),
             ("agents", empty()),
             ("skills", json!(skills).to_string()),

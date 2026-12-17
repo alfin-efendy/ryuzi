@@ -22,6 +22,11 @@ use crate::application::tools::{
     web_search::{Domains, Search},
     ToolSpec,
 };
+use crate::comparator::BUILTIN_TOOLS as PLAN_BUILTIN_TOOLS;
+use crate::comparator::FINGERPRINT_SALT as PLAN_FINGERPRINT_SALT;
+pub(super) use crate::comparator::USER_AGENT as PLAN_USER_AGENT;
+use crate::comparator::VERSION as PLAN_VERSION;
+use crate::comparator::{RUNTIME_VERSION, SDK_PACKAGE_VERSION};
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Context;
 use crate::domain::model::{Offer, SelectedModel};
@@ -29,14 +34,13 @@ use crate::domain::session::Message;
 use crate::domain::turn::{
     reminder, Answer, Block, Connection, Event, Limit, Part, Reply, Timeline, TurnError, Usage,
 };
+use crate::identity::USER_AGENT;
 
 /// The Messages API version the request and stream follow.
 const API_VERSION: &str = "2023-06-01";
 /// The most output tokens a request allows until a Provider catalog supplies a Model's own limit
 /// (M2). It is the value the comparator sends for a Model outside its catalog.
 const MAX_OUTPUT_TOKENS: u64 = 32000;
-/// Ryuzi's own User-Agent.
-const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
 
 /// The headers the adapter or the HTTP client sets itself, which a custom header cannot repeat.
 const OWN_HEADERS: [&str; 9] = [
@@ -54,12 +58,6 @@ const OWN_HEADERS: [&str; 9] = [
 /// How the comparator's message for an `ANTHROPIC_CUSTOM_HEADERS` value it cannot send begins.
 const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
-
-/// The client identity a Claude subscription request presents (ADR 0017 amendment).
-pub(super) const PLAN_USER_AGENT: &str = "claude-cli/2.1.337 (external, cli)";
-const PLAN_VERSION: &str = "2.1.337";
-/// Claude Code's build-fingerprint salt for the `cc_version` suffix.
-const PLAN_FINGERPRINT_SALT: &str = "59cf53e54c78";
 
 fn canonical_claude_model(model: &str) -> String {
     let lower = model.to_ascii_lowercase();
@@ -524,8 +522,8 @@ impl Anthropic {
             headers.push(("User-Agent", PLAN_USER_AGENT));
             headers.push(("anthropic-dangerous-direct-browser-access", "true"));
             headers.push(("x-app", "cli"));
-            headers.push(("x-stainless-runtime-version", "v26.12.1"));
-            headers.push(("x-stainless-package-version", "0.128.0"));
+            headers.push(("x-stainless-runtime-version", RUNTIME_VERSION));
+            headers.push(("x-stainless-package-version", SDK_PACKAGE_VERSION));
             headers.push(("x-stainless-runtime", "node"));
             headers.push(("x-stainless-lang", "js"));
             headers.push(("x-stainless-arch", stainless_arch()));
@@ -1465,31 +1463,6 @@ fn wire_messages(messages: &[Message], context: &Context, follow_up: Option<&str
         })
         .collect()
 }
-
-/// Tool names the first-party client itself offers; a Session tool already
-/// carrying one keeps its name on a subscription request.
-const PLAN_BUILTIN_TOOLS: [&str; 20] = [
-    "Task",
-    "TaskOutput",
-    "TaskStop",
-    "TaskCreate",
-    "TaskGet",
-    "TaskUpdate",
-    "TaskList",
-    "Bash",
-    "Glob",
-    "Grep",
-    "Read",
-    "Edit",
-    "Write",
-    "NotebookEdit",
-    "WebFetch",
-    "WebSearch",
-    "AskUserQuestion",
-    "Skill",
-    "EnterPlanMode",
-    "ExitPlanMode",
-];
 
 /// xxHash64 (the algorithm Claude Code signs its billing header with; see
 /// `sign_plan_body`). Reference vectors are asserted in the tests below.

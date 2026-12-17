@@ -23,6 +23,7 @@ use crate::application::chat::{Access, Source};
 use crate::application::session;
 use crate::domain::permission::{Launch, Mode, Rule};
 use crate::domain::plugin::Scope;
+use crate::identity::{PRODUCT, VERSION};
 
 /// The commit `build.rs` found in the package's git metadata; empty for a build without it.
 const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
@@ -1362,7 +1363,7 @@ pub fn report(message: impl fmt::Display) {
 /// The version query's answer: the package version and display name, then with `verbose` the
 /// commit the build was made from, if it records one. Each line ends with LF.
 pub fn version(verbose: bool) -> String {
-    let mut text = format!("{} (Ryuzi)\n", env!("CARGO_PKG_VERSION"));
+    let mut text = format!("{VERSION} ({PRODUCT})\n");
     if verbose && !BUILD_COMMIT.is_empty() {
         text.push_str(&format!("Commit: {BUILD_COMMIT}\n"));
     }

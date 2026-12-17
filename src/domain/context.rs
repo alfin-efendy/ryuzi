@@ -307,7 +307,7 @@ pub fn system_blocks(mode: &str, options: &SystemOptions) -> Vec<SystemBlock> {
     }
     vec![
         SystemBlock {
-            text: format!("Ryuzi {}, {mode} mode.", env!("CARGO_PKG_VERSION")),
+            text: format!("Ryuzi {}, {mode} mode.", crate::identity::VERSION),
             cached: false,
         },
         SystemBlock {

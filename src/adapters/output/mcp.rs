@@ -15,6 +15,7 @@ use crate::application::tools::Cancel;
 use crate::domain::action::ToolUse;
 use crate::domain::permission::Grant;
 use crate::domain::plugin::Plugin;
+use crate::identity;
 
 mod http;
 mod stdio;
@@ -1337,7 +1338,8 @@ impl<T: Exchange> Protocol<T> {
 
     fn initialize(&mut self, deadline: Option<Instant>) -> Result<ServerInfo, Error> {
         let client = json!({
-            "name":"ryuzi", "title":"Ryuzi", "version":env!("CARGO_PKG_VERSION"),
+            "name":identity::MCP_CLIENT_NAME, "title":identity::MCP_CLIENT_TITLE,
+            "version":identity::VERSION,
             "description":"A coding agent that works in your terminal."
         });
         let capabilities =

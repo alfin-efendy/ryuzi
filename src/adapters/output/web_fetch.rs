@@ -20,7 +20,7 @@ const MAX_HTML_UNITS: usize = 1024 * 1024;
 const MAX_CACHE: usize = 50 * 1024 * 1024;
 const HEADERS: &[(&str, &str)] = &[
     ("Accept", "text/markdown, text/html, */*"),
-    ("User-Agent", concat!("ryuzi/", env!("CARGO_PKG_VERSION"))),
+    ("User-Agent", crate::identity::USER_AGENT),
     ("Accept-Encoding", "gzip, compress, deflate, br"),
 ];
 
