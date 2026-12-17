@@ -175,8 +175,6 @@ impl FreshDirs {
             .as_nanos();
         let run = RUNS.fetch_add(1, Ordering::Relaxed);
         let parent = test_root();
-        #[cfg(windows)]
-        keep_bash_tmp(&parent);
         let root = parent.join(format!("ryuzi-cli-{}-{run}-{nonce}", process::id()));
         fs::create_dir(&root).unwrap();
         let observed = OBSERVED.map(|name| {
@@ -370,7 +368,12 @@ impl Drop for FreshDirs {
 pub fn test_root() -> PathBuf {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
-        vetted_root(env::var_os("RYUZI_TEST_ROOT").map_or_else(env::temp_dir, PathBuf::from))
+        let path = env::var_os("RYUZI_TEST_ROOT").map_or_else(env::temp_dir, PathBuf::from);
+        let root = vetted_root(path);
+        // Either FreshDirs or a terminal Probe can start the account's first Git Bash.
+        #[cfg(windows)]
+        keep_bash_tmp(&root);
+        root
     })
     .clone()
 }

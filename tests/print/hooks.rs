@@ -607,6 +607,26 @@ fn exec_bash() -> &'static str {
     .unwrap()
 }
 
+/// A terminal probe can start Git Bash before any FreshDirs exists.
+#[cfg(windows)]
+#[test]
+fn probe_bash_with_missing_temp() {
+    let probe = crate::common::shell::Probe::new();
+    let missing = probe.temp.join("missing");
+    let output = std::process::Command::new(exec_bash())
+        .args(["-c", "cygpath -aw /tmp; test -d /tmp && test -w /tmp"])
+        .current_dir(&probe.home)
+        .env_clear()
+        .env("SystemRoot", std::env::var_os("SystemRoot").unwrap())
+        .env("HOME", &probe.home)
+        .env("TEMP", &missing)
+        .env("TMP", &missing)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
 #[test]
 fn exec_plugin_events() {
     let dirs = FreshDirs::new();

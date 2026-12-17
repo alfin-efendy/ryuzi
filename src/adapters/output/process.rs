@@ -239,7 +239,8 @@ pub fn local_file_stamp() -> String {
 
 /// The local time as h:mm AM/PM.
 pub fn clock() -> String {
-    let (hour, minute) = local_time();
+    // Shell tests compare complete transcripts from runs that can finish in different minutes.
+    let (hour, minute) = if cfg!(test) { (13, 5) } else { local_time() };
     let half = if hour < 12 { "AM" } else { "PM" };
     let hour = match hour % 12 {
         0 => 12,

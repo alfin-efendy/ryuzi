@@ -1582,16 +1582,7 @@ fn a_reply_streams_into_the_spinner_and_is_drawn_once_its_block_ends() {
     assert_eq!(screen[6], "❯ Say hello.");
     assert_eq!(screen[8], "● Hello world.");
     assert_eq!(screen[9], "");
-    assert!(
-        screen[10].starts_with("✻ Worked for 0s · done "),
-        "{:?}",
-        screen[10]
-    );
-    let clock = screen[10].rsplit(" · done ").next().unwrap();
-    assert!(
-        clock.ends_with(" AM") || clock.ends_with(" PM"),
-        "{clock:?}"
-    );
+    assert_eq!(screen[10], "✻ Worked for 0s · done 1:05 PM");
     assert_eq!(screen[34], "");
     let replies = shell
         .transcript
