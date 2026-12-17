@@ -22,9 +22,9 @@ CARGO := cargo
 TEST := bash tools/test/test.sh
 endif
 
-# End-to-end tests are integration tests named tests/e2e_*.rs. None exist yet;
+# End-to-end tests are integration tests named apps/cli/tests/e2e_*.rs. None exist yet;
 # adding one is enough for `make e2e` to run it.
-E2E_TESTS := $(foreach f,$(wildcard tests/e2e_*.rs),--test $(basename $(notdir $(f))))
+E2E_TESTS := $(foreach f,$(wildcard apps/cli/tests/e2e_*.rs),--test $(basename $(notdir $(f))))
 
 .PHONY: help build release run install uninstall test e2e fmt lint check clean docs-check docs-index docs-compare-adrs
 
@@ -44,7 +44,7 @@ help:
 	@echo   install   Install ryuzi in the Cargo bin folder
 	@echo   uninstall Remove ryuzi from the Cargo bin folder
 	@echo   test      Run every test
-	@echo   e2e       Run tests/e2e_*.rs
+	@echo   e2e       Run apps/cli/tests/e2e_*.rs
 	@echo   fmt       Format the code
 	@echo   lint      Run Clippy on every target
 	@echo   check     Type-check without linking
@@ -65,7 +65,7 @@ release:
 CARGO_HOME ?= $(if $(filter Windows_NT,$(OS)),$(USERPROFILE),$(HOME))/.cargo
 
 install:
-	$(CARGO) install --locked --path .
+	$(CARGO) install --locked --path apps/cli
 	@echo Installed ryuzi in "$(CARGO_HOME)/bin" - this folder must be on PATH.
 
 uninstall:
@@ -76,7 +76,7 @@ test:
 
 ifeq ($(strip $(E2E_TESTS)),)
 e2e:
-	@echo No e2e tests yet. Add tests/e2e_NAME.rs and this target runs it.
+	@echo No e2e tests yet. Add apps/cli/tests/e2e_NAME.rs and this target runs it.
 else
 e2e:
 	$(TEST) $(E2E_TESTS) $(ARGS)

@@ -1,0 +1,311 @@
+//! What the boot record and the Session journal's lock need to know about this machine: whether
+//! a process id still names a running process and when that process started, the host name, the
+//! platform name and the time; the local time of day a finished Turn shows; and the console's
+//! control events, which interrupt print mode's Turn.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+// Cargo enables the engine's testing feature for both CLI unit tests and the
+// binary driven by integration tests. Only the latter enters the CLI's main.
+#[cfg(feature = "testing")]
+static CLI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Use the process home and clock when running the terminal program.
+pub fn enter_cli() {
+    #[cfg(feature = "testing")]
+    CLI.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(super) fn unit_test() -> bool {
+    #[cfg(feature = "testing")]
+    return !CLI.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(feature = "testing"))]
+    cfg!(test)
+}
+
+/// The user explicitly selected the clipboard in the export dialog.
+#[cfg(windows)]
+pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
+    clipboard_win::set_clipboard_string(text)
+        .map_err(|error| std::io::Error::other(error.to_string()))
+}
+
+#[cfg(not(windows))]
+pub fn copy_to_clipboard(_: &str) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// Milliseconds since the Unix epoch.
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
+}
+
+/// `ms` since the Unix epoch as `YYYY-MM-DDTHH:MM:SS.mmmZ`.
+pub fn iso_time(ms: u64) -> String {
+    let (days, of_day) = (ms / 86_400_000, ms % 86_400_000);
+    // Days to a civil date in the proleptic Gregorian calendar, by 400-year eras of 146097 days
+    // that start on 1 March.
+    let days = days as i64 + 719_468;
+    let era = days.div_euclid(146_097);
+    let of_era = days.rem_euclid(146_097);
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let march_month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * march_month + 2) / 5 + 1;
+    let month = if march_month < 10 {
+        march_month + 3
+    } else {
+        march_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        of_day / 3_600_000,
+        of_day / 60_000 % 60,
+        of_day / 1000 % 60,
+        of_day % 1000
+    )
+}
+
+/// The platform a boot record names.
+pub fn platform() -> &'static str {
+    std::env::consts::OS
+}
+
+#[cfg(windows)]
+pub use windows::{
+    gone, host_name, interrupt_on_console_events, local_file_stamp, local_time, started,
+};
+
+#[cfg(windows)]
+mod windows {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    use crate::application::retry::Interrupt;
+
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+    const STILL_ACTIVE: u32 = 259;
+    const COMPUTER_NAME_DNS_HOSTNAME: i32 = 1;
+    const CTRL_C_EVENT: u32 = 0;
+    const CTRL_BREAK_EVENT: u32 = 1;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
+        fn GetProcessTimes(
+            process: *mut c_void,
+            creation: *mut u64,
+            exit: *mut u64,
+            kernel: *mut u64,
+            user: *mut u64,
+        ) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+        fn GetLastError() -> u32;
+        fn GetComputerNameExW(format: i32, buffer: *mut u16, size: *mut u32) -> i32;
+        fn GetLocalTime(time: *mut [u16; 8]);
+        fn SetConsoleCtrlHandler(
+            handler: Option<unsafe extern "system" fn(u32) -> i32>,
+            add: i32,
+        ) -> i32;
+    }
+
+    /// The Turn a console Ctrl+C interrupts.
+    static INTERRUPTED: OnceLock<Interrupt> = OnceLock::new();
+
+    /// Lets the console's control events end print mode's Turn as the comparator's do
+    /// (fixtures/print/interrupt-held-stream.json): Ctrl+C interrupts `interrupt`, and Ctrl+Break
+    /// ends the process at once with exit status 0 and no more output, after ending the
+    /// background commands it started and removing their folders (ADR 0019).
+    pub fn interrupt_on_console_events(interrupt: Interrupt) {
+        if INTERRUPTED.set(interrupt).is_ok() {
+            // SAFETY: the handler is a plain function that lives as long as the process.
+            unsafe { SetConsoleCtrlHandler(Some(on_event), 1) };
+        }
+    }
+
+    unsafe extern "system" fn on_event(kind: u32) -> i32 {
+        match kind {
+            CTRL_C_EVENT => {
+                if let Some(interrupt) = INTERRUPTED.get() {
+                    interrupt.set();
+                }
+                1
+            }
+            CTRL_BREAK_EVENT => {
+                crate::adapters::output::tools::end_background();
+                std::process::exit(0)
+            }
+            _ => 0,
+        }
+    }
+
+    /// When the process `pid` names started, in 100-nanosecond intervals since 1601, which tells
+    /// a process from a later one given the same id; `None` when it cannot be opened.
+    pub fn started(pid: u32) -> Option<u64> {
+        // SAFETY: OpenProcess takes plain values and returns a handle or null.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return None;
+        }
+        let (mut creation, mut exit, mut kernel, mut user) = (0, 0, 0, 0);
+        // SAFETY: `process` is a valid handle opened above; each FILETIME is a u64 valid for
+        // writes.
+        let read =
+            unsafe { GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user) };
+        // SAFETY: the handle was opened above and is closed once.
+        unsafe { CloseHandle(process) };
+        (read != 0).then_some(creation)
+    }
+
+    /// Whether `pid` no longer names a running process. A process this one may not open, such
+    /// as another user's, counts as running.
+    pub fn gone(pid: u32) -> bool {
+        // SAFETY: OpenProcess takes plain values and returns a handle or null.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            // SAFETY: reads this thread's last error, set by the failed call above.
+            return unsafe { GetLastError() } == ERROR_INVALID_PARAMETER;
+        }
+        let mut code = 0;
+        // SAFETY: `process` is a valid handle opened above, and `code` is valid for writes.
+        let read = unsafe { GetExitCodeProcess(process, &mut code) };
+        // SAFETY: the handle was opened above and is closed once.
+        unsafe { CloseHandle(process) };
+        read != 0 && code != STILL_ACTIVE
+    }
+
+    /// The machine's DNS host name.
+    pub fn host_name() -> String {
+        let mut buffer = [0u16; 256];
+        let mut size = buffer.len() as u32;
+        // SAFETY: the buffer and its size in characters are valid for the call.
+        let ok = unsafe {
+            GetComputerNameExW(COMPUTER_NAME_DNS_HOSTNAME, buffer.as_mut_ptr(), &mut size)
+        };
+        match ok {
+            0 => String::new(),
+            _ => String::from_utf16_lossy(&buffer[..size as usize]),
+        }
+    }
+
+    fn local_system_time() -> [u16; 8] {
+        let mut time = [0u16; 8];
+        // SAFETY: SYSTEMTIME is eight WORDs, and the array is valid for writes.
+        unsafe { GetLocalTime(&mut time) };
+        time
+    }
+
+    /// The local hour and minute.
+    pub fn local_time() -> (u16, u16) {
+        let [_, _, _, _, hour, minute, ..] = local_system_time();
+        (hour, minute)
+    }
+
+    /// The local date and time used in an export's default file name.
+    pub fn local_file_stamp() -> String {
+        let [year, month, _, day, hour, minute, second, _] = local_system_time();
+        format!("{year:04}-{month:02}-{day:02}-{hour:02}{minute:02}{second:02}")
+    }
+}
+
+/// Console control events are Windows's; elsewhere print mode is not interrupted yet.
+#[cfg(not(windows))]
+pub fn interrupt_on_console_events(_interrupt: crate::application::retry::Interrupt) {}
+
+#[cfg(not(windows))]
+pub fn gone(pid: u32) -> bool {
+    !std::path::Path::new(&format!("/proc/{pid}")).exists()
+}
+
+/// When the process `pid` names started, in clock ticks since boot; `None` when it is not known.
+#[cfg(not(windows))]
+pub fn started(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The fields after the command name, which ends with the last ')'; the start time is the
+    // 22nd field, the 20th after it.
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()
+}
+
+#[cfg(not(windows))]
+pub fn host_name() -> String {
+    std::env::var("HOSTNAME").unwrap_or_default()
+}
+
+/// The hour and minute in UTC, where the local time zone is not read.
+#[cfg(not(windows))]
+pub fn local_time() -> (u16, u16) {
+    let minutes = now_ms() / 60_000;
+    (((minutes / 60) % 24) as u16, (minutes % 60) as u16)
+}
+
+/// The UTC date and time where the local time zone is not read.
+#[cfg(not(windows))]
+pub fn local_file_stamp() -> String {
+    let iso = iso_time(now_ms());
+    format!("{}-{}", &iso[..10], iso[11..19].replace(':', ""))
+}
+
+/// The local time as h:mm AM/PM.
+pub fn clock() -> String {
+    // Shell tests compare complete transcripts from runs that can finish in different minutes.
+    let (hour, minute) = if unit_test() { (13, 5) } else { local_time() };
+    let half = if hour < 12 { "AM" } else { "PM" };
+    let hour = match hour % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    format!("{hour}:{minute:02} {half}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn this_process_is_running_and_an_exited_one_is_gone() {
+        assert!(!gone(std::process::id()));
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        assert!(gone(pid));
+    }
+
+    /// A running process has a start time, the same each time it is read.
+    #[test]
+    fn a_running_process_keeps_its_start_time() {
+        let own = started(std::process::id());
+        assert!(own.is_some());
+        assert_eq!(started(std::process::id()), own);
+    }
+
+    #[test]
+    fn iso_times_are_utc_with_milliseconds() {
+        assert_eq!(iso_time(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(iso_time(1_733_616_000_123), "2024-12-08T00:00:00.123Z");
+        assert_eq!(
+            iso_time(951_782_400_000 + 3_723_004),
+            "2000-02-29T01:02:03.004Z"
+        );
+        assert_eq!(iso_time(4_102_444_799_999), "2099-12-31T23:59:59.999Z");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_host_has_a_name() {
+        assert!(!host_name().is_empty());
+    }
+}

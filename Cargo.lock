@@ -1370,10 +1370,31 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 name = "ryuzi"
 version = "0.1.0"
 dependencies = [
+ "crossterm",
+ "flate2",
+ "form_urlencoded",
+ "libc",
+ "oxiarc-lzw",
+ "ratatui",
+ "rcgen",
+ "regex",
+ "ring",
+ "rustls",
+ "ryuzi-engine",
+ "serde_json",
+ "signal-hook",
+ "unicode-segmentation",
+ "unicode-width 0.2.0",
+ "url",
+]
+
+[[package]]
+name = "ryuzi-engine"
+version = "0.1.0"
+dependencies = [
  "base64",
  "brotli-decompressor",
  "clipboard-win",
- "crossterm",
  "flate2",
  "form_urlencoded",
  "futures-util",
@@ -1385,7 +1406,6 @@ dependencies = [
  "libc",
  "native-tls",
  "oxiarc-lzw",
- "ratatui",
  "rcgen",
  "regex",
  "regex-syntax",
@@ -1397,7 +1417,6 @@ dependencies = [
  "time",
  "tokio",
  "unicode-segmentation",
- "unicode-width 0.2.0",
  "url",
  "winapi-util",
  "wreq",

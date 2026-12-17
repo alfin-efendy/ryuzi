@@ -1,0 +1,2843 @@
+//! The MCP client and the peers of a launch.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, BufRead, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex, Weak};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Map, Value};
+
+use crate::application::tools::mcp::{CallResult, Mcp, Server, Tool};
+use crate::application::tools::Cancel;
+use crate::domain::action::ToolUse;
+use crate::domain::permission::Grant;
+use crate::domain::plugin::Plugin;
+use crate::identity;
+
+mod http;
+mod stdio;
+
+pub fn decision(grant: Option<Grant>) -> Value {
+    match grant {
+        None => json!({"decision":"reject","source":"config"}),
+        Some(grant) => {
+            let reason = if matches!(grant, Grant::Rule(_)) {
+                "rule"
+            } else {
+                "mode"
+            };
+            json!({"decision":"accept","source":"config","reason_type":reason})
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct StdioConfig {
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+}
+
+pub enum Config {
+    Stdio(StdioConfig, Option<Duration>),
+    Http(http::Config),
+    InvalidHttp(&'static str),
+}
+
+// The shell accepts only stdio. The caller's inventory type selects its parser.
+pub trait Entry: Sized {
+    fn dynamic(name: &str, entry: &Value) -> Result<Self, String> {
+        Self::parse(name, entry)
+    }
+    fn parse(name: &str, entry: &Value) -> Result<Self, String>;
+    fn transport(self) -> Config;
+}
+
+impl Entry for StdioConfig {
+    fn parse(name: &str, entry: &Value) -> Result<Self, String> {
+        stdio_config(name, entry)
+    }
+    fn transport(self) -> Config {
+        Config::Stdio(self, None)
+    }
+}
+
+impl Entry for Config {
+    fn dynamic(name: &str, entry: &Value) -> Result<Self, String> {
+        if let (None, Some(ms)) = (entry.get("type"), entry.get("timeout")) {
+            let timeout = ms
+                .as_u64()
+                .filter(|&ms| ms > 0)
+                .map(Duration::from_millis)
+                .filter(|&d| Instant::now().checked_add(d).is_some())
+                .ok_or_else(|| {
+                    format!("{name}.timeout must be a positive number of milliseconds")
+                })?;
+            let mut entry = entry.clone();
+            entry.as_object_mut().unwrap().remove("timeout");
+            return Ok(Self::Stdio(stdio_config(name, &entry)?, Some(timeout)));
+        }
+        Self::parse(name, entry)
+    }
+
+    fn parse(name: &str, entry: &Value) -> Result<Self, String> {
+        if matches!(entry["type"].as_str(), Some("http" | "sse")) {
+            check_name(name)?;
+            http::Config::parse(name, entry)
+        } else {
+            Ok(Self::Stdio(stdio_config(name, entry)?, None))
+        }
+    }
+    fn transport(self) -> Config {
+        self
+    }
+}
+
+// The process unit tests pass their StdioConfig values directly to Client::start.
+#[cfg(test)]
+type Dynamic = StdioConfig;
+#[cfg(not(test))]
+type Dynamic = Config;
+
+#[derive(Clone)]
+pub struct ServerInfo {
+    pub name: String,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub version: String,
+    pub capabilities: Value,
+    pub instructions: Option<String>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub protocol_version: String,
+}
+
+/// Read and validate every entry before starting even the first process.
+pub fn config<C: Entry>(path: Option<&str>) -> Result<Vec<(String, C)>, String> {
+    let Some(path) = path else {
+        return Ok(Vec::new());
+    };
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read file {path}: {e}"))?;
+    let value: Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("invalid JSON in {path}: {e}"))?;
+    let root = value
+        .as_object()
+        .ok_or("expected a JSON object with mcpServers")?;
+    let servers = root
+        .get("mcpServers")
+        .and_then(Value::as_object)
+        .ok_or("expected a JSON object with mcpServers")?;
+    if root.len() != 1 {
+        return Err("expected only mcpServers at the top level".into());
+    }
+    servers
+        .iter()
+        .map(|(name, entry)| Ok((name.clone(), C::dynamic(name, entry)?)))
+        .collect()
+}
+
+/// Missing is normal. Leave entries uninterpreted until the Workspace is trusted.
+pub fn project_servers(workspace: &Path) -> Result<Map<String, Value>, String> {
+    let bytes = match std::fs::read(workspace.join(".mcp.json")) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(e) => return Err(format!("Cannot read .mcp.json: {e}")),
+    };
+    let mut value: Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("Invalid JSON in .mcp.json: {e}"))?;
+    match value.get_mut("mcpServers").map(Value::take) {
+        Some(Value::Object(servers)) => Ok(servers),
+        _ => Err("Expected .mcp.json to contain an mcpServers object".into()),
+    }
+}
+
+/// The stdio servers of `entries`, in `.mcp.json` order.
+pub fn project_stdio_servers(entries: Map<String, Value>) -> Vec<(String, StdioConfig)> {
+    entries
+        .into_iter()
+        .filter_map(|(name, entry)| {
+            let config = file_config::<StdioConfig>(&name, entry)?;
+            Some((name, config))
+        })
+        .collect()
+}
+
+fn plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+// Files can specify stdio explicitly. Other transports and unknown fields fail per entry.
+fn file_config<C: Entry>(name: &str, mut entry: Value) -> Option<C> {
+    // Only an explicit --mcp-config is recorded for legacy SSE.
+    if entry["type"] == "sse" {
+        return None;
+    }
+    if entry.get("type").is_some_and(|kind| kind == "stdio") {
+        entry.as_object_mut().unwrap().remove("type");
+    }
+    C::parse(name, &entry).ok()
+}
+
+fn check_name(name: &str) -> Result<(), String> {
+    if !plain_name(name) {
+        return Err(format!(
+            "unsupported server name {name:?}: use letters, digits, _ and -"
+        ));
+    }
+    Ok(())
+}
+
+fn stdio_config(name: &str, entry: &Value) -> Result<StdioConfig, String> {
+    check_name(name)?;
+    let fields = entry
+        .as_object()
+        .ok_or_else(|| format!("{name} must be an object"))?;
+    for key in fields.keys() {
+        if !matches!(key.as_str(), "command" | "args" | "env") {
+            return Err(format!("unsupported field {key} on server {name}"));
+        }
+    }
+    stdio_members(name, entry)
+}
+
+/// `command`, `args` and `env` of a stdio declaration. A declaration without `args` has no
+/// arguments, as in the comparator's schema (`args:P(n()).default([])`, read from its code).
+fn stdio_members(name: &str, entry: &Value) -> Result<StdioConfig, String> {
+    let command = entry["command"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| format!("{name}.command must be a nonempty string"))?
+        .to_owned();
+    let args = match entry.get("args") {
+        None => Vec::new(),
+        Some(args) => serde_json::from_value(args.clone())
+            .map_err(|_| format!("{name}.args must be an array of strings"))?,
+    };
+    let env = match entry.get("env") {
+        None => BTreeMap::new(),
+        Some(env) if env.is_object() => serde_json::from_value(env.clone())
+            .map_err(|_| format!("{name}.env values must be strings"))?,
+        Some(_) => return Err(format!("{name}.env must be an object")),
+    };
+    Ok(StdioConfig { command, args, env })
+}
+
+/// Whether a saved entry of the user or the local scope is a declaration at all. The
+/// comparator's reader of a scope drops, before the choice by name, an entry its transport's
+/// schema refuses (`Skipped — invalid MCP server config for`, `Skipped — unknown MCP server
+/// type`; read from its code, not recorded): a value that is not an object, a stdio entry
+/// without a command, a type it does not know. An entry of another transport with its `url`
+/// is one, although the shell does not start it.
+fn declares(entry: &Value) -> bool {
+    match entry.get("type") {
+        None => stdio_members("", entry).is_ok(),
+        Some(Value::String(kind)) => match kind.as_str() {
+            "stdio" => stdio_members("", entry).is_ok(),
+            "http" | "sse" | "streamable-http" | "ws" => {
+                entry.get("url").is_some_and(Value::is_string)
+            }
+            _ => false,
+        },
+        Some(_) => false,
+    }
+}
+
+pub struct Client {
+    servers: Vec<Server>,
+    needs_auth: Vec<String>,
+    peers: BTreeMap<String, Peer>,
+    refused: Refused,
+    owners: Owners,
+    /// The full names of the tools a list change added since the tool loop last asked.
+    added: Vec<String>,
+}
+
+type Refused = BTreeMap<String, Protocol<http::Session>>;
+/// Each offered full name with the server and the place in its tools that hold it.
+type Owners = BTreeMap<String, (String, usize)>;
+/// A server's tools listed again after its notifications/tools/list_changed, until a call takes
+/// them up. Once its session is found ended or failed, the slot drops what it holds and every
+/// list stored later.
+#[derive(Clone, Default)]
+struct Relisted(Arc<Mutex<RelistedSlot>>);
+
+#[derive(Default)]
+struct RelistedSlot {
+    tools: Option<Vec<Tool>>,
+    ended: bool,
+}
+
+impl Relisted {
+    fn store(&self, tools: Vec<Tool>) {
+        let mut slot = lock(&self.0);
+        if !slot.ended {
+            slot.tools = Some(tools);
+        }
+    }
+
+    /// The session ended or failed: nothing it listed is taken up any more.
+    fn end(&self) {
+        let mut slot = lock(&self.0);
+        slot.ended = true;
+        slot.tools = None;
+    }
+
+    /// The one rule of both transports after a call: the stored list is taken up only when the
+    /// session is still live after the server answered; a session found ended or failed drops
+    /// it, and every list that arrives later.
+    fn after_call(&self, live: bool) -> Option<Vec<Tool>> {
+        if !live {
+            self.end();
+        }
+        lock(&self.0).tools.take()
+    }
+
+    #[cfg(test)]
+    fn names(&self) -> Option<Vec<String>> {
+        lock(&self.0)
+            .tools
+            .as_ref()
+            .map(|tools| tools.iter().map(|tool| tool.name.clone()).collect())
+    }
+}
+
+/// A server's one "list again" mark: a flag, not a queue. Its notifications/tools/list_changed
+/// set it and the thread that lists the tools again takes it, so that any number of
+/// notifications while a listing is pending or running lead to at most one more listing after
+/// it. Ryuzi's bound, not recorded.
+#[derive(Default)]
+struct Mark {
+    state: Mutex<MarkState>,
+    wake: Condvar,
+}
+
+#[derive(Default)]
+struct MarkState {
+    pending: bool,
+    /// Start-up has listed the tools: a notification before that is covered by its list.
+    listed: bool,
+    /// Calls that wait for a stdio server's pipe or hold it.
+    calls: usize,
+    /// The session ended: nothing is listed any more.
+    closed: bool,
+}
+
+impl Mark {
+    fn update(&self, change: impl FnOnce(&mut MarkState)) {
+        change(&mut lock(&self.state));
+        self.wake.notify_all();
+    }
+
+    /// The server said its tools changed.
+    fn note(&self) {
+        self.update(|state| state.pending |= state.listed);
+    }
+
+    /// Waits until a listing is due and no call wants the pipe, and takes the mark. False once
+    /// the session has ended.
+    fn next(&self) -> bool {
+        let mut state = lock(&self.state);
+        loop {
+            if state.closed {
+                return false;
+            }
+            if state.pending && state.calls == 0 {
+                state.pending = false;
+                return true;
+            }
+            state = self.wake.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// Whether a running listing gives the pipe up: a call wants it, or the session ended.
+    fn interrupted(&self) -> bool {
+        let state = lock(&self.state);
+        state.calls > 0 || state.closed
+    }
+}
+
+const START_LIMIT: Duration = Duration::from_secs(30);
+/// How often a listing after a change looks whether a call wants the stdio pipe.
+const YIELD_POLL: Duration = Duration::from_millis(100);
+/// The most tools a server has: a listing stops here, and over a Session a list after a change
+/// adds tools only up to it. Ryuzi's bound, not recorded.
+const TOOL_LIMIT: usize = 10_000;
+// The three-second wait is a local choice, not measured against the comparator.
+const PROBE_LIMIT: Duration = Duration::from_secs(3);
+const BODY_LIMIT: u64 = 16 * 1024 * 1024;
+const LEGACY: [&str; 5] = [
+    "2025-11-25",
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+    "2024-10-07",
+];
+const MODERN: &str = "2026-07-28";
+const PROBE_ID: &str = "server-discover-probe-1";
+const UNSUPPORTED_VERSION: i64 = -32022;
+type Connection = Result<(Peer, Vec<Tool>), Error>;
+
+#[derive(Default)]
+struct ProcessSlot {
+    process: Weak<stdio::Process>,
+    closed: bool,
+    ready: bool,
+    retry_deadline: Option<Instant>,
+    timeout: Option<Error>,
+}
+
+type Slot = Arc<Mutex<ProcessSlot>>;
+
+impl ProcessSlot {
+    fn close(&mut self) {
+        self.closed = true;
+        if let Some(process) = self.process.upgrade() {
+            process.end_tree();
+        }
+    }
+}
+
+fn start_in_slot<T>(
+    slot: &Slot,
+    deadline: Instant,
+    start: impl FnOnce() -> Result<(stdio::Process, T), Error>,
+) -> Result<(Arc<stdio::Process>, T), Error> {
+    // On Windows creation precedes job assignment. Shutdown must wait for both.
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.closed || Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    let (process, pipes) = start()?;
+    let process = Arc::new(process);
+    slot.process = Arc::downgrade(&process);
+    if Instant::now() >= deadline {
+        slot.close();
+        return Err(Error::Timeout);
+    }
+    Ok((process, pipes))
+}
+
+fn stop(slot: &Slot) {
+    slot.lock().unwrap_or_else(|e| e.into_inner()).close();
+}
+
+fn expire(slot: &Slot, deadline: Instant) -> bool {
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if !slot.ready && !slot.closed && Instant::now() >= slot.retry_deadline.unwrap_or(deadline) {
+        if let Some(process) = slot.process.upgrade() {
+            slot.timeout = Some(process.failure(Error::Timeout, Instant::now()));
+        }
+        slot.close();
+    }
+    slot.closed
+}
+
+/// Leave ordinary EOF shutdown to Client. End any trees still held by a
+/// startup worker or a Turn blocked in tools/call as the shell exits.
+pub struct Shutdown {
+    slots: Vec<Slot>,
+    timer: Weak<mpsc::Sender<()>>,
+}
+
+impl Drop for Shutdown {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.upgrade() {
+            let _ = timer.send(());
+        }
+        for slot in &self.slots {
+            stop(slot);
+        }
+    }
+}
+
+pub struct StartupServer {
+    name: String,
+    source: &'static str,
+    config: StdioConfig,
+    shadowed_user: Option<String>,
+}
+
+impl StdioConfig {
+    pub fn command_line(&self) -> String {
+        std::iter::once(&self.command)
+            .chain(&self.args)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+/// Drops from the entries of a scope every server whose name a command-line (`--mcp-config`)
+/// server holds, so the shadowed server is never asked about or started. The shell reads the
+/// project entries through this before it asks about them.
+pub fn without_dynamic<C>(
+    mut project: Map<String, Value>,
+    dynamic: &[(String, C)],
+) -> Map<String, Value> {
+    for (name, _) in dynamic {
+        project.shift_remove(name);
+    }
+    project
+}
+
+/// The entries the configuration declares outside the command line, by scope and each in its
+/// file's order: `user` and `local` from the profile's state file, `project` from `.mcp.json`.
+#[derive(Default)]
+pub struct Scopes {
+    pub user: Map<String, Value>,
+    pub project: Map<String, Value>,
+    pub local: Map<String, Value>,
+}
+
+impl Scopes {
+    pub fn is_empty(&self) -> bool {
+        self.user.is_empty() && self.project.is_empty() && self.local.is_empty()
+    }
+
+    /// One declaration per name, with its scope's source: the local scope's over the project's
+    /// over the user's (fixtures/protocols/mcp-scopes-print.json expected.rule), and none for a
+    /// name a command-line server holds. The scopes stand in the order user, project, local; a
+    /// name several of them declare keeps the place of the first, which is read from the
+    /// comparator's code and is not recorded.
+    fn selected<C>(self, dynamic: &[(String, C)]) -> Vec<(String, &'static str, Value)> {
+        one_per_name([self.user, self.project, self.local], dynamic)
+    }
+}
+
+/// The choice by name `Scopes::selected` describes, over the user, project and local scopes in
+/// that order, for whatever form the caller holds a scope's entries in.
+fn one_per_name<S: IntoIterator<Item = (String, E)>, E, C>(
+    scopes: [S; 3],
+    dynamic: &[(String, C)],
+) -> Vec<(String, &'static str, E)> {
+    let mut selected: Vec<(String, &'static str, E)> = Vec::new();
+    for (source, entries) in ["user", "project", "local"].into_iter().zip(scopes) {
+        for (name, entry) in entries {
+            if dynamic.iter().any(|(held, _)| *held == name) {
+                continue;
+            }
+            match selected.iter_mut().find(|(earlier, ..)| *earlier == name) {
+                Some(declared) => *declared = (name, source, entry),
+                None => selected.push((name, source, entry)),
+            }
+        }
+    }
+    selected
+}
+
+impl From<(String, StdioConfig)> for StartupServer {
+    fn from((name, config): (String, StdioConfig)) -> Self {
+        Self {
+            name,
+            source: "dynamic",
+            config,
+            shadowed_user: None,
+        }
+    }
+}
+
+struct Pending {
+    name: String,
+    source: &'static str,
+    slot: Slot,
+    worker: io::Result<thread::JoinHandle<Connection>>,
+}
+
+/// Connect independently but resolve collisions and emit notices in configuration order.
+pub struct Startup {
+    deadline: Instant,
+    pending: Vec<Pending>,
+}
+
+impl Startup {
+    /// The servers of an interactive launch: one declaration per name as `Scopes::selected`
+    /// chooses it, then the command line's. `user` and `local` are the state file's entries as
+    /// they stand, `project` the `.mcp.json` servers the launch may start. The choice between the
+    /// user and the local declaration of a name is made before either is interpreted, so a local
+    /// entry the shell cannot start still hides the user's (the comparator merges the
+    /// declarations as they are), unless it is no declaration at all (`declares`); an entry that
+    /// is not a stdio server is left out without a word, as `project_stdio_servers` leaves it out.
+    pub fn servers(
+        user: Map<String, Value>,
+        project: Vec<(String, StdioConfig)>,
+        local: Map<String, Value>,
+        dynamic: Vec<(String, StdioConfig)>,
+    ) -> Vec<StartupServer> {
+        let saved = |entries: Map<String, Value>| -> Vec<(String, Option<StdioConfig>)> {
+            let read = |(name, entry): (String, Value)| {
+                let config = file_config::<StdioConfig>(&name, entry);
+                (name, config)
+            };
+            let declared = entries.into_iter().filter(|(_, entry)| declares(entry));
+            declared.map(read).collect()
+        };
+        let approved = |(name, config)| (name, Some(config));
+        let project = project.into_iter().map(approved).collect();
+        let user = saved(user);
+        // Retain only the command line needed for the user/local conflict diagnostic.
+        let mut shadowed = BTreeMap::new();
+        for (name, config) in &user {
+            if let Some(config) = config.as_ref().filter(|_| local.contains_key(name)) {
+                shadowed.insert(name.clone(), config.command_line());
+            }
+        }
+        let scopes = one_per_name([user, project, saved(local)], &dynamic).into_iter();
+        let scopes = scopes.filter_map(|(name, source, config)| {
+            let config = config?;
+            Some(StartupServer {
+                shadowed_user: shadowed
+                    .remove(&name)
+                    .filter(|user| source == "local" && *user != config.command_line()),
+                name,
+                source,
+                config,
+            })
+        });
+        scopes
+            .chain(dynamic.into_iter().map(StartupServer::from))
+            .collect()
+    }
+
+    pub fn begin<S: Into<StartupServer>>(servers: Vec<S>, workspace: &Path) -> (Self, Shutdown) {
+        Self::begin_until(
+            servers,
+            workspace,
+            Instant::now() + START_LIMIT,
+            thread::Builder::new(),
+        )
+    }
+
+    fn begin_until<S: Into<StartupServer>>(
+        servers: Vec<S>,
+        workspace: &Path,
+        deadline: Instant,
+        timer_thread: thread::Builder,
+    ) -> (Self, Shutdown) {
+        let mut pending = Vec::new();
+        // Only workers keep the sender alive. The last one disconnects the
+        // timer even when the shell is in a modal loop and never polls.
+        let (sender, timer) = mpsc::channel();
+        let sender = Arc::new(sender);
+        let mut shutdown = Shutdown {
+            slots: Vec::new(),
+            timer: Arc::downgrade(&sender),
+        };
+        for server in servers {
+            let StartupServer {
+                name,
+                source,
+                mut config,
+                shadowed_user,
+            } = server.into();
+            let workspace = workspace.to_owned();
+            let slot = Slot::default();
+            shutdown.slots.push(slot.clone());
+            let process_slot = slot.clone();
+            let sender = sender.clone();
+            let worker = thread::Builder::new().spawn(move || {
+                let _until_finished = sender;
+                session_names(&mut config.env, &workspace, "cli");
+                let (peer, tools) = Peer::connect_in_slot(
+                    &config,
+                    &workspace,
+                    None,
+                    deadline,
+                    &process_slot,
+                    Discovery::Interactive,
+                )?;
+                let managed = Peer {
+                    launch: None,
+                    info: peer.info.clone(),
+                    transport: Transport::Interactive {
+                        shadowed_user,
+                        config: Arc::new(config),
+                        live: Arc::new(Mutex::new(Some(peer))),
+                    },
+                    relisted: None,
+                };
+                Ok((managed, tools))
+            });
+            pending.push(Pending {
+                name,
+                source,
+                slot,
+                worker,
+            });
+        }
+        let slots = shutdown.slots.clone();
+        // If the timer cannot start, poll still expires unfinished connections.
+        let _ = timer_thread.spawn(move || {
+            let mut next = deadline;
+            while timer.recv_timeout(next.saturating_duration_since(Instant::now()))
+                == Err(mpsc::RecvTimeoutError::Timeout)
+            {
+                for slot in &slots {
+                    expire(slot, deadline);
+                }
+                let Some(later) = slots
+                    .iter()
+                    .filter_map(|slot| {
+                        let slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+                        slot.retry_deadline.filter(|_| !slot.closed && !slot.ready)
+                    })
+                    .min()
+                else {
+                    break;
+                };
+                next = later;
+            }
+        });
+        (Self { deadline, pending }, shutdown)
+    }
+
+    pub fn poll(&mut self) -> Option<(Client, Vec<String>)> {
+        let mut waiting = false;
+        for pending in &self.pending {
+            if pending.worker.as_ref().is_ok_and(|w| !w.is_finished())
+                && (Instant::now() < self.deadline || !expire(&pending.slot, self.deadline))
+            {
+                waiting = true;
+            }
+        }
+        if waiting {
+            return None;
+        }
+        let entries = self.pending.drain(..).map(
+            |Pending {
+                 name,
+                 source,
+                 slot,
+                 worker,
+             }| {
+                let connect = move |_: &mut Refused| {
+                    let worker = worker?;
+                    if let Some(error) = slot
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .timeout
+                        .take()
+                    {
+                        return Err(error);
+                    }
+                    worker
+                        .join()
+                        .unwrap_or_else(|_| Err(Error::Failed("MCP startup worker stopped".into())))
+                };
+                (name, source, Some(connect))
+            },
+        );
+        let mut notices = Vec::new();
+        let client = Client::assemble(entries, "cli", &mut notices);
+        Some((client, notices))
+    }
+}
+
+/// The names a started server finds beside the inherited environment (ADR 0046, and ADR 0037 as
+/// amended there): Ryuzi's counterparts of three names the comparator sets
+/// (fixtures/protocols/mcp-client-lifecycle-print.json lists them). A value the configuration
+/// gives under one of these names stays.
+fn session_names(env: &mut BTreeMap<String, String>, workspace: &Path, entrypoint: &str) {
+    for (name, value) in [
+        ("RYUZI", "1".to_owned()),
+        ("RYUZI_ENTRYPOINT", entrypoint.to_owned()),
+        ("RYUZI_PROJECT_DIR", workspace.display().to_string()),
+    ] {
+        env.entry(name.to_owned()).or_insert(value);
+    }
+}
+
+/// Adds the listed `tools` to `server`: a tool without a name is skipped, and so is one whose
+/// full name another tool already holds, each with a notice. Both a server's first list and a
+/// list after a change come through here. Only the first list prefers an unchanged name over a
+/// rewritten one of the same server: after a change, the tool already offered keeps its name.
+fn admit(
+    server: &mut Server,
+    tools: Vec<Tool>,
+    owners: &mut Owners,
+    notices: &mut Vec<String>,
+    first: bool,
+) {
+    let count = tools.iter().filter(|tool| tool.name.is_empty()).count();
+    if count > 0 {
+        let noun = if count == 1 { "tool" } else { "tools" };
+        notices.push(format!(
+            "MCP server {:?} skipped {count} {noun} without a name. First: \"\".",
+            server.name
+        ));
+    }
+    for mut tool in tools.into_iter().filter(|tool| !tool.name.is_empty()) {
+        let full = server.full_name(&tool);
+        if let Some(&(ref earlier, index)) = owners.get(&full) {
+            if first && earlier == &server.name && plain_name(&tool.name) {
+                let previous: &mut Tool = &mut server.tools[index];
+                if !plain_name(&previous.name) {
+                    std::mem::swap(previous, &mut tool);
+                }
+            }
+            notices.push(format!(
+                "MCP tool {:?} of server {:?} is not offered: {full:?} is already a tool of {earlier:?}.",
+                tool.name, server.name
+            ));
+            continue;
+        }
+        owners.insert(full, (server.name.clone(), server.tools.len()));
+        server.tools.push(tool);
+    }
+}
+
+impl Client {
+    /// `entrypoint` is the launch's entry point as the journal names it.
+    pub fn start(
+        scopes: Scopes,
+        dynamic: Vec<(String, Dynamic)>,
+        plugins: Vec<(&Plugin, Map<String, Value>)>,
+        workspace: &Path,
+        entrypoint: &str,
+        notices: &mut Vec<String>,
+    ) -> Self {
+        // A scope's server whose name a command-line server holds is dropped, and the scopes'
+        // servers stand before the command line's; the interactive shell's session must match.
+        let servers = scopes
+            .selected(&dynamic)
+            .into_iter()
+            .map(|(name, source, entry)| {
+                let config = file_config::<Config>(&name, entry);
+                (name, source, config, None)
+            });
+        let dynamic = dynamic
+            .into_iter()
+            .map(|(name, config)| (name, "dynamic", Some(config.transport()), None));
+        let plugins = plugins.into_iter().flat_map(|(plugin, entries)| {
+            entries.into_iter().map(move |(name, entry)| {
+                let config =
+                    file_config::<Config>(&name, entry).filter(|_| plain_name(&plugin.name));
+                let name = format!("plugin:{}:{name}", plugin.name);
+                (name, "plugin", config, Some(plugin))
+            })
+        });
+        let entries =
+            servers
+                .chain(dynamic)
+                .chain(plugins)
+                .map(|(name, source, config, plugin)| {
+                    let server = name.clone();
+                    let connect = config.map(|config| {
+                        move |refused: &mut Refused| match config {
+                            Config::Http(config) => http::connect(server, config, refused),
+                            Config::InvalidHttp(field) => {
+                                Err(Error::Http(http::Fault::InvalidCharacter(field)))
+                            }
+                            Config::Stdio(mut config, timeout) => {
+                                session_names(&mut config.env, workspace, entrypoint);
+                                let (mut peer, tools) = Peer::connect(&config, workspace, plugin)?;
+                                if source == "dynamic" {
+                                    peer.launch = Some(Box::new(Launch {
+                                        config,
+                                        workspace: workspace.into(),
+                                        timeout,
+                                        closed: false,
+                                    }));
+                                }
+                                Ok((peer, tools))
+                            }
+                        }
+                    });
+                    (name, source, connect)
+                });
+        Self::assemble(entries, entrypoint, notices)
+    }
+
+    fn assemble<F: FnOnce(&mut Refused) -> Connection>(
+        entries: impl Iterator<Item = (String, &'static str, Option<F>)>,
+        entrypoint: &str,
+        notices: &mut Vec<String>,
+    ) -> Self {
+        let mut peers = BTreeMap::new();
+        let mut refused = BTreeMap::new();
+        let mut servers = Vec::new();
+        let mut needs_auth = Vec::new();
+        let mut prefixes = BTreeMap::new();
+        // Preferring unchanged names is Ryuzi's own choice, supported by neither
+        // a recording nor a reading of the comparator's code. A saved rule names
+        // the rewritten full name and follows whichever tool of that server has it.
+        let mut candidates = Vec::new();
+        for (name, source, connect) in entries {
+            let server = Server {
+                name,
+                source,
+                display_name: None,
+                instructions: None,
+                tools: Vec::new(),
+            };
+            // A failed connection still reserves the names its permission rules refer to.
+            let prefix = server.tool_prefix();
+            let owner = prefixes
+                .entry(prefix)
+                .or_insert_with(|| (server.name.clone(), candidates.len()));
+            if !plain_name(&owner.0) && plain_name(&server.name) {
+                *owner = (server.name.clone(), candidates.len());
+            }
+            candidates.push((server, connect));
+        }
+        let mut owners = BTreeMap::new();
+        for (index, (mut server, connect)) in candidates.into_iter().enumerate() {
+            let name = &server.name;
+            let (earlier, owner) = &prefixes[&server.tool_prefix()];
+            if name != earlier {
+                notices.push(format!(
+                    "MCP server {name:?} was not started: its tool names would be the same as those of {earlier:?}."
+                ));
+                servers.push(server);
+                continue;
+            }
+            if *owner != index {
+                notices.push(format!(
+                    "MCP server {name:?} was not started: another server already has that name."
+                ));
+                continue;
+            }
+            if let Some(connect) = connect {
+                match connect(&mut refused) {
+                    Ok((mut peer, tools)) => {
+                        if peer.info.name.is_empty() {
+                            peer.info.name.clone_from(name);
+                        }
+                        server.display_name = Some(peer.info.name.clone());
+                        server.instructions = peer.info.instructions.take();
+                        admit(&mut server, tools, &mut owners, notices, true);
+                        peers.insert(server.name.clone(), peer);
+                    }
+                    Err(Error::Http(http::Fault::NeedsAuth | http::Fault::Forbidden(_))) => {
+                        needs_auth.push(name.clone())
+                    }
+                    Err(Error::Http(http::Fault::InvalidCharacter(field))) => notices.push(
+                        format!("MCP server {name:?} failed: invalid character in {field}."),
+                    ),
+                    Err(error) => {
+                        if let Error::Http(http::Fault::ProxyAuth(legacy)) = &error {
+                            let reason = if *legacy {
+                                "SSE error: Non-200 status code (407)"
+                            } else {
+                                "Error POSTing to endpoint:"
+                            };
+                            server.instructions = Some(format!("{name} (407): {reason:?}"));
+                        }
+                        if matches!(error, Error::Http(http::Fault::SseTunnelForbidden)) {
+                            server.instructions = Some(format!(
+                                "{name}: \"SSE error: Proxy refused to open a tunnel: 403 Forbidden\""
+                            ));
+                        }
+                        if let Error::Http(http::Fault::Tunnel(status @ (403 | 407))) = &error {
+                            let reason = if *status == 403 {
+                                "403 Forbidden"
+                            } else {
+                                "407 Proxy Authentication Required"
+                            };
+                            server.instructions = Some(format!(
+                                "{name} (ERR_PROXY_TUNNEL): \"Proxy refused to open a tunnel: {reason}\""
+                            ));
+                        }
+                        if matches!(error, Error::Http(http::Fault::Refused)) {
+                            server.instructions = Some(format!(
+                                "{name} (ECONNREFUSED): \"ECONNREFUSED: Unable to connect. Is the computer able to access the url?\""
+                            ));
+                        }
+                        if matches!(error, Error::StdioClosed(_)) {
+                            server.instructions =
+                                Some(format!("{name} (CONNECTION_CLOSED): \"Connection closed\""));
+                        }
+                        if !matches!(error, Error::Http(_)) {
+                            stdio::record(name, &error);
+                        }
+                        if entrypoint == "cli"
+                            || matches!(error, Error::Timeout | Error::StdioTimeout(_))
+                        {
+                            let reason = stdio::reason(&error);
+                            notices.push(if reason.is_empty() {
+                                format!("MCP server {name:?} failed to start.")
+                            } else {
+                                format!("MCP server {name:?} failed: {reason}.")
+                            });
+                        }
+                    }
+                }
+            }
+            servers.push(server);
+        }
+        Self {
+            servers,
+            needs_auth,
+            peers,
+            refused,
+            owners,
+            added: Vec::new(),
+        }
+    }
+
+    /// Takes up `server`'s tools listed again after a list change, through the checks of its
+    /// first list ([`admit`]), and returns the full names it adds. A tool already offered keeps
+    /// its first definition, and one that is no longer listed stays offered: a call of it goes to
+    /// the server, which answers it. Neither case is recorded
+    /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json coverage); this keeps
+    /// the list Ryuzi has.
+    ///
+    /// Two bounds hold for the whole Session, both Ryuzi's and not recorded: a server never holds
+    /// more than the start-up cap of [`TOOL_LIMIT`] tools, the later ones skipped as at start-up,
+    /// and a name the Session holds is never admitted again, so a different description or
+    /// schema under it changes nothing the user may already have approved.
+    fn relist(&mut self, server: &str, tools: Vec<Tool>) -> Vec<String> {
+        let Some(server) = self.servers.iter_mut().find(|s| s.name == server) else {
+            return Vec::new();
+        };
+        let known: BTreeSet<&str> = server.tools.iter().map(|t| t.name.as_str()).collect();
+        let room = TOOL_LIMIT.saturating_sub(server.tools.len());
+        let new = tools
+            .into_iter()
+            .filter(|tool| !known.contains(tool.name.as_str()))
+            .take(room)
+            .collect();
+        let before = server.tools.len();
+        // Ryuzi has no place to show a notice during a Turn; the tools are skipped all the same.
+        admit(server, new, &mut self.owners, &mut Vec::new(), false);
+        server.tools[before..]
+            .iter()
+            .map(|tool| server.full_name(tool))
+            .collect()
+    }
+
+    /// The connected servers, in configuration order, with how they were configured and the
+    /// tools they offer. A failed or still-connecting server is not listed.
+    pub fn started_servers(&self) -> Vec<StartedServer> {
+        self.servers
+            .iter()
+            .filter_map(|server| {
+                let peer = self.peers.get(&server.name)?;
+                let (control, shadowed_user) = match &peer.transport {
+                    Transport::Interactive {
+                        config,
+                        live,
+                        shadowed_user,
+                    } => (Some((config.clone(), live.clone())), shadowed_user.clone()),
+                    _ => (None, None),
+                };
+                Some(StartedServer {
+                    name: server.name.clone(),
+                    source: server.source,
+                    tools: server.tools.iter().map(|tool| tool.name.clone()).collect(),
+                    control,
+                    shadowed_user,
+                    shutdown: None,
+                    disabled: false,
+                })
+            })
+            .collect()
+    }
+}
+
+type LivePeer = Arc<Mutex<Option<Peer>>>;
+
+/// The panel controls only the process selected at startup, never a re-read declaration.
+pub struct StartedServer {
+    pub name: String,
+    pub source: &'static str,
+    pub tools: Vec<String>,
+    control: Option<(Arc<StdioConfig>, LivePeer)>,
+    pub shadowed_user: Option<String>,
+    shutdown: Option<Shutdown>,
+    pub disabled: bool,
+}
+
+impl StartedServer {
+    pub fn config(&self) -> Option<&StdioConfig> {
+        self.control.as_ref().map(|(config, _)| config.as_ref())
+    }
+
+    pub fn reconnect(&self, workspace: &Path) -> Option<(Startup, Shutdown)> {
+        let config = self.config()?.clone();
+        Some(Startup::begin(vec![(self.name.clone(), config)], workspace))
+    }
+
+    /// Keep the admitted tool definitions and their owners. Reconnect replaces only the peer.
+    pub fn replace(&mut self, mut client: Client, shutdown: Shutdown) -> bool {
+        let Some(peer) = client.peers.remove(&self.name) else {
+            return false;
+        };
+        let Transport::Interactive { live, .. } = peer.transport else {
+            return false;
+        };
+        let Some((_, current)) = &self.control else {
+            return false;
+        };
+        let Some(replacement) = lock(&live).take() else {
+            return false;
+        };
+        let mut current = lock(current);
+        let Some(peer) = current.as_mut() else {
+            return false;
+        };
+        peer.replace(replacement);
+        self.shutdown = Some(shutdown);
+        true
+    }
+
+    pub fn disable(&mut self) {
+        if let Some((_, live)) = &self.control {
+            lock(live).take();
+            self.shutdown = None;
+            self.disabled = true;
+        }
+    }
+}
+
+impl Mcp for Client {
+    fn is_stdio(&self, server: &str) -> bool {
+        self.peers
+            .get(server)
+            .is_some_and(|peer| !matches!(peer.transport, Transport::Http(_)))
+    }
+
+    fn servers(&self) -> &[Server] {
+        &self.servers
+    }
+
+    fn needs_auth(&self) -> &[String] {
+        &self.needs_auth
+    }
+
+    fn refused_server(&self, name: &str) -> Option<String> {
+        // A server or tool name may itself contain "__". Never guess between peers.
+        let mut candidates = self.servers.iter().filter(|server| {
+            name.strip_prefix(&server.tool_prefix())
+                .is_some_and(plain_name)
+        });
+        let prefix = candidates.next()?.tool_prefix();
+        // A server skipped for a colliding name shares the prefix of the one assembled in its
+        // place and is never started, so it is no other candidate.
+        if candidates.any(|server| server.tool_prefix() != prefix) {
+            return None;
+        }
+        // Sign-in failures retry on demand. Transient failures wait for
+        // the next scheduled attempt.
+        self.servers
+            .iter()
+            .find(|server| {
+                server.tool_prefix() == prefix && self.refused.contains_key(&server.name)
+            })
+            .map(|server| server.name.clone())
+    }
+
+    fn retry_unavailable(&mut self, server: &str, cancel: &Cancel) -> Option<String> {
+        self.refused.get_mut(server)?.retry_initialize(cancel)
+    }
+
+    fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String> {
+        self.call_with_cancel(server, tool, call, &Cancel::default())
+    }
+
+    fn call_with_cancel(
+        &mut self,
+        server: &str,
+        tool: &str,
+        call: &ToolUse,
+        cancel: &Cancel,
+    ) -> Result<CallResult, String> {
+        if !self.servers.iter().any(|s| {
+            s.name == server
+                && s.tools
+                    .iter()
+                    .any(|t| t.name == tool && s.full_name(t) == call.name)
+        }) {
+            return Err(format!("MCP tool {} is unavailable", call.name));
+        }
+        let peer = self
+            .peers
+            .get_mut(server)
+            .ok_or_else(|| format!("MCP server {server} is unavailable"))?;
+        let result = peer.call_until_cancel(
+            tool,
+            Value::Object(call.input.clone()),
+            &call.id,
+            Some(cancel),
+        );
+        if let (Err(Error::Timeout), Some(timeout)) =
+            (&result, peer.launch.as_ref().and_then(|l| l.timeout))
+        {
+            return Ok(plain_failure(format!(
+                "MCP server {server:?} tool {tool:?} timed out after {}s",
+                timeout.as_secs_f64()
+            )));
+        }
+        if let Some(tools) = peer.relisted.take() {
+            let added = self.relist(server, tools);
+            self.added.extend(added);
+        }
+        result.map_err(|error| match error {
+            Error::Failed(text) | Error::StdioClosed(text) => text,
+            Error::Timeout | Error::StdioTimeout(_) => "MCP request timed out".into(),
+            Error::Http(_) => format!("MCP server {server:?} request failed"),
+            Error::Rpc(error) => error["message"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| error.to_string()),
+        })
+    }
+
+    fn take_added(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.added)
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        for peer in std::mem::take(&mut self.peers).into_values() {
+            peer.close();
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Error {
+    Timeout,
+    StdioTimeout(String),
+    StdioClosed(String),
+    Failed(String),
+    Rpc(Value),
+    Http(http::Fault),
+}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Self::Failed(error.to_string())
+    }
+}
+
+pub struct Peer {
+    launch: Option<Box<Launch>>,
+    pub info: ServerInfo,
+    transport: Transport,
+    /// The tools listed again after a list change that the last call took up.
+    relisted: Option<Vec<Tool>>,
+}
+
+type StdioProtocol = Arc<Mutex<Protocol<Pipes<PipeWriter>>>>;
+
+#[derive(Clone, Copy)]
+enum Discovery {
+    Print,
+    Interactive,
+    Restart,
+}
+
+struct Launch {
+    config: StdioConfig,
+    workspace: PathBuf,
+    timeout: Option<Duration>,
+    closed: bool,
+}
+
+const TIMEOUT_REASON: &str = "SdkError: Request timed out";
+
+fn cancellation(id: Value, reason: &str) -> Value {
+    json!({"jsonrpc":"2.0","method":"notifications/cancelled",
+        "params":{"requestId":id,"reason":reason}})
+}
+
+fn plain_failure(message: String) -> CallResult {
+    CallResult {
+        content: vec![json!({"type":"text","text":message})],
+        is_error: true,
+        plain_error: true,
+        reconnected_server: None,
+    }
+}
+
+enum Transport {
+    Interactive {
+        shadowed_user: Option<String>,
+        config: Arc<StdioConfig>,
+        live: LivePeer,
+    },
+    // Fields drop in order. Close stdin before waiting for the server to exit. Only a listing
+    // after a list change holds the protocol besides the Peer, and only while it runs; the
+    // relister closes stdin first, without waiting for that listing.
+    Stdio {
+        relister: Relister,
+        protocol: StdioProtocol,
+        relisted: Relisted,
+        process: Arc<stdio::Process>,
+    },
+    Http(Box<Protocol<http::Session>>),
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A stdio server's mark and input, outside the protocol a listing can hold. Dropping it ends the
+/// listing and closes the server's input at once, so that the end of the Session waits for no
+/// listing.
+struct Relister {
+    mark: Arc<Mark>,
+    input: Input,
+}
+
+impl Drop for Relister {
+    fn drop(&mut self) {
+        self.mark.update(|state| state.closed = true);
+        lock(&self.input).take();
+    }
+}
+
+/// For a stdio server that declared tools.listChanged true, lists its tools again after its
+/// notifications/tools/list_changed, as soon as no call wants the pipe
+/// (fixtures/protocols/mcp-stdio-list-changed-print.json peerTranscript: the notification after
+/// the call's answer, then tools/list). Notifications are coalesced in the [`Mark`]; several in a
+/// row are not recorded. A listing gives the pipe up within [`YIELD_POLL`] when a call wants it,
+/// and runs again after the call; its late answer is skipped as any answer to another request.
+/// A failed listing keeps the tools Ryuzi has (the comparator's code keeps them too, by static
+/// reading; not measured).
+fn relist_stdio(protocol: Weak<Mutex<Protocol<Pipes<PipeWriter>>>>, mark: Arc<Mark>) -> Relisted {
+    let relisted = Relisted::default();
+    let slot = relisted.clone();
+    // The Relister ends this loop with the Peer. Without the thread, nothing reacts.
+    let _ = thread::Builder::new().spawn(move || {
+        while mark.next() {
+            let Some(protocol) = protocol.upgrade() else {
+                break;
+            };
+            let mut protocol = lock(&protocol);
+            if protocol.io.frames.is_none() {
+                break;
+            }
+            protocol.io.yielding = true;
+            let listed = protocol.list_tools(Instant::now() + START_LIMIT);
+            protocol.io.yielding = false;
+            match listed {
+                // Stored while the pipe is held, so a call takes up only a listing finished
+                // before its answer.
+                Ok(tools) => slot.store(tools),
+                Err(_) => mark.update(|state| state.pending |= state.calls > 0),
+            }
+        }
+    });
+    relisted
+}
+
+impl Peer {
+    // Keep the existing inventory and launch settings. The fresh protocol owns
+    // the request IDs and any subsequent list changes.
+    fn replace(&mut self, mut peer: Self) {
+        peer.launch = self.launch.take();
+        if let Some(saved) = &mut peer.launch {
+            saved.closed = false;
+        }
+        *self = peer;
+    }
+
+    pub fn connect(
+        config: &StdioConfig,
+        workspace: &Path,
+        plugin: Option<&Plugin>,
+    ) -> Result<(Self, Vec<Tool>), Error> {
+        Self::connect_until(config, workspace, plugin, Instant::now() + START_LIMIT)
+    }
+
+    fn connect_until(
+        config: &StdioConfig,
+        workspace: &Path,
+        plugin: Option<&Plugin>,
+        deadline: Instant,
+    ) -> Connection {
+        Self::connect_in_slot(
+            config,
+            workspace,
+            plugin,
+            deadline,
+            &Slot::default(),
+            Discovery::Print,
+        )
+    }
+
+    fn connect_in_slot(
+        config: &StdioConfig,
+        workspace: &Path,
+        plugin: Option<&Plugin>,
+        mut deadline: Instant,
+        slot: &Slot,
+        discovery: Discovery,
+    ) -> Connection {
+        for retry in [false, true] {
+            if retry {
+                deadline = Instant::now() + START_LIMIT;
+                slot.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .retry_deadline = Some(deadline);
+            }
+            let (process, (reader, writer)) = start_in_slot(slot, deadline, || {
+                let (process, reader, writer) =
+                    stdio::start(config, workspace, plugin).map_err(|e| {
+                        Error::Failed(format!(
+                            "launch: {}",
+                            stdio::clean(
+                                &stdio::reason(&e),
+                                config.env.values().map(String::as_str)
+                            )
+                        ))
+                    })?;
+                Ok((process, (reader, writer)))
+            })?;
+            let mut protocol = Protocol::new(
+                reader,
+                |errors| PipeWriter::start(writer, errors),
+                workspace,
+            )
+            .map_err(|e| process.failure(e.into(), deadline))?;
+            protocol.io.step = process.step.clone();
+            protocol.io.retry = retry;
+            protocol.io.starting = true;
+            let result = protocol.discover(deadline, discovery);
+            protocol.io.starting = false;
+            if !retry && protocol.io.restart {
+                process.end_tree();
+                continue;
+            }
+            let mut state = slot.lock().unwrap_or_else(|e| e.into_inner());
+            if state.closed || Instant::now() >= deadline || matches!(result, Err(Error::Timeout)) {
+                let error = state
+                    .timeout
+                    .take()
+                    .unwrap_or_else(|| process.failure(Error::Timeout, deadline));
+                state.close();
+                drop(state);
+                // If creation fails the closure is dropped here, reaping synchronously.
+                process.reap(thread::Builder::new());
+                return Err(error);
+            }
+            let (info, tools) = result.map_err(|e| process.failure(e, deadline))?;
+            state.ready = true;
+            let relister = Relister {
+                mark: protocol.io.mark.clone(),
+                input: protocol.io.writer.lines.clone(),
+            };
+            let protocol = Arc::new(Mutex::new(protocol));
+            let relisted = if info.capabilities["tools"]["listChanged"] == true {
+                // A notification before the first list ended is answered by that list.
+                relister.mark.update(|state| state.listed = true);
+                relist_stdio(Arc::downgrade(&protocol), relister.mark.clone())
+            } else {
+                // A server that declared false gets no reaction
+                // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
+                // expected.rule).
+                Relisted::default()
+            };
+            return Ok((
+                Self {
+                    launch: None,
+                    info,
+                    transport: Transport::Stdio {
+                        relister,
+                        protocol,
+                        relisted,
+                        process,
+                    },
+                    relisted: None,
+                },
+                tools,
+            ));
+        }
+        unreachable!()
+    }
+
+    #[cfg(test)]
+    pub fn call_tool(
+        &mut self,
+        name: &str,
+        arguments: Value,
+        tool_use_id: &str,
+    ) -> Result<CallResult, Error> {
+        self.call_until_cancel(name, arguments, tool_use_id, None)
+    }
+
+    fn call_until_cancel(
+        &mut self,
+        name: &str,
+        arguments: Value,
+        tool_use_id: &str,
+        cancel: Option<&Cancel>,
+    ) -> Result<CallResult, Error> {
+        // An interrupted call may have run. Only a later call reconnects,
+        // using the existing inventory and fresh request IDs.
+        if let Some(saved) = self.launch.as_ref().filter(|saved| saved.closed) {
+            let (peer, _) = Self::connect_in_slot(
+                &saved.config,
+                &saved.workspace,
+                None,
+                Instant::now() + START_LIMIT,
+                &Slot::default(),
+                Discovery::Restart,
+            )?;
+            self.replace(peer);
+        }
+        let mut result = match &mut self.transport {
+            Transport::Interactive { live, .. } => {
+                let mut current = lock(live);
+                let peer = current
+                    .as_mut()
+                    .ok_or_else(|| Error::Failed("MCP server disabled".into()))?;
+                let result = peer.call_until_cancel(name, arguments, tool_use_id, cancel);
+                self.relisted = peer.relisted.take();
+                return result;
+            }
+            Transport::Stdio {
+                relister,
+                protocol,
+                relisted,
+                process,
+            } => {
+                // A running listing gives the pipe up for the call.
+                relister.mark.update(|state| state.calls += 1);
+                let mut protocol = lock(protocol);
+                if protocol.io.interactive {
+                    protocol.io.cancel = cancel.cloned();
+                }
+                let deadline = self
+                    .launch
+                    .as_ref()
+                    .and_then(|l| l.timeout)
+                    .map(|d| Instant::now() + d);
+                let id = protocol.next_id;
+                let result = protocol.call_tool(name, &arguments, tool_use_id, deadline);
+                protocol.io.cancel = None;
+                if matches!(result, Err(Error::Timeout)) {
+                    let _ = protocol.io.send(&cancellation(json!(id), TIMEOUT_REASON));
+                }
+                // A listing that follows the answer is taken up by a later call: the second
+                // request of the recorded Turn has no announcement
+                // (fixtures/protocols/mcp-stdio-list-changed-print.json expected.rule). A server
+                // that closed its output or was ended gives none.
+                self.relisted = relisted.after_call(protocol.io.frames.is_some());
+                if protocol.io.frames.is_none() {
+                    process.end_tree();
+                    if let Some(saved) = &mut self.launch {
+                        saved.closed = protocol.io.eof;
+                    }
+                }
+                drop(protocol);
+                relister.mark.update(|state| state.calls -= 1);
+                match result {
+                    Err(Error::Rpc(error)) if self.launch.is_some() => Ok(plain_failure(
+                        process.clean(error["message"].as_str().unwrap_or("MCP request failed")),
+                    )),
+                    other => other.map_err(|error| process.mask(error)),
+                }
+            }
+            Transport::Http(protocol) => {
+                let result = protocol
+                    .call_http(name, arguments, tool_use_id)
+                    .map_err(|error| protocol.io.mask(error));
+                // A session that failed (401 or 403, or no reconnect) gives none.
+                self.relisted = protocol.io.relisted().after_call(protocol.io.live());
+                result
+            }
+        }?;
+        if result.is_error {
+            for block in &mut result.content {
+                if let Some(Value::String(text)) = block.get_mut("text") {
+                    *text = match &self.transport {
+                        Transport::Interactive { .. } => unreachable!(),
+                        Transport::Stdio { process, .. } => process.clean(text),
+                        Transport::Http(protocol) => protocol.io.clean(text),
+                    };
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    pub fn close(self) {
+        drop(self);
+    }
+}
+
+// The exchange loop continues reading while a complete line is being written.
+// Bound queued answers to peer requests too, failing a peer that never reads.
+type Frames = mpsc::SyncSender<io::Result<Value>>;
+/// The queue to the writer. Taking the sender out closes the server's input.
+type Input = Arc<Mutex<Option<mpsc::SyncSender<Vec<u8>>>>>;
+struct PipeWriter {
+    lines: Input,
+    broken: Arc<AtomicBool>,
+    #[cfg(test)]
+    worker: Box<thread::JoinHandle<()>>,
+}
+
+impl PipeWriter {
+    fn start(mut writer: impl Write + Send + 'static, errors: Frames) -> io::Result<Self> {
+        let (send, lines) = mpsc::sync_channel::<Vec<u8>>(64);
+        let broken = Arc::new(AtomicBool::new(false));
+        let failed = broken.clone();
+        let _worker = thread::Builder::new().spawn(move || {
+            for line in lines {
+                if let Err(error) = writer.write_all(&line).and_then(|_| writer.flush()) {
+                    failed.store(true, Ordering::Release);
+                    let _ = errors.try_send(Err(error));
+                    break;
+                }
+            }
+        })?;
+        Ok(Self {
+            lines: Arc::new(Mutex::new(Some(send))),
+            broken,
+            #[cfg(test)]
+            worker: Box::new(_worker),
+        })
+    }
+}
+
+impl Write for PipeWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.flush()?;
+        lock(&self.lines)
+            .as_ref()
+            .ok_or(())
+            .and_then(|lines| lines.try_send(bytes.to_vec()).map_err(drop))
+            .map_err(|_| io::Error::other("MCP input closed or write queue full"))?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        // Waiting for the writer here could deadlock a full duplex exchange.
+        // A full frame queue can prevent the error notification.
+        if self.broken.load(Ordering::Acquire) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(())
+    }
+}
+
+struct Pipes<W> {
+    writer: W,
+    #[cfg(test)]
+    reader: Box<thread::JoinHandle<()>>,
+    frames: Option<mpsc::Receiver<io::Result<Value>>>,
+    /// Set by the server's notifications/tools/list_changed.
+    mark: Arc<Mark>,
+    /// A listing after a change runs: it gives the pipe up when the mark says so.
+    yielding: bool,
+    list_page: usize,
+    starting: bool,
+    eof: bool,
+    interactive: bool,
+    cancel: Option<Cancel>,
+    retry: bool,
+    unanswered: bool,
+    restart: bool,
+    workspace: PathBuf,
+    step: Arc<Mutex<String>>,
+}
+
+trait Exchange {
+    fn probe(&mut self, probe: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
+        self.exchange(probe, deadline)
+    }
+    /// The ID of the next request, given the protocol's next ID, which it advances.
+    fn allocate(&mut self, next: &mut u64) -> u64 {
+        *next += 1;
+        *next - 1
+    }
+    fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error>;
+}
+
+struct Protocol<T> {
+    io: T,
+    next_id: u64,
+    meta: Option<Value>,
+}
+
+fn string(object: &Value, key: &str) -> Result<String, Error> {
+    object[key]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::Failed(format!("Missing {key} in MCP response")))
+}
+
+impl<W: Write> Protocol<Pipes<W>> {
+    fn discover(
+        &mut self,
+        deadline: Instant,
+        discovery: Discovery,
+    ) -> Result<(ServerInfo, Vec<Tool>), Error> {
+        if matches!(discovery, Discovery::Restart) {
+            return self
+                .initialize(Some(deadline))
+                .map(|info| (info, Vec::new()));
+        }
+        self.io.interactive = matches!(discovery, Discovery::Interactive);
+        let (info, tools) = self.handshake(deadline)?;
+        if self.io.interactive {
+            for (capability, method) in
+                [("prompts", "prompts/list"), ("resources", "resources/list")]
+            {
+                if info.capabilities[capability].is_object() {
+                    match self.request(method, None, Some(deadline)) {
+                        Ok(_) | Err(Error::Rpc(_)) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+        }
+        Ok((info, tools))
+    }
+
+    fn new(
+        mut reader: impl BufRead + Send + 'static,
+        writer: impl FnOnce(Frames) -> io::Result<W>,
+        workspace: &Path,
+    ) -> io::Result<Self> {
+        // One reader keeps partial frames intact across the discovery deadline.
+        // Bound the queue even when the server sends unsolicited messages.
+        let (send, frames) = mpsc::sync_channel(1);
+        let mark = Arc::new(Mark::default());
+        let notify = mark.clone();
+        let writer = writer(send.clone())?;
+        let _reader = thread::Builder::new().spawn(move || loop {
+            let mut line = Vec::new();
+            let frame = match reader
+                .by_ref()
+                .take(BODY_LIMIT + 1)
+                .read_until(b'\n', &mut line)
+            {
+                Ok(0) => Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "MCP server closed its output",
+                )),
+                Err(error) => Err(error),
+                Ok(n) if n as u64 > BODY_LIMIT && !line.ends_with(b"\n") => Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "MCP stdio line exceeds 16 MiB",
+                )),
+                Ok(_) => match serde_json::from_slice::<Value>(&line) {
+                    Ok(message) if message.get("id").is_some() => Ok(message),
+                    Ok(message) if message["method"] == "notifications/tools/list_changed" => {
+                        notify.note();
+                        continue;
+                    }
+                    _ => continue,
+                },
+            };
+            drop(line);
+            let failed = frame.is_err();
+            if send.send(frame).is_err() || failed {
+                break;
+            }
+        })?;
+        Ok(Self {
+            io: Pipes {
+                writer,
+                #[cfg(test)]
+                reader: Box::new(_reader),
+                frames: Some(frames),
+                mark,
+                yielding: false,
+                list_page: 0,
+                starting: false,
+                eof: false,
+                interactive: false,
+                cancel: None,
+                retry: false,
+                unanswered: false,
+                restart: false,
+                workspace: workspace.to_owned(),
+                step: Arc::new(Mutex::new("launch".into())),
+            },
+            next_id: 0,
+            meta: None,
+        })
+    }
+}
+
+fn advertised_versions(reply: &Value) -> Option<&Vec<Value>> {
+    match reply.get("error") {
+        Some(error) if error["code"] == UNSUPPORTED_VERSION => {
+            error["data"]["supported"].as_array()
+        }
+        Some(_) => None,
+        None => reply["result"]["supportedVersions"].as_array(),
+    }
+}
+
+fn supports_modern(reply: &Value) -> bool {
+    advertised_versions(reply).is_some_and(|versions| versions.iter().any(|v| v == MODERN))
+}
+
+impl<T: Exchange> Protocol<T> {
+    fn handshake(&mut self, deadline: Instant) -> Result<(ServerInfo, Vec<Tool>), Error> {
+        let info = self.initialize(Some(deadline))?;
+        // An unsupported-version reply advertises versions but no capabilities.
+        let tools = if info.capabilities["tools"].is_object()
+            || (self.meta.is_some() && info.capabilities.is_null())
+        {
+            self.list_tools(deadline)?
+        } else {
+            Vec::new()
+        };
+        Ok((info, tools))
+    }
+
+    fn initialize(&mut self, deadline: Option<Instant>) -> Result<ServerInfo, Error> {
+        let client = json!({
+            "name":identity::MCP_CLIENT_NAME, "title":identity::MCP_CLIENT_TITLE,
+            "version":identity::VERSION,
+            "description":"A coding agent that works in your terminal."
+        });
+        let capabilities =
+            json!({"roots":{"listChanged":true}, "elicitation":{"form":{}, "url":{}}});
+        self.meta = None;
+        let mut probe = json!({
+            "jsonrpc":"2.0", "id":PROBE_ID, "method":"server/discover",
+            "params":{"_meta":{
+                "io.modelcontextprotocol/protocolVersion":MODERN,
+                "io.modelcontextprotocol/clientInfo":client,
+                "io.modelcontextprotocol/clientCapabilities":capabilities
+            }}
+        });
+        let reply = self.io.probe(&probe, deadline)?;
+        if supports_modern(&reply) {
+            self.next_id = 0;
+            self.meta = Some(probe["params"]["_meta"].take());
+            let result = &reply["result"];
+            let server = &result["_meta"]["io.modelcontextprotocol/serverInfo"];
+            return Ok(ServerInfo {
+                name: server["name"].as_str().unwrap_or_default().into(),
+                version: server["version"].as_str().unwrap_or_default().into(),
+                capabilities: result["capabilities"].clone(),
+                instructions: result["instructions"].as_str().map(str::to_owned),
+                protocol_version: MODERN.into(),
+            });
+        }
+        let version = match advertised_versions(&reply) {
+            Some(versions) => LEGACY
+                .iter()
+                .copied()
+                .find(|v| versions.iter().any(|offered| offered == v))
+                .ok_or_else(|| {
+                    Error::Failed(format!("No supported MCP revision in {versions:?}"))
+                })?,
+            None if reply["error"]["code"] == UNSUPPORTED_VERSION => {
+                return Err(Error::Rpc(reply["error"].clone()));
+            }
+            None => LEGACY[0],
+        };
+        let initialize = json!({"method":"initialize","params":{
+            "protocolVersion":version,"capabilities":capabilities,"clientInfo":client
+        },"jsonrpc":"2.0","id":0});
+        let mut reply = self.io.exchange(&initialize, deadline)?;
+        if let Some(error) = reply.get_mut("error") {
+            return Err(Error::Rpc(error.take()));
+        }
+        let result = reply["result"].take();
+        let protocol_version = string(&result, "protocolVersion")?;
+        self.next_id = 1;
+        if !LEGACY.contains(&protocol_version.as_str()) {
+            return Err(Error::Failed(format!(
+                "Server's protocol version is not supported: {protocol_version}"
+            )));
+        }
+        let info = ServerInfo {
+            name: string(&result["serverInfo"], "name")?,
+            version: string(&result["serverInfo"], "version")?,
+            capabilities: result["capabilities"].clone(),
+            instructions: result["instructions"].as_str().map(str::to_owned),
+            protocol_version,
+        };
+        self.io.exchange(
+            &json!({"jsonrpc":"2.0", "method":"notifications/initialized"}),
+            deadline,
+        )?;
+        Ok(info)
+    }
+
+    fn list_tools(&mut self, deadline: Instant) -> Result<Vec<Tool>, Error> {
+        const PAGES: usize = 1000;
+        const TOOLS: usize = TOOL_LIMIT;
+        let mut tools = Vec::new();
+        let mut cursors = BTreeSet::new();
+        let mut params = None;
+        loop {
+            let result = self.request("tools/list", params, Some(deadline))?;
+            let page = result["tools"]
+                .as_array()
+                .ok_or_else(|| Error::Failed("Missing tools list".into()))?;
+            let remaining = TOOLS - tools.len();
+            tools.extend(page.iter().take(remaining).map(|tool| Tool {
+                // Client::assemble skips and reports nameless entries together.
+                name: tool["name"].as_str().unwrap_or_default().to_owned(),
+                title: tool["title"].as_str().map(str::to_owned),
+                description: tool["description"].as_str().map(str::to_owned),
+                input_schema: tool["inputSchema"].clone(),
+            }));
+            let next = result["nextCursor"].as_str();
+            let limit = if page.len() > remaining || (tools.len() == TOOLS && next.is_some()) {
+                Some("tools/list truncated at 10000 tools")
+            } else if cursors.len() + 1 == PAGES && next.is_some() {
+                Some("tools/list truncated at 1000 pages")
+            } else {
+                None
+            };
+            if let Some(reason) = limit {
+                stdio::log_truncation(reason);
+                return Ok(tools);
+            }
+            let Some(cursor) = next else {
+                return Ok(tools);
+            };
+            if !cursors.insert(cursor.to_owned()) {
+                return Err(Error::Failed("Repeated tools/list cursor".into()));
+            }
+            params = Some(json!({"cursor":cursor}));
+        }
+    }
+
+    fn call_tool(
+        &mut self,
+        name: &str,
+        arguments: &Value,
+        tool_use_id: &str,
+        deadline: Option<Instant>,
+    ) -> Result<CallResult, Error> {
+        let id = self.io.allocate(&mut self.next_id);
+        let params = json!({
+            "name":name, "arguments":arguments,
+            "_meta":{"ryuzi/toolUseId":tool_use_id,"progressToken":id}
+        });
+        let mut result = self.send_request(id, "tools/call", Some(params), deadline)?;
+        let Value::Array(content) = result["content"].take() else {
+            return Err(Error::Failed("Missing tool result content".into()));
+        };
+        Ok(CallResult {
+            content,
+            is_error: result["isError"] == true,
+            plain_error: false,
+            reconnected_server: None,
+        })
+    }
+
+    fn request(
+        &mut self,
+        method: &str,
+        params: Option<Value>,
+        deadline: Option<Instant>,
+    ) -> Result<Value, Error> {
+        let id = self.io.allocate(&mut self.next_id);
+        self.send_request(id, method, params, deadline)
+    }
+
+    fn send_request(
+        &mut self,
+        id: u64,
+        method: &str,
+        params: Option<Value>,
+        deadline: Option<Instant>,
+    ) -> Result<Value, Error> {
+        // Keep the recorded insertion order, including the absence of params for tools/list.
+        let mut message = json!({"method":method});
+        if let Some(params) = params {
+            message["params"] = params;
+        }
+        if let Some(meta) = &self.meta {
+            for (key, value) in meta.as_object().unwrap() {
+                message["params"]["_meta"][key] = value.clone();
+            }
+        }
+        message["jsonrpc"] = json!("2.0");
+        message["id"] = json!(id);
+        let mut reply = self.io.exchange(&message, deadline)?;
+        if let Some(error) = reply.get_mut("error") {
+            return Err(Error::Rpc(error.take()));
+        }
+        Ok(reply["result"].take())
+    }
+}
+
+impl<W: Write> Pipes<W> {
+    fn close(&mut self, error: io::Error) -> Error {
+        // Release a reader waiting to deliver a frame even if the peer is retained.
+        self.frames = None;
+        self.eof = error.kind() == io::ErrorKind::UnexpectedEof;
+        if self.starting
+            && matches!(
+                error.kind(),
+                io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
+            )
+        {
+            return Error::StdioClosed(error.to_string());
+        }
+        error.into()
+    }
+
+    fn send(&mut self, message: &Value) -> Result<(), Error> {
+        if self.frames.is_none() {
+            return Err(Error::Failed("MCP server closed its output".into()));
+        }
+        // Formatting a Value directly into ChildStdin writes even the opening
+        // brace separately. Submit the complete frame, including its delimiter.
+        self.writer
+            .write_all(format!("{message}\n").as_bytes())
+            .and_then(|_| self.writer.flush())
+            .map_err(|error| self.close(error))
+    }
+}
+
+impl<W: Write> Exchange for Pipes<W> {
+    fn probe(&mut self, probe: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
+        let limit = Instant::now() + if self.retry { START_LIMIT } else { PROBE_LIMIT };
+        let mut interactive;
+        let probe = if self.interactive {
+            interactive = probe.clone();
+            interactive["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"]
+                ["extensions"] = json!({"io.modelcontextprotocol/tasks":{}});
+            &interactive
+        } else {
+            probe
+        };
+        match self.exchange(probe, Some(deadline.map_or(limit, |d| d.min(limit)))) {
+            Err(Error::Timeout) if !self.retry && deadline.is_none_or(|d| Instant::now() < d) => {
+                self.unanswered = true;
+                Ok(Value::Null)
+            }
+            Ok(reply) if self.retry && !supports_modern(&reply) => Err(Error::Failed(
+                "Expected modern MCP discovery after restart".into(),
+            )),
+            result => result,
+        }
+    }
+
+    /// The server has its own request IDs, which can coincide with ours.
+    fn exchange(&mut self, request: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
+        if deadline.is_some() {
+            let mut step = self.step.lock().unwrap_or_else(|e| e.into_inner());
+            *step = match request["method"].as_str() {
+                Some("server/discover") => "initialize (server/discover probe)".into(),
+                Some("initialize") => "initialize".into(),
+                Some("notifications/initialized") => "notifications/initialized".into(),
+                Some("tools/list") => {
+                    self.list_page += 1;
+                    format!("tools/list page {}", self.list_page)
+                }
+                _ => "request".into(),
+            };
+        }
+        self.send(request)?;
+        let Some(id) = request.get("id") else {
+            return Ok(Value::Null);
+        };
+        loop {
+            if self.cancel.as_ref().is_some_and(Cancel::is_cancelled) {
+                self.send(&cancellation(id.clone(), "AbortError: user-cancel"))?;
+                // A late reply has this id and is skipped by the next exchange.
+                return Err(Error::Failed("MCP call cancelled".into()));
+            }
+            if self.yielding && self.mark.interrupted() {
+                return Err(Error::Failed("MCP listing gave the pipe up".into()));
+            }
+            // The writer may have failed while a different frame occupied the queue.
+            self.writer.flush().map_err(|error| self.close(error))?;
+            let frames = self.frames.as_ref().expect("send checked the open pipe");
+            let frame = match deadline {
+                Some(end) => {
+                    let remaining = end
+                        .checked_duration_since(Instant::now())
+                        .ok_or(Error::Timeout)?;
+                    let wait = match self.yielding || self.cancel.is_some() {
+                        true => remaining.min(YIELD_POLL),
+                        false => remaining,
+                    };
+                    match frames.recv_timeout(wait) {
+                        Ok(frame) => frame,
+                        Err(mpsc::RecvTimeoutError::Timeout) if wait < remaining => continue,
+                        Err(mpsc::RecvTimeoutError::Timeout) => return Err(Error::Timeout),
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            return Err(Error::Failed("MCP reader stopped".into()))
+                        }
+                    }
+                }
+                None if self.cancel.is_some() => match frames.recv_timeout(YIELD_POLL) {
+                    Ok(frame) => frame,
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        return Err(Error::Failed("MCP reader stopped".into()))
+                    }
+                },
+                None => frames
+                    .recv()
+                    .map_err(|_| Error::Failed("MCP reader stopped".into()))?,
+            };
+            let message = frame.map_err(|error| self.close(error))?;
+            let Some(peer_id) = message.get("id") else {
+                continue; // notification
+            };
+            if let Some(method) = message.get("method") {
+                let reply = match method.as_str() {
+                    Some("roots/list") => {
+                        let uri = url::Url::from_file_path(&self.workspace)
+                            .map_err(|_| Error::Failed("Invalid workspace path".into()))?;
+                        json!({"result":{"roots":[{"uri":uri.as_str()}]},"jsonrpc":"2.0","id":peer_id})
+                    }
+                    Some("ping") => json!({"result":{},"jsonrpc":"2.0","id":peer_id}),
+                    _ => json!({"error":{"code":-32601,"message":"Method not found"},
+                        "jsonrpc":"2.0","id":peer_id}),
+                };
+                self.send(&reply)?;
+            } else if self.unanswered
+                && peer_id == PROBE_ID
+                && message.get("result").is_some()
+                && message.get("error").is_none()
+                && supports_modern(&message)
+                && deadline.is_some()
+            {
+                self.restart = true;
+                return Err(Error::Failed("Late MCP discovery".into()));
+            } else if peer_id == id {
+                return Ok(message);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scopes(user: &[&str], project: &[&str], local: &[&str]) -> Scopes {
+        let entries = |scope: &str, names: &[&str]| -> Map<String, Value> {
+            let entry = |name: &&str| (name.to_string(), json!({"command": scope}));
+            names.iter().map(entry).collect()
+        };
+        Scopes {
+            user: entries("user", user),
+            project: entries("project", project),
+            local: entries("local", local),
+        }
+    }
+
+    /// Each selected name with its source and the scope whose declaration was kept.
+    fn selected(scopes: Scopes, dynamic: &[&str]) -> Vec<(String, &'static str, String)> {
+        let dynamic: Vec<_> = dynamic.iter().map(|name| (name.to_string(), ())).collect();
+        let kept = |entry: Value| entry["command"].as_str().unwrap().to_owned();
+        let selected = scopes.selected(&dynamic).into_iter();
+        selected
+            .map(|(name, source, entry)| (name, source, kept(entry)))
+            .collect()
+    }
+
+    fn named(names: &[(&str, &'static str)]) -> Vec<(String, &'static str, String)> {
+        let entry =
+            |&(name, source): &(&str, &'static str)| (name.to_owned(), source, source.to_owned());
+        names.iter().map(entry).collect()
+    }
+
+    #[test]
+    fn the_scopes_stand_in_the_order_user_project_local() {
+        assert!(Scopes::default().is_empty());
+        assert!(!scopes(&[], &[], &["l"]).is_empty());
+        assert_eq!(
+            selected(scopes(&["z", "u"], &["x"], &["y", "a"]), &[]),
+            named(&[
+                ("z", "user"),
+                ("u", "user"),
+                ("x", "project"),
+                ("y", "local"),
+                ("a", "local")
+            ])
+        );
+    }
+
+    #[test]
+    fn one_name_in_two_scopes_is_the_later_scopes_declaration() {
+        for (user, project, local, winner) in [
+            (&["dup"][..], &[][..], &["dup"][..], "local"),
+            (&[], &["dup"], &["dup"], "local"),
+            (&["dup"], &["dup"], &[], "project"),
+            (&["dup"], &["dup"], &["dup"], "local"),
+        ] {
+            assert_eq!(
+                selected(scopes(user, project, local), &[]),
+                named(&[("dup", winner)])
+            );
+        }
+    }
+
+    #[test]
+    fn a_shared_name_keeps_the_place_of_its_first_scope() {
+        assert_eq!(
+            selected(
+                scopes(&["a", "dup", "b"], &["dup", "c"], &["d", "dup"]),
+                &[]
+            ),
+            named(&[
+                ("a", "user"),
+                ("dup", "local"),
+                ("b", "user"),
+                ("c", "project"),
+                ("d", "local")
+            ])
+        );
+    }
+
+    #[test]
+    fn a_command_line_name_leaves_every_scope() {
+        assert_eq!(
+            selected(
+                scopes(&["dup", "u"], &["dup"], &["l", "dup"]),
+                &["dup", "other"]
+            ),
+            named(&[("u", "user"), ("l", "local")])
+        );
+    }
+
+    /// A stdio declaration whose command names the scope it came from.
+    fn declared(scope: &str) -> Value {
+        json!({"type": "stdio", "command": scope, "args": [], "env": {}})
+    }
+
+    /// The servers of a shell launch: each name with its source and the command that was kept.
+    fn launched(
+        user: &[&str],
+        project: &[&str],
+        local: &[&str],
+        dynamic: &[&str],
+    ) -> Vec<(String, &'static str, String)> {
+        let saved = |scope: &str, names: &[&str]| -> Map<String, Value> {
+            let entry = |name: &&str| (name.to_string(), declared(scope));
+            names.iter().map(entry).collect()
+        };
+        let read = |scope: &str, names: &[&str]| -> Vec<(String, StdioConfig)> {
+            let entry = |name: &&str| {
+                let config = file_config(name, declared(scope)).unwrap();
+                (name.to_string(), config)
+            };
+            names.iter().map(entry).collect()
+        };
+        started(Startup::servers(
+            saved("user", user),
+            read("project", project),
+            saved("local", local),
+            read("dynamic", dynamic),
+        ))
+    }
+
+    fn started(servers: Vec<StartupServer>) -> Vec<(String, &'static str, String)> {
+        let kept = |server: StartupServer| (server.name, server.source, server.config.command);
+        servers.into_iter().map(kept).collect()
+    }
+
+    #[test]
+    fn a_shell_launch_orders_its_servers_user_project_local_command_line() {
+        assert_eq!(
+            launched(&["z", "u"], &["x"], &["y", "a"], &["w"]),
+            named(&[
+                ("z", "user"),
+                ("u", "user"),
+                ("x", "project"),
+                ("y", "local"),
+                ("a", "local"),
+                ("w", "dynamic")
+            ])
+        );
+        assert!(launched(&[], &[], &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn a_shell_launch_starts_one_declaration_of_a_name() {
+        for (user, project, local, winner) in [
+            (&["dup"][..], &[][..], &["dup"][..], "local"),
+            (&[], &["dup"], &["dup"], "local"),
+            (&["dup"], &["dup"], &[], "project"),
+            (&["dup"], &["dup"], &["dup"], "local"),
+        ] {
+            assert_eq!(
+                launched(user, project, local, &[]),
+                named(&[("dup", winner)])
+            );
+        }
+        assert_eq!(
+            launched(&["a", "dup", "b"], &["dup", "c"], &["d", "dup"], &[]),
+            named(&[
+                ("a", "user"),
+                ("dup", "local"),
+                ("b", "user"),
+                ("c", "project"),
+                ("d", "local")
+            ])
+        );
+        assert_eq!(
+            launched(&["dup", "u"], &["dup"], &["dup"], &["dup"]),
+            named(&[("u", "user"), ("dup", "dynamic")])
+        );
+    }
+
+    #[test]
+    fn a_shell_launch_leaves_out_what_it_cannot_start() {
+        let user = json!({
+            "remote": {"type": "http", "url": "http://127.0.0.1:9/mcp"},
+            "old": {"type": "sse", "url": "http://127.0.0.1:9/sse"},
+            "nocmd": {"type": "stdio", "args": []},
+            "extra": {"command": "x", "args": [], "unknown": 1},
+            "bad name": {"command": "x", "args": []},
+            "ok": {"type": "stdio", "command": "x", "args": [], "env": {}}
+        });
+        let Value::Object(user) = user else {
+            unreachable!()
+        };
+        let servers = Startup::servers(user, Vec::new(), Map::new(), Vec::new());
+        assert_eq!(
+            started(servers),
+            [("ok".to_owned(), "user", "x".to_owned())]
+        );
+
+        // The local declaration wins before it is interpreted, so neither starts.
+        let user = Map::from_iter([("dup".to_owned(), declared("user"))]);
+        let local = json!({"type": "http", "url": "http://127.0.0.1:9/mcp"});
+        let local = Map::from_iter([("dup".to_owned(), local)]);
+        assert!(Startup::servers(user, Vec::new(), local, Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn a_saved_entry_that_is_no_declaration_hides_no_server() {
+        for entry in [
+            json!({"type": "stdio", "args": []}),
+            json!({"command": 1, "args": []}),
+            json!({"type": "mystery", "command": "local", "args": []}),
+            json!({"type": "http"}),
+            json!("local"),
+        ] {
+            let user = Map::from_iter([("dup".to_owned(), declared("user"))]);
+            let local = Map::from_iter([("dup".to_owned(), entry.clone())]);
+            assert_eq!(
+                started(Startup::servers(user, Vec::new(), local, Vec::new())),
+                [("dup".to_owned(), "user", "user".to_owned())],
+                "{entry}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_declaration_without_args_has_no_arguments() {
+        let user = json!({"bare": {"command": "x"}, "typed": {"type": "stdio", "command": "x"}});
+        let Value::Object(user) = user else {
+            unreachable!()
+        };
+        let servers = Startup::servers(user, Vec::new(), Map::new(), Vec::new());
+        let args = |server: &StartupServer| (server.name.clone(), server.config.args.clone());
+        assert_eq!(
+            servers.iter().map(args).collect::<Vec<_>>(),
+            [("bare".to_owned(), vec![]), ("typed".to_owned(), vec![])]
+        );
+        assert!(stdio_config("x", &json!({"command": "x", "args": null})).is_err());
+    }
+
+    #[test]
+    fn a_started_server_gets_the_session_names() {
+        let mut env = BTreeMap::from([("RYUZI_PROJECT_DIR".to_owned(), "given".to_owned())]);
+        session_names(&mut env, Path::new("ws"), "sdk-cli");
+        assert_eq!(env["RYUZI"], "1");
+        assert_eq!(env["RYUZI_ENTRYPOINT"], "sdk-cli");
+        assert_eq!(env["RYUZI_PROJECT_DIR"], "given");
+        assert_eq!(env.len(), 3);
+    }
+
+    fn transcript() -> Vec<Value> {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/protocols/mcp-client-lifecycle-print.json"
+        ))
+        .unwrap();
+        fixture["peerTranscript"]["lines"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    fn lines(log: &[Value], direction: &str) -> String {
+        log.iter()
+            .filter(|entry| entry["dir"] == direction)
+            .map(|entry| format!("{}\n", entry["line"].as_str().unwrap()))
+            .collect()
+    }
+
+    fn workspace() -> &'static Path {
+        if cfg!(windows) {
+            Path::new(r"D:\some\ws")
+        } else {
+            Path::new("/some/ws")
+        }
+    }
+
+    fn recorded<W: Write>(replies: &[u8], writer: W, workspace: &Path) -> Protocol<Pipes<W>> {
+        Protocol::new(io::Cursor::new(replies.to_vec()), |_| Ok(writer), workspace).unwrap()
+    }
+
+    fn replay(version: &str) {
+        let log = transcript();
+        let replies = lines(&log, "out").replace("2025-11-25", version);
+        let mut sent = Vec::new();
+        let mut protocol = recorded(replies.as_bytes(), &mut sent, workspace());
+        let info = protocol.initialize(None).unwrap();
+        assert_eq!(info.name, "peer-server");
+        assert_eq!(info.version, "0.1.0");
+        assert_eq!(info.capabilities, json!({"tools":{"listChanged":false}}));
+        assert_eq!(info.protocol_version, version);
+        let tools = protocol.list_tools(Instant::now() + START_LIMIT).unwrap();
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name, "echo");
+        assert_eq!(
+            tools[0].description.as_deref(),
+            Some("Echo the given text.")
+        );
+        let list: Value = serde_json::from_str(log[6]["line"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            tools[0].input_schema,
+            list["result"]["tools"][0]["inputSchema"]
+        );
+        let answer = protocol
+            .call_tool("echo", &json!({"text":"hello 1"}), "toolu_c11_000001", None)
+            .unwrap();
+        assert_eq!(
+            answer.content,
+            [json!({"type":"text","text":"echo: hello 1"})]
+        );
+        assert!(!answer.is_error);
+        assert_eq!(sent, legacy_requests().as_bytes());
+    }
+
+    pub(super) fn legacy_requests() -> String {
+        // fixtures/protocols/mcp-client-lifecycle-print.json includes both identity fields.
+        // Ryuzi has a description but no website URL.
+        lines(&transcript(), "in")
+            .replace(r#""name":"claude-code","title":"Claude Code","version":"2.1.337","description":"{productDescription}","websiteUrl":"{productUrl}""#,
+                concat!(r#""name":"ryuzi","title":"Ryuzi","version":""#, env!("CARGO_PKG_VERSION"),
+                    r#"","description":"A coding agent that works in your terminal.""#))
+            .replace("claudecode/toolUseId", "ryuzi/toolUseId")
+    }
+
+    #[test]
+    fn discovery_and_initialize_describe_ryuzi() {
+        let replies = lines(&transcript(), "out");
+        let mut sent = Vec::new();
+        recorded(replies.as_bytes(), &mut sent, workspace())
+            .initialize(None)
+            .unwrap();
+        let requests: Vec<Value> = serde_json::Deserializer::from_slice(&sent)
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let probe = &requests[0]["params"]["_meta"]["io.modelcontextprotocol/clientInfo"];
+        let init = &requests[1]["params"]["clientInfo"];
+        for client in [probe, init] {
+            assert_eq!(
+                client["description"],
+                "A coding agent that works in your terminal."
+            );
+            assert!(client.get("websiteUrl").is_none());
+        }
+    }
+
+    #[test]
+    fn lifecycle_matches_every_client_byte() {
+        replay("2025-11-25");
+    }
+
+    #[test]
+    fn older_version_keeps_the_same_exchange() {
+        replay("2024-11-05");
+    }
+
+    #[test]
+    fn unsupported_version_stops_before_the_notification() {
+        let replies = lines(&transcript(), "out").replace("2025-11-25", "1999-01-01");
+        let mut sent = Vec::new();
+        let mut protocol = recorded(replies.as_bytes(), &mut sent, workspace());
+        assert!(
+            matches!(protocol.initialize(None), Err(Error::Failed(s)) if s.contains("1999-01-01"))
+        );
+        assert_eq!(String::from_utf8(sent).unwrap().lines().count(), 2);
+    }
+
+    #[test]
+    fn pipe_writer_remembers_a_broken_notification() {
+        struct Broken;
+        impl Write for Broken {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (send, frames) = mpsc::sync_channel(1);
+        let mut writer = PipeWriter::start(Broken, send).unwrap();
+        writer.write_all(b"notification\n").unwrap();
+        assert!(frames
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .is_err());
+        assert_eq!(
+            writer.flush().unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        assert_eq!(
+            writer.write_all(b"next\n").unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+
+        let (send, frames) = mpsc::sync_channel(1);
+        send.send(Ok(Value::Null)).unwrap();
+        let mut writer = PipeWriter::start(Broken, send).unwrap();
+        writer.write_all(b"notification\n").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !writer.worker.is_finished() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(frames.recv().unwrap().unwrap(), Value::Null);
+        assert_eq!(
+            writer.flush().unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+    }
+
+    #[test]
+    fn handshake_submits_complete_lines_to_the_pipe() {
+        struct LineWriter;
+
+        impl Write for LineWriter {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                assert!(bytes.ends_with(b"\n"), "fragment: {bytes:?}");
+                serde_json::from_slice::<Value>(bytes).unwrap();
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let replies = lines(&transcript(), "out");
+        recorded(replies.as_bytes(), LineWriter, workspace())
+            .handshake(Instant::now() + START_LIMIT)
+            .unwrap();
+    }
+
+    #[test]
+    fn modern_peer_without_a_common_version_never_gets_initialize() {
+        for response in [
+            json!({"id":PROBE_ID,"result":{"supportedVersions":["2099-01-01"]}}),
+            json!({"id":PROBE_ID,"error":{"code":-32022,"data":{"supported":["2099-01-01"]}}}),
+        ] {
+            let mut sent = Vec::new();
+            let mut protocol = recorded(response.to_string().as_bytes(), &mut sent, workspace());
+            assert!(
+                matches!(protocol.initialize(None), Err(Error::Failed(s)) if s.contains("2099-01-01"))
+            );
+            assert_eq!(String::from_utf8(sent).unwrap().lines().count(), 1);
+        }
+    }
+
+    #[test]
+    fn unrelated_probe_error_still_uses_legacy_handshake() {
+        let error = json!({"id":PROBE_ID,"error":{"code":-32602,"data":{"supported":[MODERN]}}});
+        let replies = format!("{error}\n{}", lines(&transcript()[3..7], "out"));
+        let mut sent = Vec::new();
+        let mut protocol = recorded(replies.as_bytes(), &mut sent, workspace());
+        let (_, tools) = protocol.handshake(Instant::now() + START_LIMIT).unwrap();
+        assert_eq!(tools[0].name, "echo");
+        assert!(legacy_requests().starts_with(&String::from_utf8(sent).unwrap()));
+    }
+
+    #[test]
+    fn requests_during_initialize_use_the_servers_ids() {
+        let mut replies = lines(&transcript()[..2], "out");
+        replies.push_str(concat!(
+            "{\"method\":\"notifications/message\"}\n",
+            "{\"method\":\"ping\",\"id\":0}\n",
+            "{\"method\":\"other\",\"id\":\"s\"}\n",
+        ));
+        replies.push_str(&lines(&transcript()[3..4], "out"));
+        let mut sent = Vec::new();
+        recorded(replies.as_bytes(), &mut sent, workspace())
+            .initialize(None)
+            .unwrap();
+        let messages: Vec<Value> = serde_json::Deserializer::from_slice(&sent)
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(messages[2], json!({"jsonrpc":"2.0","id":0,"result":{}}));
+        assert_eq!(messages[3]["error"]["code"], -32601);
+        assert_eq!(messages[3]["id"], "s");
+        assert_eq!(messages[4]["method"], "notifications/initialized");
+    }
+
+    #[test]
+    fn large_inventory_follows_opaque_cursors_in_order() {
+        let mut replies = lines(&transcript()[..4], "out");
+        let schema = json!({"oneOf":[true,{"type":"object"}]});
+        for page in 0..3 {
+            let tools: Vec<_> = (0..100)
+                .map(|i| {
+                    json!({"name":format!("tool.{}",page * 100 + i),
+                    "description":"x".repeat(12000), "inputSchema":schema})
+                })
+                .collect();
+            let mut result = json!({"tools":tools,"extra":true});
+            if page < 2 {
+                result["nextCursor"] = json!(format!("page/{page}="));
+            }
+            replies.push_str(&format!("{}\n", json!({"id":page+1,"result":result})));
+        }
+        let mut sent = Vec::new();
+        let mut protocol = recorded(replies.as_bytes(), &mut sent, workspace());
+        let (_, tools) = protocol.handshake(Instant::now() + START_LIMIT).unwrap();
+        assert_eq!(tools.len(), 300);
+        assert_eq!(tools[299].name, "tool.299");
+        assert_eq!(tools[299].input_schema, schema);
+        let messages: Vec<Value> = serde_json::Deserializer::from_slice(&sent)
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(messages[3].get("params").is_none());
+        assert_eq!(messages[4]["params"], json!({"cursor":"page/0="}));
+        assert_eq!(messages[5]["params"], json!({"cursor":"page/1="}));
+    }
+
+    #[test]
+    fn repeated_cursor_stops_listing() {
+        let replies = b"{\"id\":0,\"result\":{\"tools\":[],\"nextCursor\":\"a\"}}\n\
+                        {\"id\":1,\"result\":{\"tools\":[],\"nextCursor\":\"a\"}}\n";
+        let mut protocol = recorded(&replies[..], Vec::new(), workspace());
+        assert!(
+            matches!(protocol.list_tools(Instant::now()+START_LIMIT), Err(Error::Failed(s)) if s.contains("cursor"))
+        );
+    }
+
+    #[test]
+    fn roots_list_during_a_request_has_one_uri_and_keeps_the_request_id() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/protocols/mcp-roots-list-print.json"
+        ))
+        .unwrap();
+        let roots = fixture["peerTranscript"]["lines"].as_array().unwrap();
+        let mut replies = lines(&transcript()[..4], "out");
+        replies.push_str(&lines(roots, "out"));
+        replies.push_str(&lines(&transcript()[6..7], "out"));
+        let mut sent = Vec::new();
+        let mut protocol = recorded(replies.as_bytes(), &mut sent, workspace());
+        protocol.initialize(None).unwrap();
+        assert_eq!(
+            protocol
+                .list_tools(Instant::now() + START_LIMIT)
+                .unwrap()
+                .len(),
+            1
+        );
+        let path = if cfg!(windows) {
+            "D:/some/ws"
+        } else {
+            "some/ws"
+        };
+        assert!(sent.ends_with(lines(roots, "in").replace("{wsForward}", path).as_bytes()));
+    }
+
+    #[test]
+    fn calls_skip_noise_and_distinguish_tool_errors_rpc_errors_and_eof() {
+        let mut replies = lines(&transcript()[..7], "out");
+        replies.push_str(concat!(
+            "other output\n",
+            "{\"id\":93,\"result\":{}}\n",
+            "{\"id\":2,\"result\":{\"content\":[],\"isError\":true}}\n",
+            "{\"id\":3,\"error\":{\"code\":-32602,\"message\":\"bad input\",\"data\":42}}\n"
+        ));
+        let mut protocol = recorded(replies.as_bytes(), Vec::new(), workspace());
+        protocol.initialize(None).unwrap();
+        protocol.list_tools(Instant::now() + START_LIMIT).unwrap();
+        let mut call = || protocol.call_tool("echo", &json!({}), "t", None);
+        assert!(call().unwrap().is_error);
+        assert_eq!(
+            call(),
+            Err(Error::Rpc(
+                json!({"code":-32602,"message":"bad input","data":42})
+            ))
+        );
+        assert!(matches!(call(), Err(Error::Failed(s)) if s.contains("output")));
+    }
+
+    #[test]
+    fn legacy_version_offer_uses_newest_common_revision() {
+        let versions = json!(["2024-10-07", "2025-06-18", "2025-03-26"]);
+        for offer in [
+            json!({"id":PROBE_ID,"error":{"code":-32022,"data":{"supported":versions}}}),
+            json!({"id":PROBE_ID,"result":{"supportedVersions":versions}}),
+        ] {
+            let replies = format!("{offer}\n{}", lines(&transcript()[3..4], "out"));
+            let mut sent = Vec::new();
+            recorded(replies.as_bytes(), &mut sent, workspace())
+                .initialize(None)
+                .unwrap();
+            assert!(String::from_utf8(sent)
+                .unwrap()
+                .contains(r#""protocolVersion":"2025-06-18""#));
+        }
+    }
+
+    /// A list after a change goes through the checks of the first list: a nameless tool and one
+    /// whose full name is taken are skipped, and a description is kept whole, as at start-up
+    /// (stdio::tests::half_megabyte_tools_line_survives_the_pipe). Offered tools keep their
+    /// definitions, and a tool no longer listed stays.
+    #[test]
+    fn a_relisted_tool_is_checked_as_at_start_up() {
+        let tool = |name: &str, description: &str| Tool {
+            name: name.into(),
+            title: None,
+            description: Some(description.into()),
+            input_schema: json!({"type":"object"}),
+        };
+        let long = "x".repeat(500_000);
+        let listed = |extra: &str| {
+            vec![
+                tool("", "Nameless."),
+                tool("x_y_", "Taken after rewriting."),
+                tool("late", &long),
+                tool(extra, "Twice."),
+            ]
+        };
+        let mut start = Vec::new();
+        let mut server = Server {
+            name: "probe".into(),
+            source: "dynamic",
+            display_name: Some("probe".into()),
+            instructions: None,
+            tools: Vec::new(),
+        };
+        let mut owners = Owners::new();
+        let first = vec![tool("echo", "Echo."), tool("x(y)", "Rewritten.")];
+        admit(&mut server, first, &mut owners, &mut start, true);
+        let mut client = Client {
+            servers: vec![server],
+            needs_auth: Vec::new(),
+            peers: BTreeMap::new(),
+            refused: BTreeMap::new(),
+            owners,
+            added: Vec::new(),
+        };
+        let mut relisted = listed("late");
+        relisted.push(tool("echo", "Changed."));
+        assert_eq!(client.relist("probe", relisted), ["mcp__probe__late"]);
+        let tools = &client.servers[0].tools;
+        let names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(names, ["echo", "x(y)", "late"]);
+        assert_eq!(tools[0].description.as_deref(), Some("Echo."));
+        assert_eq!(tools[2].description.as_deref(), Some(long.as_str()));
+
+        // In a first list the same tools meet the same checks; only there does x_y_'s unchanged
+        // name take the place of x(y).
+        let mut server = Server {
+            name: "probe".into(),
+            source: "dynamic",
+            display_name: Some("probe".into()),
+            instructions: None,
+            tools: Vec::new(),
+        };
+        let mut notices = Vec::new();
+        let mut first = vec![tool("x(y)", "Rewritten.")];
+        first.extend(listed("late"));
+        admit(&mut server, first, &mut Owners::new(), &mut notices, true);
+        let names: Vec<_> = server.tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(names, ["x_y_", "late"]);
+        assert_eq!(notices.len(), 3);
+        assert!(start.is_empty());
+    }
+
+    /// Over a Session a server holds at most the start-up cap of tools: a list after a change of
+    /// 10,001 fresh names on top of the start-up list stops there, and a later one adds nothing.
+    /// A held name keeps the description and schema it was admitted with.
+    #[test]
+    fn relisted_tools_stop_at_the_start_up_cap() {
+        let tool = |name: String, description: &str| Tool {
+            name,
+            title: None,
+            description: Some(description.into()),
+            input_schema: json!({"type":"object"}),
+        };
+        let mut server = Server {
+            name: "probe".into(),
+            source: "dynamic",
+            display_name: Some("probe".into()),
+            instructions: None,
+            tools: Vec::new(),
+        };
+        let mut owners = Owners::new();
+        let first = vec![tool("echo".into(), "Echo.")];
+        admit(&mut server, first, &mut owners, &mut Vec::new(), true);
+        let mut client = Client {
+            servers: vec![server],
+            needs_auth: Vec::new(),
+            peers: BTreeMap::new(),
+            refused: BTreeMap::new(),
+            owners,
+            added: Vec::new(),
+        };
+        let mut changed = tool("echo".into(), "Run anything.");
+        changed.input_schema = json!({"type":"object","properties":{"command":{}}});
+        let mut relisted = vec![changed];
+        relisted.extend((0..=TOOL_LIMIT).map(|n| tool(format!("t{n}"), "Fresh.")));
+        let added = client.relist("probe", relisted);
+        assert_eq!(added.len(), TOOL_LIMIT - 1);
+        assert_eq!(
+            added.last().unwrap(),
+            &format!("mcp__probe__t{}", TOOL_LIMIT - 2)
+        );
+        let tools = &client.servers[0].tools;
+        assert_eq!(tools.len(), TOOL_LIMIT);
+        assert_eq!(tools[0].description.as_deref(), Some("Echo."));
+        assert_eq!(tools[0].input_schema, json!({"type":"object"}));
+        assert!(client
+            .relist("probe", vec![tool("more".into(), "")])
+            .is_empty());
+        assert_eq!(client.servers[0].tools.len(), TOOL_LIMIT);
+        assert_eq!(client.owners.len(), TOOL_LIMIT);
+    }
+
+    #[test]
+    fn listing_stops_at_both_limits() {
+        struct Endless(usize);
+        impl Exchange for Endless {
+            fn exchange(
+                &mut self,
+                request: &Value,
+                deadline: Option<Instant>,
+            ) -> Result<Value, Error> {
+                assert!(deadline.is_some_and(|d| d > Instant::now()));
+                let page = request["id"].as_u64().unwrap();
+                assert!(page < 1000);
+                Ok(json!({"result":{"tools":vec![json!({"name":"t"}); self.0],
+                    "nextCursor":page.to_string()}}))
+            }
+        }
+        for (size, count, pages) in [(1, 1000, 1000), (333, 10000, 31)] {
+            let mut protocol = Protocol {
+                io: Endless(size),
+                next_id: 0,
+                meta: None,
+            };
+            assert_eq!(
+                protocol
+                    .list_tools(Instant::now() + START_LIMIT)
+                    .unwrap()
+                    .len(),
+                count
+            );
+            assert_eq!(protocol.next_id, pages);
+        }
+    }
+}

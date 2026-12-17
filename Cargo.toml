@@ -1,78 +1,18 @@
-[package]
-name = "ryuzi"
-version = "0.1.0"
-edition = "2021"
-publish = false
+[workspace]
+members = ["apps/cli", "crates/ryuzi-engine"]
+exclude = ["tools"]
+resolver = "2"
 
-[dependencies]
-base64 = "0.22.1"
+[workspace.dependencies]
 url = "2.5.9"
-idna = "1.1.0"
-# UTS #46 mapping for domain globs before comparing them with parsed host labels.
-icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 form_urlencoded = "1.2.2"
 ring = "0.17.14"
-crossterm = "0.28.1"
-tokio = { version = "1", features = ["rt", "time"] }
-futures-util = "0.3"
-# Ripgrep's own walker, for the Grep and Glob tools: its ignore files, hidden files, file types
-# and --glob overrides, with ripgrep's error texts (fixtures/context/grep-tool-results-print.json).
-ignore = "0.4.25"
-# Uses the system trust store, including SChannel on Windows.
-native-tls = "0.2.18"
-ratatui = "0.29.0"
-# Ripgrep's regular expressions, for the Grep tool: its syntax and its parse errors.
 regex = "1.13.2"
-# The parser under `regex`, for ripgrep's refusal of a line end in a pattern outside multiline
-# mode (fixtures/context/grep-tool-results-more-print.json).
-regex-syntax = "0.8.12"
-# preserve_order keeps the keys of a rewritten .ryuzi.json in their place.
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
-# The cells a character takes, for wrapping and placing the drafted text.
-unicode-width = "0.2.0"
-# Graphemes, for cutting the header's path by whole clusters; already built for ratatui.
 unicode-segmentation = "1.13.3"
-time = { version = "0.3.53", features = ["parsing"] }
 flate2 = "1.1.11"
-brotli-decompressor = "6.4.2"
-http = "1.6.0"
-htmd = "0.7.0"
-# Bounded decoding for WebFetch responses with Content-Encoding: compress.
 oxiarc-lzw = "0.4.2"
-
-[target.'cfg(unix)'.dependencies]
-# Poll and count raw terminal bytes at a screen handoff.
 libc = "0.2"
-# Remember even a transient resize while waiting for history consent.
 signal-hook = "0.3"
-
-[target.'cfg(windows)'.dependencies]
-clipboard-win = "5.5.0"
-# The volume and file index distinguish hard links from separate prompt files.
-winapi-util = "0.1.11"
-
-[target.'cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))'.dependencies]
-# Exclusive publication on volumes without hard links.
-rustix = { version = "1.1.6", features = ["fs"] }
-
-# TLS/HTTP2 shape matching the OpenCode CLI, for the OpenCode Free lane only: its free tier keys on the
-# CLI's fingerprint (ClientHello cipher list, HTTP/2), which the platform stacks
-# (SChannel) and a plain BoringSSL handshake do not match. Pinned to the RC because
-# every stable wreq/rquest release was yanked from crates.io.
-#
-# On Linux, BoringSSL (btls-sys through wreq) and the system OpenSSL
-# (openssl-sys through native-tls) both provide libssl, and the linker picks
-# BoringSSL's archive, which lacks OpenSSL's SSL_read_ex family, so the final
-# link fails. The prefix-symbols feature renames BoringSSL's symbols out of
-# the way (it needs `nm` and `objcopy` at build time). It stays Linux-only:
-# btls-sys skips the renaming on Windows and macOS while still prefixing its
-# bindings there, so enabling it elsewhere breaks the link.
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-wreq = { version = "=6.0.0-rc.31", features = ["stream"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-wreq = { version = "=6.0.0-rc.31", features = ["stream", "prefix-symbols"] }
-
-[dev-dependencies]
 rcgen = "0.13.2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

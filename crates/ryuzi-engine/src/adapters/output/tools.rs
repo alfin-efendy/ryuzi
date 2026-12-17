@@ -1,0 +1,2152 @@
+//! The effects of Actions on this machine (ADR 0025): the Bash tool runs Git for Windows' bash,
+//! found where the comparator finds it, in a job of its own so that an interrupt, its timeout or
+//! its end ends the whole process tree, and a background command in a job of its own too, its
+//! output in a file under Ryuzi's temporary folder until exit (ADR 0019); the file tools read and
+//! write the local filesystem, and the search tools walk it.
+
+use std::fs;
+use std::hash::{BuildHasher, RandomState};
+use std::io::{self, BufRead, PipeReader, PipeWriter, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use super::{search, temporary, web_fetch::Pages};
+use crate::application::retry::Interrupt;
+use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery};
+use crate::application::tools::web_fetch::{Fetch, Fetched};
+use crate::application::tools::web_search::{Hit, Search};
+use crate::application::tools::{
+    bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task,
+};
+use crate::domain::journal::PlanFileId;
+
+mod transient;
+use transient::Transient;
+
+/// How often a running command is looked at for its end or an interrupt.
+const POLL: Duration = Duration::from_millis(10);
+/// How long a command that failed waits for a console interrupt that may have ended it.
+const INTERRUPT_GRACE: Duration = Duration::from_millis(200);
+/// The exit code a command that outlived its timeout reports (fixtures/authorization/
+/// bash-failures-print.json).
+const TIMED_OUT: i32 = 143;
+
+/// The local machine's shell and files, and the background commands it runs.
+pub struct Local {
+    #[cfg(any(test, feature = "testing"))]
+    pub after_output: Option<(usize, AfterOutput)>,
+    #[cfg(test)]
+    move_writer: Option<MoveWriter>,
+    #[cfg(test)]
+    on_plan_open: Option<fn(&Path)>,
+    #[cfg(test)]
+    after_settled: Option<AfterSettled>,
+    bash: Option<PathBuf>,
+    shell_home: Option<String>,
+    pages: Pages,
+    /// Whether a console interrupt (Ctrl+C) stops a running command, as in print mode.
+    console_interrupts: bool,
+    /// Ryuzi's folder in the temporary directory.
+    temporary: Option<PathBuf>,
+    /// The background commands still running.
+    tasks: Vec<Running>,
+    finishing: Vec<JoinHandle<()>>,
+    /// Where each background command's thread reports its ID and exit code once it ends, and
+    /// where they are read.
+    ends: Sender<Ended>,
+    ended: Receiver<Ended>,
+    /// Identifies this Local's files in the process-wide Ctrl+Break registry.
+    output: background::Owner,
+    /// Only for print runs without Session persistence. Separate from background tasks,
+    /// since the Session's folder can already contain another run's files.
+    transient: Option<Transient>,
+}
+
+#[cfg(any(test, feature = "testing"))]
+pub type AfterOutput = Box<dyn FnOnce(&mut Child) + Send>;
+
+#[cfg(test)]
+type MoveWriter = Box<dyn FnOnce(&Task, fs::File) -> Box<dyn Write + Send> + Send>;
+
+/// Runs on a background command's thread once its end is settled, with whether the stop settled
+/// it, before the thread writes that end.
+#[cfg(test)]
+type AfterSettled = Box<dyn FnOnce(bool) + Send>;
+
+/// A background command's ID and exit code, once it ended.
+type Ended = (String, i32);
+
+/// A background command: its ID, its job, the thread that waits for it and writes its end, and
+/// whether its end is settled. The stop and the thread each set `settled` once and read what it
+/// held: the first to set it decides whether the command was stopped or ended by itself. A
+/// watched command has a third that may settle it, its keeper ([`keep`]), which then raises
+/// `kept`: the stop that comes later reports the keeper's.
+struct Running {
+    id: String,
+    job: Arc<job::Job>,
+    settled: Arc<AtomicBool>,
+    kept: Arc<AtomicBool>,
+    thread: JoinHandle<()>,
+}
+
+impl Local {
+    fn save_result(&mut self, folder: &Path, file: PathBuf, data: &[u8]) -> io::Result<PathBuf> {
+        if let Some(transient) = &mut self.transient {
+            transient.save(folder, &file, data)?;
+        } else {
+            fs::create_dir_all(folder)?;
+            fs::File::create_new(&file)?.write_all(data)?;
+        }
+        Ok(file)
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn for_task_test(cwd: &Path) -> (Self, PathBuf) {
+        let mut local = Self::new(|_| None, false);
+        let root = cwd.join("temporary");
+        local.temporary = Some(root.clone());
+        (local, root.join(folder_key(cwd)))
+    }
+
+    /// The machine's effects, with the bash `var` lets it find.
+    pub fn new(var: impl Fn(&str) -> Option<String>, console_interrupts: bool) -> Local {
+        let (ends, ended) = mpsc::channel();
+        Local {
+            #[cfg(any(test, feature = "testing"))]
+            after_output: None,
+            #[cfg(test)]
+            move_writer: None,
+            #[cfg(test)]
+            on_plan_open: None,
+            #[cfg(test)]
+            after_settled: None,
+            pages: Pages::new(var("SSL_CERT_FILE").map(PathBuf::from)),
+            shell_home: var("HOME"),
+            bash: find_bash(var),
+            console_interrupts,
+            temporary: temporary::directory(),
+            tasks: Vec::new(),
+            finishing: Vec::new(),
+            ends,
+            ended,
+            output: background::Owner::default(),
+            transient: None,
+        }
+    }
+
+    fn write_prefix<W: Write>(&self, task: &Task, mut out: W, output: &[u8]) -> Option<W> {
+        if out.write_all(output).is_err() {
+            drop(out);
+            self.output.discard(&task.file);
+            return None;
+        }
+        Some(out)
+    }
+
+    /// The folder in Ryuzi's temporary directory that holds the background output of the
+    /// Sessions whose commands run in `cwd`.
+    fn workspace_output(&self, cwd: &Path) -> Option<PathBuf> {
+        let root = self.temporary.as_ref()?;
+        Some(root.join(folder_key(cwd)))
+    }
+
+    fn task_output(
+        &mut self,
+        shell: &ShellCommand<'_>,
+        session: &str,
+    ) -> Result<(Task, fs::File), String> {
+        let workspace = self
+            .workspace_output(shell.cwd)
+            .ok_or("There is no temporary directory for the command's output")?;
+        let id = random_id("b", 8);
+        let (file, out) = self
+            .output
+            .create(&workspace, session, &id)
+            .map_err(|error| error.to_string())?;
+        Ok((Task { id, file }, out))
+    }
+
+    /// Both ways of backgrounding a shell keep its job until the child and its output finish.
+    fn track<W: Write + Send + 'static>(
+        &mut self,
+        task: &Task,
+        job: Arc<job::Job>,
+        mut child: Child,
+        copy: impl FnOnce() -> W + Send + 'static,
+    ) {
+        background::keep_job(job.handle());
+        let ended = self.ends.clone();
+        let (id, waiting) = (task.id.clone(), job.clone());
+        let settled = Arc::new(AtomicBool::new(false));
+        let stopped = settled.clone();
+        #[cfg(test)]
+        let after_settled = self.after_settled.take();
+        let thread = thread::spawn(move || {
+            let copy = thread::spawn(copy);
+            let code = child.wait().ok().and_then(exit_code);
+            // Settled before by `stop_task`: the stop ended the command, and its end is not sent.
+            let killed = stopped.swap(true, Ordering::AcqRel);
+            #[cfg(test)]
+            if let Some(hook) = after_settled {
+                hook(killed);
+            }
+            waiting.end();
+            let code = code.unwrap_or(1);
+            if let Ok(mut out) = copy.join() {
+                if killed {
+                    let _ = out.write_all(b"\n[killed]\n");
+                } else {
+                    let _ = write!(out, "\n[exited with code {code}]\n");
+                }
+            }
+            if !killed {
+                let _ = ended.send((id, code));
+            }
+        });
+        self.tasks.push(Running {
+            id: task.id.clone(),
+            job,
+            settled,
+            kept: Arc::default(),
+            thread,
+        });
+    }
+
+    fn join_task(&mut self, at: usize) {
+        let task = self.tasks.remove(at);
+        // Give a normal stop time to flush its marker, but never wait on
+        // an inherited pipe or a slow writer on the input thread.
+        let until = Instant::now() + Duration::from_millis(40);
+        while !task.thread.is_finished() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(1));
+        }
+        let finish = move || {
+            let _ = task.thread.join();
+            background::forget_job(task.job.handle());
+        };
+        if Instant::now() >= until {
+            self.finishing.retain(|worker| !worker.is_finished());
+            self.finishing.push(thread::spawn(finish));
+        } else {
+            finish();
+        }
+    }
+
+    pub fn discard_outputs_on_exit(&mut self) {
+        self.transient = super::profile::data_dir().map(Transient::new);
+    }
+}
+
+/// Join the writers before removing this Local's background output (ADR 0019).
+impl Drop for Local {
+    fn drop(&mut self) {
+        for task in &self.tasks {
+            task.job.end();
+        }
+        for task in self.tasks.drain(..) {
+            let _ = task.thread.join();
+            background::forget_job(task.job.handle());
+        }
+        for worker in self.finishing.drain(..) {
+            let _ = worker.join();
+        }
+        self.output.remove(None);
+    }
+}
+
+/// How long the removal of a background command's file is retried while it is still
+/// held: the output file's writer closes it only after the command's tree has ended.
+const REMOVAL_GRACE: Duration = Duration::from_secs(2);
+
+fn remove_file(file: &Path, deadline: Instant) -> bool {
+    while let Err(error) = fs::remove_file(file) {
+        if error.kind() == io::ErrorKind::NotFound {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(POLL);
+    }
+    true
+}
+
+/// Ctrl+Break in print mode ends Ryuzi without running destructors (ADR 0019).
+#[cfg(windows)]
+pub fn end_background() {
+    background::end_all();
+}
+
+/// Switch, Drop and Ctrl+Break share one list so they agree on which files remain.
+/// A job is forgotten before its handle is closed, so the handles listed are open.
+mod background {
+    use super::{remove_file, REMOVAL_GRACE};
+    use std::fs;
+    use std::io;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    #[derive(Default)]
+    pub(super) struct Owner(Arc<()>);
+
+    struct Output {
+        owner: Arc<()>,
+        session: String,
+        path: PathBuf,
+    }
+
+    struct Started {
+        jobs: Vec<usize>,
+        files: Vec<Output>,
+        tasks: Vec<Output>,
+        sessions: Vec<Output>,
+        // The last Session to leave can belong to a different Owner.
+        workspaces: Vec<PathBuf>,
+    }
+
+    static STARTED: Mutex<Started> = Mutex::new(Started {
+        jobs: Vec::new(),
+        files: Vec::new(),
+        tasks: Vec::new(),
+        sessions: Vec::new(),
+        workspaces: Vec::new(),
+    });
+
+    fn started() -> std::sync::MutexGuard<'static, Started> {
+        STARTED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn keep_job(job: usize) {
+        started().jobs.push(job);
+    }
+
+    pub fn forget_job(job: usize) {
+        started().jobs.retain(|kept| *kept != job);
+    }
+
+    impl Owner {
+        pub(super) fn create(
+            &self,
+            workspace: &Path,
+            session: &str,
+            id: &str,
+        ) -> io::Result<(PathBuf, fs::File)> {
+            let mut kept = started();
+            let entry = |path: &Path| Output {
+                owner: self.0.clone(),
+                session: session.to_owned(),
+                path: path.to_owned(),
+            };
+            let folder = workspace.join(session);
+            let tasks = folder.join("tasks");
+            if let Some(parent) = workspace.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            // Without a Session ID the workspace itself is the Session folder below.
+            if !session.is_empty() && create_dir(workspace)? {
+                kept.workspaces.push(workspace.to_owned());
+            }
+            if create_dir(&folder)? {
+                kept.sessions.push(entry(&folder));
+            }
+            if create_dir(&tasks)? {
+                kept.tasks.push(entry(&tasks));
+            }
+            let file = tasks.join(format!("{id}.output"));
+            let writer = fs::File::create_new(&file)?;
+            kept.files.push(entry(&file));
+            Ok((file, writer))
+        }
+
+        pub(super) fn discard(&self, file: &Path) {
+            started().remove(|output| Arc::ptr_eq(&self.0, &output.owner) && output.path == file);
+        }
+
+        pub(super) fn remove(&self, session: Option<&str>) {
+            started().remove(|output| {
+                Arc::ptr_eq(&self.0, &output.owner)
+                    && session.is_none_or(|id| output.session.eq_ignore_ascii_case(id))
+            });
+        }
+    }
+
+    fn create_dir(path: &Path) -> io::Result<bool> {
+        match fs::create_dir(path) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    impl Started {
+        fn remove(&mut self, selected: impl Fn(&Output) -> bool) {
+            let deadline = Instant::now() + REMOVAL_GRACE;
+            self.files
+                .retain(|file| !selected(file) || !remove_file(&file.path, deadline));
+            self.tasks
+                .retain(|folder| !selected(folder) || !remove_empty(&folder.path));
+            self.sessions.retain(|folder| {
+                if !selected(folder) || !remove_empty(&folder.path) {
+                    return true;
+                }
+                if !folder.session.is_empty() {
+                    let parent = folder.path.parent().expect("Session under workspace");
+                    self.workspaces
+                        .retain(|workspace| workspace != parent || !remove_empty(workspace));
+                }
+                false
+            });
+        }
+    }
+
+    fn remove_empty(path: &Path) -> bool {
+        match fs::remove_dir(path) {
+            Ok(()) => true,
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+        }
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn listed(folder: &Path) -> bool {
+        started()
+            .files
+            .iter()
+            .any(|file| file.path.starts_with(folder))
+    }
+
+    /// Hold the list so no job handle closes during termination.
+    #[cfg(windows)]
+    pub fn end_all() {
+        let mut started = started();
+        for job in &started.jobs {
+            super::job::end(*job);
+        }
+        started.remove(|_| true);
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+pub use background::listed;
+
+/// Bash and stdio peers inherit the process environment with the selected HOME.
+pub(super) fn child_command(program: &Path, home: Option<&str>) -> Command {
+    let mut command = Command::new(program);
+    if let Some(home) = home {
+        command.env("HOME", home);
+    }
+    command
+}
+
+/// Starts `bash -c` on `command` in `cwd`, suspended until it has joined `job`, so that nothing
+/// it starts escapes the job, with stdin closed and standard output and standard error written
+/// to one pipe: the child and the pipe's end that reads them. The shell gets the command as the
+/// comparator's does, as the quoted word of an `eval` that another command follows: it stays to
+/// report a last command that a signal ends ('Terminated' and exit code 143 after TERM) in place
+/// of becoming that command (evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch s).
+fn spawn(
+    bash: &Path,
+    home: Option<&str>,
+    command: &str,
+    cwd: &Path,
+    job: &job::Job,
+) -> Result<(Child, PipeReader), String> {
+    let failed = |error: io::Error| format!("Could not run Git Bash: {error}");
+    let (reader, writer) = io::pipe().map_err(failed)?;
+    let errors = writer.try_clone().map_err(failed)?;
+    let child = spawn_to(bash, home, command, cwd, job, writer, errors)?;
+    Ok((child, reader))
+}
+
+/// Starts the shell as [`spawn`] says, its standard output written to `output` and its standard
+/// error to `errors`.
+fn spawn_to(
+    bash: &Path,
+    home: Option<&str>,
+    command: &str,
+    cwd: &Path,
+    job: &job::Job,
+    output: PipeWriter,
+    errors: PipeWriter,
+) -> Result<Child, String> {
+    let failed = |error: io::Error| format!("Could not run Git Bash: {error}");
+    // The command, which holds the pipes' writing ends, is dropped once the child has them.
+    let mut process = child_command(bash, home);
+    let mut child = job::suspended(process.arg("-c").arg(evaluated(command)))
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(output)
+        .stderr(errors)
+        .spawn()
+        .map_err(failed)?;
+    if let Err(error) = job.start(&child) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("Could not run Git Bash: {error}"));
+    }
+    Ok(child)
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Copies what a watched command writes to standard output to its file as it comes, tells
+/// `watch` each piece with the instant it was read at, and tells it when the command closed its
+/// standard output. A piece is read only once the watch has taken the one before, so that
+/// nothing the command writes waits in memory but what the watch keeps of it.
+fn copy_watched(mut pipe: PipeReader, out: &Mutex<fs::File>, watch: &monitor::Shared) {
+    let mut chunk = [0; 8192];
+    loop {
+        match pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => {
+                let at = Instant::now();
+                let _ = locked(out).write_all(&chunk[..count]);
+                monitor::locked(watch).wrote(at, &chunk[..count]);
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    monitor::locked(watch).shut(Instant::now());
+}
+
+/// The most of a line of standard error that is held back for its end: a longer line is
+/// written to the file in parts of this size, the first after `[stderr] `.
+const ERROR_LINE: u64 = 64 * 1024;
+
+/// Copies what a watched command writes to standard error to its file, each line after
+/// `[stderr] `, and tells `watch` that it wrote there.
+fn copy_errors(pipe: PipeReader, out: &Mutex<fs::File>, watch: &monitor::Shared) {
+    let mut pipe = io::BufReader::new(pipe);
+    let mut line = Vec::new();
+    let mut begins = true;
+    loop {
+        line.clear();
+        if begins {
+            line.extend_from_slice(b"[stderr] ");
+        }
+        match (&mut pipe).take(ERROR_LINE).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                begins = line.ends_with(b"\n");
+                monitor::locked(watch).wrote_errors();
+                let _ = locked(out).write_all(&line);
+            }
+        }
+    }
+}
+
+/// How often a watched command's keeper looks at its watch.
+const KEEP_STEP: Duration = Duration::from_millis(20);
+
+/// Keeps a watched command: looks at `watch` every [`KEEP_STEP`] and stops the command, as
+/// [`Effects::stop_task`] does, as soon as the watch says so, at its timeout or when it left
+/// events out for too long, whatever the thread that runs the Turn is busy with. It then raises
+/// `kept` and tells the watch, which holds the notice of the stop for the Actions to take up.
+/// The keeper ends once the command's end is settled, by itself, by a stop or by the keeper.
+fn keep(
+    watch: &monitor::Shared,
+    job: &job::Job,
+    settled: &AtomicBool,
+    kept: &AtomicBool,
+    file: &Path,
+) {
+    // Without a job nothing can be stopped, as for `stop_task`.
+    while job.handle() != 0 && !settled.load(Ordering::Acquire) {
+        thread::sleep(KEEP_STEP);
+        if !monitor::locked(watch).look(Instant::now()) {
+            continue;
+        }
+        // Settled before by its thread or by a stop: the command ended without the keeper.
+        if !settled.swap(true, Ordering::AcqRel) {
+            kept.store(true, Ordering::Release);
+            job.end();
+            monitor::locked(watch).stopped(file);
+        }
+        return;
+    }
+}
+
+/// The command line that evaluates `command`: `eval`, the command in single quotes, a single
+/// quote of its own written `'\''`, then a command that does nothing.
+fn evaluated(command: &str) -> String {
+    format!("eval '{}' && :", command.replace('\'', r"'\''"))
+}
+
+/// The exit code of a shell that ended with `status` ([`bash::exit_code`]); none without one.
+fn exit_code(status: ExitStatus) -> Option<i32> {
+    status.code().map(bash::exit_code)
+}
+
+/// Reads everything `pipe` gets until every writer has closed it, on a thread of its own.
+/// A bounded queue lets the task take over the same reader without waiting for a write.
+fn read_output(mut pipe: PipeReader) -> Receiver<Vec<u8>> {
+    let (send, chunks) = mpsc::sync_channel(4);
+    thread::spawn(move || loop {
+        let mut chunk = vec![0; 8192];
+        match pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => chunk.truncate(count),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+        if send.send(chunk).is_err() {
+            break;
+        }
+    });
+    chunks
+}
+
+/// A failed writer must not disconnect the reader and break the child's pipe.
+fn copy_remaining(mut out: impl Write, chunks: impl IntoIterator<Item = Vec<u8>>) {
+    let mut failed = false;
+    for bytes in chunks {
+        failed = failed || out.write_all(&bytes).is_err();
+    }
+}
+
+/// A new identifier: `length` random lowercase letters and digits after `prefix`.
+fn random_id(prefix: &str, length: usize) -> String {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    const DIGITS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut id = prefix.to_owned();
+    while id.len() < prefix.len() + length {
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let bits = RandomState::new().hash_one((Instant::now(), count));
+        id.push(DIGITS[(bits % DIGITS.len() as u64) as usize] as char);
+    }
+    id
+}
+
+/// The 16 hex digits that name a working directory's folder under `ryuzi/`: FNV-1a over its
+/// path, as the comparator names one per project.
+fn folder_key(cwd: &Path) -> String {
+    let hash = cwd
+        .to_string_lossy()
+        .to_lowercase()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{hash:016x}")
+}
+
+/// Git for Windows' bash where the comparator looks for it (static reading of its bundle,
+/// chunk-2mqctdsf.js): the variable naming it (`RYUZI_GIT_BASH_PATH`, ADR 0004) when it is an
+/// absolute path to an existing bash or sh, then the default install locations, then the git on
+/// `PATH`, two folders up, in `bin`.
+#[cfg(windows)]
+pub fn find_bash(var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    if let Some(named) = var("RYUZI_GIT_BASH_PATH").map(PathBuf::from) {
+        let name = named
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase());
+        let shell = matches!(name.as_deref(), Some("bash.exe" | "sh.exe" | "bash" | "sh"));
+        if shell && named.is_absolute() && named.exists() {
+            return Some(named);
+        }
+    }
+    let defaults = [
+        r"C:\Program Files\Git\bin\bash.exe",
+        r"C:\Program Files (x86)\Git\bin\bash.exe",
+    ];
+    if let Some(found) = defaults
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.exists())
+    {
+        return Some(found);
+    }
+    let path = var("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("git.exe"))
+        .find(|git| git.exists())
+        .map(|git| git.join("..").join("..").join("bin").join("bash.exe"))
+        .filter(|bash| bash.exists())
+}
+
+/// The system bash where Git for Windows is not the shell: the usual install locations
+/// first (a scrubbed `PATH`, as in service units and test harnesses, still finds it, as
+/// the Windows defaults above do), then bash on `PATH`.
+#[cfg(not(windows))]
+pub fn find_bash(var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    if let Some(found) = ["/bin/bash", "/usr/bin/bash"]
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.exists())
+    {
+        return Some(found);
+    }
+    let path = var("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("bash"))
+        .find(|bash| bash.exists())
+}
+
+fn redirected(entry: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT includes junctions and non-symlink tags.
+        entry.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    entry.is_symlink()
+}
+
+fn plan_parent(path: &Path) -> Option<()> {
+    if !path.is_absolute() {
+        return None;
+    }
+    // Only the plans directory may still need creating. Check the whole
+    // chain even then, before trusting a missing leaf under it.
+    let folder = path.parent()?;
+    let mut existing = folder;
+    for dir in folder.ancestors() {
+        match fs::symlink_metadata(dir) {
+            Ok(entry) if entry.is_dir() && !redirected(&entry) => {}
+            Err(e) if dir == folder && e.kind() == io::ErrorKind::NotFound => {
+                existing = dir.parent()?;
+            }
+            _ => return None,
+        }
+    }
+    fs::canonicalize(existing).ok()?;
+    Some(())
+}
+
+fn plan_options() -> fs::OpenOptions {
+    let mut options = fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    options
+}
+
+fn plan_identity(file: &fs::File, meta: &fs::Metadata) -> Option<PlanFileId> {
+    if !meta.is_file() || redirected(meta) {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        let info = winapi_util::file::information(file).ok()?;
+        let id = transient::identity(file)?;
+        (info.number_of_links() == 1 && id.1 != [0; 16]).then_some(id)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let _ = file;
+        (meta.nlink() == 1).then(|| (meta.dev(), u128::from(meta.ino()).to_le_bytes()))
+    }
+    #[cfg(not(any(windows, unix)))]
+    None
+}
+
+fn direct_path(path: &Path, plain: &Path, is_link: bool) -> bool {
+    !is_link && path == plain
+}
+
+fn canonical_path(path: &Path) -> Option<PathBuf> {
+    let resolved = fs::canonicalize(path).ok()?;
+    let text = resolved.to_str()?;
+    #[cfg(windows)]
+    if let Some(suffix) = text.strip_prefix(r"\\?\") {
+        return Some(match suffix.strip_prefix(r"UNC\") {
+            Some(share) => PathBuf::from(format!(r"\\{share}")),
+            None => PathBuf::from(suffix),
+        });
+    }
+    Some(PathBuf::from(text))
+}
+
+impl Effects for Local {
+    fn shell_home(&self) -> Option<&str> {
+        self.shell_home.as_deref()
+    }
+
+    fn web_search(
+        &mut self,
+        search: &Search<'_>,
+        interrupt: &Interrupt,
+    ) -> Result<Vec<Hit>, String> {
+        super::exa::search(search, interrupt)
+    }
+
+    fn fetch(&mut self, fetch: &Fetch<'_>, results: Option<&Path>, cancel: &Cancel) -> Fetched {
+        self.pages.fetch(fetch, results, cancel)
+    }
+
+    fn has_shell(&self) -> bool {
+        self.bash.is_some()
+    }
+
+    /// Runs `command` in its folder through `bash -c`, in a job it joins before it starts (see
+    /// [`spawn`]). A console interrupt, when this run takes them, `cancel` or the command's
+    /// timeout ends its whole process tree at once; so does the command's own end, so that
+    /// nothing it started outlives it, and so does Ryuzi's own end, as the job is closed.
+    fn bash(&mut self, shell: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
+        let bash = self.bash.as_ref().ok_or("Git Bash was not found")?;
+        let job = Arc::new(job::Job::new());
+        let _interrupts = self
+            .console_interrupts
+            .then(|| interrupt::Guard::install(cancel.clone(), &job));
+        let (mut child, pipe) = spawn(bash, self.shell_home(), shell.command, shell.cwd, &job)?;
+        let chunks = read_output(pipe);
+        let mut output = Vec::new();
+        let started = Instant::now();
+        if let Some((call, _)) = shell.interactive {
+            *cancel.foreground() = Some(bash::Foreground {
+                call: call.to_owned(),
+                started,
+                lines: 0,
+                requested: None,
+            });
+        }
+        #[cfg(any(test, feature = "testing"))]
+        if let Some((_, hold)) = self.after_output.take_if(|(n, _)| *n == 0) {
+            hold(&mut child);
+        }
+        let (code, interrupted, timed_out) = loop {
+            if cancel.is_cancelled() {
+                job.end();
+                let _ = child.kill();
+                let _ = child.wait();
+                break (None, true, false);
+            }
+            if started.elapsed() >= shell.timeout {
+                job.end();
+                let _ = child.kill();
+                let _ = child.wait();
+                break (Some(TIMED_OUT), false, true);
+            }
+            match child.try_wait() {
+                // The console's interrupt reaches the command too, which can end before the
+                // handler's own thread has run: a failed end waits a moment for it.
+                Ok(Some(status)) if status.code() != Some(0) && self.console_interrupts => {
+                    let deadline = Instant::now() + INTERRUPT_GRACE;
+                    while !cancel.is_cancelled() && Instant::now() < deadline {
+                        thread::sleep(POLL);
+                    }
+                    break (exit_code(status), cancel.is_cancelled(), false);
+                }
+                Ok(Some(status)) => break (exit_code(status), cancel.is_cancelled(), false),
+                Ok(None) => {}
+                Err(error) => return Err(error.to_string()),
+            }
+            if let Some((_, session)) = shell.interactive {
+                let requested = cancel
+                    .foreground()
+                    .as_mut()
+                    .and_then(|s| s.requested.take());
+                if let Some(after) = requested {
+                    // The move wins this poll. If it fails, Esc still cancels
+                    // the foreground child on the next poll.
+                    if after == bash::AfterMove::Interrupt {
+                        cancel.cancel();
+                    }
+                    // If the output file cannot be opened the child is still ours to wait for.
+                    let Ok((task, out)) = self.task_output(shell, session) else {
+                        continue;
+                    };
+                    #[cfg(test)]
+                    let out: Box<dyn Write + Send> = match self.move_writer.take() {
+                        Some(writer) => writer(&task, out),
+                        None => Box::new(out),
+                    };
+                    // The Model can read the task file as soon as it receives the result.
+                    let Some(mut out) = self.write_prefix(&task, out, &output) else {
+                        continue;
+                    };
+                    self.track(&task, job, child, move || {
+                        copy_remaining(&mut out, chunks);
+                        out
+                    });
+                    return Ok(ShellRun {
+                        moved: Some(task),
+                        ..ShellRun::default()
+                    });
+                }
+            }
+            match chunks.recv_timeout(POLL) {
+                Ok(chunk) => {
+                    if shell.interactive.is_some() {
+                        // chunk-apeq4vjx.js, bde.pollProgress counts the trailing empty line.
+                        let lines = chunk.iter().filter(|&&b| b == b'\n').count();
+                        if let Some(shell) = cancel.foreground().as_mut() {
+                            shell.lines +=
+                                lines + usize::from(output.is_empty() && chunk[0] != b'\n');
+                        }
+                    }
+                    output.extend(chunk);
+                    #[cfg(any(test, feature = "testing"))]
+                    if let Some((_, hold)) = self.after_output.take_if(|(n, _)| output.len() >= *n)
+                    {
+                        hold(&mut child);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(POLL),
+            }
+        };
+        job.end();
+        for chunk in chunks {
+            output.extend(chunk);
+        }
+        Ok(ShellRun {
+            moved: None,
+            output: String::from_utf8_lossy(&output).into_owned(),
+            code,
+            interrupted,
+            timed_out,
+        })
+    }
+
+    /// Starts `command` through `bash -c` (see [`spawn`]) in a job of its own, its output written
+    /// to `ryuzi/{folder key}/{session}/tasks/{id}.output` in the temporary directory and
+    /// followed by its exit code (fixtures/authorization/bash-failures-print.json) or
+    /// `[killed]` when stopped from the panel. Its end also ends what it started.
+    fn start_task(&mut self, shell: &ShellCommand<'_>, session: &str) -> Result<Task, String> {
+        let bash = self.bash.clone().ok_or("Git Bash was not found")?;
+        let (task, mut out) = self.task_output(shell, session)?;
+        let job = Arc::new(job::Job::new());
+        let (child, mut pipe) = spawn(&bash, self.shell_home(), shell.command, shell.cwd, &job)?;
+        self.track(&task, job, child, move || {
+            let _ = io::copy(&mut pipe, &mut out);
+            out
+        });
+        Ok(task)
+    }
+
+    /// Starts `command` as [`Effects::start_task`] does, its standard output and its standard
+    /// error in a pipe each: both go to the task's file, a line of standard error after
+    /// `[stderr] `, and what it writes to standard output is also told to `watch` as it is read.
+    /// A keeper of its own ([`keep`]) stops it when the watch says so.
+    fn start_monitor(
+        &mut self,
+        shell: &ShellCommand<'_>,
+        session: &str,
+        watch: &monitor::Shared,
+    ) -> Result<Task, String> {
+        let failed = |error: io::Error| format!("Could not run Git Bash: {error}");
+        let bash = self.bash.clone().ok_or("Git Bash was not found")?;
+        let (output, to_output) = io::pipe().map_err(failed)?;
+        let (errors, to_errors) = io::pipe().map_err(failed)?;
+        let (task, out) = self.task_output(shell, session)?;
+        let last = match out.try_clone() {
+            Ok(last) => last,
+            Err(error) => {
+                drop(out);
+                self.output.discard(&task.file);
+                return Err(error.to_string());
+            }
+        };
+        let job = Arc::new(job::Job::new());
+        let home = self.shell_home();
+        let child = spawn_to(
+            &bash,
+            home,
+            shell.command,
+            shell.cwd,
+            &job,
+            to_output,
+            to_errors,
+        )?;
+        let out = Arc::new(Mutex::new(out));
+        let copied = watch.clone();
+        self.track(&task, job.clone(), child, move || {
+            let beside = (out.clone(), copied.clone());
+            let beside = thread::spawn(move || copy_errors(errors, &beside.0, &beside.1));
+            copy_watched(output, &out, &copied);
+            let _ = beside.join();
+            last
+        });
+        if let Some(running) = self.tasks.last() {
+            let (settled, kept) = (running.settled.clone(), running.kept.clone());
+            let (watch, file) = (watch.clone(), task.file.clone());
+            thread::spawn(move || keep(&watch, &job, &settled, &kept, &file));
+        }
+        Ok(task)
+    }
+
+    /// Creates the empty `ryuzi/{folder key}/{session}/tasks/{id}.output` in the temporary
+    /// directory, which is removed with the Session's other background output (ADR 0019).
+    fn agent_output(&mut self, id: &str, cwd: &Path, session: &str) -> Result<PathBuf, String> {
+        let workspace = self
+            .workspace_output(cwd)
+            .ok_or("There is no temporary directory for the sub-agent's output file")?;
+        let created = self.output.create(&workspace, session, id);
+        created
+            .map(|(file, _)| file)
+            .map_err(|error| error.to_string())
+    }
+
+    /// The next background command that ended, from the channel its thread reports on.
+    fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {
+        let (id, code) = match wait.filter(|_| !self.tasks.is_empty()) {
+            Some(wait) => self.ended.recv_timeout(wait).ok()?,
+            None => self.ended.try_recv().ok()?,
+        };
+        if let Some(at) = self.tasks.iter().position(|task| task.id == id) {
+            self.join_task(at);
+        }
+        Some((id, code))
+    }
+
+    fn stop_task(&mut self, id: &str) -> bool {
+        let Some(at) = self.tasks.iter().position(|task| task.id == id) else {
+            return false;
+        };
+        let task = &self.tasks[at];
+        // Stopped before by its keeper, at its watch's word: this stop takes that one up.
+        if task.kept.load(Ordering::Acquire) {
+            self.join_task(at);
+            return true;
+        }
+        // Settled before by its thread: the command ended by itself, and that end is sent.
+        if task.job.handle() == 0 || task.settled.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        task.job.end();
+        self.join_task(at);
+        true
+    }
+
+    fn remove_task_output(&mut self, session: &str) {
+        assert!(
+            self.tasks.is_empty(),
+            "cannot leave a Session with running commands"
+        );
+        self.output.remove(Some(session));
+    }
+
+    /// Writes `output` to a new file `{id}.txt` in `folder`, `id` 9 random lowercase letters and
+    /// digits (fixtures/authorization/bash-failures-print.json).
+    fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
+        let file = folder.join(format!("{}.txt", random_id("", 9)));
+        self.save_result(folder, file, output.as_bytes())
+    }
+
+    fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
+        let server = server.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let file = folder.join(format!("mcp-{server}-blob-{now}-{}.png", random_id("", 6)));
+        self.save_result(folder, file, data)
+    }
+
+    fn save_mcp_json(&mut self, folder: &Path, id: &str, data: &[u8]) -> io::Result<PathBuf> {
+        // A tool ID comes from the model, never treat it as a path.
+        if !id.starts_with("toolu_")
+            || !id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.save_result(folder, folder.join(format!("{id}.json")), data)
+    }
+
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        fs::read(path)
+    }
+
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn Read>)> {
+        let file = fs::File::open(path)?;
+        Ok((file.metadata()?.len(), Box::new(file)))
+    }
+
+    fn read_plan(&mut self, path: &Path, owner: PlanFileId) -> Option<Vec<u8>> {
+        use crate::domain::notebook::READ_LIMIT;
+        // The directory check is independent of the leaf. Never follow a
+        // replacement link, even if it points back to the original file.
+        plan_parent(path)?;
+        let file = plan_options().read(true).open(path).ok()?;
+        let meta = file.metadata().ok()?;
+        if meta.len() > READ_LIMIT as u64 || plan_identity(&file, &meta)? != owner {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(READ_LIMIT as u64 + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        (bytes.len() <= READ_LIMIT).then_some(bytes)
+    }
+
+    fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        fs::write(path, content)
+    }
+
+    fn write_plan(
+        &mut self,
+        path: &Path,
+        content: &[u8],
+        replace: Option<PlanFileId>,
+    ) -> io::Result<PlanFileId> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        let mut file = plan_options()
+            .write(true)
+            .create_new(replace.is_none())
+            .open(path)?;
+        #[cfg(test)]
+        if let Some(hook) = self.on_plan_open.take() {
+            hook(path);
+        }
+        let id = plan_identity(&file, &file.metadata()?).ok_or(io::ErrorKind::PermissionDenied)?;
+        if let Some(expected) = replace {
+            if id != expected {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            file.set_len(0)?;
+        }
+        file.write_all(content)?;
+        Ok(id)
+    }
+
+    fn plan_entry(&self, path: &Path) -> Option<PlanEntry> {
+        plan_parent(path)?;
+        match plan_options().read(true).open(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Some(PlanEntry::Missing),
+            Ok(file) => {
+                let meta = file.metadata().ok()?;
+                Some(PlanEntry::File {
+                    id: plan_identity(&file, &meta)?,
+                    empty: meta.len() == 0,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn missing_or_regular_file(&self, path: &Path) -> bool {
+        match fs::symlink_metadata(path) {
+            Ok(entry) => entry.is_file(),
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+        }
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
+
+    /// The path with every link and junction followed, without the verbatim prefix Windows gives
+    /// it, when it is not `path` itself.
+    fn resolved(&self, path: &Path) -> Option<PathBuf> {
+        let resolved = fs::canonicalize(path).ok()?;
+        let text = resolved.to_string_lossy();
+        let plain = match text.strip_prefix(r"\\?\UNC\") {
+            Some(share) => PathBuf::from(format!(r"\\{share}")),
+            None => PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text)),
+        };
+        let same = plain.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase();
+        (!same).then_some(plain)
+    }
+
+    fn bash_path(&self, path: &Path, directory: bool) -> Option<PathBuf> {
+        path.to_str()?;
+        // Walk up only while entries are absent. A dangling link has its own
+        // metadata, so a failed canonicalization never looks like a missing file.
+        for ancestor in path.ancestors() {
+            let entry = match fs::symlink_metadata(ancestor) {
+                Ok(entry) => entry,
+                Err(e) if !directory && e.kind() == io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            if (directory || ancestor != path) && !fs::metadata(ancestor).ok()?.is_dir() {
+                return None;
+            }
+            let link = redirected(&entry);
+            if link {
+                fs::read_link(ancestor).ok()?.to_str()?;
+            }
+            let target = canonical_path(ancestor)?;
+            if direct_path(ancestor, &target, link) {
+                return Some(path.to_owned());
+            }
+            return Some(if path == ancestor {
+                target
+            } else {
+                target.join(path.strip_prefix(ancestor).ok()?)
+            });
+        }
+        None
+    }
+
+    fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String> {
+        search::find_files(query)
+    }
+
+    fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String> {
+        search::search(query)
+    }
+}
+
+/// A Windows job that holds a command's process tree, so that it can be ended at once: the
+/// command joins it before its first instruction runs, and the job ends every process in it when
+/// its last handle closes, so a crash of Ryuzi ends the tree too.
+#[cfg(windows)]
+pub(super) mod job {
+    use std::ffi::c_void;
+    use std::mem;
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Child, Command};
+    use std::ptr;
+
+    const CREATE_SUSPENDED: u32 = 0x4;
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    const TH32CS_SNAPTHREAD: u32 = 0x4;
+    const THREAD_SUSPEND_RESUME: u32 = 0x2;
+    const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct BasicLimits {
+        per_process_user_time: i64,
+        per_job_user_time: i64,
+        flags: u32,
+        minimum_working_set: usize,
+        maximum_working_set: usize,
+        active_processes: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct ExtendedLimits {
+        basic: BasicLimits,
+        io: [u64; 6],
+        process_memory: usize,
+        job_memory: usize,
+        peak_process_memory: usize,
+        peak_job_memory: usize,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct ThreadEntry {
+        size: u32,
+        usage: u32,
+        thread: u32,
+        owner: u32,
+        base_priority: i32,
+        delta_priority: i32,
+        flags: u32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(attributes: *mut c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(
+            job: *mut c_void,
+            class: i32,
+            information: *const c_void,
+            length: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+        fn TerminateJobObject(job: *mut c_void, code: u32) -> i32;
+        fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> *mut c_void;
+        fn Thread32First(snapshot: *mut c_void, entry: *mut ThreadEntry) -> i32;
+        fn Thread32Next(snapshot: *mut c_void, entry: *mut ThreadEntry) -> i32;
+        fn OpenThread(access: u32, inherit: i32, thread: u32) -> *mut c_void;
+        fn ResumeThread(thread: *mut c_void) -> u32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    /// `command`, to be started suspended until [`Job::start`] lets it run.
+    pub fn suspended(command: &mut Command) -> &mut Command {
+        command.creation_flags(CREATE_SUSPENDED)
+    }
+
+    pub fn suspended_without_window(command: &mut Command) {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+    }
+
+    pub struct Job(*mut c_void);
+
+    // SAFETY: a job handle may be used and closed from any thread.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    impl Job {
+        /// A new job that ends its processes when it is closed; empty when it cannot be made.
+        pub fn new() -> Job {
+            Self::open().0
+        }
+
+        /// A job as [`Job::new`] makes it, or none when it could not be made or could not be told
+        /// to end its processes when it is closed: for a child that must not outlive Ryuzi.
+        pub fn strict() -> Option<Job> {
+            let (job, closes) = Self::open();
+            // A job that is not returned is closed as it is dropped.
+            closes.then_some(job)
+        }
+
+        /// The job, and whether it ends its processes when it is closed.
+        fn open() -> (Job, bool) {
+            // SAFETY: null attributes and name ask for an unnamed job with default security.
+            let job = unsafe { CreateJobObjectW(ptr::null_mut(), ptr::null()) };
+            let mut closes = false;
+            if !job.is_null() {
+                let limits = ExtendedLimits {
+                    basic: BasicLimits {
+                        flags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                        ..BasicLimits::default()
+                    },
+                    ..ExtendedLimits::default()
+                };
+                // SAFETY: the job is open and `limits` is the documented structure for its class.
+                closes = unsafe {
+                    SetInformationJobObject(
+                        job,
+                        JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                        (&raw const limits).cast(),
+                        mem::size_of::<ExtendedLimits>() as u32,
+                    )
+                } != 0;
+            }
+            (Job(job), closes)
+        }
+
+        /// The job's handle, for ending it from a console handler.
+        pub fn handle(&self) -> usize {
+            self.0 as usize
+        }
+
+        /// Puts the suspended `child` in the job, then lets its threads run.
+        pub fn start(&self, child: &Child) -> Result<(), String> {
+            if !self.0.is_null() {
+                // SAFETY: both handles are open: the job and the suspended child's.
+                let assigned = unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle()) };
+                if assigned == 0 {
+                    return Err(std::io::Error::last_os_error().to_string());
+                }
+            }
+            resume(child.id())
+        }
+
+        /// Ends every process in the job.
+        pub fn end(&self) {
+            end(self.handle());
+        }
+    }
+
+    /// Ends every process in the job whose handle is `job`.
+    pub fn end(job: usize) {
+        if job != 0 {
+            // SAFETY: the caller holds the job open; ending an empty job does nothing.
+            unsafe { TerminateJobObject(job as *mut c_void, 1) };
+        }
+    }
+
+    /// Resumes every thread of the suspended process `process`.
+    fn resume(process: u32) -> Result<(), String> {
+        let failed = || Err(std::io::Error::last_os_error().to_string());
+        // SAFETY: a snapshot of the system's threads, closed below.
+        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+        if snapshot == INVALID_HANDLE_VALUE {
+            return failed();
+        }
+        let mut entry = ThreadEntry {
+            size: mem::size_of::<ThreadEntry>() as u32,
+            ..ThreadEntry::default()
+        };
+        let mut resumed = false;
+        // SAFETY: the snapshot is open and `entry` carries its size.
+        let mut more = unsafe { Thread32First(snapshot, &mut entry) } != 0;
+        while more {
+            if entry.owner == process {
+                // SAFETY: a thread handle of the child, closed at once.
+                let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.thread) };
+                if !thread.is_null() {
+                    // SAFETY: the thread handle is open.
+                    resumed |= unsafe { ResumeThread(thread) } != u32::MAX;
+                    unsafe { CloseHandle(thread) };
+                }
+            }
+            // SAFETY: as above.
+            more = unsafe { Thread32Next(snapshot, &mut entry) } != 0;
+        }
+        // SAFETY: the snapshot was opened above and is closed once.
+        unsafe { CloseHandle(snapshot) };
+        match resumed {
+            true => Ok(()),
+            false => Err("its first thread could not be started".to_owned()),
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: the handle was opened by CreateJobObjectW and is closed once.
+                unsafe { CloseHandle(self.0) };
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod job {
+    use std::process::{Child, Command};
+
+    pub fn suspended(command: &mut Command) -> &mut Command {
+        command
+    }
+
+    pub struct Job;
+
+    impl Job {
+        pub fn new() -> Job {
+            Job
+        }
+
+        pub fn handle(&self) -> usize {
+            0
+        }
+
+        pub fn start(&self, _child: &Child) -> Result<(), String> {
+            Ok(())
+        }
+
+        pub fn end(&self) {}
+    }
+}
+
+/// Console interrupts while a command runs in print mode. Ctrl+C cancels the command, which the
+/// Turn reports as interrupted, and is not left to end Ryuzi itself
+/// (fixtures/print/interrupt-during-tool-call.json). Ctrl+Break ends the command's tree and Ryuzi
+/// with status 0 and no further record, as the comparator's Ctrl+Break ends a print run
+/// (fixtures/print/interrupt-held-stream.json; during a tool call this is not measured).
+#[cfg(windows)]
+mod interrupt {
+    use std::io::Write;
+    use std::sync::Mutex;
+
+    use super::job;
+    use crate::application::tools::Cancel;
+
+    /// The command a console interrupt cancels now, and its job.
+    static CURRENT: Mutex<Option<(Cancel, usize)>> = Mutex::new(None);
+
+    const CTRL_C_EVENT: u32 = 0;
+    const CTRL_BREAK_EVENT: u32 = 1;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetConsoleCtrlHandler(
+            handler: Option<unsafe extern "system" fn(u32) -> i32>,
+            add: i32,
+        ) -> i32;
+    }
+
+    extern "system" fn handler(event: u32) -> i32 {
+        let Some((cancel, job)) = CURRENT.lock().ok().and_then(|current| current.clone()) else {
+            return 0;
+        };
+        match event {
+            CTRL_C_EVENT => {
+                cancel.cancel();
+                1
+            }
+            CTRL_BREAK_EVENT => {
+                job::end(job);
+                super::end_background();
+                let _ = std::io::stdout().flush();
+                std::process::exit(0);
+            }
+            _ => 0,
+        }
+    }
+
+    /// The handler, installed while the guard lives.
+    pub struct Guard;
+
+    impl Guard {
+        pub fn install(cancel: Cancel, job: &job::Job) -> Guard {
+            if let Ok(mut current) = CURRENT.lock() {
+                *current = Some((cancel, job.handle()));
+            }
+            // SAFETY: `handler` is a valid handler for the life of the process.
+            unsafe { SetConsoleCtrlHandler(Some(handler), 1) };
+            Guard
+        }
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            // SAFETY: removes the handler installed above.
+            unsafe { SetConsoleCtrlHandler(Some(handler), 0) };
+            if let Ok(mut current) = CURRENT.lock() {
+                *current = None;
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod interrupt {
+    use super::job;
+    use crate::application::tools::Cancel;
+
+    pub struct Guard;
+
+    impl Guard {
+        pub fn install(_cancel: Cancel, _job: &job::Job) -> Guard {
+            Guard
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
+
+    #[cfg(windows)]
+    #[test]
+    fn task_stop_marker() {
+        let scratch = Scratch::new("task-stop");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let mut shell = ShellCommand {
+            command: "exit 1",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(10),
+            interactive: None,
+        };
+        let finished = local.start_task(&shell, "session").unwrap();
+        assert_eq!(
+            local.ended_task(Some(shell.timeout)),
+            Some((finished.id, 1))
+        );
+        assert_eq!(
+            fs::read(finished.file).unwrap(),
+            b"\n[exited with code 1]\n"
+        );
+
+        shell.command = "sleep 10";
+        let stopped = local.start_task(&shell, "session").unwrap();
+        assert!(local.stop_task(&stopped.id));
+        // fixtures/background/shell-no-output-and-stop-120x40.json, pn-tasks expected.files
+        assert_eq!(fs::read(stopped.file).unwrap(), b"\n[killed]\n");
+    }
+
+    /// Starts `command` in the background, `hook` running on its thread once its end is settled.
+    #[cfg(windows)]
+    fn settled_task(local: &mut Local, cwd: &Path, command: &str, hook: AfterSettled) -> Task {
+        local.after_settled = Some(hook);
+        let shell = ShellCommand {
+            command,
+            cwd,
+            timeout: Duration::from_secs(10),
+            interactive: None,
+        };
+        local.start_task(&shell, "session").unwrap()
+    }
+
+    /// A stop, the TaskStop's or the panel's, that settles a running command before its own end
+    /// does is what ends it: the stop reports it stopped, the file ends with the stop's mark, and
+    /// no end is sent, so no completion notification follows.
+    #[cfg(windows)]
+    #[test]
+    fn a_stop_settled_first_stops_the_command_and_sends_no_end() {
+        let scratch = Scratch::new("task-stop-first");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let (settled, by) = mpsc::channel();
+        let hook = Box::new(move |killed: bool| settled.send(killed).unwrap());
+        let task = settled_task(&mut local, &scratch.0, "sleep 10", hook);
+        assert!(local.stop_task(&task.id));
+        // The stop joined the thread, which found the end settled by the stop.
+        assert_eq!(by.try_recv(), Ok(true));
+        assert_eq!(fs::read(&task.file).unwrap(), b"\n[killed]\n");
+        assert!(local.tasks.is_empty());
+        assert_eq!(local.ended_task(None), None);
+        assert!(!local.stop_task(&task.id));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn stopping_a_task_does_not_wait_for_a_stalled_writer() {
+        let scratch = Scratch::new("task-stop-held");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let (release, held) = mpsc::channel();
+        let hook = Box::new(move |killed: bool| {
+            assert!(killed);
+            held.recv_timeout(Duration::from_secs(5)).unwrap();
+        });
+        let task = settled_task(&mut local, &scratch.0, "sleep 10", hook);
+        assert!(local.stop_task(&task.id));
+        release.send(()).unwrap();
+        local.finishing.pop().unwrap().join().unwrap();
+        assert_eq!(fs::read(task.file).unwrap(), b"\n[killed]\n");
+    }
+
+    /// A command whose own end is settled first, its thread held before it writes that end, is
+    /// not stopped: the stop, the TaskStop's or the panel's, reports false and leaves it, and the
+    /// end is written and sent as any end is, which its completion notification comes from.
+    #[cfg(windows)]
+    #[test]
+    fn an_end_settled_first_is_not_stopped_and_its_end_is_sent() {
+        let scratch = Scratch::new("task-end-first");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let (settled, by) = mpsc::channel();
+        let (release, held) = mpsc::channel::<()>();
+        let hook = Box::new(move |killed: bool| {
+            settled.send(killed).unwrap();
+            let _ = held.recv_timeout(Duration::from_secs(10));
+        });
+        let task = settled_task(&mut local, &scratch.0, "printf last; exit 3", hook);
+        assert_eq!(by.recv_timeout(Duration::from_secs(10)), Ok(false));
+        assert!(!local.stop_task(&task.id));
+        assert_eq!(local.tasks.len(), 1);
+        release.send(()).unwrap();
+        assert!(!local.stop_task(&task.id));
+        assert_eq!(
+            local.ended_task(Some(Duration::from_secs(10))),
+            Some((task.id.clone(), 3))
+        );
+        assert_eq!(
+            fs::read(&task.file).unwrap(),
+            b"last\n[exited with code 3]\n"
+        );
+        assert!(local.tasks.is_empty());
+        assert_eq!(local.ended_task(None), None);
+    }
+
+    /// A watch for a monitor started now that runs for `timeout` at most.
+    #[cfg(windows)]
+    fn watch(timeout: Duration) -> monitor::Shared {
+        let watch = monitor::Watch::new(Instant::now(), timeout.as_secs_f64() * 1_000.0);
+        Arc::new(Mutex::new(watch))
+    }
+
+    /// Waits until `seen` gives something, for 20 s at most.
+    #[cfg(windows)]
+    fn until<T>(mut seen: impl FnMut() -> Option<T>) -> T {
+        let waited = Instant::now();
+        loop {
+            if let Some(seen) = seen() {
+                return seen;
+            }
+            assert!(waited.elapsed() < Duration::from_secs(20), "waited in vain");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// A watched command's file holds what it wrote to standard output and, each line after
+    /// `[stderr] `, to standard error, in the order written, then its end. What it wrote to
+    /// standard output alone is told to its watch as it is read: a line is an event, and the
+    /// line that waited when the command ended is its end's. The recorded monitor's command
+    /// leaves the recorded file (fixtures/background/bg-monitor-print.json, expected.files). A
+    /// stop ends a watched command as it ends any background command.
+    #[cfg(windows)]
+    #[test]
+    fn a_watched_commands_output_goes_to_its_file_and_to_its_watch() {
+        let scratch = Scratch::new("task-watched");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let mut shell = ShellCommand {
+            command: "echo E1 >&2; sleep 0.4; echo O1; sleep 0.4; echo E2 >&2; sleep 0.4; \
+                      printf O2; exit 3",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(60),
+            interactive: None,
+        };
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        assert_eq!(
+            local.ended_task(Some(Duration::from_secs(20))),
+            Some((task.id.clone(), 3))
+        );
+        let end = monitor::locked(&watched).end(Instant::now());
+        assert_eq!(end.events, ["O1"]);
+        assert_eq!((end.body.as_deref(), end.wrote), (Some("O2"), true));
+        assert_eq!(
+            fs::read_to_string(&task.file).unwrap(),
+            "[stderr] E1\nO1\n[stderr] E2\nO2\n[exited with code 3]\n"
+        );
+        assert!(local.tasks.is_empty());
+
+        shell.command = "for i in 1 2 3; do echo MON_$i; sleep 0.4; done";
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        assert_eq!(
+            local.ended_task(Some(Duration::from_secs(20))),
+            Some((task.id.clone(), 0))
+        );
+        let end = monitor::locked(&watched).end(Instant::now());
+        assert_eq!(end.events, ["MON_1", "MON_2", "MON_3"]);
+        assert_eq!(end.body, None);
+        assert_eq!(
+            fs::read_to_string(&task.file).unwrap(),
+            "MON_1\nMON_2\nMON_3\n\n[exited with code 0]\n"
+        );
+
+        shell.command = "echo S1; sleep 10";
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        let events = until(|| {
+            let mut watch = monitor::locked(&watched);
+            assert!(!watch.look(Instant::now()));
+            Some(watch.told().0).filter(|events| !events.is_empty())
+        });
+        assert_eq!(events, ["S1"]);
+        assert!(local.stop_task(&task.id));
+        assert_eq!(fs::read(&task.file).unwrap(), b"S1\n\n[killed]\n");
+        assert!(local.tasks.is_empty());
+        assert_eq!(local.ended_task(None), None);
+    }
+
+    /// A watched command is stopped at its watch's timeout by its keeper, while nothing looks
+    /// at it, as a request that is out or a call that runs leaves it: two seconds after its
+    /// start it is killed, what it would have written and done later never happens, and no end
+    /// is sent. The stop that comes afterwards reports the keeper's stop and finds the watch
+    /// holding the event and the notice of the expiry.
+    #[cfg(windows)]
+    #[test]
+    fn a_watched_command_is_stopped_at_its_timeout_while_nothing_looks() {
+        let scratch = Scratch::new("task-watched-timeout");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let shell = ShellCommand {
+            command: "echo EX_1; sleep 5; echo LATE; touch late.txt; sleep 30",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(2),
+            interactive: None,
+        };
+        let started = Instant::now();
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        let killed = until(|| {
+            let file = fs::read(&task.file).unwrap_or_default();
+            file.ends_with(b"\n[killed]\n").then(|| started.elapsed())
+        });
+        assert!(killed >= shell.timeout, "{killed:?}");
+        assert_eq!(fs::read(&task.file).unwrap(), b"EX_1\n\n[killed]\n");
+        assert_eq!(local.ended_task(None), None);
+        assert_eq!(local.tasks.len(), 1, "held until the stop is taken up");
+        assert!(local.stop_task(&task.id));
+        assert!(local.tasks.is_empty());
+        assert!(!local.stop_task(&task.id));
+        let (events, last) = monitor::locked(&watched).told();
+        assert_eq!(events, ["EX_1"]);
+        assert_eq!(
+            last.as_deref(),
+            Some(
+                "[Monitor expired after 2s with 1 event delivered. Re-arm it if you still need \
+                 the watch.]"
+            )
+        );
+        // Past the moment the command would have written and made its file.
+        thread::sleep(Duration::from_secs(7).saturating_sub(started.elapsed()));
+        assert!(!scratch.0.join("late.txt").exists());
+        assert_eq!(fs::read(&task.file).unwrap(), b"EX_1\n\n[killed]\n");
+    }
+
+    /// What a watched command writes is not held in memory until somebody looks. A flood of
+    /// lines on standard output leaves its watch with the few events its budget lets through,
+    /// each cut to an event's length, while the file takes all of it; and a long line of
+    /// standard error without an end reaches the file in parts while the command still runs,
+    /// after a single `[stderr] `, no more than one part of it waiting for the line's end.
+    #[cfg(windows)]
+    #[test]
+    fn a_watched_commands_output_does_not_wait_in_memory() {
+        let scratch = Scratch::new("task-watched-flood");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let mut shell = ShellCommand {
+            command: "yes",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(60),
+            interactive: None,
+        };
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        let mut events = Vec::new();
+        until(|| {
+            let (more, last) = monitor::locked(&watched).told();
+            assert_eq!(last, None);
+            events.extend(more);
+            (events.len() >= 3).then_some(())
+        });
+        assert!(local.stop_task(&task.id));
+        assert!(events.len() <= 20, "{}", events.len());
+        for event in &events {
+            assert!(event.starts_with("y\ny\n") && event.ends_with("\n...(truncated)"));
+            assert!(event.len() <= 3_015, "{}", event.len());
+        }
+        assert!(fs::metadata(&task.file).unwrap().len() > 3_015 * 10);
+
+        shell.command = "head -c 300000 /dev/zero | tr '\\0' e >&2; sleep 30";
+        let watched = watch(shell.timeout);
+        let task = local.start_monitor(&shell, "session", &watched).unwrap();
+        // Four whole parts are in the file while the command runs; the rest of the line, less
+        // than a part, waits for the line's end, which here is the stop.
+        let parts = 9 + 4 * ERROR_LINE as usize;
+        let written = until(|| {
+            let file = fs::read(&task.file).unwrap_or_default();
+            (file.len() >= parts).then_some(file)
+        });
+        assert!(written.starts_with(b"[stderr] eee"));
+        assert_eq!(written.len(), parts);
+        assert!(written[9..].iter().all(|byte| *byte == b'e'));
+        assert!(local.stop_task(&task.id));
+        let whole = fs::read(&task.file).unwrap();
+        assert_eq!(whole.len(), 9 + 300_000 + "\n[killed]\n".len());
+        assert!(whole[9..300_009].iter().all(|byte| *byte == b'e'));
+        assert!(whole.ends_with(b"e\n[killed]\n"));
+        assert_eq!(local.ended_task(None), None);
+    }
+
+    #[test]
+    fn task_workspace_keeps_a_preexisting_empty_folder() {
+        let root = Scratch::new("task-preexisting");
+        let workspace = root.0.join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        let owner = background::Owner::default();
+        owner.create(&workspace, "session", "task").unwrap();
+        owner.remove(Some("session"));
+        assert!(!workspace.join("session").exists());
+        assert!(workspace.is_dir());
+        assert!(fs::read_dir(workspace).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn task_workspace_removes_a_new_empty_folder() {
+        let root = Scratch::new("task-new");
+        let workspace = root.0.join("workspace");
+        let owner = background::Owner::default();
+        owner.create(&workspace, "session", "task").unwrap();
+        owner.remove(Some("session"));
+        assert!(!workspace.exists());
+        assert!(root.0.is_dir());
+    }
+
+    #[test]
+    fn task_workspace_keeps_an_unregistered_session() {
+        let root = Scratch::new("task-other-session");
+        let workspace = root.0.join("workspace");
+        let owner = background::Owner::default();
+        owner.create(&workspace, "session", "task").unwrap();
+        fs::create_dir(workspace.join("other")).unwrap();
+        owner.remove(Some("session"));
+        assert!(!workspace.join("session").exists());
+        assert!(workspace.join("other").is_dir());
+    }
+
+    #[test]
+    fn task_workspace_keeps_an_unregistered_file() {
+        let root = Scratch::new("task-other-file");
+        let workspace = root.0.join("workspace");
+        let owner = background::Owner::default();
+        owner.create(&workspace, "session", "task").unwrap();
+        let other = workspace.join("other.txt");
+        fs::write(&other, "keep").unwrap();
+        owner.remove(Some("session"));
+        assert!(!workspace.join("session").exists());
+        assert_eq!(fs::read_to_string(other).unwrap(), "keep");
+    }
+
+    #[test]
+    fn task_workspace_waits_for_the_last_session() {
+        let root = Scratch::new("task-shared");
+        let workspace = root.0.join("workspace");
+        let first = background::Owner::default();
+        let second = background::Owner::default();
+        first.create(&workspace, "first", "task").unwrap();
+        let (file, _) = second.create(&workspace, "second", "task").unwrap();
+        first.remove(Some("first"));
+        assert!(!workspace.join("first").exists());
+        assert!(file.is_file());
+        second.remove(Some("second"));
+        assert!(!workspace.exists());
+    }
+
+    struct ShortFile {
+        file: fs::File,
+        left: usize,
+    }
+
+    impl Write for ShortFile {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.left == 0 {
+                return Err(io::Error::other("disk full"));
+            }
+            let count = self.file.write(&bytes[..bytes.len().min(self.left)])?;
+            self.left -= count;
+            Ok(count)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    // Hold the child after its prefix until the live move opens the output file.
+    // The writer accepts two bytes, then fails either in the prefix or in the copy.
+    fn short_move(local: &mut Local, cwd: &Path, prefix: &str, tail: &str) -> (ShellRun, PathBuf) {
+        let cancel = Cancel::default();
+        let request = cancel.clone();
+        local.after_output = Some((
+            prefix.len(),
+            Box::new(move |_| request.background("call", bash::AfterMove::Continue)),
+        ));
+        let (opened, path) = mpsc::channel();
+        let release = cwd.join("release");
+        local.move_writer = Some(Box::new(move |task, file| {
+            opened.send(task.file.clone()).unwrap();
+            fs::write(release, "").unwrap();
+            Box::new(ShortFile { file, left: 2 })
+        }));
+        let command = format!("printf {prefix}; until test -f release; do sleep .05; done; {tail}");
+        let shell = ShellCommand {
+            command: &command,
+            cwd,
+            timeout: Duration::from_secs(10),
+            interactive: Some(("call", "session")),
+        };
+        let run = local.bash(&shell, &cancel).unwrap();
+        (run, path.try_recv().unwrap())
+    }
+
+    #[test]
+    fn ctrl_b_failed_prefix_removes_only_the_partial_file() {
+        let scratch = Scratch::new("move-prefix");
+        let (mut local, folder) = Local::for_task_test(&scratch.0);
+        let (peer, _) = local.output.create(&folder, "session", "peer").unwrap();
+        let (run, file) = short_move(&mut local, &scratch.0, "partial", "printf tail");
+        assert!(run.moved.is_none());
+        assert_eq!(run.code, Some(0));
+        assert_eq!(run.output, "partialtail");
+        assert!(!file.exists());
+        assert!(peer.exists());
+        fs::write(&file, "replacement").unwrap();
+        drop(local);
+        assert!(!peer.exists());
+        assert!(file.exists());
+    }
+
+    /// A background sub-agent's output file is created empty where the Session's background
+    /// commands write theirs, and leaves with the Session.
+    #[test]
+    fn agent_output_is_an_empty_file_that_leaves_with_the_session() {
+        let scratch = Scratch::new("agent-output");
+        let (mut local, folder) = Local::for_task_test(&scratch.0);
+        let file = local.agent_output("a1", &scratch.0, "session").unwrap();
+        assert_eq!(file, folder.join("session").join("tasks").join("a1.output"));
+        assert_eq!(fs::read(&file).unwrap(), b"");
+        assert!(local.agent_output("a1", &scratch.0, "session").is_err());
+        local.remove_task_output("session");
+        assert!(!file.exists());
+        assert!(!folder.join("session").exists());
+        local.temporary = None;
+        assert_eq!(
+            local.agent_output("a2", &scratch.0, "session").unwrap_err(),
+            "There is no temporary directory for the sub-agent's output file"
+        );
+    }
+
+    #[test]
+    fn ctrl_b_write_error_still_drains_the_pipe() {
+        let scratch = Scratch::new("move-drain");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        // More than the pipe and bounded queue can hold. A disconnected reader
+        // breaks the child's write and changes its exit status.
+        let (run, file) = short_move(&mut local, &scratch.0, "p", "head -c 1048576 /dev/zero");
+        let task = run.moved.unwrap();
+        assert_eq!(task.file, file);
+        assert_eq!(
+            local.ended_task(Some(Duration::from_secs(10))),
+            Some((task.id, 0))
+        );
+        assert_eq!(fs::read(file).unwrap(), [b'p', 0]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn plan_file_identity_uses_full_id() {
+        let root = Scratch::new("plan-id");
+        let path = root.0.join("draft.md");
+        let mut local = Local::new(|_| None, false);
+        let owner = local.write_plan(&path, b"draft", None).unwrap();
+        let id = transient::identity(&fs::File::open(&path).unwrap()).unwrap();
+        assert_eq!(owner, id);
+        assert_eq!(local.read_plan(&path, owner).unwrap(), b"draft");
+        let mut different = owner;
+        different.1[15] ^= 1;
+        assert!(local.read_plan(&path, different).is_none());
+        assert!(local.write_plan(&path, b"other", Some(different)).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"draft");
+    }
+
+    #[test]
+    fn plan_writer_handle() {
+        let root = Scratch::new("plan-writer");
+        let path = root.0.join("draft.md");
+        let mut local = Local::new(|_| None, false);
+        local.on_plan_open = Some(|path| {
+            fs::rename(path, path.with_extension("old")).unwrap();
+            fs::write(path, b"replacement").unwrap();
+        });
+        let owner = local.write_plan(&path, b"draft", None).unwrap();
+        assert_eq!(
+            local.read_plan(&path.with_extension("old"), owner).unwrap(),
+            b"draft"
+        );
+        assert!(local.read_plan(&path, owner).is_none());
+    }
+
+    #[test]
+    fn bash_outside_case_only_link() {
+        let name = Path::new("note.txt");
+        let target = Path::new("Note.txt");
+        assert!(!direct_path(name, target, true));
+        assert!(!direct_path(name, name, true));
+        assert!(direct_path(name, name, false));
+    }
+
+    #[test]
+    fn bash_outside_missing_suffix_and_invalid_root() {
+        let local = Local::new(|_| None, false);
+        let root = Scratch::new("outside-suffix");
+        let dir = canonical_path(&root.0).unwrap();
+        let path = dir.join("missing").join("file");
+        assert_eq!(local.bash_path(&path, false), Some(path.clone()));
+        assert_eq!(local.bash_path(&path, true), None);
+        fs::write(dir.join("file"), b"").unwrap();
+        assert_eq!(local.bash_path(&dir.join("file"), true), None);
+        assert_eq!(
+            local.bash_path(&dir.join("file").join("child"), false),
+            None
+        );
+    }
+
+    #[test]
+    fn bash_outside_invalid_unicode() {
+        #[cfg(windows)]
+        let name = {
+            use std::os::windows::ffi::OsStringExt;
+            std::ffi::OsString::from_wide(&[0xd800])
+        };
+        #[cfg(unix)]
+        let name = {
+            use std::os::unix::ffi::OsStringExt;
+            std::ffi::OsString::from_vec(vec![0xff])
+        };
+        let local = Local::new(|_| None, false);
+        let root = Scratch::new("outside-invalid");
+        let path = root.0.join(name);
+        assert_eq!(local.bash_path(&path, false), None);
+        assert_eq!(local.bash_path(&path, true), None);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn bash_outside_broken_link_is_not_a_missing_file() {
+        let local = Local::new(|_| None, false);
+        let root = Scratch::new("outside-broken");
+        let path = root.0.join("link");
+        std::os::unix::fs::symlink(root.0.join("gone"), &path).unwrap();
+        assert_eq!(local.bash_path(&path, false), None);
+        assert_eq!(local.bash_path(&path.join("child"), false), None);
+    }
+
+    #[test]
+    fn transient_outputs_remove_only_new_empty_directories() {
+        let root = Scratch::new("transient-folders");
+        let profile = root.0.join("profile");
+        let folder = profile.join("projects/key/session/tool-results");
+        let mut local = Local::new(|_| None, false);
+        local.transient = Some(Transient::new(profile.clone()));
+        let saved = local.save_output(&folder, "one").unwrap();
+        let mut other = Local::new(|_| None, false);
+        other.transient = Some(Transient::new(profile.clone()));
+        let second = other.save_output(&folder, "two").unwrap();
+        drop(other);
+        assert!(saved.exists());
+        assert!(!second.exists());
+        drop(local);
+        assert!(!profile.exists());
+    }
+
+    #[test]
+    fn transient_output_moved_to_another_folder_survives_exit() {
+        let root = Scratch::new("transient-moved");
+        let profile = root.0.join("profile");
+        let folder = profile.join("projects/key/session/tool-results");
+        let mut local = Local::new(|_| None, false);
+        local.transient = Some(Transient::new(profile.clone()));
+        let saved = local.save_output(&folder, "one").unwrap();
+        let kept = root.0.join("kept.txt");
+        fs::rename(&saved, &kept).unwrap();
+        drop(local);
+        assert_eq!(fs::read_to_string(kept).unwrap(), "one");
+        assert!(!saved.exists());
+        assert!(!profile.exists());
+    }
+
+    #[test]
+    fn transient_outputs_live_until_drop_and_keep_unowned_entries() {
+        let root = Scratch::new("transient-output");
+        let profile = root.0.join("profile");
+        let folder = profile.join("projects/key/session/tool-results");
+        let mut local = Local::new(|_| None, false);
+        local.transient = Some(Transient::new(profile.clone()));
+        let first = local.save_output(&folder, "one").unwrap();
+        let second = local.save_output(&folder, "two").unwrap();
+        assert_eq!(fs::read_to_string(&first).unwrap(), "one");
+        assert_eq!(fs::read_to_string(&second).unwrap(), "two");
+        fs::rename(&first, root.0.join("moved")).unwrap();
+        fs::write(&first, "replacement").unwrap();
+        drop(local);
+        assert_eq!(fs::read_to_string(&first).unwrap(), "replacement");
+        assert!(!second.exists());
+        fs::remove_file(first).unwrap();
+        let mut local = Local::new(|_| None, false);
+        local.transient = Some(Transient::new(profile));
+        let saved = local.save_output(&folder, "three").unwrap();
+        drop(local);
+        assert!(!saved.exists());
+        assert!(folder.is_dir());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_named_bash_must_be_an_absolute_existing_shell() {
+        let named = |value: &'static str| {
+            move |name: &str| (name == "RYUZI_GIT_BASH_PATH").then(|| value.to_owned())
+        };
+        let missing = find_bash(named(r"Z:\no\such\bash.exe"));
+        let unnamed = find_bash(|_| None);
+        assert_eq!(missing, unnamed);
+        let relative = find_bash(named(r"bash.exe"));
+        assert_eq!(relative, unnamed);
+    }
+}

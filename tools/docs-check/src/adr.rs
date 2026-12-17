@@ -25,7 +25,7 @@ const SECTIONS: [&str; 5] = [
     "Evidence",
 ];
 
-/// R13: `tests/print.rs` reads the line that follows this start.
+/// R13: `apps/cli/tests/print.rs` reads the line that follows this start.
 const ADR_0020_SENTENCE: &str = "The line is `";
 
 /// `(number, repository path)` of each `docs/adr/NNNN-*.md`, in number order.

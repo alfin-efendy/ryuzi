@@ -1,0 +1,857 @@
+//! Replay the recorded questions and inspect the request after each answer.
+#![cfg(windows)]
+
+mod common;
+use common::mock::{text_script, tool_use_script, MockProvider};
+use common::shell::{
+    exit_by_ctrl_c_twice, keys, raw, row, sleep, text, wait_for, Probe, LOGO, PRODUCT, VERSION,
+};
+use serde_json::Value;
+use std::fs;
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_replays() {
+    for fixture in [
+        "single-and-other-120x40",
+        "stopped-120x40",
+        "invalid-and-modes-120x40",
+    ] {
+        let path = format!("../../tests/fixtures/authorization/ask-user-question-{fixture}.json");
+        let data: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        for case in data["cases"].as_array().unwrap() {
+            match case["name"].as_str().unwrap() {
+                // The CLI refuses interactive bypass. Exercise that decision in tools.rs.
+                "s6-bypass" => continue,
+                "s6-plan" => continue, // Replayed separately below.
+                _ => replay(case),
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_three_questions() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/authorization/ask-user-question-three-questions-120x40.json"
+    ))
+    .unwrap();
+    replay(&data["cases"][0]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_edit_ctrlg() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/authorization/ask-user-question-edit-ctrlg-120x40.json"
+    ))
+    .unwrap();
+    for case in data["cases"].as_array().unwrap() {
+        let probe = Probe::new();
+        let ws = probe.dir(r"home\ws");
+        probe.seed_profile(&[&ws]);
+        let root = probe.dir("mock");
+        let script = root.join("question.sse");
+        let call = &case["scriptedReplies"][0]["toolUse"];
+        fs::write(
+            &script,
+            tool_use_script(
+                "msg_0",
+                call["id"].as_str().unwrap(),
+                "AskUserQuestion",
+                &call["input"].to_string(),
+            ),
+        )
+        .unwrap();
+        let mock = MockProvider::start_with(&root, &["--queue-events", script.to_str().unwrap()]);
+        let stub = probe.home.join("edstub.cmd");
+        fs::write(
+            &stub,
+            "@echo off\r\n>>\"%~dp0edit.log\" echo %CD%\r\n>>\"%~dp0edit.log\" echo %*\r\nexit /b 0\r\n",
+        )
+        .unwrap();
+        let before = &case["steps"][1];
+        let downs: Vec<_> = before["input"]["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k.as_str().unwrap())
+            .collect();
+        let focus = before["rows"]
+            .as_object()
+            .unwrap()
+            .values()
+            .filter_map(Value::as_str)
+            .find(|line| line.starts_with("❯ 3.") || line.starts_with("❯ 4."))
+            .unwrap();
+        let mut steps = vec![
+            wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+            text("prompt", "Ask me."),
+            keys("send", &["Enter"]),
+            wait_for("dialog", "❯ 1. Red"),
+            keys("down", &downs),
+            wait_for("before-ctrlg", focus),
+            keys("edit", &["Ctrl+G"]),
+            sleep("after-ctrlg", 2500),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(
+            &["--permission-mode", "default", "--model", "claude-opus-5-5"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("VISUAL", stub.display().to_string()),
+            ],
+        );
+        assert_eq!(cap.exit_code(), 0);
+        for i in 0..40 {
+            let prior = row(cap.screen("before-ctrlg"), i);
+            assert_eq!(row(cap.screen("after-ctrlg"), i), prior, "row {i}");
+            if i >= 6 {
+                let expected = before["rows"][i.to_string()]
+                    .as_str()
+                    .unwrap_or_default()
+                    .replace("{ruleFullWidth}", &"─".repeat(120))
+                    .replace("Python.exe", "Edstub.cmd");
+                assert_eq!(prior, expected, "row {i}");
+            }
+        }
+        assert_eq!(mock.finish().len(), 1);
+        let log = probe.home.join("edit.log");
+        if case["expect"]["editorCalls"].as_array().unwrap().is_empty() {
+            assert!(!log.exists());
+        } else {
+            let calls = fs::read_to_string(log).unwrap();
+            let mut lines = calls.lines();
+            assert_eq!(lines.next(), ws.to_str());
+            let file = std::path::Path::new(lines.next().unwrap().trim_matches('"'));
+            assert_eq!(file.parent(), Some(probe.temp.join("ryuzi").as_path()));
+            let name = file.file_name().unwrap().to_str().unwrap();
+            assert!(name.starts_with("ryuzi-prompt-") && name.ends_with(".md"));
+            assert!(!file.exists());
+            assert_eq!(lines.next(), None);
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_multi_followed_by_bash_still_asks() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/authorization/ask-user-question-three-questions-120x40.json"
+    ))
+    .unwrap();
+    let input = &data["cases"][0]["scriptedReplies"][0]["toolUse"]["input"];
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let replies = [
+        tool_use_script("msg_0", "toolu_m1", "AskUserQuestion", &input.to_string()),
+        tool_use_script(
+            "msg_1",
+            "toolu_m2",
+            "Bash",
+            &serde_json::json!({"command": "mkdir made"}).to_string(),
+        ),
+        text_script("msg_2", "AFTER-BASH-DONE"),
+    ];
+    let mut args = Vec::new();
+    for (i, script) in replies.iter().enumerate() {
+        let path = root.join(format!("{i}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt-text", "Ask me."),
+        keys("prompt-enter", &["Enter"]),
+        wait_for("q1", "❯ 1. Red"),
+        keys("q1-enter", &["Enter"]),
+        wait_for("q2", "❯ 1. [ ] A"),
+        keys("q2-space", &["Space"]),
+        wait_for("q2-a", "❯ 1. [✔] A"),
+        keys("q2-right", &["Right"]),
+        wait_for("q3", "❯ 1. Small"),
+        keys("q3-right", &["Right"]),
+        wait_for("review", "❯ 1. Submit answers"),
+        keys("review-enter", &["Enter"]),
+        wait_for("bash-ask", "Do you want to proceed?"),
+        keys("bash-deny", &["Esc"]),
+        wait_for("bash-denied", "Interrupted"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &env,
+    );
+    assert_eq!(cap.exit_code(), 0);
+    assert!(cap.screen("bash-ask")["rows"]
+        .array()
+        .iter()
+        .any(|line| line.str().contains("Do you want to proceed?")));
+    assert!(!ws.join("made").exists());
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    let body: Value = serde_json::from_str(requests[1]["bodyUtf8"].str()).unwrap();
+    let result = &body["messages"].as_array().unwrap().last().unwrap()["content"][0];
+    assert_eq!(result["tool_use_id"], "toolu_m1");
+    assert_eq!(
+        result["content"],
+        r#"Your questions have been answered: "Which color?"="Red", "Which parts?"="A". You can now continue with these answers in mind."#
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_page_change_drops_batched_enter() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/authorization/ask-user-question-three-questions-120x40.json"
+    ))
+    .unwrap();
+    let input = &data["cases"][0]["scriptedReplies"][0]["toolUse"]["input"];
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let replies = [
+        tool_use_script("msg_0", "toolu_b1", "AskUserQuestion", &input.to_string()),
+        text_script("msg_1", "BATCH-DONE"),
+    ];
+    let mut args = Vec::new();
+    for (i, script) in replies.iter().enumerate() {
+        let path = root.join(format!("{i}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    // Enter + 'x' in one write on Q1 must show Q2 with nothing toggled and leave the composer
+    // empty (removing `dropping_page_input` defers 'x' to the composer draft). Two Enters in one
+    // write on Q3 must show Review without submitting; a single Enter after Review's frame submits.
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt-text", "Ask me."),
+        keys("prompt-enter", &["Enter"]),
+        wait_for("q1", "❯ 1. Red"),
+        raw("q1-enter-x", "\rx"),
+        wait_for("q2", "❯ 1. [ ] A"),
+        keys("q2-enter", &["Enter"]),
+        wait_for("q2-a", "❯ 1. [✔] A"),
+        keys("q2-right", &["Right"]),
+        wait_for("q3", "❯ 1. Small"),
+        raw("q3-two-enters", "\r\r"),
+        wait_for("review", "❯ 1. Submit answers"),
+        keys("review-enter", &["Enter"]),
+        wait_for("done", "BATCH-DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &env,
+    );
+    assert_eq!(cap.exit_code(), 0);
+    assert!(cap.screen("q2")["rows"]
+        .array()
+        .iter()
+        .any(|line| line.str() == "❯ 1. [ ] A"));
+    assert!(cap.screen("review")["rows"]
+        .array()
+        .iter()
+        .any(|line| line.str() == "Review your answers"));
+    assert!(
+        cap.screen("done")["rows"]
+            .array()
+            .iter()
+            .any(|line| line.str().trim_end() == "❯"),
+        "batched 'x' after Q1 Enter leaked into composer draft"
+    );
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    let body: Value = serde_json::from_str(requests[1]["bodyUtf8"].str()).unwrap();
+    let result = &body["messages"].as_array().unwrap().last().unwrap()["content"][0];
+    assert_eq!(
+        result["content"],
+        r#"Your questions have been answered: "Which color?"="Red", "Which parts?"="A", "Which size?"="Small". You can now continue with these answers in mind."#
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_page_change_drops_before_prompt_after_draw() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/authorization/ask-user-question-three-questions-120x40.json"
+    ))
+    .unwrap();
+    let input = &data["cases"][0]["scriptedReplies"][0]["toolUse"]["input"];
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let replies = [
+        tool_use_script("msg_0", "toolu_bp1", "AskUserQuestion", &input.to_string()),
+        text_script("msg_1", "BEFORE-PROMPT-DONE"),
+    ];
+    let mut args = Vec::new();
+    for (i, script) in replies.iter().enumerate() {
+        let path = root.join(format!("{i}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    // Start a bracketed paste in the same write as Q1's Enter, let draw_prompt publish Q2
+    // (setting dialog.drawn = true and advancing Console::frame), then finish the paste.
+    // Console::next tags the completed paste with before_prompt() == true while dialog.drawn is
+    // already true; removing `|| before_prompt` from `dropping_page_input` routes "earlytail"
+    // into the composer draft instead of dropping it.
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt-text", "Ask me."),
+        keys("prompt-enter", &["Enter"]),
+        wait_for("q1", "❯ 1. Red"),
+        raw("q1-enter-split-paste", "\r\x1b[200~early"),
+        wait_for("q2", "❯ 1. [ ] A"),
+        raw("q2-finish-paste", "tail\x1b[201~"),
+        sleep("q2-after-paste", 150),
+        keys("q2-right", &["Right"]),
+        wait_for("q3", "❯ 1. Small"),
+        keys("q3-enter", &["Enter"]),
+        wait_for("review", "❯ 1. Submit answers"),
+        keys("review-enter", &["Enter"]),
+        wait_for("done", "BEFORE-PROMPT-DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &env,
+    );
+    assert_eq!(cap.exit_code(), 0);
+    assert!(
+        !cap.screen("q2-after-paste")["rows"]
+            .array()
+            .iter()
+            .any(|line| line.str().contains("earlytail")),
+        "before-prompt paste leaked into Q2"
+    );
+    assert!(
+        cap.screen("done")["rows"]
+            .array()
+            .iter()
+            .any(|line| line.str().trim_end() == "❯"),
+        "before-prompt paste leaked into composer draft"
+    );
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    let body: Value = serde_json::from_str(requests[1]["bodyUtf8"].str()).unwrap();
+    let result = &body["messages"].as_array().unwrap().last().unwrap()["content"][0];
+    assert_eq!(
+        result["content"],
+        r#"Your questions have been answered: "Which color?"="Red", "Which size?"="Small". You can now continue with these answers in mind."#
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn question_plan_banner() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json"
+    ))
+    .unwrap();
+    replay(
+        data["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "s6-plan")
+            .unwrap(),
+    );
+}
+
+#[test]
+fn question_print() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/authorization/ask-user-question-print.json"
+    ))
+    .unwrap();
+    replay(&data["cases"][0]);
+}
+
+// ADR 0025 substitutes Ryuzi's prose. Keep every description field, including
+// the option's property named "description", which is itself a schema.
+fn definition(mut value: Value) -> Value {
+    fn normalize(value: &mut Value) {
+        if let Some(object) = value.as_object_mut() {
+            for (key, child) in object {
+                if key == "description" && child.is_string() {
+                    assert!(!child.as_str().unwrap().trim().is_empty());
+                    *child = "<prose>".into();
+                } else {
+                    normalize(child);
+                }
+            }
+        }
+    }
+    normalize(&mut value);
+    value
+}
+
+fn print_matches(out: &Value, expected: &Value) -> bool {
+    expected
+        .as_object()
+        .unwrap()
+        .iter()
+        .all(|(key, value)| out.get(key) == Some(value))
+}
+
+#[test]
+fn question_print_metadata() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/authorization/ask-user-question-print.json"
+    ))
+    .unwrap();
+    let record = &data["cases"][0]["observed"]["launches"][0]["stdout"][0];
+    for key in record.as_object().unwrap().keys() {
+        let mut incomplete = record.clone();
+        incomplete.as_object_mut().unwrap().remove(key);
+        assert!(!print_matches(&incomplete, record), "missing {key}");
+    }
+}
+
+fn strip_cache_control(mut value: Value) -> Value {
+    if let Some(obj) = value.as_object_mut() {
+        obj.remove("cache_control");
+        for child in obj.values_mut() {
+            *child = strip_cache_control(child.take());
+        }
+    } else if let Some(arr) = value.as_array_mut() {
+        for child in arr.iter_mut() {
+            *child = strip_cache_control(child.take());
+        }
+    }
+    value
+}
+
+fn normalize_message_content(content: &Value) -> Value {
+    if let Some(s) = content.as_str() {
+        serde_json::json!([{"type": "text", "text": s}])
+    } else {
+        content.clone()
+    }
+}
+
+fn is_timing_row(line: &str) -> bool {
+    line.starts_with("✻ ") && line.contains(" · done ")
+}
+
+struct ScreenCtx<'a> {
+    case_name: &'a str,
+    model: &'a str,
+    probe: &'a Probe,
+    ws: &'a std::path::Path,
+}
+
+fn assert_step_rows(
+    ctx: &ScreenCtx<'_>,
+    label: &str,
+    screen: &common::json::Json,
+    recorded_rows: &[Value],
+    banner: &mut Option<String>,
+) {
+    let ScreenCtx {
+        case_name,
+        model,
+        probe,
+        ws,
+    } = *ctx;
+    // fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json, s6-dontask:
+    // after the start step the recorded row 35 is blank, and no rule explains it. Blank
+    // only the launch notice cell for these steps.
+    let blank;
+    let screen = if case_name == "s6-dontask" && label != "start" {
+        blank = common::shell::without_effort_notice(screen, "◐ medium · /effort");
+        &blank
+    } else {
+        screen
+    };
+    let mut expected: Vec<String> = recorded_rows
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect();
+    expected.resize(40, String::new());
+
+    // ADR 0025: Bash permission prompt omits "Yes, and switch to auto mode" (choice 3), shifting
+    // the prompt down by 1 row and renumbering "4. No" to "3. No".
+    if matches!(label, "two-enter" | "two-approval") {
+        if let Some(auto_pos) = expected
+            .iter()
+            .position(|r| r.contains("switch to auto mode"))
+        {
+            expected.remove(auto_pos);
+            if let Some(no_row) = expected.iter_mut().find(|r| r.contains("4. No")) {
+                *no_row = no_row.replace("4. No", "3. No");
+            }
+            if let Some(rule_pos) = expected.iter().position(|r| r.starts_with("───")) {
+                expected.insert(rule_pos, String::new());
+            }
+        }
+    }
+
+    for (i, raw_expected) in expected.iter().enumerate() {
+        let actual = row(screen, i).replace('\u{a0}', " ");
+        let actual = actual.trim_end();
+        if i == 1 && raw_expected.contains("Claude Code v") {
+            assert_eq!(
+                actual,
+                format!("{} {PRODUCT} v{VERSION}", LOGO[0]),
+                "{case_name} {label} row {i}"
+            );
+            continue;
+        }
+        if i == 2 && raw_expected.contains("API Usage Billing") {
+            assert_eq!(
+                actual,
+                format!("{} {model} · API Usage Billing", LOGO[1]),
+                "{case_name} {label} row {i}"
+            );
+            continue;
+        }
+        if i == 3 && raw_expected.contains(r"~\ws") {
+            assert_eq!(
+                actual,
+                format!("{} ~\\ws", LOGO[2]),
+                "{case_name} {label} row {i}"
+            );
+            continue;
+        }
+        if case_name == "s6-plan"
+            && i == 25
+            && raw_expected.starts_with(r"Planning: {profile}\plans\ask-me-")
+        {
+            let path = actual
+                .strip_prefix("Planning: ")
+                .unwrap_or_else(|| panic!("{case_name} {label} row {i}: {actual:?}"));
+            assert!(
+                path.starts_with(&format!(r"{}\plans\ask-me-", probe.profile.display()))
+                    && path.ends_with(".md"),
+                "{case_name} {label} row {i}: {actual:?}"
+            );
+            *banner = Some(path.to_owned());
+            continue;
+        }
+        if is_timing_row(raw_expected) {
+            assert!(
+                actual.starts_with("✻ Worked for ") && actual.contains(" · done "),
+                "{case_name} {label} row {i}: expected timing row, got {actual:?}"
+            );
+            continue;
+        }
+        let mut want = raw_expected
+            .replace('\u{a0}', " ")
+            .replace("{ws}", &ws.display().to_string())
+            .replace("Claude Code", PRODUCT)
+            .replace("Claude", PRODUCT);
+        if i == 39 {
+            want = want.replace(" · ← for agents", "");
+        }
+        // ADR 0025 omits the comparator's effort-level hint above the composer rule on s6-invalid.
+        if i == 35 && want.trim() == "◐ medium · /effort" && actual.is_empty() {
+            continue;
+        }
+        // Only the active pending Bash call row blinks between '● ' and '  ' while awaiting
+        // approval; completed rows (e.g. `● Answered…`, `● ONE-DONE`) must keep their bullet.
+        if matches!(label, "two-enter" | "two-approval") && want == "● Making a folder" {
+            assert!(
+                actual == want || actual == "  Making a folder",
+                "{case_name} {label} row {i}: expected {want:?} (or blinked), got {actual:?}"
+            );
+            continue;
+        }
+        assert_eq!(actual, want, "{case_name} {label} row {i}");
+    }
+}
+
+fn replay(case: &Value) {
+    let case_name = case["name"].as_str().unwrap();
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let mut args = Vec::new();
+    let replies = case["scriptedReplies"].as_array().unwrap();
+    for (i, reply) in replies.iter().enumerate() {
+        let path = root.join(format!("{i}.sse"));
+        let message = format!("msg_{i}");
+        let script = if let Some(call) = reply.get("toolUse") {
+            tool_use_script(
+                &message,
+                call["id"].as_str().unwrap(),
+                call["name"].as_str().unwrap(),
+                &call["input"].to_string(),
+            )
+        } else {
+            text_script(&message, reply["text"].as_str().unwrap())
+        };
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let launch = &case["observed"]["launches"][0];
+    let args = launch["argv"].as_array().unwrap();
+    let argv: Vec<_> = args.iter().map(|v| v.as_str().unwrap()).collect();
+    let print = argv.contains(&"-p");
+    let mut banner = None;
+    if print {
+        let output = probe.run_piped_with(&argv, &ws, &env);
+        assert!(output.status.success());
+        let out: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(print_matches(&out, &launch["stdout"][0]), "{out}");
+    } else {
+        let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+        let mut screens = Vec::new();
+        let mut prev_rows: Option<&[Value]> = None;
+        for step in &launch["steps"].as_array().unwrap()[1..] {
+            let label = step["label"].as_str().unwrap();
+            let same_as_before = step["rows"].as_str() == Some("as in the step before");
+            let rows = if let Some(rows) = step["rows"].as_array() {
+                prev_rows = Some(rows.as_slice());
+                rows.as_slice()
+            } else if same_as_before {
+                prev_rows.expect("previous step rows")
+            } else {
+                panic!("unexpected rows in {case_name} {label}: {}", step["rows"]);
+            };
+            for (i, input) in step["input"].as_array().unwrap().iter().enumerate() {
+                let id = format!("{label}-{i}");
+                steps.push(if let Some(words) = input["text"].as_str() {
+                    text(&id, words)
+                } else {
+                    let key = input["keys"][0].as_str().unwrap();
+                    keys(&id, &[if key == "Escape" { "Esc" } else { key }])
+                });
+            }
+            if same_as_before {
+                steps.push(sleep(label, 200));
+            } else {
+                let dialog = rows
+                    .last()
+                    .and_then(Value::as_str)
+                    .is_some_and(|row| row.starts_with("Enter to select"))
+                    || rows
+                        .iter()
+                        .any(|r| r.as_str() == Some("Review your answers"));
+                let mut lines = rows.iter().filter_map(Value::as_str);
+                let target = match label {
+                    "two-enter" => "Do you want to proceed?",
+                    "e2-escape" => "· Which size? (Small / Large)",
+                    _ if dialog => lines.rfind(|r| r.starts_with('❯')).unwrap(),
+                    _ => lines.rfind(|r| r.ends_with("-DONE")).unwrap(),
+                };
+                steps.push(wait_for(label, target));
+            }
+            screens.push((label, rows));
+        }
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(&argv, &ws, (120, 40), &steps, &env);
+        assert_eq!(cap.exit_code(), 0);
+        let ctx = ScreenCtx {
+            case_name,
+            model: "claude-opus-5-5",
+            probe: &probe,
+            ws: &ws,
+        };
+        for (label, rows) in screens {
+            assert_step_rows(&ctx, label, cap.screen(label), rows, &mut banner);
+        }
+    }
+    let requests = mock.finish();
+    let expected = launch["requests"].as_array().unwrap();
+    assert_eq!(requests.len(), expected.len());
+    let mut prev_tools: Option<Value> = None;
+    let mut prev_messages: Option<Vec<Value>> = None;
+    for (i, (request, recorded)) in requests.iter().zip(expected).enumerate() {
+        let body: Value = serde_json::from_str(request["bodyUtf8"].str()).unwrap();
+        // Compare every request field the fixture records that is not a deliberate ADR difference:
+        // - `anthropicBeta`: omitted by ADR 0037 (what Ryuzi sends to a Provider is its own — only
+        //   the `anthropic-beta` values for features Ryuzi actually uses, not the comparator's list).
+        // - `toolCount` / full `tools` list: ADR 0025 / ADR 0058 (Ryuzi offers only implemented tools
+        //   and no `DeferredToolPlaceholder (defer_loading)`).
+        assert_eq!(
+            recorded["n"].as_u64().unwrap(),
+            (i + 1) as u64,
+            "{case_name} req {i} n"
+        );
+        assert_eq!(
+            body["model"], recorded["model"],
+            "{case_name} req {i} model"
+        );
+        let tools = body["tools"].as_array().unwrap();
+        let tool = tools.iter().find(|t| t["name"] == "AskUserQuestion");
+        assert_eq!(
+            tool.is_none(),
+            print,
+            "{case_name} req {i} AskUserQuestion presence"
+        );
+        if let Some(tool) = tool {
+            assert_ne!(tool["defer_loading"], true);
+            assert_eq!(
+                definition(tool.clone()),
+                definition(case["observed"]["definitions"]["AskUserQuestion"].clone()),
+                "{case_name} req {i} AskUserQuestion definition"
+            );
+        }
+        if recorded["tools"].as_str() == Some("as in the request before") {
+            assert_eq!(
+                Some(&body["tools"]),
+                prev_tools.as_ref(),
+                "{case_name} req {i} tools unchanged"
+            );
+        }
+        prev_tools = Some(body["tools"].clone());
+
+        let messages = body["messages"].as_array().unwrap().as_slice();
+        let count = recorded["messageCount"].as_u64().unwrap() as usize;
+        let check_plan_file = |text: &str| {
+            let path = banner.as_deref().unwrap();
+            assert!(
+                text.contains(&format!("Create the plan at {path} with Write.")),
+                "{case_name} req {i} plan file"
+            );
+        };
+        assert_eq!(messages.len(), count, "{case_name} req {i} messageCount");
+        let kept = recorded["messagesKeptFromTheRequestBefore"]
+            .as_u64()
+            .unwrap() as usize;
+        if let Some(prev) = &prev_messages {
+            for idx in 0..kept {
+                assert_eq!(
+                    strip_cache_control(messages[idx].clone()),
+                    strip_cache_control(prev[idx].clone()),
+                    "{case_name} req {i} kept message {idx}"
+                );
+            }
+        }
+
+        // Compare every entry in recorded["newMessages"]: role and content.
+        for entry in recorded["newMessages"].as_array().unwrap() {
+            let idx = entry["index"].as_u64().unwrap() as usize;
+            let actual = &messages[idx];
+            assert_eq!(
+                actual["role"], entry["role"],
+                "{case_name} req {i} msg {idx} role"
+            );
+            match entry["role"].as_str().unwrap() {
+                "assistant" => {
+                    assert_eq!(
+                        actual["content"], entry["content"],
+                        "{case_name} req {i} msg {idx} assistant content"
+                    );
+                }
+                "system" => {
+                    // ADR 0025 / ADR 0058: Ryuzi sends its own system environment / deferred-tools
+                    // announcement rather than the comparator's 10KB prose (sha256).
+                    let text = actual["content"]
+                        .as_str()
+                        .or_else(|| actual["content"][0]["text"].as_str())
+                        .unwrap_or("");
+                    assert!(
+                        !text.is_empty(),
+                        "{case_name} req {i} msg {idx} system text"
+                    );
+                    // ask-user-question-invalid-and-modes-120x40.json records the plan
+                    // instructions in the second message of both s6-plan requests.
+                    if case_name == "s6-plan" {
+                        assert_eq!(idx, 1);
+                        check_plan_file(text);
+                    }
+                    if let Some(marker) = entry["content"][0].get("cache_control") {
+                        assert_eq!(
+                            actual["content"][0].get("cache_control"),
+                            Some(marker),
+                            "{case_name} req {i} msg {idx} system cache_control"
+                        );
+                    }
+                }
+                "user" => {
+                    let is_tool_result = entry["content"]
+                        .as_array()
+                        .and_then(|arr| arr.first())
+                        .is_some_and(|b| b["type"] == "tool_result");
+                    if is_tool_result {
+                        let mut want = entry["content"].clone();
+                        let mut got = actual["content"].clone();
+                        // ADR 0025 keeps the denial sentence and gives Ryuzi its own guidance.
+                        if case_name == "s6-dontask" {
+                            for blocks in [&mut want, &mut got] {
+                                let message = blocks[0]["content"].as_str().unwrap();
+                                let (sentence, _) = message.split_once(". ").unwrap();
+                                blocks[0]["content"] =
+                                    sentence.replace("Claude Code", PRODUCT).into();
+                            }
+                        }
+                        assert_eq!(got, want, "{case_name} req {i} msg {idx} tool_result");
+                    } else if entry["content"]
+                        .as_array()
+                        .and_then(|arr| arr.first())
+                        .and_then(|b| b["text"].as_str())
+                        .is_some_and(|t| t.starts_with("<system-reminder>"))
+                    {
+                        // ADR 0025 omits the comparator's git-attribution <system-reminder> block;
+                        // verify the actual user prompt text matches the recorded prompt block.
+                        let want_prompt = entry["content"].as_array().unwrap().last().unwrap()
+                            ["text"]
+                            .as_str()
+                            .unwrap();
+                        let got_blocks = normalize_message_content(&actual["content"]);
+                        let got_prompt = got_blocks.as_array().unwrap().last().unwrap()["text"]
+                            .as_str()
+                            .unwrap();
+                        assert_eq!(
+                            got_prompt, want_prompt,
+                            "{case_name} req {i} msg {idx} user prompt"
+                        );
+                    } else {
+                        assert_eq!(
+                            normalize_message_content(&actual["content"]),
+                            normalize_message_content(&entry["content"]),
+                            "{case_name} req {i} msg {idx} user content"
+                        );
+                    }
+                }
+                other => panic!("unexpected recorded role {other}"),
+            }
+        }
+        prev_messages = Some(messages.to_vec());
+    }
+}
