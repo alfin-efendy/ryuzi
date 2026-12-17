@@ -1687,6 +1687,9 @@ impl Shell<'_> {
             }
         }
         match input {
+            Input::Key(Key::CtrlG) if self.conversation.on_other() => {
+                return vec![Effect::EditDraft]
+            }
             Input::Key(key)
                 if self.conversation.key(
                     key,
@@ -2671,6 +2674,9 @@ impl Shell<'_> {
                             let _ = profile::record_backslash_return();
                         }
                         Effect::Exit => return Ok(self.exit(width)),
+                        Effect::EditDraft if self.conversation.edit_other(console) => {
+                            drawing.invalidate()?
+                        }
                         Effect::EditDraft
                         | Effect::EditPlan
                         | Effect::Clear(_)

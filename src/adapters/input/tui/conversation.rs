@@ -5042,6 +5042,21 @@ impl Conversation {
         let _ = prompt.reply.send(answer);
     }
 
+    /// Whether the question dialog's Other input has the focus, where Ctrl+G opens the editor
+    /// on its text (fixtures/authorization/ask-user-question-edit-ctrlg-120x40.json).
+    pub(super) fn on_other(&self) -> bool {
+        matches!(&self.panel, Some(Panel::Collect(dialog)) if dialog.on_other())
+    }
+
+    /// Edits the question dialog's Other input in the editor; false when no question is open.
+    pub(super) fn edit_other(&mut self, console: &mut super::Console) -> bool {
+        let Some(Panel::Collect(dialog)) = &mut self.panel else {
+            return false;
+        };
+        dialog.edit_other(console);
+        true
+    }
+
     /// A paste while a panel is open: the key panel, question Other input, and a prompt's open
     /// input take it without line breaks; the others ignore it.
     pub fn paste(&mut self, text: &str) {

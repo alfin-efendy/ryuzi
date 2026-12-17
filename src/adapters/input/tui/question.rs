@@ -152,6 +152,23 @@ impl Dialog {
                 .any(|row| row.starts_with('❯'))
     }
 
+    pub fn on_other(&self) -> bool {
+        self.drawn
+            && !self.on_review()
+            && self.states[self.page].focus == self.items[self.page].options.len()
+    }
+
+    pub fn edit_other(&mut self, console: &mut super::Console) {
+        let state = &mut self.states[self.page];
+        if let Ok(text) = super::editor::edit_draft(console, &state.other) {
+            let edited = normalize_paste(&text, false);
+            if edited != state.other {
+                state.other = edited;
+                state.other_selected = !state.other.is_empty();
+            }
+        }
+    }
+
     pub fn key(
         &mut self,
         key: Key,
@@ -165,6 +182,13 @@ impl Dialog {
             return false;
         }
         if self.on_review() {
+            let key = match key {
+                Key::Char(c @ ('1' | '2')) => {
+                    self.review_focus = c as usize - '1' as usize;
+                    Key::Enter
+                }
+                _ => key,
+            };
             match key {
                 Key::Down => self.review_focus = (self.review_focus + 1).min(1),
                 Key::Up => self.review_focus = self.review_focus.saturating_sub(1),
@@ -181,11 +205,28 @@ impl Dialog {
         let count = self.items[self.page].options.len();
         let multi = self.items[self.page].multi_select;
         let max_focus = if multi { count + 2 } else { count + 1 };
+        // Numbered choices act like Enter. Other just takes focus, then digits are text.
+        let key = match key {
+            Key::Char(c @ '1'..='9') if !multi && !self.on_other() => {
+                let index = c as usize - '1' as usize;
+                if index > max_focus {
+                    return false;
+                }
+                self.states[self.page].focus = index;
+                if index == count {
+                    return false;
+                }
+                Key::Enter
+            }
+            _ => key,
+        };
         let focus = self.states[self.page].focus;
         let in_other = focus == count;
         match key {
             Key::Down if focus < max_focus => self.states[self.page].focus += 1,
             Key::Up => self.states[self.page].focus = focus.saturating_sub(1),
+            Key::Tab if multi && in_other => self.states[self.page].focus += 1,
+            Key::BackTab if multi && in_other => self.states[self.page].focus -= 1,
             Key::Left | Key::BackTab if !in_other && self.has_submit_tab() && self.page > 0 => {
                 self.move_to(self.page - 1);
             }
