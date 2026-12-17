@@ -46,31 +46,36 @@ fn the_project_mcp_dialog_starts_on_continue_and_draws_the_recorded_rows() {
 fn the_project_mcp_dialog_wraps_with_arrows_and_enter_confirms_the_focus() {
     let dialog = Dialog::ProjectMcp("proj");
     let mut focus = dialog.first_focus();
-    let mut armed = None;
-    assert!(dialog_key(&dialog, Key::Up, &mut focus, &mut armed).is_none());
+    let mut console = super::super::terminal::scripted("");
+    assert!(dialog_key(&dialog, Key::Up, &mut focus, &mut console).is_none());
     assert_eq!(focus, 1);
-    assert!(dialog_key(&dialog, Key::Up, &mut focus, &mut armed).is_none());
+    assert!(dialog_key(&dialog, Key::Up, &mut focus, &mut console).is_none());
     assert_eq!(focus, 0);
-    assert!(dialog_key(&dialog, Key::Up, &mut focus, &mut armed).is_none());
+    assert!(dialog_key(&dialog, Key::Up, &mut focus, &mut console).is_none());
     assert_eq!(focus, 2);
-    assert!(dialog_key(&dialog, Key::Down, &mut focus, &mut armed).is_none());
+    assert!(dialog_key(&dialog, Key::Down, &mut focus, &mut console).is_none());
     assert_eq!(focus, 0);
     assert!(matches!(
-        dialog_key(&dialog, Key::Enter, &mut focus, &mut armed),
+        dialog_key(&dialog, Key::Enter, &mut focus, &mut console),
         Some(super::super::Answer::Mcp(settings::McpChoice::Use))
     ));
     focus = 1;
     assert!(matches!(
-        dialog_key(&dialog, Key::Enter, &mut focus, &mut armed),
+        dialog_key(&dialog, Key::Enter, &mut focus, &mut console),
         Some(super::super::Answer::Mcp(settings::McpChoice::UseAll))
     ));
     focus = 2;
     assert!(matches!(
-        dialog_key(&dialog, Key::Enter, &mut focus, &mut armed),
+        dialog_key(&dialog, Key::Enter, &mut focus, &mut console),
         Some(super::super::Answer::Mcp(settings::McpChoice::Continue))
     ));
     assert!(matches!(
-        dialog_key(&dialog, Key::Esc, &mut focus, &mut armed),
+        dialog_key(&dialog, Key::Esc, &mut focus, &mut console),
         Some(super::super::Answer::Mcp(settings::McpChoice::Continue))
+    ));
+    assert!(dialog_key(&dialog, Key::CtrlC, &mut focus, &mut console).is_none());
+    assert!(matches!(
+        dialog_key(&dialog, Key::CtrlC, &mut focus, &mut console),
+        Some(super::super::Answer::Erase(_))
     ));
 }

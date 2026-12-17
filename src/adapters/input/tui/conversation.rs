@@ -482,8 +482,15 @@ enum OperationResult {
     Login(String, String, Credential),
 }
 
+#[derive(Clone, Copy)]
+enum Stop {
+    Withdraw,
+    Replace { interrupted: bool },
+}
+
 /// A Turn whose thread is sending its request and reading the reply.
 struct Running {
+    stopping: Option<Stop>,
     worker: Option<thread::JoinHandle<()>>,
     /// Replacement waits for the original prompt, even if its worker hasn't started yet.
     first: Option<Receiver<Result<(), String>>>,
@@ -3221,7 +3228,7 @@ enum Panel {
         panel: Box<status::Panel>,
         plans: Vec<PlanUsage>,
         picker: Option<CreditPicker>,
-        drawn: bool,
+        first_frame: Option<u64>,
         notify_on_close: bool,
     },
     Rewind(Picker),
@@ -3990,12 +3997,9 @@ impl Conversation {
 
     /// Whether the Session's journal keeps a record of it, which a later launch can resume.
     pub fn session_kept(&self) -> bool {
-        self.journal.as_ref().is_some_and(|journal| {
-            let journal = journal
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            journal.kept()
-        })
+        self.journal
+            .as_ref()
+            .is_some_and(|journal| journal.try_lock().is_ok_and(|journal| journal.kept()))
     }
 
     /// Writes to the journal what `record` writes once the Turn's thread has ended; a failure
@@ -4126,15 +4130,39 @@ impl Conversation {
         }
     }
 
-    /// A key can precede the latest frame even if the console delivers it
-    /// afterwards. Escape belongs to the plan from its first frame onward.
+    pub(super) fn background_exit_open(&self) -> bool {
+        matches!(self.panel, Some(Panel::BackgroundExit(_)))
+    }
+
+    pub(super) fn switch_interrupt(&mut self, at: Instant) -> bool {
+        if let Some(Panel::Switch(switch)) = &mut self.panel {
+            switch.cancel = Some((Key::CtrlC, at + super::EXIT_WINDOW));
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn panel_open(&self) -> bool {
+        self.panel.is_some()
+    }
+
+    /// A key can precede the latest frame even if the console delivers it afterwards.
     pub fn route_input(&mut self, input: &super::Input, before_prompt: Option<u64>) -> bool {
+        if let Some(Panel::Status {
+            panel, first_frame, ..
+        }) = &self.panel
+        {
+            if panel.tab == Tab::Usage {
+                return first_frame
+                    .is_some_and(|first| before_prompt.is_none_or(|read| read >= first));
+            }
+        }
         let early = before_prompt.is_some() || self.undrawn_prompt();
         if let Some(Panel::Plan(dialog)) = &self.panel {
             let after_first = dialog
                 .first_frame
                 .is_some_and(|first| before_prompt.is_none_or(|read| read >= first));
-            if matches!(input, super::Input::Key(Key::Esc)) || dialog.edits_feedback(input) {
+            if dialog.edits_feedback(input) {
                 return after_first;
             }
             if after_first {
@@ -4156,7 +4184,7 @@ impl Conversation {
             Some(Panel::Rewind(picker)) => !picker.drawn,
             Some(Panel::Permission(prompt)) => !prompt.drawn,
             Some(Panel::Collect(dialog)) => !dialog.drawn,
-            Some(Panel::Status { drawn, .. }) => !drawn,
+            Some(Panel::Status { first_frame, .. }) => first_frame.is_none(),
             Some(Panel::Plan(dialog)) => !dialog.drawn,
             _ => matches!(
                 self.history_frame(),
@@ -4214,7 +4242,7 @@ impl Conversation {
             Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => *drawn = value,
             Some(Panel::Switch(switch)) => switch.drawn = value,
             Some(Panel::Plan(dialog)) => dialog.invalidate(),
-            Some(Panel::Status { drawn, .. }) => *drawn = value == PromptFrame::Visible,
+            Some(Panel::Status { first_frame, .. }) => *first_frame = None,
             _ => {}
         }
     }
@@ -4267,7 +4295,9 @@ impl Conversation {
                 dialog.first_frame.get_or_insert(frame);
                 dialog.drawn = true;
             }
-            Some(Panel::Status { drawn, .. }) => *drawn = true,
+            Some(Panel::Status { first_frame, .. }) => {
+                first_frame.get_or_insert(frame);
+            }
             _ => {}
         }
     }
@@ -4316,6 +4346,11 @@ impl Conversation {
         queue: &mut super::Queue,
         composer: &mut super::Composer,
     ) -> bool {
+        // The worker can still be publishing a permission request. Stop it
+        // the same way as an escape just before its notification arrived.
+        if key == Key::Esc && matches!(&self.panel, Some(Panel::Permission(p)) if !p.drawn) {
+            self.defer_prompt();
+        }
         if key == Key::CtrlB && self.panel.is_some() {
             return true;
         }
@@ -4328,13 +4363,13 @@ impl Conversation {
             }
             Some(Panel::Status {
                 panel,
-                drawn,
+                first_frame,
                 notify_on_close,
                 plans,
                 picker,
             }) => {
                 let was_usage = panel.tab == Tab::Usage;
-                if was_usage && !*drawn {
+                if was_usage && first_frame.is_none() && key != Key::Esc {
                     return true;
                 }
                 if picker.is_some() && plans.iter().any(|plan| plan.redeeming) {
@@ -4354,7 +4389,7 @@ impl Conversation {
                             plan.send(Some(plan.account.choices[credit].choice.clone()));
                     } else if key == Key::Enter {
                         // Publish the irreversible-action prompt before accepting confirmation.
-                        *drawn = false;
+                        *first_frame = None;
                     }
                 } else if was_usage
                     && key == Key::Char('r')
@@ -5990,13 +6025,28 @@ impl Conversation {
 
     /// Stop worker appends before signalling cancellation. The initial
     /// prompt has a separate acknowledgement and precedes any new records.
-    fn stop_turn(&mut self, transcript: &mut [Entry]) -> Option<(Running, Vec<Message>)> {
+    fn stop_turn(
+        &mut self,
+        stop: Stop,
+        transcript: &mut [Entry],
+    ) -> Option<(Running, Vec<Message>)> {
         let running = self.running.as_mut()?;
         running.cancel.close_results();
         let saved = running.close_log();
-        running.interrupt.set();
-        running.cancel.cancel();
-        if let Err(why) = running.recorded() {
+        if running.stopping.is_none() {
+            running.interrupt.set();
+            running.cancel.cancel();
+        }
+        let result = match running.first.as_ref().map(Receiver::try_recv) {
+            Some(Err(TryRecvError::Empty)) => {
+                running.stopping.get_or_insert(stop);
+                return None;
+            }
+            Some(Err(TryRecvError::Disconnected)) => Err("Turn ended before recording".to_owned()),
+            Some(Ok(result)) => result,
+            None => Ok(()),
+        };
+        if let Err(why) = result {
             self.unrecorded(&why, transcript);
             self.queue_paused = true;
             return None;
@@ -6224,7 +6274,8 @@ impl Conversation {
         now: Instant,
         transcript: &mut Vec<Entry>,
     ) {
-        let Some((running, saved)) = self.stop_turn(transcript) else {
+        let Some((running, saved)) = self.stop_turn(Stop::Replace { interrupted }, transcript)
+        else {
             return;
         };
         if interrupted {
@@ -6320,7 +6371,7 @@ impl Conversation {
             });
             return None;
         }
-        let (running, saved) = self.stop_turn(transcript)?;
+        let (running, saved) = self.stop_turn(Stop::Withdraw, transcript)?;
         // Plan instructions and exits travel with the prompt, before any reply.
         if running.delivered
             || saved
@@ -6356,6 +6407,30 @@ impl Conversation {
         }
         let invocation = running.invocation;
         running.prompt.map(|prompt| (prompt, invocation))
+    }
+
+    /// While the first write is pending, keep the Turn busy and ignore its
+    /// event channel. A cancelled worker can disconnect before the next poll.
+    pub(super) fn poll_stop(
+        &mut self,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+        queue: &mut super::Queue,
+        composer: &mut super::Composer,
+    ) -> Option<bool> {
+        match self.running.as_ref()?.stopping? {
+            Stop::Withdraw => {
+                if let Some((draft, invocation)) = self.withdraw(transcript) {
+                    composer.restore(draft, invocation.map(|invocation| invocation.command));
+                }
+            }
+            Stop::Replace { interrupted } => self.send_now(queue, interrupted, now, transcript),
+        }
+        Some(!self.stopping())
+    }
+
+    pub(super) fn stopping(&self) -> bool {
+        self.running.as_ref().is_some_and(|r| r.stopping.is_some())
     }
 
     /// The composer's placeholder after a Turn that failed: what to do before sending again.
@@ -6417,7 +6492,7 @@ impl Conversation {
             took |= panel.poll();
         }
         if let Some(Panel::Status {
-            drawn: true,
+            first_frame: Some(_),
             plans,
             picker,
             ..
@@ -7016,6 +7091,22 @@ impl Conversation {
         self.panel_rows(width, height, &mut None)
     }
 
+    /// These lists normally clip around the selection. Paging moves the
+    /// viewport independently, without changing the selected action.
+    pub(super) fn list_rows(&self, width: usize) -> Option<Vec<String>> {
+        let height = usize::MAX;
+        Some(match self.panel.as_ref()? {
+            Panel::Connect(panel) => panel.rows(width, height),
+            Panel::Accounts(panel) => panel.rows(width, height),
+            Panel::ModelPicker(panel) => panel.rows(width, height),
+            Panel::Skills(panel) => panel.rows(width, height),
+            Panel::Hooks(panel) => panel.rows(width, height),
+            Panel::Plugins(panel) => panel.rows(width, height),
+            Panel::Help(panel) => panel.rows(width, height),
+            _ => return None,
+        })
+    }
+
     pub fn panel_rows<'a>(
         &'a self,
         width: usize,
@@ -7151,7 +7242,7 @@ impl Conversation {
             panel: Box::new(status::Panel::new(snapshot, tab)),
             plans,
             picker: None,
-            drawn: tab != Tab::Usage,
+            first_frame: (tab != Tab::Usage).then_some(0),
             notify_on_close,
         });
     }
@@ -8600,6 +8691,7 @@ fn start(
     let ended = interrupt.clone();
     let cancel = Cancel::with_interrupt(interrupt.clone());
     let stop = cancel.clone();
+    let recording = journal.is_some();
     let (ready, first) = mpsc::channel();
     let log = Arc::new(Mutex::new(TurnLog::default()));
     let worker_log = log.clone();
@@ -8779,7 +8871,8 @@ fn start(
     });
     Running {
         worker: Some(worker),
-        first: Some(first),
+        stopping: None,
+        first: recording.then_some(first),
         delivered: false,
         before_command: None,
         log,

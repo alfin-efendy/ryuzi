@@ -158,6 +158,9 @@ impl Dialog {
         (width, height): (usize, usize),
         transcript: &mut Vec<Entry>,
     ) -> bool {
+        if matches!(key, Key::Esc | Key::CtrlC) {
+            return self.finish(Answer::No, transcript);
+        }
         if !self.drawn {
             return false;
         }
@@ -166,7 +169,6 @@ impl Dialog {
                 Key::Down => self.review_focus = (self.review_focus + 1).min(1),
                 Key::Up => self.review_focus = self.review_focus.saturating_sub(1),
                 Key::Left | Key::BackTab if self.page > 0 => self.move_to(self.page - 1),
-                Key::Esc => return self.finish(Answer::No, transcript),
                 Key::Enter if !self.focus_visible(width, height) => {}
                 Key::Enter if self.review_focus == 0 => {
                     return self.finish(Answer::Selected(self.all_answers()), transcript);
@@ -211,7 +213,6 @@ impl Dialog {
             Key::Char(' ') if multi && focus < count => {
                 toggle(&mut self.states[self.page].selected, focus);
             }
-            Key::Esc => return self.finish(Answer::No, transcript),
             Key::Enter if !self.focus_visible(width, height) => {}
             Key::Enter if focus == max_focus => {
                 return self.finish(Answer::Chat(self.all_answers()), transcript);
@@ -569,15 +570,13 @@ mod tests {
         assert!(!dialog.drawn);
         assert!(dialog.rows(120, None).iter().any(|r| r == "❯ 1. Red ✔"));
         dialog.drawn = true;
-        // Tab through to Review, choose Cancel (Down + Enter), Ctrl+C stays open before that.
+        // Tab through to Review and cancel directly.
         for _ in 0..3 {
             assert!(!dialog.key(Key::Tab, (120, 40), &mut transcript));
             assert!(!dialog.drawn);
             dialog.drawn = true;
         }
-        assert!(!dialog.key(Key::CtrlC, (120, 40), &mut transcript));
-        assert!(!dialog.key(Key::Down, (120, 40), &mut transcript));
-        assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert!(dialog.key(Key::CtrlC, (120, 40), &mut transcript));
         assert_eq!(rx.recv().unwrap(), Answer::No);
         assert!(matches!(
             transcript.last(),

@@ -177,9 +177,42 @@ pub(super) fn choose(
                 continue;
             }
         };
+        if console.alternate {
+            if let Some(next) = key.scroll(scroll, height.saturating_sub(3), usize::MAX) {
+                if preview.is_some() {
+                    scroll = next;
+                } else if !items.is_empty() && !search.editing {
+                    // The picker uses three rows per session.
+                    let step = match key {
+                        Key::WheelUp | Key::WheelDown => 1,
+                        _ => (height / 6).max(1),
+                    };
+                    if matches!(key, Key::WheelUp | Key::PageUp) {
+                        focus = focus.saturating_sub(step);
+                    } else {
+                        let mut count = items.len();
+                        if focus + step >= count
+                            && query.is_empty()
+                            && !loaded_all
+                            && scope.branch.is_none()
+                        {
+                            loaded.extend(pages.next().unwrap_or_default());
+                            count = loaded.len();
+                        }
+                        focus = (focus + step).min(count - 1);
+                    }
+                }
+                continue;
+            }
+        }
         // E0o delegates Ctrl+C/D to independent double presses (Ke, wJn, Yle).
         match key {
             Key::CtrlC | Key::CtrlD => {
+                let now = if key == Key::CtrlC {
+                    console.last_read
+                } else {
+                    now
+                };
                 let index = usize::from(key == Key::CtrlD);
                 if exits[index].is_some_and(|until| now <= until) {
                     return Ok(None);

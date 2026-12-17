@@ -99,6 +99,7 @@ enum Slot {
     Session,
     Weekly,
     Detail,
+    Group,
 }
 
 #[derive(Clone)]
@@ -209,8 +210,8 @@ impl AccountUsage {
                 if !display_name(name) {
                     continue;
                 }
-                self.push(format!("{name} 5 hour"), &group["session"], Slot::Detail);
-                self.push(format!("{name} weekly"), &group["weekly"], Slot::Detail);
+                self.push(format!("{name} 5 hour"), &group["session"], Slot::Group);
+                self.push(format!("{name} weekly"), &group["weekly"], Slot::Group);
             }
         }
         if let Some(models) = row["models"].as_object() {
@@ -236,7 +237,7 @@ impl AccountUsage {
                 let name = match w.slot {
                     Slot::Session => names[0],
                     Slot::Weekly => names[1],
-                    Slot::Detail => return None,
+                    Slot::Detail | Slot::Group => return None,
                 };
                 if matches!(self.state, ReadState::Failed) || w.reset.is_some_and(|t| t <= now()) {
                     return None;
@@ -273,11 +274,11 @@ fn length(window: &Value) -> Option<String> {
 
 pub fn render_account_usage(account: &AccountUsage, include_choices: bool) -> Vec<String> {
     let mut lines = vec![account.header()];
-    // The Antigravity account-wide minima belong to JSON and routing only.
+    // Only group windows appear in Antigravity reports. JSON uses the account minima.
     let mut windows = account
         .windows
         .iter()
-        .filter(|w| account.provider != "antigravity" || w.slot == Slot::Detail)
+        .filter(|w| account.provider != "antigravity" || w.slot == Slot::Group)
         .peekable();
     if windows.peek().is_none() && account.balance.is_none() {
         match account.state {
@@ -295,11 +296,7 @@ pub fn render_account_usage(account: &AccountUsage, include_choices: bool) -> Ve
         lines.push("Last usage (stale)".into());
     }
     for window in windows {
-        let mut line = format!(
-            "{} · {}% used",
-            window.name,
-            (window.used * 100.).round() / 100.
-        );
+        let mut line = format!("{} · {}% used", window.name, window.used as u8);
         if window.reset.is_some() {
             line += &format!(" · resets {}", date(window.reset));
         }

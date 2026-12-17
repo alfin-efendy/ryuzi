@@ -355,20 +355,12 @@ impl Dialog {
             return false;
         }
         match key {
-            Key::PageDown => {
+            Key::PageDown | Key::PageUp | Key::WheelUp | Key::WheelDown => {
                 let viewport = Self::viewport(height);
-                let step = (viewport / 2).max(1);
                 let max_scroll = self.content(width).0.len().saturating_sub(viewport);
-                let next = (self.scroll + step).min(max_scroll);
+                let next = key.scroll(self.scroll, viewport, max_scroll).unwrap();
                 if next != self.scroll {
                     self.scroll = next;
-                    self.invalidate();
-                }
-            }
-            Key::PageUp => {
-                let step = (Self::viewport(height) / 2).max(1);
-                if self.scroll != 0 {
-                    self.scroll = self.scroll.saturating_sub(step);
                     self.invalidate();
                 }
             }

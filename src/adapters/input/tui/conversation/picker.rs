@@ -37,7 +37,7 @@ impl Conversation {
 
 impl Switch {
     pub(super) fn key(&mut self, key: Key) -> Key {
-        if matches!(key, Key::CtrlC | Key::CtrlD) {
+        if key == Key::CtrlD {
             let now = Instant::now();
             if self
                 .cancel

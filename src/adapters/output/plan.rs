@@ -269,7 +269,7 @@ fn antigravity_snapshot(
 ) -> (Value, bool) {
     let reading = |(fraction, reset): &(f64, Option<String>)| {
         json!({
-            "used": (1.0 - fraction) * 100.0,
+            "used": super::antigravity::used_percent(*fraction),
             "reset": reset.as_deref().and_then(|r| timestamp(&json!(r))),
         })
     };

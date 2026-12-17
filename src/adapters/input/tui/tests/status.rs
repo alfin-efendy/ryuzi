@@ -432,6 +432,17 @@ fn status_panel_up_and_down_scroll_overflow() {
     assert!(top[3].starts_with("  Version:"));
     assert!(top[5].starts_with("  Session ID:"));
     assert_eq!(top[7], "  ←/→ to switch · Esc to close");
+    panel.key(Key::WheelDown);
+    let wheeled = panel.rows(WIDTH, 10, Vec::new(), None);
+    assert_ne!(wheeled, top);
+    panel.key(Key::WheelUp);
+    assert_eq!(panel.rows(WIDTH, 10, Vec::new(), None), top);
+    panel.key(Key::PageDown);
+    for _ in 0..2 {
+        panel.key(Key::Down);
+    }
+    assert_eq!(panel.rows(WIDTH, 10, Vec::new(), None), wheeled);
+    panel.key(Key::WheelUp);
     panel.key(Key::Down);
     let down = panel.rows(WIDTH, 10, Vec::new(), None);
     assert!(down[3].starts_with("  Session name:"));

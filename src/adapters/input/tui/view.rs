@@ -27,7 +27,7 @@ pub(super) const LOGO: [&str; 3] = [" ▀▀▀▀▀▜█▌ ", "   ▜▄▄�
 
 const RULE: char = '─';
 const FOOTER: &str = "Enter to confirm · Esc to cancel";
-const CTRL_C_HINT: &str = "Press Ctrl-C again to exit";
+pub(super) const CTRL_C_HINT: &str = "Press Ctrl-C again to exit";
 
 const SAFETY_CHECK: &str = "Quick safety check: Is this a project you created or one you trust? \
     (Like your own code, a well-known open source project, or work from your team). If not, take \
@@ -931,16 +931,24 @@ impl Widget for &Frame<'_> {
             (None, false) => None,
         };
         if let Some(bottom) = bottom {
-            let (bottom, hidden) = fitted(bottom, height);
+            let (bottom, hidden) = if self.panel.is_some() && self.scroll > 0 {
+                let start = bottom.len().saturating_sub(height + self.scroll);
+                (bottom.into_iter().skip(start).take(height).collect(), start)
+            } else {
+                fitted(bottom, height)
+            };
             if let Some(plan) = &self.plan {
                 plan.rendered(hidden, width, height);
             }
             let top = height.saturating_sub(bottom.len());
-            let skipped = above.len().saturating_sub(top);
+            let mut skipped = above.len().saturating_sub(top);
+            if self.panel.is_none() {
+                skipped = skipped.saturating_sub(self.scroll);
+            }
             // Above a panel, leave row zero blank if only the last row of an entry fits
             // (fixtures/authorization/write-over-and-edit-failures-120x40.json, step 2).
             let clipped = skipped > 0 && entry_ends.contains(&(skipped + 1));
-            let visible = above[skipped..].iter().enumerate();
+            let visible = above[skipped..].iter().take(top).enumerate();
             for (row, text) in visible.skip(usize::from(clipped)) {
                 put(row, text);
             }
@@ -1179,9 +1187,16 @@ impl Frame<'_> {
     }
 
     /// How many rows the transcript area of a screen `width` x `height` has, and how far it can
-    /// scroll up; `None` while it does not show the composer.
+    /// scroll up. Panels that fit can handle paging within their own viewport.
     pub fn scroll_bounds(&self, width: usize, height: usize) -> Option<(usize, usize)> {
-        let (_, room) = self.room(width, height)?;
+        if let Some(panel) = &self.panel {
+            return (panel.len() > height).then(|| (height, panel.len() - height));
+        }
+        let room = if self.detailed {
+            height.saturating_sub(2)
+        } else {
+            self.room(width, height)?.1
+        };
         let (above, ..) = self.above(width);
         Some((room, above.len().saturating_sub(room)))
     }

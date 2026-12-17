@@ -283,6 +283,8 @@ pub struct Composer {
     draft: Draft,
     pub(super) shortcuts: bool,
     exit: Option<(ExitKey, Instant)>,
+    // The footer can expire while a second interrupt is queued on the reader.
+    last_ctrl_c: Option<Instant>,
     esc: Option<Instant>,
     empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
@@ -298,7 +300,7 @@ pub struct Composer {
     effort_levels: Vec<String>,
     completed_prompt: Option<CompletedPrompt>,
     replaced_prompt: Option<CompletedPrompt>,
-    classic: bool,
+    pub(super) classic: bool,
     /// The command menu's description column, from the names the renderer's catalog lists.
     column: usize,
     files: Option<Files>,
@@ -466,6 +468,19 @@ impl Composer {
             prompt.command.same_entry(self.catalog.get(row.index))
                 && prompt.typed == self.typed(row)
         })
+    }
+
+    pub(super) fn interrupt(&mut self, read: Instant, modal: bool) -> bool {
+        if self.last_ctrl_c.is_some_and(|at| read < at + EXIT_WINDOW) {
+            self.last_ctrl_c = None;
+            self.exit = None;
+            return true;
+        }
+        self.last_ctrl_c = Some(read);
+        if modal {
+            self.exit = Some((ExitKey::CtrlC, read));
+        }
+        false
     }
 
     pub fn draft(&self) -> &Draft {
@@ -758,6 +773,8 @@ impl Composer {
             | Key::CtrlEnd
             | Key::PageUp
             | Key::PageDown
+            | Key::WheelUp
+            | Key::WheelDown
             | Key::CtrlP
             | Key::CtrlN
             | Key::CtrlA
@@ -1544,10 +1561,14 @@ impl Composer {
         }
     }
 
+    pub(super) fn interrupt_hint(&self) -> Option<&'static str> {
+        matches!(self.exit, Some((ExitKey::CtrlC, _))).then_some("  Press Ctrl-C again to exit")
+    }
+
     /// The hint on the left of the footer row.
     pub fn footer(&self) -> Option<&'static str> {
         match self.exit {
-            Some((ExitKey::CtrlC, _)) => Some("  Press Ctrl-C again to exit"),
+            Some((ExitKey::CtrlC, _)) => self.interrupt_hint(),
             Some((ExitKey::CtrlD, _)) => Some("  Press Ctrl-D again to exit"),
             None => self.paste_hint.as_ref().map(|_| "  paste again to expand"),
         }

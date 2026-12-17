@@ -257,6 +257,28 @@ fn compact_usage_distinguishes_empty_missing_and_saved_windows() {
 }
 
 #[test]
+fn usage_rows_floor_percentages_without_changing_json() {
+    let account = sample("openai").with_row(&json!({
+        "at": now(),
+        "session": {"used": 0.03},
+        "weekly": {"used": 99.9},
+        "additional": [{"name": "Fast", "session": {"used": 99.999}}]
+    }));
+    assert_eq!(
+        render_account_usage(&account, false),
+        [
+            "openai subscription · Work",
+            "Primary · 0% used",
+            "Secondary · 99% used",
+            "Fast primary · 99% used",
+        ]
+    );
+    let json = account.json();
+    assert_eq!(json["windows"][0]["usedPercent"], 0.03);
+    assert_eq!(json["windows"][1]["usedPercent"], 99.9);
+}
+
+#[test]
 fn chatgpt_names_windows_by_length_even_when_reversed() {
     let data = json!({
         "rate_limit": {
@@ -366,9 +388,14 @@ fn antigravity_reads_both_windows_of_the_target_group() {
         ]
     );
     windows.models.insert("mini-1".into(), (0.85, None));
+    windows.models.insert("tab_flash".into(), (0.5, None));
     let (other, _) = antigravity_snapshot(None, &windows);
     let other = sample("antigravity").with_row(&other);
-    assert_eq!(render_account_usage(&other, false)[5], "mini-1 · 15% used");
+    assert_eq!(
+        render_account_usage(&other, true),
+        render_account_usage(&account, false)
+    );
+    assert_eq!(other.json(), account.json());
     fs::write(&path, row.to_string()).unwrap();
     let session_reset = Some(UNIX_EPOCH + Duration::from_secs(4102444800));
     let weekly_reset = Some(UNIX_EPOCH + Duration::from_secs(4102531200));
@@ -392,6 +419,24 @@ fn antigravity_reads_both_windows_of_the_target_group() {
         assert!(other.exhausted, "{model}");
         assert_eq!(other.overall.reset_at, session_reset);
     }
+}
+
+#[test]
+fn antigravity_group_percentages_preserve_whole_limits() {
+    let windows = quota_summary(&json!({"groups": [{"id": "Group", "buckets": [
+        {"window": "5h", "remainingFraction": 0.9},
+        {"window": "weekly", "remainingFraction": 0.001}
+    ]}]}));
+    let (row, _) = antigravity_snapshot(None, &windows);
+    let account = sample("antigravity").with_row(&row);
+    assert_eq!(
+        render_account_usage(&account, false),
+        [
+            "antigravity subscription · Work",
+            "Group 5 hour · 10% used",
+            "Group weekly · 99% used",
+        ]
+    );
 }
 
 #[test]
@@ -644,7 +689,7 @@ fn claude_usage_parses_scoped_limits_and_reset_credits() {
         })],
     );
     let report = report_for(&client).unwrap();
-    assert_eq!(report, format!("anthropic subscription · Work\nFable weekly · 33.5% used · resets {}\n5 hour · 10% used\nWeekly · 20% used\nReset credits available: 2\nExtra usage enabled.\n", date(Some(4102444800))));
+    assert_eq!(report, format!("anthropic subscription · Work\nFable weekly · 33% used · resets {}\n5 hour · 10% used\nWeekly · 20% used\nReset credits available: 2\nExtra usage enabled.\n", date(Some(4102444800))));
     server.join().unwrap();
 }
 

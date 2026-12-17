@@ -108,6 +108,7 @@ pub struct Panel {
     pub(super) tab: Tab,
     scroll: usize,
     max_scroll: Cell<usize>,
+    viewport: Cell<usize>,
 }
 
 impl Panel {
@@ -117,12 +118,17 @@ impl Panel {
             tab,
             scroll: 0,
             max_scroll: Cell::new(0),
+            viewport: Cell::new(0),
         }
     }
 
     /// True closes the panel. Left, Right, Tab and Shift+Tab move between tabs; Up and Down
     /// scroll the open tab's body; unlisted keys do nothing.
     pub fn key(&mut self, key: Key) -> bool {
+        if let Some(next) = key.scroll(self.scroll, self.viewport.get(), self.max_scroll.get()) {
+            self.scroll = next;
+            return false;
+        }
         let previous = self.tab;
         match key {
             Key::Esc => return true,
@@ -169,6 +175,7 @@ impl Panel {
         let viewport = total.saturating_sub(4 + hints.len()).max(1);
         let max_scroll = body.len().saturating_sub(viewport);
         self.max_scroll.set(max_scroll);
+        self.viewport.set(viewport);
         let start = self.scroll.min(max_scroll);
         let mut rows = vec!["▔".repeat(width), TABS.to_owned(), String::new()];
         rows.extend(body.into_iter().skip(start).take(viewport));

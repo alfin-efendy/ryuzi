@@ -495,14 +495,16 @@ fn empty_wrap_cancel_choose_and_reopen() {
         );
     }
     assert!(!path.exists());
-    shell.key(Key::Esc);
+    assert!(shell.key(Key::CtrlC).is_empty());
+    assert!(!shell.conversation.modal());
+    assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
     let kept = "Kept model as example-model-primary";
     assert_eq!(shell.transcript, [result("/model", kept)]);
     assert!(saved(&saves).is_empty());
     open(&mut shell);
     arrows(&mut shell, &fixture("session-only")["steps"][1]);
     check(&shell, 1, 4, 1, false);
-    for key in [Key::Char('9'), Key::CtrlC, Key::Tab, Key::Home] {
+    for key in [Key::Char('9'), Key::Tab, Key::Home] {
         shell.key(key);
         check(&shell, 1, 4, 1, false);
     }
@@ -542,10 +544,11 @@ fn switch_control_keys_cancel_then_confirm_session_only() {
         assert!(shell.screen()[36].contains("❯ 1."));
         shell.key(key);
         assert_eq!(shell.screen()[39], hint);
-        shell.tick(Instant::now() + Duration::from_secs(1));
+        let after = Instant::now() + Duration::from_secs(1);
+        shell.tick(after);
         assert_eq!(shell.screen()[39], "  Enter to confirm · Esc to cancel");
-        shell.key(key);
-        shell.key(key);
+        shell.input(Input::Key(key), after, WIDTH, HEIGHT);
+        shell.input(Input::Key(key), after, WIDTH, HEIGHT);
         check(&shell, 1, 1, 1, false);
     }
     for key in [Key::Down, Key::Right, Key::Char('s')] {

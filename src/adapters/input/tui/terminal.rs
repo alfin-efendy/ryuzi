@@ -88,7 +88,7 @@ impl Reader {
 
 /// The console while the shell runs. Dropping it restores the console.
 pub struct Console {
-    alternate: bool,
+    pub(super) alternate: bool,
     restored: bool,
     modes: mode::Saved,
     received: Receiver<Received>,
@@ -114,7 +114,8 @@ pub struct Console {
     discard_before: u64,
     pub(super) input_frame: u64,
     pub(super) frame: u64,
-    last_read: Instant,
+    pub(super) last_read: Instant,
+    pub(super) dialog_interrupt: Option<Instant>,
 }
 
 impl Console {
@@ -160,6 +161,7 @@ impl Console {
             input_frame: 0,
             frame: 0,
             last_read: Instant::now(),
+            dialog_interrupt: None,
         };
         write(&format!("\x1b]0;{COMMAND}\x07{SHELL_MODES}\x1b[?25l"))?;
         Ok(console)
@@ -216,23 +218,52 @@ impl Console {
                     let at = read.at;
                     let partial = read.partial;
                     let gap = at.saturating_duration_since(self.last_read);
+                    // Compare reads before joining a queued suffix to a lone Escape.
+                    if self.held.is_some_and(|until| at >= until)
+                        && self.parser.holding()
+                        && !self.parser.in_sequence()
+                    {
+                        self.held = None;
+                        if self.history_ready.is_some() && self.parser.continues_history(&text) {
+                            // Still quarantine a delayed paste opener for consent.
+                            self.parser.discard();
+                        } else {
+                            self.parser = Parser::default();
+                        }
+                        self.buffered.push_front(Received::Text(frame, text, read));
+                        return Ok(Some(Event::Input(Input::Key(Key::Esc))));
+                    }
                     // Queued fragments can cross the deadline without a receive timeout.
                     if self.history_ready.is_some() && self.held.is_some_and(|until| at >= until) {
                         self.expire_history();
                     }
                     self.last_read = at;
                     if let Some(ready) = self.history_ready {
+                        // Only consent needs a quiet, fresh read. A cancellation may
+                        // already be queued when the dialog or a resize is published.
+                        if gap >= PASTE_IDLE && read.lone_interrupt {
+                            self.parser = Parser::default();
+                        }
+                        if !self.parser.pasting()
+                            && (Parser::starts_escape(&text) || text.contains('\x03'))
+                        {
+                            self.input_frame = frame;
+                            let inputs = self.parser.push_waiting(&text, at);
+                            self.inputs
+                                .extend(inputs.into_iter().filter(Input::cancels));
+                            self.held = self.parser.holding().then_some(at + ESCAPE_HOLD);
+                            if self.held.is_none() {
+                                self.history_ready = Some(ready.max(at + HISTORY_QUIET));
+                            }
+                            continue;
+                        }
                         // A discarded paste can outlast any quiet interval. Its
                         // terminator (or abandonment) starts a new one.
                         if frame < self.discard_before
                             || at < ready
                             || (self.held.is_none() && self.parser.continues_history(&text))
                         {
-                            if gap >= PASTE_IDLE && read.lone_interrupt {
-                                self.parser = Parser::default();
-                            } else {
-                                self.parser.discard_history(&text);
-                            }
+                            self.parser.discard_history(&text);
                             self.held = None;
                         } else {
                             if gap > RESUME_AFTER {
@@ -286,7 +317,10 @@ impl Console {
                         }
                     }
                     if frame < self.discard_before {
-                        self.parser.push_at(&text, at);
+                        self.input_frame = frame;
+                        let inputs = self.parser.push_waiting(&text, at);
+                        self.inputs
+                            .extend(inputs.into_iter().filter(Input::cancels));
                         self.parser.discard();
                         self.held = self.parser.prefix().then(|| at + ESCAPE_HOLD);
                         continue;
@@ -352,8 +386,8 @@ impl Console {
                             self.expire_history();
                             continue;
                         }
-                        if self.before_prompt()
-                            || (self.prompt_deadline.is_some() && self.parser.in_sequence())
+                        if (self.before_prompt() || self.prompt_deadline.is_some())
+                            && self.parser.in_sequence()
                         {
                             self.parser = Parser::default();
                             self.held = None;
@@ -405,7 +439,9 @@ impl Console {
     /// Preserve an open paste and partial delimiters through every redraw.
     pub fn history_frame(&mut self) -> io::Result<()> {
         self.first_frame()?;
-        self.held = None;
+        if !self.parser.holding() {
+            self.held = None;
+        }
         let now = Instant::now();
         #[cfg(test)]
         let now = self.history_frame_time.unwrap_or(now);
@@ -420,7 +456,7 @@ impl Console {
     fn cutoff(&mut self, available: impl FnOnce() -> io::Result<usize>) -> io::Result<()> {
         self.publish(available, true)?;
         self.discard_before = self.frame;
-        self.inputs.clear();
+        self.inputs.retain(Input::cancels);
         self.parser.discard();
         self.partial_char = false;
         Ok(())
@@ -649,6 +685,7 @@ fn console() -> Console {
         input_frame: 0,
         frame: 0,
         last_read: Instant::now(),
+        dialog_interrupt: None,
     }
 }
 
@@ -742,7 +779,7 @@ mod mode {
     mod tests {
         use super::super::*;
         use crate::adapters::input::tui::{
-            ask_on,
+            ask_on, ask_with,
             tests::{history_shell, user},
             Answer, Boot, Dialog, Drawing, Effect, PromptFrame, Screen, Shell,
         };
@@ -1054,10 +1091,11 @@ mod mode {
             assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
             let interrupt = stalled_paste_interrupt(&mut console);
             shell.console_input(&console, interrupt, Instant::now(), 120, 40);
-            assert!(shell.conversation.modal());
-            deliver(&console, "1");
-            take(&mut console, &mut shell);
             assert!(!shell.conversation.modal());
+            assert_eq!(
+                shell.composer.footer(),
+                Some("  Press Ctrl-C again to exit")
+            );
         }
 
         #[test]
@@ -1225,10 +1263,6 @@ mod mode {
                 step(shell, &mut console, &mut screen);
             }
             assert!(shell.conversation.undrawn_prompt());
-            if prefix == "\x1b" {
-                // Let the lone Escape's original hold expire before publication.
-                std::thread::sleep(ESCAPE_HOLD);
-            }
             console.wake.send(Received::Wake).unwrap();
             step(shell, &mut console, &mut screen);
             assert_eq!(
@@ -1239,7 +1273,8 @@ mod mode {
                 unreachable!()
             };
             assert!(format!("{:?}", terminal.backend().buffer()).contains(focus));
-            let now = Instant::now();
+            // A split paste opener must continue inside the original Escape hold.
+            let now = console.last_read;
             let early = if prefix == "\x1b" {
                 "[200~\x1b[A\r"
             } else {
@@ -1247,7 +1282,7 @@ mod mode {
             };
             for (ms, text) in [
                 (0, early),
-                (200, "draft\x1b\x03"),
+                (200, "draft"),
                 (if prefix == "\x1b" { 550 } else { 400 }, "\r"),
                 (600, "\x1b[201~"),
                 (699, "\x1b[200~"),
@@ -1377,7 +1412,7 @@ mod mode {
 
         #[test]
         fn turn_keys_frame_pasted_interrupt() {
-            single_key_reads("\x1b[200~before", &["\x03", "\x1b[A\r"]);
+            single_key_reads("\x1b[200~before", &["\x03\x1b[201~", "\x1b[A\r"]);
         }
 
         #[test]
@@ -1491,7 +1526,7 @@ mod mode {
             for end in 1..=dropped.len() + 1 {
                 let mut launch = console();
                 deliver(&launch, opener);
-                let mut at = Instant::now() + PASTE_IDLE * 2;
+                let mut at = Instant::now() + READ_GAP;
                 for text in dropped.iter().take(end) {
                     send_at(&launch, 1, text, at);
                     at += READ_GAP;
@@ -1553,7 +1588,7 @@ mod mode {
                             .iter()
                             .any(|row| row.contains(focus))
                     };
-                    let mut at = Instant::now() + PASTE_IDLE * 2;
+                    let mut at = Instant::now() + READ_GAP;
                     for text in dropped {
                         send_at(&console, console.frame, text, at);
                         console.wake.send(Received::Wake).unwrap();
@@ -1686,6 +1721,13 @@ mod mode {
                 send_at(&console, console.frame, "\r", at);
                 send_at(&console, console.frame, "\x1b[A\r\x1b[201~", at);
                 console.wake.send(Received::Wake).unwrap();
+                if split == 1 {
+                    // A lone Escape expired before the rest of the opener arrived.
+                    assert_eq!(
+                        console.next(None).unwrap(),
+                        Some(Event::Input(Input::Key(Key::Esc)))
+                    );
+                }
                 assert_eq!(console.next(None).unwrap(), None, "split at {split}");
                 send_at(&console, console.frame, "\r", at + HISTORY_QUIET);
                 console.wake.send(Received::Closed).unwrap();
@@ -1706,6 +1748,10 @@ mod mode {
             console.history_frame().unwrap();
             let at = Instant::now() + PASTE_IDLE * 2;
             send_at(&console, 1, "\x03", at);
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::CtrlC)))
+            );
             send_at(&console, 1, "\r", at + Duration::from_millis(299));
             send_at(&console, 1, "\x1b[B", at + Duration::from_millis(599));
             send_at(&console, 1, "\r", at + Duration::from_millis(900));
@@ -1745,7 +1791,7 @@ mod mode {
             let mut screen = drawing(2);
             console.wake.send(Received::Wake).unwrap();
             step(&mut shell, &mut console, &mut screen);
-            deliver(&console, "\x1b.");
+            deliver(&console, "\r1");
             console.wake.send(Received::Wake).unwrap();
             step(&mut shell, &mut console, &mut screen);
             assert!(shell.conversation.modal());
@@ -1901,18 +1947,38 @@ mod mode {
         }
 
         #[test]
+        fn turn_keys_frame_launch_early_interrupt_expires_before_escape() {
+            let mut console = console();
+            let now = Instant::now();
+            send_at(&console, 0, "\x03", now - Duration::from_secs(1));
+            console.wake.send(Received::Wake).unwrap();
+            send_at(&console, 0, "\x1b\0", now);
+            console.wake.send(Received::Closed).unwrap();
+            let mut hints = Vec::new();
+            let dialog = Dialog::ProjectMcp("example");
+            let answer = ask_with(&mut console, &Boot::default(), &dialog, |rows| {
+                hints.push(rows.last().unwrap().trim().to_owned());
+                Ok(())
+            })
+            .unwrap();
+            assert!(matches!(answer, Answer::Mcp(_)));
+            let normal = "Enter to confirm · Esc to reject";
+            assert_eq!(hints, [normal, "Press Ctrl-C again to exit", normal]);
+        }
+
+        #[test]
         fn turn_keys_frame_launch_clipped() {
             for (width, height) in [(8, 40), (120, 2)] {
                 let mut console = console();
                 let at = Instant::now() + Duration::from_millis(500);
-                for key in ["\x1b[A", "\r", "\x03", "\x03", "\x1b"] {
+                for key in ["\x1b[A", "\r", "\x03", "\x03"] {
                     send_at(&console, 1, key, at);
                 }
                 close_later(&console);
                 let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
                 assert!(matches!(
                     ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal),
-                    Ok(Answer::Erase(ending)) if ending.code == 0
+                    Ok(Answer::Erase(ending)) if ending.code == 1
                 ));
             }
         }
@@ -2062,6 +2128,12 @@ mod mode {
                     console.first_frame().unwrap();
                     console.first_frame().unwrap();
                     deliver(&console, "x");
+                    if prefix == "\x1b" {
+                        assert_eq!(
+                            console.next(None).unwrap(),
+                            Some(Event::Input(Input::Key(Key::Esc)))
+                        );
+                    }
                     assert_eq!(
                         console.next(Some(Instant::now())).unwrap(),
                         Some(Event::Input(Input::Key(Key::Char('x')))),
@@ -2355,7 +2427,7 @@ mod mode {
             let send = console.wake.clone();
             assert!(console
                 .draw_prompt(|| {
-                    send.send(Received::Text(0, "\x1b.".into(), Read::new(false, false)))
+                    send.send(Received::Text(0, "\r1".into(), Read::new(false, false)))
                         .unwrap();
                     Ok(())
                 })
@@ -2364,9 +2436,72 @@ mod mode {
             take(&mut console, &mut shell);
             take(&mut console, &mut shell);
             assert!(shell.conversation.usage_open());
-            deliver(&console, "\x1b.");
+            assert!(shell.composer.draft().is_empty());
+            let first = console.frame;
+            let top = shell.conversation.panel_at(80, 10).unwrap();
+            send_at(&console, first, "\x1b[<65;2;1M", Instant::now());
+            console.progress_drawn().unwrap();
+            console.progress_drawn().unwrap();
+            let Some(Event::Input(wheel)) = console.next(None).unwrap() else {
+                panic!("missing wheel");
+            };
+            shell.console_input(&console, wheel, Instant::now(), 80, 10);
+            let scrolled = shell.conversation.panel_at(80, 10).unwrap();
+            assert_eq!(scrolled[1], top[1]);
+            assert_ne!(scrolled[3], top[3]);
+            send_at(&console, first, "\x1b", Instant::now());
+            console.progress_drawn().unwrap();
+            close_later(&console);
             take(&mut console, &mut shell);
             assert!(!shell.conversation.usage_open());
+        }
+
+        #[test]
+        fn interrupt_read_before_deadline_exits_even_after_late_dispatch() {
+            let mut boot = Boot::default();
+            let (mut shell, _) = history_shell(&mut boot, false);
+            let mut console = console();
+            let at = Instant::now() - Duration::from_secs(2);
+            send_at(&console, 0, "\x03", at);
+            assert!(take(&mut console, &mut shell).is_empty());
+            shell.composer.expire(Instant::now());
+            shell.conversation.show_rewind();
+            send_at(&console, 0, "\x03", at + READ_GAP);
+            assert_eq!(take(&mut console, &mut shell), [Effect::Exit]);
+
+            // Dispatch back to back, but the actual reads missed the window.
+            send_at(&console, 0, "\x03", at);
+            send_at(&console, 0, "\x03", at + Duration::from_millis(801));
+            assert!(take(&mut console, &mut shell).is_empty());
+            assert!(take(&mut console, &mut shell).is_empty());
+        }
+
+        #[test]
+        fn rewind_and_history_accept_only_early_cancellation() {
+            for rewind in [true, false] {
+                for key in ["\x1b", "\x03"] {
+                    let mut boot = Boot::default();
+                    let (mut shell, recipient) = history_shell(&mut boot, false);
+                    let mut console = console();
+                    if rewind {
+                        shell.conversation.show_rewind();
+                    } else {
+                        shell.conversation.ask_about_saved_account();
+                    }
+                    for input in [Key::Enter, Key::Char('1')] {
+                        shell.console_input(&console, Input::Key(input), Instant::now(), 120, 40);
+                        assert!(shell.conversation.modal());
+                    }
+                    send_at(&console, 0, key, Instant::now());
+                    if !rewind {
+                        console.history_frame().unwrap();
+                    }
+                    close_later(&console);
+                    take(&mut console, &mut shell);
+                    assert!(!shell.conversation.modal());
+                    assert!(recipient.requests().is_empty());
+                }
+            }
         }
 
         #[test]
@@ -2388,12 +2523,12 @@ mod mode {
             take(&mut console, &mut shell);
             assert_eq!(shell.composer.draft().text(), "1");
             take(&mut console, &mut shell);
-            assert!(shell.conversation.modal());
-            take(&mut console, &mut shell);
             assert!(!shell.conversation.modal());
+            take(&mut console, &mut shell);
+            assert_eq!(shell.composer.draft().text(), "11");
             assert_eq!(
                 take(&mut console, &mut shell),
-                [Effect::History("1".into())]
+                [Effect::History("11".into())]
             );
         }
 
@@ -2735,10 +2870,12 @@ mod reader {
     use super::{Arc, Mutex, Reader, Received};
 
     const KEY_EVENT: u16 = 0x0001;
+    const MOUSE_EVENT: u16 = 0x0002;
+    const MOUSE_WHEELED: u32 = 0x0004;
     const WINDOW_BUFFER_SIZE_EVENT: u16 = 0x0004;
     const VK_MENU: u16 = 0x12;
 
-    /// An INPUT_RECORD, read as a key event; the other events are told apart by `kind` only.
+    /// INPUT_RECORD with the KEY_EVENT_RECORD layout of the event union.
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
     struct InputRecord {
@@ -2749,7 +2886,7 @@ mod reader {
         virtual_key: u16,
         _scan_code: u16,
         unit: u16,
-        _control: u32,
+        control_or_event_flags: u32,
     }
 
     impl InputRecord {
@@ -2759,6 +2896,47 @@ mod reader {
         fn alt_up(&self) -> bool {
             self.key_down == 0 && self.virtual_key == VK_MENU
         }
+
+        fn wheel(&self, delta: &mut i32, units: &mut Vec<u16>) {
+            if self.control_or_event_flags != MOUSE_WHEELED {
+                return;
+            }
+            // The high word of MOUSE_EVENT_RECORD.dwButtonState overlaps
+            // wVirtualKeyCode. Preserve fractional notches from precision wheels.
+            *delta += i32::from(self.virtual_key as i16);
+            while delta.abs() >= 120 {
+                let report = if *delta > 0 {
+                    "\x1b[<64;1;1M"
+                } else {
+                    "\x1b[<65;1;1M"
+                };
+                units.extend(report.encode_utf16());
+                *delta -= delta.signum() * 120;
+            }
+        }
+    }
+
+    #[test]
+    fn native_wheel_counts_notches_and_ignores_movement() {
+        let mut record = InputRecord {
+            kind: MOUSE_EVENT,
+            control_or_event_flags: MOUSE_WHEELED,
+            virtual_key: 60,
+            ..Default::default()
+        };
+        let mut units = Vec::new();
+        let mut delta = 0;
+        record.wheel(&mut delta, &mut units);
+        assert!(units.is_empty());
+        record.wheel(&mut delta, &mut units);
+        record.virtual_key = -120_i16 as u16;
+        record.wheel(&mut delta, &mut units);
+        record.control_or_event_flags = 1;
+        record.wheel(&mut delta, &mut units);
+        assert_eq!(
+            String::from_utf16(&units).unwrap(),
+            "\x1b[<64;1;1M\x1b[<65;1;1M"
+        );
     }
 
     const INFINITE: u32 = 0xFFFF_FFFF;
@@ -2803,6 +2981,7 @@ mod reader {
     /// for '/tui fullscreen' typed in one write).
     fn read(console: *mut c_void, sender: &Sender<Received>, reader: &Mutex<Reader>) {
         let mut records = [InputRecord::default(); 128];
+        let mut wheel_delta = 0;
         // A high surrogate whose low half has not arrived yet.
         let mut units: Vec<u16> = Vec::new();
         loop {
@@ -2837,6 +3016,7 @@ mod reader {
                             let repeat = usize::from(record.repeat.max(1));
                             units.extend(std::iter::repeat_n(record.unit, repeat));
                         }
+                        MOUSE_EVENT => record.wheel(&mut wheel_delta, &mut units),
                         WINDOW_BUFFER_SIZE_EVENT => {
                             let sent = send_text(&mut units, sender, frame, prefix)
                                 && sender.send(Received::Resize).is_ok();

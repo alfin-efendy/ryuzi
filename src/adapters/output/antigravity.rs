@@ -1833,6 +1833,17 @@ pub(crate) fn quota_report(
     Ok(windows)
 }
 
+/// Preserve exact whole percentages (e.g. 0.9 remaining means 10% used).
+/// A positive remainder must never round to exhaustion.
+pub(super) fn used_percent(remaining: f64) -> f64 {
+    let whole = (remaining * 100.0).round();
+    if remaining == whole / 100.0 {
+        100.0 - whole
+    } else {
+        ((1.0 - remaining) * 100.0).min(100.0_f64.next_down())
+    }
+}
+
 pub(super) fn quota_summary(summary: &Value) -> AntigravityWindows {
     let mut windows = AntigravityWindows::default();
     let groups = summary["groups"]

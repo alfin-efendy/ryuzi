@@ -52,6 +52,8 @@ pub enum Key {
     CtrlEnd,
     PageUp,
     PageDown,
+    WheelUp,
+    WheelDown,
     /// ESC followed by a letter, digit or Tab within the hold: Alt (meta) and that character.
     Meta(char),
     /// ESC CR within the hold.
@@ -60,12 +62,41 @@ pub enum Key {
     MetaBackspace,
 }
 
+impl Key {
+    /// Move a viewport measured from the top of its content.
+    pub fn scroll(self, start: usize, rows: usize, limit: usize) -> Option<usize> {
+        let step = match self {
+            Self::PageUp | Self::PageDown => (rows / 2).max(1),
+            Self::WheelUp | Self::WheelDown => 3,
+            _ => return None,
+        };
+        let start = start.min(limit);
+        Some(match self {
+            Self::WheelUp | Self::PageUp => start.saturating_sub(step),
+            _ => start.saturating_add(step).min(limit),
+        })
+    }
+}
+
 /// What the parser read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Input {
     Key(Key),
     /// The text of a bracketed paste, with its line breaks as the terminal sent them.
     Paste(String),
+}
+
+impl Input {
+    pub fn paging(&self) -> bool {
+        matches!(
+            self,
+            Self::Key(Key::PageUp | Key::PageDown | Key::WheelUp | Key::WheelDown)
+        )
+    }
+
+    pub fn cancels(&self) -> bool {
+        matches!(self, Self::Key(Key::Esc | Key::CtrlC))
+    }
 }
 
 const PASTE_START: &str = "\x1b[200~";
@@ -83,6 +114,10 @@ pub struct Parser {
 }
 
 impl Parser {
+    pub fn starts_escape(text: &str) -> bool {
+        text == "\x1b" || matches!(next(text), Parsed::Done(_, Some(Token::Key(Key::Esc))))
+    }
+
     /// Finish parsing the old screen's last sequence, including a possible
     /// bracketed paste, without reporting it or retaining the paste body.
     pub fn discard(&mut self) {
@@ -219,7 +254,7 @@ impl Parser {
 
     /// Whether a lone ESC or the start of a sequence is waiting for more text.
     pub fn holding(&self) -> bool {
-        !self.discarding && self.prefix()
+        self.prefix() && (!self.discarding || self.pending.len() == 1)
     }
 
     pub fn in_sequence(&self) -> bool {
@@ -294,6 +329,7 @@ impl Parser {
             return Vec::new();
         }
         self.ctrl_x = None;
+        self.discarding = false;
         let rest = self.pending.split_off(1);
         self.pending.clear();
         let mut inputs = vec![Input::Key(Key::Esc)];
@@ -390,6 +426,24 @@ fn csi(text: &str) -> Parsed {
     if format!("\x1b[{params}{final_char}") == PASTE_START {
         return Parsed::Done(length, Some(Token::PasteStart));
     }
+    if let Some(report) = params.strip_prefix('<') {
+        let mut fields = report.split(';').map(str::parse::<u32>);
+        if let ('M', Some(Ok(button)), Some(Ok(_)), Some(Ok(_)), None) = (
+            final_char,
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) {
+            // Ignore Shift, Alt and Ctrl, but keep motion and horizontal wheel bits.
+            match button & !28 {
+                64 => return key(length, Key::WheelUp),
+                65 => return key(length, Key::WheelDown),
+                _ => {}
+            }
+        }
+        return ignored(length);
+    }
     let numbers: Vec<u32> = params
         .split(';')
         .map(|part| part.parse().unwrap_or(0))
@@ -405,8 +459,7 @@ fn csi(text: &str) -> Parsed {
         ('u', 13) if modifier == 2 => Some(Key::Newline),
         ('u', 13) => Some(Key::Enter),
         ('Z', _) => Some(Key::BackTab),
-        _ if !params.starts_with('<') => cursor_key(final_char, modifier),
-        _ => None,
+        _ => cursor_key(final_char, modifier),
     };
     match found {
         Some(found) => key(length, found),
@@ -500,6 +553,8 @@ mod tests {
             ("\x1b[1;5H", Key::CtrlHome),
             ("\x1b[5~", Key::PageUp),
             ("\x1b[6~", Key::PageDown),
+            ("\x1b[<64;12;23M", Key::WheelUp),
+            ("\x1b[<65;12;23M", Key::WheelDown),
             ("\x1b[3~", Key::Delete),
             ("\x1b[13;2u", Key::Newline),
             ("\x1bOA", Key::Up),
@@ -508,7 +563,7 @@ mod tests {
         for (text, expected) in sequences {
             assert_eq!(keys(text), [Input::Key(expected)], "{text:?}");
         }
-        assert!(keys("\x1b[I\x1b[O\x1b[<35;10;5M").is_empty());
+        assert!(keys("\x1b[I\x1b[O\x1b[<35;10;5M\x1b[<0;2;3M\x1b[<0;2;3m").is_empty());
     }
 
     #[test]

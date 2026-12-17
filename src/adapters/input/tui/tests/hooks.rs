@@ -233,7 +233,8 @@ fn only_navigation_and_cancel_change_the_panel() {
     shell.key(Key::Down);
     assert_eq!(shell.screen(), detail);
     shell.key(Key::CtrlC);
-    assert_eq!(shell.screen(), list);
-    shell.key(Key::CtrlC);
-    assert!(!shell.conversation.modal());
+    let back = shell.screen();
+    assert_eq!(back[39], "  Press Ctrl-C again to exit");
+    assert_eq!(back[38], list[39]);
+    assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
 }

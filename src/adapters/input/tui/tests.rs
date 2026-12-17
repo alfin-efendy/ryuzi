@@ -83,7 +83,7 @@ fn settings_fix_enter_submits_one_turn() {
     let dialog = Dialog::Settings(std::slice::from_ref(&error));
     assert_eq!(dialog.rows(WIDTH, 0, false)[10], "  ❯ 1. Fix with Ryuzi");
     assert!(matches!(
-        dialog_key(&dialog, Key::Enter, &mut 0, &mut None),
+        dialog_key(&dialog, Key::Enter, &mut 0, &mut terminal::scripted("")),
         Some(super::Answer::Approve(true))
     ));
     let provider = anthropic().replying(&["Mock reply."]).shared();
@@ -437,6 +437,8 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         transcript: Vec::new(),
         info: None,
         scroll: 0,
+        panel_scroll: 0,
+        list_start: None,
         boot,
     }
 }
@@ -2755,6 +2757,33 @@ fn three_prompts_keep_the_newest_rows_in_view_and_page_up_through_them() {
     );
 
     shell.prompt("Third prompt.");
+    for detailed in [false, true] {
+        if detailed {
+            shell.key(Key::CtrlO);
+        }
+        let bottom = shell.screen();
+        let wheel = |shell: &mut Shell, text| {
+            for input in keys::Parser::default().push(text) {
+                shell.input(input, Instant::now(), WIDTH, HEIGHT);
+            }
+        };
+        wheel(&mut shell, "\x1b[<64;12;8M\x1b[<0;12;8M");
+        assert_eq!(shell.scroll, 3);
+        assert_ne!(shell.screen()[0], bottom[0]);
+        shell.transcript.push(Entry::Row("New output".into()));
+        assert_eq!(shell.scroll, 3);
+        assert!(!shell.screen().iter().any(|row| row == "New output"));
+        shell.transcript.pop();
+        shell.key(Key::PageUp);
+        assert!(shell.scroll > 3);
+        shell.key(Key::PageDown);
+        wheel(&mut shell, "\x1b[<65;12;8M");
+        assert_eq!(shell.scroll, 0);
+        assert_eq!(shell.screen(), bottom);
+        if detailed {
+            shell.key(Key::CtrlO);
+        }
+    }
     let bottom = shell.screen();
     assert_eq!(bottom[0], "  Reply two, paragraph 2.");
     assert_eq!(
@@ -7958,11 +7987,6 @@ fn plan_dialog_resize_before_escape() {
     publish_plan(&mut shell, HEIGHT);
     shell.conversation.renderer_changed();
     shell.read_input(Some(0), Input::Key(Key::Esc), Instant::now(), WIDTH, HEIGHT);
-    assert!(shell.conversation.modal());
-    publish_plan_at(&mut shell, HEIGHT, 2);
-    shell.read_input(Some(0), Input::Key(Key::Esc), Instant::now(), WIDTH, HEIGHT);
-    assert!(shell.conversation.modal());
-    shell.read_input(Some(1), Input::Key(Key::Esc), Instant::now(), WIDTH, HEIGHT);
     assert!(!shell.conversation.modal());
     assert_eq!(shell.conversation.mode(), Mode::Plan);
 }
@@ -8072,12 +8096,6 @@ fn plan_dialog_escape_read_before_publication() {
     // Console::before_prompt also covers OS input pending at publication.
     publish_plan(&mut shell, HEIGHT);
     early_escape(&mut shell, 0);
-    assert!(shell.conversation.modal());
-    shell.key(Key::PageDown);
-    publish_plan_at(&mut shell, HEIGHT, 2);
-    early_escape(&mut shell, 0);
-    assert!(shell.conversation.modal());
-    early_escape(&mut shell, 1);
     assert!(!shell.conversation.modal());
     assert_eq!(shell.conversation.mode(), Mode::Plan);
 }
@@ -8460,26 +8478,135 @@ fn question_other_paste_normalizes_controls_and_keeps_long_text() {
     assert!(shell.composer.draft().text().is_empty());
 }
 
-// Measurement 14df673f-1033-4988-94e4-e99ccb1e961b.
 #[test]
 fn question_ctrl_c() {
-    let mut boot = Boot::default();
-    let mut shell = question_shell(&mut boot);
-    shell.conversation.drawn();
-    for i in 0..4 {
-        if i > 0 {
+    for focus in 0..4 {
+        let mut boot = Boot::default();
+        let mut shell = question_shell(&mut boot);
+        shell.conversation.drawn();
+        for _ in 0..focus {
             shell.key(Key::Down);
         }
-        let panel = shell.conversation.panel(WIDTH);
-        shell.key(Key::CtrlC);
-        assert!(shell.conversation.busy());
-        assert_eq!(shell.conversation.panel(WIDTH), panel);
+        assert!(shell.key(Key::CtrlC).is_empty());
+        assert!(!shell.conversation.modal());
+        assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
     }
-    shell.key(Key::Up);
-    shell.key(Key::Up);
-    shell.key(Key::Enter);
-    shell.wait(|s| !s.conversation.busy());
-    assert!(shell.screen().iter().any(|r| r.contains("Done.")));
+}
+
+#[test]
+fn cancel_before_question_or_plan_publication() {
+    for make in [question_shell, permission_shell, plan_dialog_shell] {
+        for (key, delay) in [(Key::Esc, 0), (Key::CtrlC, 799), (Key::CtrlC, 801)] {
+            let mut boot = Boot::default();
+            let mut shell = make(&mut boot);
+            assert!(shell.conversation.undrawn_prompt());
+            let at = Instant::now();
+            shell.read_input(Some(0), Input::Key(key), at, WIDTH, HEIGHT);
+            assert!(!shell.conversation.modal());
+            if key == Key::CtrlC {
+                let again = at + Duration::from_millis(delay);
+                let effects = shell.input(Input::Key(key), again, WIDTH, HEIGHT);
+                assert_eq!(effects == [Effect::Exit], delay < 800);
+            }
+        }
+    }
+    for key in [Key::Esc, Key::CtrlC] {
+        let mut boot = Boot::default();
+        let mut shell = three_question_shell(&mut boot);
+        shell.conversation.drawn();
+        shell.key(Key::Enter);
+        assert!(shell.conversation.undrawn_prompt());
+        shell.key(key);
+        assert!(!shell.conversation.modal());
+    }
+}
+
+#[test]
+fn wheel_scrolls_a_tall_panel_and_leaves_the_transcript_alone() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.enter("/help");
+    let bottom = shell.screen_at(WIDTH, 6);
+    let wheel = |shell: &mut Shell, report| {
+        for input in keys::Parser::default().push(report) {
+            shell.input(input, Instant::now(), WIDTH, 6);
+        }
+    };
+    wheel(&mut shell, "\x1b[<64;1;1M");
+    assert_eq!(shell.panel_scroll, 3);
+    assert_ne!(shell.screen_at(WIDTH, 6), bottom);
+    shell.key_at(Key::PageUp, WIDTH, 6);
+    assert_eq!(shell.panel_scroll, 6);
+    shell.key_at(Key::PageDown, WIDTH, 6);
+    wheel(&mut shell, "\x1b[<65;1;1M");
+    assert_eq!(shell.screen_at(WIDTH, 6), bottom);
+    assert_eq!(shell.scroll, 0);
+    shell.key(Key::Esc);
+    shell.composer.set_renderer(Renderer::Classic);
+    shell.transcript = (0..50).map(|_| Entry::Row("row".into())).collect();
+    wheel(&mut shell, "\x1b[<64;1;1M");
+    assert_eq!(shell.scroll, 0);
+}
+
+#[test]
+fn accounts_interrupt_goes_back_and_arms_exit() {
+    for delay in [799, 801] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = history_shell(&mut boot, false);
+        shell.conversation.open_accounts("openai");
+        let before = shell.screen();
+        let at = Instant::now();
+        let key = Input::Key(Key::CtrlC);
+        assert!(shell.input(key.clone(), at, WIDTH, HEIGHT).is_empty());
+        assert!(shell.conversation.modal());
+        assert_ne!(shell.screen(), before);
+        assert_eq!(shell.screen()[39], "  Press Ctrl-C again to exit");
+        let again = at + Duration::from_millis(delay);
+        let effects = shell.input(key, again, WIDTH, HEIGHT);
+        assert_eq!(effects == [Effect::Exit], delay < 800);
+    }
+}
+
+#[test]
+fn interrupt_panels_and_expire_the_exit_window() {
+    for command in [
+        "/cost",
+        "/status",
+        "/login",
+        "/login openai default",
+        "/model",
+        "/help",
+        "/plugins",
+        "/rewind",
+        "/permissions",
+        "/export",
+    ] {
+        for delay in [799, 801] {
+            let mut boot = Boot::default();
+            let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
+            let mut shell = shell(&mut boot, conversation);
+            shell.enter(command);
+            assert!(
+                shell.conversation.modal() || shell.export.is_some(),
+                "{command}"
+            );
+            let at = Instant::now();
+            assert!(shell
+                .input(Input::Key(Key::CtrlC), at, WIDTH, HEIGHT)
+                .is_empty());
+            assert!(
+                !shell.conversation.modal() && shell.export.is_none(),
+                "{command}"
+            );
+            assert_eq!(
+                shell.composer.footer(),
+                Some("  Press Ctrl-C again to exit")
+            );
+            let again = at + Duration::from_millis(delay);
+            let effects = shell.input(Input::Key(Key::CtrlC), again, WIDTH, HEIGHT);
+            assert_eq!(effects == [Effect::Exit], delay < 800, "{command}");
+        }
+    }
 }
 
 /// fixtures/authorization/turn-keys-120x40.json, k-early-1 and k-early-paste. Polling
@@ -12211,16 +12338,18 @@ fn waiting_classic_shows_queue() {
 
 #[test]
 fn waiting_usage_needs_a_frame() {
-    let mut boot = Boot::default();
-    let (mut shell, _) = tool_shell(&mut boot, vec![], allow_bash(), None);
-    shell.enter("/cost");
-    shell.key(Key::Esc);
-    assert!(shell.conversation.undrawn_prompt());
-    let rows = shell.screen();
-    assert!(rows.iter().any(|r| r == "  ←/→ to switch · Esc to close"));
-    shell.conversation.drawn();
-    shell.key(Key::Esc);
-    assert!(!shell.conversation.modal());
+    for key in [Key::Esc, Key::CtrlC] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = tool_shell(&mut boot, vec![], allow_bash(), None);
+        shell.enter("/cost");
+        shell.key(Key::Enter);
+        shell.key(Key::Char('1'));
+        assert!(shell.conversation.undrawn_prompt());
+        let rows = shell.screen();
+        assert!(rows.iter().any(|r| r == "  ←/→ to switch · Esc to close"));
+        shell.key(key);
+        assert!(!shell.conversation.modal());
+    }
 }
 
 #[test]
@@ -12315,6 +12444,38 @@ fn the_first_enter_draws_the_prompt_before_the_journal_records_it() {
     // The prompt's record names the Model the shell sent it to.
     assert_eq!(records.lock().unwrap()[0], routed("Say done."));
     assert!(!gave_up.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[test]
+fn withdrawal_keeps_reading_while_the_first_record_is_held() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
+    let (entered, writing) = std::sync::mpsc::channel();
+    let (release, held) = std::sync::mpsc::channel();
+    let journal = HeldJournal {
+        hold_at: 0,
+        entered,
+        release: Some(held),
+        records: Arc::default(),
+        gave_up: Arc::default(),
+    };
+    let gave_up = journal.gave_up.clone();
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(journal)), &Reopened::default());
+    shell.enter("Held");
+    writing.recv_timeout(Duration::from_secs(10)).unwrap();
+    shell.key(Key::Esc);
+    shell.tick(Instant::now());
+    shell.key(Key::Char('x'));
+    assert_eq!(shell.composer.draft().text(), "x");
+    assert!(shell.conversation.busy());
+    assert!(!gave_up.load(std::sync::atomic::Ordering::SeqCst));
+    release.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(shell.composer.draft().text(), "x");
+    assert!(shell.transcript.is_empty());
+    assert!(record.provider.requests().is_empty());
 }
 
 /// A journal whose first record fails, as on a full disk, and whose later records are kept.

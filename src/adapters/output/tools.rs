@@ -53,6 +53,7 @@ pub struct Local {
     temporary: Option<PathBuf>,
     /// The background commands still running.
     tasks: Vec<Running>,
+    finishing: Vec<JoinHandle<()>>,
     /// Where each background command's thread reports its ID and exit code once it ends, and
     /// where they are read.
     ends: Sender<Ended>,
@@ -115,6 +116,7 @@ impl Local {
             console_interrupts,
             temporary: temporary::directory(),
             tasks: Vec::new(),
+            finishing: Vec::new(),
             ends,
             ended,
             output: background::Owner::default(),
@@ -196,8 +198,22 @@ impl Local {
 
     fn join_task(&mut self, at: usize) {
         let task = self.tasks.remove(at);
-        let _ = task.thread.join();
-        background::forget_job(task.job.handle());
+        // Give a normal stop time to flush its marker, but never wait on
+        // an inherited pipe or a slow writer on the input thread.
+        let until = Instant::now() + Duration::from_millis(40);
+        while !task.thread.is_finished() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(1));
+        }
+        let finish = move || {
+            let _ = task.thread.join();
+            background::forget_job(task.job.handle());
+        };
+        if Instant::now() >= until {
+            self.finishing.retain(|worker| !worker.is_finished());
+            self.finishing.push(thread::spawn(finish));
+        } else {
+            finish();
+        }
     }
 
     pub fn discard_outputs_on_exit(&mut self) {
@@ -214,6 +230,9 @@ impl Drop for Local {
         for task in self.tasks.drain(..) {
             let _ = task.thread.join();
             background::forget_job(task.job.handle());
+        }
+        for worker in self.finishing.drain(..) {
+            let _ = worker.join();
         }
         self.output.remove(None);
     }
@@ -1370,6 +1389,23 @@ mod tests {
         assert!(local.tasks.is_empty());
         assert_eq!(local.ended_task(None), None);
         assert!(!local.stop_task(&task.id));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn stopping_a_task_does_not_wait_for_a_stalled_writer() {
+        let scratch = Scratch::new("task-stop-held");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let (release, held) = mpsc::channel();
+        let hook = Box::new(move |killed: bool| {
+            assert!(killed);
+            held.recv_timeout(Duration::from_secs(5)).unwrap();
+        });
+        let task = settled_task(&mut local, &scratch.0, "sleep 10", hook);
+        assert!(local.stop_task(&task.id));
+        release.send(()).unwrap();
+        local.finishing.pop().unwrap().join().unwrap();
+        assert_eq!(fs::read(task.file).unwrap(), b"\n[killed]\n");
     }
 
     /// A command whose own end is settled first, its thread held before it writes that end, is

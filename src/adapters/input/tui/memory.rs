@@ -262,6 +262,8 @@ fn moved(key: Key, at: usize, page: usize, last: usize) -> usize {
     match key {
         Key::Home => 0,
         Key::End => last,
+        Key::WheelUp => at.saturating_sub(3),
+        Key::WheelDown => (at + 3).min(last),
         Key::PageUp => at.saturating_sub(page),
         Key::PageDown => at.saturating_add(page).min(last),
         Key::Up => at.saturating_sub(1),

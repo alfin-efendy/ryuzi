@@ -815,6 +815,8 @@ fn session<P: Profile>(
         transcript,
         info: (!left_out.is_empty()).then(|| view::started_without(&left_out)),
         scroll: 0,
+        panel_scroll: 0,
+        list_start: None,
         boot,
     };
     shell.run(console, renderer, picked, initial_prompt)
@@ -1073,7 +1075,11 @@ impl Dialog<'_> {
                 format!(" Send conversation history to {provider}?"),
                 format!(" {} Yes", if focus == 0 { "❯" } else { " " }),
                 format!(" {} No", if focus == 1 { "❯" } else { " " }),
-                " Enter to select · Esc to cancel".into(),
+                if armed {
+                    format!(" {}", view::CTRL_C_HINT)
+                } else {
+                    " Enter to select · Esc to cancel".into()
+                },
             ],
             Dialog::AddDirectory(folder) => view::add_directory_dialog(width, folder, focus, armed),
             Dialog::ExternalImports(imports) => {
@@ -1229,6 +1235,8 @@ fn ask_on(
             Ok(())
         })?
     };
+    // A startup dialog's exit window belongs only to that dialog.
+    console.dialog_interrupt = None;
     match answer {
         Answer::Proceed | Answer::Approve(_) | Answer::Mcp(_) | Answer::Erase(_) => {
             terminal.clear()?
@@ -1250,9 +1258,9 @@ fn ask_with(
     mut draw: impl FnMut(Vec<String>) -> io::Result<()>,
 ) -> io::Result<Answer> {
     let mut focus = dialog.first_focus();
-    let mut armed: Option<Instant> = None;
     let mut drawn = None;
     let answer = loop {
+        let armed = console.dialog_interrupt;
         let state = (focus, armed.is_some());
         if drawn != Some(state) {
             draw(dialog.rows(size()?.0, focus, armed.is_some()))?;
@@ -1263,13 +1271,19 @@ fn ask_with(
         }
         let key = match boot.next(console, armed.map(|pressed| pressed + EXIT_WINDOW))? {
             None => {
-                armed = armed.filter(|pressed| Instant::now() < *pressed + EXIT_WINDOW);
+                console.dialog_interrupt =
+                    armed.filter(|pressed| Instant::now() < *pressed + EXIT_WINDOW);
                 continue;
             }
             Some(Event::Input(Input::Key(key))) => key,
             Some(_) => continue,
         };
-        if let Some(answer) = dialog_key(dialog, key, &mut focus, &mut armed) {
+        // Startup transfers use ask_transfer. Here /resume is already in the shell.
+        if key == Key::CtrlC && matches!(dialog, Dialog::Transfer(_)) {
+            console.dialog_interrupt = Some(console.last_read);
+            break dialog.escape();
+        }
+        if let Some(answer) = dialog_key(dialog, key, &mut focus, console) {
             break answer;
         }
     };
@@ -1282,13 +1296,13 @@ fn ask_transfer(
     terminal: &mut Terminal<impl Backend>,
 ) -> io::Result<Answer> {
     let mut focus = dialog.first_focus();
-    let mut armed: Option<Instant> = None;
     let mut drawn = None;
     // Earlier resizes predate this dialog's first frame.
     console.take_resize();
     let mut history_size = None;
     let mut fits = true;
     let answer = loop {
+        let armed = console.dialog_interrupt;
         let state = (focus, armed.is_some());
         if drawn != Some(state) {
             let size = terminal.size()?;
@@ -1312,14 +1326,13 @@ fn ask_transfer(
             }
             drawn = Some(state);
         }
-        let deadline = if fits {
-            armed.map(|pressed| pressed + EXIT_WINDOW)
-        } else {
-            // The Unix reader emits no resize events. Notice when a clipped
-            // dialog fits again even if the user is waiting for it to redraw.
-            Some(Instant::now() + std::time::Duration::from_millis(100))
-        };
-        let event = console.next(deadline)?;
+        // Poll a clipped dialog even without resize events from the Unix reader.
+        let resize = (!fits).then(|| Instant::now() + std::time::Duration::from_millis(100));
+        let deadline = armed.map(|pressed| pressed + EXIT_WINDOW);
+        let event = console.next(deadline.into_iter().chain(resize).min())?;
+        if event.is_none() && deadline.is_some_and(|until| Instant::now() >= until) {
+            console.dialog_interrupt = None;
+        }
         let size = terminal.size()?;
         if console.take_resize()
             || Some(size) != history_size
@@ -1328,18 +1341,18 @@ fn ask_transfer(
             terminal.clear()?;
             history_size = None;
             drawn = None;
-            armed = None;
-            continue;
-        }
-        let key = match event {
-            None => {
-                armed = None;
+            if !matches!(&event, Some(Event::Input(input)) if input.cancels()) {
                 continue;
             }
-            Some(Event::Input(Input::Key(key))) if fits || key == Key::Esc => key,
+        }
+        let key = match event {
+            None => continue,
+            Some(Event::Input(Input::Key(key))) if fits || matches!(key, Key::Esc | Key::CtrlC) => {
+                key
+            }
             Some(_) => continue,
         };
-        if let Some(answer) = dialog_key(dialog, key, &mut focus, &mut armed) {
+        if let Some(answer) = dialog_key(dialog, key, &mut focus, console) {
             break answer;
         }
     };
@@ -1351,7 +1364,7 @@ fn dialog_key(
     dialog: &Dialog,
     key: Key,
     focus: &mut usize,
-    armed: &mut Option<Instant>,
+    console: &mut Console,
 ) -> Option<Answer> {
     let choices = dialog.choices();
     match key {
@@ -1360,8 +1373,16 @@ fn dialog_key(
         Key::Down => *focus = (*focus + 1) % choices,
         Key::Enter => return Some(dialog.choose(*focus)),
         Key::Esc => return Some(dialog.escape()),
-        Key::CtrlC if armed.is_some() => return Some(dialog.interrupt()),
-        Key::CtrlC => *armed = Some(Instant::now()),
+        Key::CtrlC => {
+            let at = console.last_read;
+            if console
+                .dialog_interrupt
+                .replace(at)
+                .is_some_and(|t| at < t + EXIT_WINDOW)
+            {
+                return Some(dialog.interrupt());
+            }
+        }
         _ => {}
     }
     None
@@ -1395,6 +1416,8 @@ struct Shell<'a> {
     info: Option<String>,
     /// How many rows the fullscreen transcript is scrolled up from its bottom.
     scroll: usize,
+    panel_scroll: usize,
+    list_start: Option<usize>,
     boot: &'a mut Boot,
 }
 
@@ -1499,21 +1522,50 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
+        let mut input = input;
+        let panel = self.export.is_some() || self.conversation.panel_open();
+        if input == Input::Key(Key::CtrlC) && !self.conversation.background_exit_open() {
+            let modal = panel || self.conversation.detailed();
+            let switching = self.conversation.switch_interrupt(now);
+            if self.composer.interrupt(now, modal && !switching) {
+                if switching {
+                    input = Input::Key(Key::Esc);
+                } else if self.conversation.ask_background_exit() {
+                    return Vec::new();
+                } else {
+                    return vec![Effect::Exit];
+                }
+            } else if switching {
+                return Vec::new();
+            } else if panel {
+                input = Input::Key(Key::Esc);
+            }
+        }
         self.conversation.summary_notice = None;
         self.sync_effort_levels();
-        if self
-            .conversation
-            .dropping_page_input(before_prompt.is_some())
+        if !input.cancels()
+            && (self
+                .conversation
+                .dropping_page_input(before_prompt.is_some())
+                || !self.conversation.route_input(&input, before_prompt)
+                || (before_prompt.is_some() && input == Input::Key(Key::CtrlB)))
         {
             return Vec::new();
         }
-        if !self.conversation.route_input(&input, before_prompt) {
-            return Vec::new();
-        }
-        if before_prompt.is_some()
-            && (input == Input::Key(Key::CtrlB) || self.conversation.usage_open())
-        {
-            return Vec::new();
+        if input.paging() {
+            let Input::Key(key) = input else {
+                unreachable!()
+            };
+            if self.composer.classic {
+                if matches!(key, Key::WheelUp | Key::WheelDown) {
+                    return Vec::new();
+                }
+            } else if self.page(key, width, height) {
+                return Vec::new();
+            }
+        } else {
+            self.panel_scroll = 0;
+            self.list_start = None;
         }
         if let Some(mut dialog) = self.export.take() {
             match dialog.input(input, &self.workspace) {
@@ -1609,6 +1661,9 @@ impl Shell<'_> {
             Input::Key(Key::Up) if self.composer.draft().is_empty() && self.has_prompts() => {
                 self.recall_waiting();
                 return Vec::new();
+            }
+            Input::Key(Key::Esc | Key::SendNow) if self.conversation.stopping() => {
+                return Vec::new()
             }
             Input::Key(key @ (Key::Esc | Key::SendNow))
                 if self.conversation.turn_running()
@@ -2140,16 +2195,34 @@ impl Shell<'_> {
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
     /// than its top; Ctrl+End goes back to its bottom (fixtures/terminal/reply-rendering-120x40.json,
     /// reply-rendering-80x24.json and three-prompts-120x40.json).
-    fn page(&mut self, key: Key, width: usize, height: usize) {
+    fn page(&mut self, key: Key, width: usize, height: usize) -> bool {
         let (_, frame) = self.frame(None, width, height);
+        let panel = frame.panel.is_some();
         let Some((rows, limit)) = frame.scroll_bounds(width, height) else {
-            return;
+            let Some(full) = self.conversation.list_rows(width) else {
+                return false;
+            };
+            let limit = full.len().saturating_sub(height);
+            let visible = frame.panel.as_deref().unwrap_or_default();
+            if limit == 0 || (self.list_start.is_none() && full == visible) {
+                return false;
+            }
+            let first = self.list_start.unwrap_or_else(|| {
+                let focus =
+                    |rows: &[String]| rows.iter().position(|s| s.contains('❯')).unwrap_or(0);
+                focus(&full).saturating_sub(focus(visible))
+            });
+            self.list_start = key.scroll(first, height, limit);
+            return true;
         };
-        self.scroll = match key {
-            Key::PageUp => (self.scroll + rows / 2).min(limit),
-            Key::PageDown => self.scroll.saturating_sub(rows / 2),
-            _ => 0,
+        let offset = if panel {
+            &mut self.panel_scroll
+        } else {
+            &mut self.scroll
         };
+        let start = limit.saturating_sub(*offset);
+        *offset = limit - key.scroll(start, rows, limit).unwrap_or(limit);
+        true
     }
 
     /// Takes the running Turn's events at `now`, reporting whether any were taken.
@@ -2160,6 +2233,14 @@ impl Shell<'_> {
     }
 
     fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        if let Some(done) = self.conversation.poll_stop(
+            now,
+            &mut self.transcript,
+            &mut self.queue,
+            &mut self.composer,
+        ) {
+            return done;
+        }
         let took =
             self.conversation
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending);
@@ -2272,21 +2353,29 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
-        if self.conversation.rewind_open()
+        let cancel = input.cancels();
+        if !cancel
+            && self.conversation.rewind_open()
             && (console.before_prompt() || self.conversation.undrawn_prompt())
         {
             return Vec::new();
         }
         if let Some(frame) = self.conversation.history_frame() {
-            if console.before_prompt()
-                || frame == PromptFrame::Pending
-                || (frame == PromptFrame::Clipped && input != Input::Key(Key::Esc))
+            if !cancel
+                && (console.before_prompt()
+                    || frame == PromptFrame::Pending
+                    || (frame == PromptFrame::Clipped && !input.paging()))
             {
                 return Vec::new();
             }
         }
         let earlier = console.before_prompt().then_some(console.input_frame);
-        let effects = self.take_console_input(earlier, console.typing(), input, now, width, height);
+        let at = if input == Input::Key(Key::CtrlC) {
+            console.last_read
+        } else {
+            now
+        };
+        let effects = self.take_console_input(earlier, console.typing(), input, at, width, height);
         if console.read_complete() {
             self.conversation.finish_move(AfterMove::Continue);
             self.tick(now);
@@ -2370,6 +2459,11 @@ impl Shell<'_> {
         drawing: &mut Drawing<impl Backend>,
         first: &mut bool,
     ) -> io::Result<Option<(usize, Vec<Effect>)>> {
+        if let Some(at) = console.dialog_interrupt.take() {
+            if self.composer.interrupt(at, true) {
+                return Ok(Some((drawing.size()?.0, vec![Effect::Exit])));
+            }
+        }
         // Keys read in one batch, such as text typed in one write, are drawn once, after the
         // last: the menu a '/' would open is not drawn for a whole command line, and a
         // permission prompt the Turn opens during the batch takes none of its keys.
@@ -2437,7 +2531,8 @@ impl Shell<'_> {
                         return Ok(None);
                     }
                     let (width, height) = drawing.size()?;
-                    if shell.conversation.history_frame().is_some()
+                    if !input.cancels()
+                        && shell.conversation.history_frame().is_some()
                         && (console.take_resize()
                             || drawing.shown.as_ref().map(|s| s.size) != Some((width, height)))
                     {
@@ -2693,6 +2788,23 @@ impl Shell<'_> {
                 self.conversation.panel_inverse(width),
             ),
         };
+        let list = self
+            .list_start
+            .and_then(|start| Some((start, self.conversation.list_rows(width)?)));
+        let (mut panel, panel_cursor, panel_inverse) = match list {
+            Some((start, rows)) => {
+                let start = start.min(rows.len().saturating_sub(height));
+                let rows = rows.into_iter().skip(start).take(height).collect();
+                let inverse =
+                    panel_inverse.and_then(|(y, x, n)| Some((y.checked_sub(start)?, x, n)));
+                let cursor = panel_cursor.and_then(|(y, x)| Some((y.checked_sub(start)?, x)));
+                (Some(rows), cursor, inverse)
+            }
+            _ => (panel, panel_cursor, panel_inverse),
+        };
+        if let (Some(rows), Some(hint)) = (&mut panel, self.composer.interrupt_hint()) {
+            rows.push(hint.to_owned());
+        }
         let mut group = self.conversation.group(Instant::now(), width);
         let mut placeholder = self.conversation.placeholder();
         for effect in &self.queue {
@@ -2742,11 +2854,15 @@ impl Shell<'_> {
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
+            scroll: if panel.is_some() {
+                self.panel_scroll
+            } else {
+                self.scroll
+            },
             panel,
             panel_cursor,
             panel_inverse,
             detailed: self.conversation.detailed(),
-            scroll: self.scroll,
             group,
         };
         let frame = Frame {

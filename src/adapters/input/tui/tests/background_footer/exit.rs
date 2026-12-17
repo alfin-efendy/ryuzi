@@ -22,6 +22,7 @@ fn replay_exit(last: usize) {
         .transcript
         .extend((0..11).map(|_| Entry::Row("Earlier".into())));
     shell.prompt(steps[7]["input"]["text"].as_str().unwrap());
+    let mut at = Instant::now();
     for index in 8..=last {
         let step = &steps[index];
         for name in step["input"]["keys"].as_array().unwrap() {
@@ -33,7 +34,7 @@ fn replay_exit(last: usize) {
                 "Enter" => Key::Enter,
                 _ => panic!("unexpected key {name}"),
             };
-            let effects = shell.key(key);
+            let effects = shell.input(Input::Key(key), at, WIDTH, HEIGHT);
             if index == 12 {
                 assert_eq!(effects, [Effect::Exit]);
                 let ending = shell.exit(WIDTH);
@@ -77,9 +78,8 @@ fn replay_exit(last: usize) {
         }
         check(&shell.screen(), &rows);
         if index == 8 {
-            shell
-                .composer
-                .expire(Instant::now() + Duration::from_secs(1));
+            at += Duration::from_secs(1);
+            shell.composer.expire(at);
             assert_eq!(shell.screen()[39], footer(CONTROL, 7));
         }
     }
@@ -193,13 +193,26 @@ fn running_turn_exits_directly() {
 }
 
 #[test]
-fn shell_panel_keeps_its_keys() {
+fn shell_panel_closes_then_asks_about_background_tasks() {
     let mut boot = Boot::default();
-    let (mut shell, _, _) = started(&mut boot, 1);
-    shell.key(Key::Down);
-    shell.key(Key::Enter);
-    let panel = shell.screen();
-    assert!(shell.key(Key::CtrlC).is_empty());
-    assert!(shell.key(Key::CtrlC).is_empty());
-    assert_eq!(shell.screen(), panel);
+    for delay in [799, 801] {
+        let (mut shell, _, _) = started(&mut boot, 1);
+        shell.key(Key::Down);
+        shell.key(Key::Enter);
+        let first = Instant::now();
+        let key = Input::Key(Key::CtrlC);
+        assert!(shell.input(key.clone(), first, WIDTH, HEIGHT).is_empty());
+        assert!(!shell.conversation.modal());
+        assert_eq!(
+            shell.composer.footer(),
+            Some("  Press Ctrl-C again to exit")
+        );
+        let second = first + Duration::from_millis(delay);
+        assert!(shell.input(key, second, WIDTH, HEIGHT).is_empty());
+        assert_eq!(shell.conversation.modal(), delay < 800);
+        if delay < 800 {
+            shell.key(Key::CtrlC);
+            assert!(!shell.conversation.modal());
+        }
+    }
 }
