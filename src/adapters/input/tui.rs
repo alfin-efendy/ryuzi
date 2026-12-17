@@ -230,7 +230,8 @@ pub struct Launched {
     pub permissions: permission::Launch,
     pub reopen: cli::Reopen,
     /// Bare `--resume` defers opening until the picker returns a selection.
-    pub opened: Option<Opened>,
+    /// An unknown ID is reported after workspace trust (tty-resume-unknown-id).
+    pub opened: Result<Option<Opened>, String>,
     pub plugin_dirs: Vec<String>,
     pub servers: Vec<(String, mcp::StdioConfig)>,
     pub strict_mcp_config: bool,
@@ -559,6 +560,10 @@ fn session<P: Profile>(
         // The environment's key is asked about once the Workspace is trusted and before the
         // settings dialog, as the comparator asks (evidence e589b20d-e9ad-4c97-970f-7129ef15f93b).
         if !matches!(decision, Some(Decision::Trust { .. })) {
+            if let Err(reason) = &launch.opened {
+                terminal::write(&format!("\x1b[H\x1b[J{reason}\r\n"))?;
+                return Ok(quit(1));
+            }
             if !mcp_checked {
                 mcp_checked = true;
                 if launch.strict_mcp_config {
@@ -725,8 +730,9 @@ fn session<P: Profile>(
     };
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
-    let picked = launch.opened.is_none();
-    let opened = match launch.opened {
+    let opened = launch.opened.expect("refusal handled after trust");
+    let picked = opened.is_none();
+    let opened = match opened {
         Some(opened) => opened,
         None => {
             let store = sessions::shell_store(&workspace);
@@ -1778,6 +1784,7 @@ impl Shell<'_> {
         }
         let mut effects = Vec::new();
         let ctrl_c = input == Input::Key(Key::CtrlC);
+        self.composer.has_session_store = self.session_data.is_some();
         for effect in self
             .composer
             .handle(input, now, view::text_width(width), height)
@@ -1799,10 +1806,12 @@ impl Shell<'_> {
             match effect {
                 Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
-                Effect::Resume(Resume::Picker(line)) if !self.can_resume() => {
+                Effect::Resume(Resume::Picker(line) | Resume::Argument { line, .. })
+                    if !self.can_resume() =>
+                {
                     self.refuse_busy(line)
                 }
-                Effect::Clear(line) | Effect::Export { line, .. }
+                Effect::Clear(line) | Effect::Export { line, .. } | Effect::Rename(line, _)
                     if self.conversation.busy()
                         || self.checking_skills()
                         || !self.queue.is_empty() =>
@@ -1810,6 +1819,11 @@ impl Shell<'_> {
                     self.refuse_busy(line)
                 }
                 Effect::Export { line, filename } => self.export(line, &filename),
+                Effect::Rename(line, name) => {
+                    let result = self.conversation.rename(&line, name);
+                    self.transcript.push(Entry::Submitted { line, result });
+                    self.scroll = 0;
+                }
                 Effect::Usage | Effect::Status => {
                     let snapshot = self.conversation.status_snapshot(
                         &self.workspace,
@@ -2010,11 +2024,13 @@ impl Shell<'_> {
         line: &str,
     ) -> io::Result<Option<Opened>> {
         let store = sessions::shell_store(&self.workspace);
-        let choice = resume::choose(
+        let choice = resume::choose_masked(
             console,
             self.boot,
             &self.workspace,
-            store.as_ref(),
+            store
+                .as_ref()
+                .map(|store| (store, self.conversation.credential_mask())),
             Some(&self.session),
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
@@ -2044,7 +2060,7 @@ impl Shell<'_> {
     ) -> io::Result<bool> {
         let picked = match &source {
             Resume::Picker(line) => self.pick_session(console, drawing, line)?,
-            Resume::Previous(_) => None,
+            Resume::Previous(_) | Resume::Argument { .. } => None,
         };
         self.resume_selected(source, picked, |shell, dialog| {
             ask_with(console, shell.boot, dialog, |rows| {
@@ -2064,20 +2080,30 @@ impl Shell<'_> {
                 Some(opened) => opened,
                 None => return Ok(false),
             },
-            Resume::Previous(id) => match sessions::open_in(
-                self.session_data.clone(),
-                &cli::Reopen::Resume(id.clone()),
-                Opener::Shell,
-                true,
-                &self.workspace,
-                None,
-            ) {
-                Ok(opened) => opened,
-                Err(why) => {
-                    self.transcript.push(Entry::Notice(why));
-                    return Ok(true);
+            Resume::Previous(id) | Resume::Argument { value: id, .. } => {
+                match sessions::try_open_in(
+                    self.session_data.clone(),
+                    &cli::Reopen::Resume(id.clone()),
+                    Opener::Shell,
+                    true,
+                    &self.workspace,
+                    None,
+                ) {
+                    Ok(opened) => opened,
+                    Err(refusal) => {
+                        let why = match refusal {
+                            sessions::Refusal::NoSuchTitle(value) => {
+                                format!("No conversation found with session title: {value}")
+                            }
+                            _ => sessions::refused(&refusal),
+                        };
+                        self.transcript
+                            .extend(why.lines().map(|row| Entry::Notice(row.into())));
+                        self.scroll = 0;
+                        return Ok(matches!(source, Resume::Previous(_)));
+                    }
                 }
-            },
+            }
         };
         // Keep the old writer until the selected journal is locked, read
         // and approved. Declining drops just the candidate's writer.
@@ -2087,7 +2113,7 @@ impl Shell<'_> {
             }
         }
         match source {
-            Resume::Picker(_) => {
+            Resume::Picker(_) | Resume::Argument { .. } => {
                 opened.recorder.mark_resumed();
                 let (policy, places, service) = shell_permissions(
                     &self.workspace,
@@ -2662,7 +2688,14 @@ impl Shell<'_> {
         // screen. Switching renderers later keeps the current transcript position.
         drawing.printed = 0;
         let mut first = picked;
+        let mut title = None;
         loop {
+            if title != self.conversation.session_title {
+                title.clone_from(&self.conversation.session_title);
+                let name = title.as_deref().unwrap_or(view::PRODUCT);
+                let safe = name.replace(char::is_control, "");
+                terminal::write(&format!("\x1b]0;✳ {safe}\x07"))?;
+            }
             let rewinding = self.conversation.rewind_open();
             let input = if let Some(prompt) = initial_prompt.take() {
                 let (width, height) = drawing.size()?;
@@ -2712,7 +2745,7 @@ impl Shell<'_> {
                                 dialog.edited(result, Instant::now());
                                 drawing.invalidate()?;
                             } else if let Effect::Resume(source) = effect {
-                                let picker = matches!(source, Resume::Picker(_));
+                                let picker = !matches!(source, Resume::Previous(_));
                                 let switched = self.resume(source, console, &mut drawing)?;
                                 drawing.shown = None;
                                 first = picker || !switched;
@@ -2752,6 +2785,7 @@ impl Shell<'_> {
                         | Effect::Mcp
                         | Effect::SkillPanel(_)
                         | Effect::Rewind
+                        | Effect::Rename(..)
                         | Effect::Export { .. }
                         | Effect::SubmitCommand(_)
                         | Effect::ReloadSkills(_)
@@ -2940,6 +2974,7 @@ impl Shell<'_> {
             draft: DraftView::new(self.composer.draft(), width)
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
+                .with_name(self.conversation.session_name.clone())
                 .with_placeholder(placeholder),
             menu: self.composer.menu(),
             notice: self

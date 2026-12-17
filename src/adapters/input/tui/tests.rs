@@ -49,6 +49,7 @@ mod panel;
 mod permission_recordings;
 mod project_mcp;
 mod question_recordings;
+mod session_recordings;
 mod shell_hooks;
 mod shortcuts;
 mod skill_panel;

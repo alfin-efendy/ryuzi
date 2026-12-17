@@ -424,7 +424,10 @@ fn set_boot_record(state: &mut Map<String, Value>, record: &BootRecord) {
 /// Replaces the file at `path` with what `write` writes. The new contents go to a file of their
 /// own in the same directory, which then takes the old file's place, so that a write that stops
 /// part way leaves the old file whole.
-fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+pub(super) fn replace(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.tmp", std::process::id()));
     let new = path.with_file_name(name);

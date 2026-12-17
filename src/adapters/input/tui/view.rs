@@ -584,6 +584,7 @@ pub struct DraftView {
     pub cursor: (usize, usize),
     /// The label of the rule above the draft while it shows a history entry.
     pub history: Option<String>,
+    pub name: Option<String>,
 }
 
 impl DraftView {
@@ -602,7 +603,27 @@ impl DraftView {
             rows,
             cursor: (row, column + 2),
             history: None,
+            name: None,
         }
+    }
+
+    pub fn with_name(mut self, name: Option<String>) -> Self {
+        self.name = name;
+        self
+    }
+
+    fn upper_rule(&self, width: usize, above: Option<&str>) -> String {
+        let label = self.history.as_deref().or(above);
+        if label.is_none() && width > 4 {
+            if let Some(name) = &self.name {
+                let name = cut(name, width - 4);
+                return format!(
+                    "{} {name} ─",
+                    rule(width.saturating_sub(wrap::cells(&name) + 3))
+                );
+            }
+        }
+        labelled_rule(width, label)
     }
 
     /// The view with `label` in the rule above it, as '─── History 1/1 ' and the rest of the
@@ -1058,8 +1079,7 @@ impl Widget for &Frame<'_> {
         put(lower, &labelled_rule(width, below.as_deref()));
         if let Some(rule_row) = top.checked_sub(1) {
             let above = (skipped_rows > 0).then(|| format!("↑ {skipped_rows} more"));
-            let label = self.draft.history.as_deref().or(above.as_deref());
-            put(rule_row, &labelled_rule(width, label));
+            put(rule_row, &self.draft.upper_rule(width, above.as_deref()));
         }
         // The open list, ending on the notice row, and its first row.
         let list = match (self.menu.as_ref(), top.checked_sub(2)) {
@@ -1410,7 +1430,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         rows.push(spinner.clone());
         rows.push(String::new());
     }
-    rows.push(labelled_rule(width, frame.draft.history.as_deref()));
+    rows.push(frame.draft.upper_rule(width, None));
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
         rows.push(match index == cursor_row {

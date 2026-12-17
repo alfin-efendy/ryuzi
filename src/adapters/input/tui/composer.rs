@@ -67,6 +67,10 @@ enum ExitKey {
 pub enum Resume {
     /// The command line that opened the Session picker.
     Picker(String),
+    Argument {
+        line: String,
+        value: String,
+    },
     /// The Session ID selected in the rewind dialog after /clear.
     Previous(String),
 }
@@ -101,6 +105,7 @@ pub enum Effect {
     SkillPanel(Vec<super::skill_panel::Skill>),
     Rewind,
     Resume(Resume),
+    Rename(String, String),
     Redraw,
     Context {
         line: String,
@@ -297,6 +302,8 @@ pub struct Composer {
     catalog: Catalog,
     /// The launch configured at least one MCP server.
     mcp_configured: bool,
+    /// Leave a typed resume target editable when there is no session store.
+    pub(super) has_session_store: bool,
     /// The Active Model's effort levels, which `/effort` draws rows for.
     effort_levels: Vec<String>,
     completed_prompt: Option<CompletedPrompt>,
@@ -777,6 +784,7 @@ impl Composer {
             | Key::WheelUp
             | Key::WheelDown
             | Key::CtrlP
+            | Key::CtrlR
             | Key::CtrlN
             | Key::CtrlA
             | Key::CtrlB
@@ -1347,6 +1355,11 @@ impl Composer {
             }
             ("rewind", _) => Effect::Rewind,
             ("resume", "") => Effect::Resume(Resume::Picker(line.clone())),
+            ("resume", value) if self.has_session_store => Effect::Resume(Resume::Argument {
+                line: line.clone(),
+                value: value.to_owned(),
+            }),
+            ("rename", name) => Effect::Rename(line.clone(), name.to_owned()),
             ("context", args) => Effect::Context {
                 line: line.clone(),
                 all: args == "all",

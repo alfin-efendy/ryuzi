@@ -120,6 +120,8 @@ pub type Save =
 pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 
 pub struct Conversation {
+    pub(super) session_name: Option<String>,
+    pub(super) session_title: Option<String>,
     chat: Chat,
     pub(super) memory: super::memory::Memory,
     effort: Effort,
@@ -3912,6 +3914,8 @@ impl Conversation {
             shell_focus: false,
             places: None,
             journal: None,
+            session_name: None,
+            session_title: None,
             attach: None,
             judgement: Default::default(),
             policy: None,
@@ -4036,6 +4040,13 @@ impl Conversation {
     /// and its transcript is returned, drawn as it was shown live with the places
     /// [`Conversation::with_actions`] gave.
     pub fn open_journal(&mut self, recorder: Recorder, reopened: &Reopened) -> Vec<Entry> {
+        self.session_name = reopened
+            .records
+            .iter()
+            .rev()
+            .find_map(journal::renamed)
+            .map(str::to_owned);
+        self.session_title = journal::title(&reopened.records).map(str::to_owned);
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|p| p.into_inner());
             // A switch still holds the old writer here. /clear installs directly
@@ -4121,6 +4132,8 @@ impl Conversation {
     }
 
     pub fn reset_session(&mut self) {
+        self.session_name = None;
+        self.session_title = None;
         if let Some((_, records)) = &mut self.mcp_startup {
             records.clear();
         }
@@ -4144,6 +4157,27 @@ impl Conversation {
             self.places = Some(places);
         }
         self.placeholder = None;
+    }
+
+    pub(super) fn rename(&mut self, line: &str, name: String) -> Vec<String> {
+        if name.is_empty() {
+            let reason = if self.chat.history().is_empty() {
+                "Couldn't generate a name: no conversation yet. Usage: /rename <name>"
+            } else {
+                "Usage: /rename <name>"
+            };
+            return vec![reason.into()];
+        }
+        let result = vec![format!("Session renamed to: {name}")];
+        if let Err(error) = self.try_record(|journal| {
+            journal.append(Record::Title(name.clone()))?;
+            journal.command(line, &result)
+        }) {
+            return vec![format!("Couldn't rename session: {error}")];
+        }
+        self.session_name = Some(name.clone());
+        self.session_title = Some(name);
+        result
     }
 
     pub fn command(&self, line: &str, result: &[String]) {

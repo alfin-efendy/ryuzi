@@ -1,0 +1,721 @@
+//! Drive the shell, picker and on-disk journals together at 120x40.
+use super::*;
+use crate::adapters::output::journal::Projects;
+use crate::application::session::Store;
+use serde_json::Value;
+use std::fs;
+
+fn project(scratch: &Scratch) -> Projects {
+    let workspace = scratch.0.join("ws");
+    fs::create_dir_all(&workspace).unwrap();
+    Projects {
+        data: scratch.0.join("profile"),
+        workspace,
+        entrypoint: Entrypoint::Shell,
+        recipient: None,
+    }
+}
+
+fn launch<'a>(
+    boot: &'a mut Boot,
+    store: &Projects,
+    id: &str,
+    provider: &Arc<Recording>,
+) -> Shell<'a> {
+    let mut chat = chat(std::slice::from_ref(provider));
+    chat.login("anthropic").unwrap();
+    let mut shell = shell(boot, talk(chat).0);
+    shell.workspace = store.workspace.clone();
+    shell.session_data = Some(store.data.clone());
+    shell.session = id.into();
+    shell.transcript = shell
+        .conversation
+        .open_launch(Recorder::new(store.create(id)), &Reopened::default());
+    shell
+}
+
+fn picker(store: &Projects, keys: &str) -> (Vec<Vec<String>>, Option<Opened>) {
+    let mut frames = Vec::new();
+    let picked = resume::choose(
+        &mut terminal::scripted(keys),
+        &Boot::default(),
+        &store.workspace,
+        Some(store),
+        Some("current"),
+        |_| None,
+        |rows, cursor| {
+            let frame = view::Frame {
+                panel: Some(rows),
+                panel_cursor: cursor,
+                ..Default::default()
+            };
+            frames.push(view::tests::drawn(&frame, 120, 40).0);
+            Ok(())
+        },
+    )
+    .unwrap();
+    (
+        frames,
+        picked.map(|s| sessions::open_selected(store, s).unwrap()),
+    )
+}
+
+#[test]
+fn argument_commands_bare_rename() {
+    let scratch = Scratch::new("bare-rename");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let provider = anthropic().shared();
+    let mut shell = launch(&mut boot, &store, "empty", &provider);
+    shell.enter("/rename");
+    assert_eq!(shell.screen()[6], "❯ /rename");
+    assert_eq!(
+        shell.screen()[7],
+        "  ⎿  Couldn't generate a name: no conversation yet. Usage: /rename <name>"
+    );
+    assert!(provider.requests().is_empty());
+    assert!(store.picker_pages().flatten().next().is_none());
+}
+
+#[test]
+fn picker_search_and_rename() {
+    let scratch = Scratch::new("picker-rename");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let provider = anthropic()
+        .turns(vec![
+            text("PICK_REPLY_A"),
+            text("PICK_REPLY_B"),
+            text("PICK_REPLY_C"),
+        ])
+        .shared();
+    launch(&mut boot, &store, "alpha", &provider).prompt("PICK_ALPHA");
+    fs::File::options()
+        .write(true)
+        .open(store.find("alpha").unwrap().location)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(10))
+        .unwrap();
+    let rule = format!("{} PICK_MANUAL ─", "─".repeat(106));
+    {
+        let mut shell = launch(&mut boot, &store, "bravo", &provider);
+        shell.prompt("PICK_BRAVO");
+        shell.enter("/rename PICK_MANUAL");
+        let rows = shell.screen();
+        assert_eq!(rows[12], "❯ /rename PICK_MANUAL");
+        assert_eq!(rows[13], "  ⎿  Session renamed to: PICK_MANUAL");
+        assert_eq!(
+            shell.conversation.session_title.as_deref(),
+            Some("PICK_MANUAL")
+        );
+        assert_eq!(rows[36], rule);
+        assert_eq!(provider.requests().len(), 2);
+    }
+    let keys = format!(
+        "\x1b[APICK_ALPHA{}\x1b[B\x12{}PICK_RENAMED\r\x1b",
+        "\x7f".repeat(12),
+        "\x7f".repeat(20)
+    );
+    let (frames, picked) = picker(&store, &keys);
+    assert!(picked.is_none());
+    assert_eq!(frames[0][32], "  ❯ PICK_MANUAL");
+    assert_eq!(frames[11][36], "  ❯ PICK_ALPHA");
+    let edit = &frames[25];
+    assert_eq!(edit[36], "  New session name");
+    assert_eq!(edit[37], "  > PICK_MANUAL");
+    assert_eq!(edit[39], "  Enter to save · Esc to cancel");
+    assert_eq!(frames.last().unwrap()[32], "  ❯ PICK_RENAMED");
+    let (frames, picked) = picker(&store, "\r");
+    assert_eq!(frames[0][32], "  ❯ PICK_RENAMED");
+    assert_eq!(frames[0][35], "    PICK_ALPHA");
+    // Reading the same journal in print mode must still omit local commands.
+    let print = Projects {
+        data: store.data.clone(),
+        workspace: store.workspace.clone(),
+        entrypoint: Entrypoint::Print,
+        recipient: None,
+    };
+    let history = print.read(&store.find("bravo").unwrap()).history;
+    assert_eq!(history.len(), 2);
+    let mut shell = launch(&mut boot, &store, "current", &provider);
+    let Some(Effect::Resume(source)) = shell.enter("/resume").pop() else {
+        panic!()
+    };
+    assert!(shell
+        .resume_selected(source, picked, |_, _| Ok(super::super::Answer::Proceed))
+        .unwrap());
+    assert_eq!(shell.screen()[36], rule);
+    assert_eq!(
+        shell.conversation.session_title.as_deref(),
+        Some("PICK_RENAMED")
+    );
+    shell.prompt("PICK_FOLLOWUP");
+    let rows = shell.screen();
+    assert_eq!(rows[15], "❯ PICK_FOLLOWUP");
+    assert_eq!(rows[17], "● PICK_REPLY_C");
+    assert_eq!(rows[36], rule);
+    let messages = format!("{:?}", provider.requests()[2].messages);
+    assert!(messages.contains("<command-args>PICK_MANUAL</command-args>"));
+    assert!(messages.contains("<local-command-stdout>Session renamed to: PICK_MANUAL"));
+    assert!(messages.contains(NO_RESPONSE));
+    let requests = provider.requests();
+    let reminder = requests[2]
+        .messages
+        .iter()
+        .find_map(|message| match message {
+            Message::UserBlocks(blocks) => blocks.iter().find_map(|block| match block {
+                Content::Text(text)
+                    if text.starts_with("<system-reminder>") && text.contains("PICK_MANUAL") =>
+                {
+                    Some(text)
+                }
+                _ => None,
+            }),
+            _ => None,
+        });
+    assert_eq!(reminder.unwrap().chars().count(), 128);
+    assert!(messages.contains("PICK_BRAVO") && messages.contains("PICK_MANUAL"));
+    assert!(!messages.contains("PICK_RENAMED") && !messages.contains("PICK_ALPHA"));
+    let path = store.find("bravo").unwrap().location;
+    let records: Vec<Value> = fs::read_to_string(&path)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let names: Vec<_> = records
+        .iter()
+        .filter_map(|row| match row["type"].as_str()? {
+            "agent-name" => Some(("agent", row["agentName"].as_str()?)),
+            "custom-title" => Some(("title", row["customTitle"].as_str()?)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("title", "PICK_MANUAL"),
+            ("agent", "PICK_MANUAL"),
+            ("title", "PICK_RENAMED")
+        ]
+    );
+    let file = path.with_extension("").join("custom-title.json");
+    let title: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert_eq!(title["customTitle"], "PICK_RENAMED");
+    assert_eq!(title["by"], "user");
+}
+
+// The shell uses the same ID and whole-title lookup as print-resume-by-title,
+// steps 4–9. A failed selection must leave the current conversation intact.
+#[test]
+fn print_resume_by_title_in_shell() {
+    let scratch = Scratch::new("argument-resume");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let provider = anthropic()
+        .turns(vec![text("Reply one."), text("Reply two.")])
+        .shared();
+    let id = "11111111-1111-4111-8111-111111111111";
+    {
+        let mut first = launch(&mut boot, &store, id, &provider);
+        first.prompt("First prompt.");
+        first.enter("/name Alpha title");
+    }
+    for value in ["Alpha", "  ALPHA title  ", id] {
+        let mut shell = launch(&mut boot, &store, "current", &provider);
+        let Some(Effect::Resume(source)) = shell.enter(&format!("/resume {value}")).pop() else {
+            panic!("missing resume effect for {value}");
+        };
+        let switched = shell
+            .resume_selected(source, None, |_, _| Ok(super::super::Answer::Proceed))
+            .unwrap();
+        if value == "Alpha" {
+            assert!(!switched);
+            assert_eq!(shell.session, "current");
+            assert!(shell
+                .screen()
+                .join("\n")
+                .contains("No conversation found with session title: Alpha"));
+        } else {
+            assert!(switched);
+            assert_eq!(shell.session, id);
+            assert_eq!(shell.screen()[6], "❯ First prompt.");
+            assert!(shell.screen()[36].ends_with(" Alpha title ─"));
+            if value == id {
+                shell.prompt("Second prompt.");
+                let messages = &provider.requests()[1].messages;
+                assert!(messages.contains(&user("First prompt.")));
+                assert!(messages.contains(&user("Second prompt.")));
+            }
+        }
+    }
+    for id in ["second", "third"] {
+        let mut writer = store.create(id);
+        writer
+            .append(&Record::Title("Shared title".into()))
+            .unwrap();
+        writer.append(&routed("Shared prompt.")).unwrap();
+    }
+    let mut current = launch(&mut boot, &store, "current", &provider);
+    let Some(Effect::Resume(source)) = current.enter("/resume Shared title").pop() else {
+        panic!()
+    };
+    assert!(!current
+        .resume_selected(source, None, |_, _| panic!("ambiguous selection"))
+        .unwrap());
+    let rows = current.screen().join("\n");
+    assert!(rows.contains("matches 2 sessions"));
+    assert!(rows.contains("second") && rows.contains("third"));
+    assert_eq!(current.session, "current");
+    assert_eq!(provider.requests().len(), 2);
+}
+
+#[test]
+fn picker_title_sources() {
+    use std::io::Write;
+    let scratch = Scratch::new("title-sources");
+    let store = project(&scratch);
+    // These are pre-existing titles from the recording with the journal CRC.
+    let mut originals = Vec::new();
+    for (id, title) in [
+        (
+            "A",
+            r#"{"type":"ai-title","sessionId":"A","aiTitle":"PICK_AI_TITLE","crc":"f569ab04"}"#,
+        ),
+        (
+            "B",
+            r#"{"type":"custom-title","sessionId":"B","customTitle":"PICK_EXPLICIT_TITLE","crc":"9a5e0b74"}"#,
+        ),
+    ] {
+        let prompt = format!("TITLE_SOURCE_{id}");
+        let mut writer = store.create(id);
+        writer.append(&Record::Message(user(&prompt))).unwrap();
+        writer
+            .append(&Record::Message(Message::Assistant(format!(
+                "{prompt}_REPLY"
+            ))))
+            .unwrap();
+        drop(writer);
+        let path = store.find(id).unwrap().location;
+        let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(file, "{title}").unwrap();
+        file.set_modified(
+            std::time::UNIX_EPOCH + Duration::from_secs(if id == "A" { 10 } else { 20 }),
+        )
+        .unwrap();
+        originals.push((fs::read(&path).unwrap(), path));
+    }
+    let keys = format!(
+        "\x1b[APICK_AI_TITLE{}PICK_EXPLICIT_TITLE\x1b\x03\x03",
+        "\x7f".repeat(16)
+    );
+    let mut frames = Vec::new();
+    let picked = resume::choose(
+        &mut terminal::scripted(&keys),
+        &Boot::default(),
+        &store.workspace,
+        Some(&store),
+        None,
+        |_| None,
+        |rows, _| {
+            frames.push(rows);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(picked.is_none());
+    assert_eq!(frames[0][7], "  ❯ PICK_EXPLICIT_TITLE");
+    assert_eq!(frames[0][10], "    PICK_AI_TITLE");
+    for (index, name) in [(14, "PICK_AI_TITLE"), (49, "PICK_EXPLICIT_TITLE")] {
+        assert_eq!(frames[index][4], format!("  ⌕ {name}"));
+        assert_eq!(frames[index][6], format!("  ❯ {name}"));
+        assert_eq!(frames[index][9], "  ↓ to navigate · Esc to clear");
+    }
+    assert_eq!(frames[50][6], "  ❯ PICK_EXPLICIT_TITLE");
+    assert_eq!(frames[50][9], "    PICK_AI_TITLE");
+    for (bytes, path) in originals {
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+}
+
+fn flags(argv: &Value) -> String {
+    let args = argv
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_str().unwrap().into())
+        .collect::<Vec<_>>();
+    cli::resume_flags(&args)
+}
+
+#[test]
+fn resume_hint_options() {
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/sessions/resume-hint-options-120x40.json"
+    ))
+    .unwrap();
+    let scratch = Scratch::new("hint-options");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let provider = anthropic().turns(vec![text("HINT_OPTION_REPLY")]).shared();
+    let mut shell = launch(&mut boot, &store, "saved", &provider);
+    shell.prompt("HINT_OPTION_INPUT");
+    assert_eq!(shell.screen()[6], "❯ HINT_OPTION_INPUT");
+    assert_eq!(shell.screen()[8], "● HINT_OPTION_REPLY");
+    assert!(store.holds("saved"));
+    for (case, command) in [
+        ("rho-perm", "ryuzi --permission-mode default --resume saved"),
+        ("rho-add-dir", "ryuzi --resume saved"),
+        ("rho-settings", "ryuzi --resume saved"),
+        ("rho-name", "ryuzi --resume saved"),
+        (
+            "rho-skip-perm",
+            "ryuzi --dangerously-skip-permissions --resume saved",
+        ),
+    ] {
+        shell.resume_flags = flags(&recording["variants"][case]["argv"]);
+        let exit = shell.exit(WIDTH);
+        assert_eq!(exit.code, 0);
+        assert_eq!(
+            exit.message,
+            ["Resume this session with:", command],
+            "{case}"
+        );
+    }
+    assert_eq!(provider.requests().len(), 1);
+}
+
+#[test]
+fn resume_hint_reopen() {
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/sessions/resume-hint-reopen-120x40.json"
+    ))
+    .unwrap();
+    let scratch = Scratch::new("hint-reopen");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let provider = anthropic()
+        .turns(vec![text("HINT_PARENT_REPLY"), text("HINT_CHILD_REPLY")])
+        .shared();
+    let id = "11111111-1111-4111-8111-111111111111";
+    let hint = format!("ryuzi --model claude-opus-5-5 --resume {id}");
+    {
+        let mut shell = launch(&mut boot, &store, id, &provider);
+        shell.resume_flags = flags(&recording["launches"][0]["argv"]);
+        shell.prompt("HINT_PARENT");
+        assert_eq!(shell.exit(WIDTH).message[1], hint);
+    }
+    let path = store.find(id).unwrap().location;
+    let prefix = fs::read(&path).unwrap();
+    let opened = sessions::open_in(
+        Some(store.data.clone()),
+        &cli::Reopen::Resume(id.into()),
+        Opener::Shell,
+        true,
+        &store.workspace,
+        None,
+    )
+    .unwrap();
+    let mut shell = launch(&mut boot, &store, "unused", &provider);
+    shell.session = opened.id;
+    shell.resume_flags = flags(&recording["launches"][2]["argv"]);
+    shell.transcript = shell
+        .conversation
+        .open_launch(opened.recorder, &opened.reopened);
+    assert_eq!(shell.screen()[6], "❯ HINT_PARENT");
+    assert_eq!(shell.screen()[8], "● HINT_PARENT_REPLY");
+    shell.prompt("HINT_CHILD");
+    let rows = shell.screen();
+    assert_eq!(rows[12], "❯ HINT_CHILD");
+    assert_eq!(rows[14], "● HINT_CHILD_REPLY");
+    assert_eq!(shell.exit(WIDTH).message[1], hint);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[1].messages.contains(&user("HINT_PARENT")));
+    assert!(requests[1].messages.contains(&user("HINT_CHILD")));
+    let after = fs::read(path).unwrap();
+    assert!(after.starts_with(&prefix) && after.len() > prefix.len());
+    assert_eq!(store.list().len(), 1);
+}
+
+#[test]
+fn tty_resume_unknown_id() {
+    let scratch = Scratch::new("unknown-id");
+    let store = project(&scratch);
+    let id = "11111111-1111-4111-8111-111111111111";
+    let Err(reason) = sessions::open_in(
+        Some(store.data.clone()),
+        &cli::Reopen::Resume(id.into()),
+        Opener::Shell,
+        true,
+        &store.workspace,
+        None,
+    ) else {
+        panic!("opened an unknown ID")
+    };
+    assert_eq!(
+        reason,
+        format!("No conversation found with session ID: {id}")
+    );
+    assert!(!store.data.join("projects").exists());
+}
+
+#[test]
+fn session_start_resume_and_clear() {
+    use crate::adapters::output::hooks::Commands;
+    let scratch = Scratch::new("start-resume-clear");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let id = "11111111-1111-4111-8111-111111111111";
+    let provider = anthropic()
+        .turns(vec![
+            text("LAUNCH1_DONE"),
+            text("LAUNCH2_DONE"),
+            text("LAUNCH3_DONE"),
+        ])
+        .shared();
+    let hooks = || {
+        let settings = serde_json::json!({"hooks":{"SessionStart":[{"hooks":[{
+            "type":"command", "command":"cat >> events; echo START_FIVE"
+        }]}]}});
+        ToolHooks::new(
+            Commands::shell_from_settings(&settings),
+            store.data.clone(),
+            store.workspace.clone(),
+            id,
+        )
+    };
+    let open = |boot, opened: Opened| {
+        let (mut shell, _) = tool_shell_with(
+            boot,
+            provider.clone(),
+            Policy::default(),
+            None,
+            read_places(),
+            vec![],
+            true,
+        );
+        shell.workspace = store.workspace.clone();
+        shell.session_data = Some(store.data.clone());
+        shell.session = opened.id;
+        shell.conversation.hooks = Some(hooks());
+        shell.transcript = shell
+            .conversation
+            .open_launch(opened.recorder, &opened.reopened);
+        shell
+    };
+    let mut first = open(
+        &mut boot,
+        Opened {
+            id: id.into(),
+            recorder: Recorder::new(store.create(id)),
+            reopened: Reopened::default(),
+        },
+    );
+    first.prompt("First prompt.");
+    assert_eq!(first.screen()[8], "● LAUNCH1_DONE");
+    drop(first);
+    let mut second_boot = Boot::default();
+    let opened = sessions::open_selected(&store, store.find(id).unwrap()).unwrap();
+    let mut resumed = open(&mut second_boot, opened);
+    assert_eq!(resumed.screen()[6], "❯ First prompt.");
+    assert_eq!(resumed.screen()[8], "● LAUNCH1_DONE");
+    resumed.prompt("Second prompt.");
+    assert_eq!(resumed.screen()[14], "● LAUNCH2_DONE");
+    let Some(Effect::Clear(line)) = resumed.enter("/clear").pop() else {
+        panic!()
+    };
+    assert!(resumed.clear(line));
+    assert_ne!(resumed.session, id);
+    assert_eq!(resumed.screen()[6], "❯ /clear");
+    resumed.prompt("Third prompt.");
+    assert_eq!(resumed.screen()[10], "● LAUNCH3_DONE");
+    let events: Vec<Value> = fs::read_to_string(store.workspace.join("events"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    // Unlike the recording, only an in-shell /resume fires the resume hook.
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["source"], "startup");
+    assert_eq!(events[0]["session_id"], id);
+    assert_eq!(events[1]["source"], "clear");
+    assert_eq!(events[1]["session_id"], resumed.session);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[1].messages.contains(&user("First prompt.")));
+    assert!(!requests[2].messages.contains(&user("First prompt.")));
+    assert_eq!(store.list().len(), 2);
+}
+
+const SESSION_ID: &str = "11111111-1111-4111-8111-111111111111";
+
+fn footer(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Plan => PLAN_FOOTER,
+        Mode::AcceptEdits => ACCEPT_EDITS_FOOTER,
+        Mode::Default => DEFAULT_FOOTER,
+        _ => panic!("unmeasured footer {mode:?}"),
+    }
+}
+
+fn reopen_mode<'a>(
+    boot: &'a mut Boot,
+    store: &Projects,
+    reopen: cli::Reopen,
+    setting: Mode,
+    replies: Vec<Vec<Content>>,
+) -> (Shell<'a>, ToolRecord) {
+    let opened = sessions::open_in(
+        Some(store.data.clone()),
+        &reopen,
+        Opener::Shell,
+        true,
+        &store.workspace,
+        None,
+    )
+    .unwrap();
+    let settings = permission::SourceSettings {
+        default_mode: Some(Some(setting)),
+        ..Default::default()
+    };
+    let launch = permission::Launch::default();
+    let policy = shell_policy(
+        &launch,
+        &[(Source::User, &settings)],
+        opened.reopened.saved_mode,
+        ModeOpening::Launch(Opener::Shell, &reopen),
+    );
+    let (mut shell, record) = tool_shell(boot, replies, policy, None);
+    shell.session = opened.id;
+    shell.transcript = shell
+        .conversation
+        .open_launch(opened.recorder, &opened.reopened);
+    (shell, record)
+}
+
+#[test]
+fn resume_permission_mode() {
+    use Mode::{AcceptEdits, Default, DontAsk, Plan};
+    let recording: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/sessions/resume-permission-mode-120x40.json"
+    ))
+    .unwrap();
+    for (index, start, setting, expected) in [
+        (0, Default, Default, Plan),
+        (2, Default, Default, AcceptEdits),
+        (4, AcceptEdits, Default, Default),
+        (6, AcceptEdits, Plan, AcceptEdits),
+        (8, Plan, AcceptEdits, Plan),
+        (14, AcceptEdits, DontAsk, AcceptEdits),
+    ] {
+        let scratch = Scratch::new("mode-recording");
+        let store = project(&scratch);
+        let mut boot = Boot::default();
+        let first = &recording["launches"][index];
+        let second = &recording["launches"][index + 1];
+        let steps = first["steps"].as_array().unwrap();
+        let p1 = steps.iter().find(|step| step["label"] == "p1").unwrap();
+        let p2 = &second["steps"][1];
+        let mut policy = Policy::default();
+        policy.mode = start;
+        let (mut shell, _) = tool_shell(
+            &mut boot,
+            vec![text(p1["input"]["waitFor"].as_str().unwrap())],
+            policy,
+            None,
+        );
+        shell.transcript = shell.conversation.open_launch(
+            Recorder::new(store.create(SESSION_ID)),
+            &Reopened::default(),
+        );
+        for step in steps {
+            if step["input"]["keys"][0] == "Shift+Tab" {
+                shell.key(Key::BackTab);
+            } else if step["label"] == "p1" {
+                shell.prompt(step["input"]["text"].as_str().unwrap());
+            }
+        }
+        assert_eq!(shell.screen()[39], footer(expected), "{index}");
+        drop(shell);
+        let saved = store.find(SESSION_ID).unwrap();
+        assert_eq!(
+            store.read(&saved).saved_mode,
+            Some(SavedMode::PromptOrKey(expected))
+        );
+        let source = if second["argv"][2] == "--continue" {
+            cli::Reopen::Continue
+        } else {
+            cli::Reopen::Resume(SESSION_ID.into())
+        };
+        let (mut resumed, record) = reopen_mode(
+            &mut boot,
+            &store,
+            source,
+            setting,
+            vec![text(p2["input"]["waitFor"].as_str().unwrap())],
+        );
+        assert_eq!(resumed.screen()[39], footer(expected));
+        assert_eq!(resumed.screen()[8], p1["rows"]["8"]);
+        resumed.prompt(p2["input"]["text"].as_str().unwrap());
+        assert_eq!(resumed.screen()[14], p2["rows"]["14"]);
+        assert_eq!(record.provider.requests().len(), 1);
+        let journal = fs::read_to_string(saved.location).unwrap();
+        let last = journal
+            .lines()
+            .rev()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .find(|row| row["type"] == "user")
+            .unwrap();
+        assert_eq!(last["permissionMode"], expected.name());
+    }
+}
+
+#[test]
+fn resume_permission_mode_picker() {
+    let scratch = Scratch::new("mode-picker-dontask");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let mut plan = Policy::default();
+    plan.mode = Mode::Plan;
+    let (mut first, _) = tool_shell(&mut boot, vec![text("QUEBEC_WORD_ONE")], plan, None);
+    first.transcript = first.conversation.open_launch(
+        Recorder::new(store.create(SESSION_ID)),
+        &Reopened::default(),
+    );
+    first.prompt("alpha one");
+    drop(first);
+
+    let mut policy = Policy::default();
+    policy.mode = Mode::DontAsk;
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![text("ROMEO_WORD_TWO"), text("SIERRA_WORD_THREE")],
+        policy,
+        None,
+    );
+    shell.workspace = store.workspace.clone();
+    shell.permissions.mode = Some(Mode::DontAsk);
+    shell.session = "current".into();
+    shell.transcript = shell
+        .conversation
+        .open_launch(Recorder::new(store.create("current")), &Reopened::default());
+    shell.prompt("own one");
+    assert_eq!(shell.conversation.mode(), Mode::DontAsk);
+    let Some(Effect::Resume(source)) = shell.enter("/resume").pop() else {
+        panic!()
+    };
+    let (frames, picked) = picker(&store, "\x1b[B\r");
+    assert_eq!(frames[0][35], "  ❯ alpha one");
+    assert_eq!(frames[1][35], frames[0][35]);
+    assert!(shell
+        .resume_selected(source, picked, |_, _| Ok(super::super::Answer::Proceed))
+        .unwrap());
+    assert_eq!(shell.screen()[8], "● QUEBEC_WORD_ONE");
+    assert_eq!(shell.screen()[39], PLAN_FOOTER);
+    shell.prompt("after one");
+    assert_eq!(shell.screen()[14], "● SIERRA_WORD_THREE");
+    assert_eq!(shell.screen()[39], PLAN_FOOTER);
+    let messages = &record.provider.requests()[1].messages;
+    assert!(messages.contains(&user("alpha one")));
+    assert!(!messages.contains(&user("own one")));
+}

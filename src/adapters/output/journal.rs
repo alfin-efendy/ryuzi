@@ -190,6 +190,21 @@ pub struct Projects {
 }
 
 impl Projects {
+    /// Keep the journal's recipient binding. Editing the picker label does
+    /// not transfer this conversation to the account viewing the list.
+    pub fn rename(&self, saved: &Saved, name: &str) -> Result<(), String> {
+        let (mut writer, _) = Writer::open(
+            saved.location.clone(),
+            &self.workspace,
+            self.entrypoint,
+        )
+        .map_err(|error| match error {
+            OpenError::InUse(pid) => format!("Session is open in another Ryuzi process ({pid})."),
+            OpenError::Io(error) => error.to_string(),
+        })?;
+        writer.append(&Record::Title(name.to_owned()))
+    }
+
     /// Read the selected path without taking a writer lock. A failed read
     /// must not look like a successfully opened empty Session.
     pub fn preview(&self, saved: &Saved) -> io::Result<Reopened> {
@@ -237,6 +252,7 @@ fn picker_choice(mut saved: Saved, workspace: Option<&Path>) -> Option<Choice> {
     let mut project = None;
     let mut branch = None;
     let mut title = None;
+    let mut ai_title = None;
     let mut prompt = None;
     for offset in [0, saved.bytes.saturating_sub(WINDOW)] {
         if offset > 0 {
@@ -283,6 +299,8 @@ fn picker_choice(mut saved: Saved, workspace: Option<&Path>) -> Option<Choice> {
             }
             match row.get("type").and_then(Value::as_str) {
                 Some("title") => title = Some(row.get("title")?.as_str()?.to_owned()),
+                Some("custom-title") => title = Some(row.get("customTitle")?.as_str()?.to_owned()),
+                Some("ai-title") => ai_title = Some(row.get("aiTitle")?.as_str()?.to_owned()),
                 Some("user") => {
                     if let Some(line) = row
                         .get("commandLine")
@@ -314,7 +332,10 @@ fn picker_choice(mut saved: Saved, workspace: Option<&Path>) -> Option<Choice> {
     }
     Some(Choice {
         saved,
-        name: title.or(prompt).filter(|name| !name.trim().is_empty())?,
+        name: title
+            .or(ai_title)
+            .or(prompt)
+            .filter(|name| !name.trim().is_empty())?,
         branch: branch.unwrap_or_else(|| "HEAD".into()),
         other_project: project.filter(|_| workspace.is_none()),
     })
@@ -411,7 +432,8 @@ impl Store for Projects {
         let journal = saved.location.clone();
         match Writer::open(journal, &self.workspace, self.entrypoint) {
             Ok((mut writer, records)) => {
-                let mut reopened = journal::reopen(records);
+                let mut reopened =
+                    journal::reopen_with_renames(records, self.entrypoint == Entrypoint::Shell);
                 reopened.saved_mode = writer.saved_mode;
                 reopened.recipient = writer.recipient.take();
                 reopened.id = Some(saved.id.clone());
@@ -429,7 +451,8 @@ impl Store for Projects {
     fn read(&self, saved: &Saved) -> Reopened {
         let bytes = fs::read(&saved.location).unwrap_or_default();
         let decoded = decode_records(&bytes, &saved.id, &self.workspace, |_| {});
-        let mut reopened = journal::reopen(decoded.records);
+        let mut reopened =
+            journal::reopen_with_renames(decoded.records, self.entrypoint == Entrypoint::Shell);
         reopened.saved_mode = decoded.mode;
         reopened.recipient = decoded.recipient;
         reopened.id = Some(saved.id.clone());
@@ -863,6 +886,9 @@ impl Writer {
                     ),
                 ],
             ),
+            Record::Title(title) if self.entrypoint == Entrypoint::Shell => {
+                ("custom-title", vec![("customTitle", json!(title))])
+            }
             Record::Title(title) => ("title", vec![("title", json!(title))]),
             Record::TurnError { text, status, kind } => (
                 "turn-error",
@@ -1166,6 +1192,22 @@ impl Writer {
         let prompt =
             self.entrypoint == Entrypoint::Shell && matches!(record, Record::Prompt { .. });
         let checkpoint = self.entrypoint == Entrypoint::Shell && checkpoint;
+        if self.entrypoint == Entrypoint::Shell {
+            if let Some(name) = journal::renamed(record) {
+                metadata(
+                    &mut bytes,
+                    json!({"type":"agent-name","agentName":name,"sessionId":self.session}),
+                );
+            }
+            if let Record::Title(name) = record {
+                let dir = self.journal.with_extension("");
+                fs::create_dir_all(&dir)?;
+                let title = json!({"customTitle":name,"by":"user","at":process::iso_time(process::now_ms())});
+                super::profile::replace(&dir.join("custom-title.json"), |file| {
+                    write!(file, "{title}")
+                })?;
+            }
+        }
         let mut snapshot = None;
         if prompt || checkpoint {
             let value = self.backups.snapshot(&self.cwd, &uuid);
@@ -2034,6 +2076,7 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
             _ => return None,
         },
         "title" => Record::Title(record.get("title")?.as_str()?.to_owned()),
+        "custom-title" => Record::Title(record.get("customTitle")?.as_str()?.to_owned()),
         "turn-error" => Record::TurnError {
             text: record.get("text")?.as_str()?.to_owned(),
             status: record
