@@ -7582,6 +7582,10 @@ impl PanelHost<'_> {
 }
 
 impl View for PanelHost<'_> {
+    fn mcp_server(&self, name: &str) -> Option<permission::McpServer<'static>> {
+        self.view().mcp_server(name)
+    }
+
     fn rules(&self, kind: permission::Kind) -> Vec<(Rule, permission::Source)> {
         self.view().rules(kind)
     }

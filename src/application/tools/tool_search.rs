@@ -141,14 +141,10 @@ impl Judgement {
         }
         let mut pool = TOOLS
             .into_iter()
-            .filter(|t| deferred(t.name) && !self.disabled_for(t.name, model))
+            .filter(|t| deferred(t.name) && !self.disabled_for(t.name, model, None))
             .collect::<Vec<_>>();
         pool.sort_by_key(|t| t.name);
-        pool.extend(
-            self.mcp_tools
-                .iter()
-                .filter(|t| !self.disabled_for(t.name, model)),
-        );
+        pool.extend(self.enabled_mcp(model));
         pool
     }
 

@@ -2390,6 +2390,52 @@ fn assert_allow_receipt(user: SourceSettings, warning: Option<&str>) {
 }
 
 #[test]
+fn mcp_allow_rejects_all_servers() {
+    for text in ["mcp__*", "mcp__*__*"] {
+        let mut boot = Boot::default();
+        let (mut shell, _, log) = panel_shell(&mut boot, Vec::new(), seeded(), Vec::new(), None);
+        shell.enter("/permissions");
+        shell.key(Key::Down);
+        shell.key(Key::Enter);
+        typed(&mut shell, text);
+        shell.key(Key::Enter);
+        let screen = shell.screen().join("\n");
+        assert!(screen.contains("✘ Malformed Tool(content) rule."));
+        assert!(log.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn mcp_allow_warns_about_server_rules() {
+    for (deny, ask, warning) in [
+        ("mcp__peer", "mcp__*", "Blocked by \"mcp__peer\" deny rule"),
+        (
+            "mcp__peer_x",
+            "mcp__peer__*",
+            "Shadowed by \"mcp__peer__*\" ask rule",
+        ),
+    ] {
+        let user = SourceSettings {
+            deny: vec![rule(deny)],
+            ask: vec![rule(ask)],
+            ..SourceSettings::default()
+        };
+        let mut boot = Boot::default();
+        let rules = (Launch::default(), vec![(Source::User, user)]);
+        let (mut shell, _, _) = panel_shell(&mut boot, Vec::new(), rules, Vec::new(), None);
+        shell.enter("/permissions");
+        shell.key(Key::Down);
+        shell.key(Key::Enter);
+        typed(&mut shell, "mcp__peer__echo");
+        shell.key(Key::Enter);
+        shell.key(Key::Enter);
+        shell.key(Key::Esc);
+        let screen = shell.screen().join("\n");
+        assert!(screen.contains(warning), "{screen}");
+    }
+}
+
+#[test]
 fn allow_receipt_blocked_by_bare_deny() {
     let user = SourceSettings {
         deny: vec![rule("Bash")],

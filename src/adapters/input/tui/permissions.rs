@@ -12,12 +12,15 @@ use super::view::{shown_workspace, PRODUCT};
 use super::wrap;
 use crate::application::policy::{Editor, NotSaved};
 use crate::application::tools::{Folder, TOOLS};
-use crate::domain::permission::{Kind, Rule, Source};
+use crate::domain::permission::{Kind, McpServer, Rule, Source};
 
 /// The Session as the panel reads it.
 pub trait View {
     /// The `kind` rules in effect, each with its source.
     fn rules(&self, kind: Kind) -> Vec<(Rule, Source)>;
+    fn mcp_server(&self, _name: &str) -> Option<McpServer<'static>> {
+        None
+    }
     /// The working directories, the project root first.
     fn working(&self) -> Vec<PathBuf>;
     /// What a typed path names.
@@ -44,6 +47,10 @@ pub trait Host: View {
 }
 
 impl View for Editor {
+    fn mcp_server(&self, name: &str) -> Option<McpServer<'static>> {
+        Editor::mcp_server(self, name)
+    }
+
     fn rules(&self, kind: Kind) -> Vec<(Rule, Source)> {
         Editor::rules(self, kind)
     }
@@ -726,7 +733,7 @@ fn validated(input: &str, kind: Kind) -> Result<Rule, String> {
             ));
         }
     }
-    let Some(rule) = Rule::parse(text) else {
+    let Some(rule) = Rule::parse(text).filter(|rule| rule.valid_for(kind)) else {
         return Err(
             "Malformed Tool(content) rule. Rules take the form Tool or Tool(content) and \
                     must end at the closing \")\"; parentheses inside the content are literal"
@@ -787,17 +794,25 @@ fn rule_warning(
     rule: &Rule,
     destination: Source,
 ) -> Option<[String; 3]> {
-    if kind != Kind::Allow || rule.content.is_none() {
+    if kind != Kind::Allow {
         return None;
     }
+    let server = match rule.tool.strip_prefix("mcp__") {
+        Some(named) => match named.strip_suffix("__*") {
+            Some(server) => Some(McpServer::Unique(server)),
+            None => host.mcp_server(&rule.tool),
+        },
+        None if rule.content.is_none() => return None,
+        None => None,
+    };
     for (kind, effect, reason) in [
         (Kind::Deny, "blocked", "Blocked"),
         (Kind::Ask, "shadowed", "Shadowed"),
     ] {
-        let Some((_, source)) = host
+        let Some((other, source)) = host
             .rules(kind)
             .into_iter()
-            .find(|(other, _)| other.tool == rule.tool && other.content.is_none())
+            .find(|(other, _)| other.covers(&rule.tool, server, kind))
         else {
             continue;
         };
@@ -805,7 +820,7 @@ fn rule_warning(
             Source::User | Source::Project | Source::Local => source_name(source),
             Source::CliArg | Source::Session => return None,
         };
-        let conflict = format!("\"{}\" {} rule", rule.tool, kind.name());
+        let conflict = format!("\"{}\" {} rule", other.tool, kind.name());
         let to = source_name(destination);
         return Some([
             format!("⚠ Warning: {} is {effect}", rule.text()),

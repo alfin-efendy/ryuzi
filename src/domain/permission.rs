@@ -471,6 +471,14 @@ impl Places {
     }
 }
 
+/// The server name in the advertised tool name. Distinct configured names
+/// can have the same spelling after normalization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpServer<'a> {
+    Unique(&'a str),
+    Ambiguous(&'a str),
+}
+
 /// A call as the policy judges it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Call<'a> {
@@ -494,7 +502,10 @@ pub enum Call<'a> {
     ToolSearch,
     /// A stop of a background command the Session holds.
     TaskStop,
-    Mcp(&'a str),
+    Mcp {
+        name: &'a str,
+        server: McpServer<'a>,
+    },
 }
 
 /// The decision for one call.
@@ -794,10 +805,10 @@ impl Policy {
     }
 
     /// Whether a deny rule without content removes `tool` from the tools offered.
-    pub fn disables(&self, tool: &str) -> bool {
+    pub fn disables(&self, tool: &str, server: Option<McpServer<'_>>) -> bool {
         self.deny
             .iter()
-            .any(|(rule, _)| covers(rule, tool, Kind::Deny))
+            .any(|(rule, _)| rule.covers(tool, server, Kind::Deny))
     }
 
     /// Match the listed name literally, including a plugin's namespace.
@@ -886,12 +897,12 @@ impl Policy {
                 })
             }
             Call::WebFetch(host) => self.decide_web_fetch(host),
-            Call::Mcp(name) => {
+            Call::Mcp { name, server } => {
                 // Whole-tool denials already remove the tool via disables().
                 let covered = |kind| {
                     self.rules(kind)
                         .iter()
-                        .find(|(rule, _)| covers(rule, name, kind))
+                        .find(|(rule, _)| rule.covers(name, Some(server), kind))
                 };
                 if covered(Kind::Ask).is_none() {
                     if let Some((_, source)) = covered(Kind::Allow) {
@@ -1543,44 +1554,58 @@ fn find(list: &[(Rule, Source)], tools: &[&str], matches: impl Fn(&str) -> bool)
         .map(|(_, source)| *source)
 }
 
-/// Whether `rule`, standing in a `kind` list, covers the whole tool `name`: a rule without
-/// content that names it, or that names the tool server it belongs to.
-///
-/// A deny or ask rule `mcp__<server>` or `mcp__<server>__*` covers every name that continues
-/// `mcp__<server>__`, and `mcp__*` or `mcp__*__*` every tool-server tool. An allow rule never
-/// covers every server, and it covers a server's tool only where the name reads in one way:
-/// the comparator grants by the server a tool belongs to, which a name alone does not tell
-/// when the server's part holds `__` or ends with `_`, or the tool's part holds `__` or starts
-/// with `_`. Such a tool takes its exact name, or the `__*` form of its server.
-fn covers(rule: &Rule, name: &str, kind: Kind) -> bool {
-    if rule.content.is_some() {
-        return false;
+impl Rule {
+    /// A rule for every server is only meaningful as a deny or ask rule.
+    pub fn valid_for(&self, kind: Kind) -> bool {
+        kind != Kind::Allow || !matches!(self.tool.as_str(), "mcp__*" | "mcp__*__*")
     }
-    if rule.tool == name {
-        return true;
+
+    /// Exact tool names take precedence. Only a deny or ask may fall back to a
+    /// prefix when comparing rules for a tool absent from the inventory.
+    pub fn covers(&self, name: &str, server: Option<McpServer<'_>>, kind: Kind) -> bool {
+        if self.content.is_some() || !self.valid_for(kind) {
+            return false;
+        }
+        let Some(rest) = name.strip_prefix("mcp__") else {
+            return self.tool == name;
+        };
+        if kind == Kind::Allow && server.is_none() {
+            return false;
+        }
+        if self.tool == name {
+            return true;
+        }
+        let Some(named) = self.tool.strip_prefix("mcp__") else {
+            return false;
+        };
+        let (named, bare) = match named.strip_suffix("__*") {
+            Some(server) => (server, false),
+            None => (named, true),
+        };
+        if named == "*" {
+            return true;
+        }
+        // A bare allow rule whose name holds `__` is one tool's exact name. Read as a server
+        // too, it would allow every tool of a server called like that tool: such a server
+        // takes the `__*` form.
+        if named.is_empty() || (kind == Kind::Allow && bare && named.contains("__")) {
+            return false;
+        }
+        // An allow goes by the server the tool belongs to and by nothing else. A deny or an
+        // ask also covers every name that continues `mcp__<server>__`, as the comparator's
+        // do (measurement server-rules, case n-deny-short): the broad reading is the safe one.
+        match (kind, server) {
+            (Kind::Allow, Some(McpServer::Unique(owner))) => named == owner,
+            (Kind::Allow, _) => false,
+            (_, owner) => {
+                matches!(owner, Some(McpServer::Unique(o) | McpServer::Ambiguous(o)) if o == named)
+                    || rest == named
+                    || rest
+                        .strip_prefix(named)
+                        .is_some_and(|s| s.starts_with("__"))
+            }
+        }
     }
-    let (Some(named), true) = (rule.tool.strip_prefix("mcp__"), name.starts_with("mcp__")) else {
-        return false;
-    };
-    if matches!(named, "*" | "*__*") {
-        return kind != Kind::Allow;
-    }
-    let (server, bare) = match named.strip_suffix("__*") {
-        Some(server) => (server, false),
-        None => (named, true),
-    };
-    let Some(tool) = name["mcp__".len()..]
-        .strip_prefix(server)
-        .and_then(|rest| rest.strip_prefix("__"))
-        .filter(|_| !server.is_empty())
-    else {
-        return false;
-    };
-    kind != Kind::Allow
-        || (!tool.is_empty()
-            && !tool.contains("__")
-            && !tool.starts_with('_')
-            && !(bare && (server.contains("__") || server.ends_with('_'))))
 }
 
 /// The first rule in `list` that governs a change by `tool` to the file at `path`: a rule of one
@@ -7080,13 +7105,13 @@ mod tests {
             ..Launch::default()
         };
         let policy = policy(launch, &[], true);
-        assert!(policy.disables("Bash"));
-        assert!(!policy.disables("Write"));
+        assert!(policy.disables("Bash", None));
+        assert!(!policy.disables("Write", None));
         let launch = Launch {
             deny: vec![rule("Bash(mkdir *)")],
             ..Launch::default()
         };
-        assert!(!Policy::new(&launch, &[], true).disables("Bash"));
+        assert!(!Policy::new(&launch, &[], true).disables("Bash", None));
     }
 
     #[test]
@@ -7123,8 +7148,15 @@ mod tests {
         );
     }
 
+    fn mcp_call<'a>(name: &'a str, server: &'a str) -> Call<'a> {
+        Call::Mcp {
+            name,
+            server: McpServer::Unique(server),
+        }
+    }
+
     /// The decision for the tool-server tool `name` in `mode` under `rules` of the user settings.
-    fn mcp(rules: &[(Kind, &str)], mode: Mode, name: &str) -> Decision {
+    fn mcp(rules: &[(Kind, &str)], mode: Mode, name: &str, server: &str) -> Decision {
         let mut policy = Policy {
             mode,
             ..Policy::default()
@@ -7132,7 +7164,7 @@ mod tests {
         for (kind, text) in rules {
             policy.add(*kind, rule(text), Source::User);
         }
-        policy.decide(Call::Mcp(name), &places())
+        policy.decide(mcp_call(name, server), &places())
     }
 
     #[test]
@@ -7148,13 +7180,14 @@ mod tests {
                 (policy(Launch::default(), &user, true), Source::User),
             ] {
                 assert_eq!(
-                    policy.decide(Call::Mcp("mcp__peer__echo"), &places()),
+                    policy.decide(mcp_call("mcp__peer__echo", "peer"), &places()),
                     Decision::Allow(Grant::Rule(source)),
                     "{text}"
                 );
-                for other in ["mcp__peer2__echo", "mcp__other__echo"] {
+                for server in ["peer2", "other"] {
+                    let other = format!("mcp__{server}__echo");
                     assert_eq!(
-                        policy.decide(Call::Mcp(other), &places()),
+                        policy.decide(mcp_call(&other, server), &places()),
                         Decision::Ask(Ask::Mcp),
                         "{text} {other}"
                     );
@@ -7163,34 +7196,85 @@ mod tests {
         }
     }
 
-    /// A name that reads as more than one server's tool takes its exact name or the `__*` form
-    /// of its server; a rule for every server allows nothing.
     #[test]
-    fn an_allow_rule_for_a_tool_server_needs_a_name_with_one_reading() {
-        for (allow, name, granted) in [
-            ("mcp__peer", "mcp__peer__x__echo", false),
-            ("mcp__peer", "mcp__peer___lead", false),
-            ("mcp__peer__*", "mcp__peer__x__echo", false),
-            ("mcp__peer__*", "mcp__peer___lead", false),
-            ("mcp__peer__x__echo", "mcp__peer__x__echo", true),
-            ("mcp__peer__x__*", "mcp__peer__x__echo", true),
-            ("mcp__peer__x__*", "mcp__peer__x__y__z", false),
-            ("mcp__peer__x", "mcp__peer__x__echo", false),
-            ("mcp__peer_", "mcp__peer___echo", false),
-            ("mcp__peer___*", "mcp__peer___echo", true),
-            ("mcp__peer__", "mcp__peer__echo", false),
-            ("mcp__", "mcp____echo", false),
-            ("mcp__*", "mcp__peer__echo", false),
-            ("mcp__*__*", "mcp__peer__echo", false),
-            ("mcp__peer__echo", "mcp__peer__echo", true),
-            ("mcp__peer__echo", "mcp__peer__approve", false),
+    fn mcp_rules_follow_the_owner() {
+        for (owner, tool, other) in [
+            ("a", "_c", "a_"),
+            ("a", "b__c", "a__b"),
+            ("a__b", "c", "a"),
+            ("a_", "c", "a"),
+            ("peer", "Bash", "peer_x"),
+            ("peer_x", "Bash", "peer"),
+        ] {
+            let name = format!("mcp__{owner}__{tool}");
+            for suffix in ["__*", ""] {
+                let wrong = format!("mcp__{other}{suffix}");
+                let right = format!("mcp__{owner}{suffix}");
+                let decide = |rules: &[(Kind, &str)]| mcp(rules, Mode::Default, &name, owner);
+                assert_eq!(
+                    decide(&[(Kind::Allow, &wrong), (Kind::Allow, "Bash")]),
+                    Decision::Ask(Ask::Mcp),
+                    "{wrong} for {owner} / {tool}"
+                );
+                // A deny or an ask for `other` also covers a name that continues it. A bare
+                // allow rule for a server whose name holds `__` grants nothing.
+                let by_name = name.starts_with(&format!("mcp__{other}__"));
+                let granted = match (by_name, suffix.is_empty() && owner.contains("__")) {
+                    (true, _) => Decision::Ask(Ask::Rule),
+                    (false, true) => Decision::Ask(Ask::Mcp),
+                    (false, false) => Decision::Allow(Grant::Rule(Source::User)),
+                };
+                assert_eq!(
+                    decide(&[(Kind::Ask, &wrong), (Kind::Allow, &right)]),
+                    granted,
+                    "{right} for {owner} / {tool}"
+                );
+                assert_eq!(
+                    decide(&[(Kind::Ask, &right), (Kind::Allow, &name)]),
+                    Decision::Ask(Ask::Rule)
+                );
+                let mut policy = Policy::default();
+                policy.add(Kind::Deny, rule(&wrong), Source::User);
+                let server = Some(McpServer::Unique(owner));
+                assert_eq!(policy.disables(&name, server), by_name, "{wrong} {name}");
+                policy.add(Kind::Deny, rule(&right), Source::User);
+                assert!(policy.disables(&name, server));
+            }
+        }
+        let mut policy = Policy::default();
+        policy.add(Kind::Deny, rule("mcp__Bash"), Source::User);
+        assert!(!policy.disables("Bash", None));
+    }
+
+    #[test]
+    fn mcp_allow_matches_exact_tools_and_servers_with_underscores() {
+        for (allow, server, name, granted) in [
+            ("mcp__peer", "peer", "mcp__peer__x__echo", true),
+            ("mcp__peer", "peer", "mcp__peer___lead", true),
+            ("mcp__peer__*", "peer__x", "mcp__peer__x__echo", false),
+            ("mcp__peer__*", "peer_", "mcp__peer___lead", false),
+            ("mcp__a__b__c", "a", "mcp__a__b__c", true),
+            ("mcp__a__b__c", "a__b", "mcp__a__b__c", true),
+            ("mcp__peer__x__*", "peer__x", "mcp__peer__x__echo", true),
+            ("mcp__peer__x__*", "peer__x", "mcp__peer__x__y__z", true),
+            ("mcp__peer__x", "peer__x", "mcp__peer__x__echo", false),
+            ("mcp__peer__run", "peer__run", "mcp__peer__run__x", false),
+            ("mcp__peer__run__*", "peer__run", "mcp__peer__run__x", true),
+            ("mcp__peer_", "peer_", "mcp__peer___echo", true),
+            ("mcp__peer___*", "peer_", "mcp__peer___echo", true),
+            ("mcp__peer__", "peer", "mcp__peer__echo", false),
+            ("mcp__", "", "mcp____echo", false),
+            ("mcp__*", "peer", "mcp__peer__echo", false),
+            ("mcp__*__*", "peer", "mcp__peer__echo", false),
+            ("mcp__peer__echo", "peer", "mcp__peer__echo", true),
+            ("mcp__peer__echo", "peer", "mcp__peer__approve", false),
         ] {
             let expected = match granted {
                 true => Decision::Allow(Grant::Rule(Source::User)),
                 false => Decision::Ask(Ask::Mcp),
             };
             assert_eq!(
-                mcp(&[(Kind::Allow, allow)], Mode::Default, name),
+                mcp(&[(Kind::Allow, allow)], Mode::Default, name, server),
                 expected,
                 "{allow} {name}"
             );
@@ -7227,13 +7311,13 @@ mod tests {
         ] {
             let mut policy = Policy::default();
             policy.add(Kind::Deny, rule(deny), Source::User);
-            assert_eq!(policy.disables(name), disabled, "{deny} {name}");
+            assert_eq!(policy.disables(name, None), disabled, "{deny} {name}");
         }
         let mut policy = Policy::default();
         for kind in [Kind::Allow, Kind::Ask, Kind::Deny] {
             policy.add(kind, rule("mcp__peer"), Source::User);
         }
-        assert!(policy.disables("mcp__peer__echo"));
+        assert!(policy.disables("mcp__peer__echo", Some(McpServer::Unique("peer"))));
     }
 
     #[test]
@@ -7290,8 +7374,13 @@ mod tests {
                 Decision::Deny(Denial::DontAsk),
             ),
         ] {
+            let server = if name == "mcp__other__echo" {
+                "other"
+            } else {
+                "peer"
+            };
             assert_eq!(
-                mcp(rules, mode, name),
+                mcp(rules, mode, name, server),
                 expected,
                 "{rules:?} {mode:?} {name}"
             );

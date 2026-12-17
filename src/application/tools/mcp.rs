@@ -1,7 +1,9 @@
 //! MCP servers selected for a launch. The tool loop sees their inventory,
 //! sign-in requirements and calls, never the underlying transport.
 use super::{Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse};
+use crate::domain::permission::McpServer;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 pub trait Mcp: Send {
     fn servers(&self) -> &[Server];
@@ -50,9 +52,13 @@ pub struct CallResult {
 }
 
 impl Server {
-    pub fn tool_prefix(&self) -> String {
+    fn normalized_name(&self) -> String {
         // Only plugin inventory names have separators outside the tool alphabet.
-        format!("mcp__{}__", self.name.replace(':', "_"))
+        self.name.replace(':', "_")
+    }
+
+    pub fn tool_prefix(&self) -> String {
+        format!("mcp__{}__", self.normalized_name())
     }
 
     pub fn full_name(&self, tool: &Tool) -> String {
@@ -82,6 +88,41 @@ fn spec(server: &Server, tool: &Tool) -> ToolSpec {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Definition {
+    pub spec: ToolSpec,
+    pub server: McpServer<'static>,
+}
+
+fn definitions(servers: &[Server], added: Option<&[String]>) -> Vec<Definition> {
+    // Even a server skipped at startup reserves its normalized name.
+    let mut counts = BTreeMap::new();
+    for server in servers {
+        *counts.entry(server.normalized_name()).or_insert(0) += 1;
+    }
+    let mut definitions = Vec::new();
+    for server in servers {
+        let normalized = server.normalized_name();
+        let unique = counts[&normalized] == 1;
+        for tool in &server.tools {
+            if added.is_some_and(|names| !names.contains(&server.full_name(tool))) {
+                continue;
+            }
+            let spec = spec(server, tool);
+            // Borrow from the interned name using the known length, including any "__".
+            let start = "mcp__".len();
+            let owner = &spec.name[start..start + normalized.len()];
+            let server = if unique {
+                McpServer::Unique(owner)
+            } else {
+                McpServer::Ambiguous(owner)
+            };
+            definitions.push(Definition { spec, server });
+        }
+    }
+    definitions
+}
+
 pub fn text(blocks: &[Value]) -> Result<String, String> {
     let mut parts = Vec::new();
     for block in blocks {
@@ -103,7 +144,7 @@ impl<E: Effects> Actions<E> {
     pub fn set_mcp(&mut self, client: impl Mcp + 'static) {
         // ToolSpec borrows static strings. A launch has a single,
         // fixed inventory. Intern its definitions once, never per request.
-        let mut specs = Vec::new();
+        let specs = definitions(client.servers(), None);
         let mut instructions = Vec::new();
         for server in client.servers() {
             if let Some(text) = server
@@ -116,7 +157,6 @@ impl<E: Effects> Actions<E> {
                     server.name
                 ));
             }
-            specs.extend(server.tools.iter().map(|tool| spec(server, tool)));
         }
         {
             let mut judged = self.judged();
@@ -129,17 +169,7 @@ impl<E: Effects> Actions<E> {
     /// Interns the tools a list change added, and returns the announcement of those `model`, the
     /// Model of the running Turn, can find with ToolSearch.
     fn add_mcp_tools(&mut self, added: &[String], model: &str) -> Option<String> {
-        let specs = self
-            .servers()
-            .iter()
-            .flat_map(|server| {
-                server
-                    .tools
-                    .iter()
-                    .filter(|tool| added.contains(&server.full_name(tool)))
-                    .map(|tool| spec(server, tool))
-            })
-            .collect();
+        let specs = definitions(self.servers(), Some(added));
         self.judged().add_mcp_tools(specs, model)
     }
 

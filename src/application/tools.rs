@@ -34,7 +34,7 @@ use crate::domain::journal::PlanFileId;
 pub use crate::domain::journal::INTERRUPTED;
 use crate::domain::notebook::{self, CellChange, Operation, Unreadable};
 use crate::domain::permission::{
-    self, Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
+    self, Ask, Call, Decision, Denial, Grant, McpServer, Mode, Places, Policy, Rule, Source,
 };
 use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
@@ -1052,7 +1052,7 @@ pub struct Judgement {
     /// The Model at launch, for model-less inventory paths; requests use their own Model.
     launch_model: Option<String>,
     task_list: tasks::List,
-    mcp_tools: Vec<ToolSpec>,
+    mcp_tools: Vec<mcp::Definition>,
     /// The server tools a list change added: ToolSearch finds them, while the deferred-tool list
     /// of every request and the tools offered without tool search stay as at start-up
     /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1]).
@@ -1179,10 +1179,27 @@ impl Judgement {
     }
 
     fn disabled(&self, name: &str) -> bool {
-        self.disabled_for(name, "")
+        self.disabled_for(name, "", None)
     }
 
-    fn disabled_for(&self, name: &str, model: &str) -> bool {
+    pub(super) fn mcp_server(&self, name: &str) -> Option<McpServer<'static>> {
+        if !name.starts_with("mcp__") {
+            return None;
+        }
+        self.mcp_tools
+            .iter()
+            .find(|tool| tool.spec.name == name)
+            .map(|tool| tool.server)
+    }
+
+    fn enabled_mcp<'a>(&'a self, model: &'a str) -> impl Iterator<Item = ToolSpec> + 'a {
+        self.mcp_tools
+            .iter()
+            .filter(move |tool| !self.disabled_for(tool.spec.name, model, Some(tool.server)))
+            .map(|tool| tool.spec)
+    }
+
+    fn disabled_for(&self, name: &str, model: &str, server: Option<McpServer<'_>>) -> bool {
         let model = match model.is_empty() {
             true => self.launch_model.as_deref().unwrap_or(""),
             false => model,
@@ -1196,7 +1213,7 @@ impl Judgement {
                 && !self.interactive)
             || (name == "Skill" && self.skills.is_none())
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
-            || self.policy.disables(name)
+            || self.policy.disables(name, server)
     }
 
     pub fn set_skills(&mut self, mut catalog: Catalog) -> &Catalog {
@@ -1265,28 +1282,22 @@ impl Judgement {
             .filter(|tool| {
                 !searching || !deferred(tool.name) || self.discovery.loaded.contains(tool.name)
             })
-            .filter(|tool| !self.disabled_for(tool.name, model))
+            .filter(|tool| !self.disabled_for(tool.name, model, None))
             .filter(|tool| tool.name != "Bash" || shell)
             .collect::<Vec<_>>();
         tools.sort_by_key(|tool| tool.name);
         if searching {
             tools.extend(
-                self.mcp_tools
-                    .iter()
-                    .copied()
-                    .filter(|t| self.discovery.loaded.contains(t.name))
-                    .filter(|tool| !self.disabled_for(tool.name, model)),
+                self.enabled_mcp(model)
+                    .filter(|t| self.discovery.loaded.contains(t.name)),
             );
             tools.sort_by_key(|tool| tool.name);
         } else {
             // A tool a list change added is not offered without tool search: unrecorded, this
             // keeps the definitions the Model has.
             tools.extend(
-                self.mcp_tools
-                    .iter()
-                    .copied()
-                    .filter(|tool| !self.mcp_added.contains(tool.name))
-                    .filter(|tool| !self.disabled_for(tool.name, model)),
+                self.enabled_mcp(model)
+                    .filter(|tool| !self.mcp_added.contains(tool.name)),
             );
         }
         if let Some(declared) = &self.agent_tools {
@@ -1301,10 +1312,11 @@ impl Judgement {
     /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
     /// cases[1].expect.providerRequests). A tool it does not announce is announced later
     /// ([`Judgement::announce_added`]).
-    pub(super) fn add_mcp_tools(&mut self, specs: Vec<ToolSpec>, model: &str) -> Option<String> {
-        self.mcp_added.extend(specs.iter().map(|tool| tool.name));
+    fn add_mcp_tools(&mut self, specs: Vec<mcp::Definition>, model: &str) -> Option<String> {
+        self.mcp_added
+            .extend(specs.iter().map(|tool| tool.spec.name));
         self.mcp_unannounced
-            .extend(specs.iter().map(|tool| tool.name));
+            .extend(specs.iter().map(|tool| tool.spec.name));
         self.mcp_tools.extend(specs);
         self.announce_added(model)
     }
@@ -2561,12 +2573,10 @@ impl<E: Effects> Actions<E> {
     }
 
     fn available_in(&self, name: &str, judged: &Judgement, model: &str) -> bool {
+        let server = judged.mcp_server(name);
         judged.places.root().is_some()
-            && TOOLS
-                .iter()
-                .chain(&judged.mcp_tools)
-                .any(|tool| tool.name == name)
-            && !judged.disabled_for(name, model)
+            && (server.is_some() || TOOLS.iter().any(|tool| tool.name == name))
+            && !judged.disabled_for(name, model, server)
             // A server tool a list change added is given to the Model only through tool search
             // ([`Judgement::offered_for`]): without it, it is as unknown as any other name. Until
             // it has been announced, it is unknown with tool search too.
@@ -2901,7 +2911,12 @@ impl<E: Effects> Actions<E> {
                 (name, ..) if tasks::is_task(name) && tasks::valid(call) => {
                     Decision::Allow(Grant::Mode)
                 }
-                (name, ..) if name.starts_with("mcp__") => decide(Call::Mcp(name)),
+                (name, ..) if name.starts_with("mcp__") => match judged.mcp_server(name) {
+                    Some(server) => decide(Call::Mcp { name, server }),
+                    // The availability check above lets no such name through; a tool with no
+                    // known server is never granted by a rule.
+                    None => Decision::Ask(Ask::Mcp),
+                },
                 (name, ..) if name == bash::STOP.name => decide(Call::TaskStop),
                 ("ToolSearch", ..) => {
                     if let Err(issue) = tool_search::query(call) {
@@ -6372,6 +6387,73 @@ mod tests {
         assert_eq!(b.content, "one\ntwo");
     }
 
+    #[test]
+    fn mcp_inventory_supplies_the_owner() {
+        struct Inventory(Vec<mcp::Server>);
+        impl mcp::Mcp for Inventory {
+            fn servers(&self) -> &[mcp::Server] {
+                &self.0
+            }
+            fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<mcp::CallResult, String> {
+                unreachable!()
+            }
+        }
+        let server = |name: &str, tool: &str| mcp::Server {
+            name: name.into(),
+            source: "dynamic",
+            display_name: None,
+            instructions: None,
+            tools: vec![mcp::Tool {
+                name: tool.into(),
+                title: None,
+                description: None,
+                input_schema: serde_json::json!({"type":"object"}),
+            }],
+        };
+        let mut memory = Memory::default();
+        let mut policy = Policy::default();
+        for text in ["mcp__a__b__*", "mcp__plugin_x_y", "mcp__plugin_z_y__*"] {
+            policy.allow(Rule::parse(text).unwrap(), Source::User);
+        }
+        let mut skipped = server("plugin:p:q", "unused");
+        skipped.tools.clear();
+        policy.allow(Rule::parse("mcp__plugin_p_q__*").unwrap(), Source::User);
+        let mut actions = Actions::new(policy, places(), &mut memory).with_mcp(Inventory(vec![
+            server("a", "b__c"),
+            server("a__b", "d"),
+            server("plugin:x:y", "one"),
+            server("plugin_x_y", "two"),
+            server("plugin:z:y", "echo"),
+            server("plugin_p_q", "echo"),
+            skipped,
+        ]));
+        for name in [
+            "mcp__plugin_x_y__one",
+            "mcp__plugin_x_y__two",
+            "mcp__plugin_p_q__echo",
+            "mcp__a__b__c",
+        ] {
+            let check = actions.check(&call("a", name, "{}"));
+            assert!(matches!(check, Check::Ask(_)), "{name}: {check:?}");
+        }
+        for name in ["mcp__a__b__d", "mcp__plugin_z_y__echo"] {
+            assert_eq!(
+                actions.check(&call("a", name, "{}")),
+                Check::Run(Grant::Rule(Source::User))
+            );
+        }
+        let mut judged = actions.judged();
+        let deny = Rule::parse("mcp__a").unwrap();
+        judged
+            .policy
+            .add(permission::Kind::Deny, deny, Source::User);
+        let names = judged.enabled_mcp("").map(|t| t.name).collect::<Vec<_>>();
+        // A deny for server `a` removes its own tool and, by name, the tool of `a__b`.
+        assert!(!names.contains(&"mcp__a__b__d"));
+        assert!(!names.contains(&"mcp__a__b__c"));
+        assert!(names.contains(&"mcp__plugin_z_y__echo"));
+    }
+
     /// A server whose list changes at its first call: it then has `late` too.
     struct Changing {
         server: mcp::Server,
@@ -6425,9 +6507,8 @@ mod tests {
         };
         let mut memory = Memory::default();
         let mut policy = Policy::default();
-        for rule in ["mcp__peer__echo", "mcp__peer__late", "mcp__peer__nope"] {
-            policy.allow(Rule::parse(rule).unwrap(), Source::CliArg);
-        }
+        // The server rule must cover tools added later as well as the initial list.
+        policy.allow(Rule::parse("mcp__peer").unwrap(), Source::CliArg);
         let search = move |_: &str| (!search).then(|| "false".to_owned());
         let mut actions = Actions::new(policy, places(), &mut memory)
             .with_tool_search(search)

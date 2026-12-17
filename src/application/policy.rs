@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use super::tools::{self, judged, Folder, SharedJudgement};
-use crate::domain::permission::{Kind, Rule, Source};
+use crate::domain::permission::{Kind, McpServer, Rule, Source};
 
 /// A change that applies to the Session but that its settings file did not take.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +62,10 @@ impl Editor {
     /// The `kind` rules in effect, each with its source.
     pub fn rules(&self, kind: Kind) -> Vec<(Rule, Source)> {
         judged(&self.judgement).policy.rules(kind).to_vec()
+    }
+
+    pub fn mcp_server(&self, name: &str) -> Option<McpServer<'static>> {
+        judged(&self.judgement).mcp_server(name)
     }
 
     /// The working directories, the project root first.
