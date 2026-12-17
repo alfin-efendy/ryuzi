@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity of the ancestry format, in Ryuzi's own session store. Deliberate difference for the `/clear` and `/export` records.
 - Deviates from reference: yes: the records of /clear and /export stay out of history
-- Spec: f06/R18; f06/R19; f06/R23
+- Spec: f06/R18; f06/R19
 - Amends: 0010
 - Amended by: none
 - Superseded by: none

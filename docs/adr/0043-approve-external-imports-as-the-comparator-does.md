@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity, with the file name substituted as in [ADR 0026](0026-read-agents-md-where-the-comparator-reads-claude-md.md), and the profile state of [ADR 0004](0004-own-profile-and-environment-namespace.md)
 - Deviates from reference: no
-- Spec: f07/R4; f07/R12
+- Spec: f07/R4
 - Amends: 0026
 - Amended by: none
 - Superseded by: none

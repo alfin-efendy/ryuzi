@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity
 - Deviates from reference: no
-- Spec: f05/R44
+- Spec: none
 - Amends: none
 - Amended by: none
 - Superseded by: none

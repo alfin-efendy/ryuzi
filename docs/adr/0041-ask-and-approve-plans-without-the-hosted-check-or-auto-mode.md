@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity, with identity substitution and [ADR 0004](0004-own-profile-and-environment-namespace.md)'s directory, for the plan-mode prompt, the plan dialog's other choices, the plan file and the ctrl+g row. Deliberate difference for the base-URL notice and the auto-mode choice.
 - Deviates from reference: yes: no base-URL notice and no auto-mode choice
-- Spec: f08/R26; f08/R55; product-parity/D21
+- Spec: f08/R26; product-parity/D21
 - Amends: 0025
 - Amended by: 0025
 - Superseded by: none

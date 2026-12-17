@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: deliberate difference within the multi-provider exception of [ADR 0001](0001-parity-contract.md). The comparator has one Provider, so it has no counterpart for these rules. Where it measured a case with one Provider, Ryuzi keeps the measured behavior.
 - Deviates from reference: yes: one resolver chooses among several Providers
-- Spec: f04/R1; f04/R22; f04/R49
+- Spec: f04/R22; f04/R49
 - Amends: none
 - Amended by: none
 - Superseded by: none

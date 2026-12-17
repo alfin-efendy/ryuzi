@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity for the tool interface and for five permission modes, with identity substitution. Deliberate difference for the prose sent to the Provider, for auto mode, for any hosted step of a mode, and for the interactive default.
 - Deviates from reference: yes: the prose sent to the Provider is Ryuzi's own, auto mode is not offered, no hosted step of a mode is run, and interactive mode starts in default
-- Spec: f07/R12; f08/R29; f08/R55; f12/R39; product-parity/D21
+- Spec: f08/R29; f12/R39; product-parity/D21
 - Amends: 0041
 - Amended by: 0041
 - Superseded by: none

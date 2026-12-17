@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: deliberate difference that extends the multi-provider exception of [ADR 0014](0014-providers-and-subscription-login.md) and [ADR 0001](0001-parity-contract.md)
 - Deviates from reference: yes: a bare logout disconnects the active Provider only
-- Spec: f04/R1; f04/R4; f04/R7; f04/R43
+- Spec: f04/R4; f04/R7
 - Amends: none
 - Amended by: none
 - Superseded by: none

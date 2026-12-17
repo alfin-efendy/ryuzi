@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: delivery scope. It changes no product behavior, so it is neither parity nor a deliberate difference. Every entry it moves out of M1 stays required for full parity.
 - Deviates from reference: no
-- Spec: f02/R67
+- Spec: none
 - Amends: none
 - Amended by: none
 - Superseded by: none

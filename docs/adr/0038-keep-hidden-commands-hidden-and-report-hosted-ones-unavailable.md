@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity with identity substitution for the menu and the `/color` list. Running a command that serves the comparator's vendor-hosted service is a deliberate difference, as in [ADR 0022](0022-substitute-hosted-service-spans-in-hidden-option-messages.md).
 - Deviates from reference: yes: a command that serves the vendor-hosted service reports itself unavailable
-- Spec: f03/R9; f03/R20; f04/R43; f04/R44; f11/R59; f14/R33; f14/R34; f14/R35; f14/R36; f14/R37; f14/R39; f14/R41
+- Spec: f03/R9; f04/R43; f04/R44; f11/R59; f14/R33; f14/R34; f14/R35; f14/R36; f14/R37; f14/R39
 - Amends: none
 - Amended by: none
 - Superseded by: none

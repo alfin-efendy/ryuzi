@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: delivery scope, like [ADR 0030](0030-close-p03s-m1-scope-in-the-default-renderer.md) and [ADR 0032](0032-close-p04s-m1-scope-in-the-default-renderer.md). It changes no product behavior, so it is neither parity nor a deliberate difference. Everything it moves stays required for M2 and for full parity.
 - Deviates from reference: no
-- Spec: f05/R44
+- Spec: none
 - Amends: none
 - Amended by: none
 - Superseded by: none

@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity with identity substitution, by [ADR 0003](0003-substitute-identity-in-root-help.md)'s rule. Sending no header named after another product is a deliberate difference that follows [ADR 0017](0017-live-proof-against-a-local-ollama-server.md).
 - Deviates from reference: yes: no header named after another product is sent
-- Spec: f11/R36; f11/R59; f12/R55
+- Spec: f11/R36; f12/R55
 - Amends: 0020
 - Amended by: 0046, 0052
 - Superseded by: none

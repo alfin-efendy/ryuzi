@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity, with identity substitution by [ADR 0003](0003-substitute-identity-in-root-help.md), [ADR 0004](0004-own-profile-and-environment-namespace.md), [ADR 0005](0005-project-settings-under-ryuzi-directory.md) and [ADR 0037](0037-keep-protocol-keys-and-substitute-product-values.md). Deliberate difference for a timed-out hook's process tree and for the vendor-hosted marketplace.
 - Deviates from reference: yes: a timed-out hook's whole process tree is ended, and no vendor-hosted marketplace is used
-- Spec: f10/R2; f10/R69; f10/R73; f11/R6
+- Spec: f10/R2; f10/R69; f11/R6
 - Amends: 0004, 0037
 - Amended by: none
 - Superseded by: none
