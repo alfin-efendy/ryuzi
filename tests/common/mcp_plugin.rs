@@ -164,14 +164,29 @@ fn exact_rule_calls_the_tool() {
     assert_eq!(records.last().unwrap()["num_turns"], 2);
 }
 
+/// Measurement server-rules, cases a-star and a-bare: a rule for the whole server allows the
+/// tool, with the decision record of a rule from the command line.
 #[test]
-fn wildcard_does_not_allow_the_tool() {
-    let run = recorded(Some("mcp__plugin_c10-plugin_c10-peer__*"), false);
-    assert_eq!(run.tool_results(1)[0]["is_error"].to_text(), "true");
-    offered(&run, &format!("\n{TOOL}"));
-    assert!(!transcript(&run)
-        .iter()
-        .any(|e| e["msg"]["method"] == "tools/call"));
+fn server_rule_calls_the_tool() {
+    for rule in [
+        "mcp__plugin_c10-plugin_c10-peer__*",
+        "mcp__plugin_c10-plugin_c10-peer",
+    ] {
+        let run = recorded(Some(rule), false);
+        offered(&run, &format!("\n{TOOL}"));
+        assert_eq!(
+            run.tool_results(1)[0]["content"].str(),
+            "echo: c10 echo",
+            "{rule}"
+        );
+        assert!(transcript(&run)
+            .iter()
+            .any(|e| e["msg"]["method"] == "tools/call"));
+        assert_eq!(
+            lines(run.stdout())[2]["tool_result_meta"][0]["permission_decision"],
+            json!({"decision":"accept","source":"config","reason_type":"rule"})
+        );
+    }
 }
 
 #[test]

@@ -329,9 +329,16 @@ fn explicit_wins_and_each_group_keeps_file_order() {
     );
 }
 
+/// Measurement server-rules, cases a-bare, a-star and x-other-server: a rule for the tool's
+/// server allows the tool as its exact name does, a rule for another server does not.
 #[test]
-fn project_tool_needs_an_exact_rule() {
-    for rule in [NAME, "mcp__peer__*"] {
+fn project_tool_needs_a_rule_for_it_or_its_server() {
+    for (rule, allowed) in [
+        (NAME, true),
+        ("mcp__peer", true),
+        ("mcp__peer__*", true),
+        ("mcp__other", false),
+    ] {
         let run = ToolRun::new_with_argv(
             |root| {
                 write_project(root, json!({"peer":server(root,"peer",&[])}));
@@ -349,9 +356,10 @@ fn project_tool_needs_an_exact_rule() {
         offered(&run, "\nmcp__peer__echo");
         assert_eq!(
             log(&run).iter().any(|e| e["msg"]["method"] == "tools/call"),
-            rule == NAME
+            allowed,
+            "{rule}"
         );
-        if rule == NAME {
+        if allowed {
             assert_eq!(run.tool_results(1)[0]["content"].str(), "echo: hello 1");
         } else {
             assert_eq!(run.tool_results(1)[0]["is_error"].to_text(), "true");

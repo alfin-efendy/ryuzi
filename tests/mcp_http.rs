@@ -138,8 +138,17 @@ fn print(dirs: &FreshDirs, case: &Value, allowed: bool, port: String) -> Run {
         "stream-json",
         "--verbose",
     ]);
-    if allowed {
-        command.args(["--allowedTools", NAME]);
+    match case["rules"].as_array() {
+        Some(rules) => command.args(rules.iter().map(|rule| rule.as_str().unwrap())),
+        None if allowed => command.args(["--allowedTools", NAME]),
+        None => &mut command,
+    };
+    if let Some(settings) = case.get("settings") {
+        fs::write(
+            dirs.dir("config").join("settings.json"),
+            settings.to_string(),
+        )
+        .unwrap();
     }
     let output = command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
@@ -369,6 +378,50 @@ fn no_rule() {
     let run = launch(&json!({}), false);
     run.lifecycle(false, &[]);
     assert_eq!(run.records[2]["subtype"], "permission_denied");
+}
+
+/// Measurement server-rules, case a-bare: a rule for the whole server allows as the exact
+/// name does.
+#[test]
+fn server_allow_rule() {
+    launch(&json!({"rules":["--allowedTools","mcp__peer"]}), true).lifecycle(false, &[]);
+}
+
+/// Measurement server-rules, case d-bare: a deny rule for the server comes before an allow
+/// rule for its tool, and the tool is unknown.
+#[test]
+fn server_deny_rule() {
+    let rules = ["--allowedTools", NAME, "--disallowedTools", "mcp__peer__*"];
+    let run = launch(&json!({"rules":rules}), true);
+    assert!(!run.records[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|tool| tool.as_str().unwrap().starts_with("mcp__peer__")));
+    assert_eq!(run.result(1)["is_error"], true);
+    assert_eq!(
+        run.result(1)["content"],
+        format!("<tool_use_error>Error: No such tool available: {NAME}</tool_use_error>")
+    );
+    run.requests_through(5);
+}
+
+/// Measurement server-rules, case k-bare-settings: an ask rule for the server comes before an
+/// allow rule for its tool.
+#[test]
+fn server_ask_rule() {
+    let run = launch(
+        &json!({
+            "rules":["--allowedTools",NAME],
+            "settings":{"permissions":{"ask":["mcp__peer"]}}
+        }),
+        false,
+    );
+    run.lifecycle(false, &[]);
+    assert_eq!(
+        run.result(1)["content"],
+        format!("Ryuzi requested permissions to use {NAME}, but you haven't granted it yet.")
+    );
 }
 
 #[test]

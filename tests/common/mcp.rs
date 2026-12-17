@@ -623,21 +623,250 @@ fn bypass_and_faults() {
     }
 }
 
+fn only_peer(root: &Path) -> Value {
+    json!({"peer":server(root,"peer",&[])})
+}
+
+/// The settings of a trusted run whose user file holds one permission `list` with `rule`.
+fn user_rule(list: &str, rule: &str) -> Setup {
+    Setup {
+        trusted: true,
+        settings: vec![("user", rule_file(list, rule))],
+        ..Setup::default()
+    }
+}
+
+/// The call of `name` got no grant: the print refusal, its record, and no call at `servers`.
+fn check_refused(run: &ToolRun, name: &str, servers: &[&str]) {
+    let refused = &run.tool_results(1)[0];
+    assert_eq!(refused["is_error"].to_text(), "true");
+    assert_eq!(
+        refused["content"].str(),
+        format!("Ryuzi requested permissions to use {name}, but you haven't granted it yet.")
+    );
+    assert!(lines(run.stdout())
+        .iter()
+        .any(|record| record["subtype"] == "permission_denied" && record["tool_name"] == name));
+    assert_eq!(last_record(run)["permission_denials"][0]["tool_name"], name);
+    for server in servers {
+        assert!(tool_calls(&server_log(run, server)).is_empty(), "{server}");
+    }
+}
+
+/// A deny rule took every tool of `servers` away: none listed, announced or offered, the
+/// servers still connected, and the call of `name` answered as an unknown tool.
+fn check_removed(run: &ToolRun, name: &str, servers: &[&str]) {
+    offered(run, "");
+    let init = &lines(run.stdout())[0];
+    assert!(!init["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|tool| tool.as_str().unwrap().starts_with("mcp__")));
+    let listed: Vec<_> = init["mcp_servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|server| (server["name"].as_str(), server["status"].as_str()))
+        .collect();
+    let connected: Vec<_> = servers
+        .iter()
+        .map(|server| (Some(*server), Some("connected")))
+        .collect();
+    assert_eq!(listed, connected);
+    let result = &run.tool_results(1)[0];
+    assert_eq!(result["is_error"].to_text(), "true");
+    assert_eq!(
+        result["content"].str(),
+        format!("<tool_use_error>Error: No such tool available: {name}</tool_use_error>")
+    );
+    for server in servers {
+        assert!(tool_calls(&server_log(run, server)).is_empty(), "{server}");
+    }
+}
+
+/// Measurement server-rules, cases a-bare and a-star: a rule for the whole server allows its
+/// tools. A tool-server name with parentheses is no rule.
 #[test]
 fn inexact_rules() {
+    for (rule, allowed) in [
+        ("mcp__peer", true),
+        ("mcp__peer__*", true),
+        ("mcp__peer__echo(*)", false),
+    ] {
+        let run = launch(only_peer, &["--allowedTools", rule], &[echo()], false);
+        let result = &run.tool_results(1)[0];
+        match allowed {
+            true => assert_eq!(result["content"].str(), "echo: hello 1", "{rule}"),
+            false => assert_eq!(result["is_error"].to_text(), "true", "{rule}"),
+        }
+        assert_eq!(tool_calls(&log(&run)).len(), usize::from(allowed), "{rule}");
+    }
+}
+
+/// Measurement server-rules, cases d-bare and d-every: a deny rule for the server comes before
+/// an allow rule for its tool.
+#[test]
+fn server_deny_rules_remove_the_tools() {
+    for deny in ["mcp__peer", "mcp__peer__*", "mcp__*"] {
+        let run = launch(
+            only_peer,
+            &["--allowedTools", NAME, "--disallowedTools", deny],
+            &[echo()],
+            false,
+        );
+        check_removed(&run, NAME, &["peer"]);
+    }
+}
+
+/// Measurement server-rules, case ts-select-denied.
+#[test]
+fn server_deny_rule_hides_the_tools_from_tool_search() {
+    let select = tool_use_script(
+        "msg_s",
+        "s",
+        "ToolSearch",
+        r#"{"query":"select:mcp__peer__echo"}"#,
+    );
     let run = launch(
-        |root| json!({"peer":server(root,"peer",&[])}),
-        &[
-            "--allowedTools",
-            "mcp__peer",
-            "mcp__peer__*",
-            "mcp__peer__echo(*)",
-        ],
-        &[echo()],
+        only_peer,
+        &["--disallowedTools", "mcp__peer"],
+        &[select],
         false,
     );
-    assert_eq!(run.tool_results(1)[0]["is_error"].to_text(), "true");
-    assert!(!log(&run).iter().any(|l| l["msg"]["method"] == "tools/call"));
+    assert_eq!(
+        run.tool_results(1)[0]["content"].str(),
+        "No matching deferred tools found"
+    );
+}
+
+/// Measurement server-rules, cases d-one-of-two and ts-keyword-denied.
+#[test]
+fn server_deny_rule_leaves_another_server() {
+    let search = tool_use_script("msg_s", "s", "ToolSearch", r#"{"query":"echo"}"#);
+    let call = tool_use_script("msg_ts", "toolu_ts", TS_ECHO, r#"{"text":"hello 1"}"#);
+    let run = launch_case(
+        |root| json!({"ts":server(root,"ts",&[]),"tu":server(root,"tu",&[])}),
+        &["--allowedTools", TS_ECHO, "--disallowedTools", "mcp__tu"],
+        &[search, call],
+        Setup {
+            trusted: true,
+            ..Setup::default()
+        },
+    );
+    offered(&run, "\nmcp__ts__echo");
+    let init = &lines(run.stdout())[0];
+    let names: Vec<_> = init["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|name| name.starts_with("mcp__"))
+        .collect();
+    assert_eq!(names, [TS_ECHO]);
+    let found = run.tool_results(1)[0]["content"].to_text();
+    assert!(
+        found.contains(TS_ECHO) && !found.contains("mcp__tu__echo"),
+        "{found}"
+    );
+    assert_eq!(run.tool_results(2)[0]["content"].str(), "echo: hello 1");
+    assert_eq!(tool_calls(&server_log(&run, "ts")).len(), 1);
+    assert!(tool_calls(&server_log(&run, "tu")).is_empty());
+}
+
+/// Measurement server-rules, cases a-settings-bare, d-star-settings, k-bare-settings,
+/// a-settings-paren and s-deny-paren.
+#[test]
+fn server_rules_in_user_settings() {
+    let run = launch_case(only_peer, &[], &[echo()], user_rule("allow", "mcp__peer"));
+    assert_eq!(run.tool_results(1)[0]["content"].str(), "echo: hello 1");
+    assert_eq!(tool_calls(&log(&run)).len(), 1);
+
+    let allowed = ["--allowedTools", NAME];
+    let run = launch_case(
+        only_peer,
+        &allowed,
+        &[echo()],
+        user_rule("deny", "mcp__peer__*"),
+    );
+    check_removed(&run, NAME, &["peer"]);
+
+    let run = launch_case(
+        only_peer,
+        &allowed,
+        &[echo()],
+        user_rule("ask", "mcp__peer"),
+    );
+    offered(&run, "\nmcp__peer__echo");
+    check_refused(&run, NAME, &["peer"]);
+
+    let run = launch_case(
+        only_peer,
+        &[],
+        &[echo()],
+        user_rule("allow", "mcp__peer(*)"),
+    );
+    check_refused(&run, NAME, &["peer"]);
+
+    let run = launch_case(
+        only_peer,
+        &allowed,
+        &[echo()],
+        user_rule("deny", "mcp__peer(*)"),
+    );
+    assert_eq!(run.tool_results(1)[0]["content"].str(), "echo: hello 1");
+    assert_eq!(tool_calls(&log(&run)).len(), 1);
+}
+
+/// Measurement server-rules, cases n-allow-short, n-allow-long-star and n-deny-short: a
+/// server's name may continue another's.
+#[test]
+fn server_rules_beside_a_server_whose_name_continues_another() {
+    let name = "mcp__peer__x__echo";
+    let servers = ["peer", "peer__x"];
+    let launch = |options: &[&str]| {
+        launch_case(
+            |root| json!({"peer":server(root,"peer",&[]),"peer__x":server(root,"peer__x",&[])}),
+            options,
+            &[tool_use_script(
+                "msg_x",
+                "toolu_x",
+                name,
+                r#"{"text":"hello 1"}"#,
+            )],
+            Setup {
+                trusted: true,
+                ..Setup::default()
+            },
+        )
+    };
+    let run = launch(&["--allowedTools", "mcp__peer"]);
+    offered(&run, "\nmcp__peer__echo\nmcp__peer__x__echo");
+    check_refused(&run, name, &servers);
+
+    let run = launch(&["--allowedTools", "mcp__peer__x__*"]);
+    assert_eq!(run.tool_results(1)[0]["content"].str(), "echo: hello 1");
+    assert_eq!(tool_calls(&server_log(&run, "peer__x")).len(), 1);
+    assert!(tool_calls(&server_log(&run, "peer")).is_empty());
+
+    let run = launch(&["--allowedTools", name, "--disallowedTools", "mcp__peer"]);
+    check_removed(&run, name, &servers);
+}
+
+/// Measurement server-rules, cases a-every and b-ask: a rule for every server allows nothing,
+/// and an ask rule for a server asks under bypassPermissions too.
+#[test]
+fn every_server_allow_and_an_ask_rule_under_bypass() {
+    let run = launch(only_peer, &["--allowedTools", "mcp__*"], &[echo()], false);
+    check_refused(&run, NAME, &["peer"]);
+
+    let run = launch_case(
+        only_peer,
+        &["--permission-mode", "bypassPermissions"],
+        &[echo()],
+        user_rule("ask", "mcp__peer"),
+    );
+    check_refused(&run, NAME, &["peer"]);
 }
 
 fn list_changed_fixture() -> Value {
