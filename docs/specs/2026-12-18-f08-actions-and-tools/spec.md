@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:b903d650fe47ed9262822aa98c5de89f3293df5a3add23eedb609c28a7534736"
+approved_digest: "sha256:18add27199f70823a4f4005354948a7a9663f2d2164d43fe91ce211d9ea8a810"
 language: id
 published: []
 tickets: ""
