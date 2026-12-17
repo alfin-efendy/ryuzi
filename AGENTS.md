@@ -19,14 +19,17 @@ For repository language and fixture conventions, see [CONTRIBUTING.md](CONTRIBUT
 
 ## Agent skills
 
-### Issue tracker
+`AGENTS.md` is the only instruction file for agents.
 
-Track specs and tickets in local Markdown. See [issue tracker conventions](docs/agents/issue-tracker.md).
+### Domain documentation
 
-### Triage labels
+Before changing behavior, read the [project glossary](GLOSSARY.md) and the relevant [architecture decisions](docs/adr/). Use the glossary's terms in code, tests, and specs. If a proposed change conflicts with a decision, identify the conflict before implementing it.
 
-For ticket status values, see [triage labels](docs/agents/triage-labels.md).
+### Specs, ledgers and tickets
 
-### Domain docs
+The state of the rewrite lives in `docs/specs/`, one folder per spec: `docs/specs/<YYYY-MM-DD>-<spec_id>/`. The root spec `product-parity` holds the rules every family follows. Each family spec holds its requirements in `spec.md`, their state and proof in `ledger.md`, and its tickets in `tickets/`. `docs/specs/2026-12-17-product-parity/index.md` is the generated overview.
 
-For the project glossary and architecture decisions, see [domain documentation](docs/agents/domain.md).
+- Use the `meditap-dev` skills: `brainstorming` for a spec, `to-ticket` for tickets, `implementation` for approved tickets, `fixing` for something broken, and `using-sdlc` when it is unclear which one fits.
+- `make docs-check` checks ledgers, surface lists, paths, ADRs, old ids and `index.md`. Run it before a change lands.
+- Ledger update rule: a change that lands a behavior updates the state and proof of its rows in `ledger.md`, runs `make docs-index` and commits the new `index.md`.
+- Decisions are recorded in `docs/adr/`, in the form of the existing records.

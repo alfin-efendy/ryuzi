@@ -7,7 +7,7 @@
 - Deviates from reference: no
 - Spec: none
 - Amends: none
-- Amended by: none
+- Amended by: 0070
 - Superseded by: none
 
 ## Context
@@ -30,7 +30,7 @@ None recorded.
 ## Consequences
 
 - The tools' checks run alongside the root crate's; a failure blocks integration. The tools are never shipped.
-- The [tracker conventions](../agents/issue-tracker.md) name clearances this way. The existing files of the CLI query work already follow it.
+- The tracker conventions name clearances this way. The existing files of the CLI query work already follow it.
 - A redaction of an earlier wave's captures needs a plan that names those directories, and each change is recorded inside the directory. Binary files that cannot be edited safely are listed rather than changed.
 - Directories that a running wave is still writing are redacted by that wave.
 

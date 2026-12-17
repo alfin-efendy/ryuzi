@@ -34,6 +34,6 @@ Follow an existing example when adding something.
 - For a shell screen, follow `src/adapters/input/tui/help.rs`. Write each new sentence a person sees in full in the file that draws the screen. Never assemble it from fragments across files.
 - Put unit tests beside the code and tests that run the program in `tests/`, as in `tests/cli_doctor.rs`. The recordings of the comparator's behavior live in `fixtures/`.
 
-`docs/adr/` records decisions, `docs/plans/` describes the product and its delivery, and `docs/agents/` explains the local ticket and documentation conventions. `tools/` holds the test programs and build helpers, including the scripts in `tools/test/`.
+`docs/adr/` records decisions and `docs/specs/` holds the specs, their ledgers and their tickets. `tools/` holds the test programs and build helpers, including the scripts in `tools/test/`.
 
 [ADR 0063](docs/adr/0063-open-a-session-and-drive-a-turn-in-one-engine.md) moves the terminal program and engine into separate crates. Update this section with that move.
