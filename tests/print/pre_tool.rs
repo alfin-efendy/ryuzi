@@ -2676,7 +2676,7 @@ fn agent(matcher: &str, action: &str) {
     let delegate = (
         "Agent",
         "agent",
-        json!({"description":"Make a marker","prompt":"Create the marker directory."}),
+        json!({"description":"Make a marker","prompt":"Create the marker directory.","run_in_background":false}),
     );
     let tool = if matcher == "Bash" { "Bash" } else { "Agent" };
     let mut calls = vec![delegate];

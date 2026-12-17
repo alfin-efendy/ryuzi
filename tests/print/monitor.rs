@@ -87,7 +87,7 @@ fn watching(input: Value) -> Vec<String> {
 }
 
 /// A trusted workspace whose local settings hold `permissions`.
-fn workspace(permissions: Value) -> FreshDirs {
+pub(super) fn workspace(permissions: Value) -> FreshDirs {
     let dirs = FreshDirs::new();
     fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
     let folder = dirs.workspace.join(".ryuzi");
@@ -121,7 +121,7 @@ impl Run {
 }
 
 /// Starts the mock with the options `mock`, answering with `queue` in order.
-fn provider(dirs: &FreshDirs, mock: &[&str], queue: &[String]) -> MockProvider {
+pub(super) fn provider(dirs: &FreshDirs, mock: &[&str], queue: &[String]) -> MockProvider {
     let mut args: Vec<String> = mock.iter().map(|arg| arg.to_string()).collect();
     for (n, script) in queue.iter().enumerate() {
         let file = dirs.harness().join(format!("queue-{}.sse", n + 1));
@@ -155,7 +155,7 @@ fn print(dirs: &FreshDirs, argv: &[String], mock: &MockProvider) -> (String, Dur
 }
 
 /// Stops `mock`: the bodies of the requests it got, in order.
-fn bodies(mock: MockProvider) -> Vec<Value> {
+pub(super) fn bodies(mock: MockProvider) -> Vec<Value> {
     let requests = mock.finish();
     let bodies = requests.iter();
     bodies

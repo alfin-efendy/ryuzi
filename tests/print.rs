@@ -5,6 +5,9 @@
 //! The reply comes from the Anthropic Messages adapter, configured from the environment and run
 //! against `tools/mock-provider` (ADR 0008).
 
+#[cfg(windows)]
+#[path = "print/agents.rs"]
+mod agents;
 mod common;
 #[path = "print/hooks.rs"]
 mod hooks;

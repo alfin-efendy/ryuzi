@@ -9406,7 +9406,8 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
     fn a_sub_agents_background_command_has_no_task_records() {
         let mut setup = setup(&Json::parse(r#"{"allow":["Bash"]}"#));
         await_log(&mut setup);
-        let agent = r#"{"description":"Start it","prompt":"Start the command."}"#;
+        let agent =
+            r#"{"description":"Start it","prompt":"Start the command.","run_in_background":false}"#;
         let child = in_background("bash await-log.sh request 5 && echo CHILD", "CHILD");
         let main = in_background("bash await-log.sh request 5 && echo MAIN", "MAIN");
         let run = ToolRun::new(&STREAM_JSON, &setup, |_| {

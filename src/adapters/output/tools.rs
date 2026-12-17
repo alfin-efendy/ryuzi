@@ -138,16 +138,21 @@ impl Local {
         Some(out)
     }
 
+    /// The folder in Ryuzi's temporary directory that holds the background output of the
+    /// Sessions whose commands run in `cwd`.
+    fn workspace_output(&self, cwd: &Path) -> Option<PathBuf> {
+        let root = self.temporary.as_ref()?;
+        Some(root.join(folder_key(cwd)))
+    }
+
     fn task_output(
         &mut self,
         shell: &ShellCommand<'_>,
         session: &str,
     ) -> Result<(Task, fs::File), String> {
-        let root = self
-            .temporary
-            .as_ref()
+        let workspace = self
+            .workspace_output(shell.cwd)
             .ok_or("There is no temporary directory for the command's output")?;
-        let workspace = root.join(folder_key(shell.cwd));
         let id = random_id("b", 8);
         let (file, out) = self
             .output
@@ -968,6 +973,18 @@ impl Effects for Local {
             thread::spawn(move || keep(&watch, &job, &settled, &kept, &file));
         }
         Ok(task)
+    }
+
+    /// Creates the empty `ryuzi/{folder key}/{session}/tasks/{id}.output` in the temporary
+    /// directory, which is removed with the Session's other background output (ADR 0019).
+    fn agent_output(&mut self, id: &str, cwd: &Path, session: &str) -> Result<PathBuf, String> {
+        let workspace = self
+            .workspace_output(cwd)
+            .ok_or("There is no temporary directory for the sub-agent's output file")?;
+        let created = self.output.create(&workspace, session, id);
+        created
+            .map(|(file, _)| file)
+            .map_err(|error| error.to_string())
     }
 
     /// The next background command that ended, from the channel its thread reports on.
@@ -1908,6 +1925,26 @@ mod tests {
         drop(local);
         assert!(!peer.exists());
         assert!(file.exists());
+    }
+
+    /// A background sub-agent's output file is created empty where the Session's background
+    /// commands write theirs, and leaves with the Session.
+    #[test]
+    fn agent_output_is_an_empty_file_that_leaves_with_the_session() {
+        let scratch = Scratch::new("agent-output");
+        let (mut local, folder) = Local::for_task_test(&scratch.0);
+        let file = local.agent_output("a1", &scratch.0, "session").unwrap();
+        assert_eq!(file, folder.join("session").join("tasks").join("a1.output"));
+        assert_eq!(fs::read(&file).unwrap(), b"");
+        assert!(local.agent_output("a1", &scratch.0, "session").is_err());
+        local.remove_task_output("session");
+        assert!(!file.exists());
+        assert!(!folder.join("session").exists());
+        local.temporary = None;
+        assert_eq!(
+            local.agent_output("a2", &scratch.0, "session").unwrap_err(),
+            "There is no temporary directory for the sub-agent's output file"
+        );
     }
 
     #[test]
