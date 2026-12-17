@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F05 Turns and streaming into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:892f6b6d03eec3809f2aabe39095313d9a8d6364175cf607c4a8290ff4e56567"
+approved_digest: "sha256:b3d489d586e11c39ac6be64186893a9c740fff15afe182427ad73ffb04ee17f9"
 spec: docs/specs/2026-12-18-f05-turns-and-streaming/spec.md
 spec_digest: "sha256:bf7b85449c8c80d05574f76b892c9b55546ac817c69e4bb58b5499aba1601a7d"
 method: flow
@@ -31,7 +31,7 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 
 ## Binding constraints
 
-- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
+- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The backoff rule: min(500·2^(n−1), 32000) ms plus 0–25 %, at most 10 retries (`fixtures/print/retry-before-stream.json`, ADR 0009).
