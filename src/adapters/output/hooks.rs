@@ -839,9 +839,14 @@ fn answer(bytes: &[u8], report: &mut dyn FnMut(Progress<'_>)) -> Option<Value> {
     Some(json)
 }
 
-/// Whether a Stop handler's answer ends the Turn, and what it blocks the end with.
+/// Whether a Stop handler's answer ends the Turn, and what it blocks the end with. The answer
+/// is the standard output trimmed as the comparator trims it, which a JSON reader does not.
 fn stop_answer(bytes: &[u8], report: &mut dyn FnMut(Progress<'_>)) -> (bool, Option<String>) {
-    let Some(json) = answer(bytes, report) else {
+    let trimmed = std::str::from_utf8(bytes).map(|text| text.trim_matches(is_whitespace));
+    let Some(json) = trimmed
+        .ok()
+        .and_then(|text| answer(text.as_bytes(), report))
+    else {
         return (false, None);
     };
     let reason = || match json["reason"].as_str() {
@@ -1733,7 +1738,8 @@ exit 2
     fn stop_stdin_members_in_order() {
         // stop-hook-print.json, hookRuns[].stdinJson, with a running background command.
         let scratch = Scratch::new("hook-stop-stdin");
-        let settings = json!({"hooks":{"Stop":[{"matcher":"Bash","hooks":[
+        // A tool event drops a group whose matcher is no text; Stop takes no matcher.
+        let settings = json!({"hooks":{"Stop":[{"matcher":7,"hooks":[
             {"type":"command","command":"cat >> input"}
         ]}]}});
         let shell = RunningShell {
@@ -1778,6 +1784,45 @@ exit 2
             )]
         );
         assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn stop_interrupt_leaves_no_block() {
+        let scratch = Scratch::new("hook-stop-interrupt");
+        let cwd = &scratch.0;
+        let mut commands = Commands::from_settings(&json!({"hooks":{"Stop":[{"hooks":[
+            {"type":"command","command":"echo first >&2; exit 2"},
+            {"type":"command","command":"echo started > child; sleep 8","timeout":10}
+        ]}]}}));
+        let event = Input {
+            session_id: "s",
+            transcript_path: &cwd.join("s.jsonl"),
+            cwd,
+            profile: cwd,
+            hook: Hook::Stop {
+                prompt_id: "p",
+                mode: Mode::Default,
+                effort: "medium",
+                active: false,
+                reply: "reply",
+                background: &[],
+            },
+        };
+        let interrupt = Interrupt::default();
+        let start = Instant::now();
+        thread::scope(|s| {
+            let hook = s.spawn(|| commands.run(&event, &interrupt, &mut |_| {}));
+            while !cwd.join("child").exists()
+                && !hook.is_finished()
+                && start.elapsed() < Duration::from_secs(4)
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+            interrupt.set();
+            assert!(hook.join().unwrap().unwrap().blocks.is_empty());
+        });
+        assert!(cwd.join("child").exists());
+        assert!(start.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

@@ -233,6 +233,25 @@ fn json_block_has_no_command_prefix() {
 }
 
 #[test]
+fn an_answer_is_read_after_trimming() {
+    // A byte order mark, a form feed and a no-break space, which the comparator's trim removes.
+    for space in [r"\357\273\277", r"\f", r"\302\240"] {
+        let print = |answer: &str| format!("printf '{space}%s{space}\\n' '{answer}'");
+        let block = print(r#"{"decision":"block","reason":"Keep going."}"#);
+        blocked_with(&block, |_| "Keep going.".into());
+        let dirs = FreshDirs::new();
+        let handlers = json!([
+            blocker(&dirs, "first", ALWAYS),
+            handler(&dirs, "second", ALWAYS, &print(r#"{"continue":false}"#))
+        ]);
+        user(&dirs, &stop(handlers));
+        let mock = replies(&dirs, &["First reply."]);
+        assert_eq!(answer(&dirs, &mock)["num_turns"], 1, "{space}");
+        requests(mock, 1);
+    }
+}
+
+#[test]
 fn continue_false_wins_over_a_block() {
     let dirs = FreshDirs::new();
     let handlers = json!([
@@ -256,6 +275,8 @@ fn other_answers_do_not_block() {
         ("sleep 5", Some(1)),
         ("echo plain", None),
         (r#"echo '{"decision":"approve"}'"#, None),
+        // More standard output than is kept: what is left would still read as a block.
+        (r#"printf '%s%1048576s' '{"decision":"block"}' ''"#, None),
     ] {
         let dirs = FreshDirs::new();
         let mut handler = handler(&dirs, "stop", ALWAYS, body);
@@ -352,7 +373,8 @@ fn untrusted_sources_are_withheld() {
 fn disabled_hooks_and_an_ignored_matcher() {
     let dirs = FreshDirs::new();
     let mut settings = stop(json!([blocker(&dirs, "stop", 1)]));
-    settings["hooks"]["Stop"][0]["matcher"] = json!("Bash");
+    // A tool event reports this matcher as no list of tool names and drops its handlers.
+    settings["hooks"]["Stop"][0]["matcher"] = json!("a b");
     settings["disableAllHooks"] = json!(true);
     user(&dirs, &settings);
     let mock = replies(&dirs, &["First reply.", "Second reply.", "Third reply."]);
@@ -363,6 +385,70 @@ fn disabled_hooks_and_an_ignored_matcher() {
     assert_eq!(answer(&dirs, &mock)["result"], "Third reply.");
     assert_eq!(active(&inputs(&dirs, "stop")), [false, true]);
     requests(mock, 3);
+}
+
+#[test]
+fn a_system_message_is_shown() {
+    let dirs = FreshDirs::new();
+    let body = r#"echo '{"systemMessage":"Note."}'"#;
+    user(&dirs, &stop(json!([handler(&dirs, "stop", ALWAYS, body)])));
+    let mock = replies(&dirs, &["First reply."]);
+    let records = stream(&dirs, &mock, false);
+    requests(mock, 1);
+    let kinds: Vec<_> = records
+        .iter()
+        .map(|record| record["subtype"].as_str().or(record["type"].as_str()))
+        .collect();
+    let expected = ["init", "assistant", "informational", "success"];
+    assert_eq!(kinds, expected.map(Some));
+    assert_eq!(records[2]["content"], "Stop says: Note.");
+    assert_eq!(records[2]["level"], "notice");
+    assert_eq!(records[3]["num_turns"], 1);
+}
+
+#[test]
+fn a_failed_request_ends_a_continued_turn() {
+    let dirs = FreshDirs::new();
+    let handler = blocker(&dirs, "stop", ALWAYS);
+    user(&dirs, &stop(json!([handler])));
+    let plans = ["reply:First reply.", "status:400"];
+    let args: Vec<_> = plans.iter().flat_map(|plan| ["--respond", plan]).collect();
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    let output = launch(&dirs, &mock, JSON, None);
+    assert_eq!(output.status.code(), Some(1));
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["subtype"], "success");
+    assert_eq!(result["api_error_status"], 400);
+    assert_eq!(result["is_error"], true);
+    assert_eq!(result["terminal_reason"], "api_error");
+    requests(mock, 2);
+    assert_eq!(inputs(&dirs, "stop").len(), 1);
+    let records = conversation(&dirs);
+    assert_eq!(records.len(), 3);
+    assert_eq!(records[1]["message"]["content"][0]["text"], "First reply.");
+    assert_eq!(
+        records[2]["message"]["content"],
+        json!([{"type":"text","text":framed(&exit_two(&handler, "STOP_ETA\r\n"))}])
+    );
+}
+
+#[test]
+fn an_exhausted_budget_runs_no_stop_hook() {
+    let dirs = FreshDirs::new();
+    let mut settings = stop(json!([blocker(&dirs, "stop", ALWAYS)]));
+    settings["modelPricing"] = json!({"anthropic::claude-opus-5-5":
+        {"inputUsdPerMillion":4,"outputUsdPerMillion":20}});
+    user(&dirs, &settings);
+    let mock = replies(&dirs, &["First reply.", "Second reply."]);
+    let args = [JSON, &["--max-budget-usd", "0.000001"]].concat();
+    let output = launch(&dirs, &mock, &args, None);
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert_eq!(output.status.code(), Some(1));
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["subtype"], "error_max_budget_usd");
+    assert_eq!(result["num_turns"], 1);
+    requests(mock, 1);
+    assert!(inputs(&dirs, "stop").is_empty());
 }
 
 fn cap_warning(count: usize) -> String {
@@ -557,31 +643,61 @@ fn each_prompt_starts_inactive() {
     assert_ne!(runs[0]["prompt_id"], runs[2]["prompt_id"]);
 }
 
-#[test]
-fn a_notification_turn_runs_no_stop_hook() {
+/// A Turn that starts `command` in the background, with the Stop handler `body` in its first run
+/// only: the last result of the run and the Stop runs' inputs.
+fn background(format: &[&str], command: &str, body: &str, texts: &[&str]) -> (Value, Vec<Value>) {
     let dirs = FreshDirs::new();
     fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
-    user(&dirs, &stop(json!([handler(&dirs, "stop", 0, "")])));
-    let start = json!({"command":"sleep 3","description":"Wait","run_in_background":true});
-    let call = tool_use_script("msg_stop_bg", ID, "Bash", &start.to_string());
-    let text = |i: usize, text: &str| text_script(&format!("msg_stop_{i}"), text);
-    let mock = queue(&dirs, &[call, text(2, "Started."), text(3, "Ended.")]);
-    let args = [JSON, &["--allowedTools", "Bash"]].concat();
-    let result: Value = serde_json::from_str(&print(&dirs, &mock, &args)).unwrap();
-    assert_eq!(result["result"], "Ended.");
-    requests(mock, 3);
-    let runs = inputs(&dirs, "stop");
-    assert_eq!(runs.len(), 1);
-    assert_eq!(runs[0]["last_assistant_message"], "Started.");
-    let tasks = runs[0]["background_tasks"].as_array().unwrap();
-    assert_eq!(tasks.len(), 1);
-    let id = tasks[0]["id"].as_str().unwrap();
-    assert!(!id.is_empty());
-    assert_eq!(
-        tasks[0].to_string(),
-        json!({"id":id,"type":"shell","status":"running","description":"Wait","command":"sleep 3"})
-            .to_string()
-    );
+    user(&dirs, &stop(json!([handler(&dirs, "stop", 1, body)])));
+    let start = json!({"command":command,"description":"Wait","run_in_background":true});
+    let mut scripts = vec![tool_use_script(
+        "msg_stop_bg",
+        ID,
+        "Bash",
+        &start.to_string(),
+    )];
+    for (i, text) in texts.iter().enumerate() {
+        scripts.push(text_script(&format!("msg_stop_{i}"), text));
+    }
+    let mock = queue(&dirs, &scripts);
+    let args = [format, &["--allowedTools", "Bash"]].concat();
+    let records = lines(&print(&dirs, &mock, &args));
+    requests(mock, scripts.len());
+    (records.last().unwrap().clone(), inputs(&dirs, "stop"))
+}
+
+#[test]
+fn a_notification_turn_runs_no_stop_hook() {
+    for format in [JSON, STREAM] {
+        let (result, runs) = background(format, "sleep 3", "", &["Started.", "Ended."]);
+        assert_eq!(result["type"], "result");
+        assert_eq!(result["result"], "Ended.");
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0]["last_assistant_message"], "Started.");
+        let tasks = runs[0]["background_tasks"].as_array().unwrap();
+        assert_eq!(tasks.len(), 1);
+        let id = tasks[0]["id"].as_str().unwrap();
+        assert!(!id.is_empty());
+        let task = json!({"id":id,"type":"shell","status":"running","description":"Wait",
+            "command":"sleep 3"});
+        assert_eq!(tasks[0].to_string(), task.to_string());
+    }
+}
+
+#[test]
+fn an_ended_background_command_is_no_longer_listed() {
+    // The command ends while the first Stop run waits, and no tool round follows.
+    let block = format!("sleep 6\n{BLOCK}");
+    for format in [JSON, STREAM] {
+        let texts = ["Started.", "Again.", "Ended."];
+        let (result, runs) = background(format, "sleep 2", &block, &texts);
+        assert_eq!(result["result"], "Ended.");
+        let tasks: Vec<_> = runs
+            .iter()
+            .map(|run| run["background_tasks"].as_array().unwrap().len())
+            .collect();
+        assert_eq!(tasks, [1, 0], "{format:?}");
+    }
 }
 
 #[test]

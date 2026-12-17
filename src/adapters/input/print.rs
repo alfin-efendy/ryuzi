@@ -486,6 +486,13 @@ impl<P: FnOnce()> Configured<P> {
             }
             let blocks = match &self.tool_context {
                 Some(ctx) if stop => {
+                    // No request is out now: a command that ended since the last one is
+                    // taken up here, so the hooks are told only of what still runs.
+                    for notification in actions.ended_now() {
+                        if let Some(ended) = ended.as_mut() {
+                            ended(&notification);
+                        }
+                    }
                     let background: Vec<_> = actions.shells().cloned().collect();
                     let hook = Hook::Stop {
                         prompt_id: &ctx.prompt_id,
