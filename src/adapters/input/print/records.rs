@@ -1,8 +1,9 @@
 //! Print mode's stream-json records (ADR 0028): system/init at each Turn's start, one assistant
 //! record per content block as it completes, and the Turn's result, one compact JSON object per
 //! line, each written at once (fixtures/print/stream-json-two-deltas.json,
-//! stream-json-thinking-and-tool.json and stream-json-input.json); and the user records
-//! stream-json input reads.
+//! stream-json-thinking-and-tool.json and stream-json-input.json), the task records of a
+//! background command's start, stop and end (fixtures/background/bg-start-1-print.json,
+//! bk-stop-print.json); and the user records stream-json input reads.
 
 use std::cell::RefCell;
 use std::env;
@@ -22,7 +23,9 @@ use crate::application::chat::Outgoing;
 use crate::application::hooks::{Hook, Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
-use crate::application::tools::{self, Actions, Effects, Report, Step, Stopped};
+use crate::application::tools::{
+    self, bash, Actions, Background, Effects, Notification, Report, Step,
+};
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
@@ -30,8 +33,9 @@ use crate::domain::plugin::Inventory;
 use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError, Usage};
 
 /// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
-/// the plugins it loaded and those that failed, the results written so far with their usage, and
-/// the run ID each background command its task records named has.
+/// the plugins it loaded and those that failed, the results written so far with their usage, the
+/// run ID each background command its task records named has, the background commands whose
+/// start they told, and those whose end they told.
 pub struct Records {
     mcp_tools: Vec<(String, String, String)>,
     session: String,
@@ -43,6 +47,8 @@ pub struct Records {
     results: usize,
     totals: Vec<(ModelRef, Usage)>,
     runs: RefCell<Vec<(String, String)>>,
+    began: RefCell<Vec<Background>>,
+    ended: RefCell<Vec<String>>,
 }
 
 impl Records {
@@ -62,6 +68,8 @@ impl Records {
             results: 0,
             totals: Vec::new(),
             runs: RefCell::default(),
+            began: RefCell::default(),
+            ended: RefCell::default(),
         }
     }
 
@@ -164,9 +172,13 @@ impl Records {
         write(&object(&members));
     }
 
-    /// Writes records as the Turn runs, then exactly one result. A dropped connection writes
-    /// the comparator's synthetic assistant record before the error result.
-    pub fn turn<P: FnOnce(), E: Effects>(
+    /// Writes records as the Turn runs, then exactly one result, with the origin of a Turn the
+    /// end `notified` started. A dropped connection writes the comparator's synthetic assistant
+    /// record before the error result. The ends of background commands are told as they are
+    /// taken up: before the record that follows them (fixtures/background/bg-start-1-print.json,
+    /// stdoutSequence), and at the latest before the result.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn turn<P: FnOnce(), E: Effects>(
         &mut self,
         run: &mut Configured<P>,
         outgoing: Outgoing,
@@ -174,7 +186,8 @@ impl Records {
         actions: &mut Actions<E>,
         started: Instant,
         recorder: &mut Recorder,
-    ) -> Result<(), ExitCode> {
+        notified: Option<&Notification>,
+    ) -> Result<End, ExitCode> {
         let mut thinking = 0.0;
         let outcome = run.send(
             outgoing,
@@ -196,11 +209,14 @@ impl Records {
             },
             &mut |step, meta| match step {
                 Step::Stopped(stopped) => self.stopped(stopped),
+                Step::Began(began) => self.began(began),
+                Step::Ended(ended) => self.ended(ended),
                 Step::Answered(call, result, report) => {
                     self.tool_result(call, result, report, meta)
                 }
                 _ => {}
             },
+            Some(&mut |ended| self.ended(ended)),
         );
         let (usage, ended, denied, end) = match &outcome {
             Ok(turn) => (
@@ -225,6 +241,18 @@ impl Records {
         if matches!(end, End::Interrupted) {
             self.interruption(tools::INTERRUPTED);
         }
+        for ended in actions.ended_now() {
+            self.ended(&ended);
+        }
+        // The origin names the run of the task whose end started the Turn
+        // (fixtures/background/bg-start-1-print.json, resultRecords[1].origin).
+        let origin = notified.map(|notified| {
+            object(&[
+                ("kind", string("task-notification")),
+                ("producer", string("session-task")),
+                ("runId", string(&self.run_id(&notified.ended.task.id))),
+            ])
+        });
         let model = &run.model;
         let turn = Turn {
             stats: actions.agents.stats,
@@ -233,7 +261,7 @@ impl Records {
             session: &self.session,
             usage,
             index: self.results,
-            origin: None,
+            origin,
             started,
             denials: denied,
         };
@@ -258,7 +286,7 @@ impl Records {
         if outcome.is_err() || matches!(end, End::MaxTurns(_) | End::Budget(_)) {
             Err(ExitCode::FAILURE)
         } else {
-            Ok(())
+            Ok(end)
         }
     }
 
@@ -291,22 +319,62 @@ impl Records {
     /// record: the task's change to killed, its notification as stopped with its description as
     /// the summary, and the background commands still running
     /// (fixtures/background/bk-stop-print.json, stdout records 9 to 11).
-    fn stopped(&self, stopped: &Stopped) {
+    fn stopped(&self, stopped: &Background) {
+        let summary = &stopped.shell.description;
+        self.task_ended(stopped, ("killed", "stopped"), summary);
+    }
+
+    /// Writes the records of a background command that ended by itself, once, when its end is
+    /// taken up: as a stop's, with its status, completed or failed, in both, and its
+    /// notification's summary (fixtures/background/bg-start-1-print.json, taskRecords 6 to 8). A
+    /// sub-agent's command has none, as its start has none.
+    pub(super) fn ended(&self, notification: &Notification) {
+        let task = &notification.ended.task.id;
+        if notification.agent || self.ended.borrow().contains(task) {
+            return;
+        }
+        self.ended.borrow_mut().push(task.clone());
+        let status = bash::status(notification.code);
+        let summary = &notification.summary;
+        self.task_ended(&notification.ended, (status, status), summary);
+    }
+
+    /// Writes the records of a background command's end: the task's change to the status
+    /// `updated`, its notification with the status `notified` and `summary`, and the background
+    /// commands still running.
+    fn task_ended(&self, ended: &Background, (updated, notified): (&str, &str), summary: &str) {
         let now = process::now_ms();
-        let elapsed = |shell: &tools::RunningShell| shell.started.elapsed().as_millis() as u64;
-        let task = &stopped.task.id;
+        let task = &ended.task.id;
         let run = self.run_id(task);
-        let patch = json!({"status":"killed","end_time":now});
-        let updated = json!({"type":"system","subtype":"task_updated","task_id":task,
+        let patch = json!({"status":updated,"end_time":now});
+        let record = json!({"type":"system","subtype":"task_updated","task_id":task,
             "run_id":run,"patch":patch});
-        system(updated, &self.session);
-        let notification = json!({"type":"system","subtype":"task_notification","task_id":task,
-            "run_id":run,"tool_use_id":stopped.call,"status":"stopped",
-            "output_file":stopped.task.file.display().to_string(),
-            "summary":stopped.shell.description,"duration_ms":elapsed(&stopped.shell)});
-        system(notification, &self.session);
-        let tasks: Vec<Value> = stopped
-            .running
+        system(record, &self.session);
+        let record = json!({"type":"system","subtype":"task_notification","task_id":task,
+            "run_id":run,"tool_use_id":ended.call,"status":notified,
+            "output_file":ended.task.file.display().to_string(),
+            "summary":summary,"duration_ms":elapsed(&ended.shell)});
+        system(record, &self.session);
+        self.tasks_changed(&ended.running, now);
+    }
+
+    /// Writes the records of a background command the main conversation's Bash call started,
+    /// before that call's user record: the background commands running with it, then its start
+    /// (fixtures/background/bg-start-1-print.json, taskRecords 3 and 4).
+    fn began(&self, began: &Background) {
+        self.began.borrow_mut().push(began.clone());
+        self.tasks_changed(&began.running, process::now_ms());
+        let task = &began.task.id;
+        let record = json!({"type":"system","subtype":"task_started","task_id":task,
+            "run_id":self.run_id(task),"tool_use_id":began.call,
+            "description":began.shell.description,"is_backgrounded":true,
+            "task_type":"local_bash"});
+        system(record, &self.session);
+    }
+
+    /// Writes system/background_tasks_changed with the background commands `running` at `now`.
+    fn tasks_changed(&self, running: &[tools::RunningShell], now: u64) {
+        let tasks: Vec<Value> = running
             .iter()
             .map(|shell| {
                 json!({"task_id":shell.id,"run_id":self.run_id(&shell.id),
@@ -407,11 +475,20 @@ impl Records {
                         ),
                     ]),
                     // A stop's result is its object, as the journal keeps it.
-                    None if call.name == tools::bash::STOP.name => {
-                        tools::bash::stop_record(&result.content, true)
+                    None if call.name == bash::STOP.name => {
+                        bash::stop_record(&result.content, true)
                             .map_or_else(|| string(&result.content), |used| used.to_string())
                     }
-                    None => string(&result.content),
+                    // So is a start's (fixtures/background/background-task-read-print.json,
+                    // bs-read-running, stdout taskRecords[2]).
+                    None => match self.began.borrow().iter().find(|b| b.call == call.id) {
+                        Some(began) => {
+                            let task = &began.task;
+                            bash::background_record(&task.id, &task.file, &began.shell.command)
+                                .to_string()
+                        }
+                        None => string(&result.content),
+                    },
                 };
                 (used, entry(("permission_decision", decision(*grant))))
             }
@@ -864,6 +941,11 @@ pub(super) fn missing_resume(id: &str, message: &str) {
         ("startup_failure_reason", string("resume_target_not_found")),
         ("result_index", "0".into()),
     ]));
+}
+
+/// The milliseconds since the background command `shell` started.
+fn elapsed(shell: &tools::RunningShell) -> u64 {
+    shell.started.elapsed().as_millis() as u64
 }
 
 fn system(mut record: Value, session: &str) {

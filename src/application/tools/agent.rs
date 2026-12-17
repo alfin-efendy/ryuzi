@@ -146,7 +146,7 @@ pub(super) fn run<E: Effects>(
         &[Message::User(prompt.to_owned())],
         &mut |request| {
             let (messages, tools, context, turn) = match request {
-                TurnRequest::Conversation(wire, _) => {
+                TurnRequest::Conversation(wire, ..) => {
                     if limit == Some(rounds) {
                         return Err(TurnError::Invalid(format!(
                             "Error: Reached max turns ({rounds})"

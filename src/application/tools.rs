@@ -913,7 +913,13 @@ pub enum Step<'a> {
     /// The call with this ID is about to run.
     Running(&'a str),
     /// A TaskStop call ended this background command; the call's own Answered follows.
-    Stopped(&'a Stopped),
+    Stopped(&'a Background),
+    /// A Bash call of the main conversation started this background command; the call's own
+    /// Answered follows.
+    Began(&'a Background),
+    /// A background command ended by itself, and its end was taken up: the notification the Turn's
+    /// next request, or else a Turn of its own, delivers.
+    Ended(&'a Notification),
     /// A call ran or was refused: its result, and how it is reported.
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
     /// The read that just ran attached these files, named relative to the working directory.
@@ -1555,13 +1561,17 @@ fn notebook_edit(call: &ToolUse) -> Option<notebook::Edit<'_>> {
     })
 }
 
-/// A background command's end: its notice, the prompt it sends when no Turn runs, and the
-/// summary that names the command and how it ended.
+/// A background command's end: its notice, the prompt it sends when no Turn runs, the summary
+/// that names the command and how it ended, its exit code, the command with the background
+/// commands still running after it, and whether a sub-agent started it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notification {
     pub notice: String,
     pub prompt: String,
     pub summary: String,
+    pub code: i32,
+    pub ended: Background,
+    pub agent: bool,
 }
 
 /// A background command the Actions started: its task, the call that started it and that call's
@@ -1574,17 +1584,18 @@ struct Started {
     agent: bool,
 }
 
-/// A background command a TaskStop call ended: its task, the call that started it, what it ran,
-/// and the background commands still running after it.
-#[derive(Debug, Clone)]
-pub struct Stopped {
+/// A background command that started, that a TaskStop call ended or that ended by itself: its
+/// task, the call that started it, what it runs, and the background commands still running after
+/// the change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Background {
     pub task: Task,
     pub call: String,
     pub shell: RunningShell,
     pub running: Vec<RunningShell>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningShell {
     pub id: String,
     pub description: String,
@@ -1815,7 +1826,11 @@ impl<E: Effects> Actions<E> {
     /// shell's own stop ([`Actions::stop_shell`]), so that its end sends no notification. A
     /// command that is not [`Actions::stoppable`], or that ended before the stop reached it, is
     /// left as it is and the call gets the error that no task has its ID.
-    fn run_stop(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report, Option<Stopped>) {
+    fn run_stop(
+        &mut self,
+        call: &ToolUse,
+        grant: Grant,
+    ) -> (ToolResult, Report, Option<Background>) {
         let id = bash::stop_target(&call.input).unwrap_or_default();
         let not_found = || {
             let text = format!("<tool_use_error>{}</tool_use_error>", bash::no_task(id));
@@ -1828,7 +1843,7 @@ impl<E: Effects> Actions<E> {
             return not_found();
         }
         let text = bash::stopped(id, &started.shell.command);
-        let stopped = Stopped {
+        let stopped = Background {
             task: started.task,
             call: started.call,
             shell: started.shell,
@@ -1880,27 +1895,66 @@ impl<E: Effects> Actions<E> {
                 code,
             );
             let prompt = bash::notification(&notice);
+            let ended = Background {
+                task: started.task,
+                call: started.call,
+                shell: started.shell,
+                running: self.shells().cloned().collect(),
+            };
             return Some(Notification {
                 notice,
                 prompt,
                 summary,
+                code,
+                ended,
+                agent: started.agent,
             });
         }
     }
 
-    /// The notices of the background commands that ended while a Turn runs, in the order they
-    /// ended, which the Turn's next request carries (evidence
+    /// Whether the Turn that runs on these Actions is the main conversation's outside the
+    /// interactive shell: the one that takes up background commands' ends as they come.
+    fn takes_up_ends(&self) -> bool {
+        let judged = self.judged();
+        !judged.interactive && !matches!(judged.agents, agent::Scope::Child(_))
+    }
+
+    /// The notifications of the background commands that ended while a Turn runs, in the order
+    /// they ended, whose notices the Turn's next request carries (evidence
     /// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The interactive shell gets none: it notifies
     /// once the Turn has ended (P24-interactive.json, narrowed.interactiveNotificationTurn).
-    fn ended_within_turn(&mut self) -> Vec<String> {
-        let judged = self.judged();
-        if judged.interactive || matches!(judged.agents, agent::Scope::Child(_)) {
+    fn ended_within_turn(&mut self) -> Vec<Notification> {
+        if !self.takes_up_ends() {
             return Vec::new();
         }
-        drop(judged);
-        std::iter::from_fn(|| self.notification(None))
-            .map(|notification| notification.notice)
-            .collect()
+        std::iter::from_fn(|| self.notification(None)).collect()
+    }
+
+    /// Takes up the ends of the background commands that ended by now, as the Turn does between
+    /// its steps ([`Actions::take_up_ends`]), and gives their notifications, which are still
+    /// delivered where any is. The interactive shell and a sub-agent's Turn take up none here.
+    pub fn ended_now(&mut self) -> Vec<Notification> {
+        if !self.takes_up_ends() {
+            return Vec::new();
+        }
+        let before = self.taken.len();
+        self.take_up_ends();
+        self.taken.iter().skip(before).cloned().collect()
+    }
+
+    /// The background command the main conversation's Bash call `call` started, as print mode
+    /// reports a start; none for another call, or one a sub-agent made.
+    fn began(&self, call: &str) -> Option<Background> {
+        if !self.takes_up_ends() {
+            return None;
+        }
+        let started = self.tasks.iter().find(|started| started.call == call)?;
+        (!started.agent).then(|| Background {
+            task: started.task.clone(),
+            call: started.call.clone(),
+            shell: started.shell.clone(),
+            running: self.shells().cloned().collect(),
+        })
     }
 
     /// Takes up the ends of the background commands that already ended, as the Turn does between
@@ -4145,9 +4199,13 @@ pub struct Turn {
     pub plan_rejected: bool,
 }
 
+/// What takes up the background commands' ends while a request is out ([`Actions::ended_now`]).
+pub type EndsNow<'a> = dyn FnMut() -> Vec<Notification> + 'a;
+
 pub enum TurnRequest<'a> {
-    /// History to send and denials to retain if a limit stops this round.
-    Conversation(&'a [Message], &'a [ToolUse]),
+    /// History to send, denials to retain if a limit stops this round, and what takes up the
+    /// background commands' ends while the request is out.
+    Conversation(&'a [Message], &'a [ToolUse], &'a mut EndsNow<'a>),
     WebFetch(&'a str),
     /// A separate conversation pinned to this Turn's actual responder.
     Isolated(super::chat::Request, Option<&'a super::chat::AgentTurn>),
@@ -4292,7 +4350,9 @@ pub fn run_with_hooks<E: Effects>(
                 plan_rejected: false,
             });
         }
-        let reply = send(TurnRequest::Conversation(&wire, &denials))?;
+        let reply = send(TurnRequest::Conversation(&wire, &denials, &mut || {
+            actions.ended_now()
+        }))?;
         let model = reply.model.clone();
         let mut calls: Vec<ToolUse> = reply
             .content
@@ -4667,6 +4727,14 @@ pub fn run_with_hooks<E: Effects>(
                 cancel.pause_file(true);
                 break outcome;
             };
+            // A start is told before the call's result, as print mode's stream-json writes it
+            // (fixtures/background/bg-start-1-print.json, taskRecords 3 and 4).
+            let began = (call.name == "Bash")
+                .then(|| actions.began(&call.id))
+                .flatten();
+            if let Some(began) = &began {
+                observe(Step::Began(began), meta);
+            }
             let committing = committing.unwrap_or_else(|| cancel.begin_result())?;
             if call.name == "Bash" && matches!(report, Report::Ran { .. }) {
                 cancel.dispatch().returned_bash = Some(call.id.clone());
@@ -4701,6 +4769,13 @@ pub fn run_with_hooks<E: Effects>(
                 if call.name == bash::STOP.name {
                     let ran = matches!(report, Report::Ran { .. });
                     tool_record = bash::stop_record(&answered.content, ran).map(ToolRecord::Stop);
+                }
+                // A start's object, as the recordings' journals keep it
+                // (fixtures/background/bg-start-1-print.json, expected.journal).
+                if let Some(began) = &began {
+                    let task = &began.task;
+                    let used = bash::background_record(&task.id, &task.file, &began.shell.command);
+                    tool_record = Some(ToolRecord::Background(used));
                 }
                 let changed_task = match &tool_record {
                     Some(ToolRecord::Task { task, .. }) => Some(task.clone()),
@@ -4746,6 +4821,11 @@ pub fn run_with_hooks<E: Effects>(
                     let progress = post_progress.unwrap_or_else(|| Box::new(|_, _| {}));
                     post_notes.extend(after(call, completion, duration, progress));
                 }
+            }
+            // An end that came while the call ran is told before its result
+            // (fixtures/background/background-task-read-print.json, bs-read-ended).
+            for ended in actions.ended_now() {
+                observe(Step::Ended(&ended), Meta::Ordinary);
             }
             observe(Step::Answered(call, &answered, &report), meta);
             drop(committing);
@@ -4825,8 +4905,9 @@ pub fn run_with_hooks<E: Effects>(
             messages.push(update);
         }
         if !stopped {
-            for notice in actions.ended_within_turn() {
-                let notice = Message::System(notice);
+            for ended in actions.ended_within_turn() {
+                observe(Step::Ended(&ended), Meta::Ordinary);
+                let notice = Message::System(ended.notice);
                 record(&notice, None)?;
                 messages.push(notice);
             }
@@ -4862,7 +4943,7 @@ mod tests {
             actions,
             messages,
             &mut |request| match request {
-                TurnRequest::Conversation(messages, _) => send(messages),
+                TurnRequest::Conversation(messages, ..) => send(messages),
                 _ => unreachable!("no helper requests in these tests"),
             },
             &mut |call, inquiry| match inquiry {
@@ -8531,6 +8612,8 @@ mod tests {
                     Step::Answered(..) => "answered".to_owned(),
                     Step::Loaded(..) => "loaded".to_owned(),
                     Step::Stopped(_) => "stopped".to_owned(),
+                    Step::Began(_) => "began".to_owned(),
+                    Step::Ended(_) => "ended".to_owned(),
                     Step::TakePrompts(_) => unreachable!("not interactive"),
                 })
             },
@@ -8881,7 +8964,7 @@ mod tests {
             &mut actions,
             &[Message::User("Start it and stop it.".into())],
             &mut |request| {
-                if let TurnRequest::Conversation(messages, _) = request {
+                if let TurnRequest::Conversation(messages, ..) = request {
                     sent.push(messages.to_vec());
                 }
                 Ok(replies.pop_front().unwrap())
@@ -8977,7 +9060,7 @@ mod tests {
             &mut actions,
             &[Message::User("Start it, then stop it.".into())],
             &mut |request| {
-                if let TurnRequest::Conversation(messages, _) = request {
+                if let TurnRequest::Conversation(messages, ..) = request {
                     sent.push(messages.to_vec());
                 }
                 Ok(replies.pop_front().unwrap())

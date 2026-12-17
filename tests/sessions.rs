@@ -670,6 +670,67 @@ fn kill_during_action(profile: &Profile) -> String {
     name.trim_end_matches(".jsonl").to_owned()
 }
 
+/// A Session whose Bash call started a background command, its journal keeping the start's
+/// object beside the result text (fixtures/background/bg-start-1-print.json, expected.journal),
+/// reopens with `--resume` and then with `-c`, and each next request sends the call's result
+/// text as the first run sent it.
+#[test]
+#[cfg(windows)]
+fn print_reopens_a_session_whose_bash_call_started_a_background_command() {
+    let profile = Profile::new();
+    allow_bash(&profile);
+    let call = "toolu_bg_000001";
+    let input = r#"{"command": "echo BG", "description": "Start it", "run_in_background": true}"#;
+    let script = profile.dirs.harness().join("background.sse");
+    fs::write(
+        &script,
+        tool_use_script("msg_bg_000001", call, "Bash", input),
+    )
+    .unwrap();
+    let argv = [
+        "-p",
+        "Start it.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+    let step = profile.step(
+        profile.ws_a(),
+        &argv,
+        &["--queue-events", &script.to_string_lossy()],
+    );
+    assert_eq!(step.code(), Some(0), "stderr: {}", step.stderr());
+    let last = Json::parse(step.stdout().lines().last().unwrap());
+    let id = last["session_id"].str().to_owned();
+    let sent_result = |request: &Json| {
+        let body = Json::parse(request["bodyUtf8"].str());
+        body["messages"]
+            .array()
+            .iter()
+            .filter(|message| matches!(message["content"], Json::Array(_)))
+            .flat_map(|message| message["content"].array().to_vec())
+            .find(|block| block.get("tool_use_id").map(Json::str) == Some(call))
+            .map(|block| block["content"].str().to_owned())
+            .expect("the start's result")
+    };
+    let sent = sent_result(&step.requests[1]);
+    assert!(sent.starts_with("Command running in background with ID: b"));
+    let kept = records(&profile.journal(profile.ws_a(), &id))
+        .into_iter()
+        .find_map(|record| record.get("toolUseResult").cloned())
+        .expect("the start's object");
+    assert!(sent.contains(kept["backgroundTaskId"].str()));
+    assert!(sent.contains(kept["backgroundOutputPath"].str()));
+    for argv in [
+        &["--resume", &id, "-p", "Next.", "--output-format", "json"][..],
+        &["-c", "-p", "Last.", "--output-format", "json"][..],
+    ] {
+        let step = profile.answer(profile.ws_a(), argv, "Done.");
+        step.assert_answered(&id, "Done.");
+        assert_eq!(sent_result(&step.requests[0]), sent, "{argv:?}");
+    }
+}
+
 /// The counted effect's lines.
 fn counter(profile: &Profile) -> String {
     fs::read_to_string(profile.ws_a().join("counter.txt")).unwrap()

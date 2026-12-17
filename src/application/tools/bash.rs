@@ -359,16 +359,38 @@ const NOTICE: &str = "A background command ended. Ryuzi sent this notice on its 
 /// a system message (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19); otherwise it is the
 /// prompt of a Turn of its own, as a system reminder ([`notification`]).
 pub fn notice(task: &str, call: &str, file: &Path, summary: &str, code: i32) -> String {
-    let status = match code {
-        0 => "completed",
-        _ => "failed",
-    };
+    let status = status(code);
     format!(
         "{NOTICE}\n\n<task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>{call}\
          </tool-use-id>\n<output-file>{}</output-file>\n<status>{status}</status>\n<summary>\
          {summary}</summary>\n</task-notification>",
         file.display()
     )
+}
+
+/// How a background command that ended by itself with exit code `code` ended, as its
+/// notification's status names it: completed with 0, failed with another.
+pub fn status(code: i32) -> &'static str {
+    match code {
+        0 => "completed",
+        _ => "failed",
+    }
+}
+
+/// What a Bash call that started `command` in the background as `id`, its output going to
+/// `file`, gives besides its result text: the shell result's object with nothing printed yet, the
+/// task's ID and its output file, in the recorded order
+/// (fixtures/background/bg-start-1-print.json, expected.toolUseResult).
+pub fn background_record(id: &str, file: &Path, command: &str) -> Value {
+    serde_json::json!({
+        "stdout": "",
+        "stderr": "",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": no_output_expected(command),
+        "backgroundTaskId": id,
+        "backgroundOutputPath": file.display().to_string(),
+    })
 }
 
 /// The prompt a background command's [`notice`] sends when no Turn runs: a system reminder.

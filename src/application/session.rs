@@ -41,6 +41,9 @@ pub enum ToolRecord<'a> {
     Refused(Refused),
     /// A TaskStop result as the journal keeps it: the stopped command's object or the error.
     Stop(serde_json::Value),
+    /// What a Bash call that started a background command gives besides its result text: the
+    /// command's ID and output file, in the shell result's object.
+    Background(serde_json::Value),
 }
 
 /// Why a call was refused, where a recording shows how the journal keeps it. Every other
@@ -649,6 +652,11 @@ impl Recorder {
                     }
                 }
                 ToolRecord::Stop(value)
+            }
+            // Masked as a stop's object; the result text stays as it is.
+            ToolRecord::Background(mut value) => {
+                protect_input(None, &mut value, &self.mask);
+                ToolRecord::Background(value)
             }
             ToolRecord::Loaded(skill, decision) => {
                 name = self.mask.redact(skill);

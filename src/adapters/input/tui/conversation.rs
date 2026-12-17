@@ -8509,7 +8509,7 @@ fn start(
                     &mut actions,
                     &messages,
                     &mut |request| match request {
-                        TurnRequest::Conversation(wire, _) => outgoing
+                        TurnRequest::Conversation(wire, ..) => outgoing
                             .continue_with(wire, &mut delta, &mut |_| {}, &ended)
                             .inspect_err(&mut sent_error)
                             .inspect(|reply| {
@@ -8566,6 +8566,8 @@ fn start(
                             }
                             Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
                             Step::Stopped(stopped) => Event::Stopped(stopped.running.clone()),
+                            // The shell takes up no end within a Turn and tells no start.
+                            Step::Began(_) | Step::Ended(_) => return,
                             Step::TakePrompts(prompts) => {
                                 let (reply, waiting) = mpsc::channel();
                                 if steps.send(Event::TakePrompts(reply)).is_ok() {

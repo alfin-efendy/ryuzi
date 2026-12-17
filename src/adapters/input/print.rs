@@ -212,7 +212,10 @@ impl<P: FnOnce()> Configured<P> {
 
     /// Both output paths use the same tool loop. A round ends with a reply, regardless of
     /// retries or a fallback before that reply. The next send happens only after the journal
-    /// has recorded all of the round's tool results (fixtures/print/max-turns.json).
+    /// has recorded all of the round's tool results (fixtures/print/max-turns.json). With
+    /// `ended`, the ends of background commands that came while a request was out are taken up
+    /// before each of its events and given to it.
+    #[allow(clippy::too_many_arguments)]
     fn send<E: Effects>(
         &mut self,
         mut outgoing: Outgoing,
@@ -221,6 +224,7 @@ impl<P: FnOnce()> Configured<P> {
         recorder: &mut Recorder,
         event: &mut dyn FnMut(Event),
         observe: &mut dyn FnMut(Step<'_>, hooks::Meta),
+        mut ended: Option<&mut dyn FnMut(&Notification)>,
     ) -> Result<Printed, TurnError> {
         let messages = std::mem::take(&mut outgoing.request.messages);
         let mut fallback = self.fallback.as_deref();
@@ -238,8 +242,8 @@ impl<P: FnOnce()> Configured<P> {
             &mut |request| {
                 let metered = spending.limit.is_some()
                     && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
-                let (wire, denials) = match request {
-                    TurnRequest::Conversation(wire, denials) => (wire, denials),
+                let (wire, denials, ends) = match request {
+                    TurnRequest::Conversation(wire, denials, ends) => (wire, denials, ends),
                     TurnRequest::Isolated(request, agent) => {
                         if let Some(error) = &helper_error {
                             return Err(TurnError::Invalid(error.clone()));
@@ -349,6 +353,11 @@ impl<P: FnOnce()> Configured<P> {
                     wire,
                     fallback.take(),
                     &mut |part| {
+                        if let Some(ended) = ended.as_mut() {
+                            for notification in ends() {
+                                ended(&notification);
+                            }
+                        }
                         if metered && matches!(part, Event::FollowUp(_)) {
                             unmetered = true;
                             self.interrupt.set();
@@ -745,16 +754,40 @@ pub fn run<P: FnOnce(), E: Effects>(
             plugins,
         );
         records.init(&actions, run.key_source);
-        return match records.turn(
+        let outcome = records.turn(
             &mut run,
             outgoing,
             &mut spending,
             &mut actions,
             started,
             &mut session.recorder,
-        ) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(code) => code,
+            None,
+        );
+        // The same wait as text and json output's, below; each notification Turn writes its
+        // records as the first Turn does, after the end's own records
+        // (fixtures/background/bg-start-1-print.json, stdoutSequence and resultRecords[1]).
+        let outcome = notification_turns(
+            (&mut run, &mut actions, &mut session),
+            options.output,
+            outcome,
+            |outcome| matches!(outcome, Ok(End::Completed(_))),
+            &mut |(run, actions, session), outgoing, notification, _| {
+                records.ended(notification);
+                records.init(actions, run.key_source);
+                records.turn(
+                    run,
+                    outgoing,
+                    &mut spending,
+                    actions,
+                    Instant::now(),
+                    &mut session.recorder,
+                    Some(notification),
+                )
+            },
+        );
+        return match outcome {
+            Ok(Ok(_)) => ExitCode::SUCCESS,
+            Ok(Err(code)) | Err(code) => code,
         };
     }
     let console = tells_console(
@@ -776,50 +809,42 @@ pub fn run<P: FnOnce(), E: Effects>(
             }
         },
         &mut |_, _| {},
+        None,
     );
     // A background command that ended while its Turn ran was announced within that Turn
     // (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). Print mode then waits for those still
-    // running: each one's end sends its notification as the next prompt, and the run answers with
-    // the last Turn's result
+    // running ([`notification_turns`]): each one's end sends its notification as the next prompt,
+    // and the run answers with the last Turn's result
     // (fixtures/authorization/bash-failures-print.json, bash-process-control-print.json). Ctrl+C
     // during the wait ends it: the run answers with the last Turn's result, and the commands
     // still running end with the run, their folders removed (ADR 0019; what the comparator does
     // then is not measured).
     let mut earlier = Usage::default();
     let mut index = 0;
-    let interrupt = run.interrupt.clone();
-    let interrupted = || interrupt.is_set();
-    let mut outcome = outcome;
-    while let Ok(turn) = &outcome {
-        if !matches!(turn.end, End::Completed(_)) || !actions.running() {
-            break;
-        }
-        let usage = turn.reply.usage.clone();
-        let Some(Notification {
-            prompt: notification,
-            ..
-        }) = actions.notification(Some(&interrupted))
-        else {
-            break;
-        };
-        let outgoing = match run.submit(&notification, Vec::new()) {
-            Ok(outgoing) => outgoing,
-            Err(denied) => return refused(&denied, options.output),
-        };
-        if let Err(code) = record_prompt(&mut session, &[], &notification, &outgoing) {
-            return code;
-        }
-        earlier = earlier + usage;
-        index += 1;
-        outcome = print_turn(
-            &mut run,
-            &mut actions,
-            outgoing,
-            &mut spending,
-            (&mut notices, console),
-            &mut session,
-        );
-    }
+    let outcome = notification_turns(
+        (&mut run, &mut actions, &mut session),
+        options.output,
+        outcome,
+        |outcome| matches!(outcome, Ok(turn) if matches!(turn.end, End::Completed(_))),
+        &mut |(run, actions, session), outgoing, _, previous| {
+            if let Ok(turn) = &previous {
+                earlier = std::mem::take(&mut earlier) + turn.reply.usage.clone();
+            }
+            index += 1;
+            print_turn(
+                run,
+                actions,
+                outgoing,
+                &mut spending,
+                (&mut notices, console),
+                session,
+            )
+        },
+    );
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(code) => return code,
+    };
     match outcome {
         Ok(turn) => {
             let cost = spending.cost(&run.model.provider, &turn.reply.model, &turn.reply.usage);
@@ -906,7 +931,48 @@ fn print_turn<P: FnOnce(), E: Effects>(
             }
         },
         &mut |_, _| {},
+        None,
     )
+}
+
+/// What a notification Turn runs with: the configured Model, the Actions and the Session.
+type Running<'a, P, E> = (&'a mut Configured<P>, &'a mut Actions<E>, &'a mut Opened);
+
+/// Runs a notification Turn with what it runs with, its checked request, the end that started it
+/// and the last Turn's outcome, and gives its own.
+type NotificationTurn<'a, P, E, T> =
+    dyn FnMut(Running<'_, P, E>, Outgoing, &Notification, T) -> T + 'a;
+
+/// Print mode's wait after a Turn whose `outcome` the check `completed` passes, for every output
+/// format: while a background command still runs, its end's notification is the prompt of the
+/// next Turn, recorded as a prompt and run by `turn` with the end and the last outcome, until none
+/// runs or Ctrl+C ends the wait (then the commands still running end with the run). Gives the last
+/// Turn's outcome, or the exit code of a prompt refused or not recorded.
+fn notification_turns<P: FnOnce(), E: Effects, T>(
+    (run, actions, session): Running<'_, P, E>,
+    output: OutputFormat,
+    mut outcome: T,
+    completed: impl Fn(&T) -> bool,
+    turn: &mut NotificationTurn<'_, P, E, T>,
+) -> Result<T, ExitCode> {
+    let interrupt = run.interrupt.clone();
+    let interrupted = || interrupt.is_set();
+    while completed(&outcome) && actions.running() {
+        let Some(notification) = actions.notification(Some(&interrupted)) else {
+            break;
+        };
+        let outgoing = run
+            .submit(&notification.prompt, Vec::new())
+            .map_err(|denied| refused(&denied, output))?;
+        record_prompt(session, &[], &notification.prompt, &outgoing)?;
+        outcome = turn(
+            (&mut *run, &mut *actions, &mut *session),
+            outgoing,
+            &notification,
+            outcome,
+        );
+    }
+    Ok(outcome)
 }
 
 /// Whether `error` is a failure before response content that ends the Turn with the comparator's
@@ -1126,6 +1192,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
             &mut actions,
             started,
             &mut session.recorder,
+            None,
         ) {
             return code;
         }

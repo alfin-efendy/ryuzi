@@ -1786,7 +1786,7 @@ fn encode_tool(
             json!(format!("Error: {}", result.content))
         }
         ToolRecord::Unknown => json!(format!("Error: {}", result.content)),
-        ToolRecord::Stop(value) => value,
+        ToolRecord::Stop(value) | ToolRecord::Background(value) => value,
         ToolRecord::Denied => {
             object.insert("toolDenialKind".into(), json!("user-rejected"));
             object.insert(
@@ -3176,6 +3176,84 @@ mod tests {
         assert_eq!(reopened.records, [first, failure]);
         assert_eq!(reopened.history, [Message::User("A".into())]);
         assert!(reopened.repairs.is_empty());
+    }
+
+    /// A Bash call that started a background command keeps the start's object as its
+    /// toolUseResult beside its result text (fixtures/background/bg-start-1-print.json,
+    /// expected.journal). A Session written so, and one written before, whose record has no such
+    /// member, give the same records back: reopened, read as `-c` and `--resume` find it, rewound
+    /// to its first prompt, and forked, whose copy keeps the object as written.
+    #[test]
+    fn a_background_start_reads_back_with_or_without_its_object() {
+        let started = "Command running in background with ID: b1. Output is being written to: \
+                       D:\\t\\b1.output. You will be notified when it completes. To check interim \
+                       output, use Read on that file path.";
+        let mut input = Map::new();
+        input.insert("command".into(), json!("sleep 3"));
+        input.insert("run_in_background".into(), json!(true));
+        let reply = |text: &str| {
+            Record::Message(Message::AssistantBlocks(vec![Content::Text(text.into())]))
+        };
+        let submit = |text: &str| Record::Prompt {
+            message: Message::User(text.into()),
+            model: "anthropic::example".into(),
+        };
+        let result = Record::Message(Message::UserBlocks(vec![Content::ToolResult(
+            ToolResult::ran("t1", started, Some(false)),
+        )]));
+        let written = vec![
+            submit("Start it."),
+            Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(ToolUse {
+                id: "t1".into(),
+                name: "Bash".into(),
+                input,
+            })])),
+            result.clone(),
+            reply("Started."),
+            submit("And then?"),
+            reply("Done."),
+        ];
+        let used = json!({"stdout":"","stderr":"","interrupted":false,"isImage":false,
+            "noOutputExpected":false,"backgroundTaskId":"b1","backgroundOutputPath":"D:\\t\\b1.output"});
+        for (id, object) in [("before", None), ("after", Some(used))] {
+            let scratch = Scratch::new(&format!("background-start-{id}"));
+            let store = mode_store(&scratch);
+            let mut journal = store.create(id);
+            for record in &written {
+                match (&object, record == &result) {
+                    (Some(used), true) => journal
+                        .append_tool(record, ToolRecord::Background(used.clone()))
+                        .unwrap(),
+                    _ => journal.append(record).unwrap(),
+                }
+            }
+            drop(journal);
+            let kept = |file: &Path| {
+                let text = fs::read_to_string(file).unwrap();
+                text.lines()
+                    .filter_map(checked)
+                    .map(|body| serde_json::from_str::<Value>(&body).unwrap())
+                    .find_map(|record| record.get("toolUseResult").cloned())
+            };
+            let saved = store.find(id).unwrap();
+            assert_eq!(kept(&saved.location), object, "{id}");
+            assert_eq!(store.read(&saved).records, written, "{id}");
+            let (mut journal, reopened) = store.open(&saved).unwrap();
+            assert_eq!(reopened.records, written, "{id}");
+            let rewound = journal.rewind(1).unwrap();
+            assert_eq!(rewound.records, written[..4], "{id}");
+            drop(journal);
+            let mut fork = store.fork(&saved, "fork", true).unwrap();
+            assert_eq!(fork.reopened.records, written, "{id}");
+            fork.recorder
+                .message(&Message::User("Next.".into()))
+                .unwrap();
+            drop(fork);
+            let forked = store.find("fork").unwrap();
+            assert_eq!(kept(&forked.location), object, "{id}");
+            let (_, reopened) = store.open(&forked).unwrap();
+            assert_eq!(reopened.records[..written.len()], written, "{id}");
+        }
     }
 
     /// Every kind of record is read back as written, each line ending with the checksum of the
