@@ -859,7 +859,8 @@ mod tests {
     /// file `requests`, and `eof` when its input closes. Two modes misbehave after the first call
     /// only: `flood` sends 10,000 notifications once the listing after the first has reached it,
     /// and answers that listing when Ryuzi has answered a ping sent after them, so after reading
-    /// them all; `silent` never answers a listing after the first.
+    /// them all; `silent` never answers a listing after the first; `closing` ends, closing its
+    /// output, when the second call arrives.
     fn list_changed_peer(mode: &str) {
         let mut log = fs::File::create("requests").unwrap();
         let note = json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"});
@@ -908,6 +909,9 @@ mod tests {
                 }
                 "tools/call" => {
                     calls += 1;
+                    if mode == "closing" && calls == 2 {
+                        break;
+                    }
                     let content = json!([{"type":"text","text":"ECHO:one"}]);
                     let mut replies = vec![answer(json!({ "content": content }))];
                     if calls == 1 || matches!(mode, "declared" | "undeclared") {
@@ -934,12 +938,34 @@ mod tests {
 
     /// The names of the tools a listing after a change stored, not yet taken up by a call.
     fn relisted(peer: &Peer) -> Option<Vec<String>> {
+        slot(peer).names()
+    }
+
+    fn slot(peer: &Peer) -> &super::super::Relisted {
         let super::super::Transport::Stdio { relisted, .. } = &peer.transport else {
             unreachable!();
         };
-        super::super::lock(relisted)
-            .as_ref()
-            .map(|tools| tools.iter().map(|tool| tool.name.clone()).collect())
+        relisted
+    }
+
+    /// A list stored before the server closed its output is not taken up by the call it did not
+    /// answer, and a list stored after that is dropped too.
+    #[test]
+    fn a_server_that_closed_its_output_gives_no_new_tools() {
+        let scratch = Scratch::new("mcp-list-closing");
+        let (mut peer, _) =
+            Peer::connect(&server("list-changed:closing"), &scratch.0, None).unwrap();
+        peer.call_tool("echo", json!({"text":"one"}), "t1").unwrap();
+        wait_for_peer(|| relisted(&peer).is_some());
+        assert!(peer.call_tool("echo", json!({"text":"two"}), "t2").is_err());
+        assert!(peer.relisted.is_none());
+        assert!(relisted(&peer).is_none());
+        slot(&peer).store(Vec::new());
+        assert!(relisted(&peer).is_none());
+        assert_eq!(
+            methods(&scratch)[4..],
+            ["tools/call", "tools/list", "tools/call", "eof"]
+        );
     }
 
     /// fixtures/protocols/mcp-stdio-list-changed-print.json: the notification after the call's

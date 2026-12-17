@@ -13,8 +13,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
 use super::{
-    lock, CallResult, Connection, Error, Exchange, Mark, Peer, Protocol, Relisted, Tool, Transport,
-    BODY_LIMIT, START_LIMIT,
+    CallResult, Connection, Error, Exchange, Mark, Peer, Protocol, Relisted, Transport, BODY_LIMIT,
+    START_LIMIT,
 };
 use crate::adapters::output::http::{Endpoint, PageClock, Persistent};
 use crate::application::tools::Cancel;
@@ -734,7 +734,7 @@ impl Session {
             };
             while listing.next() {
                 if let Ok(tools) = protocol.list_tools(Instant::now() + START_LIMIT) {
-                    *lock(&relisted) = Some(tools);
+                    relisted.store(tools);
                 }
             }
         });
@@ -766,8 +766,14 @@ impl Session {
         }
     }
 
-    pub(super) fn take_relisted(&mut self) -> Option<Vec<Tool>> {
-        lock(&self.relisted).take()
+    /// The tools the current session's stream listed again.
+    pub(super) fn relisted(&self) -> &Relisted {
+        &self.relisted
+    }
+
+    /// Whether the session still serves calls: not failed by a 401 or 403 or a reconnect.
+    pub(super) fn live(&self) -> bool {
+        !self.failed
     }
 
     fn close(&mut self) {
@@ -778,6 +784,7 @@ impl Session {
         // A new session numbers its requests from its own initialize, and a list the ended one
         // stored, or stores late into the slot it was given, is never taken up.
         self.ids = Arc::default();
+        self.relisted.end();
         self.relisted = Relisted::default();
     }
 }
@@ -1022,7 +1029,7 @@ impl Protocol<Session> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adapters::output::mcp::{Client, Config as EntryConfig, Entry};
+    use crate::adapters::output::mcp::{lock, Client, Config as EntryConfig, Entry, Tool};
 
     fn session(response: String) -> Session {
         let url = "http://localhost/mcp";
@@ -1814,36 +1821,52 @@ mod tests {
         NotFound,
         /// No answer while the client keeps the connection.
         Hold,
+        /// This status with an empty body.
+        Status(u16),
     }
 
     type Answer = dyn Fn(&Value, Option<&str>) -> Reply + Send + Sync;
 
     /// A loopback MCP server with one thread per connection: `answer` answers each POST from its
     /// message and mcp-session-id, and each GET opens a stream that stays until the client ends
-    /// it, with a notification at once when `greeting`.
+    /// it, with a notification at once when `greeting`. Dropping it stops its accept thread and
+    /// closes every socket it accepted, which ends each connection's thread.
     struct Streams {
         url: String,
         posts: Arc<std::sync::Mutex<Vec<Value>>>,
         streams: Arc<std::sync::Mutex<Vec<TcpStream>>>,
+        sockets: Arc<std::sync::Mutex<Vec<TcpStream>>>,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        accept: Option<thread::JoinHandle<()>>,
     }
 
     impl Streams {
         fn start(greeting: bool, answer: Box<Answer>) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-            let server = Self {
+            let mut server = Self {
                 url,
                 posts: Arc::default(),
                 streams: Arc::default(),
+                sockets: Arc::default(),
+                stop: Arc::default(),
+                accept: None,
             };
             let (posts, streams) = (server.posts.clone(), server.streams.clone());
+            let (sockets, stop) = (server.sockets.clone(), server.stop.clone());
             let answer: Arc<Answer> = answer.into();
-            thread::spawn(move || {
+            server.accept = Some(thread::spawn(move || {
                 for socket in listener.incoming().map_while(Result::ok) {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    if let Ok(socket) = socket.try_clone() {
+                        lock(&sockets).push(socket);
+                    }
                     let (posts, streams, answer) = (posts.clone(), streams.clone(), answer.clone());
                     thread::spawn(move || serve(socket, greeting, &posts, &streams, &*answer));
                 }
-            });
+            }));
             server
         }
 
@@ -1870,6 +1893,30 @@ mod tests {
                 .filter(|message| message["method"] == "tools/list")
                 .map(|message| message["id"].clone())
                 .collect()
+        }
+    }
+
+    impl Drop for Streams {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            // Wake the accept thread, which then sees the stop.
+            let _ = TcpStream::connect(self.url["http://".len()..].trim_end_matches("/mcp"));
+            if let Some(accept) = self.accept.take() {
+                let _ = accept.join();
+            }
+            for socket in lock(&self.sockets).drain(..) {
+                let _ = socket.shutdown(std::net::Shutdown::Both);
+            }
+            lock(&self.streams).clear();
+        }
+    }
+
+    /// Waits until `flag` is set, for at most 10 s, so that a test that failed before setting it
+    /// leaves no thread spinning.
+    fn until(flag: &std::sync::atomic::AtomicBool) {
+        let limit = Instant::now() + Duration::from_secs(10);
+        while !flag.load(Ordering::SeqCst) && Instant::now() < limit {
+            thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -1901,7 +1948,9 @@ mod tests {
                 if greeting {
                     open.push_str(&format!("data: {LIST_CHANGED}\n\n"));
                 }
-                writer.write_all(open.as_bytes()).unwrap();
+                if writer.write_all(open.as_bytes()).is_err() {
+                    return;
+                }
                 streams.push(writer);
                 drop(streams);
                 let _ = reader.read(&mut [0]);
@@ -1915,19 +1964,21 @@ mod tests {
                 })
             };
             let mut body = vec![0; header("content-length").unwrap().parse().unwrap()];
-            reader.read_exact(&mut body).unwrap();
+            if reader.read_exact(&mut body).is_err() {
+                return;
+            }
             let message: Value = serde_json::from_slice(&body).unwrap();
             lock(posts).push(message.clone());
             let (status, extra, body) = match answer(&message, header("mcp-session-id").as_deref())
             {
                 Reply::Json(answer, session) => (
-                    "200 OK",
+                    "200 OK".into(),
                     session.map_or(String::new(), |id| format!("Mcp-Session-Id: {id}\r\n")),
                     answer.to_string(),
                 ),
-                Reply::Accepted => ("202 Accepted", String::new(), String::new()),
+                Reply::Accepted => ("202 Accepted".into(), String::new(), String::new()),
                 Reply::NotFound => (
-                    "404 Not Found",
+                    "404 Not Found".into(),
                     String::new(),
                     r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"Session not found"}}"#.into(),
                 ),
@@ -1935,14 +1986,18 @@ mod tests {
                     while reader.read(&mut [0]).is_ok_and(|read| read > 0) {}
                     return;
                 }
+                Reply::Status(code) => (format!("{code} Refused"), String::new(), String::new()),
             };
             let head = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\n\r\n",
                 body.len()
             );
-            writer
+            if writer
                 .write_all(format!("{head}{body}").as_bytes())
-                .unwrap();
+                .is_err()
+            {
+                return;
+            }
         }
     }
 
@@ -1990,9 +2045,7 @@ mod tests {
     }
 
     fn relisted_names(peer: &Peer) -> Option<Vec<String>> {
-        lock(&protocol(peer).io.relisted)
-            .as_ref()
-            .map(|tools| tools.iter().map(|tool| tool.name.clone()).collect())
+        protocol(peer).io.relisted.names()
     }
 
     /// A notification right after the initialize answer, on the GET stream as soon as it opens,
@@ -2010,6 +2063,10 @@ mod tests {
         );
         let (mut peer, tools) = server.peer();
         assert_eq!(tools.len(), 1);
+        // The greeting came with the stream's head: a listing it caused would be asked for by
+        // now, and, held, would leave no room for the listing of the later notification.
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(server.lists(), [json!(1)]);
         server.notify(1);
         wait(|| server.lists().len() == 2);
         let start = Instant::now();
@@ -2040,9 +2097,7 @@ mod tests {
                 let names: &[&str] = match message["id"].as_u64() {
                     Some(1) => &["echo"],
                     Some(2) => {
-                        while !released.load(Ordering::SeqCst) {
-                            thread::sleep(Duration::from_millis(5));
-                        }
+                        until(&released);
                         &["echo", "late"]
                     }
                     _ => &["echo", "late", "later"],
@@ -2097,5 +2152,46 @@ mod tests {
             .filter(|message| message["method"] == "tools/call")
             .count();
         assert_eq!(calls, 2);
+    }
+
+    /// A call answered 401 fails the session: a list its stream stored before is not taken up,
+    /// and neither is one that arrives after the 401, by that call or a later one.
+    #[test]
+    fn a_session_that_failed_gives_no_new_tools() {
+        for late in [false, true] {
+            let called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let seen = called.clone();
+            let server = Streams::start(
+                false,
+                Box::new(move |message, _| match message["method"].as_str() {
+                    Some("tools/call") => {
+                        seen.store(true, Ordering::SeqCst);
+                        Reply::Status(401)
+                    }
+                    Some("tools/list") if message["id"] != 1 => {
+                        if late {
+                            until(&seen);
+                        }
+                        standard(message, "s1", &["echo", "late"]).unwrap()
+                    }
+                    _ => standard(message, "s1", &["echo"]).unwrap(),
+                }),
+            );
+            let (mut peer, _) = server.peer();
+            server.notify(1);
+            if late {
+                wait(|| server.lists().len() == 2);
+            } else {
+                wait(|| relisted_names(&peer).is_some());
+            }
+            assert!(peer.call_tool("echo", json!({}), "t1").is_err(), "{late}");
+            assert!(peer.relisted.is_none(), "{late}");
+            // The held listing is answered at the 401; give its list time to arrive.
+            thread::sleep(Duration::from_millis(300));
+            protocol(&peer).io.relisted().store(Vec::new());
+            assert!(relisted_names(&peer).is_none(), "{late}");
+            assert!(peer.call_tool("echo", json!({}), "t2").is_err(), "{late}");
+            assert!(peer.relisted.is_none(), "{late}");
+        }
     }
 }

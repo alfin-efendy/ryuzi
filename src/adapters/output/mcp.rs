@@ -204,8 +204,50 @@ type Refused = BTreeMap<String, Protocol<http::Session>>;
 /// Each offered full name with the server and the place in its tools that hold it.
 type Owners = BTreeMap<String, (String, usize)>;
 /// A server's tools listed again after its notifications/tools/list_changed, until a call takes
-/// them up.
-type Relisted = Arc<Mutex<Option<Vec<Tool>>>>;
+/// them up. Once its session is found ended or failed, the slot drops what it holds and every
+/// list stored later.
+#[derive(Clone, Default)]
+struct Relisted(Arc<Mutex<RelistedSlot>>);
+
+#[derive(Default)]
+struct RelistedSlot {
+    tools: Option<Vec<Tool>>,
+    ended: bool,
+}
+
+impl Relisted {
+    fn store(&self, tools: Vec<Tool>) {
+        let mut slot = lock(&self.0);
+        if !slot.ended {
+            slot.tools = Some(tools);
+        }
+    }
+
+    /// The session ended or failed: nothing it listed is taken up any more.
+    fn end(&self) {
+        let mut slot = lock(&self.0);
+        slot.ended = true;
+        slot.tools = None;
+    }
+
+    /// The one rule of both transports after a call: the stored list is taken up only when the
+    /// session is still live after the server answered; a session found ended or failed drops
+    /// it, and every list that arrives later.
+    fn after_call(&self, live: bool) -> Option<Vec<Tool>> {
+        if !live {
+            self.end();
+        }
+        lock(&self.0).tools.take()
+    }
+
+    #[cfg(test)]
+    fn names(&self) -> Option<Vec<String>> {
+        lock(&self.0)
+            .tools
+            .as_ref()
+            .map(|tools| tools.iter().map(|tool| tool.name.clone()).collect())
+    }
+}
 
 /// A server's one "list again" mark: a flag, not a queue. Its notifications/tools/list_changed
 /// set it and the thread that lists the tools again takes it, so that any number of
@@ -936,7 +978,7 @@ fn relist_stdio(protocol: Weak<Mutex<Protocol<Pipes<PipeWriter>>>>, mark: Arc<Ma
             match listed {
                 // Stored while the pipe is held, so a call takes up only a listing finished
                 // before its answer.
-                Ok(tools) => *lock(&slot) = Some(tools),
+                Ok(tools) => slot.store(tools),
                 Err(_) => mark.update(|state| state.pending |= state.calls > 0),
             }
         }
@@ -1067,8 +1109,9 @@ impl Peer {
                 let result = protocol.call_tool(name, &arguments, tool_use_id, None);
                 // A listing that follows the answer is taken up by a later call: the second
                 // request of the recorded Turn has no announcement
-                // (fixtures/protocols/mcp-stdio-list-changed-print.json expected.rule).
-                self.relisted = lock(relisted).take();
+                // (fixtures/protocols/mcp-stdio-list-changed-print.json expected.rule). A server
+                // that closed its output or was ended gives none.
+                self.relisted = relisted.after_call(protocol.io.frames.is_some());
                 if protocol.io.frames.is_none() {
                     process.end_tree();
                 }
@@ -1080,7 +1123,8 @@ impl Peer {
                 let result = protocol
                     .call_http(name, arguments, tool_use_id)
                     .map_err(|error| protocol.io.mask(error));
-                self.relisted = protocol.io.take_relisted();
+                // A session that failed (401 or 403, or no reconnect) gives none.
+                self.relisted = protocol.io.relisted().after_call(protocol.io.live());
                 result
             }
         }?;

@@ -174,6 +174,10 @@ impl Judgement {
             .map(|t| t.name)
             .filter(|name| !self.mcp_added.contains(name))
             .collect::<Vec<_>>();
+        // Never a header without a tool.
+        if names.is_empty() {
+            return None;
+        }
         let mut text = String::new();
         if let Some(prior) = &self.discovery.prior {
             let loaded = names

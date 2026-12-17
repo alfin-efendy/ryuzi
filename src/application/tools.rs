@@ -1043,6 +1043,9 @@ pub struct Judgement {
     /// of every request and the tools offered without tool search stay as at start-up
     /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1]).
     mcp_added: std::collections::BTreeSet<&'static str>,
+    /// The added server tools not announced yet, as when their Turn's Model had no tool search:
+    /// none is callable until a Turn on a Model with tool search announces it.
+    mcp_unannounced: std::collections::BTreeSet<&'static str>,
     pub(super) mcp_instructions: String,
     skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
@@ -1275,24 +1278,40 @@ impl Judgement {
     /// ToolSearch finds for `model`, the Model of the running Turn: an added system-role message
     /// naming only the new tools
     /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
-    /// cases[1].expect.providerRequests).
+    /// cases[1].expect.providerRequests). A tool it does not announce is announced later
+    /// ([`Judgement::announce_added`]).
     pub(super) fn add_mcp_tools(&mut self, specs: Vec<ToolSpec>, model: &str) -> Option<String> {
-        let names = specs
-            .iter()
-            .map(|tool| tool.name)
-            .collect::<std::collections::BTreeSet<_>>();
-        self.mcp_added.extend(&names);
+        self.mcp_added.extend(specs.iter().map(|tool| tool.name));
+        self.mcp_unannounced
+            .extend(specs.iter().map(|tool| tool.name));
         self.mcp_tools.extend(specs);
-        if !self.searching(model) {
+        self.announce_added(model)
+    }
+
+    /// The announcement, in the recorded form, of the added server tools not announced yet that
+    /// ToolSearch finds for `model`, the Model of the running Turn; from then they are callable.
+    /// None when the Model has no tool search or finds none of them: no empty announcement.
+    pub(super) fn announce_added(&mut self, model: &str) -> Option<String> {
+        if self.mcp_unannounced.is_empty() || !self.searching(model) {
             return None;
         }
         let found = self
             .pool_for(model)
             .into_iter()
-            .filter(|tool| names.contains(tool.name))
             .map(|tool| tool.name)
+            .filter(|name| self.mcp_unannounced.contains(name))
             .collect::<Vec<_>>();
-        (!found.is_empty()).then(|| format!("{}{}", tool_search::NOW_AVAILABLE, found.join("\n")))
+        if found.is_empty() {
+            return None;
+        }
+        for name in &found {
+            self.mcp_unannounced.remove(name);
+        }
+        Some(format!(
+            "{}{}",
+            tool_search::NOW_AVAILABLE,
+            found.join("\n")
+        ))
     }
 }
 
@@ -1590,6 +1609,7 @@ impl<E: Effects> Actions<E> {
                 task_list: Default::default(),
                 mcp_tools: Vec::new(),
                 mcp_added: Default::default(),
+                mcp_unannounced: Default::default(),
                 mcp_instructions: String::new(),
                 skills: None,
                 interactive: false,
@@ -2464,8 +2484,10 @@ impl<E: Effects> Actions<E> {
                 .any(|tool| tool.name == name)
             && !judged.disabled_for(name, model)
             // A server tool a list change added is given to the Model only through tool search
-            // ([`Judgement::offered_for`]): without it, it is as unknown as any other name.
-            && (!judged.mcp_added.contains(name) || judged.searching(model))
+            // ([`Judgement::offered_for`]): without it, it is as unknown as any other name. Until
+            // it has been announced, it is unknown with tool search too.
+            && (!judged.mcp_added.contains(name)
+                || (judged.searching(model) && !judged.mcp_unannounced.contains(name)))
             && (name != "ToolSearch" || !judged.pool_for(model).is_empty())
             && (name != "Bash" || self.effects.has_shell())
     }
@@ -4754,6 +4776,10 @@ pub fn run_with_hooks<E: Effects>(
             #[cfg(test)]
             cancel.pause_step(ToolStep::Answered);
         }
+        // A tool a list change added in a Turn whose Model had no tool search is announced after
+        // the calls of the first reply of a Model with tool search, which could not call it.
+        let pending = actions.judged().announce_added(&model);
+        announcements.extend(pending.map(Message::System));
         // The journal keeps one linked record per load. On the wire all results precede text.
         for (id, body) in skills {
             record(
@@ -6252,6 +6278,87 @@ mod tests {
             [format!("{}mcp__peer__late", tool_search::NOW_AVAILABLE)]
         );
         assert_eq!(results[1], "ok");
+    }
+
+    /// A tool a list change added in a Turn whose Model has no tool search is refused there; once
+    /// the Session switches to a Model with tool search, the first reply's calls are followed by
+    /// its announcement, once, and from then it is callable; a later Turn announces nothing.
+    #[test]
+    fn a_tool_added_without_tool_search_is_announced_after_a_switch() {
+        let changing = Changing {
+            server: mcp::Server {
+                name: "peer".into(),
+                source: "dynamic",
+                display_name: Some("peer".into()),
+                instructions: None,
+                tools: vec![mcp::Tool {
+                    title: None,
+                    name: "echo".into(),
+                    description: None,
+                    input_schema: serde_json::json!({"type":"object"}),
+                }],
+            },
+            added: Vec::new(),
+        };
+        let mut memory = Memory::default();
+        let mut policy = Policy::default();
+        for rule in ["mcp__peer__echo", "mcp__peer__late"] {
+            policy.allow(Rule::parse(rule).unwrap(), Source::CliArg);
+        }
+        let (without, with) = ("claude-3-5-sonnet-20241022", "claude-opus-5-5");
+        let mut actions = Actions::new(policy, places(), &mut memory).with_mcp(changing);
+        actions.set_task_tools(Some(without), |_| None);
+        let mut turn = |model: &str, calls: &[&[&str]]| {
+            let mut replies = calls
+                .iter()
+                .map(|names| {
+                    let uses = names
+                        .iter()
+                        .map(|name| {
+                            Content::ToolUse(call(name, &format!("mcp__peer__{name}"), "{}"))
+                        })
+                        .collect();
+                    reply_for(model, uses, "tool_use")
+                })
+                .chain([reply_for(
+                    model,
+                    vec![Content::Text("Done.".into())],
+                    "end_turn",
+                )]);
+            let turn = run_turn(
+                &mut actions,
+                &[Message::User("go".into())],
+                &mut |_| Ok(replies.next().unwrap()),
+                &mut |_, _| panic!("unexpected permission question"),
+                &mut |_| {},
+                &Cancel::default(),
+                &mut |_| Ok(()),
+            )
+            .unwrap();
+            turn.messages
+                .iter()
+                .flat_map(|message| match message {
+                    Message::System(text) => vec![format!("system: {text}")],
+                    Message::UserBlocks(blocks) => blocks
+                        .iter()
+                        .filter_map(|block| match block {
+                            Content::ToolResult(result) => Some(result.content.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                })
+                .collect::<Vec<_>>()
+        };
+        let unknown =
+            "<tool_use_error>Error: No such tool available: mcp__peer__late</tool_use_error>";
+        let announcement = format!("system: {}mcp__peer__late", tool_search::NOW_AVAILABLE);
+        assert_eq!(turn(without, &[&["echo"], &["late"]]), ["ok", unknown]);
+        assert_eq!(
+            turn(with, &[&["late"], &["late"]]),
+            [unknown, announcement.as_str(), "ok"]
+        );
+        assert_eq!(turn(with, &[&["late"]]), ["ok"]);
     }
 
     fn search_call(query: &str) -> ToolUse {
