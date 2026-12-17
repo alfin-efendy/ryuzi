@@ -88,7 +88,7 @@ impl ComboLimits for Deadlines {
             entries.retain(|_, value| active(value, at));
             if reset > at {
                 let reset = reset.min(at + MAX_WAIT);
-                entries.insert(name, json!({"at":at,"reset":reset}));
+                entries.insert(name.clone(), json!({"at":at,"reset":reset}));
             }
             if entries.len() > MAX_ENTRIES {
                 let mut order: Vec<(u64, String)> = entries
@@ -106,11 +106,11 @@ impl ComboLimits for Deadlines {
         let mut entries = self.entries.lock().unwrap();
         if let Some(path) = &self.path {
             if let Ok(saved) = profile::update_cache(path, MAX_BYTES, update) {
-                *entries = saved;
+                // Keep limits that an earlier update could not save.
+                entries.extend(saved);
             }
-        } else {
-            update(&mut entries);
         }
+        update(&mut entries);
     }
 }
 
@@ -405,6 +405,30 @@ mod tests {
         assert!(saved.contains_key("late 998"));
         assert!(!saved.contains_key(&format!("late {}", MAX_ENTRIES - 1)));
         assert!(cache.blocked("openai", &key, "one"));
+    }
+
+    #[test]
+    fn combo_remembers_a_model_limit_when_the_cache_update_fails() {
+        let dir = profile::tests::Scratch::new("combo-unsaved");
+        let cache = combo_limits(dir.0.clone()).unwrap();
+        let path = dir.0.join("combo-limits.json");
+        std::fs::create_dir(&path).unwrap();
+        let mut key = Credential::api_key("unused");
+        key.account_id = Some("work".into());
+        key.revision = Some("first".into());
+        cache.remember("openai", &key, Some("alpha"), now() + 60);
+        assert!(cache.blocked("openai", &key, "alpha"));
+        assert!(!cache.blocked("openai", &key, "beta"));
+        key.account_id = Some("other".into());
+        assert!(!cache.blocked("openai", &key, "alpha"));
+
+        std::fs::remove_dir(&path).unwrap();
+        cache.remember("openai", &key, Some("alpha"), now() + 60);
+        let saved = combo_limits(dir.0.clone()).unwrap();
+        assert!(saved.blocked("openai", &key, "alpha"));
+        key.account_id = Some("work".into());
+        assert!(cache.blocked("openai", &key, "alpha"));
+        assert!(!saved.blocked("openai", &key, "alpha"));
     }
 
     #[test]

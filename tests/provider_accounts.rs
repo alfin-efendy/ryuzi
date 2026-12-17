@@ -327,6 +327,16 @@ fn run_combo(
     history: bool,
 ) -> String {
     use std::io::{BufRead, BufReader, Read};
+    use std::time::{Duration, Instant};
+
+    struct Running(std::process::Child);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", server.local_addr().unwrap());
     let mut args = vec!["-p", "--model", "combo::team"];
@@ -341,15 +351,21 @@ fn run_combo(
     } else {
         args.push("synthetic-prompt");
     }
-    let mut child = dirs
+    // The server must keep accepting while the child writes stream-json, even if the
+    // output exceeds a pipe buffer. Capture both streams outside the observed folders.
+    let stdout = dirs.harness().join("combo.stdout");
+    let stderr = dirs.harness().join("combo.stderr");
+    let child = dirs
         .command(&args)
         .stdin(Stdio::piped())
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("OPENAI_BASE_URL", url)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stdout(std::fs::File::create(&stdout).unwrap())
+        .stderr(std::fs::File::create(&stderr).unwrap())
         .spawn()
         .unwrap();
+    let mut running = Running(child);
+    let child = &mut running.0;
     let mut input = child.stdin.take().unwrap();
     if history {
         for prompt in ["synthetic-prompt", "follow-up"] {
@@ -364,38 +380,76 @@ fn run_combo(
     drop(input);
     server.set_nonblocking(true).unwrap();
     let mut count = 0;
-    while child.try_wait().unwrap().is_none() {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let exit = loop {
+        assert!(
+            Instant::now() < deadline,
+            "combo print did not exit within 30s after {count} requests, script {replies:?}"
+        );
+        // Check the queue even after exit so a final connection cannot go unnoticed.
+        let exited = child.try_wait().unwrap();
         let (mut socket, _) = match server.accept() {
             Ok(connection) => connection,
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
+                if let Some(status) = exited {
+                    break status;
+                }
+                std::thread::sleep(Duration::from_millis(10));
                 continue;
             }
             Err(error) => panic!("{error}"),
         };
         socket.set_nonblocking(false).unwrap();
-        let (account, model, status, headers) = replies[count];
-        count += 1;
+        let timeout = Some(Duration::from_secs(5));
+        socket.set_read_timeout(timeout).unwrap();
+        socket.set_write_timeout(timeout).unwrap();
         let mut reader = BufReader::new(&socket);
+        let mut path = String::new();
+        assert!(reader.read_line(&mut path).unwrap() > 0, "empty connection");
         let mut length = 0;
-        let mut matched = false;
+        let mut account = String::new();
         loop {
             let mut line = String::new();
             assert!(reader.read_line(&mut line).unwrap() > 0);
             if line == "\r\n" {
                 break;
             }
-            if let Some(len) = line.to_lowercase().strip_prefix("content-length: ") {
-                length = len.trim().parse().unwrap();
+            if let Some((name, value)) = line.split_once(':') {
+                if name.eq_ignore_ascii_case("content-length") {
+                    length = value.trim().parse().unwrap();
+                } else if name.eq_ignore_ascii_case("authorization") {
+                    if let Some(label) = value.trim().strip_prefix("Bearer dummy-provider-") {
+                        account = label.to_owned();
+                    }
+                }
             }
-            matched |= line.contains(&format!("Bearer dummy-provider-{account}"));
         }
         let mut bytes = vec![0; length];
         reader.read_exact(&mut bytes).unwrap();
-        let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert!(matched, "expected {account} on request {count}");
+        let request = serde_json::from_slice::<serde_json::Value>(&bytes);
+        let Some(&(expected, model, status, headers)) = replies.get(count) else {
+            let request = request.unwrap_or_default();
+            let last = request["messages"].as_array().and_then(|m| m.last());
+            panic!(
+                "unexpected request {}: {} account {account:?}, model {}, last message {last:?}, \
+                 script {replies:?}, saved limits file: {}",
+                count + 1,
+                path.trim(),
+                request["model"],
+                dirs.dir("config").join("combo-limits.json").exists()
+            );
+        };
+        count += 1;
+        assert_eq!(path, "POST /v1/chat/completions HTTP/1.1\r\n");
+        let request = request.unwrap();
+        assert_eq!(account, expected, "request {count}");
         assert_eq!(request["model"], model);
         assert!(request["messages"].to_string().contains("synthetic-prompt"));
+        if history {
+            let messages = request["messages"].as_array().unwrap();
+            let follow_up = serde_json::json!({"role":"user","content":"follow-up"});
+            assert_eq!(messages.contains(&follow_up), count == 3, "request {count}");
+        }
         let body = match status {
             200 => "data: {\"id\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
             401 if history => r#"{"error":{"type":"authentication_error","message":"Rejected."}}"#,
@@ -409,22 +463,18 @@ fn run_combo(
             "X-Should-Retry: false\r\n"
         };
         write!(socket, "HTTP/1.1 {status} Reply\r\nContent-Type: text/event-stream\r\n{retry}{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-    }
-    let output = child.wait_with_output().unwrap();
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(output.status.success(), success, "{stderr}");
+    };
+    let stderr = std::fs::read_to_string(stderr).unwrap();
+    let stdout = std::fs::read_to_string(stdout).unwrap();
+    assert_eq!(exit.success(), success, "{stderr}");
     assert_eq!(count, replies.len());
     if success && history {
         // No stream-json record holds a notice line.
-        let stdout = String::from_utf8(output.stdout).unwrap();
         assert!(!stdout.contains("Continuing on"), "{stdout}");
     } else if success {
-        assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "hello");
+        assert_eq!(stdout.trim(), "hello");
     } else if replies.last().is_some_and(|reply| reply.2 == 401) {
-        assert_eq!(
-            String::from_utf8_lossy(&output.stdout).trim(),
-            "Invalid API key · Fix external API key"
-        );
+        assert_eq!(stdout.trim(), "Invalid API key · Fix external API key");
     }
     stderr
 }
