@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F01 CLI and print into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:a2bcca0be2f71f55e3325fcbed3380e0cfddb3f7b74e085bca22f66e7d44002e"
+approved_digest: "sha256:9965aacd0dc72c2133d40b2be4f92d16a4b0ca0f1b92ddc9500a5318025cdded"
 spec: docs/specs/2026-12-18-f01-cli-and-print/spec.md
 spec_digest: "sha256:fbc23e748e4ee68e124c11427c1fdd37a9c892e2bce217c0241507e6f4bc3f0c"
 method: flow
@@ -31,7 +31,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 
 ## Binding constraints
 
-- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
+- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The root help's recorded facts: 315 LF-terminated lines piped at 80 columns, 66 option signatures and 19 command signatures (`fixtures/cli/root-help.json`).
@@ -130,7 +130,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 - The tickets that add record kinds (10 to 23) all change the one stream-json record writer. They have no edges, because each adds its own kind beside the others and a merge conflict is a few lines. Agent's call: the owner may chain them in number order instead.
 - The tickets whose first criterion records the reference (03, 09, 11 to 23, 24, 25) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 09, 10, 17, 21 and 22 are risk medium: each changes a record or result that other tickets of the family also write.
-- Wave 1 holds 24 tickets, because only 25 has an edge. The owner caps how many run at once by how many changes they can review. Agent's call: start with 02 to 08, which need no recording of the reference.
+- The set has 25 tickets to build, of which wave 1 holds 24, because only 25 has an edge; the plan's "at most 25" counts the whole set. The owner caps how many run at once by how many changes they can review. Agent's call: start with 02 to 08, which need no recording of the reference.
 - 25 waits for 24, because `/debug` turns on the debug log writer that 24 builds.
 - 26 stays draft: R39 and R42 are deferred to the server and web-app phase, and the hosts spec does not exist yet.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. 02 groups R4, R8 and R9, because all three compare recorded parser shapes. 05 and 06 stay apart, because 05 checks input before it is sent and 06 reads odd bytes.
