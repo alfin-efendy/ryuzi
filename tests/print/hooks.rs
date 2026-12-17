@@ -7,6 +7,8 @@ use std::fs;
 mod post_tool;
 #[path = "pre_tool.rs"]
 mod pre_tool;
+#[path = "stop.rs"]
+mod stop;
 
 const PROMPT: &str = "Reply with one line.";
 
@@ -32,14 +34,18 @@ fn print(dirs: &FreshDirs, mock: &MockProvider, args: &[&str]) -> String {
     print_input(dirs, mock, args, "")
 }
 
-fn print_input(dirs: &FreshDirs, mock: &MockProvider, args: &[&str], input: &str) -> String {
+fn command(dirs: &FreshDirs, mock: &MockProvider, args: &[&str]) -> std::process::Command {
     let mut cmd = dirs.command(args);
     cmd.env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("C10_HOOK_LOG", dirs.harness())
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
         .env("ANTHROPIC_MODEL", "claude-opus-5-5")
         .env("ANTHROPIC_BASE_URL", mock.base_url());
-    let output = feed(&mut cmd, input);
+    cmd
+}
+
+fn print_input(dirs: &FreshDirs, mock: &MockProvider, args: &[&str], input: &str) -> String {
+    let output = feed(&mut command(dirs, mock, args), input);
     assert_eq!(String::from_utf8_lossy(&output.stderr), "");
     assert!(output.status.success());
     String::from_utf8(output.stdout).unwrap()
@@ -237,10 +243,11 @@ fn trusted_settings_merge() {
         case["projectSettings"].to_string(),
     )
     .unwrap();
-    // The recording's local command is on Stop, outside print's supported
-    // events. Keep its file and command and exercise it on submit.
-    let local = json!({"hooks":{"UserPromptSubmit":case["localSettings"]["hooks"]["Stop"]}});
-    fs::write(project.join("settings.local.json"), local.to_string()).unwrap();
+    fs::write(
+        project.join("settings.local.json"),
+        case["localSettings"].to_string(),
+    )
+    .unwrap();
     replay(&dirs);
     for marker in ["c09-hook-user", "c09-hook-project", "c09-hook-local"] {
         assert!(dirs.workspace.join(marker).is_dir(), "{marker}");

@@ -987,8 +987,8 @@ fn markers(source: &str) -> Value {
 
 #[test]
 fn trusted_sources_in_order() {
-    // settings-merge-print.json records both submit hooks but no order. Its
-    // only local event is Stop, so use the three supported events here.
+    // settings-merge-print.json records both submit hooks but no order, and its
+    // local command is on Stop. Order the events a tool round reaches here.
     let dirs = FreshDirs::new();
     fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
     workspace_settings(&dirs, PROJECT, &markers("project"));

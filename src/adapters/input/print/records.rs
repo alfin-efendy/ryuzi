@@ -217,6 +217,7 @@ impl Records {
                 _ => {}
             },
             Some(&mut |ended| self.ended(ended)),
+            notified.is_none(),
         );
         // The origin names the run of the task whose end started the Turn
         // (fixtures/background/bg-start-1-print.json, resultRecords[1].origin). A sub-agent's
@@ -596,23 +597,10 @@ impl Records {
         ]));
     }
 
-    /// Writes the user record of the text that follows up a reply with no visible output, as the
-    /// comparator marks it: synthetic (ADR 0039).
+    /// Writes the user record of the text that follows up a reply with no visible output
+    /// ([`synthetic`]).
     fn follow_up(&self, text: &str) {
-        let content = object(&[("type", string("text")), ("text", string(text))]);
-        let message = object(&[
-            ("role", string("user")),
-            ("content", format!("[{content}]")),
-        ]);
-        write(&object(&[
-            ("type", string("user")),
-            ("message", message),
-            ("parent_tool_use_id", "null".to_owned()),
-            ("session_id", string(&self.session)),
-            ("uuid", string(&uuid_v4())),
-            ("timestamp", string(&now())),
-            ("isSynthetic", "true".to_owned()),
-        ]));
+        synthetic(cli::OutputFormat::StreamJson, &self.session, text);
     }
 
     /// Writes the assistant record of a completed block; a text block with nothing but whitespace
@@ -1006,6 +994,37 @@ fn system(mut record: Value, session: &str) {
     write(&record.to_string());
 }
 
+/// Writes the user record of a `text` the run itself adds inside a Turn, as the comparator marks
+/// it: synthetic (ADR 0039). Only stream-json output has records.
+pub(super) fn synthetic(output: cli::OutputFormat, session: &str, text: &str) {
+    if output != cli::OutputFormat::StreamJson {
+        return;
+    }
+    let content = object(&[("type", string("text")), ("text", string(text))]);
+    let message = object(&[
+        ("role", string("user")),
+        ("content", format!("[{content}]")),
+    ]);
+    write(&object(&[
+        ("type", string("user")),
+        ("message", message),
+        ("parent_tool_use_id", "null".to_owned()),
+        ("session_id", string(session)),
+        ("uuid", string(&uuid_v4())),
+        ("timestamp", string(&now())),
+        ("isSynthetic", "true".to_owned()),
+    ]));
+}
+
+/// Writes a warning of the run's own as a stream-json record.
+pub(super) fn warning(output: cli::OutputFormat, session: &str, content: &str) {
+    if output == cli::OutputFormat::StreamJson {
+        let record =
+            json!({"type":"system","subtype":"informational","content":content,"level":"warning"});
+        system(record, session);
+    }
+}
+
 /// Startup records are always visible in stream-json. Each command has its own ID.
 pub(super) fn hook<'a>(
     output: cli::OutputFormat,
@@ -1024,6 +1043,7 @@ pub(super) fn hook<'a>(
             include,
             call.id.as_str(),
         ),
+        Hook::Stop { .. } => ("Stop".into(), "Stop", include, ""),
     };
     hook_writer(output, include, session, name, event, tool_id)
 }

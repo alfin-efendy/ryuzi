@@ -19,10 +19,11 @@ use crate::application::hooks::{
     Responses, Verdict,
 };
 use crate::application::retry::Interrupt;
-use crate::application::tools::{bash, Change};
+use crate::application::tools::{bash, Change, RunningShell};
 use crate::domain::action::ToolUse;
 use crate::domain::plugin::{name, Inventory};
 use crate::domain::session::Message;
+use crate::domain::turn::{is_blank, is_whitespace};
 
 #[derive(Clone)]
 struct PluginEnv {
@@ -46,6 +47,7 @@ pub struct Commands {
     pre: Vec<Handler>,
     post: Vec<Handler>,
     failure: Vec<Handler>,
+    stop: Vec<Handler>,
     invalid: Vec<(&'static str, String)>,
     bash: Option<std::path::PathBuf>,
 }
@@ -100,6 +102,7 @@ impl Commands {
                         "PreToolUse",
                         "PostToolUse",
                         "PostToolUseFailure",
+                        "Stop",
                     ]
                     .into_iter()
                     .filter_map(|event| settings["hooks"][event].as_array())
@@ -148,18 +151,24 @@ impl Commands {
             ("PreToolUse", &mut self.pre),
             ("PostToolUse", &mut self.post),
             ("PostToolUseFailure", &mut self.failure),
+            ("Stop", &mut self.stop),
         ] {
             for group in settings["hooks"][event].as_array().into_iter().flatten() {
-                // Inline shell hooks are registered only for SessionStart.
+                // Inline shell hooks are registered only for SessionStart, and no inline
+                // hook for Stop.
                 let mut commands = command_handlers(group)
-                    .filter(|h| plugin.is_none() || event == "SessionStart" || h.args.is_some())
+                    .filter(|h| match (&plugin, event) {
+                        (None, _) | (_, "SessionStart") => true,
+                        (_, "Stop") => false,
+                        _ => h.args.is_some(),
+                    })
                     .peekable();
                 if plugin.is_some() && commands.peek().is_none() {
                     continue;
                 }
                 let matcher = match (event, group.get("matcher")) {
                     ("SessionStart", source) if !startup_matches(source) => continue,
-                    ("SessionStart" | "UserPromptSubmit", _) | (_, None) => "",
+                    ("SessionStart" | "UserPromptSubmit" | "Stop", _) | (_, None) => "",
                     (_, Some(Value::String(text))) => text,
                     (_, Some(other)) => {
                         self.invalid.push((event, other.to_string()));
@@ -234,6 +243,7 @@ impl Commands {
             Hook::SessionStart => &self.startup,
             Hook::UserPromptSubmit { .. } => &self.prompt,
             Hook::PreToolUse { .. } => &self.pre,
+            Hook::Stop { .. } => &self.stop,
         }
     }
 
@@ -244,6 +254,7 @@ impl Commands {
             &self.pre,
             &self.post,
             &self.failure,
+            &self.stop,
         ]
         .into_iter()
         .flatten()
@@ -378,6 +389,35 @@ fn patch(before: &str, after: &str) -> Vec<Value> {
         removed += old_lines;
     }
     patch
+}
+
+/// The members a Stop hook's input adds (fixtures/extensions/stop-hook-print.json,
+/// hookRuns[].stdinJson). As the comparator's code reads, a reply of white space gives no last
+/// message, and a background command's description and command keep their first 1000 units.
+fn stop_input(stdin: &mut Value, active: bool, reply: &str, background: &[RunningShell]) {
+    stdin["hook_event_name"] = json!("Stop");
+    stdin["stop_hook_active"] = json!(active);
+    let reply = reply.trim_matches(is_whitespace);
+    if !reply.is_empty() {
+        stdin["last_assistant_message"] = json!(reply);
+    }
+    let cut = |text: &str| {
+        let kept = bash::utf16_prefix(text, 1000);
+        match bash::utf16_len(text) - bash::utf16_len(kept) {
+            0 => text.to_owned(),
+            more => format!("{kept}\u{2026} [+{more} chars]"),
+        }
+    };
+    stdin["background_tasks"] = background
+        .iter()
+        .map(|shell| {
+            json!({
+                "id":shell.id, "type":"shell", "status":"running",
+                "description":cut(&shell.description), "command":cut(&shell.command)
+            })
+        })
+        .collect();
+    stdin["session_crons"] = json!([]);
 }
 
 fn post_note(call: &ToolUse, command: &str, output: &Output) -> Option<Message> {
@@ -613,6 +653,7 @@ impl PromptHooks for Commands {
                 &mut self.pre,
                 &mut self.post,
                 &mut self.failure,
+                &mut self.stop,
             ] {
                 handlers.retain(|h| h.args.is_some());
             }
@@ -667,7 +708,23 @@ impl PromptHooks for Commands {
                 stdin["tool_use_id"] = json!(call.id);
                 None
             }
+            Hook::Stop {
+                prompt_id,
+                mode,
+                effort,
+                active,
+                reply,
+                background,
+            } => {
+                stdin["prompt_id"] = json!(prompt_id);
+                stdin["permission_mode"] = json!(mode.name());
+                stdin["effort"] = json!({"level":effort});
+                stop_input(&mut stdin, active, reply, background);
+                None
+            }
         };
+        let stop = matches!(input.hook, Hook::Stop { .. });
+        let mut ended = false;
         let effort = stdin["effort"]["level"].as_str();
         let stdin = format!("{stdin}\n");
         for (index, handler) in handlers.iter().enumerate() {
@@ -701,7 +758,7 @@ impl PromptHooks for Commands {
                 let verdict = match exit_code {
                     2 => Verdict::Block(blocking_error(
                         input,
-                        &call.id,
+                        Some(&call.id),
                         &handler.command,
                         &stderr,
                         output.discarded,
@@ -728,6 +785,29 @@ impl PromptHooks for Commands {
                 }
                 continue;
             }
+            if stop {
+                // Every handler runs, and each block is kept. A command that could not open
+                // its script is a broken installation, not a block (a reading of the
+                // comparator's code, as is the JSON answer).
+                match exit_code {
+                    2 if is_blank(&String::from_utf8_lossy(&output.stdout))
+                        && missing_script(&stderr) => {}
+                    2 => responses.blocks.push(blocking_error(
+                        input,
+                        None,
+                        &handler.command,
+                        &stderr,
+                        output.discarded,
+                    )),
+                    0 if !output.stdout_cut => {
+                        let (end, block) = stop_answer(&output.stdout, report);
+                        ended |= end;
+                        responses.blocks.extend(block);
+                    }
+                    _ => {}
+                }
+                continue;
+            }
             match exit_code {
                 0 => responses.contexts.extend(
                     std::str::from_utf8(&output.stdout)
@@ -743,17 +823,46 @@ impl PromptHooks for Commands {
                 _ => {}
             }
         }
+        if ended || interrupt.is_set() {
+            responses.blocks.clear();
+        }
         Ok(responses)
     }
 }
 
-fn tool_answer(bytes: &[u8], report: &mut dyn FnMut(Progress<'_>)) -> Verdict {
-    let Ok(json) = serde_json::from_slice::<Value>(bytes) else {
-        return Verdict::Pass;
-    };
+/// A handler's JSON answer, its system message shown.
+fn answer(bytes: &[u8], report: &mut dyn FnMut(Progress<'_>)) -> Option<Value> {
+    let json = serde_json::from_slice::<Value>(bytes).ok()?;
     if let Some(message) = json["systemMessage"].as_str() {
         report(Progress::Notice(message));
     }
+    Some(json)
+}
+
+/// Whether a Stop handler's answer ends the Turn, and what it blocks the end with.
+fn stop_answer(bytes: &[u8], report: &mut dyn FnMut(Progress<'_>)) -> (bool, Option<String>) {
+    let Some(json) = answer(bytes, report) else {
+        return (false, None);
+    };
+    let reason = || match json["reason"].as_str() {
+        Some(reason) if !reason.is_empty() => reason.to_owned(),
+        _ => "Blocked by hook".to_owned(),
+    };
+    (
+        json["continue"] == false,
+        (json["decision"] == "block").then(reason),
+    )
+}
+
+fn missing_script(stderr: &str) -> bool {
+    let stderr = stderr.to_ascii_lowercase();
+    stderr.contains("no such file") || stderr.contains("can't open")
+}
+
+fn tool_answer(bytes: &[u8], report: &mut dyn FnMut(Progress<'_>)) -> Verdict {
+    let Some(json) = answer(bytes, report) else {
+        return Verdict::Pass;
+    };
     if json["decision"] == "block" {
         return Verdict::Block(json["reason"].as_str().unwrap_or_default().into());
     }
@@ -775,9 +884,11 @@ fn tool_answer(bytes: &[u8], report: &mut dyn FnMut(Progress<'_>)) -> Verdict {
     }
 }
 
+/// The text of an exit 2. Past the limit it is cut, and the whole text is saved for the tool
+/// call `id`.
 fn blocking_error(
     input: &Input<'_>,
-    id: &str,
+    id: Option<&str>,
     command: &str,
     stderr: &str,
     discarded: usize,
@@ -797,11 +908,12 @@ fn blocking_error(
     let omitted = bash::utf16_len(&text) + discarded - 50_000;
     let mut result = format!("{head}\n\n... [{omitted} characters truncated] ...\n\n{tail}");
     // Never name a partial file as the full output. A tool ID is provider input.
-    if discarded == 0
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-    {
+    if let Some(id) = id.filter(|id| {
+        discarded == 0
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    }) {
         let folder = journal::tool_results(input.profile, input.cwd, input.session_id);
         let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
         let hash: String = digest.as_ref()[..16]
@@ -1589,6 +1701,99 @@ exit 2
         }
         assert_eq!(notices, 1);
         assert!(!scratch.0.join("session-env").exists());
+    }
+
+    fn stop_run(
+        scratch: &Scratch,
+        settings: &Value,
+        reply: &str,
+        background: &[RunningShell],
+    ) -> Vec<String> {
+        let input = Input {
+            session_id: "s",
+            transcript_path: &scratch.0.join("s.jsonl"),
+            cwd: &scratch.0,
+            profile: &scratch.0,
+            hook: Hook::Stop {
+                prompt_id: "p",
+                mode: Mode::Default,
+                effort: "medium",
+                active: true,
+                reply,
+                background,
+            },
+        };
+        Commands::from_settings(settings)
+            .run(&input, &Interrupt::default(), &mut |_| {})
+            .unwrap()
+            .blocks
+    }
+
+    #[test]
+    fn stop_stdin_members_in_order() {
+        // stop-hook-print.json, hookRuns[].stdinJson, with a running background command.
+        let scratch = Scratch::new("hook-stop-stdin");
+        let settings = json!({"hooks":{"Stop":[{"matcher":"Bash","hooks":[
+            {"type":"command","command":"cat >> input"}
+        ]}]}});
+        let shell = RunningShell {
+            id: "b1".into(),
+            description: "Wait".into(),
+            command: "x".repeat(1200),
+            started: Instant::now(),
+        };
+        assert!(stop_run(&scratch, &settings, " First reply.\n", &[]).is_empty());
+        assert!(stop_run(&scratch, &settings, " \n", &[shell]).is_empty());
+        let common = json!({"session_id":"s","transcript_path":scratch.0.join("s.jsonl"),
+            "cwd":scratch.0,"prompt_id":"p","permission_mode":"default",
+            "effort":{"level":"medium"},"hook_event_name":"Stop","stop_hook_active":true});
+        let mut first = common.clone();
+        first["last_assistant_message"] = json!("First reply.");
+        first["background_tasks"] = json!([]);
+        first["session_crons"] = json!([]);
+        let mut second = common;
+        second["background_tasks"] = json!([{"id":"b1","type":"shell","status":"running",
+            "description":"Wait","command":format!("{}\u{2026} [+200 chars]", "x".repeat(1000))}]);
+        second["session_crons"] = json!([]);
+        assert_eq!(
+            fs::read_to_string(scratch.0.join("input")).unwrap(),
+            format!("{first}\n{second}\n")
+        );
+    }
+
+    #[test]
+    fn stop_block_over_the_limit_is_cut_and_not_saved() {
+        let scratch = Scratch::new("hook-stop-limit");
+        let command = "printf '%60000s' '' >&2; exit 2";
+        let settings = json!({"hooks":{"Stop":[{"hooks":[{"type":"command","command":command}]}]}});
+        let blocks = stop_run(&scratch, &settings, "reply", &[]);
+        let text = format!("[{command}]: {}", " ".repeat(60_000));
+        let omitted = text.len() - 50_000;
+        assert_eq!(
+            blocks,
+            [format!(
+                "{}\n\n... [{omitted} characters truncated] ...\n\n{}",
+                &text[..25_000],
+                &text[text.len() - 25_000..]
+            )]
+        );
+        assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn stop_is_not_read_from_an_inline_plugin() {
+        let mut commands = Commands::default();
+        commands.append(
+            &json!({"hooks":{"Stop":[{"hooks":[
+                {"type":"command","command":"helper","args":[]},
+                {"type":"command","command":"helper"}
+            ]}]}}),
+            Some(PluginEnv {
+                root: "plugin".into(),
+                data: "data".into(),
+            }),
+        );
+        assert!(commands.stop.is_empty());
     }
 
     #[test]

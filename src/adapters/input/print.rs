@@ -216,7 +216,8 @@ impl<P: FnOnce()> Configured<P> {
     /// retries or a fallback before that reply. The next send happens only after the journal
     /// has recorded all of the round's tool results (fixtures/print/max-turns.json). With
     /// `ended`, the ends of background commands that came while a request was out are taken up
-    /// before each of its events and given to it.
+    /// before each of its events and given to it. With `stop`, the Stop hooks run after a reply
+    /// that leaves no tool call to run, and a block sends one more request with their reminder.
     #[allow(clippy::too_many_arguments)]
     fn send<E: Effects>(
         &mut self,
@@ -227,8 +228,10 @@ impl<P: FnOnce()> Configured<P> {
         event: &mut dyn FnMut(Event),
         observe: &mut dyn FnMut(Step<'_>, hooks::Meta),
         mut ended: Option<&mut dyn FnMut(&Notification)>,
+        stop: bool,
     ) -> Result<Printed, TurnError> {
-        let messages = std::mem::take(&mut outgoing.request.messages);
+        let mut messages = std::mem::take(&mut outgoing.request.messages);
+        let prompted = messages.len();
         let mut fallback = self.fallback.as_deref();
         let mut rounds = 0;
         let mut skill_bodies = 0;
@@ -238,218 +241,308 @@ impl<P: FnOnce()> Configured<P> {
         let reminders = outgoing.request.context.reminders.len();
         let mut helper_error: Option<String> = None;
         let mut isolated_usage = Usage::default();
-        let outcome = run_with_hooks(
-            actions,
-            &messages,
-            &mut |request| {
-                let metered = spending.limit.is_some()
-                    && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
-                let (wire, denials, ends) = match request {
-                    TurnRequest::Conversation(wire, denials, ends) => (wire, denials, ends),
-                    TurnRequest::Isolated(request, agent) => {
-                        if let Some(error) = &helper_error {
-                            return Err(TurnError::Invalid(error.clone()));
+        // A Stop hook that blocks keeps the Turn going: the loop runs again over the history,
+        // the Turn's messages and the hooks' reminder
+        // (fixtures/extensions/stop-hook-print.json).
+        let cap = env::var("RYUZI_STOP_HOOK_BLOCK_CAP")
+            .ok()
+            .and_then(|value| value.trim().parse().ok())
+            .unwrap_or(hooks::STOP_BLOCK_CAP);
+        let mut total: Option<Reply> = None;
+        let mut denied = Vec::new();
+        let mut active = false;
+        // The blocks in a row, and the request count at the last of them.
+        let mut blocked = (0, 0);
+        let outcome = loop {
+            let outcome = run_with_hooks(
+                actions,
+                &messages,
+                &mut |request| {
+                    let metered = spending.limit.is_some()
+                        && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
+                    let (wire, denials, ends) = match request {
+                        TurnRequest::Conversation(wire, denials, ends) => (wire, denials, ends),
+                        TurnRequest::Isolated(request, agent) => {
+                            if let Some(error) = &helper_error {
+                                return Err(TurnError::Invalid(error.clone()));
+                            }
+                            let reply = outgoing.isolated(
+                                request,
+                                agent,
+                                &mut |part| {
+                                    if metered && matches!(part, Event::FollowUp(_)) {
+                                        helper_error = Some(UNMETERED_FOLLOW_UP.into());
+                                        self.interrupt.set();
+                                    }
+                                },
+                                &self.interrupt,
+                            );
+                            let reply = match reply {
+                                Ok(reply) => reply,
+                                Err(TurnError::Interrupted) => return Err(TurnError::Interrupted),
+                                Err(error) => {
+                                    if let TurnError::Dropped { usage, .. }
+                                    | TurnError::StreamStopped {
+                                        partial: Some(usage),
+                                        ..
+                                    } = &error
+                                    {
+                                        isolated_usage = std::mem::take(&mut isolated_usage)
+                                            + usage.as_ref().clone();
+                                    }
+                                    return Err(TurnError::Failed(
+                                        failure::reason(&error).into_owned(),
+                                    ));
+                                }
+                            };
+                            isolated_usage =
+                                std::mem::take(&mut isolated_usage) + reply.usage.clone();
+                            let responder = self.chat.combo_model();
+                            let provider = responder
+                                .as_ref()
+                                .map_or(self.model.provider.as_str(), |m| &m.provider);
+                            let error = match spending.charge(provider, &reply.model, &reply.usage)
+                            {
+                                Ok(None) => return Ok(reply),
+                                Ok(Some(limit)) => format!("Error: Exceeded USD budget ({limit})"),
+                                Err(error) => failure::reason(&error).into_owned(),
+                            };
+                            helper_error = Some(error.clone());
+                            return Err(TurnError::Invalid(error));
                         }
-                        let reply = outgoing.isolated(
-                            request,
-                            agent,
-                            &mut |part| {
-                                if metered && matches!(part, Event::FollowUp(_)) {
-                                    helper_error = Some(UNMETERED_FOLLOW_UP.into());
-                                    self.interrupt.set();
-                                }
-                            },
-                            &self.interrupt,
-                        );
-                        let reply = match reply {
-                            Ok(reply) => reply,
-                            Err(TurnError::Interrupted) => return Err(TurnError::Interrupted),
-                            Err(error) => {
-                                if let TurnError::Dropped { usage, .. }
-                                | TurnError::StreamStopped {
-                                    partial: Some(usage),
-                                    ..
-                                } = &error
-                                {
-                                    isolated_usage = std::mem::take(&mut isolated_usage)
-                                        + usage.as_ref().clone();
-                                }
-                                return Err(TurnError::Failed(
-                                    failure::reason(&error).into_owned(),
+                        TurnRequest::WebFetch(request) => {
+                            let helper = outgoing.helper(request).ok_or_else(|| {
+                                TurnError::Invalid("No active Model for the web tool.".into())
+                            })?;
+                            if let Some(error) = &helper_error {
+                                return Err(TurnError::Invalid(error.to_owned()));
+                            }
+                            if spending.limit.is_some()
+                                && spending
+                                    .cost(helper.recipient(), &helper.model, &Usage::default())
+                                    .is_none()
+                            {
+                                return Err(TurnError::Invalid(
+                                    "Cannot enforce --max-budget-usd without verified helper Model pricing.".into(),
                                 ));
                             }
-                        };
-                        isolated_usage = std::mem::take(&mut isolated_usage) + reply.usage.clone();
-                        let responder = self.chat.combo_model();
-                        let provider = responder
-                            .as_ref()
-                            .map_or(self.model.provider.as_str(), |m| &m.provider);
-                        let error = match spending.charge(provider, &reply.model, &reply.usage) {
-                            Ok(None) => return Ok(reply),
-                            Ok(Some(limit)) => format!("Error: Exceeded USD budget ({limit})"),
-                            Err(error) => failure::reason(&error).into_owned(),
-                        };
-                        helper_error = Some(error.clone());
+                            let reply = helper.send(&self.interrupt)?;
+                            match spending.charge(helper.recipient(), &reply.model, &reply.usage) {
+                                Ok(Some(limit)) => {
+                                    helper_error =
+                                        Some(format!("Error: Exceeded USD budget ({limit})"))
+                                }
+                                Ok(None) => {}
+                                Err(TurnError::Invalid(error)) => helper_error = Some(error),
+                                Err(error) => return Err(error),
+                            }
+                            return Ok(reply);
+                        }
+                    };
+                    if let Some(error) = helper_error.take() {
+                        reached = partial.take().map(|mut reply| {
+                            reply.content.clear();
+                            (
+                                reply,
+                                wire[prompted..].to_vec(),
+                                denials.to_vec(),
+                                End::Budget(spending.limit.expect("budget failure")),
+                            )
+                        });
                         return Err(TurnError::Invalid(error));
                     }
-                    TurnRequest::WebFetch(request) => {
-                        let helper = outgoing.helper(request).ok_or_else(|| {
-                            TurnError::Invalid("No active Model for the web tool.".into())
-                        })?;
-                        if let Some(error) = &helper_error {
-                            return Err(TurnError::Invalid(error.to_owned()));
-                        }
-                        if spending.limit.is_some()
-                            && spending
-                                .cost(helper.recipient(), &helper.model, &Usage::default())
-                                .is_none()
-                        {
-                            return Err(TurnError::Invalid(
-                                "Cannot enforce --max-budget-usd without verified helper Model pricing.".into(),
-                            ));
-                        }
-                        let reply = helper.send(&self.interrupt)?;
-                        match spending.charge(helper.recipient(), &reply.model, &reply.usage) {
-                            Ok(Some(limit)) => {
-                                helper_error = Some(format!("Error: Exceeded USD budget ({limit})"))
-                            }
-                            Ok(None) => {}
-                            Err(TurnError::Invalid(error)) => helper_error = Some(error),
-                            Err(error) => return Err(error),
-                        }
-                        return Ok(reply);
+                    if self.max_turns == Some(rounds) {
+                        // The tool loop has appended its completed exchanges to the original
+                        // messages. Keep those exchanges in the Session even though sending stops.
+                        reached = partial.take().map(|reply| {
+                            (
+                                reply,
+                                wire[prompted..].to_vec(),
+                                denials.to_vec(),
+                                End::MaxTurns(rounds),
+                            )
+                        });
+                        return Err(TurnError::Invalid(format!(
+                            "Error: Reached max turns ({rounds})"
+                        )));
                     }
-                };
-                if let Some(error) = helper_error.take() {
-                    reached = partial.take().map(|mut reply| {
-                        reply.content.clear();
-                        (
-                            reply,
-                            wire[messages.len()..].to_vec(),
-                            denials.to_vec(),
-                            End::Budget(spending.limit.expect("budget failure")),
-                        )
-                    });
-                    return Err(TurnError::Invalid(error));
-                }
-                if self.max_turns == Some(rounds) {
-                    // The tool loop has appended its completed exchanges to the original
-                    // messages. Keep those exchanges in the Session even though sending stops.
-                    reached = partial.take().map(|reply| {
-                        (
-                            reply,
-                            wire[messages.len()..].to_vec(),
-                            denials.to_vec(),
-                            End::MaxTurns(rounds),
-                        )
-                    });
-                    return Err(TurnError::Invalid(format!(
-                        "Error: Reached max turns ({rounds})"
-                    )));
-                }
-                if let Some(reminder) = spending.reminder() {
-                    let context = std::sync::Arc::make_mut(&mut outgoing.request.context);
-                    context.reminders.truncate(reminders);
-                    context.reminders.push(reminder);
-                }
-                // Native adapters announce an empty reply's follow-up before exposing
-                // the first request's usage. Stop there if we cannot price that request.
-                let mut unmetered = false;
-                let reply = dispatch(
-                    &mut outgoing,
-                    wire,
-                    fallback.take(),
-                    &mut |part| {
-                        if let Some(ended) = ended.as_mut() {
-                            for notification in ends() {
-                                ended(&notification);
+                    if let Some(reminder) = spending.reminder() {
+                        let context = std::sync::Arc::make_mut(&mut outgoing.request.context);
+                        context.reminders.truncate(reminders);
+                        context.reminders.push(reminder);
+                    }
+                    // Native adapters announce an empty reply's follow-up before exposing
+                    // the first request's usage. Stop there if we cannot price that request.
+                    let mut unmetered = false;
+                    let reply = dispatch(
+                        &mut outgoing,
+                        wire,
+                        fallback.take(),
+                        &mut |part| {
+                            if let Some(ended) = ended.as_mut() {
+                                for notification in ends() {
+                                    ended(&notification);
+                                }
                             }
+                            if metered && matches!(part, Event::FollowUp(_)) {
+                                unmetered = true;
+                                self.interrupt.set();
+                            } else {
+                                event(part);
+                            }
+                        },
+                        &self.interrupt,
+                    );
+                    if unmetered {
+                        return Err(TurnError::Invalid(UNMETERED_FOLLOW_UP.into()));
+                    }
+                    let reply = reply?;
+                    rounds += 1;
+                    let responder = self.chat.combo_model();
+                    let provider = responder
+                        .as_ref()
+                        .map_or(self.model.provider.as_str(), |m| &m.provider);
+                    if let Some(limit) = spending.charge(provider, &reply.model, &reply.usage)? {
+                        // Preserve the assistant blocks, but never run or record a tool result
+                        // for an exhausted round (fixtures/print/max-budget-usd.json).
+                        let reply = match partial.take() {
+                            Some(previous) => previous.followed_by(reply),
+                            None => reply,
+                        };
+                        let message = format!("Error: Exceeded USD budget ({limit})");
+                        reached = Some((
+                            reply,
+                            wire[prompted..].to_vec(),
+                            denials.to_vec(),
+                            End::Budget(limit),
+                        ));
+                        return Err(TurnError::Invalid(message));
+                    }
+                    // run_turn returns no partial result on a refused send. Retain the usage
+                    // and timing of preceding tool replies only when a limit can stop the loop.
+                    if bounded && reply.stop_reason.as_deref() == Some("tool_use") {
+                        partial = Some(match partial.take() {
+                            Some(previous) => previous.followed_by(reply.clone()),
+                            None => reply.clone(),
+                        });
+                    }
+                    Ok(reply)
+                },
+                &mut |_, _| Answer::Unanswerable,
+                observe,
+                &Cancel::with_interrupt(self.interrupt.clone()),
+                &mut |message, detail| match detail {
+                    Some(RecordDetail::Tool(detail)) => {
+                        if matches!(detail, ToolRecord::Body(_)) {
+                            skill_bodies += 1;
                         }
-                        if metered && matches!(part, Event::FollowUp(_)) {
-                            unmetered = true;
-                            self.interrupt.set();
-                        } else {
-                            event(part);
-                        }
-                    },
-                    &self.interrupt,
-                );
-                if unmetered {
-                    return Err(TurnError::Invalid(UNMETERED_FOLLOW_UP.into()));
-                }
-                let reply = reply?;
-                rounds += 1;
-                let responder = self.chat.combo_model();
-                let provider = responder
-                    .as_ref()
-                    .map_or(self.model.provider.as_str(), |m| &m.provider);
-                if let Some(limit) = spending.charge(provider, &reply.model, &reply.usage)? {
-                    // Preserve the assistant blocks, but never run or record a tool result
-                    // for an exhausted round (fixtures/print/max-budget-usd.json).
-                    let reply = match partial.take() {
-                        Some(previous) => previous.followed_by(reply),
-                        None => reply,
+                        recorder.tool(message, detail)
+                    }
+                    Some(RecordDetail::Exit(path, mode)) => {
+                        recorder.exited_plan(message, path, mode)
+                    }
+                    _ => recorder.message(message),
+                },
+                &mut |call, mode, child| {
+                    let ctx = self.tool_context.as_ref()?;
+                    let hook = Hook::PreToolUse {
+                        call,
+                        mode,
+                        prompt_id: &ctx.prompt_id,
+                        effort: &ctx.effort,
+                        child,
                     };
-                    let message = format!("Error: Exceeded USD budget ({limit})");
-                    reached = Some((
-                        reply,
-                        wire[messages.len()..].to_vec(),
-                        denials.to_vec(),
-                        End::Budget(limit),
-                    ));
-                    return Err(TurnError::Invalid(message));
-                }
-                // run_turn returns no partial result on a refused send. Retain the usage
-                // and timing of preceding tool replies only when a limit can stop the loop.
-                if bounded && reply.stop_reason.as_deref() == Some("tool_use") {
-                    partial = Some(match partial.take() {
-                        Some(previous) => previous.followed_by(reply.clone()),
-                        None => reply.clone(),
-                    });
-                }
-                Ok(reply)
-            },
-            &mut |_, _| Answer::Unanswerable,
-            observe,
-            &Cancel::with_interrupt(self.interrupt.clone()),
-            &mut |message, detail| match detail {
-                Some(RecordDetail::Tool(detail)) => {
-                    if matches!(detail, ToolRecord::Body(_)) {
-                        skill_bodies += 1;
+                    let input = Input {
+                        session_id: &ctx.session,
+                        transcript_path: &ctx.transcript,
+                        cwd: &ctx.cwd,
+                        profile: &ctx.profile,
+                        hook,
+                    };
+                    let mut report = records::hook(ctx.output, ctx.include, &ctx.session, hook);
+                    let mut hooks = self
+                        .hooks
+                        .run(&input, &self.interrupt, &mut report)
+                        .ok()?
+                        .verdict?;
+                    if hooks.after.is_some() {
+                        hooks.post_progress = Some(Box::new(records::post_tool(ctx, call)));
                     }
-                    recorder.tool(message, detail)
+                    Some(hooks)
+                },
+            );
+            let turn = match outcome {
+                Ok(turn) => turn,
+                Err(error) => break Err(error),
+            };
+            messages.extend(turn.messages);
+            denied.extend(turn.denials);
+            let reply = match total.take() {
+                Some(earlier) => earlier.followed_by(turn.reply),
+                None => turn.reply,
+            };
+            if turn.stopped {
+                break Ok((reply, End::Interrupted));
+            }
+            let blocks = match &self.tool_context {
+                Some(ctx) if stop => {
+                    let background: Vec<_> = actions.shells().cloned().collect();
+                    let hook = Hook::Stop {
+                        prompt_id: &ctx.prompt_id,
+                        mode: actions.mode(),
+                        effort: &ctx.effort,
+                        active,
+                        reply: &reply.text,
+                        background: &background,
+                    };
+                    let input = Input {
+                        session_id: &ctx.session,
+                        transcript_path: &ctx.transcript,
+                        cwd: &ctx.cwd,
+                        profile: &ctx.profile,
+                        hook,
+                    };
+                    let mut report = records::hook(ctx.output, ctx.include, &ctx.session, hook);
+                    let blocks = self
+                        .hooks
+                        .run(&input, &self.interrupt, &mut report)
+                        .map_or_else(|_| Vec::new(), |responses| responses.blocks);
+                    for block in &blocks {
+                        records::synthetic(ctx.output, &ctx.session, &hooks::stop_feedback(block));
+                    }
+                    blocks
                 }
-                Some(RecordDetail::Exit(path, mode)) => recorder.exited_plan(message, path, mode),
-                _ => recorder.message(message),
-            },
-            &mut |call, mode, child| {
-                let ctx = self.tool_context.as_ref()?;
-                let hook = Hook::PreToolUse {
-                    call,
-                    mode,
-                    prompt_id: &ctx.prompt_id,
-                    effort: &ctx.effort,
-                    child,
-                };
-                let input = Input {
-                    session_id: &ctx.session,
-                    transcript_path: &ctx.transcript,
-                    cwd: &ctx.cwd,
-                    profile: &ctx.profile,
-                    hook,
-                };
-                let mut report = records::hook(ctx.output, ctx.include, &ctx.session, hook);
-                let mut hooks = self
-                    .hooks
-                    .run(&input, &self.interrupt, &mut report)
-                    .ok()?
-                    .verdict?;
-                if hooks.after.is_some() {
-                    hooks.post_progress = Some(Box::new(records::post_tool(ctx, call)));
+                _ => Vec::new(),
+            };
+            if blocks.is_empty() {
+                break Ok((reply, End::Completed(skill_bodies)));
+            }
+            let reminder = hooks::stop_reminder(&blocks);
+            if let Err(why) = recorder.message(&reminder) {
+                break Err(TurnError::Failed(format!(
+                    "the Session could not be recorded: {why}"
+                )));
+            }
+            messages.push(reminder);
+            if self.max_turns == Some(rounds) {
+                break Ok((reply, End::MaxTurns(rounds)));
+            }
+            // A tool round since the last block starts the count again.
+            let earlier = if rounds > blocked.1 + 1 { 0 } else { blocked.0 };
+            blocked = (earlier + 1, rounds);
+            if cap > 0 && blocked.0 > cap {
+                if let Some(ctx) = &self.tool_context {
+                    let warning = hooks::stop_cap_warning(blocked.0);
+                    records::warning(ctx.output, &ctx.session, &warning);
                 }
-                Some(hooks)
-            },
-        );
+                break Ok((reply, End::Completed(skill_bodies)));
+            }
+            active = true;
+            if bounded {
+                partial = Some(reply.clone());
+            }
+            total = Some(reply);
+        };
         if let Some(model) = self.chat.combo_model() {
             self.model = model;
         } else {
@@ -457,19 +550,14 @@ impl<P: FnOnce()> Configured<P> {
         }
         let stats = actions.agents.stats.clone();
         match outcome {
-            Ok(turn) => {
-                self.chat.finish_with(turn.messages);
-                let mut reply = turn.reply;
+            Ok((mut reply, end)) => {
+                self.chat.finish_with(messages.split_off(prompted));
                 reply.usage = isolated_usage + reply.usage;
                 Ok(Printed {
                     stats,
                     reply,
-                    denials: turn.denials,
-                    end: if turn.stopped {
-                        End::Interrupted
-                    } else {
-                        End::Completed(skill_bodies)
-                    },
+                    denials: denied,
+                    end,
                 })
             }
             Err(error) => {
@@ -489,10 +577,11 @@ impl<P: FnOnce()> Configured<P> {
                 }
                 self.chat.finish_with(added);
                 reply.usage = isolated_usage + reply.usage;
+                denied.extend(denials);
                 Ok(Printed {
                     stats,
                     reply,
-                    denials,
+                    denials: denied,
                     end,
                 })
             }
@@ -825,6 +914,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         },
         &mut |_, _| {},
         None,
+        true,
     );
     // A background command that ended while its Turn ran was announced within that Turn
     // (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). Print mode then waits for those still
@@ -929,7 +1019,7 @@ pub fn run<P: FnOnce(), E: Effects>(
 /// Runs a notification's Turn, the checked request `outgoing`, in print mode as the run's first
 /// Turn runs: nobody is asked about a call, `spending` is charged, the Session's `session`
 /// journal records the Turn as it runs, and a retry's wait is noticed on a console that
-/// `notices` tells.
+/// `notices` tells. No Stop hook runs after it.
 fn print_turn<P: FnOnce(), E: Effects>(
     run: &mut Configured<P>,
     actions: &mut Actions<E>,
@@ -952,6 +1042,7 @@ fn print_turn<P: FnOnce(), E: Effects>(
         },
         &mut |_, _| {},
         None,
+        false,
     )
 }
 
