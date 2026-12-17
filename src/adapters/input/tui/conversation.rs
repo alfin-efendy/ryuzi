@@ -117,7 +117,7 @@ pub struct Conversation {
     #[cfg(test)]
     sign_in_file: Option<std::path::PathBuf>,
     #[cfg(test)]
-    pub(super) sign_in_browser: Option<Sender<String>>,
+    pub(super) sign_in_browser: Option<(Sender<String>, Option<u16>)>,
     redemption: Option<thread::JoinHandle<()>>,
     warned_billing: Vec<&'static str>,
     usage: SessionUsage,
@@ -2454,6 +2454,78 @@ mod sign_in {
     #[test]
     fn browser_activates_once() {
         check_activation(true);
+    }
+
+    #[test]
+    fn escape_before_address_or_during_exchange_closes_the_listener_without_saving() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::net::{TcpListener, TcpStream};
+
+        for exchange in [false, true] {
+            let (_scratch, provider, mut view) = session(&format!("escape-exchange-{exchange}"));
+            let tokens = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let (opened, browser) = mpsc::channel();
+            let port = exchange.then(|| tokens.local_addr().unwrap().port());
+            view.sign_in_browser = Some((opened, port));
+            let mut log = vec![];
+            view.login("openai", "/connect".into(), &mut log);
+            press(&mut view, Key::Enter, &mut log);
+            view.paste("work");
+            press(&mut view, Key::Enter, &mut log);
+            let stop = view.operation.as_ref().unwrap().interrupt.clone();
+            let timeout = Duration::from_secs(5);
+            let address = browser.recv_timeout(timeout).unwrap();
+            let fields: std::collections::HashMap<_, _> =
+                form_urlencoded::parse(address.split_once('?').unwrap().1.as_bytes()).collect();
+            let redirect = &fields["redirect_uri"];
+            let callback = url::Url::parse(redirect).unwrap().port().unwrap();
+            let socket = ([127, 0, 0, 1], callback).into();
+            // The address is queued but has not reached the waiting screen yet.
+            assert!(!view.panel(120).unwrap().join("").contains("https://"));
+            if exchange {
+                view.poll(Instant::now(), &mut log, &mut Default::default(), false);
+                view.paste(&format!("{redirect}?code=winner&state={}", fields["state"]));
+                press(&mut view, Key::Enter, &mut log);
+                let (send, pending) = mpsc::channel();
+                thread::spawn(move || send.send(tokens.accept()).unwrap());
+                let (stream, _) = pending.recv_timeout(timeout).unwrap().unwrap();
+                stream.set_read_timeout(Some(timeout)).unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut head = String::new();
+                while !head.ends_with("\r\n\r\n") {
+                    assert_ne!(reader.read_line(&mut head).unwrap(), 0);
+                }
+                let length = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("Content-Length: "))
+                    .unwrap();
+                let mut body = vec![0; length.parse().unwrap()];
+                reader.read_exact(&mut body).unwrap();
+                assert!(String::from_utf8(body).unwrap().contains("code=winner"));
+                press(&mut view, Key::Esc, &mut log);
+                // A successful reply can race the cancellation closing the connection.
+                let reply = r#"{"access_token":"late","refresh_token":"refresh","token_type":"Bearer","expires_in":3600}"#;
+                let _ = write!(
+                    reader.get_mut(),
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
+            } else {
+                press(&mut view, Key::Esc, &mut log);
+            }
+            assert!(stop.is_set());
+            view.interrupted.pop().unwrap().join().unwrap();
+            assert!(TcpStream::connect_timeout(&socket, Duration::from_millis(200)).is_err());
+            view.poll_operation(&mut log);
+            assert!(log.is_empty());
+            assert!(view
+                .panel(120)
+                .unwrap()
+                .join("")
+                .contains("Name this account"));
+            assert!(view.sign_in_store().accounts("openai").unwrap().is_empty());
+            assert!(provider.connections.lock().unwrap().is_empty());
+        }
     }
 
     #[test]
@@ -5225,7 +5297,8 @@ impl Conversation {
                 let data = match panel {
                     #[cfg(test)]
                     Some(panel) if opened.is_some() => {
-                        enrollment::panel_wait(&p, &stop, panel, opened.unwrap())
+                        let (opened, port) = opened.unwrap();
+                        enrollment::panel_wait(&p, &stop, panel, opened, port)
                     }
                     Some(panel) => enrollment::interactive_login(&p, &stop, panel),
                     None => enrollment::login(&p, false, &stop, &mut |_| {

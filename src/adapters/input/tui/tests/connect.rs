@@ -3,6 +3,7 @@
 use super::super::connect;
 use super::*;
 use crate::adapters::output::credentials::Change;
+use crate::adapters::output::enrollment::{Interactive, SignInUpdate};
 use serde_json::Value;
 
 const KEY_ONE: &str = "synthetic-panel-key-one-0123456789";
@@ -404,6 +405,102 @@ fn esc_goes_back_one_screen_at_each_level_and_saves_nothing() {
 }
 
 #[test]
+fn browser_wait_ignores_input_until_the_address_arrives() {
+    let (mut panel, worker) = waiting("anthropic");
+    panel.key(Key::Char('c'));
+    panel.paste("early");
+    panel.key(Key::Enter);
+    assert!(worker.answers.try_recv().is_err());
+    panel.key(Key::Char('c'));
+    panel.paste("early");
+    show_address(&mut panel, &worker);
+    panel.paste("code#private-state");
+    panel.key(Key::Enter);
+    assert_eq!(worker.answers.try_recv().unwrap(), "code#private-state");
+}
+
+fn waiting(id: &str) -> (connect::Panel, Interactive) {
+    let mut panel = connect::Panel::open(
+        vec![provider(id, id, connect::State::NotSignedIn, true)],
+        "/connect",
+    );
+    panel.key(Key::Enter);
+    if id != "antigravity" {
+        panel.key(Key::Enter);
+    }
+    panel.paste("work");
+    assert!(matches!(
+        panel.key(Key::Enter),
+        connect::Action::StartBrowser { .. }
+    ));
+    let worker = panel.start_browser().unwrap();
+    (panel, worker)
+}
+
+fn show_address(panel: &mut connect::Panel, worker: &Interactive) {
+    worker
+        .updates
+        .send(SignInUpdate::Address("https://example.invalid/".into()))
+        .unwrap();
+    assert!(panel.poll());
+}
+
+#[test]
+fn oversized_browser_input_is_discarded_with_the_provider_message() {
+    for id in ["anthropic", "openai", "antigravity"] {
+        let (mut panel, worker) = waiting(id);
+        show_address(&mut panel, &worker);
+        let limit = "x".repeat(32 * 1024);
+        let reason = if id == "anthropic" {
+            "Expected code#state from this sign-in."
+        } else {
+            "That is not the address the sign-in page sent the browser to."
+        };
+        panel.paste(&format!("{limit}x"));
+        assert!(panel.rows(WIDTH, HEIGHT).join("").contains(reason));
+        panel.key(Key::Enter);
+        assert!(worker.answers.try_recv().is_err());
+        panel.paste(&limit);
+        panel.key(Key::Enter);
+        assert_eq!(worker.answers.try_recv().unwrap(), limit);
+        panel.paste(&limit[1..]);
+        panel.key(Key::Char('é'));
+        assert!(panel.rows(WIDTH, HEIGHT).join("").contains(reason));
+        panel.key(Key::Enter);
+        assert!(worker.answers.try_recv().is_err());
+    }
+}
+
+#[test]
+fn browser_paste_drops_controls_before_display_and_submission() {
+    let (mut panel, worker) = waiting("anthropic");
+    show_address(&mut panel, &worker);
+    panel.paste("ab\tc\u{1b}#s\u{85}\r\n");
+    assert!(panel
+        .rows(WIDTH, HEIGHT)
+        .iter()
+        .any(|row| row.ends_with("prompted > •••••")));
+    panel.key(Key::Enter);
+    assert_eq!(worker.answers.try_recv().unwrap(), "abc#s");
+}
+
+#[test]
+fn browser_scroll_moves_down_immediately_after_reaching_the_top() {
+    let (mut panel, worker) = waiting("openai");
+    show_address(&mut panel, &worker);
+    let all = panel.rows(WIDTH, HEIGHT);
+    panel.rows(WIDTH, 3);
+    for _ in 0..100 {
+        panel.key(Key::Up);
+    }
+    assert_eq!(panel.rows(WIDTH, 3), all[..3]);
+    panel.key(Key::Down);
+    assert_eq!(panel.rows(WIDTH, 3), all[1..4]);
+    panel.rows(WIDTH, HEIGHT);
+    assert_eq!(panel.rows(WIDTH, 3), all[all.len() - 3..]);
+}
+
+#[test]
 fn browser_addresses_wrap_exactly_and_answers_stay_in_the_panel() {
     for id in ["anthropic", "openai", "antigravity"] {
         let mut boot = Boot::default();
@@ -413,7 +510,7 @@ fn browser_addresses_wrap_exactly_and_answers_stay_in_the_panel() {
         let mut shell = shell(&mut boot, talk(chat_over(&[provider], store)).0);
         shell.conversation.use_sign_in_file(file);
         let (opened, browser) = std::sync::mpsc::channel();
-        shell.conversation.sign_in_browser = Some(opened);
+        shell.conversation.sign_in_browser = Some((opened, None));
         let journal = WaitingJournal::default();
         let records = journal.records.clone();
         shell

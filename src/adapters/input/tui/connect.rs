@@ -5,7 +5,9 @@ use super::keys::Key;
 use super::wrap;
 use crate::adapters::input::accounts::CLAUDE_ACCESS;
 use crate::adapters::output::credentials::label_ok;
-use crate::adapters::output::enrollment::{Interactive, SignInUpdate};
+use crate::adapters::output::enrollment::{invalid_answer, Interactive, SignInUpdate};
+use crate::adapters::output::loopback::REQUEST_LIMIT;
+use std::cell::Cell;
 use std::sync::mpsc;
 
 pub(super) const LABEL_TAKEN: &str = "Account already exists. Choose another label.";
@@ -106,11 +108,13 @@ struct Browser {
     address: String,
     input: String,
     error: Option<&'static str>,
-    scroll: usize,
+    invalid: &'static str,
+    scroll: Cell<usize>,
+    max_scroll: Cell<usize>,
 }
 
 impl Browser {
-    fn channel() -> (Self, Interactive) {
+    fn channel(provider: &str) -> (Self, Interactive) {
         let (updates, events) = mpsc::channel();
         let (send, answers) = mpsc::channel();
         let wait = Self {
@@ -119,7 +123,9 @@ impl Browser {
             address: String::new(),
             input: String::new(),
             error: None,
-            scroll: 0,
+            invalid: invalid_answer(provider),
+            scroll: Cell::new(0),
+            max_scroll: Cell::new(0),
         };
         (wait, Interactive { updates, answers })
     }
@@ -142,20 +148,34 @@ impl Browser {
         }
     }
 
+    fn paste(&mut self, text: &str) {
+        if self.address.is_empty() {
+            return;
+        }
+        self.scroll.set(0);
+        if text.len() > REQUEST_LIMIT - self.input.len() {
+            self.input.clear();
+            self.error = Some(self.invalid);
+            return;
+        }
+        self.input.extend(text.chars().filter(|c| !c.is_control()));
+        self.error = None;
+    }
+
     fn key(&mut self, key: Key, copy: impl FnOnce(&str) -> std::io::Result<()>) {
+        if self.address.is_empty() {
+            return;
+        }
         if !matches!(key, Key::Up | Key::Down) {
-            self.scroll = 0;
+            self.scroll.set(0);
         }
         match key {
-            Key::Char('c') if self.input.is_empty() && !self.address.is_empty() => {
+            Key::Char('c') if self.input.is_empty() => {
                 self.error = copy(&self.address)
                     .err()
                     .map(|_| "Could not copy the address.");
             }
-            Key::Char(c) if !c.is_control() => {
-                self.input.push(c);
-                self.error = None;
-            }
+            Key::Char(c) if !c.is_control() => self.paste(c.encode_utf8(&mut [0; 4])),
             Key::Backspace => {
                 self.input.pop();
                 self.error = None;
@@ -164,8 +184,10 @@ impl Browser {
                 let _ = self.answers.send(std::mem::take(&mut self.input));
                 self.error = None;
             }
-            Key::Up => self.scroll = self.scroll.saturating_add(1),
-            Key::Down => self.scroll = self.scroll.saturating_sub(1),
+            Key::Up => self
+                .scroll
+                .set((self.scroll.get() + 1).min(self.max_scroll.get())),
+            Key::Down => self.scroll.set(self.scroll.get().saturating_sub(1)),
             _ => {}
         }
     }
@@ -230,7 +252,7 @@ impl Panel {
         let Screen::Browser(wait) = &mut self.screen else {
             return None;
         };
-        let (browser, worker) = Browser::channel();
+        let (browser, worker) = Browser::channel(&self.providers[self.provider].id);
         *wait = Some(Box::new(browser));
         Some(worker)
     }
@@ -272,11 +294,7 @@ impl Panel {
                 }
             }
             Screen::Key(value) => value.extend(text.chars().filter(|c| !c.is_control())),
-            Screen::Browser(Some(wait)) => {
-                wait.input.push_str(text);
-                wait.error = None;
-                wait.scroll = 0;
-            }
+            Screen::Browser(Some(wait)) => wait.paste(text),
             _ => {}
         }
     }
@@ -454,11 +472,15 @@ impl Panel {
             .into_iter()
             .flat_map(|row| wrap::graphemes(&row, width))
             .collect::<Vec<_>>();
-        if rows.len() > height && height > 0 {
-            if let Screen::Browser(Some(wait)) = &self.screen {
-                let start = (rows.len() - height).saturating_sub(wait.scroll);
+        if let Screen::Browser(Some(wait)) = &self.screen {
+            let max = rows.len().saturating_sub(height);
+            wait.max_scroll.set(max);
+            wait.scroll.set(wait.scroll.get().min(max));
+            if max > 0 && height > 0 {
+                let start = max - wait.scroll.get();
                 return rows.into_iter().skip(start).take(height).collect();
             }
+        } else if rows.len() > height && height > 0 {
             let focus = rows
                 .iter()
                 .position(|row| row.starts_with("  ❯"))
@@ -479,7 +501,7 @@ impl Panel {
 
 #[test]
 fn copy_uses_the_whole_address_only_on_an_empty_input() {
-    let (mut wait, _worker) = Browser::channel();
+    let (mut wait, _worker) = Browser::channel("openai");
     wait.address = "https://example.invalid/?scope=a%20b&state=private".into();
     let mut copied = String::new();
     wait.key(Key::Char('c'), |address| {
@@ -491,6 +513,42 @@ fn copy_uses_the_whole_address_only_on_an_empty_input() {
     wait.input.push('a');
     wait.key(Key::Char('c'), |_| panic!("copied while editing"));
     assert_eq!(wait.input, "ac");
+}
+
+#[test]
+fn failed_copy_reports_only_in_the_panel_and_never_prints_the_address() {
+    const CHILD: &str = "RYUZI_TEST_COPY_FAILURE";
+    const ADDRESS: &str = "https://example.invalid/?state=private-copy-state";
+    if std::env::var_os(CHILD).is_none() {
+        // Include uncaptured stdout and stderr in the check, even on a passing test.
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                std::thread::current().name().unwrap(),
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && stdout.contains("1 passed"));
+        assert!(!stdout.contains("private-copy-state"));
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("private-copy-state"));
+        return;
+    }
+    let (mut wait, worker) = Browser::channel("openai");
+    wait.address = ADDRESS.into();
+    wait.key(Key::Char('c'), |address| {
+        assert_eq!(address, ADDRESS);
+        Err(std::io::Error::other(ADDRESS))
+    });
+    let mut rows = Vec::new();
+    wait.rows(&mut rows, 120);
+    assert_eq!(rows[1], ADDRESS);
+    assert_eq!(rows[3], "  Could not copy the address.");
+    assert_eq!(rows.join("").matches("private-copy-state").count(), 1);
+    assert!(wait.input.is_empty());
+    assert!(worker.answers.try_recv().is_err());
 }
 
 /// Move focus in place. Return true only when the user chooses a row.

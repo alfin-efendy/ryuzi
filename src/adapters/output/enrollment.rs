@@ -783,6 +783,14 @@ pub(crate) enum SignInUpdate {
     Invalid(&'static str),
 }
 
+pub(crate) fn invalid_answer(provider: &str) -> &'static str {
+    if provider == "anthropic" {
+        "Expected code#state from this sign-in."
+    } else {
+        "That is not the address the sign-in page sent the browser to."
+    }
+}
+
 pub(crate) struct Interactive {
     pub updates: mpsc::Sender<SignInUpdate>,
     pub answers: mpsc::Receiver<String>,
@@ -824,28 +832,35 @@ pub fn login(
     login_with(&registration(provider)?, mode, stop, loopback::browser)
 }
 
-/// Exercise the panel with an ephemeral port, a recording opener and no exchange.
+/// Exercise the panel with a recording opener and an optional loopback exchange.
 #[cfg(test)]
 pub(crate) fn panel_wait(
     provider: &str,
     stop: &Interrupt,
     panel: Interactive,
     opened: mpsc::Sender<String>,
+    token_port: Option<u16>,
 ) -> Result<Value, String> {
-    let cfg = Registration {
+    let mut cfg = Registration {
         port: 0,
         ..registration(provider)?
     };
+    let open = |url: &str| {
+        opened.send(url.to_owned()).unwrap();
+        Err("No browser".into())
+    };
+    if let Some(port) = token_port {
+        let issuer = format!("http://127.0.0.1:{port}");
+        cfg.issuer = &issuer;
+        return login_with(&cfg, Login::Panel(panel), stop, open);
+    }
     authorize(
         &cfg,
         Login::Panel(panel),
         stop,
         "private-state",
         "challenge",
-        |url| {
-            opened.send(url.to_owned()).unwrap();
-            Err("No browser".into())
-        },
+        open,
     )?;
     Err("Unexpected authorization".into())
 }
@@ -958,19 +973,17 @@ fn authorize(
     let code = loopback::listen(listener, state, cfg.client, &cancel, || {
         let panel = panel.as_ref()?;
         let text = panel.answers.try_recv().ok()?;
-        let reason = if provider == "anthropic" {
+        if provider == "anthropic" {
             if let Ok(code) = manual_code(&text, state) {
                 redirect = CLAUDE_MANUAL_REDIRECT.to_owned();
                 return Some(code);
             }
-            "Expected code#state from this sign-in."
-        } else {
-            if let Some(code) = loopback::pasted_code(&text, &redirect, state, cfg.client) {
-                return Some(code);
-            }
-            "That is not the address the sign-in page sent the browser to."
-        };
-        let _ = panel.updates.send(SignInUpdate::Invalid(reason));
+        } else if let Some(code) = loopback::pasted_code(&text, &redirect, state, cfg.client) {
+            return Some(code);
+        }
+        let _ = panel
+            .updates
+            .send(SignInUpdate::Invalid(invalid_answer(provider)));
         None
     })?;
     Ok((code, redirect))
@@ -1327,7 +1340,7 @@ pub(super) mod tests {
     fn a_pasted_code_needs_this_flows_whole_state_and_a_plain_code() {
         let state = "Zm9vYmFyYmF6cXV4";
         assert_eq!(
-            manual_code(&format!(" pasted-code#{state}\r\n"), state).as_deref(),
+            manual_code(&format!(" \tpasted-code#{state} \r\n"), state).as_deref(),
             Ok("pasted-code")
         );
         for pasted in [
@@ -1336,6 +1349,7 @@ pub(super) mod tests {
             format!("#{state}"),
             format!("pasted-code#{}", &state[..8]),
             format!("pasted-code#{state}{state}"),
+            format!("pasted-code#{state}#extra"),
             format!("pasted\u{7}code#{state}"),
             format!("pasted code#{state}"),
             format!("pasted\tcode#{state}"),
@@ -1415,6 +1429,119 @@ pub(super) mod tests {
             B64.encode(digest::digest(&digest::SHA256, verifier.as_bytes())),
             manual["code_challenge"]
         );
+    }
+
+    #[test]
+    fn simultaneous_panel_answers_exchange_only_the_winning_code_and_redirect() {
+        for provider in ["openai", "anthropic"] {
+            let reply = json!({"access_token":"new-access","refresh_token":"new-refresh",
+                "expires_in":3600,"token_type":"Bearer"});
+            let (issuer, server) = token_server(vec![("200 OK", reply.to_string())]);
+            let cfg = Registration {
+                issuer,
+                port: 0,
+                ..registration(provider).unwrap()
+            };
+            let (updates, events) = mpsc::channel();
+            let (send, answers) = mpsc::channel();
+            let mut redirect = String::new();
+            login_with(
+                &cfg,
+                Login::Panel(Interactive { updates, answers }),
+                &Interrupt::default(),
+                |address| {
+                    let SignInUpdate::Address(shown) = events.try_recv().unwrap() else {
+                        panic!("expected address")
+                    };
+                    let fields: std::collections::HashMap<_, _> =
+                        form_urlencoded::parse(address.split_once('?').unwrap().1.as_bytes())
+                            .collect();
+                    redirect = fields["redirect_uri"].to_string();
+                    let url = url::Url::parse(&redirect).unwrap();
+                    let state = &fields["state"];
+                    // Queue both before the opener returns and the listener can poll either.
+                    let mut socket =
+                        std::net::TcpStream::connect(("127.0.0.1", url.port().unwrap())).unwrap();
+                    write!(
+                        socket,
+                        "GET {}?code=browser&state={state} HTTP/1.1\r\n\r\n",
+                        url.path()
+                    )
+                    .unwrap();
+                    let paste = if provider == "anthropic" {
+                        format!("pasted#{state}")
+                    } else {
+                        assert_eq!(shown, address);
+                        format!("{redirect}?code=pasted&state={state}")
+                    };
+                    send.send(paste).unwrap();
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert!(send.send("late".into()).is_err());
+            assert!(events.try_recv().is_err());
+            let requests = served(server);
+            assert_eq!(requests.len(), 1);
+            let body = &requests[0].1;
+            let expected = match body["code"].as_str().unwrap() {
+                "pasted" if provider == "anthropic" => CLAUDE_MANUAL_REDIRECT,
+                "pasted" | "browser" => &redirect,
+                other => panic!("unexpected code {other}"),
+            };
+            assert_eq!(body["redirect_uri"], expected);
+        }
+    }
+
+    #[test]
+    fn cli_browser_addresses_keep_the_original_parameter_order_and_encoding() {
+        for provider in ["openai", "antigravity"] {
+            let mut cfg = registration(provider).unwrap();
+            assert_eq!(cfg.port, if provider == "openai" { 1455 } else { 0 });
+            cfg.port = 0;
+            let state = "test-state";
+            let challenge = "test-challenge";
+            let result = authorize(
+                &cfg,
+                Login::Browser,
+                &Interrupt::default(),
+                state,
+                challenge,
+                |address| {
+                    let fields: std::collections::HashMap<_, _> =
+                        form_urlencoded::parse(address.split_once('?').unwrap().1.as_bytes())
+                            .collect();
+                    let redirect = url::Url::parse(&fields["redirect_uri"]).unwrap();
+                    let port = redirect.port().unwrap();
+                    let expected = if provider == "openai" {
+                        format!(
+                            "https://auth.openai.com/oauth/authorize?client_id=app_EMoamEEZ73f0CkXaXp7hrann\
+                             &scope=openid%20profile%20email%20offline_access&response_type=code\
+                             &redirect_uri=http%3A%2F%2F127.0.0.1%3A{port}%2Fauth%2Fcallback\
+                             &state={state}&code_challenge={challenge}&code_challenge_method=S256\
+                             &prompt=login&id_token_add_organizations=true&codex_cli_simplified_flow=true\
+                             &originator=codex_cli_rs"
+                        )
+                    } else {
+                        format!(
+                            "https://accounts.google.com/o/oauth2/v2/auth?client_id=\
+                             1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com\
+                             &scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform\
+                             %20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email\
+                             %20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile\
+                             %20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcclog\
+                             %20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fexperimentsandconfigs\
+                             &response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A{port}%2F\
+                             &state={state}&code_challenge={challenge}&code_challenge_method=S256\
+                             &prompt=consent&access_type=offline"
+                        )
+                    };
+                    assert_eq!(address, expected);
+                    Err("checked".into())
+                },
+            );
+            assert_eq!(result, Err("checked".into()));
+        }
     }
 
     #[test]

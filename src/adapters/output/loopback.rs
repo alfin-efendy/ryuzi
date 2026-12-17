@@ -11,6 +11,7 @@ use std::{
 };
 
 const INVALID: &str = "Could not validate the sign-in response. Sign in again.";
+pub(crate) const REQUEST_LIMIT: usize = 32 * 1024;
 type Result<T, E = String> = std::result::Result<T, E>;
 
 pub(super) fn random() -> Result<String> {
@@ -35,16 +36,21 @@ fn callback(target: &str, state: &str, registered: &str) -> Option<Result<(Strin
         .or_else(|| target.strip_prefix("/callback?"))
         .or_else(|| target.strip_prefix("/?"))?;
     let mut values = HashMap::new();
+    // Form decoding treats percent-encoded names as the same code and state
+    // parameters, including when checking for duplicates.
     for (key, value) in form_urlencoded::parse(params.as_bytes()) {
         if values.insert(key, value).is_some() {
             return None;
         }
     }
     let get = |key: &str| values.get(key).map(|s| s.as_ref());
-    if get("state") != Some(state) {
+    if state.is_empty() || get("state") != Some(state) {
         return None;
     }
     if get("error").is_some() {
+        if get("code").is_some() {
+            return None;
+        }
         return Some(Err("OAuth authorization cancelled or refused.".into()));
     }
     if let Some(client) = get("client_id") {
@@ -115,7 +121,7 @@ pub(super) fn listen(
             .set_read_timeout(Some(Duration::from_secs(2)))
             .map_err(|_| INVALID)?;
         let mut line = String::new();
-        let mut reader = BufReader::new((&socket).take(32768));
+        let mut reader = BufReader::new((&socket).take(REQUEST_LIMIT as u64));
         if reader.read_line(&mut line).is_err() {
             continue;
         }
@@ -196,6 +202,61 @@ pub(crate) fn browser(url: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasted_address_requires_the_exact_local_destination() {
+        let redirect = "http://127.0.0.1:1455/auth/callback";
+        let parse = |address: &str| pasted_code(address, redirect, "s", "reg");
+        for destination in [
+            "https://127.0.0.1:1455/auth/callback",
+            "http://example.invalid:1455/auth/callback",
+            "http://LOCALHOST:1455/auth/callback",
+            "http://localhost.:1455/auth/callback",
+            "http://[::1]:1455/auth/callback",
+            "http://user@127.0.0.1:1455/auth/callback",
+            "http://127.0.0.1:01455/auth/callback",
+            "http://127.0.0.1:+1455/auth/callback",
+            "http://127.0.0.1:1455/auth/callback-extra",
+        ] {
+            assert!(
+                parse(&format!("{destination}?code=x&state=s")).is_none(),
+                "{destination}"
+            );
+        }
+        assert!(parse(&format!("{redirect}?state=s&code=x#fragment")).is_none());
+    }
+
+    #[test]
+    fn callback_and_paste_require_one_code_and_one_nonempty_matching_state() {
+        let redirect = "http://127.0.0.1:1455/auth/callback";
+        for (query, state) in [
+            ("code=x&state=s&state=s", "s"),
+            ("code=x&state=s&code=x", "s"),
+            ("code=x&state=s&%63ode=y", "s"),
+            ("code=x&state=s&%73tate=s", "s"),
+            ("state=s", "s"),
+            ("code=x&state=s&error=denied", "s"),
+            ("code=x&state=", "s"),
+            ("code=x&state=s", ""),
+            ("code=x&state=", ""),
+        ] {
+            assert!(
+                pasted_code(&format!("{redirect}?{query}"), redirect, state, "reg").is_none(),
+                "{query}"
+            );
+            let result = callback(&format!("/auth/callback?{query}"), state, "reg");
+            if query == "state=s" {
+                assert!(matches!(result, Some(Err(_))), "{query}");
+            } else {
+                assert!(result.is_none(), "{query}");
+            }
+        }
+        let address = format!("{redirect}?%63ode=x&%73tate=s");
+        assert_eq!(
+            pasted_code(&address, redirect, "s", "reg").as_deref(),
+            Some("x")
+        );
+    }
 
     #[test]
     fn callback_binds_state_path_and_client() {
