@@ -48,7 +48,10 @@ impl FetchReceiver {
         std::thread::spawn(move || {
             use std::io::{BufRead, BufReader, ErrorKind, Write};
             self.listener.set_nonblocking(true).unwrap();
-            let end = std::time::Instant::now() + Duration::from_secs(15);
+            // The clock starts before the process under test does. With many replays of the file
+            // running at once a wait of 15 seconds twice ended with no connection, in a test that
+            // takes under 3 seconds alone; a late process is the suspected cause, not a shown one.
+            let end = std::time::Instant::now() + Duration::from_secs(60);
             let mut requests = Vec::new();
             while requests.len() < count {
                 let socket = match self.listener.accept() {
