@@ -710,6 +710,48 @@ fn codex_interrupt_ends_a_server_wait_before_resend() {
 }
 
 #[test]
+fn codex_stopped_stream_after_recovery_retries_only_before_output() {
+    let key = Credential::api_key(TOKEN);
+    let partial = json!({"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"hi"});
+    let (endpoint, worker) = mock(vec![
+        ("401 Unauthorized", "{}".into()),
+        sse(&[]),
+        sse(&[partial]),
+    ]);
+    let mut waits = Vec::new();
+    let result = send_with_recovery(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        Sinks {
+            delta: &mut |_| {},
+            event: &mut |event| {
+                if let Event::Retry(wait) = event {
+                    waits.push((wait.attempt, wait.max_retries));
+                }
+            },
+        },
+        &Interrupt::default(),
+        Some(Box::new(|| Ok(Credential::api_key("synthetic-renewed")))),
+    );
+    assert!(matches!(
+        result,
+        Err(TurnError::StreamStopped {
+            partial: Some(_),
+            ..
+        })
+    ));
+    assert_eq!(waits, [(1, 5)]);
+    let requests = worker.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[1..].iter().all(|request| request
+        .head
+        .contains("Authorization: Bearer synthetic-renewed\r\n")));
+}
+
+#[test]
 fn codex_stops_after_five_requests_or_six_empty_streams() {
     for (reply, max) in [(("", String::new()), 4), (sse(&[]), 5)] {
         let (endpoint, worker) = mock(vec![reply; max + 1]);
@@ -1160,6 +1202,93 @@ fn codex_recovery_compares_only_the_refused_access_token() {
         assert_eq!(result.revision, saved.revision);
         assert_eq!(result.account_label, saved.account_label);
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_session_reports_a_deleted_account_in_context() {
+    use crate::adapters::output::credentials::Change;
+
+    let (_scratch, mut store, mut saved) = codex_store("codex-deleted", u64::MAX);
+    store.change("openai", Change::Delete("one")).unwrap();
+    let session = "The saved openai account changed or was removed. Select the account again.";
+    let combo = "Missing account for openai. Edit the Combo to select a saved account.";
+    for (combo, message) in [(false, session), (true, combo)] {
+        saved.combo = combo;
+        let error = store
+            .subscription_key("openai", &saved, &Interrupt::default())
+            .unwrap_err();
+        assert_eq!(error, TurnError::Invalid(message.into()));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_session_cannot_follow_a_different_account_under_the_same_label() {
+    use crate::adapters::output::credentials::Change;
+
+    let (_scratch, mut store, saved) = codex_store("codex-other-account", u64::MAX);
+    let mut grant = saved.authorization.as_deref().unwrap().clone();
+    grant["chatgpt_account_id"] = json!("acct-2");
+    grant["access_token"] = json!("other-access");
+    let replacement = Credential::oauth(grant, None).unwrap();
+    store
+        .change("openai", Change::Add("one", &replacement, true))
+        .unwrap();
+    let current = store.named("openai", "one").unwrap();
+    assert_ne!(current.revision, saved.revision);
+    let error = store
+        .subscription_key("openai", &saved, &Interrupt::default())
+        .unwrap_err();
+    assert_eq!(
+        error,
+        TurnError::Invalid("The subscription account changed. Select it again.".into())
+    );
+    assert_eq!(store.named("openai", "one").unwrap(), current);
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_escape_after_a_successful_refresh_keeps_the_rotation_for_the_next_request() {
+    use crate::adapters::output::{credentials::grant_failure, enrollment::tests::codex_proactive};
+
+    let (_scratch, store, saved) = codex_store("codex-escape-rotation", 1);
+    let stop = Interrupt::default();
+    let result = store
+        .oauth_key_with("openai", &saved, None, &stop, |grant| {
+            let rotated = codex_proactive(grant)?;
+            stop.set();
+            Ok(rotated)
+        })
+        .map_err(|error| grant_failure(false, error));
+    assert!(matches!(result, Err(TurnError::Interrupted)));
+    let current = store.named("openai", "one").unwrap();
+    let grant = current.authorization.as_deref().unwrap();
+    assert_eq!(grant["refresh_token"], "first-rotation");
+    assert_eq!(grant["access_token"], "synthetic-first");
+
+    let next = Interrupt::default();
+    let key = store
+        .oauth_key_with("openai", &saved, None, &next, |_| panic!("second refresh"))
+        .unwrap();
+    let (endpoint, worker) = mock(vec![sse(&[final_text("OK")])]);
+    let reply = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        &mut |_| {},
+        &mut |_| {},
+        &next,
+    )
+    .unwrap();
+    assert_eq!(reply.text, "OK");
+    let requests = worker.join().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0]
+        .head
+        .contains("Authorization: Bearer synthetic-first\r\n"));
 }
 
 #[cfg(windows)]

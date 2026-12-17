@@ -346,6 +346,12 @@ fn invalid() -> StoreError {
     StoreError("Invalid saved account data".into())
 }
 
+fn account_changed(provider: &str) -> StoreError {
+    StoreError(format!(
+        "The saved {provider} account changed or was removed. Select the account again."
+    ))
+}
+
 /// Legacy files have no revision. Derive one from the protected value and carry it
 /// across migration so changing the label or default does not invalidate the pin.
 fn revision(entry: &Value) -> Result<Cow<'_, str>, StoreError> {
@@ -544,7 +550,19 @@ impl<P: Protect> Protected<P> {
     }
 
     pub fn by_id(&self, provider: &str, id: &str) -> Result<Credential, StoreError> {
+        self.account_by_id(provider, id, true)
+    }
+
+    fn account_by_id(
+        &self,
+        provider: &str,
+        id: &str,
+        combo: bool,
+    ) -> Result<Credential, StoreError> {
         let missing = || {
+            if !combo {
+                return account_changed(provider);
+            }
             StoreError(format!(
                 "Missing account for {provider}. Edit the Combo to select a saved account."
             ))
@@ -568,11 +586,7 @@ impl<P: Protect> Protected<P> {
         provider: &str,
         credential: &Credential,
     ) -> Result<Option<Credential>, StoreError> {
-        let changed = || {
-            StoreError(format!(
-                "The saved {provider} account changed or was removed. Select the account again."
-            ))
-        };
+        let changed = || account_changed(provider);
         match (&credential.account_id, &credential.revision) {
             (Some(id), Some(expected)) => {
                 let data = self.read(provider)?.ok_or_else(changed)?;
@@ -632,7 +646,8 @@ impl<P: Protect> Protected<P> {
                 .as_str()
                 .is_some_and(|id| !id.is_empty())
         {
-            self.by_id(provider, id).map_err(|error| error.0)?
+            self.account_by_id(provider, id, credential.combo)
+                .map_err(|error| error.0)?
         } else {
             self.current(provider, credential)
                 .map_err(|error| error.0)?
@@ -693,7 +708,7 @@ impl<P: Protect> Protected<P> {
                 return Err(GrantError::Refused(
                     status,
                     format!(
-                        "OpenAI ChatGPT subscription grant {reason} Sign in again with ryuzi auth login openai --account {label} --method codex --replace"
+                        "OpenAI ChatGPT subscription sign-in {reason} (HTTP {status}). Sign in again with ryuzi auth login openai --account {label} --method codex --replace"
                     ),
                 ));
             }

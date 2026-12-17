@@ -196,29 +196,48 @@ impl CodexRefusal {
 }
 
 fn codex_code(data: &Value) -> Option<&str> {
-    oauth_code(data).or_else(|| data["code"].as_str())
+    [
+        &data["error"],
+        &data["error"]["code"],
+        &data["error_code"],
+        &data["code"],
+    ]
+    .into_iter()
+    .filter_map(Value::as_str)
+    .find(|code| !code.trim().is_empty())
 }
 
-/// Treat the entire description as untrusted, even when it looks redacted.
-fn codex_error(status: u16, data: &Value, fields: &[(&str, &str)], refresh: bool) -> GrantError {
-    let code = codex_code(data).filter(|code| {
-        (1..=64).contains(&code.len())
-            && code
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
-            && !fields.iter().any(|&(name, value)| {
-                matches!(name, "code" | "code_verifier" | "refresh_token")
-                    && (value.contains(*code) || code.contains(value))
-            })
-    });
-    let message = authorization_error(status, code.map(str::to_owned));
+/// Only known literal codes may reach the message or Debug. Even a short
+/// alphanumeric code can be a token from the request or the response.
+fn codex_error(status: u16, data: &Value, refresh: bool) -> GrantError {
     if refresh {
         if let Some(kind) = CodexRefusal::classify(status, data) {
-            return GrantError::Refused(status, format!("{}. {message}", kind.reason()));
+            return GrantError::Refused(status, kind.reason().into());
         }
-        if status == 403 && grant_refused(data) {
-            return GrantError::Forbidden(message);
-        }
+    }
+    let code = codex_code(data).filter(|code| {
+        matches!(
+            *code,
+            "invalid_request"
+                | "invalid_client"
+                | "invalid_grant"
+                | "unauthorized_client"
+                | "unsupported_grant_type"
+                | "invalid_scope"
+                | "access_denied"
+                | "server_error"
+                | "temporarily_unavailable"
+                | "refresh_token_expired"
+                | "refresh_token_reused"
+                | "refresh_token_invalidated"
+                | "refresh_token_revoked"
+                | "grant_revoked"
+                | "token_expired"
+        )
+    });
+    let message = authorization_error(status, code.map(str::to_owned));
+    if refresh && status == 403 && grant_refused(data) {
+        return GrantError::Forbidden(message);
     }
     GrantError::Invalid(message)
 }
@@ -503,7 +522,7 @@ impl Registration<'_> {
             let _ = resp.body().take(8192).read_to_string(&mut text);
             let data = serde_json::from_str(&text).unwrap_or(Value::Null);
             if self.provider == "openai" {
-                let error = codex_error(status, &data, fields, refresh);
+                let error = codex_error(status, &data, refresh);
                 return Err(Refusal { error, code: None });
             }
             return Err(Refusal {
@@ -1711,6 +1730,71 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn codex_skips_blank_codes_and_prompts_once_outside_a_combo() {
+        use crate::adapters::output::credentials::grant_failure;
+        use crate::domain::turn::TurnError;
+
+        let (_scratch, _, mut store) = scratch_store("codex-expired");
+        let initial = Credential::oauth(fake_codex(), None).unwrap();
+        store
+            .change("openai", Change::Add("sample", &initial, false))
+            .unwrap();
+        let key = store.named("openai", "sample").unwrap();
+        for body in [
+            json!({"error":"","code":"refresh_token_expired"}),
+            json!({"error":{"code":" \t"},"error_code":"refresh_token_expired","code":"other"}),
+            json!({"error_code":" ","code":"refresh_token_expired"}),
+        ] {
+            let (issuer, server) = token_server(vec![("400 Bad Request", body.to_string())]);
+            let cfg = Registration {
+                issuer,
+                ..registration("openai").unwrap()
+            };
+            let error = store
+                .oauth_key_with("openai", &key, None, &Interrupt::default(), |saved| {
+                    refresh_with(&cfg, saved)
+                })
+                .unwrap_err();
+            assert_eq!(served(server).len(), 1);
+            assert!(matches!(error, GrantError::Refused(400, _)));
+            assert_eq!(
+                grant_failure(false, error),
+                TurnError::Invalid("OpenAI ChatGPT subscription sign-in expired (HTTP 400). Sign in again with ryuzi auth login openai --account sample --method codex --replace".into())
+            );
+        }
+    }
+
+    #[test]
+    fn codex_refresh_cannot_change_the_saved_chatgpt_account() {
+        let (_scratch, path, mut store) = scratch_store("codex-account-mismatch");
+        let mut grant = fake_codex();
+        grant["chatgpt_account_id"] = json!("acct-1");
+        let initial = Credential::oauth(grant, None).unwrap();
+        store
+            .change("openai", Change::Add("sample", &initial, false))
+            .unwrap();
+        let key = store.named("openai", "sample").unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let payload =
+            B64.encode(br#"{"https://api.openai.com/auth":{"chatgpt_account_id":"acct-2"}}"#);
+        let body = json!({"access_token":"new","refresh_token":"rotated","token_type":"Bearer",
+            "expires_in":3600,"id_token":format!("x.{payload}.y")});
+        let (issuer, server) = token_server(vec![("200 OK", body.to_string())]);
+        let cfg = Registration {
+            issuer,
+            ..registration("openai").unwrap()
+        };
+        let error = store
+            .oauth_key_with("openai", &key, None, &Interrupt::default(), |saved| {
+                refresh_with(&cfg, saved)
+            })
+            .unwrap_err();
+        assert_eq!(served(server).len(), 1);
+        assert_eq!(error.message(), "Authorization changed during refresh.");
+        assert!(std::fs::read(&path).unwrap() == original);
+    }
+
+    #[test]
     fn codex_legacy_forbidden_only_moves_a_combo_on() {
         use crate::adapters::output::credentials::grant_failure;
         use crate::domain::turn::TurnError;
@@ -1755,12 +1839,32 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn codex_malformed_success_keeps_the_body_out_of_errors() {
+        for body in [
+            r#"{"secret-key":true,"scope":"secret-scope","access_token":"returned-token"}"#,
+            r#"{"access_token":"returned-token""#,
+        ] {
+            let (issuer, server) = token_server(vec![("200 OK", body.into())]);
+            let cfg = Registration {
+                issuer,
+                ..registration("openai").unwrap()
+            };
+            let error = refresh_with(&cfg, &fake_codex()).unwrap_err();
+            assert_eq!(format!("{error:?}"), format!("Invalid({INVALID:?})"));
+            assert_eq!(error.message(), INVALID);
+            assert_eq!(served(server).len(), 1);
+        }
+    }
+
+    #[test]
     fn codex_exchange_and_refresh_only_show_safe_codes() {
         let echoes = r"fake-secret fake-verifier a/b c+ a%2fb%20c%2b a%2Fb+c%2B a\/b c+";
         for refresh in [false, true] {
             for (code, secret, allowed) in [
-                ("clean.CODE-3_ok", "a/b c+", true),
-                (&"x".repeat(64), "fake-secret", true),
+                ("invalid_scope", "a/b c+", true),
+                ("Invalid_scope", "fake-secret", false),
+                ("clean.CODE-3_ok", "a/b c+", false),
+                (&"x".repeat(64), "fake-secret", false),
                 (&"x".repeat(65), "fake-secret", false),
                 ("", "fake-secret", false),
                 ("two words", "fake-secret", false),
@@ -1768,7 +1872,10 @@ pub(super) mod tests {
                 ("fake-secret", "fake-secret", false),
                 ("prefix_fake-secret", "fake-secret", false),
                 ("secret", "fake-secret", false),
-                ("fake-verifier", "fake-secret", refresh),
+                ("fake-verifier", "fake-secret", false),
+                ("returned-token", "fake-secret", false),
+                ("FAKE-SECRET", "fake-secret", false),
+                ("prefix_FAKE-SECRET", "fake-secret", false),
             ] {
                 let fields = if refresh {
                     vec![("grant_type", "refresh_token"), ("refresh_token", secret)]
@@ -1781,7 +1888,7 @@ pub(super) mod tests {
                 };
                 let response = json!({
                     "error":{"code":code,"message":echoes,"nested":{"value":echoes}},
-                    "error_description":echoes,"message":echoes,"access_token":echoes,
+                    "error_description":echoes,"message":echoes,"access_token":"returned-token",
                     "refresh_token":echoes,"id_token":echoes,"other":[{"echo":echoes}]
                 });
                 let body = response.to_string();
@@ -1790,11 +1897,10 @@ pub(super) mod tests {
                     issuer,
                     ..registration("openai").unwrap()
                 };
-                let Err(GrantError::Invalid(message)) = cfg.exchange(&fields, None, None) else {
-                    panic!("unexpected exchange result")
-                };
+                let error = cfg.exchange(&fields, None, None).unwrap_err();
                 let expected = authorization_error(400, allowed.then(|| code.into()));
-                assert_eq!(message, expected);
+                assert_eq!(format!("{error:?}"), format!("Invalid({expected:?})"));
+                assert_eq!(error.message(), expected);
                 assert_eq!(served(server).len(), 1);
             }
         }

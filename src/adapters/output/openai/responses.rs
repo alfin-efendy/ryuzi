@@ -295,8 +295,11 @@ fn send_turn(
         fn unauthorized(result: &Result<Reply, TurnError>) -> bool {
             matches!(result, Err(TurnError::Answered(a)) if a.status == 401 && !a.is_service_restriction())
         }
-        if can_recover && unauthorized(&result) && !interrupt.is_set() {
+        if can_recover && unauthorized(&result) {
             if let Some(recover) = recover.take() {
+                if interrupt.is_set() {
+                    return Err(TurnError::Interrupted);
+                }
                 renewed = Some(recover()?);
                 (sinks.delta)(Delta::Resent);
                 result = attempt(renewed.as_ref(), sinks);
