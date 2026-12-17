@@ -37,8 +37,10 @@ Produces (exact, because 03 and 04 build on it):
 - [ ] AC1 The reference's copy with a native clipboard, inside tmux, with neither, and through SSH is recorded as fixtures: the notice, the OSC 52 bytes and the name of the temporary file, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given no native clipboard and no tmux, when a copy runs, then the text leaves as an OSC 52 sequence, is written to the temporary file, and the notice names OSC 52 and the file. Verify: a test at the pseudo-console seam (AS2) compares the bytes and the notice with the fixture.
 - [ ] AC3 Given a native clipboard, when a copy runs, then the clipboard holds the text, read back through a synthetic clipboard that is restored after the check, and the notice names the native clipboard. Verify: a test at AS2 compares the notice with the fixture and the clipboard's content.
-- [ ] AC4 Given the export dialog's clipboard choice, when it copies, then it goes through the same path and shows the same notice. Verify: a test at AS2 on the export dialog.
-- [ ] AC5 The ledger row of R3 has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC4 Given a copy inside tmux, when it runs, then the tmux buffer is loaded with the text, the OSC 52 sequence is wrapped for tmux (or for screen) as the fixture shows, and the notice names the tmux buffer. Verify: a test at AS2 with tmux simulated through the environment compares the bytes, the wrapping and the notice with the fixture.
+- [ ] AC5 Given a native clipboard, when a copy runs, then the temporary file is written as well, as the fixture shows, and the notice names it. Verify: a test at AS2 compares the notice with the fixture.
+- [ ] AC6 Given the export dialog's clipboard choice, when it copies, then it goes through the same path and shows the same notice. Verify: a test at AS2 on the export dialog.
+- [ ] AC7 The ledger row of R3 has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 

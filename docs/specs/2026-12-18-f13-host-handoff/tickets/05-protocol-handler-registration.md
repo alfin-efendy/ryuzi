@@ -38,7 +38,9 @@ Produces (exact, because no ticket builds on it):
 - [ ] AC2 Given a disposable user profile with no handler, when an interactive Session starts, then the handler is registered under Ryuzi's own scheme, never the reference's (ADR 0001). Verify: a test at AS6 reads the registry of the disposable profile.
 - [ ] AC3 Given `disableDeepLinkRegistration` set to `disable`, when Ryuzi starts, then no protocol handler is registered. Verify: a test at AS6.
 - [ ] AC4 Given a registration that failed for lack of permission or space, when Ryuzi starts again before the wait is over, then it does not retry, and a marker file records the failure. Verify: a test at AS6 reads the marker and the registry.
-- [ ] AC5 The ledger row of R5 has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 Given a failed registration whose wait is over, when Ryuzi starts again, then it retries the registration once. Verify: a test at AS6 with the marker's time moved past the wait reads the registry.
+- [ ] AC6 Given a handler registered already, when an interactive Session starts, then the registration is left as it is and not written again. Verify: a test at AS6 reads the registry before and after.
+- [ ] AC7 The ledger row of R5 has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 

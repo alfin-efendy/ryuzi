@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F13 host handoff into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:50070c0ee17e336766c4500e24817324d48bf8c13c0ac4c2b3c9589703fe56d0"
+approved_digest: "sha256:85d3449930b109bb95f304278565e4d184bb791a9dc1241df0a9a41c0b9944c4"
 spec: docs/specs/2026-12-18-f13-host-handoff/spec.md
 spec_digest: "sha256:ff623075ec501222a3ce5072988bba283871a673b85083eae19b0347836632e8"
 method: flow

@@ -37,8 +37,9 @@ Produces (exact, because 04 builds on it):
 - [ ] AC1 The reference's `/copy`, `/copy N`, `/copy` with no reply, an N that is not a positive integer and an N past the last reply are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a Session with two replies, when the user runs `/copy 3`, then the recorded message for an N past the last reply is shown and the clipboard is unchanged. Verify: a test at AS2 compares the screen with the fixture and reads the synthetic clipboard.
 - [ ] AC3 Given a Session with no reply, when the user runs `/copy`, then `No assistant message to copy` is shown and nothing is written to the clipboard or to a file. Verify: a test at AS2.
-- [ ] AC4 Given a Session with two plain replies, when the user runs `/copy` and `/copy 2`, then the latest and the second latest reply are copied, with the recorded notice. Verify: a test at AS2 reads the synthetic clipboard.
-- [ ] AC5 The ledger row of R1 has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC4 Given a Session with two replies, when the user runs `/copy 0`, `/copy -1` or `/copy abc`, then the recorded message for an N that is not a positive integer is shown, the clipboard is unchanged and nothing is written to a file. Verify: a test at AS2 compares the screen with the fixture and reads the synthetic clipboard for each of the three.
+- [ ] AC5 Given a Session with two plain replies, when the user runs `/copy` and `/copy 2`, then the latest and the second latest reply are copied, with the recorded notice. Verify: a test at AS2 reads the synthetic clipboard.
+- [ ] AC6 The ledger row of R1 has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
