@@ -8,7 +8,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 - Every proof of `ledger.md` was looked up as a `fn` in its file, or as a file of `fixtures/`. For each test the agent read whether it loads the fixture it names, replays the fixture's steps against expectations written by hand, or only tests the behaviour without a fixture.
 - Every fixture a gap names as "not compared" was searched for in `tests/` and `src/`, including the names built at run time (`format!("discovery/...-{name}.json")`).
 - The aliases of the built-in command descriptors were read again, each with its `isEnabled` (product-parity/D46).
-- The other families' drafts (branches `docs/rewrite-specs--08` and later) were searched, read-only, for this family's items and for items this family might own.
+- The other families' drafts (the branches docs/rewrite-specs--08 and later, and the F09 spec merged on the integration branch) were searched, read-only, for this family's items and for items this family might own.
 
 ## Rows checked
 
@@ -60,9 +60,9 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 10. **R22 gap.** It said `mention-keys-80x24.json` and `mention-folder-insert-80x24.json` are not compared. The second is loaded by `folder_suggestions_from_the_mention_list` (`format!("discovery/mention-folder-insert-{name}.json")`). The first is replayed at 80x24 by `mention_keys`, without the built-in agent rows. Fixed: the gap names the two git folder fixtures, which no test reads, and the masked agent rows.
 11. **`CLAUDE_CODE_USE_NATIVE_FILE_SEARCH`.** The draft left it unowned. Its name occurs only in the registry of `chunk-gw03y702.js` (a boolean), so its reader cannot be traced. The F08 draft takes it as a search tool's variable, and the run's rule gives the built-in tools to F08. Fixed: "Not reached" leaves it to F08.
 12. **Generic evidence quotes.** R3, R14, R16 and R24 cited a quote that names a nearby string rather than the behaviour. Fixed: R3 adds `return[U.name,z,...U.aliases??[]` (the filter's keys: name, label, aliases), R14 cites `Failed to parse YAML frontmatter${p}: ${m}` (`chunk-vat4xdyc.js`), R16 adds `U.isMcp?cg(Ls(U)," (MCP)"):Ls(U)`, and R24 adds `function JRe(h,U){if(h.includes(" "))` (the quoting of a spaced path). R12, R13, R18 and R19 keep their quote beside the register section that holds the measurement. Their labels, clash rules, list size and drawing order are built at run time from short minified names, and the agent found no literal that names them.
-13. **Branch name as a path.** `spec.md` and `ledger.md` wrote the branch `docs/rewrite-specs` in code quotes, which `make docs-check` check 4 reads as a missing path. Fixed: the branch name is written as plain text.
+13. **Branch name as a path.** `spec.md` and `ledger.md` wrote the integration branch's name in code quotes, which `make docs-check` check 4 reads as a missing path. Fixed: the branch name is written as plain text.
 
-The migration file `migration\f03.md` (outside the repository) now maps C03#1 to f03/R1 to f03/R27, because R28 is a withdrawn row.
+The migration file `migration\f03.md` (outside the repository) now maps the inventory row of the discovery measurements to f03/R1 to f03/R27, because R28 is a withdrawn row.
 
 ## Checked and kept
 
