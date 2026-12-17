@@ -4,8 +4,8 @@ spec_id: product-parity
 status: approved
 size: standard
 created: 2026-12-17
-approved: "2026-12-17 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:63f74069aeee0ec62a679de25434fa54fecdc58685c7ff815bd4da9da8f1db8b"
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:0a3fe40c8f15e74099f6db80b784ded4f823da960c775aafc38dc83576c6c899"
 language: id
 published: []
 tickets: ""
@@ -53,7 +53,7 @@ An agent that reads only this file can place any reference item: which family ow
 - **R5** The families are F01 to F15, in that order, with the spec_ids and subjects of the table "The families" under Design. The family order is the order in which their stories are read when ownership is decided.
 - **R6** A capability belongs to the family whose story it serves first, in family order, by the subject table under Design (D24, D25). Another family cites it as `fNN/R<n>` and does not repeat the row.
   - Given the Bash tool's timeout is described in F08, when F05 needs it, then F05 cites `f08/R<n>`.
-  - Given a setting key whose only effect is the order of the status line's parts, when an agent places it, then it belongs to F02, because the status line is F02's subject, and F09 lists the key in its surface list only if F09 owns it.
+  - Given a setting key whose only effect is the order of the status line's parts, when an agent places it, then it belongs to F02, because the status line is F02's subject.
 
 ### Formats
 
@@ -108,7 +108,7 @@ Every other open behaviour decision of the delivery map is answered by D3: it is
 - Citation forms: a requirement in a family spec is `fNN/R<n>`. A decision row of the root spec is `product-parity/D<n>`. A ticket is `<spec_id>/<NN>`, as `to-ticket` names it.
 - A repository path is a text in backticks, or a Markdown link target, that starts with a top-level entry of the repository. The top-level entries are those `git ls-files` lists, such as `src/`, `tests/`, `fixtures/`, `docs/`, `tools/` or `Cargo.toml`. A text holding `<`, `*` or `...` is not a path. A relative link target is resolved from its file's folder, and an anchor after `#` is not checked.
 - Old-id pattern for the check: `\b(C(0[1-9]|1[0-5])|P(0[1-9]|[1-5][0-9]|60))\b`, case-sensitive.
-- Old documentation paths for the check: the three old folders that R17 of the docs-restructure-parity-audit spec names (the untracked ticket archive, the old plans folder under `docs/` and the old agents folder under `docs/`). The word "plans" where it means plan mode is never an old path.
+- Old documentation paths for the check: the three texts that R17 of the docs-restructure-parity-audit spec lists (the old ticket archive, the old plans folder under `docs/` and the old agents folder under `docs/`), each with its trailing `/`. Check 6 reports a line when it holds one of the three texts as written, or one of them with every `/` replaced by `\`, case-sensitive; and when a Markdown link target or a backticked relative path of the line, resolved from its file's folder against the repository root (a leading `./` or `../` is resolved, an anchor after `#` is cut), starts with one of the three texts. The three texts are the only match texts: a bare folder name without the `/` is not an old path. The word "plans" where it means plan mode is never an old path.
 - The reference: `D:\Documents\repo\reference\claude-code-2.1.337\`, with its extracted modules in `modules\` and its evidence folders in `evidence\`. The reference binary is never run by the extraction method.
 - Verification sample: at least 20 rows per family, or all rows when there are fewer.
 - A family spec is approved through `spec.mjs approve` only, after the owner's yes to that file.
@@ -208,7 +208,22 @@ Searched: <the searches of the extraction method that were run, with their count
 Not reached: <what the searches did not cover>.
 ```
 
-- The item is the name as the reference writes it, in backticks: `--print`, `/compact`, `cleanupPeriodDays`, `PreToolUse`.
+- The item is the name as the reference writes it, in backticks, in one form per kind, so that it belongs to exactly one family (D42):
+
+  | Kind | Item form | Example |
+  |---|---|---|
+  | `option` | the long flag, with its short flag and aliases in the same cell after ` / ` | `--print / -p` |
+  | `subcommand` | the command path from the root, separated by spaces | `mcp add` |
+  | `slash-command` | the name with its slash | `/compact` |
+  | `keybinding-action` | `<context>:<action>` | `Chat:submit` |
+  | `setting-key` | the dotted path from the settings root | `cleanupPeriodDays`, `sandbox.network.allowedDomains` |
+  | `env-var` | the name | `CLAUDE_CODE_USE_BEDROCK` |
+  | `hook-event` | the event name | `PreToolUse` |
+  | `tool` | the tool name | `Bash` |
+  | `tool-input-key` | `<tool name>.<key>`, nested keys dotted | `Bash.description` |
+  | `message-subtype` | `<type>/<subtype>` | `system/init` |
+  | `control-subtype` | the subtype | `interrupt` |
+  | `other` | the text as the reference writes it | `exit 2` |
 - The kind is one of Constraints. The requirement is `R<n>` of the same spec, withdrawn or not.
 - Rows are sorted by kind, in the order Constraints lists the kinds, then by item.
 - Each item of the reference appears in exactly one family's surface list.
@@ -239,9 +254,9 @@ Generated by `make docs-index`. Do not edit it by hand.
 ```
 
 - The Families table has one row per family, in family order, named by its spec_id.
-- Requirements counts every requirement of the family spec, withdrawn ones included. `in` counts `in` rows with or without `Deviates:`. `not-copied` counts withdrawn rows in the `not-copied` form, and `withdrawn` counts any other withdrawn row. The six scope columns add up to Requirements.
+- Requirements counts every requirement of the family spec, withdrawn ones included. `in` counts `in` rows with or without `Deviates:`. `not-copied` counts withdrawn rows in the `not-copied` form, and `withdrawn` counts any other withdrawn row. The five scope columns (`in`, `own`, `deferred`, `not-copied`, `withdrawn`) add up to Requirements.
 - The four state columns add up to `in` plus `own`.
-- Open tickets counts the family's tickets whose status is neither `done` nor `cancelled`.
+- Open tickets counts every ticket of the family's ticket set, its epic and its `draft` tickets for `deferred` rows included, whose status is neither `done` nor `cancelled`.
 - Deviations lists every `Deviates:` row, and Evidence missing every ledger proof that carries ` (evidence missing)`, in family order and then requirement order. An empty table is followed by the line `None.`
 
 ### The reference extraction method
@@ -255,22 +270,65 @@ How to search:
 - Find definitions, not every use: an option table, a descriptor, a schema, a name list.
 - Place each item in a family by the ownership rules under "The families", and give it the requirement that owns it.
 
-The searches, one per kind. The counts are those of the survey and of a run on 2026-12-17, given so that a new run can be compared.
+The searches, one per kind, are the commands below. Run them in Git Bash from the `modules` folder of the reference. Each prints the lines that the count rule counts. The counts are those of a run on 2026-12-18; a new run is compared against them, and a difference is reported, not hidden.
 
-| Kind | Where | Search | Count on 2026-12-17 |
-|---|---|---|---|
-| `option` | `chunk-ht86dyvc.js` (root), `chunk-sk23fbq3.js`, `chunk-4nc4k4gj.js` (mcp), `chunk-vvyf5z0n.js` (plugin), `chunk-gj0z18zb.js` | the commander registrations `.option("`, `new wi("` and `new ekt("`, with `.alias(`; an option registered with `.hideHelp()` is hidden | about 67 visible and 76 hidden root options |
-| `subcommand` | all modules | `\.command\("[^"]{1,60}"`, with the parent each registration hangs on | 77 distinct |
-| `slash-command` | all modules, mainly `chunk-apeq4vjx.js`, `chunk-2r1tn8qs.js`, `chunk-z1v0c16v.js` | command descriptors `type:"(local\|local-jsx\|prompt)",name:"<name>"` and `name:"<name>",(description\|aliases)`, with their `aliases`; a descriptor whose `name` follows other fields is found by its `description` | 99 by the first pattern; the second adds the rest |
-| `keybinding-action` | `chunk-z0vtgbmd.js` | the default binding table: strings `"<context>:<action>"`, and the context descriptions | 178 actions in 29 context blocks |
-| `setting-key` | `chunk-w5hzhzjk.js` | the members `<key>:()=>` of the settings schema object that starts at `.describe("JSON Schema reference for Claude Code settings")`; nested objects (`sandbox`, `hooks`, `statusLine`, `worktree`) by their own members | 207 top-level keys |
-| `env-var` | `chunk-gw03y702.js`, all modules | the environment registry's members `[A-Z][A-Z0-9_]{2,}:()=>`, and `process\.env\.[A-Z_][A-Z0-9_]*` across all modules | 1424 registry names; 390 distinct `process.env` names |
-| `hook-event` | `chunk-ct0ywn12.js` | the event name array that starts `"PreToolUse","PostToolUse","PostToolUseFailure"` | 35 events |
-| `tool` | all modules | the tool definitions with `searchHint:"`, and the tool-name constant each definition uses | 93 definitions in 52 files |
-| `tool-input-key` | the files of each tool definition | the keys of the input object each tool definition passes as its input schema, cross-checked with the `toolDefinitions` recorded in `fixtures/` | per tool |
-| `message-subtype` | all modules | `type:"system",subtype:"[a-z_]+"`, `type:"result",subtype:"[a-z_]+"` and the other record types of the stream-json output | 82 distinct `system` subtypes |
-| `control-subtype` | `chunk-f1f52pf1.js`, all modules | the subtype list that starts `["interrupt","can_use_tool"`, and `subtype:"[a-z_]+"` at every call site | 111 in the list; 177 distinct names over all call sites |
-| `other` | the chunk named by the hit | dialog and message strings, exit codes (`process.exit(`), protocol message types, file names the reference reads or writes, that no kind above covers | — |
+```bash
+cd 'D:/Documents/repo/reference/claude-code-2.1.337/modules'
+OPT="chunk-ht86dyvc.js chunk-sk23fbq3.js chunk-4nc4k4gj.js chunk-vvyf5z0n.js chunk-gj0z18zb.js"
+
+# option: distinct registrations (visible and hidden); then the two option classes
+rg -o -N --no-filename '\.option\("[^"]+"' $OPT | sort -u
+rg -o -N --no-filename 'new (wi|ekt)\("[^"]+"' $OPT | sort -u
+
+# subcommand: distinct registrations
+rg -o -N --no-filename '\.command\("[^"]{1,60}"' . | sort -u
+
+# slash-command: distinct names of command descriptors
+rg -o -N --no-filename 'type:"(local|local-jsx|prompt)",name:"[^"]+"' . | sed -E 's/.*name:"//' | sort -u
+
+# keybinding-action: distinct "<context>:<action>" strings
+rg -o -N --no-filename '"[a-zA-Z]+:[a-zA-Z]+"' chunk-z0vtgbmd.js | sort -u
+
+# setting-key: distinct members of the settings schema file (top-level and nested)
+rg -o -N --no-filename '[a-zA-Z$]+:\(\)=>' chunk-w5hzhzjk.js | sort -u
+
+# env-var: distinct registry names, then distinct process.env names over all modules
+rg -o -N --no-filename '[A-Z][A-Z0-9_]{2,}:\(\)=>' chunk-gw03y702.js | sort -u
+rg -o -N --no-filename 'process\.env\.[A-Z_][A-Z0-9_]*' . | sort -u
+
+# hook-event: the names of the event array
+rg -o -N --no-filename '"PreToolUse","PostToolUse","PostToolUseFailure"[^]]*\]' chunk-ct0ywn12.js | tr ',' '\n'
+
+# tool: files with a tool definition, then the definitions
+rg -l 'searchHint:"' .
+rg -o -N 'searchHint:"' .
+
+# message-subtype: distinct type and subtype pairs
+rg -o -N --no-filename 'type:"[a-z_]+",subtype:"[a-z_]+"' . | sort -u
+
+# control-subtype: the subtype list, then the distinct subtype names over all call sites
+rg -o -N --no-filename '\["interrupt","can_use_tool"[^]]*\]' chunk-f1f52pf1.js | tr ',' '\n'
+rg -o -N --no-filename 'subtype:"[a-z_]+"' . | sort -u
+```
+
+| Kind | Count rule | Count on 2026-12-18 |
+|---|---|---|
+| `option` | lines of the first command; lines of the second | 124; 121 |
+| `subcommand` | lines | 77 |
+| `slash-command` | lines | 101 |
+| `keybinding-action` | lines | 178 |
+| `setting-key` | lines (nested members included; the top-level keys are chosen by reading the schema object that starts at `.describe("JSON Schema reference for Claude Code settings")`) | 237 |
+| `env-var` | lines of the first command; lines of the second | 1427; 390 |
+| `hook-event` | lines | 35 |
+| `tool` | lines of the first command (files); lines of the second (definitions) | 52; 93 |
+| `message-subtype` | lines (82 `system` pairs and 1 `result` pair) | 83 |
+| `control-subtype` | lines of the first command; lines of the second | 111; 177 |
+
+Three kinds are read, not searched, and a family spec records the files it read in its completeness statement:
+
+- `tool-input-key`: the input schema of each tool definition, in the files that the `tool` search lists (agent's call, D43). The result is cross-checked with the `toolDefinitions` recorded in `fixtures/`.
+- `other`: dialog and message strings, exit codes (`process.exit(`), protocol message types, and file names the reference reads or writes, that no kind above covers, in the chunk named by the hit.
+- A slash-command descriptor whose `name` follows other fields is found by reading the files that `rg -l 'type:"(local|local-jsx|prompt)"' .` lists; it is not in the count above.
 
 The completeness statement of each surface list names the searches that were run with their counts, and what was not reached. A search with no hit for the family is named too.
 
@@ -477,7 +535,7 @@ A change that finds a row wrong (a proof that does not show the behaviour, a sta
 
 Check 6 allows an old id or an old path only where a row of this table permits it. Each row is `| <path> | <text or —> | <reason> |`:
 
-- The path is a file or a folder, from the repository root. A folder's row covers every file under it.
+- The path is a file or a folder, from the repository root. A folder's row covers every file under it. A row for a fixture names the file, never the folder.
 - The text is an exact, case-sensitive text in backticks. A match is allowed when it lies inside an occurrence of the text on the same line. A `—` allows the whole file or folder.
 - Check 6 does not read the rows of this table itself.
 
@@ -499,25 +557,52 @@ Old ids and old paths that no row allows are replaced by the new requirement or 
 | `tests/terminal_context.rs` | `P16 probe` | String literal: a probe instruction text. |
 | `tests/terminal_live.rs` | `P11: needs conpty-capture` | String literal: the reason of an `#[ignore]` attribute. |
 | `tests/terminal_live.rs` | `P11 observed three` | String literal: a message the live test prints. |
-| `fixtures/` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
-| `fixtures/` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
-| `fixtures/` | `C08 probe page` | Fixture values: a page the reference fetched. |
-| `fixtures/` | `C08 large page` | Fixture values: a page the reference fetched. |
-| `fixtures/` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
-| `fixtures/` | `C09 rule:` | Fixture values: a permission rule typed into the reference and shown on its screen. |
-| `fixtures/` | `C09 hard rule:` | Fixture values: a permission rule typed into the reference and shown on its screen. |
-| `fixtures/` | `C09 notebook` | Fixture values: a probe notebook the reference read. |
-| `fixtures/` | `C09 loopback page` | Fixture values: a page the probe server returned to the reference. |
-| `fixtures/` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
-| `fixtures/` | `C10 Probe` | Fixture values: the probe marketplace's owner name given to the reference. |
-| `fixtures/` | `C10 plugin` | Fixture values: probe plugin descriptions given to the reference and shown on its screen. |
-| `fixtures/` | `C10 skill` | Fixture values: probe skill descriptions given to the reference and shown on its screen. |
-| `fixtures/` | `C10 command` | Fixture values: probe command descriptions given to the reference and shown on its screen. |
-| `fixtures/` | `C10 project` | Fixture values: probe skill and command texts given to the reference and sent by it. |
-| `fixtures/` | `C10 agent` | Fixture values: a probe agent task description sent by the reference. |
-| `fixtures/` | `C10 peer` | Fixture values: a prompt sent to the reference. |
-| `fixtures/` | `C12 probe greeting` | Fixture values: the probe reply the mock Provider returned to the reference. |
-| `fixtures/` | `C03 wave 4 probes` | Fixture values: the source of a probe tool server given to the reference. |
+| `.gitignore` | `/.scratch/` | The ignore rule that keeps the local ticket archive out of git until ticket 44 deletes the folder; the line stays (D44). |
+| `fixtures/context/compact-120x40.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `fixtures/context/external-imports-dialog-120x40.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `fixtures/context/instruction-files-print.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `fixtures/context/interactive-instruction-layouts-120x40.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `fixtures/context/read-tool-results-more-print.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `fixtures/context/system-prompt-options-print.json` | `C07 probe` | Fixture values: probe texts sent to the reference (instructions, system prompts, compaction text, a notebook). |
+| `fixtures/context/environment-git-add-dir-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
+| `fixtures/context/grep-tool-results-more-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
+| `fixtures/context/mention-with-instructions-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
+| `fixtures/context/workspace-isolation-print.json` | `C07 Probe` | Fixture values: the probe repository's git user, sent to and echoed by the reference. |
+| `fixtures/authorization/web-tools-print.json` | `C08 probe page` | Fixture values: a page the reference fetched. |
+| `fixtures/authorization/webfetch-limits-print.json` | `C08 large page` | Fixture values: a page the reference fetched. |
+| `fixtures/settings/custom-header-control-characters-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `fixtures/settings/custom-header-names-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `fixtures/settings/invalid-local-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `fixtures/settings/invalid-project-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `fixtures/settings/invalid-user-settings-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `fixtures/settings/settings-merge-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `fixtures/settings/settings-schema-errors-print.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `fixtures/settings/untrusted-project-values.json` | `X-C09-` | Fixture values: probe header names sent to the reference and recorded at the relay. |
+| `fixtures/settings/permissions-panel-flows-120x40.json` | `C09 rule:` | Fixture values: a permission rule typed into the reference and shown on its screen. |
+| `fixtures/settings/permissions-panel-flows-120x40.json` | `C09 hard rule:` | Fixture values: a permission rule typed into the reference and shown on its screen. |
+| `fixtures/settings/permission-rule-forms-more-print.json` | `C09 notebook` | Fixture values: a probe notebook the reference read. |
+| `fixtures/settings/webfetch-domain-rules-print.json` | `C09 loopback page` | Fixture values: a page the probe server returned to the reference. |
+| `fixtures/settings/webfetch-domain-wildcards-print.json` | `C09 loopback page` | Fixture values: a page the probe server returned to the reference. |
+| `fixtures/settings/webfetch-read-ask-prompt-120x40.json` | `C09 loopback page` | Fixture values: a page the probe server returned to the reference. |
+| `fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
+| `fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
+| `fixtures/extensions/plugin-dir-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
+| `fixtures/extensions/plugin-marketplace-install-remove-120x40.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
+| `fixtures/extensions/session-start-and-prompt-submit-hooks-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
+| `fixtures/extensions/plugin-marketplace-entry-paths-print.json` | `C10 Probe` | Fixture values: the probe marketplace's owner name given to the reference. |
+| `fixtures/extensions/plugin-dir-120x40.json` | `C10 plugin` | Fixture values: probe plugin descriptions given to the reference and shown on its screen. |
+| `fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 plugin` | Fixture values: probe plugin descriptions given to the reference and shown on its screen. |
+| `fixtures/extensions/plugin-dir-print.json` | `C10 plugin` | Fixture values: probe plugin descriptions given to the reference and shown on its screen. |
+| `fixtures/extensions/skill-command-added-while-running-120x40.json` | `C10 skill` | Fixture values: probe skill descriptions given to the reference and shown on its screen. |
+| `fixtures/extensions/skill-front-matter-print.json` | `C10 skill` | Fixture values: probe skill descriptions given to the reference and shown on its screen. |
+| `fixtures/extensions/skill-command-added-while-running-120x40.json` | `C10 command` | Fixture values: probe command descriptions given to the reference and shown on its screen. |
+| `fixtures/extensions/slash-skill-and-command-print.json` | `C10 project` | Fixture values: probe skill and command texts given to the reference and sent by it. |
+| `fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 agent` | Fixture values: a probe agent task description sent by the reference. |
+| `fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 peer` | Fixture values: a prompt sent to the reference. |
+| `fixtures/background/bg-launch-piped.json` | `C12 probe greeting` | Fixture values: the probe reply the mock Provider returned to the reference. |
+| `fixtures/background/bg-resume.json` | `C12 probe greeting` | Fixture values: the probe reply the mock Provider returned to the reference. |
+| `fixtures/background/bg-worktree-permission.json` | `C12 probe greeting` | Fixture values: the probe reply the mock Provider returned to the reference. |
+| `fixtures/discovery/agent-and-resource-mentions-120x40.json` | `C03 wave 4 probes` | Fixture values: the source of a probe tool server given to the reference. |
 
 ### ADR candidates for the cutover
 
@@ -584,7 +669,7 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D12 | Windows Terminal certification is in the first release, whole (2026-12-16) | in; deferred | in | user |
 | D13 | Install is in the first release in a minimal form: one Windows executable fetched by hand, with no installer (2026-12-16) | minimal; the reference's installer; deferred | minimal | user |
 | D14 | Update is in the first release in a minimal form: no automatic updater, and the executable is replaced by hand (2026-12-16) | minimal; the reference's updater; deferred | minimal | user |
-| D15 | Import of settings from the reference's profile, purge and uninstall are all deferred to after the first release; ticket 60 stays deferred and no exception to read the reference's profile was given (owner, 2026-12-16 afternoon, recorded outside the repository) | import of settings only; import, purge and uninstall; all deferred | all deferred | user |
+| D15 | Import of settings from the reference's profile, purge and uninstall are all deferred to after the first release; the old import ticket stays deferred and no exception to read the reference's profile was given (owner, 2026-12-16 afternoon, recorded outside the repository) | import of settings only; import, purge and uninstall; all deferred | all deferred | user |
 | D16 | Further platforms are deferred until after the Windows certification: Linux first, macOS only with a machine for it (2026-12-16) | after Windows; in the first release | after Windows | user |
 | D17 | Handing a Session to an editor or desktop host, and continuing a remotely owned Session, are deferred and delivered through Ryuzi's own desktop app, editor extension and self-hosted web app (2026-12-16) | deferred to Ryuzi's hosts; dropped; the first release | deferred to Ryuzi's hosts | user |
 | D18 | The measurements of host handoff and of hosted capabilities stay open for Ryuzi's own hosts; nothing is cleared for work until that host has its design (2026-12-16) | open for the hosts; closed | open for the hosts | user |
@@ -597,19 +682,23 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D25 | The subjects of the table "The families" decide ownership, with the tool, setting-key and environment-variable rules under it | a subject table; judgement per item | a subject table | agent's call |
 | D26 | The six acceptance seams are renamed AS1 to AS6 (D25 of the docs-restructure-parity-audit spec) | rename; keep the old seam ids | rename | agent's call |
 | D27 | The milestones are an order of work, not gates, as ADR 0029 already ruled for tickets | order of work; gates | order of work | agent's call |
-| D28 | An allowlist row allows a match inside an occurrence of its text on the same line, a folder row covers the files under it, and check 6 skips the allowlist table itself | per match in the text; whole lines; whole files only | per match in the text | agent's call |
+| D28 | An allowlist row allows a match inside an occurrence of its text on the same line, a folder row covers the files under it (fixtures are named file by file, as R17 asks), and check 6 skips the allowlist table itself | per match in the text; whole lines; whole files only | per match in the text | agent's call |
 | D29 | The ledger's proof or gap cell writes a gap as `gap: <text>` after any proofs, and a delivered row's ticket cell is `—` | `gap:` after proofs; a separate column | `gap:` after proofs | agent's call |
 | D30 | The index has a `withdrawn` column for withdrawn rows that are not `not-copied`, so that its scope columns add up | a `withdrawn` column; every withdrawn row counted as `not-copied` | a `withdrawn` column | agent's call |
 | D31 | Each surface list's rows are sorted by kind in the order of Constraints, then by item | by kind; by requirement | by kind | agent's call |
 | D32 | A failure line of `make docs-check` is `<repository path>:<line>: <check number>: <message>` | this form; free text | this form | agent's call |
-| D33 | Until the Windows Terminal certification, conhost under `tools/conpty-capture/` is the comparison terminal for AS2 (ADR 0001, 2026-12-07) | conhost until then; wait for Windows Terminal | conhost until then | user |
-| D34 | The DPAPI proof under the current Windows account is accepted for now; a check under a separate Windows account moves to the Windows Terminal certification (owner, under delegation, 2026-12-08) | accept now; block until checked | accept now | user |
-| D35 | Managed settings and the reference's signed-in states stay unmeasured until the end-of-parity pass, as the delivery map records | wait; measure now | wait | user |
-| D36 | A requirement is applicable if it is an intentional product contract or publicly reachable under a platform, mode and capability claimed for the release; a missing test account or backend is a blocker, not evidence that a feature is inapplicable, as the delivery map records | this rule; applicability by availability | this rule | user |
-| D37 | A requirement that depends on an open decision or an unrecorded measurement stays `unmeasured` or `measured`, and its gap names what it waits for; the delivery map's rule that such an entry stays unverified and names it | stays open and names it; counted as done | stays open and names it | user |
-| D38 | Measurement runs of the reference with git on `PATH` set `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0` and a logging `GIT_SSH_COMMAND` stub (owner, under delegation, 2026-12-08) | these variables; no git on `PATH` | these variables | user |
+| D33 | Until the Windows Terminal certification, conhost under `tools/conpty-capture/` is the comparison terminal for AS2 (ADR 0001, 2026-12-07, under owner delegation) | conhost until then; wait for Windows Terminal | conhost until then | agent's call |
+| D34 | The DPAPI proof under the current Windows account is accepted for now; a check under a separate Windows account moves to the Windows Terminal certification (owner, under delegation, 2026-12-08) | accept now; block until checked | accept now | agent's call |
+| D35 | Managed settings and the reference's signed-in states stay unmeasured until the end-of-parity pass, as the delivery map records (under owner delegation) | wait; measure now | wait | agent's call |
+| D36 | A requirement is applicable if it is an intentional product contract or publicly reachable under a platform, mode and capability claimed for the release; a missing test account or backend is a blocker, not evidence that a feature is inapplicable, as the delivery map records | this rule; applicability by availability | this rule | agent's call |
+| D37 | A requirement that depends on an open decision or an unrecorded measurement stays `unmeasured` or `measured`, and its gap names what it waits for; the delivery map's rule that such an entry stays unverified and names it | stays open and names it; counted as done | stays open and names it | agent's call |
+| D38 | Measurement runs of the reference with git on `PATH` set `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0` and a logging `GIT_SSH_COMMAND` stub (owner, under delegation, 2026-12-08) | these variables; no git on `PATH` | these variables | agent's call |
 | D39 | Subscription Provider adapters are ordinary in-scope work under ADR 0014 as amended by ADR 0017 (owner, 2026-12-16, as `AGENTS.md` records); this replaces the arrangement of 2026-12-12 in which the owner did the Provider work by hand | in scope for agents; the owner by hand | in scope for agents | user |
 | D40 | The terminal program keeps the seams a later host attaches to: one owner per Session with detach and reattach, the structured protocol for programmatic clients, and Provider access that does not assume a terminal; no host-specific code is written before a host's design exists (roadmap, 2026-12-16) | keep the seams; build host code now | keep the seams | user |
+| D41 | Check 6 matches the three old documentation texts of R17 as written, with `\` for `/`, and by relative link or backticked path resolved from the file's folder (Constraints) | literal texts only; resolved paths too | resolved paths too | agent's call |
+| D42 | A surface item has one form per kind (Formats), so that it belongs to exactly one family; a tool input key is `<tool name>.<key>`, a setting key a dotted path, a message subtype `<type>/<subtype>` and a keybinding action `<context>:<action>` | one form per kind; the name as written | one form per kind | agent's call |
+| D43 | Tool input keys are read from each tool definition's input schema, not searched, because no one pattern finds them in minified code | read; a search pattern | read | agent's call |
+| D44 | The `.gitignore` line for the local ticket archive stays until ticket 44 of the docs-restructure-parity-audit plan deletes the folder, and has an allowlist row | row and line stay; remove the line at ticket 43 | row and line stay | agent's call |
 
 ## Left to the builder
 
