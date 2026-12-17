@@ -1,0 +1,181 @@
+---
+id: f02-terminal-interaction/00
+type: epic
+title: "Cut the open work of F02 terminal interaction into tickets"
+status: approved
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:05ccf97f96ed994ce724da810851a773b468cf609cd10c1c2afeea93c825eaff"
+spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
+spec_digest: "sha256:df374ad9fdb10be9add4eea2ff910945a080dc15b5f93faa0a7675fa35cf0354"
+method: flow
+tracker: local
+tracker_container: ""
+tracker_key: ""
+tracker_url: ""
+---
+
+# 00: Cut the open work of F02 terminal interaction into tickets
+
+## Outcome
+
+A terminal user's reviewer finds, for each open requirement of F02, one ticket that builds it, and for each delivered requirement the record that it is done. Demo path: `tickets.mjs plan --list` on this folder shows every requirement that is not withdrawn covered.
+
+## Why
+
+The open work of the family, cut from its approved spec. Spec: f02-terminal-interaction Summary, Requirements. Plan: docs-restructure-parity-audit R15.
+
+## Success criteria
+
+- SC1: an agent picks any row of `research/surface.md` and finds its requirement, and for an `in` requirement its state, proof or gap, and ticket (ticket 01 for a delivered row, the ticket of the ledger's cell for an open one).
+- SC2: `spec.mjs check` and `make docs-check` pass for this folder (ticket 01).
+
+## Binding constraints
+
+- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
+- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The verification sample of this family is at least 20 rows (product-parity Constraints).
+- The comparison terminal is conhost under `tools/conpty-capture/` until the Windows Terminal certification (ADR 0001, product-parity/D33). No AS2 result before it is a Windows Terminal result.
+- The reference's default renderer is fullscreen (ADR 0030).
+
+## Plan
+
+| Wave | Ticket | Type | Blocked by | Size | Risk | Gate |
+|---|---|---|---|---|---|---|
+| 1 | 01 Delivered before this plan | task | none | XS | low | review |
+| 1 | 02 Keys are decoded as the reference decodes them | story | none | M | medium | review |
+| 1 | 08 The draft is edited in the external editor and prefilled at launch | story | none | S | low | review |
+| 1 | 09 Images are pasted into the draft and drawn inline | story | none | M | medium | review |
+| 1 | 10 The draft completes emoji, checks spelling and shows hidden characters | story | none | M | low | review |
+| 1 | 14 The exit and kill recordings are compared | story | none | S | low | review |
+| 1 | 15 The renderer variables and /tui follow their recordings | story | none | M | medium | review |
+| 1 | 17 The theme picker previews, saves and restores a theme | story | none | M | medium | review |
+| 1 | 20 Colours follow the terminal's support and the colour variables | story | none | S | low | review |
+| 1 | 21 The header path matches its recordings | story | none | S | low | review |
+| 1 | 22 Replies and wide characters take the reference's cells | story | none | S | low | review |
+| 1 | 23 A tool call row wider than the screen wraps as the reference wraps it | story | none | S | low | review |
+| 1 | 27 The mouse selects and copies text in the fullscreen renderer | story | none | M | medium | review |
+| 1 | 28 Messages are stamped and animations can be reduced | story | none | S | low | review |
+| 1 | 29 The spinner row and the completion row match their recordings | story | none | M | low | review |
+| 1 | 30 The status line runs its command and draws its output | story | none | M | medium | review |
+| 1 | 33 /color sets the prompt bar colour | story | none | S | low | review |
+| 1 | 34 The terminal title follows the Session and a progress bar is written | story | none | S | low | review |
+| 1 | 35 Notifications, announcements and break nudges are shown | story | none | M | low | review |
+| 1 | 36 The screen-reader mode draws flat output | story | none | M | medium | review |
+| 1 | 37 /terminal-setup installs the newline binding and the terminal is identified | story | none | M | medium | review |
+| 1 | 38 The question dialog pages through its questions | story | none | M | low | review |
+| 1 | 39 The screen diagnostic variables log frame timing and record the terminal | story | none | S | low | review |
+| 1 | 40 Mobile push, the feedback survey, push-to-talk and cloud artifacts | story | none | M | low | review |
+| 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
+| 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
+| 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
+| 2 | 19 A first launch shows the theme picker and the other first-run screens | story | 17 | M | medium | review |
+| 2 | 31 /statusline sets up the status line and subagentStatusLine draws a line for each sub-agent | story | 30 | M | medium | review |
+| 3 | 04 Every other context has the reference's default keys | story | 03 | M | low | review |
+| 3 | 05 The keybindings file rebinds, unbinds and chords actions | story | 03 | M | medium | review |
+| 3 | 06 The composer clears the draft and matches its editing and paste recordings | story | 03 | M | low | review |
+| 3 | 07 The composer searches the history, stashes the draft and undoes edits | story | 03 | M | low | review |
+| 3 | 11 The draft is edited in Vim modes | story | 03 | M | medium | review |
+| 3 | 12 Enter queues a draft while a Turn runs and Ctrl+X Enter sends it at once | story | 03 | S | low | review |
+| 3 | 13 The composer enters shell mode on a leading ! | story | 03 | M | medium | review |
+| 3 | 25 /focus and /brief toggle their views | story | 03 | M | low | review |
+| 4 | 24 The verbose setting and the detailed transcript show everything | story | 04 | M | low | review |
+| 4 | 26 The fullscreen transcript scrolls by key and wheel | story | 04 | M | medium | review |
+| 4 | 32 The footer shows the mode row, the badges and its items | story | 04 | M | low | review |
+
+4 waves; at most 24 tickets to build at the same time.
+
+## Coverage
+
+| Spec item | Covered by |
+|---|---|
+| R1 | 19 |
+| R2 | 17 |
+| R3 | 18 |
+| R4 | 18 |
+| R5 | 20 |
+| R6 | 15 |
+| R7 | 15 |
+| R8 | 16 |
+| R9 | 16 |
+| R10 | 21 |
+| R11 | 21 |
+| R12 | 01 |
+| R13 | 22 |
+| R14 | 22 |
+| R15 | 23 |
+| R16 | 24 |
+| R17 | 24 |
+| R18 | 25 |
+| R19 | 25 |
+| R20 | 26 |
+| R21 | 26 |
+| R22 | 27 |
+| R23 | 28 |
+| R24 | 29 |
+| R25 | 28 |
+| R26 | 29 |
+| R27 | 30 |
+| R28 | 31 |
+| R29 | 31 |
+| R30 | 32 |
+| R31 | 33 |
+| R32 | 34 |
+| R33 | 34 |
+| R34 | 09 |
+| R35 | 35 |
+| R36 | 40 |
+| R37 | 35 |
+| R38 | 35 |
+| R39 | 40 |
+| R40 | 36 |
+| R41 | 06 |
+| R42 | 06 |
+| R43 | 09 |
+| R44 | 01 |
+| R45 | 07 |
+| R46 | 07 |
+| R47 | 07 |
+| R48 | 06 |
+| R49 | 08 |
+| R50 | 11 |
+| R51 | 08 |
+| R52 | 10 |
+| R53 | 10 |
+| R54 | 10 |
+| R55 | 12 |
+| R56 | 02 |
+| R57 | 03, 04 |
+| R58 | 05 |
+| R59 | 14 |
+| R60 | 01 |
+| R61 | 14 |
+| R62 | 01 |
+| R63 | 37 |
+| R64 | 37 |
+| R65 | 38 |
+| R66 | 39 |
+| R67 | 13 |
+| R68 | 40 |
+| R69 | 40 |
+| SC1 | 01 |
+| SC2 | 01 |
+
+## Risks and gates
+
+- The tickets whose first criterion records the reference (every ticket with an `unmeasured` row) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- 02, 03, 05, 09, 11, 13, 15, 16, 17, 19, 26, 27, 30, 31, 36 and 37 are risk medium: each changes the key reader, the renderer choice, the theme, the first frame or the terminal's state, which the screen's other tickets also draw on.
+- 03 and 04 split R57: 03 builds the action table with the default keys of the Global, Chat, Composer and Autocomplete contexts, and 04 adds the other contexts. 05, 06, 07, 11, 12, 13 and 25 wait for 03, because each binds a key through the table. 24, 26 and 32 wait for 04, because the Transcript and Footer contexts hold their keys.
+- The tickets of the screen and the composer all change the one frame and the one key handler. They share no area, so they carry no edge, and a merge conflict is a few lines. Agent's call: the owner may chain them instead.
+- 03 states the effect of an action whose subject is another family's as a call to that family's code. Where that code does not exist yet, the action does nothing and the ledger row of R57 keeps the gap.
+- 4 waves; wave 1 holds 23 tickets to build (01 is done), wave 2 holds 5 (03 heads the key chain after 02), wave 3 holds 8 and wave 4 holds 3 (24, 26, 32, which wait for 04). The owner caps how many run at once by how many changes they can review. Agent's call: start with 02, 08, 14, 15, 20 to 23, 28, 33 and 34, which need no new keys.
+- 31 runs a delegated setup through a sub-agent, which F12 owns; it is built last of its group.
+- 40 stays draft: R36, R39, R68 and R69 are deferred to the server and web-app phase, and the hosts spec does not exist yet.
+- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R70 and R71 are withdrawn and covered by no ticket.
+
+## Out of scope
+
+- The effect of a keybinding action whose subject is another family's.
+- The command menu, the help panel and @ mentions: F03.
+- The stream-json records the screen also draws: F01.
+- The trust dialog, the settings dialogs and their errors: F09.
+- Ryuzi-only commands and keys (`/connect`, Combos in `/model`, `--yolo`): their families own them.

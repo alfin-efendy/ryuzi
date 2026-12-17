@@ -1,0 +1,147 @@
+---
+id: f07-context-and-memory/00
+type: epic
+title: "Cut the open work of F07 context and memory into tickets"
+status: approved
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:0513c2a05994ff30bbad61544dcd5a0190a1552f867e0f146f01503ad2f29c01"
+spec: docs/specs/2026-12-18-f07-context-and-memory/spec.md
+spec_digest: "sha256:0291486b55367ad4385fb07b678b51ffff4c049ba9e0aad84114ba8062777acc"
+method: flow
+tracker: local
+tracker_container: ""
+tracker_key: ""
+tracker_url: ""
+---
+
+# 00: Cut the open work of F07 context and memory into tickets
+
+## Outcome
+
+A developer finds, for each open requirement of F07, one ticket that builds it, and for each delivered requirement the record that it is done. Demo path: `tickets.mjs plan --list` on this folder shows every requirement that is not withdrawn covered.
+
+## Why
+
+The open work of the family, cut from its approved spec. Spec: f07-context-and-memory Summary, Requirements. Plan: docs-restructure-parity-audit R15.
+
+## Success criteria
+
+- SC1: an agent picks any row of `research/surface.md` and finds its requirement, and for an `in` requirement its state, proof or gap, and ticket (ticket 01 for a delivered row, the ticket of the ledger's cell for an open one).
+- SC2: `spec.mjs check` and `make docs-check` pass for this folder (ticket 01).
+
+## Binding constraints
+
+- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
+- The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
+- The verification sample of this family is at least 20 rows (product-parity Constraints).
+- The file names of the reference map to Ryuzi's names by ADR 0026: `CLAUDE.md` to `AGENTS.md`, `.claude/CLAUDE.md` to `.ryuzi/AGENTS.md`, `CLAUDE.local.md` to `AGENTS.local.md`, `.claude/rules/` to `.ryuzi/rules/`, the profile's `CLAUDE.md` to `~/.ryuzi/AGENTS.md`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS` to `RYUZI_DISABLE_AGENTS_MDS` and `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` to `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD`. The approval flags map by ADR 0043 to `hasAgentsMdExternalIncludesApproved` and `hasAgentsMdExternalIncludesWarningShown`.
+- The import depth is 4: the file at depth 5 is not loaded (`fixtures/context/imports-and-rules-print.json`).
+- The system field has 3 blocks: no cache marker on the first, an ephemeral marker on the second and the third (ADR 0044).
+
+## Plan
+
+| Wave | Ticket | Type | Blocked by | Size | Risk | Gate |
+|---|---|---|---|---|---|---|
+| 1 | 01 Delivered before this plan | task | none | XS | low | review |
+| 1 | 02 The external-imports dialog matches its remaining recorded cases | story | none | M | low | review |
+| 1 | 03 Child instruction files follow Edit and Write and not Grep and Glob | story | none | M | low | review |
+| 1 | 04 --instruction-dirs loads the instruction files of the directories it names | story | none | S | low | review |
+| 1 | 05 claudeMdExcludes leaves out the instruction files it matches | story | none | S | low | review |
+| 1 | 06 The managed claudeMd setting adds organization instructions | story | none | M | low | review |
+| 1 | 07 Instruction files over the size limits raise a warning | story | none | S | low | review |
+| 1 | 08 System prompt file inputs match their recording | story | none | S | low | review |
+| 1 | 09 --exclude-dynamic-system-prompt-sections moves the per-machine sections | story | none | S | low | review |
+| 1 | 13 A Session reopened in another directory gets an environment update | story | none | S | low | review |
+| 1 | 15 File mentions follow the recorded limits, ranges and replay | story | none | M | low | review |
+| 1 | 16 The file-mention and attachment switches turn the attachments off | story | none | S | low | review |
+| 1 | 17 The token usage switch adds a token usage attachment | story | none | S | low | review |
+| 1 | 18 Cache markers follow the recorded tool loop and empty records | story | none | M | medium | review |
+| 1 | 21 The Model change notice after a resume matches its recording | story | none | S | low | review |
+| 1 | 22 The Memory panel matches its empty-workspace recording | story | none | S | low | review |
+| 1 | 23 /compact reports too little conversation and a failed summary as recorded | story | none | S | low | review |
+| 1 | 24 The conversation compacts itself when the context fills | story | none | M | medium | review |
+| 1 | 28 /init writes an instruction file after analysing the codebase | story | none | M | low | review |
+| 1 | 30 Auto memory reads and saves the project memory folder | story | none | M | low | review |
+| 1 | 32 Hold the deferred rows of context and memory | story | none | M | low | review |
+| 2 | 10 --system-prompt-snapshot reuses one system prompt for a conversation | story | 09 | M | medium | review |
+| 2 | 14 A folder granted at a permission prompt reaches the next request | story | 13 | S | low | review |
+| 2 | 19 The prompt caching switches remove every cache marker | story | 18 | S | low | review |
+| 2 | 25 /autocompact and --autocompact set how full the context gets | story | 24 | S | low | review |
+| 2 | 26 An idle or expired Session compacts before its next message | story | 24 | S | low | review |
+| 2 | 27 precomputeCompactionEnabled prepares the summary in the background | story | 24 | S | low | review |
+| 2 | 29 Enter on a Memory panel row opens the file in the editor | story | 22 | S | low | review |
+| 2 | 31 autoDreamEnabled consolidates saved memories in the background | story | 30 | M | low | review |
+| 3 | 11 --append-subagent-system-prompt appends text to every sub-agent's prompt | story | 10 | S | low | review |
+| 3 | 20 The prompt cache lifetime follows its settings, variables and account | story | 19 | S | low | review |
+| 4 | 12 includeGitInstructions switches the built-in git instructions | story | 11 | S | low | review |
+
+4 waves; at most 21 tickets to build at the same time.
+
+## Coverage
+
+| Spec item | Covered by |
+|---|---|
+| R1 | 01 |
+| R2 | 01 |
+| R3 | 01 |
+| R4 | 02 |
+| R5 | 03 |
+| R6 | 01 |
+| R7 | 04 |
+| R8 | 05 |
+| R9 | 06 |
+| R10 | 07 |
+| R11 | 01 |
+| R12 | 01 |
+| R13 | 01 |
+| R14 | 01 |
+| R15 | 08 |
+| R16 | 09 |
+| R17 | 10 |
+| R18 | 11 |
+| R19 | 12 |
+| R20 | 01 |
+| R21 | 01 |
+| R22 | 13 |
+| R23 | 01 |
+| R24 | 01 |
+| R25 | 15 |
+| R26 | 16 |
+| R27 | 17 |
+| R28 | 18 |
+| R29 | 19 |
+| R30 | 20 |
+| R31 | 21 |
+| R32 | 22 |
+| R33 | 29 |
+| R34 | 01 |
+| R35 | 01 |
+| R36 | 23 |
+| R37 | 24 |
+| R38 | 25 |
+| R39 | 26 |
+| R40 | 27 |
+| R41 | 32 |
+| R42 | 30 |
+| R44 | 31 |
+| R45 | 32 |
+| R46 | 28 |
+| R48 | 14 |
+| SC1 | 01 |
+| SC2 | 01 |
+
+## Risks and gates
+
+- The tickets whose first criterion records the reference (04 to 12, 16, 17, 20, 23 to 28) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- 09, 10, 11 and 12 all change the one system prompt builder, and 13 and 14 the one environment update builder. They share no interface, but each changes the same builder, so 10 waits for 09, 11 for 10 and 12 for 11, and 14 waits for 13, which builds the update that 14 marks.
+- 18, 19 and 20 share the cache marker code and form a chain, because each changes what the one before it placed.
+- 24 changes the Turn loop and 10 the stored Session; both are risk medium, as is 18. 25, 26 and 27 wait for 24, which builds the summary trigger they use.
+- 29, 30 and 31 stay draft: ADR 0055 omits editing, auto memory and consolidation until the owner changes it. 29 waits for the Memory panel of 22, and 31 for 30. 22 closes R32 with the omitted rows named as the ADR's deviation, and 30 adds them.
+- 32 stays draft: R41 and R45 are deferred to the server and web-app phase, and the hosts spec does not exist yet.
+- 06 needs the place where managed settings are read, which F09 owns; its hint says to use F09's loader, and the implementer reports how the file was found.
+- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. 04 to 07 are four tickets, because each key or option has its own recording. 02 leaves out the line that replaces the security link, which stays under ADR 0043.
+
+## Out of scope
+
+- The tools that read and search files and their results (F08), the mention selector (F03), settings sources and managed policy (F09), and Session persistence, resume and rewind (F06).
+- Any change of ADR 0055; the owner decides it.
