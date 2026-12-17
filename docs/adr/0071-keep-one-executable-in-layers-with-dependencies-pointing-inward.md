@@ -3,9 +3,9 @@
 - Status: accepted
 - Date: 2026-12-18
 - Decided by: under owner delegation
-- Kind: architecture decision. It changes no product behavior, so it is neither parity nor a deliberate difference.
+- Kind: process. An architecture decision that changes no product behavior, so it is neither parity nor a deliberate difference.
 - Deviates from reference: no
-- Spec: product-parity
+- Spec: none
 - Amends: none
 - Amended by: none
 - Superseded by: none

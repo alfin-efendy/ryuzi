@@ -5,7 +5,7 @@
 - Decided by: under owner delegation
 - Kind: deliberate difference (agent's call)
 - Deviates from reference: yes: the comparator serves one vendor, so it has no transfer of history between Providers
-- Spec: product-parity
+- Spec: none
 - Amends: none
 - Amended by: none
 - Superseded by: none
