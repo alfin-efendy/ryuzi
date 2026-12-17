@@ -31,7 +31,7 @@ The open work of the family, cut from its approved spec. Spec: f14-hosted-capabi
 
 ## Binding constraints
 
-- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
+- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - A `deferred` row of this family names the root decision it waits on in its capability text: product-parity/D5 (a host or the vendor's services), D10 (organizational policy), D17 (remotely owned Sessions) or D19 (browser, mobile, voice, hosted review, gateway and sharing).

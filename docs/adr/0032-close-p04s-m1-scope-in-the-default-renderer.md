@@ -41,7 +41,7 @@ None recorded.
 
 ## Consequences
 
-- The [delivery map](../plans/README.md)'s M1 sentence and exit evidence name the command-and-mention discovery ticket's M1 scope. M1 stays In progress until a command-and-mention discovery cycle clears these fixtures and is integrated on `main`. The wave 7 report also recommends one parity run on the merged tree for the draft-editing ticket's and the command-and-mention discovery ticket's default-renderer entries and the offline provider-routing ticket's model label (finding 5).
+- The delivery map's M1 sentence and exit evidence name the command-and-mention discovery ticket's M1 scope. M1 stays In progress until a command-and-mention discovery cycle clears these fixtures and is integrated on `main`. The wave 7 report also recommends one parity run on the merged tree for the draft-editing ticket's and the command-and-mention discovery ticket's default-renderer entries and the offline provider-routing ticket's model label (finding 5).
 - The command-and-mention discovery ticket records this scope, and the release-scope ticket tracks the classic panels.
 - A command-and-mention discovery cycle that clears these fixtures may start now ([ADR 0029](0029-clear-a-ticket-on-its-own-prerequisites.md)): their contracts are on `main`, and the command-and-mention discovery ticket's predecessors are integrated. It also carries [ADR 0038](0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md)'s `/color` list.
 

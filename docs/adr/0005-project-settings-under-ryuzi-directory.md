@@ -12,7 +12,7 @@
 
 ## Context
 
-The comparator reads project settings from `.claude/settings.json` and `.claude/settings.local.json` ([model precedence](../../fixtures/settings/model-precedence-print.json)). It collects `.claude` rules, skills, commands and agents from the workspace and every directory above it, up to home ([register](../plans/compatibility-register.md#from-inventory-to-verified-behavior)), and it reads `CLAUDE.md` and `CLAUDE.local.md`. The [parity decision](0001-parity-contract.md) names only the global data directory and makes `AGENTS.md` the only project instruction file.
+The comparator reads project settings from `.claude/settings.json` and `.claude/settings.local.json` ([model precedence](../../fixtures/settings/model-precedence-print.json)). It collects `.claude` rules, skills, commands and agents from the workspace and every directory above it, up to home ([register](../specs/2026-12-17-product-parity/research/register.md#from-inventory-to-verified-behavior)), and it reads `CLAUDE.md` and `CLAUDE.local.md`. The [parity decision](0001-parity-contract.md) names only the global data directory and makes `AGENTS.md` the only project instruction file.
 
 ## Decision
 

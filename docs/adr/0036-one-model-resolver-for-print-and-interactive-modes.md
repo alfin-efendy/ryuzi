@@ -14,7 +14,7 @@
 
 Source: D33 in the wave 7 report.
 
-ADR 0001 has `/login [provider]` add access without changing a usable Active Model, lets only an empty Session with no Active Model adopt a Provider's Default Model, and makes an ambiguous bare ID fail without dispatch. The [design](../plans/001-product-design.md#routing-access-and-consent) requires a bare `--model` ID to match exactly one available `(Provider, Model)` pair, "even with a current Model or a Provider default", and says interactive, print and protocol callers use the same selection rules. The offline provider-routing ticket's wave 7 cycle left three points open (wave 7 report, finding 11):
+ADR 0001 has `/login [provider]` add access without changing a usable Active Model, lets only an empty Session with no Active Model adopt a Provider's Default Model, and makes an ambiguous bare ID fail without dispatch. The [design](../specs/2026-12-17-product-parity/spec.md#routing-access-and-consent) requires a bare `--model` ID to match exactly one available `(Provider, Model)` pair, "even with a current Model or a Provider default", and says interactive, print and protocol callers use the same selection rules. The offline provider-routing ticket's wave 7 cycle left three points open (wave 7 report, finding 11):
 
 - At login, its code keeps a launch-configured Model whose Provider has no access. Its clearance's wording would adopt the new Provider's Default Model instead.
 - `Chat::resolve_configured` resolves a bare launch ID among Providers without access.

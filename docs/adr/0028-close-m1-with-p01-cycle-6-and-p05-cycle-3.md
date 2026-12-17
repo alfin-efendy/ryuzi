@@ -47,7 +47,7 @@ None recorded.
 
 ## Consequences
 
-- The [delivery map](../plans/README.md)'s M1 sentence and exit evidence name these steps. This decision changes no gate Status: M1 stays In progress until they are integrated.
+- The delivery map's M1 sentence and exit evidence name these steps. This decision changes no gate Status: M1 stays In progress until they are integrated.
 - The native-CLI query ticket and the print-result ticket record their M1 scope. The Anthropic-stream ticket gains a Delivery item for the formats, and the CLI-arguments characterization joins its contract tracks. The stream-records ticket records the move. The register's group for print and stream records lists the Anthropic-stream ticket.
 - The uncleared boundaries clearance of the print-result ticket says that the stream-records ticket owns the stream-json records. The print-result ticket's cycle 3 restates it to name the Anthropic-stream ticket. Until the Anthropic-stream ticket delivers them, the formats stay refused as that record pins.
 - Review notes that the wave 5 report lists outside these items do not gate M1. Examples are the native-CLI query ticket's `--pool` stdin read in `main.rs` and its console-mode test of fixed values, and the print-result ticket's model selection in `main.rs`. They may ride in either cycle.

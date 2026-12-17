@@ -19,7 +19,7 @@ On a fresh profile, the comparator checks two of its vendor's hosts, `api.anthro
 - Ryuzi makes no start-up reachability request to any host, on a fresh profile or otherwise. This follows [ADR 0007](0007-no-model-request-before-a-submitted-prompt.md), which allows no model request before a submitted prompt, and [ADR 0016](0016-no-remote-managed-settings-or-policy-requests.md), which allows no remote settings or policy request.
 - A connection failure surfaces at the first request to the selected Provider. Its message names that Provider and its base URL.
 - A login flow checks its own endpoints only when the user runs that login.
-- The trust dialog work's onboarding entries leave out the comparator's "Unable to connect to Anthropic services" path, and the [compatibility register](../plans/compatibility-register.md) records the difference.
+- The trust dialog work's onboarding entries leave out the comparator's "Unable to connect to Anthropic services" path, and the [compatibility register](../specs/2026-12-18-f04-provider-access-and-models/research/register.md) records the difference.
 
 Rationale: Ryuzi serves several Providers, and a check of one vendor's hosts says nothing about the Provider the user will select. A start-up request would also reach the network before the user chose any destination. Reporting the failure at the request that failed names the Provider that is actually unreachable.
 

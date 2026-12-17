@@ -36,7 +36,7 @@ None recorded.
 
 - ADR 0009's rules are unchanged; only the ticket that delivers them moves.
 - The turn-streaming characterization's other fixtures of retries before response content need the same engine, so they clear with the Turn-bounds ticket as well: 429 and the unified rate-limit headers, `retry-after`, `x-should-retry`, connection errors before a response, the retry notice on a terminal stderr, the interactive retry before streaming, and typing during a retry wait. No Anthropic-stream ticket clearance claims any of them.
-- The [delivery map](../plans/README.md)'s M2 needs the Turn-bounds ticket with the retry engine. The Anthropic-stream ticket and the Turn-bounds ticket record the move.
+- The delivery map's M2 needs the Turn-bounds ticket with the retry engine. The Anthropic-stream ticket and the Turn-bounds ticket record the move.
 - The Anthropic-stream ticket's next cycle reports the 401 display as moved here, not as blocked. Its checks then run on its six entries (wave 8 report, frontier item 1).
 - ADR 0009's Consequences point here.
 

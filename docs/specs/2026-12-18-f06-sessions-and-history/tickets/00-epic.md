@@ -31,7 +31,7 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 
 ## Binding constraints
 
-- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
+- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Ryuzi keeps its own journal and does not copy the reference's record format, except a fork's ancestry (ADR 0010, ADR 0027). The record lists of the fixtures under `fixtures/sessions/` are the reference for what a Session holds and how it is chained.

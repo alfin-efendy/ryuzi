@@ -16,7 +16,7 @@ This decision answers the live-proof blocker under "To open M2" in the wave 1 an
 
 Amended on 2026-12-07 by [ADR 0017](0017-live-proof-against-a-local-ollama-server.md), which replaces the live-proof lane and the client-header allowance for OpenCode.
 
-The [design](../plans/001-product-design.md#routing-access-and-consent) made API-key login for Anthropic and OpenAI the first live integration and admitted account flows only through authorized, functioning integrations. Live proof (the Anthropic reply, OpenAI reply, live route and account sign-in work) waited for authorized Anthropic and OpenAI accounts. The reference agent pi warns when Anthropic subscription auth is active (`ANTHROPIC_SUBSCRIPTION_AUTH_WARNING` in `packages/coding-agent/src/modes/interactive/interactive-mode.ts`): third-party usage draws from extra usage and is billed per token, and the warning can be disabled in settings.
+The [design](../specs/2026-12-17-product-parity/spec.md#routing-access-and-consent) made API-key login for Anthropic and OpenAI the first live integration and admitted account flows only through authorized, functioning integrations. Live proof (the Anthropic reply, OpenAI reply, live route and account sign-in work) waited for authorized Anthropic and OpenAI accounts. The reference agent pi warns when Anthropic subscription auth is active (`ANTHROPIC_SUBSCRIPTION_AUTH_WARNING` in `packages/coding-agent/src/modes/interactive/interactive-mode.ts`): third-party usage draws from extra usage and is billed per token, and the warning can be disabled in settings.
 
 ## Decision
 

@@ -46,7 +46,7 @@ None recorded.
 - ADR 0019's lookup bullet and its first Consequence point here.
 - The print-result ticket's next cycle changes the lookup's fallback in `src/adapters/output/temporary.rs` and adds a test for each step. The workspace-trust ticket's interactive launch shares the lookup. The entry's contract is this ADR with the fixture's static reading, so the cycle may be cleared now ([ADR 0029](0029-clear-a-ticket-on-its-own-prerequisites.md)).
 - The CLI-arguments characterization's wave 6 entry 6 is no longer blocked, and wave 7's the CLI-arguments characterization measures it under the condition above. Once that fixture exists, an owner edit cites it here and in ADR 0019. If the measurement contradicts the static reading, Ryuzi follows the measurement. Owner edit, 2026-12-08: the fixture exists, and every case agrees with the static reading. The print-result ticket's differential `d4fb661c-0cc5-4c22-a7cc-e4520c67f8ff` and parity check `a4dd3062-908e-4752-aa4f-54f938542bc1` compared Ryuzi with it, and ADR 0033 settles the case without `SystemRoot` or `windir`.
-- The [compatibility register](../plans/compatibility-register.md) points here from the temporary-directory rows.
+- The [compatibility register](../specs/2026-12-18-f01-cli-and-print/research/register.md) points here from the temporary-directory rows.
 - Platforms other than Windows are outside this decision.
 
 ## Evidence

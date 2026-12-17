@@ -19,7 +19,7 @@ The CLI-arguments characterization's wave 7 fixtures for the Turn-bounds ticket 
 - [`--fallback-model` after 529](../../fixtures/print/fallback-model-after-529.json). After the third consecutive 529 on the main model, the comparator sends the Turn to the fallback model 10–13 ms later, with no wait, in a request built for that model (its own `max_tokens`, default effort and beta list). It prints the reply with empty stderr and exits 0. Text mode says nothing of the switch. The session file records `system/model_fallback`, and with `--output-format json` the result's `modelUsage` is keyed only by the model that answered. Two 529s followed by a reply cause no fallback. A fallback equal to the main model gives the repeated-529 message and exit 1.
 - [`--effort`](../../fixtures/print/effort-levels.json). `--effort xhigh` with `claude-sonnet-4-6` sends `high`, with no warning on stderr; `max` is sent unchanged.
 
-Both fixtures' `multiProvider` notes cite the Turn-bounds ticket's rule against a silent reroute and against an unsupported option reported as applied, and the [register](../plans/compatibility-register.md) said no ADR decides the difference.
+Both fixtures' `multiProvider` notes cite the Turn-bounds ticket's rule against a silent reroute and against an unsupported option reported as applied, and the [register](../specs/2026-12-18-f05-turns-and-streaming/research/register.md) said no ADR decides the difference.
 
 ## Decision
 

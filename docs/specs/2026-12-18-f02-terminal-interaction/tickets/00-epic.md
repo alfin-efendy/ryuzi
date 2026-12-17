@@ -31,7 +31,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 
 ## Binding constraints
 
-- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
+- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The comparison terminal is conhost under `tools/conpty-capture/` until the Windows Terminal certification (ADR 0001, product-parity/D33). No AS2 result before it is a Windows Terminal result.

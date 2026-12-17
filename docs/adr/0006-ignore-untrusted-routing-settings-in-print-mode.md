@@ -18,7 +18,7 @@ In a workspace that was never trusted, the comparator's print mode applies the p
 
 In print mode, untrusted project or local settings that would change a request's destination or credentials are not applied. That covers `env` keys for base URLs, API keys, auth tokens and proxies, credential helpers, and a model on a different Provider. A one-line stderr notice names the ignored keys. Every other value, including a same-Provider model, matches the comparator.
 
-Rationale: the [parity decision](0001-parity-contract.md) requires consent before history goes to a new destination, and the [design](../plans/001-product-design.md#data-recovery-and-trust) says a workspace preference cannot grant itself broader access. A cloned repository could otherwise send the user's prompt and credentials to a server of its choosing in a run that never asked for trust.
+Rationale: the [parity decision](0001-parity-contract.md) requires consent before history goes to a new destination, and the [design](../specs/2026-12-17-product-parity/spec.md#data-recovery-and-trust) says a workspace preference cannot grant itself broader access. A cloned repository could otherwise send the user's prompt and credentials to a server of its choosing in a run that never asked for trust.
 
 ## Options not chosen
 

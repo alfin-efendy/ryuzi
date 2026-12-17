@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-`ryuzi mcp serve` answers `initialize`, lists the built-in tools and runs a tool call over stdio. Demo path: pipe an `initialize` and a `tools/list` request to `ryuzi mcp serve`.
+`ryuzi mcp serve` answers `initialize`, lists the built-in tools and runs a tool call over stdio. Demo path: pipe an `initialize` and a `"tools/list"` request to `ryuzi mcp serve`.
 
 ## Why
 
@@ -35,8 +35,8 @@ Produces:
 ## Acceptance criteria
 
 - [ ] AC1 Given an `initialize` with protocol version `2025-11-25`, then the answer echoes that version and names Ryuzi, as `fixtures/protocols/mcp-serve-stdio.json` records with the substitutions of ADR 0037. Verify: a test at AS5 with a second client compares the fixture.
-- [ ] AC2 Given `tools/list`, then the built-in tools are offered as recorded. Verify: a test at AS5 compares the fixture.
-- [ ] AC3 Given a `tools/call`, then the tool runs and its result equals the recording. Verify: a test at AS5 compares the fixture.
+- [ ] AC2 Given `"tools/list"`, then the built-in tools are offered as recorded. Verify: a test at AS5 compares the fixture.
+- [ ] AC3 Given a `"tools/call"`, then the tool runs and its result equals the recording. Verify: a test at AS5 compares the fixture.
 - [ ] AC4 The hidden entry of `mcp serve` in `src/adapters/input/cli/hidden.rs` is replaced by the command. Verify: `ryuzi mcp serve` no longer prints `ryuzi: unsupported invocation`.
 - [ ] AC5 The ledger row of R36 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

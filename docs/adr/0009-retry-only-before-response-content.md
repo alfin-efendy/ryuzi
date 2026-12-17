@@ -31,7 +31,7 @@ None recorded.
 
 - Every retry goes to the same destination. A retry never reroutes ([ADR 0001](0001-parity-contract.md)).
 - 429, connection errors before a response and `retry-after` headers were not measured. Parity for them waits on characterization.
-- After content has streamed, a failure ends the Turn as failed, and retrying is a new explicit action ([interaction contract](../plans/interaction-contract.md#transition-table)). The dropped-connection fixture is therefore a known difference; Ryuzi's output and exit status for it are fixed by the entry that implements it.
+- After content has streamed, a failure ends the Turn as failed, and retrying is a new explicit action ([interaction contract](../specs/2026-12-18-f05-turns-and-streaming/research/interaction-contract.md#transition-table)). The dropped-connection fixture is therefore a known difference; Ryuzi's output and exit status for it are fixed by the entry that implements it.
 - The boundary for a failure after the response started but before its first content block is settled with that entry. Owner edit, 2026-12-08: a stream that ends normally with no content block is not a failure. [ADR 0039](0039-follow-up-a-reply-with-no-content-block.md) (D36) has Ryuzi send the comparator's follow-up request, which is not a retry under this decision.
 - Owner edit, 2026-12-09: [ADR 0040](0040-build-the-retry-engine-in-p10.md) (D38) has the turn bounds work build the retry engine that delivers this decision's parity part, with the 401 display, the print-mode invalid key, the retries before streaming and the interrupts during a retry wait. The rules above are unchanged.
 

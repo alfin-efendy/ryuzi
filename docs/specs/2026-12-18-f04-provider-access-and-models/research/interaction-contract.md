@@ -1,4 +1,4 @@
-Resolve `--model` with the [same selection and dispatch rules](../../../plans/001-product-design.md#routing-access-and-consent) as `/model`. A duplicate bare ID produces an ambiguity error and no request; a qualified selector identifies a candidate, not permission to share history. When consent is required and no scoped response channel is available, fail without changing the selection or sending content.
+Resolve `--model` with the [same selection and dispatch rules](../../2026-12-17-product-parity/spec.md#routing-access-and-consent) as `/model`. A duplicate bare ID produces an ambiguity error and no request; a qualified selector identifies a candidate, not permission to share history. When consent is required and no scoped response channel is available, fail without changing the selection or sending content.
 
 ## 2026-12-17 — ChatGPT subscription refusals and revoking a sign-in at logout
 

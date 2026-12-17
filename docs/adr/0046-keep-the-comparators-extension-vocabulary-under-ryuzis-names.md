@@ -69,7 +69,7 @@ None recorded.
   - For a hook that runs, a PreToolUse hook's `permissionDecision` (`allow`, `deny`, `ask`) acts as the comparator's does, as that fixture records: `allow` runs the call without a rule, `deny` refuses it, and `ask` is refused in print mode.
   - The hook-bounds ticket's sentence is restated: a hook's exit status or plain output never approves an Action; only the typed decision of the PreToolUse stage does.
   - What the fixture does not record stays unverified until the extension-lifecycle characterization measures it: the decision against a deny rule, against an ask rule and under managed settings.
-  - Rationale: a hook that runs already executes commands of its author's choosing with the user's rights, so its typed decision adds no authority. The [product design](../plans/001-product-design.md)'s sentence that hook output is "not an implicit permission" is kept: the decision is explicit and typed. Which hooks run in a Workspace that is not trusted is D54, which this edit does not touch. [ADR 0052](0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md) has since ruled it.
+  - Rationale: a hook that runs already executes commands of its author's choosing with the user's rights, so its typed decision adds no authority. The [product design](../specs/2026-12-17-product-parity/spec.md#product-rules)'s sentence that hook output is "not an implicit permission" is kept: the decision is explicit and typed. Which hooks run in a Workspace that is not trusted is D54, which this edit does not touch. [ADR 0052](0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md) has since ruled it.
 
 ## Evidence
 

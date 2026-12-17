@@ -63,7 +63,7 @@ None recorded.
 
 ## Consequences
 
-- The [delivery map](../plans/README.md)'s M1 sentence and exit evidence name the draft-editing ticket's M1 scope. M1 stays In progress until the command-and-mention discovery ticket and this scope are integrated on `main`.
+- The delivery map's M1 sentence and exit evidence name the draft-editing ticket's M1 scope. M1 stays In progress until the command-and-mention discovery ticket and this scope are integrated on `main`.
 - Wave 7's terminal-input characterization recovery measures the default-renderer entries first. Its classic cases are still measured, because they stay required for full parity.
 - The draft-editing ticket records this scope. The terminal-input characterization's queued item is split by renderer, and the release-scope ticket tracks the classic entries.
 - A draft-editing cycle that clears the three fixtures may start now ([ADR 0029](0029-clear-a-ticket-on-its-own-prerequisites.md)). Their contracts are on `main`, and the draft-editing ticket's predecessor, the workspace-trust ticket, is integrated.

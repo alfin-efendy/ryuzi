@@ -8,7 +8,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 - Every proof of `ledger.md` was looked up: each `<file>::<function>` as a `fn` in that file, and each fixture path as a file of `fixtures/`. All exist.
 - The extraction method's searches were run again. The counts equal the root spec's: 124 and 121 options, 101 slash-command names, 237 setting-key members, and 1427 and 390 env-var names. The env-var names not in the surface list that match a filter word of spec D11 were compared with "Not reached"; each is named there.
 - The slash-command descriptors of the family were read for `isEnabled:()=>!1` (product-parity/D46). None of the family's commands is disabled that way.
-- `docs/adr` and `docs/plans` were searched for a ruling that withdraws or defers the cloud platforms (`bedrock`, `vertex`, `foundry`, `mantle`, `cloud platform`, `AWS`, `Google Cloud`, `Azure`, `third-party provider`).
+- `docs/adr` and the old plans folder under `docs/` were searched for a ruling that withdraws or defers the cloud platforms (`bedrock`, `vertex`, `foundry`, `mantle`, `cloud platform`, `AWS`, `Google Cloud`, `Azure`, `third-party provider`).
 - The rows below were then read one by one against the reference and the code.
 
 ## Rows checked
@@ -27,7 +27,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 | R13 | `src/`: no `ANTHROPIC_UNIX_SOCKET` | matches |
 | R14 | `src/adapters/input/tui/view.rs`, `conversation.rs`: the refusal line | matches |
 | R16 | `src/adapters/output/settings.rs`: the three keys known only; no `DISABLE_LOGIN_COMMAND` | matches |
-| R17 | `src/`: no cloud-platform variable read; `docs/adr`, `docs/plans` | matches (D3 rewritten, mismatch 5) |
+| R17 | `src/`: no cloud-platform variable read; `docs/adr`, the old plans folder under `docs/` | matches (D3 rewritten, mismatch 5) |
 | R18 | `chunk-apeq4vjx.js`: `get isHidden(){return!r.CLAUDE_CODE_USE_BEDROCK}` | matches |
 | R20 | `src/adapters/input/cli.rs`: an unknown option of print mode is `Invocation::Unsupported` | mismatch 2 |
 | R24 | `chunk-apeq4vjx.js`: the `/model` descriptor | mismatch 1 |
