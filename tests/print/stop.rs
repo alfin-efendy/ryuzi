@@ -178,6 +178,28 @@ fn hk_stop() {
 }
 
 #[test]
+fn a_continued_turn_sums_usage_and_cost() {
+    let dirs = FreshDirs::new();
+    let mut settings = stop(json!([blocker(&dirs, "stop", 1)]));
+    settings["modelPricing"] = json!({"anthropic::claude-opus-5-5":
+        {"inputUsdPerMillion":4,"outputUsdPerMillion":20}});
+    user(&dirs, &settings);
+    let first = text_script("msg_first", "First reply.");
+    let second = text_script("msg_second", "Second reply.")
+        .replace(r#""input_tokens":12"#, r#""input_tokens":18"#)
+        .replace(r#""output_tokens":5"#, r#""output_tokens":7"#);
+    let mock = queue(&dirs, &[first, second]);
+    let result = answer(&dirs, &mock);
+    assert_eq!(result["num_turns"], 2);
+    assert_eq!(result["result"], "Second reply.");
+    assert_eq!(result["usage"]["input_tokens"], 30);
+    assert_eq!(result["usage"]["output_tokens"], 12);
+    assert_eq!(result["total_cost_usd"], 0.00036);
+    requests(mock, 2);
+    assert_eq!(active(&inputs(&dirs, "stop")), [false, true]);
+}
+
+#[test]
 fn silent_handler_ends_the_turn() {
     // subagent-stop-and-stop-print.json: exit 0 without output, one Stop run.
     let dirs = FreshDirs::new();
@@ -407,6 +429,20 @@ fn a_system_message_is_shown() {
 }
 
 #[test]
+fn a_failed_first_request_runs_no_stop_hook() {
+    let dirs = FreshDirs::new();
+    user(&dirs, &stop(json!([handler(&dirs, "stop", 0, "")])));
+    let mock = MockProvider::start_with(dirs.harness(), &["--respond", "status:400"]);
+    let output = launch(&dirs, &mock, JSON, None);
+    assert_eq!(output.status.code(), Some(1));
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["api_error_status"], 400);
+    assert_eq!(result["terminal_reason"], "api_error");
+    requests(mock, 1);
+    assert!(!dirs.harness().join("stop.stdin").exists());
+}
+
+#[test]
 fn a_failed_request_ends_a_continued_turn() {
     let dirs = FreshDirs::new();
     let handler = blocker(&dirs, "stop", ALWAYS);
@@ -534,6 +570,23 @@ fn a_tool_round_starts_the_count_again() {
     assert!(dirs.workspace.join("marker").is_dir());
     requests(mock, 4);
     assert_eq!(active(&inputs(&dirs, "stop")), [false, true, true]);
+}
+
+#[test]
+fn max_turns_after_a_tool_round_runs_no_stop_hook() {
+    let dirs = FreshDirs::new();
+    user(&dirs, &stop(json!([handler(&dirs, "stop", 0, "")])));
+    let call = tool_use_script("msg_stop_tool", ID, "Bash", &mkdir().to_string());
+    let mock = queue(&dirs, &[call]);
+    let args = [JSON, ALLOWED, &["--max-turns", "1"]].concat();
+    let output = launch(&dirs, &mock, &args, None);
+    assert_eq!(output.status.code(), Some(1));
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["subtype"], "error_max_turns");
+    assert_eq!(result["terminal_reason"], "max_turns");
+    assert!(dirs.workspace.join("marker").is_dir());
+    requests(mock, 1);
+    assert!(!dirs.harness().join("stop.stdin").exists());
 }
 
 #[test]

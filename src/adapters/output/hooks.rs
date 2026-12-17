@@ -80,7 +80,8 @@ impl Matcher {
                 Self::Names(names)
             });
         }
-        match Parser::new().parse(text) {
+        let text = rewrite_empty_classes(text);
+        match Parser::new().parse(&text) {
             Err(error) => {
                 let (before, rest) = text.split_at(error.span().start.offset);
                 let untestable = match error.kind() {
@@ -98,7 +99,7 @@ impl Matcher {
                 }
             }
             Ok(tree) if comparator_refuses(&tree) => Some(Self::Nothing),
-            Ok(_) => Some(regex::Regex::new(text).map_or(Self::Nothing, Self::Pattern)),
+            Ok(_) => Some(regex::Regex::new(&text).map_or(Self::Nothing, Self::Pattern)),
         }
     }
 
@@ -114,6 +115,48 @@ impl Matcher {
             Self::Nothing => false,
         }
     }
+}
+
+/// The comparator closes a class at the first unescaped ']', even with no members.
+/// The regex library takes that ']' for a member and allows nested classes.
+fn rewrite_empty_classes(text: &str) -> String {
+    let mut pattern = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    let mut in_class = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                pattern.push(c);
+                if let Some(escaped) = chars.next() {
+                    pattern.push(escaped);
+                }
+            }
+            '[' if chars.as_str().starts_with(']') => {
+                chars.next();
+                // Inside a class the '[' is a member and the ']' closes that class.
+                pattern.push_str(if in_class { r"\[]" } else { r"[^\s\S]" });
+                in_class = false;
+            }
+            '[' if chars.as_str().starts_with("^]") => {
+                chars.next();
+                chars.next();
+                pattern.push_str(if in_class { r"\[^]" } else { r"[\s\S]" });
+                in_class = false;
+            }
+            // Inside a class the comparator takes '[' for a member; the library would open
+            // a nested class.
+            '[' if in_class => pattern.push_str(r"\["),
+            _ => {
+                if c == '[' {
+                    in_class = true;
+                } else if c == ']' {
+                    in_class = false;
+                }
+                pattern.push(c);
+            }
+        }
+    }
+    pattern
 }
 
 /// Whether an expression the regex library takes has syntax the comparator's engine refuses:
@@ -1686,6 +1729,72 @@ mod tests {
             ["(?<=B)ash", "^(?!Bash)", r"(B)ash\1?"]
                 .map(|matcher| ("PreToolUse", matcher.to_owned()))
         );
+    }
+
+    #[test]
+    fn tool_matcher_empty_class() {
+        for tool in ["Bash", "Read", "Write", "]"] {
+            assert!(!fits("[]", tool));
+        }
+        assert!(fits("Bash|[]", "Bash"));
+        assert!(!fits("Bash|[]", "Read"));
+        assert!(!fits("[]a]", "a"));
+        assert!(!fits("[]a]", "a]"));
+    }
+
+    #[test]
+    fn tool_matcher_negated_empty_class() {
+        for tool in ["Bash", "Read", "Write", "\n"] {
+            assert!(fits("[^]", tool));
+        }
+        assert!(fits("^[^]{4}$", "Bash"));
+        assert!(fits("^[^]{4}$", "Read"));
+        assert!(!fits("^[^]{4}$", "Write"));
+    }
+
+    #[test]
+    fn tool_matcher_literal_brackets() {
+        assert!(fits(r"\[]", "x[]"));
+        assert!(!fits(r"\[]", "["));
+        assert!(fits(r"[\]]", "]"));
+        assert!(!fits(r"[\]]", "["));
+        assert!(fits("[a[]]", "a]"));
+        assert!(fits("[a[]]", "[]"));
+        assert!(!fits("[a[]]", "a"));
+        assert!(fits("[a[b]", "["));
+        assert!(fits("[a[b]", "b"));
+        assert!(!fits("[a[b]", "c"));
+        assert!(fits("[a[^]][^]", "^]x"));
+        assert!(!fits("[a[^]][^]", "b]x"));
+    }
+
+    #[test]
+    fn tool_matcher_empty_class_before_lookahead() {
+        let matcher = "[^](?=ash)";
+        let mut commands = tool_group("PreToolUse", Some(json!(matcher)));
+        assert!(commands.pre.is_empty());
+        let scratch = Scratch::new("hook-class-notice");
+        let input = Input {
+            session_id: "s",
+            transcript_path: &scratch.0.join("s.jsonl"),
+            cwd: &scratch.0,
+            profile: &scratch.0,
+            hook: Hook::SessionStart,
+        };
+        let mut notices = Vec::new();
+        for _ in 0..2 {
+            commands
+                .run(&input, &Interrupt::default(), &mut |progress| {
+                    if let Progress::InvalidMatcher(event, text) = progress {
+                        notices.push((event, text.to_owned()));
+                    }
+                })
+                .unwrap();
+        }
+        assert_eq!(notices, [("PreToolUse", matcher.to_owned())]);
+        let refused = tool_group("PreToolUse", Some(json!("[^](?i)(?=ash)")));
+        assert!(refused.pre.is_empty());
+        assert!(refused.invalid.is_empty());
     }
 
     #[test]
