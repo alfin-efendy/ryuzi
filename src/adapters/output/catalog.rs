@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
+use super::anthropic::identity as claude;
 use super::credentials::{Protect, Protected};
 use super::http::{self, Endpoint, Response};
 use super::sse::read_events;
@@ -514,7 +515,7 @@ impl Provider {
 
     fn base(self) -> (&'static str, &'static str) {
         match self {
-            Self::Anthropic => ("ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
+            Self::Anthropic => ("ANTHROPIC_BASE_URL", claude::DEFAULT_BASE_URL),
             Self::OpenAi => ("OPENAI_BASE_URL", "https://api.openai.com/v1"),
             Self::Zen => ("", "https://opencode.ai/zen/v1"),
             Self::Antigravity => ("", super::antigravity::identity::BASE_URL),
@@ -539,7 +540,7 @@ impl Provider {
 
     fn models_path(self) -> &'static str {
         match self {
-            Self::Anthropic => "/v1/models",
+            Self::Anthropic => claude::MODELS,
             Self::OpenAi | Self::Zen => "/models",
             Self::Antigravity => super::antigravity::identity::MODELS_PATH,
         }
@@ -657,7 +658,7 @@ fn dispatch(
     let endpoint;
     let mut client = if credential.is_plan() {
         let base = match provider {
-            Provider::Anthropic => super::anthropic::DEFAULT_BASE_URL,
+            Provider::Anthropic => claude::DEFAULT_BASE_URL,
             Provider::OpenAi => super::openai::CODEX_BASE,
             Provider::Zen => return Err("OpenCode Free uses public access.".into()),
             Provider::Antigravity => unreachable!("handled above"),
@@ -885,6 +886,18 @@ struct Listing {
     effort: BTreeMap<String, Levels>,
 }
 
+#[cfg(test)]
+pub(super) fn exercise_anthropic(endpoint: &Endpoint) {
+    let key = Credential::api_key("synthetic");
+    for client in [
+        Client::new(Provider::Anthropic, endpoint, &key).unwrap(),
+        Client::plan(Provider::Anthropic, endpoint, &key).unwrap(),
+    ] {
+        client.run(Operation::List).unwrap();
+        client.run(Operation::Test("fixture")).unwrap();
+    }
+}
+
 struct Client<'a> {
     provider: Provider,
     endpoint: &'a Endpoint,
@@ -941,37 +954,26 @@ impl<'a> Client<'a> {
     }
 
     fn headers(&self, stream: bool) -> Vec<(&str, &str)> {
+        if self.provider == Provider::Anthropic {
+            return claude::catalog_headers(&self.auth, self.plan, stream);
+        }
         let accept = if stream {
             "text/event-stream"
         } else {
             "application/json"
         };
         let mut headers = vec![("Accept", accept), ("Content-Type", "application/json")];
-        if self.provider == Provider::Anthropic {
-            if self.plan {
-                headers.push(("User-Agent", super::anthropic::PLAN_USER_AGENT));
-                headers.push(("Authorization", &self.auth));
-                headers.push(("anthropic-beta", super::anthropic::plan_catalog_beta()));
-                headers.push(("anthropic-dangerous-direct-browser-access", "true"));
-                headers.push(("x-app", "cli"));
-            } else {
-                headers.push(("User-Agent", USER_AGENT));
-                headers.push(("x-api-key", &self.auth));
+        headers.push(("Authorization", &self.auth));
+        if self.plan && self.provider == Provider::OpenAi {
+            headers.push(("User-Agent", self.codex_user_agent.as_str()));
+            headers.push(("originator", "codex_cli_rs"));
+            headers.push(("version", self.codex_version.as_str()));
+            headers.push(("OpenAI-Beta", "responses_websockets=2026-02-06"));
+            if let Some(account) = self.account.as_deref() {
+                headers.push(("chatgpt-account-id", account));
             }
-            headers.push(("anthropic-version", "2023-06-01"));
         } else {
-            headers.push(("Authorization", &self.auth));
-            if self.plan && self.provider == Provider::OpenAi {
-                headers.push(("User-Agent", self.codex_user_agent.as_str()));
-                headers.push(("originator", "codex_cli_rs"));
-                headers.push(("version", self.codex_version.as_str()));
-                headers.push(("OpenAI-Beta", "responses_websockets=2026-02-06"));
-                if let Some(account) = self.account.as_deref() {
-                    headers.push(("chatgpt-account-id", account));
-                }
-            } else {
-                headers.push(("User-Agent", USER_AGENT));
-            }
+            headers.push(("User-Agent", USER_AGENT));
         }
         headers
     }
@@ -1122,10 +1124,10 @@ impl<'a> Client<'a> {
         let body = format.request(id, stream).to_string();
         let mut headers = self.headers(stream);
         if self.provider == Provider::Zen && format == Format::Messages {
-            headers.push(("anthropic-version", "2023-06-01"));
+            headers.push(claude::VERSION_HEADER);
         }
         let path = if self.plan && self.provider == Provider::Anthropic {
-            super::anthropic::PLAN_MESSAGES
+            claude::PLAN_MESSAGES
         } else {
             format.path(self.provider)
         };
@@ -1224,7 +1226,7 @@ impl Format {
 
     fn path(self, provider: Provider) -> &'static str {
         match self {
-            Self::Messages if provider == Provider::Anthropic => "/v1/messages",
+            Self::Messages if provider == Provider::Anthropic => claude::MESSAGES,
             Self::Messages => "/messages",
             Self::Chat => "/chat/completions",
             Self::Responses => "/responses",

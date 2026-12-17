@@ -1,6 +1,7 @@
 //! Subscription usage. Only Protected::plan_key supplies the ephemeral access credential.
 //! No discovery, refresh or retry here, especially after a potentially successful POST.
 use super::{
+    anthropic::identity as claude,
     history,
     http::{self, Endpoint},
     profile,
@@ -339,6 +340,19 @@ pub fn redeem(key: &Credential, confirmation: &str, include_usage: bool) -> Resu
         .redeem(confirmation, include_usage)
 }
 
+#[cfg(test)]
+pub(super) fn exercise_anthropic(endpoint: Endpoint) {
+    let client = Client {
+        interrupt: Interrupt::default(),
+        endpoint,
+        path: PathBuf::from("synthetic-usage"),
+        bearer: "Bearer synthetic".into(),
+        codex: false,
+        account: None,
+    };
+    client.claude_usage().unwrap();
+}
+
 struct Client {
     interrupt: Interrupt,
     endpoint: Endpoint,
@@ -352,7 +366,7 @@ impl Client {
     fn new(provider: &str, key: &Credential, root: PathBuf) -> Result<Self, String> {
         let origin = match provider {
             "openai" => "https://chatgpt.com",
-            "anthropic" => "https://api.anthropic.com",
+            "anthropic" => claude::DEFAULT_BASE_URL,
             "antigravity" => super::antigravity::identity::BASE_URL,
             _ => return Err("Subscription quota unsupported.".into()),
         };
@@ -374,13 +388,13 @@ impl Client {
     }
 
     fn request_status(&self, path: &str, body: Option<Value>, beta: bool) -> Option<(u16, Value)> {
-        let mut headers = vec![
-            ("Authorization", self.bearer.as_str()),
-            ("Accept", "application/json"),
-        ];
         let codex_user_agent = super::openai::codex_user_agent();
         let codex_version = super::openai::codex_version();
-        if self.codex {
+        let mut headers = if self.codex {
+            let mut headers = vec![
+                ("Authorization", self.bearer.as_str()),
+                ("Accept", "application/json"),
+            ];
             headers.push(("User-Agent", codex_user_agent.as_str()));
             headers.extend([
                 ("originator", "codex_cli_rs"),
@@ -390,13 +404,10 @@ impl Client {
             if let Some(account) = self.account.as_deref() {
                 headers.push(("chatgpt-account-id", account));
             }
+            headers
         } else {
-            headers.push(("User-Agent", super::anthropic::PLAN_USER_AGENT));
-            if beta {
-                headers.push(("anthropic-beta", "oauth-2025-04-20"));
-            }
-            headers.push(("anthropic-version", "2023-06-01"));
-        }
+            claude::usage_headers(&self.bearer, beta)
+        };
         let response = if let Some(body) = body {
             headers.push(("Content-Type", "application/json"));
             http::post(
@@ -469,9 +480,7 @@ impl Client {
             .and_then(|guard| guard.get(&key).copied())
             .is_some_and(|until| now < until);
         if !cooling {
-            if let Some((status, data)) =
-                self.request_status("/api/oauth/usage?cedar_ember=1", None, true)
-            {
+            if let Some((status, data)) = self.request_status(claude::USAGE, None, true) {
                 if status == 200 && data.get("error").is_none() {
                     if let Ok(mut guard) = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock() {
                         guard.insert(key.clone(), (std::time::Instant::now(), data.clone()));
@@ -500,7 +509,7 @@ impl Client {
     }
 
     fn claude_legacy_usage(&self) -> Option<Value> {
-        let (status, settings) = self.request_status("/v1/settings", None, false)?;
+        let (status, settings) = self.request_status(claude::SETTINGS, None, false)?;
         if !(200..=299).contains(&status) {
             return None;
         }
@@ -512,7 +521,7 @@ impl Client {
         {
             return None;
         }
-        let path = format!("/v1/organizations/{organization}/usage");
+        let path = claude::organization_usage(organization);
         let (status, mut usage) = self.request_status(&path, None, false)?;
         if !(200..=299).contains(&status) || !usage.is_object() {
             return None;

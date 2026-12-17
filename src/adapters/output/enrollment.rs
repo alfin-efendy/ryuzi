@@ -1,6 +1,8 @@
 //! Public-client PKCE grants for Ryuzi's registered subscription integrations.
 //! Registration metadata belongs to the build. A Workspace cannot choose a client,
 //! expand scopes, redirect callbacks, or change the destination of a token.
+use super::anthropic::identity as claude;
+use super::anthropic::identity::{CLAUDE_CLIENT, CLAUDE_MANUAL_REDIRECT, CLAUDE_SCOPES};
 use super::antigravity::identity as antigravity;
 use super::{
     credentials::{Change, Protect, Protected},
@@ -41,11 +43,6 @@ struct Registration<'a> {
 // Public first-party subscription registrations (ADR 0017 amendment of
 // 2026-12-12). They are fixed in the build: no environment variable, nothing
 // in a Workspace, chooses a client, scope, or callback.
-const CLAUDE_CLIENT: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
-const CLAUDE_SCOPES: &str = "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins user:privacy_consents:write";
-/// Where a Claude manual sign-in sends the browser: the service's own page,
-/// which shows the code as `code#state` for the person to paste.
-const CLAUDE_MANUAL_REDIRECT: &str = "https://platform.claude.com/oauth/code/callback";
 /// How long logout waits for the revoke answer before deleting locally.
 const REVOKE_TIMEOUT: Duration = Duration::from_secs(5);
 const CODEX_CLIENT: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -59,11 +56,11 @@ fn registration(provider: &str) -> Result<Registration<'_>, String> {
             CLAUDE_CLIENT,
             "",
             CLAUDE_SCOPES,
-            "https://claude.com/cai/oauth/authorize",
-            "https://platform.claude.com",
-            "/v1/oauth/token",
-            0,
-            "callback",
+            claude::CLAUDE_AUTHORIZE,
+            claude::CLAUDE_ISSUER,
+            claude::CLAUDE_TOKEN,
+            claude::CLAUDE_PORT,
+            claude::CLAUDE_CALLBACK,
         ),
         "openai" => (
             CODEX_CLIENT,
@@ -375,7 +372,7 @@ impl Registration<'_> {
         // account may not receive org:create_api_key); inference needs its
         // scope, and Codex refresh needs the full requested set.
         let required: Vec<&str> = if self.provider == "anthropic" {
-            vec!["user:inference"]
+            vec![claude::INFERENCE_SCOPE]
         } else if self.provider == "antigravity" {
             vec![antigravity::REQUIRED_SCOPE]
         } else {
@@ -473,20 +470,11 @@ impl Registration<'_> {
         self.request(fields, previous, stop)
             .map_err(|refusal| refusal.error)
     }
-    /// The User-Agent on this Provider's token endpoint. Claude presents the
-    /// same identity as its Model requests do.
-    fn user_agent(&self) -> String {
-        match self.provider {
-            "antigravity" => antigravity::cli_user_agent().to_owned(),
-            "openai" => super::openai::codex_user_agent(),
-            _ => super::anthropic::PLAN_USER_AGENT.to_owned(),
-        }
-    }
     /// Where the issuer takes a revoke, as each first-party client asks it;
     /// none for a sign-in whose grants a logout only deletes locally.
     fn revoke_path(&self) -> Option<String> {
         match self.provider {
-            "anthropic" => Some(format!("{}/revoke", self.path)),
+            "anthropic" => Some(claude::revoke_path(self.path)),
             "openai" => Some("/oauth/revoke".to_owned()),
             _ => None,
         }
@@ -514,15 +502,17 @@ impl Registration<'_> {
             ("application/x-www-form-urlencoded", loopback::form(fields))
         };
         let agent;
-        let mut headers = if self.provider == "antigravity" {
-            antigravity::token_headers(kind)
-        } else {
-            agent = self.user_agent();
-            vec![
-                ("Accept", "application/json"),
-                ("Content-Type", kind),
-                ("User-Agent", agent.as_str()),
-            ]
+        let mut headers = match self.provider {
+            "antigravity" => antigravity::token_headers(kind),
+            "anthropic" => claude::token_headers(),
+            _ => {
+                agent = super::openai::codex_user_agent();
+                vec![
+                    ("Accept", "application/json"),
+                    ("Content-Type", kind),
+                    ("User-Agent", agent.as_str()),
+                ]
+            }
         };
         if self.provider == "openai" {
             headers.push(("originator", "codex_cli_rs"));
@@ -792,6 +782,25 @@ impl<P: Protect> CredentialStore for Revoking<P> {
         result
     }
 }
+
+#[cfg(test)]
+pub(super) fn exercise_anthropic(issuer: &str) {
+    let cfg = Registration {
+        issuer,
+        ..registration("anthropic").unwrap()
+    };
+    for grant in ["authorization_code", "refresh_token"] {
+        let _ = cfg.request(&[("grant_type", grant)], None, None);
+    }
+    revoke_with(
+        &cfg,
+        &cfg.revoke_path().unwrap(),
+        "synthetic",
+        "refresh_token",
+    )
+    .unwrap();
+}
+
 /// One revoke request for `token`, of the kind `hint` names, given up after
 /// `REVOKE_TIMEOUT`.
 fn revoke_with(cfg: &Registration, path: &str, token: &str, hint: &str) -> Result<(), String> {
@@ -804,22 +813,23 @@ fn revoke_with(cfg: &Registration, path: &str, token: &str, hint: &str) -> Resul
     let body = body.to_string();
     let issuer = cfg.issuer.to_owned();
     let path = path.to_owned();
-    let agent = cfg.user_agent();
-    let originator = cfg.provider == "openai";
+    let codex_agent = (cfg.provider == "openai").then(super::openai::codex_user_agent);
     let stop = Interrupt::default();
     let worker = stop.clone();
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .spawn(move || {
             let status = Endpoint::parse(&issuer).and_then(|endpoint| {
-                let mut headers = vec![
-                    ("Accept", "application/json"),
-                    ("Content-Type", "application/json"),
-                    ("User-Agent", agent.as_str()),
-                ];
-                if originator {
-                    headers.push(("originator", "codex_cli_rs"));
-                }
+                let headers = if let Some(agent) = codex_agent.as_deref() {
+                    vec![
+                        ("Accept", "application/json"),
+                        ("Content-Type", "application/json"),
+                        ("User-Agent", agent),
+                        ("originator", "codex_cli_rs"),
+                    ]
+                } else {
+                    claude::token_headers()
+                };
                 http::discovery(
                     &endpoint,
                     &path,
@@ -957,7 +967,7 @@ fn authorize(
         Some(listener)
     };
     let host = if provider == "anthropic" {
-        "localhost"
+        claude::CLAUDE_HOST
     } else {
         "127.0.0.1"
     };
@@ -994,7 +1004,7 @@ fn authorize(
             authorize.push(antigravity::ACCESS_TYPE);
         } else if provider == "anthropic" {
             // Asks Anthropic to show the code on its page, for manual entry.
-            authorize.push(("code", "true"));
+            authorize.push(claude::CLAUDE_CODE);
         } else {
             authorize.extend([
                 ("id_token_add_organizations", "true"),
