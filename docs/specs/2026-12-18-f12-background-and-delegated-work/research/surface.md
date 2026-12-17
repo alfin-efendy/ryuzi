@@ -14,7 +14,6 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `--bg / --background` | option | chunk-ht86dyvc.js: "new wi("--bg, --background","Start the session in the background" | R39 |
 | `--lead-verify-key` | option | chunk-ht86dyvc.js: "new wi("--lead-verify-key <time.key>"" | R63 |
 | `--parent-session-id` | option | chunk-ht86dyvc.js: "new wi("--parent-session-id <id>","Parent session ID for analytics correlation")" | R76 |
-| `--plan-mode-required` | option | chunk-ht86dyvc.js: "new wi("--plan-mode-required","Require plan mode before implementation")" | R63 |
 | `--proactivity` | option | chunk-ht86dyvc.js: "new wi("--proactivity <level>",void 0)" | R75 |
 | `--team-name` | option | chunk-ht86dyvc.js: "new wi("--team-name <name>","Team name for teammate coordination")" | R63 |
 | `--teammate-mode` | option | chunk-ht86dyvc.js: "new wi("--teammate-mode <mode>"" | R62 |
@@ -302,7 +301,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 
 Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modules\`, with the commands of the root spec; every count equals the root spec's count of the same day:
 
-- `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` lines over the five option files. F12 takes 16 root options of `chunk-ht86dyvc.js` (sub-agents, teammates, background Sessions, worktrees, tmux, proactivity), the 19 options of `agents` and `respawn --all`. The options of `rm` are written in its usage line, not registered, and are listed as `other` items. `--forward-subagent-text` stays F01's, `--task-budget` F05's, and the `--append-subagent-system-prompt` options F07's.
+- `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` lines over the five option files. F12 takes 15 root options of `chunk-ht86dyvc.js` (sub-agents, teammates, background Sessions, worktrees, tmux, proactivity), the 19 options of `agents` and `respawn --all`. The options of `rm` are written in its usage line, not registered, and are listed as `other` items. `--forward-subagent-text` stays F01's, `--task-budget` F05's, the `--append-subagent-system-prompt` options F07's, and `--plan-mode-required`, a teammate option whose effect is plan mode, F08's (f08/R28).
 - `subcommand`: 77 `.command(` lines and the `new ekt(` lines of `chunk-sk23fbq3.js`. F12 takes `agents`, `attach`, `logs`, `stop` (alias `kill`), `respawn` and `rm`.
 - `slash-command`: 101 names. F12 takes `/agents`, `/background`, `/daemon`, `/list-agents`, `/stop`, `/subtask`, `/tasks`, `/workflows`, `/workflow-launch-exec` and `/__remote-workflow`. `/fork` is F06's (spec D12), `/focus` F02's, and `/passes` and `/team-onboarding` F14's; the aliases `/bg`, `/bashes` and `/peers` are F03's `other` items.
 - `keybinding-action`: 178 strings. None is F12's: `task:background`, `chat:killAgents` and the `agents:*` actions are F02's.
