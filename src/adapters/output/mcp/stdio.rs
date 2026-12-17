@@ -664,8 +664,8 @@ mod tests {
             discovery_peer(&mode);
             return;
         }
-        if let Some(capability) = mode.strip_prefix("list-changed:") {
-            list_changed_peer(capability == "declared");
+        if let Some(mode) = mode.strip_prefix("list-changed:") {
+            list_changed_peer(mode);
             return;
         }
         io::stderr().write_all(&vec![b'x'; 256 * 1024]).unwrap();
@@ -853,50 +853,75 @@ mod tests {
         }
     }
 
-    /// The peer of fixtures/protocols/mcp-stdio-list-changed-print.json: after answering
-    /// tools/call it says its tool list changed, and lists `late` from then on. Every method it
-    /// receives goes to the file `requests`.
-    fn list_changed_peer(declared: bool) {
+    /// The peer of fixtures/protocols/mcp-stdio-list-changed-print.json in `mode` `declared` or
+    /// `undeclared`: after answering tools/call it says its tool list changed, and lists `late`
+    /// from its second list on and `later` from its third. Every method it receives goes to the
+    /// file `requests`, and `eof` when its input closes. Two modes misbehave after the first call
+    /// only: `flood` sends 10,000 notifications once the listing after the first has reached it,
+    /// and answers that listing when Ryuzi has answered a ping sent after them, so after reading
+    /// them all; `silent` never answers a listing after the first.
+    fn list_changed_peer(mode: &str) {
         let mut log = fs::File::create("requests").unwrap();
-        let mut lists = 0;
-        for line in io::stdin().lines() {
+        let note = json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"});
+        let (mut lists, mut calls) = (0, 0);
+        let mut lines = io::stdin().lines();
+        while let Some(line) = lines.next() {
             let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
             let method = request["method"].as_str().unwrap();
             writeln!(log, "{method}").unwrap();
             let id = &request["id"];
-            let result = match method {
+            let answer = |result: Value| json!({"jsonrpc":"2.0","id":id,"result":result});
+            let replies = match method {
                 "server/discover" => {
                     let error = json!({"code":-32601,"message":"Method not found"});
-                    println!("{}", json!({"jsonrpc":"2.0","id":id,"error":error}));
-                    continue;
+                    vec![json!({"jsonrpc":"2.0","id":id,"error":error})]
                 }
-                "initialize" => json!({"protocolVersion":"2025-11-25",
-                    "capabilities":{"tools":{"listChanged":declared}},
-                    "serverInfo":{"name":"probe","version":"1.0.0"}}),
+                "initialize" => vec![answer(json!({"protocolVersion":"2025-11-25",
+                    "capabilities":{"tools":{"listChanged":mode != "undeclared"}},
+                    "serverInfo":{"name":"probe","version":"1.0.0"}}))],
                 "tools/list" => {
                     lists += 1;
-                    let mut tools = vec![json!({"name":"echo","inputSchema":{}})];
-                    if lists > 1 {
-                        tools.push(json!({"name":"late","inputSchema":{}}));
+                    if mode == "silent" && lists > 1 {
+                        continue;
                     }
-                    json!({ "tools": tools })
+                    if mode == "flood" && lists == 2 {
+                        let mut flood = format!("{note}\n").repeat(10_000);
+                        flood.push_str(&format!(
+                            "{}\n",
+                            json!({"jsonrpc":"2.0","id":"flood","method":"ping"})
+                        ));
+                        io::stdout().write_all(flood.as_bytes()).unwrap();
+                        io::stdout().flush().unwrap();
+                        for line in lines.by_ref() {
+                            let reply: Value = serde_json::from_str(&line.unwrap()).unwrap();
+                            if reply["id"] == "flood" {
+                                break;
+                            }
+                        }
+                    }
+                    let names = ["echo", "late", "later"];
+                    let tools: Vec<_> = names[..lists.min(3)]
+                        .iter()
+                        .map(|name| json!({"name":name,"inputSchema":{}}))
+                        .collect();
+                    vec![answer(json!({ "tools": tools }))]
                 }
                 "tools/call" => {
+                    calls += 1;
                     let content = json!([{"type":"text","text":"ECHO:one"}]);
-                    println!(
-                        "{}",
-                        json!({"jsonrpc":"2.0","id":id,"result":{"content":content}})
-                    );
-                    json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"})
+                    let mut replies = vec![answer(json!({ "content": content }))];
+                    if calls == 1 || matches!(mode, "declared" | "undeclared") {
+                        replies.push(note.clone());
+                    }
+                    replies
                 }
                 _ => continue,
             };
-            if method == "tools/call" {
-                println!("{result}");
-            } else {
-                println!("{}", json!({"jsonrpc":"2.0","id":id,"result":result}));
-            }
+            let text: String = replies.iter().map(|reply| format!("{reply}\n")).collect();
+            io::stdout().write_all(text.as_bytes()).unwrap();
+            io::stdout().flush().unwrap();
         }
+        writeln!(log, "eof").unwrap();
     }
 
     fn methods(scratch: &Scratch) -> Vec<String> {
@@ -905,6 +930,16 @@ mod tests {
             .lines()
             .map(str::to_owned)
             .collect()
+    }
+
+    /// The names of the tools a listing after a change stored, not yet taken up by a call.
+    fn relisted(peer: &Peer) -> Option<Vec<String>> {
+        let super::super::Transport::Stdio { relisted, .. } = &peer.transport else {
+            unreachable!();
+        };
+        super::super::lock(relisted)
+            .as_ref()
+            .map(|tools| tools.iter().map(|tool| tool.name.clone()).collect())
     }
 
     /// fixtures/protocols/mcp-stdio-list-changed-print.json: the notification after the call's
@@ -935,7 +970,7 @@ mod tests {
             .to_vec();
             if declared {
                 expected.push("tools/list".into());
-                wait_for_peer(|| methods(&scratch).len() == expected.len());
+                wait_for_peer(|| relisted(&peer).is_some());
             } else {
                 thread::sleep(Duration::from_millis(300));
             }
@@ -950,6 +985,56 @@ mod tests {
                 declared.then(|| vec!["echo".into(), "late".into()])
             );
         }
+    }
+
+    /// 10,000 notifications while a listing after a change runs lead to one more listing, not
+    /// one each: the flag holds at most one, and nothing grows with them.
+    #[test]
+    fn a_flood_of_list_changes_gets_at_most_one_more_listing() {
+        let scratch = Scratch::new("mcp-list-flood");
+        let (mut peer, _) = Peer::connect(&server("list-changed:flood"), &scratch.0, None).unwrap();
+        peer.call_tool("echo", json!({"text":"one"}), "t1").unwrap();
+        // The third list names `later`: once it is stored, every notification has been read.
+        wait_for_peer(|| relisted(&peer).is_some_and(|names| names.len() == 3));
+        peer.call_tool("echo", json!({"text":"two"}), "t2").unwrap();
+        assert_eq!(
+            methods(&scratch)[4..],
+            ["tools/call", "tools/list", "tools/list", "tools/call"]
+        );
+    }
+
+    /// A server that never answers the listing after its change: the listing gives the pipe up
+    /// for the next call, which is answered at once, and runs again after it. At the end the
+    /// server's input is closed at once and it ends on its own, as with no listing outstanding.
+    #[test]
+    fn an_unanswered_listing_holds_neither_a_call_nor_the_end() {
+        let scratch = Scratch::new("mcp-list-silent");
+        let (mut peer, _) =
+            Peer::connect(&server("list-changed:silent"), &scratch.0, None).unwrap();
+        peer.call_tool("echo", json!({"text":"one"}), "t1").unwrap();
+        wait_for_peer(|| methods(&scratch).len() == 6);
+        let start = Instant::now();
+        let answer = peer.call_tool("echo", json!({"text":"two"}), "t2").unwrap();
+        let call = start.elapsed();
+        assert_eq!(answer.content, [json!({"type":"text","text":"ECHO:one"})]);
+        assert!(peer.relisted.is_none());
+        wait_for_peer(|| methods(&scratch).len() == 8);
+        let start = Instant::now();
+        drop(peer);
+        let end = start.elapsed();
+        eprintln!("stdio: next call {call:?}, end {end:?}");
+        assert!(call < Duration::from_secs(2), "{call:?}");
+        assert!(end < Duration::from_secs(2), "{end:?}");
+        assert_eq!(
+            methods(&scratch)[4..],
+            [
+                "tools/call",
+                "tools/list",
+                "tools/call",
+                "tools/list",
+                "eof"
+            ]
+        );
     }
 
     #[test]

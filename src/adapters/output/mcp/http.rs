@@ -13,7 +13,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
 use super::{
-    lock, CallResult, Connection, Error, Exchange, Peer, Protocol, Relisted, Tool, Transport,
+    lock, CallResult, Connection, Error, Exchange, Mark, Peer, Protocol, Relisted, Tool, Transport,
     BODY_LIMIT, START_LIMIT,
 };
 use crate::adapters::output::http::{Endpoint, PageClock, Persistent};
@@ -170,8 +170,12 @@ pub(super) struct Session {
     failed: bool,
     /// Whether initialize answered capabilities.tools.listChanged true.
     list_changed: bool,
-    /// The next request ID, which the stream's listing shares.
+    /// Start-up has listed the tools; it lasts across sessions.
+    listed: bool,
+    /// The session's next request ID, which every request of it takes, its stream's listing too.
     ids: Arc<AtomicU64>,
+    /// The tools the session's stream listed again. Each session has its own, so that a list of
+    /// an ended session is never taken up.
     relisted: Relisted,
     cancel: Cancel,
 }
@@ -184,19 +188,23 @@ enum Stream {
     Read(Watch),
 }
 
-/// The thread that reads a GET stream. Dropping it ends the thread, which closes the stream
-/// before print mode ends (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
-/// cases[1].expect.peer: at exit no DELETE, conn 1 reaches end of stream).
+/// The threads that read a GET stream and list the tools again. Dropping it ends both: the
+/// reader is joined, which closes the stream before print mode ends
+/// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1].expect.peer: at
+/// exit no DELETE, conn 1 reaches end of stream); a listing is left to give up on its own, so
+/// that nothing waits for it.
 struct Watch {
+    mark: Arc<Mark>,
     cancel: Cancel,
-    thread: Option<thread::JoinHandle<()>>,
+    reader: Option<thread::JoinHandle<()>>,
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
+        self.mark.update(|state| state.closed = true);
         // Each read and each listing gives up within a poll of the cancel (100 ms).
         self.cancel.cancel();
-        if let Some(thread) = self.thread.take() {
+        if let Some(thread) = self.reader.take() {
             let _ = thread.join();
         }
     }
@@ -231,6 +239,7 @@ fn session_for(name: String, config: Config) -> Result<Session, Error> {
         relist: false,
         failed: false,
         list_changed: false,
+        listed: false,
         ids: Arc::default(),
         relisted: Relisted::default(),
         cancel: Cancel::default(),
@@ -257,6 +266,7 @@ pub(super) fn connect(
         }
         Err(error) => return Err(protocol.io.mask(error)),
     };
+    protocol.io.listed();
     Ok((
         Peer {
             info,
@@ -685,18 +695,22 @@ impl Session {
                 .as_str()
                 .map(str::to_owned);
             self.list_changed = answer["result"]["capabilities"]["tools"]["listChanged"] == true;
+            // The session's requests take the IDs after its initialize's.
+            let id = request["id"].as_u64().unwrap_or_default();
+            self.ids.store(id + 1, Ordering::SeqCst);
         }
         Ok(answer)
     }
 
-    /// Reads the GET stream of a server that declared tools.listChanged true. At each
-    /// notifications/tools/list_changed it lists the tools again at once, on a connection of its
-    /// own with the headers of the first tools/list and the next request ID, even while a call
-    /// waits for its answer (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
-    /// cases[1].expect.peer and cases[2]; expected.rule). Each notification gets its own listing;
-    /// several in a row are not recorded. A failed listing keeps the tools Ryuzi has (the
-    /// comparator's code keeps them too, by static reading; not measured). A stream the server
-    /// ends is not opened again, which is not recorded either.
+    /// Reads the GET stream of a server that declared tools.listChanged true. After its
+    /// notifications/tools/list_changed a second thread lists the tools again at once, on a
+    /// connection of its own with the headers of the first tools/list and the session's next
+    /// request ID, even while a call waits for its answer
+    /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1].expect.peer
+    /// and cases[2]; expected.rule). Notifications are coalesced in the [`Mark`]; several in a
+    /// row are not recorded. A failed listing keeps the tools Ryuzi has (the comparator's code
+    /// keeps them too, by static reading; not measured). A stream the server ends is not opened
+    /// again, which is not recorded either.
     fn watch(&self, mut connection: Persistent, length: Option<u64>, chunked: bool) -> Stream {
         let Ok(mut lister) = session_for(self.name.clone(), self.config.clone()) else {
             return Stream::Held(connection);
@@ -707,29 +721,49 @@ impl Session {
         lister.id.clone_from(&self.id);
         lister.ids = self.ids.clone();
         lister.cancel = cancel.clone();
+        let mark = Arc::new(Mark::default());
+        mark.update(|state| state.listed = self.listed);
         let relisted = self.relisted.clone();
-        connection.hold(PageClock::new(Instant::now() + HELD, HELD, cancel.clone()));
-        let thread = thread::Builder::new().spawn(move || {
+        let listing = mark.clone();
+        // Without the thread, nothing reacts.
+        let _ = thread::Builder::new().spawn(move || {
             let mut protocol = Protocol {
                 io: lister,
                 next_id: 0,
                 meta: None,
             };
+            while listing.next() {
+                if let Ok(tools) = protocol.list_tools(Instant::now() + START_LIMIT) {
+                    *lock(&relisted) = Some(tools);
+                }
+            }
+        });
+        let noted = mark.clone();
+        connection.hold(PageClock::new(Instant::now() + HELD, HELD, cancel.clone()));
+        // An event is bounded as an answer is ([`events`]).
+        let reader = thread::Builder::new().spawn(move || {
             let _ = connection.read_stream(length, chunked, |reader| {
                 events(reader, |data| {
                     if list_changed(data) {
-                        if let Ok(tools) = protocol.list_tools(Instant::now() + START_LIMIT) {
-                            *lock(&relisted) = Some(tools);
-                        }
+                        noted.note();
                     }
                     None::<()>
                 })
             });
         });
         Stream::Read(Watch {
+            mark,
             cancel,
-            thread: thread.ok(),
+            reader: reader.ok(),
         })
+    }
+
+    /// Start-up has listed the tools: from now on a list change lists them again.
+    fn listed(&mut self) {
+        self.listed = true;
+        if let Some(Stream::Read(watch)) = &self.stream {
+            watch.mark.update(|state| state.listed = true);
+        }
     }
 
     pub(super) fn take_relisted(&mut self) -> Option<Vec<Tool>> {
@@ -741,8 +775,10 @@ impl Session {
         self.post = None;
         self.version = None;
         self.id = None;
-        // A new session numbers its requests from its own initialize.
+        // A new session numbers its requests from its own initialize, and a list the ended one
+        // stored, or stores late into the slot it was given, is never taken up.
         self.ids = Arc::default();
+        self.relisted = Relisted::default();
     }
 }
 
@@ -793,7 +829,8 @@ fn events<T>(reader: impl Read, mut dispatch: impl FnMut(&[u8]) -> Option<T>) ->
             continue;
         }
         if !matches!(byte, b'\r' | b'\n') {
-            if line.len() + data.len() >= 16 * 1024 * 1024 {
+            // The bound of an answer's body, for a held stream's event too.
+            if (line.len() + data.len()) as u64 >= BODY_LIMIT {
                 return Err(Fault::Malformed);
             }
             line.push(byte);
@@ -834,18 +871,13 @@ fn events<T>(reader: impl Read, mut dispatch: impl FnMut(&[u8]) -> Option<T>) ->
 }
 
 impl Exchange for Session {
-    // The stream's listing takes IDs from the same sequence while a call waits
+    // One counter for a session: the stream's listing takes IDs from it while a call waits
     // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1]: tools/list
     // id 3 during tools/call id 2).
     fn allocate(&mut self, next: &mut u64) -> u64 {
-        let shared = self
-            .ids
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |shared| {
-                Some(shared.max(*next) + 1)
-            })
-            .unwrap_or_else(|shared| shared);
-        *next = shared.max(*next) + 1;
-        *next - 1
+        let id = self.ids.fetch_add(1, Ordering::SeqCst);
+        *next = id + 1;
+        id
     }
 
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
@@ -1014,6 +1046,7 @@ mod tests {
             relist: false,
             failed: false,
             list_changed: false,
+            listed: false,
             ids: Arc::default(),
             relisted: Relisted::default(),
             cancel: Cancel::default(),
@@ -1752,5 +1785,317 @@ mod tests {
                 .unwrap();
             assert!(request.contains("\r\nmcp-name: =?base64?"));
         }
+    }
+
+    /// An event of unbounded length stops at the bound of an answer's body.
+    #[test]
+    fn an_endless_event_stops_at_the_answer_bound() {
+        struct Endless(u64);
+        impl Read for Endless {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                buf.fill(b'a');
+                self.0 += buf.len() as u64;
+                Ok(buf.len())
+            }
+        }
+        let mut endless = Endless(0);
+        assert_eq!(events(&mut endless, |_| Some(())), Err(Fault::Malformed));
+        assert!(endless.0 <= BODY_LIMIT + 64 * 1024, "{}", endless.0);
+    }
+
+    const LIST_CHANGED: &str = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
+
+    /// What the list-change server answers to one POSTed message.
+    enum Reply {
+        /// The answer, with the session ID it gives.
+        Json(Value, Option<String>),
+        Accepted,
+        /// The recorded "Session not found".
+        NotFound,
+        /// No answer while the client keeps the connection.
+        Hold,
+    }
+
+    type Answer = dyn Fn(&Value, Option<&str>) -> Reply + Send + Sync;
+
+    /// A loopback MCP server with one thread per connection: `answer` answers each POST from its
+    /// message and mcp-session-id, and each GET opens a stream that stays until the client ends
+    /// it, with a notification at once when `greeting`.
+    struct Streams {
+        url: String,
+        posts: Arc<std::sync::Mutex<Vec<Value>>>,
+        streams: Arc<std::sync::Mutex<Vec<TcpStream>>>,
+    }
+
+    impl Streams {
+        fn start(greeting: bool, answer: Box<Answer>) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+            let server = Self {
+                url,
+                posts: Arc::default(),
+                streams: Arc::default(),
+            };
+            let (posts, streams) = (server.posts.clone(), server.streams.clone());
+            let answer: Arc<Answer> = answer.into();
+            thread::spawn(move || {
+                for socket in listener.incoming().map_while(Result::ok) {
+                    let (posts, streams, answer) = (posts.clone(), streams.clone(), answer.clone());
+                    thread::spawn(move || serve(socket, greeting, &posts, &streams, &*answer));
+                }
+            });
+            server
+        }
+
+        fn peer(&self) -> (Peer, Vec<Tool>) {
+            let entry = json!({"type":"http","url":self.url});
+            let EntryConfig::Http(config) = Config::parse("peer", &entry).unwrap() else {
+                unreachable!()
+            };
+            connect("peer".into(), config, &mut BTreeMap::new()).unwrap()
+        }
+
+        /// Writes `count` notifications to every open stream at once.
+        fn notify(&self, count: usize) {
+            let events = format!("data: {LIST_CHANGED}\n\n").repeat(count);
+            for stream in lock(&self.streams).iter_mut() {
+                stream.write_all(events.as_bytes()).unwrap();
+            }
+        }
+
+        /// The IDs of the tools/list requests.
+        fn lists(&self) -> Vec<Value> {
+            lock(&self.posts)
+                .iter()
+                .filter(|message| message["method"] == "tools/list")
+                .map(|message| message["id"].clone())
+                .collect()
+        }
+    }
+
+    fn serve(
+        socket: TcpStream,
+        greeting: bool,
+        posts: &std::sync::Mutex<Vec<Value>>,
+        streams: &std::sync::Mutex<Vec<TcpStream>>,
+        answer: &Answer,
+    ) {
+        socket
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        let mut writer = socket.try_clone().unwrap();
+        let mut reader = BufReader::new(socket);
+        loop {
+            let mut head = String::new();
+            while !head.ends_with("\r\n\r\n") {
+                if reader.read_line(&mut head).unwrap_or(0) == 0 {
+                    return;
+                }
+            }
+            if head.starts_with("GET ") {
+                // Listed before the client can read the head, and written whole before another
+                // write to the stream.
+                let mut streams = lock(streams);
+                let mut open =
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n".to_owned();
+                if greeting {
+                    open.push_str(&format!("data: {LIST_CHANGED}\n\n"));
+                }
+                writer.write_all(open.as_bytes()).unwrap();
+                streams.push(writer);
+                drop(streams);
+                let _ = reader.read(&mut [0]);
+                return;
+            }
+            let header = |name: &str| {
+                head.lines().find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    key.eq_ignore_ascii_case(name)
+                        .then(|| value.trim().to_owned())
+                })
+            };
+            let mut body = vec![0; header("content-length").unwrap().parse().unwrap()];
+            reader.read_exact(&mut body).unwrap();
+            let message: Value = serde_json::from_slice(&body).unwrap();
+            lock(posts).push(message.clone());
+            let (status, extra, body) = match answer(&message, header("mcp-session-id").as_deref())
+            {
+                Reply::Json(answer, session) => (
+                    "200 OK",
+                    session.map_or(String::new(), |id| format!("Mcp-Session-Id: {id}\r\n")),
+                    answer.to_string(),
+                ),
+                Reply::Accepted => ("202 Accepted", String::new(), String::new()),
+                Reply::NotFound => (
+                    "404 Not Found",
+                    String::new(),
+                    r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"Session not found"}}"#.into(),
+                ),
+                Reply::Hold => {
+                    while reader.read(&mut [0]).is_ok_and(|read| read > 0) {}
+                    return;
+                }
+            };
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\n\r\n",
+                body.len()
+            );
+            writer
+                .write_all(format!("{head}{body}").as_bytes())
+                .unwrap();
+        }
+    }
+
+    /// The answers of a legacy server with a session `session` that declares listChanged true,
+    /// lists `names` and answers a call; None for other methods.
+    fn standard(message: &Value, session: &str, names: &[&str]) -> Option<Reply> {
+        let id = &message["id"];
+        let result = |result: Value| json!({"jsonrpc":"2.0","id":id,"result":result});
+        Some(match message["method"].as_str().unwrap() {
+            "server/discover" | "notifications/initialized" => Reply::Accepted,
+            "initialize" => Reply::Json(
+                result(json!({"protocolVersion":"2025-11-25",
+                    "capabilities":{"tools":{"listChanged":true}},
+                    "serverInfo":{"name":"peer","version":"1"}})),
+                Some(session.into()),
+            ),
+            "tools/list" => {
+                let tools: Vec<_> = names
+                    .iter()
+                    .map(|name| json!({"name":name,"inputSchema":{}}))
+                    .collect();
+                Reply::Json(result(json!({ "tools": tools })), None)
+            }
+            "tools/call" => Reply::Json(
+                result(json!({"content":[{"type":"text","text":"ok"}]})),
+                None,
+            ),
+            _ => return None,
+        })
+    }
+
+    fn wait(mut condition: impl FnMut() -> bool) {
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !condition() {
+            assert!(Instant::now() < limit, "the expected state was not reached");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn protocol(peer: &Peer) -> &Protocol<Session> {
+        let Transport::Http(protocol) = &peer.transport else {
+            unreachable!()
+        };
+        protocol
+    }
+
+    fn relisted_names(peer: &Peer) -> Option<Vec<String>> {
+        lock(&protocol(peer).io.relisted)
+            .as_ref()
+            .map(|tools| tools.iter().map(|tool| tool.name.clone()).collect())
+    }
+
+    /// A notification right after the initialize answer, on the GET stream as soon as it opens,
+    /// and a later one get one listing after the start-up list, which takes the session's next
+    /// ID, never initialize's 0 again. The server never answers that listing, which delays
+    /// neither the next call nor the end.
+    #[test]
+    fn a_listing_after_a_change_takes_the_session_s_next_id() {
+        let server = Streams::start(
+            true,
+            Box::new(|message, _| match message["method"].as_str() {
+                Some("tools/list") if message["id"] != 1 => Reply::Hold,
+                _ => standard(message, "s1", &["echo"]).unwrap(),
+            }),
+        );
+        let (mut peer, tools) = server.peer();
+        assert_eq!(tools.len(), 1);
+        server.notify(1);
+        wait(|| server.lists().len() == 2);
+        let start = Instant::now();
+        let answer = peer.call_tool("echo", json!({}), "t").unwrap();
+        let call = start.elapsed();
+        assert_eq!(answer.content, [json!({"type":"text","text":"ok"})]);
+        let start = Instant::now();
+        drop(peer);
+        let end = start.elapsed();
+        eprintln!("http: next call {call:?}, end {end:?}");
+        assert_eq!(server.lists(), [json!(1), json!(2)]);
+        let posts = lock(&server.posts);
+        assert_eq!(posts.last().unwrap()["id"], 3);
+        assert!(call < Duration::from_secs(2), "{call:?}");
+        assert!(end < Duration::from_secs(2), "{end:?}");
+    }
+
+    /// 10,000 notifications while a listing after a change runs lead to one more listing, not
+    /// one each. The server holds the first listing until Ryuzi has read them all and the stream
+    /// ended.
+    #[test]
+    fn a_flood_of_list_changes_gets_at_most_one_more_listing() {
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let released = release.clone();
+        let server = Streams::start(
+            false,
+            Box::new(move |message, _| {
+                let names: &[&str] = match message["id"].as_u64() {
+                    Some(1) => &["echo"],
+                    Some(2) => {
+                        while !released.load(Ordering::SeqCst) {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        &["echo", "late"]
+                    }
+                    _ => &["echo", "late", "later"],
+                };
+                standard(message, "s1", names).unwrap()
+            }),
+        );
+        let (peer, _) = server.peer();
+        server.notify(1);
+        wait(|| server.lists().len() == 2);
+        server.notify(10_000);
+        for stream in lock(&server.streams).iter() {
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+        }
+        wait(|| match &protocol(&peer).io.stream {
+            Some(Stream::Read(watch)) => watch.reader.as_ref().unwrap().is_finished(),
+            _ => panic!("no stream is read"),
+        });
+        release.store(true, Ordering::SeqCst);
+        wait(|| relisted_names(&peer).is_some_and(|names| names.len() == 3));
+        assert_eq!(server.lists(), [json!(1), json!(2), json!(3)]);
+    }
+
+    /// A list the stream of a session stored is dropped with the session: after the call's
+    /// "Session not found" Ryuzi connects again, repeats the call and takes no list up.
+    #[test]
+    fn a_list_from_an_ended_session_is_dropped() {
+        let sessions = std::sync::atomic::AtomicU64::new(0);
+        let server = Streams::start(
+            false,
+            Box::new(move |message, session| match message["method"].as_str() {
+                Some("initialize") => {
+                    let n = sessions.fetch_add(1, Ordering::SeqCst) + 1;
+                    standard(message, &format!("s{n}"), &[]).unwrap()
+                }
+                Some("tools/call") if session == Some("s1") => Reply::NotFound,
+                Some("tools/list") if message["id"] == 1 => {
+                    standard(message, "", &["echo"]).unwrap()
+                }
+                _ => standard(message, "", &["echo", "late"]).unwrap(),
+            }),
+        );
+        let (mut peer, _) = server.peer();
+        server.notify(1);
+        wait(|| relisted_names(&peer).is_some());
+        let answer = peer.call_tool("echo", json!({}), "t").unwrap();
+        assert_eq!(answer.reconnected_server.as_deref(), Some("peer"));
+        assert!(peer.relisted.is_none());
+        assert!(relisted_names(&peer).is_none());
+        let calls = lock(&server.posts)
+            .iter()
+            .filter(|message| message["method"] == "tools/call")
+            .count();
+        assert_eq!(calls, 2);
     }
 }

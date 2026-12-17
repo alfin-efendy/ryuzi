@@ -70,7 +70,10 @@ impl Server {
     }
 }
 
-// ToolSpec borrows static strings. A server's tool is interned once, when it is first offered.
+// ToolSpec borrows static strings. A server's tool is interned once, when it is first offered,
+// and never again: the adapter never admits a held name twice. With its cap of 10,000 tools per
+// server over a Session (both Ryuzi's bounds, not recorded), at most 10,000 definitions leak per
+// server for the life of the process, each from one answer of at most 16 MiB.
 fn spec(server: &Server, tool: &Tool) -> ToolSpec {
     ToolSpec {
         name: server.full_name(tool).leak(),
@@ -123,9 +126,9 @@ impl<E: Effects> Actions<E> {
         self.mcp = Some(Box::new(client));
     }
 
-    /// Interns the tools a list change added, and returns the announcement of those the Model
-    /// can find with ToolSearch.
-    fn add_mcp_tools(&mut self, added: &[String]) -> Option<String> {
+    /// Interns the tools a list change added, and returns the announcement of those `model`, the
+    /// Model of the running Turn, can find with ToolSearch.
+    fn add_mcp_tools(&mut self, added: &[String], model: &str) -> Option<String> {
         let specs = self
             .servers()
             .iter()
@@ -137,7 +140,7 @@ impl<E: Effects> Actions<E> {
                     .map(|tool| spec(server, tool))
             })
             .collect();
-        self.judged().add_mcp_tools(specs)
+        self.judged().add_mcp_tools(specs, model)
     }
 
     pub fn servers(&self) -> &[Server] {
@@ -168,6 +171,7 @@ impl<E: Effects> Actions<E> {
         &mut self,
         call: &ToolUse,
         grant: Grant,
+        model: &str,
         announcements: &mut Vec<Message>,
     ) -> (ToolResult, Report) {
         let reply = self.call_mcp(call);
@@ -176,7 +180,7 @@ impl<E: Effects> Actions<E> {
         let added = self.mcp.as_mut().map(|mcp| mcp.take_added());
         if let Some(announcement) = added
             .filter(|added| !added.is_empty())
-            .and_then(|added| self.add_mcp_tools(&added))
+            .and_then(|added| self.add_mcp_tools(&added, model))
         {
             announcements.push(Message::System(announcement));
         }

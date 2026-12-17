@@ -1058,6 +1058,8 @@ struct Setup {
     modified: Vec<(String, u64)>,
     home_is_root: bool,
     scripts_for_main_model: bool,
+    /// The mock streams an event only when it is ticked (`--manual-ticks`).
+    manual_ticks: bool,
 }
 
 /// The fixed probe time `{t0}` that modification times are set from.
@@ -1121,6 +1123,9 @@ impl ToolRun {
         let mut mock_args = vec![];
         if setup.scripts_for_main_model {
             mock_args.extend(["--target-model".to_owned(), MODEL.to_owned()]);
+        }
+        if setup.manual_ticks {
+            mock_args.push("--manual-ticks".to_owned());
         }
         for (index, script) in scripts(&dirs.workspace).iter().enumerate() {
             let file = dirs.harness().join(format!("queue-{}.sse", index + 1));

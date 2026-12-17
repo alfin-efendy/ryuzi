@@ -56,6 +56,19 @@ fn launch_with_notices(
     scripts: &[String],
     trusted: bool,
 ) -> ToolRun {
+    let setup = Setup {
+        trusted,
+        ..Setup::default()
+    };
+    launch_with(servers, options, scripts, &setup)
+}
+
+fn launch_with(
+    servers: impl Fn(&Path) -> Value,
+    options: &[&str],
+    scripts: &[String],
+    setup: &Setup,
+) -> ToolRun {
     let run = ToolRun::new_with_argv(
         |root| {
             let path = root.join("config.json");
@@ -74,10 +87,7 @@ fn launch_with_notices(
             .map(str::to_owned)
             .collect()
         },
-        &Setup {
-            trusted,
-            ..Setup::default()
-        },
+        setup,
         |_| scripts.to_vec(),
     );
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
@@ -656,10 +666,30 @@ fn probe_tools(changed: bool) -> Vec<Value> {
     tools
 }
 
+/// Releases `n` events of the mock provider's held replies (`--manual-ticks`); the peer finds the
+/// mock at the ANTHROPIC_BASE_URL it inherits from Ryuzi.
+fn tick(n: usize) {
+    use std::io::Read;
+    let base = std::env::var("ANTHROPIC_BASE_URL").unwrap();
+    let mut control = std::net::TcpStream::connect(base.strip_prefix("http://").unwrap()).unwrap();
+    write!(
+        control,
+        "POST /__mock/tick?n={n} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\
+         Connection: close\r\n\r\n"
+    )
+    .unwrap();
+    control.read_to_end(&mut Vec::new()).unwrap();
+}
+
+/// The six events of each queued reply (`tool_use_script`, `text_script`).
+const REPLY_EVENTS: usize = 6;
+
 /// The stdio peer of fixtures/protocols/mcp-stdio-list-changed-print.json, served by this test
 /// executable when Ryuzi starts it with LIST_CHANGED_LOG naming the file of the lines it
 /// receives: after answering tools/call it says its tool list changed, as recorded, and lists
-/// `late` from then on. Run as an ordinary test, it does nothing.
+/// `late` from then on. It releases the mock's first reply at initialize and its second only
+/// when the listing after the change has reached it, so that Ryuzi cannot end before.
+/// Run as an ordinary test, it does nothing.
 #[test]
 fn list_changed_peer() {
     let Some(log) = std::env::var_os("LIST_CHANGED_LOG") else {
@@ -702,6 +732,11 @@ fn list_changed_peer() {
             writeln!(out, "{reply}").unwrap();
             out.flush().unwrap();
         }
+        match request["method"].as_str() {
+            Some("initialize") => tick(REPLY_EVENTS),
+            Some("tools/list") if lists > 1 => tick(REPLY_EVENTS),
+            _ => {}
+        }
     }
 }
 
@@ -728,7 +763,13 @@ fn list_changed_over_stdio() {
     );
     let scripts = &fixture["provider"]["scripts"];
     let text = |value: &Value| value.as_str().unwrap().to_owned();
-    let run = launch(
+    // The peer releases the second reply only once the listing after the change reached it.
+    let setup = Setup {
+        trusted: true,
+        manual_ticks: true,
+        ..Setup::default()
+    };
+    let run = launch_with(
         |root| {
             json!({"probe":{"command":std::env::current_exe().unwrap(),
                 "args":["--exact","mcp::list_changed_peer","--nocapture","--quiet"],
@@ -744,8 +785,9 @@ fn list_changed_over_stdio() {
             ),
             common::mock::text_script(&text(&scripts[1]["messageId"]), &text(&scripts[1]["text"])),
         ],
-        true,
+        &setup,
     );
+    assert_eq!(run.stderr(), "");
     assert_eq!(json!(run.requests.len()), expected["providerRequests"]);
     let (first, second) = (body(&run, 0), body(&run, 1));
     let listing = |body: &Value| {

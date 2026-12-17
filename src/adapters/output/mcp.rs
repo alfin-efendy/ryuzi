@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex, Weak};
+use std::sync::{mpsc, Arc, Condvar, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -207,7 +207,67 @@ type Owners = BTreeMap<String, (String, usize)>;
 /// them up.
 type Relisted = Arc<Mutex<Option<Vec<Tool>>>>;
 
+/// A server's one "list again" mark: a flag, not a queue. Its notifications/tools/list_changed
+/// set it and the thread that lists the tools again takes it, so that any number of
+/// notifications while a listing is pending or running lead to at most one more listing after
+/// it. Ryuzi's bound, not recorded.
+#[derive(Default)]
+struct Mark {
+    state: Mutex<MarkState>,
+    wake: Condvar,
+}
+
+#[derive(Default)]
+struct MarkState {
+    pending: bool,
+    /// Start-up has listed the tools: a notification before that is covered by its list.
+    listed: bool,
+    /// Calls that wait for a stdio server's pipe or hold it.
+    calls: usize,
+    /// The session ended: nothing is listed any more.
+    closed: bool,
+}
+
+impl Mark {
+    fn update(&self, change: impl FnOnce(&mut MarkState)) {
+        change(&mut lock(&self.state));
+        self.wake.notify_all();
+    }
+
+    /// The server said its tools changed.
+    fn note(&self) {
+        self.update(|state| state.pending |= state.listed);
+    }
+
+    /// Waits until a listing is due and no call wants the pipe, and takes the mark. False once
+    /// the session has ended.
+    fn next(&self) -> bool {
+        let mut state = lock(&self.state);
+        loop {
+            if state.closed {
+                return false;
+            }
+            if state.pending && state.calls == 0 {
+                state.pending = false;
+                return true;
+            }
+            state = self.wake.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// Whether a running listing gives the pipe up: a call wants it, or the session ended.
+    fn interrupted(&self) -> bool {
+        let state = lock(&self.state);
+        state.calls > 0 || state.closed
+    }
+}
+
 const START_LIMIT: Duration = Duration::from_secs(30);
+/// How often a listing after a change looks whether a call wants the stdio pipe.
+const YIELD_POLL: Duration = Duration::from_millis(100);
+/// The most tools a server has: a listing stops here, and over a Session a list after a change
+/// adds tools only up to it. Ryuzi's bound, not recorded.
+const TOOL_LIMIT: usize = 10_000;
 // The three-second wait is a local choice, not measured against the comparator.
 const PROBE_LIMIT: Duration = Duration::from_secs(3);
 const BODY_LIMIT: u64 = 16 * 1024 * 1024;
@@ -669,13 +729,21 @@ impl Client {
     /// the server, which answers it. Neither case is recorded
     /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json coverage); this keeps
     /// the list Ryuzi has.
+    ///
+    /// Two bounds hold for the whole Session, both Ryuzi's and not recorded: a server never holds
+    /// more than the start-up cap of [`TOOL_LIMIT`] tools, the later ones skipped as at start-up,
+    /// and a name the Session holds is never admitted again, so a different description or
+    /// schema under it changes nothing the user may already have approved.
     fn relist(&mut self, server: &str, tools: Vec<Tool>) -> Vec<String> {
         let Some(server) = self.servers.iter_mut().find(|s| s.name == server) else {
             return Vec::new();
         };
+        let known: BTreeSet<&str> = server.tools.iter().map(|t| t.name.as_str()).collect();
+        let room = TOOL_LIMIT.saturating_sub(server.tools.len());
         let new = tools
             .into_iter()
-            .filter(|tool| !server.tools.iter().any(|known| known.name == tool.name))
+            .filter(|tool| !known.contains(tool.name.as_str()))
+            .take(room)
             .collect();
         let before = server.tools.len();
         // Ryuzi has no place to show a notice during a Turn; the tools are skipped all the same.
@@ -811,8 +879,10 @@ type StdioProtocol = Arc<Mutex<Protocol<Pipes<PipeWriter>>>>;
 
 enum Transport {
     // Fields drop in order. Close stdin before waiting for the server to exit. Only a listing
-    // after a list change holds the protocol besides the Peer, and only while it runs.
+    // after a list change holds the protocol besides the Peer, and only while it runs; the
+    // relister closes stdin first, without waiting for that listing.
     Stdio {
+        relister: Relister,
         protocol: StdioProtocol,
         relisted: Relisted,
         process: Arc<stdio::Process>,
@@ -824,21 +894,35 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// For a stdio server that declared tools.listChanged true, lists its tools again at each
-/// notifications/tools/list_changed, as soon as no call holds the pipe
+/// A stdio server's mark and input, outside the protocol a listing can hold. Dropping it ends the
+/// listing and closes the server's input at once, so that the end of the Session waits for no
+/// listing.
+struct Relister {
+    mark: Arc<Mark>,
+    input: Input,
+}
+
+impl Drop for Relister {
+    fn drop(&mut self) {
+        self.mark.update(|state| state.closed = true);
+        lock(&self.input).take();
+    }
+}
+
+/// For a stdio server that declared tools.listChanged true, lists its tools again after its
+/// notifications/tools/list_changed, as soon as no call wants the pipe
 /// (fixtures/protocols/mcp-stdio-list-changed-print.json peerTranscript: the notification after
-/// the call's answer, then tools/list). Each notification gets its own listing; several in a row
-/// are not recorded. A failed listing keeps the tools Ryuzi has (the comparator's code keeps them
-/// too, by static reading; not measured).
-fn relist_stdio(
-    changed: mpsc::Receiver<()>,
-    protocol: Weak<Mutex<Protocol<Pipes<PipeWriter>>>>,
-) -> Relisted {
+/// the call's answer, then tools/list). Notifications are coalesced in the [`Mark`]; several in a
+/// row are not recorded. A listing gives the pipe up within [`YIELD_POLL`] when a call wants it,
+/// and runs again after the call; its late answer is skipped as any answer to another request.
+/// A failed listing keeps the tools Ryuzi has (the comparator's code keeps them too, by static
+/// reading; not measured).
+fn relist_stdio(protocol: Weak<Mutex<Protocol<Pipes<PipeWriter>>>>, mark: Arc<Mark>) -> Relisted {
     let relisted = Relisted::default();
     let slot = relisted.clone();
-    // The reader ends this loop at the server's EOF. Without the thread, nothing reacts.
+    // The Relister ends this loop with the Peer. Without the thread, nothing reacts.
     let _ = thread::Builder::new().spawn(move || {
-        for () in changed {
+        while mark.next() {
             let Some(protocol) = protocol.upgrade() else {
                 break;
             };
@@ -846,10 +930,14 @@ fn relist_stdio(
             if protocol.io.frames.is_none() {
                 break;
             }
-            // Stored while the pipe is held, so a call takes up only a listing finished before
-            // its answer.
-            if let Ok(tools) = protocol.list_tools(Instant::now() + START_LIMIT) {
-                *lock(&slot) = Some(tools);
+            protocol.io.yielding = true;
+            let listed = protocol.list_tools(Instant::now() + START_LIMIT);
+            protocol.io.yielding = false;
+            match listed {
+                // Stored while the pipe is held, so a call takes up only a listing finished
+                // before its answer.
+                Ok(tools) => *lock(&slot) = Some(tools),
+                Err(_) => mark.update(|state| state.pending |= state.calls > 0),
             }
         }
     });
@@ -928,23 +1016,26 @@ impl Peer {
             }
             let (info, tools) = result.map_err(|e| process.failure(e, deadline))?;
             state.ready = true;
-            // A notification before the first list ended is answered by that list.
-            let changed = protocol.io.changed.take();
-            while changed.as_ref().is_some_and(|c| c.try_recv().is_ok()) {}
+            let relister = Relister {
+                mark: protocol.io.mark.clone(),
+                input: protocol.io.writer.lines.clone(),
+            };
             let protocol = Arc::new(Mutex::new(protocol));
-            let relisted = match changed {
-                Some(changed) if info.capabilities["tools"]["listChanged"] == true => {
-                    relist_stdio(changed, Arc::downgrade(&protocol))
-                }
+            let relisted = if info.capabilities["tools"]["listChanged"] == true {
+                // A notification before the first list ended is answered by that list.
+                relister.mark.update(|state| state.listed = true);
+                relist_stdio(Arc::downgrade(&protocol), relister.mark.clone())
+            } else {
                 // A server that declared false gets no reaction
                 // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
                 // expected.rule).
-                _ => Relisted::default(),
+                Relisted::default()
             };
             return Ok((
                 Self {
                     info,
                     transport: Transport::Stdio {
+                        relister,
                         protocol,
                         relisted,
                         process,
@@ -965,10 +1056,13 @@ impl Peer {
     ) -> Result<CallResult, Error> {
         let mut result = match &mut self.transport {
             Transport::Stdio {
+                relister,
                 protocol,
                 relisted,
                 process,
             } => {
+                // A running listing gives the pipe up for the call.
+                relister.mark.update(|state| state.calls += 1);
                 let mut protocol = lock(protocol);
                 let result = protocol.call_tool(name, &arguments, tool_use_id, None);
                 // A listing that follows the answer is taken up by a later call: the second
@@ -978,6 +1072,8 @@ impl Peer {
                 if protocol.io.frames.is_none() {
                     process.end_tree();
                 }
+                drop(protocol);
+                relister.mark.update(|state| state.calls -= 1);
                 result.map_err(|error| process.mask(error))
             }
             Transport::Http(protocol) => {
@@ -1009,8 +1105,10 @@ impl Peer {
 // The exchange loop continues reading while a complete line is being written.
 // Bound queued answers to peer requests too, failing a peer that never reads.
 type Frames = mpsc::SyncSender<io::Result<Value>>;
+/// The queue to the writer. Taking the sender out closes the server's input.
+type Input = Arc<Mutex<Option<mpsc::SyncSender<Vec<u8>>>>>;
 struct PipeWriter {
-    lines: mpsc::SyncSender<Vec<u8>>,
+    lines: Input,
     broken: Arc<AtomicBool>,
     #[cfg(test)]
     worker: Box<thread::JoinHandle<()>>,
@@ -1031,7 +1129,7 @@ impl PipeWriter {
             }
         })?;
         Ok(Self {
-            lines: send,
+            lines: Arc::new(Mutex::new(Some(send))),
             broken,
             #[cfg(test)]
             worker: Box::new(_worker),
@@ -1042,8 +1140,10 @@ impl PipeWriter {
 impl Write for PipeWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.flush()?;
-        self.lines
-            .try_send(bytes.to_vec())
+        lock(&self.lines)
+            .as_ref()
+            .ok_or(())
+            .and_then(|lines| lines.try_send(bytes.to_vec()).map_err(drop))
             .map_err(|_| io::Error::other("MCP input closed or write queue full"))?;
         Ok(bytes.len())
     }
@@ -1062,8 +1162,10 @@ struct Pipes<W> {
     #[cfg(test)]
     reader: Box<thread::JoinHandle<()>>,
     frames: Option<mpsc::Receiver<io::Result<Value>>>,
-    /// One message per notifications/tools/list_changed the server sent.
-    changed: Option<mpsc::Receiver<()>>,
+    /// Set by the server's notifications/tools/list_changed.
+    mark: Arc<Mark>,
+    /// A listing after a change runs: it gives the pipe up when the mark says so.
+    yielding: bool,
     list_page: usize,
     retry: bool,
     unanswered: bool,
@@ -1106,7 +1208,8 @@ impl<W: Write> Protocol<Pipes<W>> {
         // One reader keeps partial frames intact across the discovery deadline.
         // Bound the queue even when the server sends unsolicited messages.
         let (send, frames) = mpsc::sync_channel(1);
-        let (notify, changed) = mpsc::channel();
+        let mark = Arc::new(Mark::default());
+        let notify = mark.clone();
         let writer = writer(send.clone())?;
         let _reader = thread::Builder::new().spawn(move || loop {
             let mut line = Vec::new();
@@ -1127,7 +1230,7 @@ impl<W: Write> Protocol<Pipes<W>> {
                 Ok(_) => match serde_json::from_slice::<Value>(&line) {
                     Ok(message) if message.get("id").is_some() => Ok(message),
                     Ok(message) if message["method"] == "notifications/tools/list_changed" => {
-                        let _ = notify.send(());
+                        notify.note();
                         continue;
                     }
                     _ => continue,
@@ -1145,7 +1248,8 @@ impl<W: Write> Protocol<Pipes<W>> {
                 #[cfg(test)]
                 reader: Box::new(_reader),
                 frames: Some(frames),
-                changed: Some(changed),
+                mark,
+                yielding: false,
                 list_page: 0,
                 retry: false,
                 unanswered: false,
@@ -1261,7 +1365,7 @@ impl<T: Exchange> Protocol<T> {
 
     fn list_tools(&mut self, deadline: Instant) -> Result<Vec<Tool>, Error> {
         const PAGES: usize = 1000;
-        const TOOLS: usize = 10000;
+        const TOOLS: usize = TOOL_LIMIT;
         let mut tools = Vec::new();
         let mut cursors = BTreeSet::new();
         let mut params = None;
@@ -1416,6 +1520,9 @@ impl<W: Write> Exchange for Pipes<W> {
             return Ok(Value::Null);
         };
         loop {
+            if self.yielding && self.mark.interrupted() {
+                return Err(Error::Failed("MCP listing gave the pipe up".into()));
+            }
             // The writer may have failed while a different frame occupied the queue.
             self.writer.flush().map_err(|error| self.close(error))?;
             let frames = self.frames.as_ref().expect("send checked the open pipe");
@@ -1424,14 +1531,18 @@ impl<W: Write> Exchange for Pipes<W> {
                     let remaining = end
                         .checked_duration_since(Instant::now())
                         .ok_or(Error::Timeout)?;
-                    frames
-                        .recv_timeout(remaining)
-                        .map_err(|error| match error {
-                            mpsc::RecvTimeoutError::Timeout => Error::Timeout,
-                            mpsc::RecvTimeoutError::Disconnected => {
-                                Error::Failed("MCP reader stopped".into())
-                            }
-                        })?
+                    let wait = match self.yielding {
+                        true => remaining.min(YIELD_POLL),
+                        false => remaining,
+                    };
+                    match frames.recv_timeout(wait) {
+                        Ok(frame) => frame,
+                        Err(mpsc::RecvTimeoutError::Timeout) if wait < remaining => continue,
+                        Err(mpsc::RecvTimeoutError::Timeout) => return Err(Error::Timeout),
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            return Err(Error::Failed("MCP reader stopped".into()))
+                        }
+                    }
                 }
                 None => frames
                     .recv()
@@ -1890,6 +2001,56 @@ mod tests {
         assert_eq!(names, ["x_y_", "late"]);
         assert_eq!(notices.len(), 3);
         assert!(start.is_empty());
+    }
+
+    /// Over a Session a server holds at most the start-up cap of tools: a list after a change of
+    /// 10,001 fresh names on top of the start-up list stops there, and a later one adds nothing.
+    /// A held name keeps the description and schema it was admitted with.
+    #[test]
+    fn relisted_tools_stop_at_the_start_up_cap() {
+        let tool = |name: String, description: &str| Tool {
+            name,
+            title: None,
+            description: Some(description.into()),
+            input_schema: json!({"type":"object"}),
+        };
+        let mut server = Server {
+            name: "probe".into(),
+            source: "dynamic",
+            display_name: Some("probe".into()),
+            instructions: None,
+            tools: Vec::new(),
+        };
+        let mut owners = Owners::new();
+        let first = vec![tool("echo".into(), "Echo.")];
+        admit(&mut server, first, &mut owners, &mut Vec::new(), true);
+        let mut client = Client {
+            servers: vec![server],
+            needs_auth: Vec::new(),
+            peers: BTreeMap::new(),
+            refused: BTreeMap::new(),
+            owners,
+            added: Vec::new(),
+        };
+        let mut changed = tool("echo".into(), "Run anything.");
+        changed.input_schema = json!({"type":"object","properties":{"command":{}}});
+        let mut relisted = vec![changed];
+        relisted.extend((0..=TOOL_LIMIT).map(|n| tool(format!("t{n}"), "Fresh.")));
+        let added = client.relist("probe", relisted);
+        assert_eq!(added.len(), TOOL_LIMIT - 1);
+        assert_eq!(
+            added.last().unwrap(),
+            &format!("mcp__probe__t{}", TOOL_LIMIT - 2)
+        );
+        let tools = &client.servers[0].tools;
+        assert_eq!(tools.len(), TOOL_LIMIT);
+        assert_eq!(tools[0].description.as_deref(), Some("Echo."));
+        assert_eq!(tools[0].input_schema, json!({"type":"object"}));
+        assert!(client
+            .relist("probe", vec![tool("more".into(), "")])
+            .is_empty());
+        assert_eq!(client.servers[0].tools.len(), TOOL_LIMIT);
+        assert_eq!(client.owners.len(), TOOL_LIMIT);
     }
 
     #[test]

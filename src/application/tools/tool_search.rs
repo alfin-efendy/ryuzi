@@ -156,14 +156,18 @@ impl Judgement {
         self.announcement_for("")
     }
 
+    /// Whether a request to `model` searches for deferred tools: the Model has tool search and
+    /// something is deferred. The tools a request offers, its announcements and the calls it may
+    /// make of an added server tool all follow this one decision.
+    pub(super) fn searching(&self, model: &str) -> bool {
+        has_tool_search(model) && !self.pool_for(model).is_empty()
+    }
+
     pub(crate) fn announcement_for(&self, model: &str) -> Option<String> {
-        if !has_tool_search(model) {
+        if !self.searching(model) {
             return None;
         }
         let pool = self.pool_for(model);
-        if pool.is_empty() {
-            return None;
-        }
         // A tool a list change added has its own announcement after the call's result.
         let names = pool
             .iter()

@@ -1237,7 +1237,7 @@ impl Judgement {
         if self.places.root().is_none() {
             return Vec::new();
         }
-        let searching = !self.pool_for(model).is_empty() && tool_search::has_tool_search(model);
+        let searching = self.searching(model);
         let mut tools = TOOLS
             .into_iter()
             .filter(|tool| tool.name != "ToolSearch" || searching)
@@ -1272,21 +1272,24 @@ impl Judgement {
     }
 
     /// Adds the server tools a list change brought, and returns the announcement of those
-    /// ToolSearch finds: an added system-role message naming only the new tools
+    /// ToolSearch finds for `model`, the Model of the running Turn: an added system-role message
+    /// naming only the new tools
     /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
     /// cases[1].expect.providerRequests).
-    pub(super) fn add_mcp_tools(&mut self, specs: Vec<ToolSpec>) -> Option<String> {
-        let names = specs.iter().map(|tool| tool.name).collect::<Vec<_>>();
+    pub(super) fn add_mcp_tools(&mut self, specs: Vec<ToolSpec>, model: &str) -> Option<String> {
+        let names = specs
+            .iter()
+            .map(|tool| tool.name)
+            .collect::<std::collections::BTreeSet<_>>();
         self.mcp_added.extend(&names);
         self.mcp_tools.extend(specs);
-        let model = self.launch_model.clone().unwrap_or_default();
-        if !tool_search::has_tool_search(&model) {
+        if !self.searching(model) {
             return None;
         }
         let found = self
-            .pool_for(&model)
+            .pool_for(model)
             .into_iter()
-            .filter(|tool| names.contains(&tool.name))
+            .filter(|tool| names.contains(tool.name))
             .map(|tool| tool.name)
             .collect::<Vec<_>>();
         (!found.is_empty()).then(|| format!("{}{}", tool_search::NOW_AVAILABLE, found.join("\n")))
@@ -2460,6 +2463,9 @@ impl<E: Effects> Actions<E> {
                 .chain(&judged.mcp_tools)
                 .any(|tool| tool.name == name)
             && !judged.disabled_for(name, model)
+            // A server tool a list change added is given to the Model only through tool search
+            // ([`Judgement::offered_for`]): without it, it is as unknown as any other name.
+            && (!judged.mcp_added.contains(name) || judged.searching(model))
             && (name != "ToolSearch" || !judged.pool_for(model).is_empty())
             && (name != "Bash" || self.effects.has_shell())
     }
@@ -4617,7 +4623,7 @@ pub fn run_with_hooks<E: Effects>(
                 } else if call.name == agent::SPEC.name {
                     agent::run(actions, call, grant, send, cancel, &mut denials, before)?
                 } else if call.name.starts_with("mcp__") {
-                    actions.run_mcp(call, grant, &mut announcements)
+                    actions.run_mcp(call, grant, &model, &mut announcements)
                 } else if call.name == "WebSearch" {
                     web_search::run(call, grant, cancel, |search, interrupt| {
                         let reply = actions.effects.web_search(search, interrupt);
@@ -6097,6 +6103,155 @@ mod tests {
         assert!(a.content.contains("image"));
         assert_eq!(a.outcome, Outcome::Ran(Some(true)));
         assert_eq!(b.content, "one\ntwo");
+    }
+
+    /// A server whose list changes at its first call: it then has `late` too.
+    struct Changing {
+        server: mcp::Server,
+        added: Vec<String>,
+    }
+
+    impl mcp::Mcp for Changing {
+        fn servers(&self) -> &[mcp::Server] {
+            std::slice::from_ref(&self.server)
+        }
+        fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<mcp::CallResult, String> {
+            if self.server.tools.len() == 1 {
+                self.server.tools.push(mcp::Tool {
+                    title: None,
+                    name: "late".into(),
+                    description: Some("Added later.".into()),
+                    input_schema: serde_json::json!({"type":"object"}),
+                });
+                self.added.push("mcp__peer__late".into());
+            }
+            Ok(mcp::CallResult {
+                content: vec![serde_json::json!({"type":"text","text":"ok"})],
+                is_error: false,
+                plain_error: false,
+                reconnected_server: None,
+            })
+        }
+        fn take_added(&mut self) -> Vec<String> {
+            std::mem::take(&mut self.added)
+        }
+    }
+
+    /// A Turn of `model` that calls echo, and then the guessed late and an unknown tool, with tool
+    /// search as `search` says and `launch` as the Model the Session was launched with. Returns
+    /// the announcements and each call's result, in order.
+    fn list_change_turn(launch: &str, model: &str, search: bool) -> (Vec<String>, Vec<String>) {
+        let changing = Changing {
+            server: mcp::Server {
+                name: "peer".into(),
+                source: "dynamic",
+                display_name: Some("peer".into()),
+                instructions: None,
+                tools: vec![mcp::Tool {
+                    title: None,
+                    name: "echo".into(),
+                    description: None,
+                    input_schema: serde_json::json!({"type":"object"}),
+                }],
+            },
+            added: Vec::new(),
+        };
+        let mut memory = Memory::default();
+        let mut policy = Policy::default();
+        for rule in ["mcp__peer__echo", "mcp__peer__late", "mcp__peer__nope"] {
+            policy.allow(Rule::parse(rule).unwrap(), Source::CliArg);
+        }
+        let search = move |_: &str| (!search).then(|| "false".to_owned());
+        let mut actions = Actions::new(policy, places(), &mut memory)
+            .with_tool_search(search)
+            .with_mcp(changing);
+        actions.set_task_tools(Some(launch), |_| None);
+        let mut replies = [
+            reply_for(
+                model,
+                vec![Content::ToolUse(call("a", "mcp__peer__echo", "{}"))],
+                "tool_use",
+            ),
+            reply_for(
+                model,
+                vec![
+                    Content::ToolUse(call("b", "mcp__peer__late", "{}")),
+                    Content::ToolUse(call("c", "mcp__peer__nope", "{}")),
+                ],
+                "tool_use",
+            ),
+            reply_for(model, vec![Content::Text("Done.".into())], "end_turn"),
+        ]
+        .into_iter();
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("go".into())],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, _| panic!("unexpected permission question"),
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        let mut announcements = Vec::new();
+        let mut results = Vec::new();
+        for message in &turn.messages {
+            match message {
+                Message::System(text) => announcements.push(text.clone()),
+                Message::UserBlocks(blocks) => {
+                    results.extend(blocks.iter().filter_map(|block| match block {
+                        Content::ToolResult(result) => Some(result.content.clone()),
+                        _ => None,
+                    }))
+                }
+                _ => {}
+            }
+        }
+        (announcements, results)
+    }
+
+    /// With tool search off a tool a list change added is never offered or announced, and a
+    /// call of it by a guessed name is refused as any unknown name is. With tool search on it is
+    /// announced, and a call of it reaches the server.
+    #[test]
+    fn a_tool_a_list_change_added_is_callable_only_where_offered() {
+        let unknown = |name: &str| {
+            format!("<tool_use_error>Error: No such tool available: {name}</tool_use_error>")
+        };
+        let (announcements, results) = list_change_turn("m", "m", false);
+        assert!(announcements.is_empty());
+        assert_eq!(
+            results,
+            [
+                "ok".into(),
+                unknown("mcp__peer__late"),
+                unknown("mcp__peer__nope")
+            ]
+        );
+
+        let (announcements, results) = list_change_turn("m", "m", true);
+        assert_eq!(
+            announcements,
+            [format!("{}mcp__peer__late", tool_search::NOW_AVAILABLE)]
+        );
+        assert_eq!(results[..2], ["ok", "ok"]);
+        assert_eq!(results[2], unknown("mcp__peer__nope"));
+    }
+
+    /// Whether a list change is announced follows the Model of the running Turn, not the one the
+    /// Session was launched with.
+    #[test]
+    fn a_list_change_is_announced_for_the_model_of_the_turn() {
+        let without = "claude-3-5-sonnet-20241022";
+        let (announcements, results) = list_change_turn("claude-opus-5-5", without, true);
+        assert!(announcements.is_empty());
+        assert!(results[1].contains("No such tool available: mcp__peer__late"));
+        let (announcements, results) = list_change_turn(without, "claude-opus-5-5", true);
+        assert_eq!(
+            announcements,
+            [format!("{}mcp__peer__late", tool_search::NOW_AVAILABLE)]
+        );
+        assert_eq!(results[1], "ok");
     }
 
     fn search_call(query: &str) -> ToolUse {
