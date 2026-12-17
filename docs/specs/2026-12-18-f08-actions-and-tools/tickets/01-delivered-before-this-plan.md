@@ -29,13 +29,13 @@ Spec: f08-actions-and-tools R1, R8, R12, R13, R16, R25, R29, R39, R40, SC1, SC2.
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
 - [x] AC1 Each of the 9 delivered requirements has a ledger row with the state `delivered` and a proof that names an existing test. Verify: `make docs-check` prints no failure of check 2 for the family folder.
-- [x] AC2 SC1 and SC2 of the spec hold. Verify: `spec.mjs check` passes on the spec, and `make docs-check` prints no failure for the folder.
+- [x] AC2 SC1 and SC2 of the spec hold. Verify: `spec.mjs check` passes on the spec, and `make docs-check` prints no check-2 failure for the folder (the link of the epic's first binding constraint is spec text copied word for word and is not part of this check).
 
 ## Test seam
 

@@ -29,12 +29,12 @@ The "Ready to code?" dialog matches its recordings and `showClearContextOnPlanAc
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's `showClearContextOnPlanAccept`, `plansDirectory`, `--plan-mode-instructions`, `--plan-mode-required` and the plan variables is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's `showClearContextOnPlanAccept`, `plansDirectory`, `--plan-mode-instructions`, `--plan-mode-required` and the plan variables are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given `fixtures/authorization/plan-header-restore-120x40.json`, when its keys are sent, then the cell grid equals the recording. Verify: a test at the shell seam compares the fixture.
 - [ ] AC3 Given `showClearContextOnPlanAccept` and `plansDirectory`, then the dialog and the plan file's name and place equal the recordings. Verify: a test at the shell seam compares the fixtures.
 - [ ] AC4 Given `--plan-mode-instructions`, `--plan-mode-required` and each plan variable, then the instructions in the request, the requirement before implementation and the agent counts equal the recordings. Verify: a test at the print seam compares the fixtures.

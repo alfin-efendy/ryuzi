@@ -29,12 +29,12 @@ Files are snapshotted before an edit unless `fileCheckpointingEnabled` or the ch
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's `fileCheckpointingEnabled` and the checkpoint variables is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's `fileCheckpointingEnabled` and the checkpoint variables are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given each switch and an edit, then the snapshot is made or not as recorded. Verify: a test at the print seam observes the files and the journal.
 - [ ] AC3 The ledger row of R45 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

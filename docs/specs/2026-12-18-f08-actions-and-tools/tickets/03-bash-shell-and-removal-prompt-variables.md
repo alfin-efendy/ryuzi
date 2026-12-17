@@ -29,12 +29,12 @@ Ryuzi reads none of these variables and nothing records their effect. Spec: f08-
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's Bash shell variables, `disableWindowsBashCommandSplit` and removal-prompt variables is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's Bash shell variables, `disableWindowsBashCommandSplit` and removal-prompt variables are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given `CLAUDE_CODE_SHELL`, `CLAUDE_CODE_SHELL_PREFIX`, `CLAUDE_CODE_GIT_BASH_PATH`, `CLAUDE_ENV_FILE` or the working-directory and launcher variables, when a Bash command runs, then the shell, the prefix and the environment equal the recording. Verify: a test at the print seam compares the fixtures.
 - [ ] AC3 Given `disableWindowsBashCommandSplit`, then a compound command is split or not as recorded. Verify: a test at the print seam compares the fixture.
 - [ ] AC4 Given a removal or move command aimed at the workspace, its parent or its siblings and the removal-prompt variables, then the decision equals the recording. Verify: a test at the print seam compares the fixtures.

@@ -29,12 +29,12 @@ The bypass variables are neither measured nor read, and Ryuzi only parses the ot
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's bypass variables, `--inherit-permission-mode`, `--permission-prompt-tool` and `--permission-prompts` is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's bypass variables, `--inherit-permission-mode`, `--permission-prompt-tool` and `--permission-prompts` are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given each bypass variable, then the bypass dialog and the mode equal the recordings. Verify: a test at the executable seam compares the fixtures.
 - [ ] AC3 Given `--inherit-permission-mode` and a parent mode, with and without another setting of the mode, then the mode of the Session equals the recording. Verify: a test at the executable seam compares the fixtures.
 - [ ] AC4 Given `--permission-prompt-tool` naming a tool, and `--permission-prompts none`, when a call would prompt, then it is answered by the tool or denied as recorded. Verify: a test at the print seam compares the fixtures.

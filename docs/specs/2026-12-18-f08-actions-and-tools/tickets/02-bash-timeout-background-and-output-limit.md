@@ -29,12 +29,12 @@ The moment of the move to the background, `BASH_MAX_OUTPUT_LENGTH`, `bashOutputM
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's Bash timeout move to the background, its output limit variables and its background timeout variable is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's Bash timeout move to the background, its output limit variables and its background timeout variable are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a command that reaches its timeout under the conditions where the reference moves it to the background, when the print run decides it, then the result and the process state equal the recording. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 Given `BASH_MAX_OUTPUT_LENGTH` or `bashOutputMaxChars` and a successful command whose output is over the limit, then the limit is clamped to 4000 to 128000 and the preview and the saved file equal the recording. Verify: a test at the print seam compares the fixture.
 - [ ] AC4 Given `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` and a command moved to the background, then it ends at that limit as recorded. Verify: a test at the print seam compares the fixture.

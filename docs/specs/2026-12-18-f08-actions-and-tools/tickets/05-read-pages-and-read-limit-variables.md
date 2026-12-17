@@ -29,12 +29,12 @@ Ryuzi's Read has no `pages` input, and the read limit variables are not measured
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's Read of a PDF by `pages`, its read limit variables and `allow_large` is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's Read of a PDF by `pages`, its read limit variables and `allow_large` are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a PDF and a `pages` range, when the print run decides the call, then the result and the schema equal the recording. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 Given each read limit variable and a file over its limit, then the result equals the recording, with and without `allow_large`. Verify: a test at the print seam compares the fixtures.
 - [ ] AC4 The ledger row of R11 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

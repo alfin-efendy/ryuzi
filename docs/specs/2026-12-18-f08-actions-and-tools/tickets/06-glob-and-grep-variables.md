@@ -29,12 +29,12 @@ The variables of both tools are neither measured nor read. Spec: f08-actions-and
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's Glob and Grep variables is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's Glob and Grep variables are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given each Glob variable, when a Glob call runs, then the files listed and the timeout equal the recording. Verify: a test at the print seam compares the fixtures.
 - [ ] AC3 Given each ripgrep and native-search variable, when a Grep call runs in each output mode, then the result equals the recording. Verify: a test at the print seam compares the fixtures.
 - [ ] AC4 The ledger rows of R14, R15 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

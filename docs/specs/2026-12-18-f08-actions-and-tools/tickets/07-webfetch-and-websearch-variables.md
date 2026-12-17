@@ -29,12 +29,12 @@ The variables of both tools are neither measured nor read. Spec: f08-actions-and
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's WebFetch variables and web search variables is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's WebFetch variables and web search variables are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given each WebFetch variable, when a call runs against a local page, then the result equals the recording as far as ADR 0042 allows. Verify: a test at the print seam compares the fixtures.
 - [ ] AC3 Given each web search variable, when a call runs, then the request and the result equal the recording as far as ADR 0057 allows. Verify: a test at the print seam compares the fixtures.
 - [ ] AC4 The ledger rows of R18, R19 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

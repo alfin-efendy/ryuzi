@@ -29,13 +29,13 @@ The question dialog matches the four recordings that no test compares yet, and `
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
 - [ ] AC1 Given each of the four fixtures, when its keys are sent, then the cell grid and the returned answers equal the recording. Verify: a test at the shell seam compares each fixture.
-- [ ] AC2 The reference's `askUserQuestionTimeout` and the question variables is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC2 The reference's `askUserQuestionTimeout` and the question variables are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC3 Given the timeout or a question variable, then the dialog and the result equal the recording. Verify: a test at the shell seam compares the fixtures.
 - [ ] AC4 The ledger row of R20 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

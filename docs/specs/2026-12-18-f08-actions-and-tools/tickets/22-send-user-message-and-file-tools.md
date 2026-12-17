@@ -29,12 +29,12 @@ Nothing records either tool or their gates, and Ryuzi has neither. Spec: f08-act
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's SendUserMessage and SendUserFile, their gates, the brief mode stop check and `DISABLE_BRIEF_MODE_STOP_HOOK` is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's SendUserMessage and SendUserFile, their gates, the brief mode stop check and `DISABLE_BRIEF_MODE_STOP_HOOK` are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given each combination of the gates, then each tool is offered or not as recorded. Verify: a test at the print seam compares the fixtures.
 - [ ] AC3 Given brief mode and a reply that did not go through SendUserMessage, then the Turn does not end and the request that follows equals the recording; given `DISABLE_BRIEF_MODE_STOP_HOOK`, then it ends. Verify: a test at the print seam compares the fixtures.
 - [ ] AC4 Given a call of each tool, then the result and the delivery equal the recordings. Verify: a test at the print seam compares the fixtures and observes the files.

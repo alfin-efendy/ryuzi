@@ -29,12 +29,12 @@ Nothing records the PowerShell tool, and Ryuzi has none. Spec: f08-actions-and-t
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces (exact, because 19 builds on it):
 - `the PowerShell tool, offered under CLAUDE_CODE_USE_POWERSHELL_TOOL`
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's PowerShell tool, its gate, its prompt and its variables is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's PowerShell tool, its gate, its prompt and its variables are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the variable is unset, then the PowerShell tool is not offered, and a call to it gets "No such tool available". Verify: a test at the print seam compares the fixture.
 - [ ] AC3 Given the variable is set and a PowerShell command, when the print run decides it, then the result texts and the schema equal the recording. Verify: a test at the print seam compares the fixtures.
 - [ ] AC4 Given the variable is set and a command that needs approval, then the "PowerShell command" prompt equals the recording and the call runs, is refused or saves a rule as chosen. Verify: a test at the shell seam compares the fixture.

@@ -29,12 +29,12 @@ Ryuzi keeps `/sandbox` hidden and has no sandbox to show, and nothing records th
 
 Consumes (exists at this ticket's base):
 - `Bash and PowerShell commands run sandboxed under the sandbox settings` (from 19)
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's `/sandbox` and the `sandbox` subcommands is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's `/sandbox` and the `sandbox` subcommands are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the sandbox on and off, when `/sandbox` runs, then the posture it shows and the change it makes equal the recordings. Verify: a test at the shell seam compares the fixtures.
 - [ ] AC3 Given each `sandbox` subcommand, then its output and exit status equal the recordings, with the effects on the Windows sandbox user and network filters observed in an isolated profile. Verify: a test at the executable seam compares the fixtures.
 - [ ] AC4 The ledger rows of R47, R48 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

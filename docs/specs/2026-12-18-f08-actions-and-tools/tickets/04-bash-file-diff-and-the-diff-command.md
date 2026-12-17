@@ -29,12 +29,12 @@ Nothing records either diff, and Ryuzi shows none and has no `/diff` command. Sp
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's Bash file diff, `/diff` inline and in a panel, and `CLAUDE_CODE_DIFF_COPY_ROOT` is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's Bash file diff, `/diff` inline and in a panel, and `CLAUDE_CODE_DIFF_COPY_ROOT` are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the setting or the variable and a command that changes a file, then the diff the Bash tool shows equals the recording. Verify: a test at the shell seam compares the fixture.
 - [ ] AC3 Given uncommitted changes and two Turns that edited files, when `/diff` runs inline and in the panel, then the grid equals the recordings. Verify: a test at the shell seam compares the fixtures.
 - [ ] AC4 Given `CLAUDE_CODE_DIFF_COPY_ROOT`, then the copy a diff is computed in is made under it. Verify: a test at the shell seam observes the files left on disk.

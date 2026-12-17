@@ -29,12 +29,12 @@ Nothing records the REPL tool or REPL mode, and Ryuzi has none. Spec: f08-action
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's REPL tool, REPL mode and its opt-in is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's REPL tool, REPL mode and its opt-in are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given REPL mode is off, then the REPL tool is not offered. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 Given REPL mode is on and a script that calls another tool, then the result, the nested call's decision and the records equal the recording. Verify: a test at the print seam compares the fixtures.
 - [ ] AC4 The ledger row of R53 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

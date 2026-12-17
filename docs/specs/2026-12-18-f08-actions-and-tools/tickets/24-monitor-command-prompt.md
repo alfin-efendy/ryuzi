@@ -29,12 +29,12 @@ The Monitor tool's permission prompt shows the command to watch as a "Monitor co
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's "Monitor command" prompt and its choices is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's "Monitor command" prompt and its choices are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the Monitor tool exists and a call needs approval, then the prompt, the run, the refusal and the saved rule equal the recording. Verify: a test at the shell seam compares the fixtures.
 - [ ] AC3 The ledger row of R54 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

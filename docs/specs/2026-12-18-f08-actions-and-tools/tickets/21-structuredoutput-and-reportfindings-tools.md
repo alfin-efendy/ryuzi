@@ -29,12 +29,12 @@ Nothing records the StructuredOutput tool, and `fixtures/background/subagent-off
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's StructuredOutput tool and ReportFindings tool, their gates, schemas and results is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's StructuredOutput tool and ReportFindings tool, their gates, schemas and results are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given `--json-schema`, then the StructuredOutput tool is offered with the recorded schema, and a call to it returns the reply as recorded. Verify: a test at the print seam compares the fixtures.
 - [ ] AC3 Given `fixtures/background/subagent-offer-print.json` and the new recordings, then the ReportFindings offer, schema and result equal the recordings. Verify: a test at the print seam compares the fixtures.
 - [ ] AC4 The ledger rows of R50, R51 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

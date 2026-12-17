@@ -29,12 +29,12 @@ Nothing records the sandbox, and Ryuzi has none; Bash's `dangerouslyDisableSandb
 
 Consumes (exists at this ticket's base):
 - `the PowerShell tool, offered under CLAUDE_CODE_USE_POWERSHELL_TOOL` (from 11)
-Produces (exact, because 43 builds on it):
+Produces (exact, because 20 builds on it):
 - `Bash and PowerShell commands run sandboxed under the sandbox settings`
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's sandbox settings, `dangerouslyDisableSandbox` and the sandbox variables is recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's sandbox settings, `dangerouslyDisableSandbox` and the sandbox variables are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the sandbox settings and a Bash command that writes outside the allowed paths, then the command is refused by the sandbox and the result equals the recording. Verify: a test at the print seam compares the fixture and observes the files.
 - [ ] AC3 Given the same for a PowerShell command, then the result equals the recording. Verify: a test at the print seam compares the fixture and observes the files.
 - [ ] AC4 Given `dangerouslyDisableSandbox`, then the call asks and runs outside the sandbox only when approved, as recorded, and the Bash schema carries the input. Verify: a test at the shell seam compares the fixture.
