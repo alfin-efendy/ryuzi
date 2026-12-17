@@ -3,7 +3,7 @@ id: f07-context-and-memory/11
 type: story
 title: "--append-subagent-system-prompt appends text to every sub-agent's prompt"
 status: ready-for-agent
-blocked_by: []
+blocked_by: [10]
 covers: [R18]
 areas: [context/subagent-prompt]
 size: S
@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when the option and its file form are given and a sub-agent starts, also nested, in print mode, then the observations are recorded in a new fixture. Verify: the fixture `fixtures/context/subagent-system-prompt-print.json` exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when the option and its file form are given and a sub-agent starts, also nested, in print mode, then the observations are recorded in a new fixture. Verify: the new fixture fixtures/context/subagent-system-prompt-print.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same invocations, then the sub-agent request, and the nested one, end with the appended text in the recorded place. Verify: a test at the executable seam compares the fixture.
 - [ ] AC3 Given a missing file, when the option runs, then stderr and the exit status equal the recording. Verify: the same test.
 - [ ] AC4 The ledger row of R18 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

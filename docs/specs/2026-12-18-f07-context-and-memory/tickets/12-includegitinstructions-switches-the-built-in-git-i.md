@@ -3,7 +3,7 @@ id: f07-context-and-memory/12
 type: story
 title: "includeGitInstructions switches the built-in git instructions"
 status: ready-for-agent
-blocked_by: []
+blocked_by: [11]
 covers: [R19]
 areas: [context/git-instructions]
 size: S
@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `includeGitInstructions` is true and false, and its environment switch is set to each value, in print mode, then the observations are recorded in a new fixture. Verify: the fixture `fixtures/context/git-instructions-print.json` exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `includeGitInstructions` is true and false, and its environment switch is set to each value, in print mode, then the observations are recorded in a new fixture. Verify: the new fixture fixtures/context/git-instructions-print.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same cases, then the system field holds or lacks the instructions as recorded, and the switch wins over the key as recorded. Verify: a test at the executable seam compares the fixture.
 - [ ] AC3 The ledger row of R19 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

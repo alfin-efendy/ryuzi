@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F07 context and memory into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:be8de6326b1835eadd84a00049eaf586befcb92efa4682e303c19af82d6fe4f6"
+approved_digest: "sha256:0513c2a05994ff30bbad61544dcd5a0190a1552f867e0f146f01503ad2f29c01"
 spec: docs/specs/2026-12-18-f07-context-and-memory/spec.md
 spec_digest: "sha256:0291486b55367ad4385fb07b678b51ffff4c049ba9e0aad84114ba8062777acc"
 method: flow
@@ -51,9 +51,6 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 1 | 07 Instruction files over the size limits raise a warning | story | none | S | low | review |
 | 1 | 08 System prompt file inputs match their recording | story | none | S | low | review |
 | 1 | 09 --exclude-dynamic-system-prompt-sections moves the per-machine sections | story | none | S | low | review |
-| 1 | 10 --system-prompt-snapshot reuses one system prompt for a conversation | story | none | M | medium | review |
-| 1 | 11 --append-subagent-system-prompt appends text to every sub-agent's prompt | story | none | S | low | review |
-| 1 | 12 includeGitInstructions switches the built-in git instructions | story | none | S | low | review |
 | 1 | 13 A Session reopened in another directory gets an environment update | story | none | S | low | review |
 | 1 | 15 File mentions follow the recorded limits, ranges and replay | story | none | M | low | review |
 | 1 | 16 The file-mention and attachment switches turn the attachments off | story | none | S | low | review |
@@ -66,6 +63,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 1 | 28 /init writes an instruction file after analysing the codebase | story | none | M | low | review |
 | 1 | 30 Auto memory reads and saves the project memory folder | story | none | M | low | review |
 | 1 | 32 Hold the deferred rows of context and memory | story | none | M | low | review |
+| 2 | 10 --system-prompt-snapshot reuses one system prompt for a conversation | story | 09 | M | medium | review |
 | 2 | 14 A folder granted at a permission prompt reaches the next request | story | 13 | S | low | review |
 | 2 | 19 The prompt caching switches remove every cache marker | story | 18 | S | low | review |
 | 2 | 25 /autocompact and --autocompact set how full the context gets | story | 24 | S | low | review |
@@ -73,9 +71,11 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 2 | 27 precomputeCompactionEnabled prepares the summary in the background | story | 24 | S | low | review |
 | 2 | 29 Enter on a Memory panel row opens the file in the editor | story | 22 | S | low | review |
 | 2 | 31 autoDreamEnabled consolidates saved memories in the background | story | 30 | M | low | review |
+| 3 | 11 --append-subagent-system-prompt appends text to every sub-agent's prompt | story | 10 | S | low | review |
 | 3 | 20 The prompt cache lifetime follows its settings, variables and account | story | 19 | S | low | review |
+| 4 | 12 includeGitInstructions switches the built-in git instructions | story | 11 | S | low | review |
 
-3 waves; at most 24 tickets to build at the same time.
+4 waves; at most 21 tickets to build at the same time.
 
 ## Coverage
 
@@ -133,7 +133,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 ## Risks and gates
 
 - The tickets whose first criterion records the reference (04 to 12, 16, 17, 20, 23 to 28) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
-- 09, 10, 11 and 12 all change the one system prompt builder, and 13 and 14 the one environment update builder. They share no interface, so only 14 waits for 13, which builds the update that 14 marks. Agent's call: the owner may chain the others in number order.
+- 09, 10, 11 and 12 all change the one system prompt builder, and 13 and 14 the one environment update builder. They share no interface, but each changes the same builder, so 10 waits for 09, 11 for 10 and 12 for 11, and 14 waits for 13, which builds the update that 14 marks.
 - 18, 19 and 20 share the cache marker code and form a chain, because each changes what the one before it placed.
 - 24 changes the Turn loop and 10 the stored Session; both are risk medium, as is 18. 25, 26 and 27 wait for 24, which builds the summary trigger they use.
 - 29, 30 and 31 stay draft: ADR 0055 omits editing, auto memory and consolidation until the owner changes it. 29 waits for the Memory panel of 22, and 31 for 30. 22 closes R32 with the omitted rows named as the ADR's deviation, and 30 adds them.

@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when the context reaches the window, with the setting and the variable that turn it off, in print mode and interactive, then the observations are recorded in a new fixture. Verify: the fixture `fixtures/context/auto-compact-print.json` exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when the context reaches the window, with the setting and the variable that turn it off, in print mode and interactive, then the observations are recorded in a new fixture. Verify: the new fixture fixtures/context/auto-compact-print.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when the same Turns run, then the summary request is sent at the recorded point and the next request starts with the summary, as for `/compact`. Verify: a test at the executable seam compares the fixture.
 - [ ] AC3 Given automatic compaction is off, when the context fills, then nothing is summarized, as recorded. Verify: the same test.
 - [ ] AC4 The ledger row of R37 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

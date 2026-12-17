@@ -35,7 +35,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when each lifetime setting and variable is set in turn, for the main conversation and for a sub-agent, in print mode, then the observations are recorded in a new fixture. Verify: the fixture `fixtures/context/cache-lifetime-print.json` exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when each lifetime setting and variable is set in turn, for the main conversation and for a sub-agent, in print mode, then the observations are recorded in a new fixture. Verify: the new fixture fixtures/context/cache-lifetime-print.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same cases, then the lifetime of each marker equals the recording. Verify: a test at the executable seam compares the fixture.
 - [ ] AC3 The ledger row of R30 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

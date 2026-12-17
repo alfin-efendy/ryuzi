@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `--exclude-dynamic-system-prompt-sections` is given in print mode, alone and with a prompt option, then the observations are recorded in a new fixture. Verify: the fixture `fixtures/context/exclude-dynamic-sections-print.json` exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `--exclude-dynamic-system-prompt-sections` is given in print mode, alone and with a prompt option, then the observations are recorded in a new fixture. Verify: the new fixture fixtures/context/exclude-dynamic-sections-print.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same invocations, then the system field lacks the sections and the first user message holds them in the recorded places and order. Verify: a test at the executable seam compares the fixture.
 - [ ] AC3 The ledger row of R16 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

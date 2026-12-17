@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `/init` runs in a folder without an instruction file and in one with it, then the observations are recorded in a new fixture. Verify: the fixture `fixtures/context/init-command-120x40.json` exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `/init` runs in a folder without an instruction file and in one with it, then the observations are recorded in a new fixture. Verify: the new fixture fixtures/context/init-command-120x40.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same cases, then the Turn starts as recorded, with the prose of the prompt Ryuzi's own (ADR 0025), and the file is written under the `AGENTS.md` name (ADR 0026). Verify: a test at the shell seam compares the fixture.
 - [ ] AC3 The ledger row of R46 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

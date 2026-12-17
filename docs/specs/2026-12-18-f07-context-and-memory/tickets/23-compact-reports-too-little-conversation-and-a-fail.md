@@ -34,7 +34,7 @@ Produces (exact, because 43 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `/compact` runs with too little conversation, a summary request fails, and the compaction switch is set, then the observations are recorded in a new fixture. Verify: the fixture `fixtures/context/compact-messages-120x40.json` exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md`, when `/compact` runs with too little conversation, a summary request fails, and the compaction switch is set, then the observations are recorded in a new fixture. Verify: the new fixture fixtures/context/compact-messages-120x40.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same cases, then each message equals the recording with the prose of Ryuzi's own (ADR 0025) and the history is intact. Verify: a test at the shell seam compares the fixture.
 - [ ] AC3 Given the switch is set, when `/compact` runs, then the command is disabled as recorded. Verify: the same test.
 - [ ] AC4 The ledger row of R36 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
