@@ -67,7 +67,7 @@ Most of this family's reference surface is out of the first release by the owner
 | **R22** | `/feedback` and `/bug` send feedback or a bug report with the Session to the vendor, and their switches. | chunk-apeq4vjx.js: "type:"local-jsx",name:"feedback",description:"Send feedback to Anthropic or report a bug"" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 | **R23** | Every interactive behaviour of the families measured on conhost is measured again in Windows Terminal itself, and matches the reference there. | chunk-8ztk2q1k.js: "!!r.WT_SESSION"; product-parity/D12 | in |
 | **R24** | The entry, credential, process and packaging checks repeated per further platform (Linux, then macOS), each with its own native build (product-parity/D16). | chunk-48dbct1s.js: ""linux-x64","linux-arm64","linux-x64-musl"" | deferred: further platforms phase |
-| **R25** | Internal switches of the installer, the updater and the release notes that change no behaviour a user or a script can observe: lockless updates, version locking by process id, the test deadlines of a download and a development changelog address. | chunk-gw03y702.js: "ENABLE_LOCKLESS_UPDATES:()=>" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
+| **R25** | Internal switches of the installer, the updater and the release notes that change no behaviour a user or a script can observe: lockless updates, version locking by process id, the test deadline of a download and a development changelog address. | chunk-gw03y702.js: "ENABLE_LOCKLESS_UPDATES:()=>" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 
 Acceptance examples:
 
