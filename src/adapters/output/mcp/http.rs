@@ -1028,7 +1028,7 @@ impl Protocol<Session> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adapters::output::mcp::{lock, Client, Config as EntryConfig, Entry, Tool};
+    use crate::adapters::output::mcp::{lock, Client, Config as EntryConfig, Entry, Scopes, Tool};
 
     fn session(response: String) -> Session {
         let url = "http://localhost/mcp";
@@ -1447,7 +1447,10 @@ mod tests {
             }
             let mut notices = Vec::new();
             let client = Client::start(
-                entries.as_object().unwrap().clone(),
+                Scopes {
+                    project: entries.as_object().unwrap().clone(),
+                    ..Scopes::default()
+                },
                 vec![],
                 vec![],
                 std::path::Path::new("."),

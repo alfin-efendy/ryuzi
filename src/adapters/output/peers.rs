@@ -62,6 +62,39 @@ fn servers<'a>(
     Ok(Some(state))
 }
 
+/// The entries `ryuzi mcp add` saved outside the Workspace's files, each scope in the state
+/// file's order.
+#[derive(Default)]
+pub struct Saved {
+    pub user: Object,
+    pub local: Object,
+}
+
+/// The user scope's entries and those of `workspace`'s local scope. A state file that cannot be
+/// read gives none, and a member on a scope's path that is not an object gives none for that
+/// scope: a launch goes on without them and says nothing, as it does when it reads the trust
+/// record from the same file.
+pub fn saved(workspace: &Path) -> Saved {
+    let Ok(file) = Scope::User.file(workspace) else {
+        return Saved::default();
+    };
+    match profile::read_object(&file, true) {
+        Ok(mut state) => saved_in(&mut state, workspace, &file),
+        Err(_) => Saved::default(),
+    }
+}
+
+fn saved_in(state: &mut Object, workspace: &Path, file: &Path) -> Saved {
+    let mut take = |scope| match servers(state, scope, workspace, file, false) {
+        Ok(Some(entries)) => std::mem::take(entries),
+        _ => Object::new(),
+    };
+    Saved {
+        user: take(Scope::User),
+        local: take(Scope::Local),
+    }
+}
+
 /// Check both files before removing anything, including unapproved project entries.
 pub fn find(workspace: &Path, name: &str) -> Result<Scope, String> {
     let profile = Scope::User.file(workspace)?;
@@ -144,4 +177,70 @@ pub fn change(
     .map_err(|e| e.to_string())?;
     result?;
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn saved_of(state: Value) -> (Vec<String>, Vec<String>) {
+        let Value::Object(mut state) = state else {
+            unreachable!()
+        };
+        let saved = saved_in(&mut state, Path::new("/ws"), Path::new("state"));
+        let names = |entries: Object| entries.keys().cloned().collect();
+        (names(saved.user), names(saved.local))
+    }
+
+    #[test]
+    fn both_scopes_come_back_in_the_files_order() {
+        let mut state = json!({
+            "mcpServers": {"z": {"command": "z"}, "a": {"command": "a"}},
+            "projects": {
+                "/other": {"mcpServers": {"elsewhere": {"command": "e"}}},
+                "/ws": {"hasTrustDialogAccepted": true, "mcpServers": {"y": {}, "b": {}}}
+            }
+        });
+        let Value::Object(state) = &mut state else {
+            unreachable!()
+        };
+        let saved = saved_in(state, Path::new("/ws"), Path::new("state"));
+        assert_eq!(
+            Value::Object(saved.user),
+            json!({"z": {"command": "z"}, "a": {"command": "a"}})
+        );
+        assert_eq!(saved.local.keys().collect::<Vec<_>>(), ["y", "b"]);
+    }
+
+    #[test]
+    fn a_missing_member_gives_no_entry() {
+        let none = (Vec::new(), Vec::new());
+        assert_eq!(saved_of(json!({})), none);
+        assert_eq!(saved_of(json!({"projects": {}})), none);
+        assert_eq!(saved_of(json!({"projects": {"/ws": {}}})), none);
+        assert_eq!(
+            saved_of(json!({"projects": {"/other": {"mcpServers": {"x": {}}}}})),
+            none
+        );
+    }
+
+    #[test]
+    fn a_member_that_is_not_an_object_empties_its_own_scope_only() {
+        let user = vec!["u".to_owned()];
+        let local = vec!["l".to_owned()];
+        assert_eq!(
+            saved_of(json!({"mcpServers": [], "projects": {"/ws": {"mcpServers": {"l": {}}}}})),
+            (Vec::new(), local)
+        );
+        for projects in [
+            json!("text"),
+            json!({"/ws": 1}),
+            json!({"/ws": {"mcpServers": "text"}}),
+        ] {
+            assert_eq!(
+                saved_of(json!({"mcpServers": {"u": {}}, "projects": projects})),
+                (user.clone(), Vec::new())
+            );
+        }
+    }
 }

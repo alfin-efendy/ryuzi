@@ -405,9 +405,9 @@ pub struct StartupServer {
     config: StdioConfig,
 }
 
-/// Drops from the project `.mcp.json` entries every server whose name a command-line
-/// (`--mcp-config`) server holds, so the shadowed project server is never asked about or
-/// started. Both print mode and the shell read project entries through this.
+/// Drops from the entries of a scope every server whose name a command-line (`--mcp-config`)
+/// server holds, so the shadowed server is never asked about or started. Both print mode and
+/// the shell read project entries through this.
 pub fn without_dynamic<C>(
     mut project: Map<String, Value>,
     dynamic: &[(String, C)],
@@ -416,6 +416,43 @@ pub fn without_dynamic<C>(
         project.shift_remove(name);
     }
     project
+}
+
+/// The entries the configuration declares outside the command line, by scope and each in its
+/// file's order: `user` and `local` from the profile's state file, `project` from `.mcp.json`.
+#[derive(Default)]
+pub struct Scopes {
+    pub user: Map<String, Value>,
+    pub project: Map<String, Value>,
+    pub local: Map<String, Value>,
+}
+
+impl Scopes {
+    pub fn is_empty(&self) -> bool {
+        self.user.is_empty() && self.project.is_empty() && self.local.is_empty()
+    }
+
+    /// One declaration per name, with its scope's source: the local scope's over the project's
+    /// over the user's (fixtures/protocols/mcp-scopes-print.json expected.rule), and none for a
+    /// name a command-line server holds. The scopes stand in the order user, project, local; a
+    /// name several of them declare keeps the place of the first, which is read from the
+    /// comparator's code and is not recorded.
+    fn selected<C>(self, dynamic: &[(String, C)]) -> Vec<(String, &'static str, Value)> {
+        let mut selected: Vec<(String, &'static str, Value)> = Vec::new();
+        for (source, entries) in [
+            ("user", self.user),
+            ("project", self.project),
+            ("local", self.local),
+        ] {
+            for (name, entry) in without_dynamic(entries, dynamic) {
+                match selected.iter_mut().find(|(earlier, ..)| *earlier == name) {
+                    Some(declared) => *declared = (name, source, entry),
+                    None => selected.push((name, source, entry)),
+                }
+            }
+        }
+        selected
+    }
 }
 
 impl From<(String, StdioConfig)> for StartupServer {
@@ -623,20 +660,22 @@ fn admit(
 impl Client {
     /// `entrypoint` is the launch's entry point as the journal names it.
     pub fn start(
-        project: Map<String, Value>,
+        scopes: Scopes,
         dynamic: Vec<(String, Dynamic)>,
         plugins: Vec<(&Plugin, Map<String, Value>)>,
         workspace: &Path,
         entrypoint: &str,
         notices: &mut Vec<String>,
     ) -> Self {
-        // A project server whose name a command-line server holds is dropped, and the project's
+        // A scope's server whose name a command-line server holds is dropped, and the scopes'
         // servers stand before the command line's; the interactive shell's session must match.
-        let project = without_dynamic(project, &dynamic);
-        let project = project.into_iter().map(|(name, entry)| {
-            let config = file_config::<Config>(&name, entry);
-            (name, "project", config, None)
-        });
+        let servers = scopes
+            .selected(&dynamic)
+            .into_iter()
+            .map(|(name, source, entry)| {
+                let config = file_config::<Config>(&name, entry);
+                (name, source, config, None)
+            });
         let dynamic = dynamic
             .into_iter()
             .map(|(name, config)| (name, "dynamic", Some(config.transport()), None));
@@ -649,7 +688,7 @@ impl Client {
             })
         });
         let entries =
-            project
+            servers
                 .chain(dynamic)
                 .chain(plugins)
                 .map(|(name, source, config, plugin)| {
@@ -1629,6 +1668,93 @@ impl<W: Write> Exchange for Pipes<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scopes(user: &[&str], project: &[&str], local: &[&str]) -> Scopes {
+        let entries = |scope: &str, names: &[&str]| -> Map<String, Value> {
+            let entry = |name: &&str| (name.to_string(), json!({"command": scope}));
+            names.iter().map(entry).collect()
+        };
+        Scopes {
+            user: entries("user", user),
+            project: entries("project", project),
+            local: entries("local", local),
+        }
+    }
+
+    /// Each selected name with its source and the scope whose declaration was kept.
+    fn selected(scopes: Scopes, dynamic: &[&str]) -> Vec<(String, &'static str, String)> {
+        let dynamic: Vec<_> = dynamic.iter().map(|name| (name.to_string(), ())).collect();
+        let kept = |entry: Value| entry["command"].as_str().unwrap().to_owned();
+        let selected = scopes.selected(&dynamic).into_iter();
+        selected
+            .map(|(name, source, entry)| (name, source, kept(entry)))
+            .collect()
+    }
+
+    fn named(names: &[(&str, &'static str)]) -> Vec<(String, &'static str, String)> {
+        let entry =
+            |&(name, source): &(&str, &'static str)| (name.to_owned(), source, source.to_owned());
+        names.iter().map(entry).collect()
+    }
+
+    #[test]
+    fn the_scopes_stand_in_the_order_user_project_local() {
+        assert!(Scopes::default().is_empty());
+        assert!(!scopes(&[], &[], &["l"]).is_empty());
+        assert_eq!(
+            selected(scopes(&["z", "u"], &["x"], &["y", "a"]), &[]),
+            named(&[
+                ("z", "user"),
+                ("u", "user"),
+                ("x", "project"),
+                ("y", "local"),
+                ("a", "local")
+            ])
+        );
+    }
+
+    #[test]
+    fn one_name_in_two_scopes_is_the_later_scopes_declaration() {
+        for (user, project, local, winner) in [
+            (&["dup"][..], &[][..], &["dup"][..], "local"),
+            (&[], &["dup"], &["dup"], "local"),
+            (&["dup"], &["dup"], &[], "project"),
+            (&["dup"], &["dup"], &["dup"], "local"),
+        ] {
+            assert_eq!(
+                selected(scopes(user, project, local), &[]),
+                named(&[("dup", winner)])
+            );
+        }
+    }
+
+    #[test]
+    fn a_shared_name_keeps_the_place_of_its_first_scope() {
+        assert_eq!(
+            selected(
+                scopes(&["a", "dup", "b"], &["dup", "c"], &["d", "dup"]),
+                &[]
+            ),
+            named(&[
+                ("a", "user"),
+                ("dup", "local"),
+                ("b", "user"),
+                ("c", "project"),
+                ("d", "local")
+            ])
+        );
+    }
+
+    #[test]
+    fn a_command_line_name_leaves_every_scope() {
+        assert_eq!(
+            selected(
+                scopes(&["dup", "u"], &["dup"], &["l", "dup"]),
+                &["dup", "other"]
+            ),
+            named(&[("u", "user"), ("l", "local")])
+        );
+    }
 
     #[test]
     fn a_started_server_gets_the_session_names() {

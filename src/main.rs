@@ -21,8 +21,8 @@ use adapters::output::plugins::{Added, Installed};
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
-    commands, enrollment, files, git, git_ignore, instructions, mcp, plugins, process, repository,
-    settings, temporary,
+    commands, enrollment, files, git, git_ignore, instructions, mcp, peers, plugins, process,
+    repository, settings, temporary,
 };
 use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
 use application::model::{ModelSources, Origin};
@@ -251,9 +251,14 @@ fn main() -> ExitCode {
             )
             .with_web_search(web_search);
             let mut project = serde_json::Map::new();
+            let mut saved = peers::Saved::default();
             let mut plugin_servers = Vec::new();
             if !options.limits.strict_mcp_config {
                 plugin_servers = plugins::mcp_servers(&plugins, &mut notices);
+                // The servers the user saved outside the Workspace's files start in an untrusted
+                // Workspace too (ADR 0052), and the settings that name `.mcp.json` servers do
+                // not concern them.
+                saved = peers::saved(&workspace);
                 match mcp::project_servers(&workspace) {
                     Ok(mut entries) if trusted => {
                         entries.retain(|name, _| !disabled_mcp_servers.contains(name));
@@ -270,10 +275,15 @@ fn main() -> ExitCode {
                     Err(message) => notices.push(message),
                 }
             }
-            if !project.is_empty() || !servers.is_empty() || !plugin_servers.is_empty() {
+            let scopes = mcp::Scopes {
+                user: saved.user,
+                project,
+                local: saved.local,
+            };
+            if !scopes.is_empty() || !servers.is_empty() || !plugin_servers.is_empty() {
                 let entrypoint = adapters::output::journal::Entrypoint::Print.name();
                 actions = actions.with_mcp(mcp::Client::start(
-                    project,
+                    scopes,
                     servers,
                     plugin_servers,
                     &workspace,
