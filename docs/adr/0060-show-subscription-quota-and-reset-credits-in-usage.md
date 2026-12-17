@@ -12,7 +12,13 @@ A Codex account's reset credits are listed under its windows. Redeeming one cann
 
 On the command line, `ryuzi usage` prints every signed-in subscription account, `ryuzi usage PROVIDER --account LABEL` one account, and `--json` gives an array of objects with `provider`, `label`, `active` and `windows`, and nothing else about an account. `ryuzi usage reset-credit PROVIDER --account LABEL` lists the choices and spends nothing; `--confirm CHOICE` redeems one; `--open` opens the vendor's own page. `ryuzi auth quota` and `ryuzi auth reset-credit` are removed.
 
+**Original root help decision (superseded by the amendment below).**
+
 The root help prints the comparator's recorded help unchanged to its last line, then one blank line and a section of Ryuzi's own, `Ryuzi commands:`, with one row for `combo` (`List, set or delete Combos`) and one for `usage` (`Show the quota of the signed-in subscription accounts`), laid out by the recorded layout rule (same indent and description column as the recorded `Commands:` rows; a long description wraps as theirs do). No row is added to a recorded list: a row inside the recorded `Commands:` list shifted the screen rows the pseudo console replay compares, which is why the earlier attempt was taken out. The replays still compare against the recording `fixtures/cli/root-help.json`: the text replay expects the recorded text followed by the section; the pseudo console replay moves each recorded screen row up by the section's height at that width and expects the section above the cursor row. A later command of Ryuzi's own is one more row of the section. Kind: deliberate difference (an addition after the recorded text), decided by the owner on 2026-12-16.
+
+**Amended 2026-12-17 (one command list in root help).** The owner chose one list: Ryuzi's additions are not shown as a group of their own. The separate `Ryuzi commands:` section is gone. In `Commands:`, `combo` follows `auto-mode` and `usage` follows `update|upgrade`. Both rows follow the recorded layout rule.
+
+To check the recorded command list at each recorded width, set aside exactly those two rows, including their wrapped lines, then compare the rest line for line with the comparator's recording. The replay enforces the same rule by inserting both rows into the expected text. Inserting a command can shift later rows on screen, which prompted the original decision. The terminal replay now compares the screen with the text of the rendered help, so those shifts no longer require a separate section.
 
 Not done: a live redeem in a test. Every test of the redeem path runs against a scripted Provider.
 
