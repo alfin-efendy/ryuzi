@@ -54,6 +54,7 @@ mod skill_panel;
 mod skill_tool;
 mod slash_recordings;
 mod status;
+mod subagent_recordings;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;

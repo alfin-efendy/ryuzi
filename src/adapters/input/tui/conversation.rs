@@ -877,6 +877,7 @@ impl McpTool {
 }
 
 struct CallContext<'a> {
+    model: Option<&'a str>,
     places: Option<&'a Places>,
     mode: Mode,
     mcp: &'a McpTools,
@@ -913,6 +914,14 @@ impl Running {
                     .take_if(|call| call.phase == Phase::Streaming)
                     .unwrap_or_else(|| Call::streaming(call.name.clone(), now, context.mcp));
                 shown.describe(&call, context.places, context.mode);
+                if call.name == "Agent" {
+                    let prompt = web_permission_text(call.text("prompt").unwrap_or(""), true);
+                    let model = context.model.unwrap_or_default();
+                    shown.agent = Some((
+                        prompt.into_owned(),
+                        format!("{:0>8} {model}", process::clock()),
+                    ));
+                }
                 // A pending Write can be rejected before it gets a prompt of its own.
                 if call.name == "Write" {
                     if let Some(path) = call.file_path() {
@@ -921,6 +930,12 @@ impl Running {
                 }
                 shown.phase = Phase::Stopped;
                 self.pending.push(shown);
+            }
+            Event::AgentReply(text, calls) => {
+                if let Some(call) = self.call.as_mut().filter(|call| call.tool == "Agent") {
+                    call.result = Some(web_permission_text(&text, false).into_owned());
+                    call.agent_calls = calls;
+                }
             }
             Event::Running(id) => {
                 if let Some(call) = self.select(&id, transcript) {
@@ -1018,6 +1033,21 @@ impl Running {
             let mut rows = call.not_run();
             rows.extend(denied_rows(None, content));
             transcript.push(Entry::Rows(rows));
+            self.call = None;
+            return;
+        }
+        if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
+            let result = if failed {
+                Some(web_permission_text(content, false).into_owned())
+            } else {
+                call.result.take()
+            };
+            transcript.push(Entry::Agent {
+                row: format!("● {}", call.agent_title()),
+                result,
+                prompt,
+                label,
+            });
             self.call = None;
             return;
         }
@@ -1259,6 +1289,9 @@ impl Running {
 struct Call {
     server: Option<String>,
     result: Option<String>,
+    /// Prompt and time/model label for the detailed transcript.
+    agent: Option<(String, String)>,
+    agent_calls: Vec<String>,
     move_drawn: bool,
     move_pending: bool,
     id: String,
@@ -1344,6 +1377,8 @@ impl Call {
         Self {
             server: mcp.get(&tool).map(|tool| tool.server.clone()),
             result: None,
+            agent: None,
+            agent_calls: Vec::new(),
             move_drawn: false,
             move_pending: false,
             id: String::new(),
@@ -1386,6 +1421,26 @@ impl Call {
         };
     }
 
+    fn agent_title(&self) -> String {
+        let description = web_permission_text(self.description.as_deref().unwrap_or(""), false);
+        format!("Agent({description})")
+    }
+
+    fn agent_progress(block: &Content) -> Option<String> {
+        let Content::ToolUse(call) = block else {
+            return None;
+        };
+        let target = call
+            .text("command")
+            .or_else(|| call.file_path())
+            .unwrap_or("");
+        Some(format!(
+            "{}({})",
+            web_permission_text(&call.name, false),
+            web_permission_text(target, false)
+        ))
+    }
+
     fn web_target(call: &ToolUse) -> Option<String> {
         match call.name.as_str() {
             "WebFetch" => call.text("url"),
@@ -1408,6 +1463,11 @@ impl Call {
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json).
     fn rows(&self, now: Instant, cancel: &Cancel, width: usize, batch: bool) -> Vec<String> {
         let shown = now.saturating_duration_since(self.started);
+        if self.tool == "Agent" && self.phase == Phase::Running {
+            let mut rows = vec![format!("● {}", self.agent_title())];
+            rows.extend(self.agent_calls.iter().map(|line| format!("  ⎿  {line}")));
+            return rows;
+        }
         let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
             0 => "● ",
             _ => "  ",
@@ -2145,6 +2205,7 @@ pub(super) fn gerund(description: &str) -> String {
 
 enum Event {
     Delta(Delta),
+    AgentReply(String, Vec<String>),
     /// A call needs approval; the answer goes back on the sender.
     Ask(ToolUse, Question, Sender<Answer>),
     Collect(Dialog),
@@ -6269,6 +6330,7 @@ impl Conversation {
                 event,
                 Instant::now(),
                 CallContext {
+                    model: self.chat.model_id(),
                     places: self.places.as_ref(),
                     mode: self.mode(),
                     mcp: &self.mcp,
@@ -6727,7 +6789,8 @@ impl Conversation {
                         let _ = reply.send(Answer::Recheck);
                         continue;
                     }
-                    if running.select(&call.id, transcript).is_none() {
+                    let child = tools::judged(&self.judgement).active_agent.is_some();
+                    if !child && running.select(&call.id, transcript).is_none() {
                         running.show(
                             Call::streaming(call.name.clone(), now, &self.mcp),
                             transcript,
@@ -6739,7 +6802,7 @@ impl Conversation {
                     // The call's rows after the answer reuse the diff rather than work it out
                     // again.
                     let mut search = None;
-                    if let Some(shown) = &mut running.call {
+                    if let Some(shown) = running.call.as_mut().filter(|_| !child) {
                         shown.describe(
                             &call,
                             self.places.as_ref(),
@@ -6841,6 +6904,7 @@ impl Conversation {
                     event,
                     now,
                     CallContext {
+                        model: self.chat.model_id(),
                         places: self.places.as_ref(),
                         mode: tools::judged(&self.judgement).shell_mode(),
                         mcp: &self.mcp,
@@ -7320,7 +7384,15 @@ impl Conversation {
                 format!(" {} No", if *confirm { " " } else { "❯" }),
                 " Enter to select · Esc to cancel".into(),
             ]),
-            Panel::Permission(prompt) => Some(permission_rows(prompt, width, height)),
+            Panel::Permission(prompt) => {
+                let agent = tools::judged(&self.judgement).active_agent.clone();
+                Some(permission_rows_from(
+                    prompt,
+                    width,
+                    height,
+                    agent.as_deref(),
+                ))
+            }
             Panel::Collect(dialog) => {
                 Some(dialog.rows(width, tools::judged(&self.judgement).plan_path()))
             }
@@ -8172,6 +8244,15 @@ pub(super) fn web_permission_text(text: &str, multiline: bool) -> std::borrow::C
 /// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength;
 /// authorization/prompt-choice-wrap-120x40-80x24.json).
 fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> {
+    permission_rows_from(prompt, width, height, None)
+}
+
+fn permission_rows_from(
+    prompt: &Prompt,
+    width: usize,
+    height: usize,
+    agent: Option<&str>,
+) -> Vec<String> {
     let call = &prompt.call;
     if call.name == tools::plan::ENTER.name {
         return super::plan::enter_rows(prompt.focus, width);
@@ -8190,6 +8271,7 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
         "Read" | "Write" | "Edit" | "NotebookEdit" => vec![String::new(), "─".repeat(width)],
         _ => vec![String::new(), String::new(), "─".repeat(width)],
     };
+    let heading = rows.len();
     let mut margin = true;
     let question = match tool {
         _ if let Some(mcp) = &prompt.mcp => {
@@ -8449,6 +8531,10 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
             "Do you want to proceed?".to_owned()
         }
     };
+    if let (Some(agent), Some(title)) = (agent, rows.get_mut(heading)) {
+        let agent = web_permission_text(agent, false);
+        title.push_str(&format!(" · from the {agent} agent"));
+    }
     rows.extend(margin.then(String::new));
     rows.push(format!(" {question}"));
     for (index, label) in prompt.choices().iter().enumerate() {
@@ -8965,7 +9051,18 @@ fn start(
                                     log.completed.push(ReplyUsage::from(reply));
                                 }
                             }),
-                        TurnRequest::Isolated(..) => unreachable!("print only"),
+                        TurnRequest::Isolated(request, agent, apart) => outgoing
+                            .isolated(request, agent, &mut |_| {}, &ended)
+                            .inspect(|reply| {
+                                if agent.is_some() && !apart {
+                                    let calls = reply
+                                        .content
+                                        .iter()
+                                        .filter_map(Call::agent_progress)
+                                        .collect();
+                                    let _ = send.send(Event::AgentReply(reply.text.clone(), calls));
+                                }
+                            }),
                         TurnRequest::WebFetch(prompt) => outgoing
                             .helper(prompt)
                             .ok_or_else(|| {
@@ -8996,13 +9093,18 @@ fn start(
                     &mut |step, meta| {
                         let _ = steps.send(match step {
                             Step::Running(id) => Event::Running(id.to_owned()),
-                            Step::Answered(_, result, report) => {
+                            Step::Answered(call, result, report) => {
                                 Event::Answered {
                                     id: result.tool_use_id.clone(),
                                     hook: matches!(meta, Meta::Blocked),
                                     report: report.clone(),
                                     // MCP results are visible until the next reply.
                                     content: match report {
+                                        _ if call.name == "Agent"
+                                            && result.outcome == Outcome::Ran(Some(true)) =>
+                                        {
+                                            result.content.clone()
+                                        }
                                         Report::Mcp { .. }
                                         | Report::Refused
                                         | Report::Denied

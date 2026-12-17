@@ -1092,6 +1092,8 @@ pub enum Folder {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Judgement {
     agents: agent::Scope,
+    /// The agent whose tools the shell is currently judging.
+    pub active_agent: Option<String>,
     /// The list of agent types a request carries while it offers the Agent tool.
     agent_list: String,
     /// The tools the agent file of this sub-agent declares, in declared order: it has no other
@@ -1263,7 +1265,7 @@ impl Judgement {
             false => model,
         };
         self.withheld_by_agent(name)
-            || (name == agent::SPEC.name && (self.interactive || self.agents != agent::Scope::Main))
+            || (name == agent::SPEC.name && self.agents != agent::Scope::Main)
             || (tasks::is_task(name) && !tasks::enabled_for(self.task_tools, model))
             || ((name == question::SPEC.name
                 || name == plan::SPEC.name
@@ -1765,6 +1767,7 @@ impl<E: Effects> Actions<E> {
             steps: None,
             judgement: Arc::new(Mutex::new(Judgement {
                 agents: agent::Scope::Disabled,
+                active_agent: None,
                 agent_list: String::new(),
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
@@ -4836,7 +4839,7 @@ pub fn run_with_hooks<E: Effects>(
     let mut total: Option<Reply> = None;
     // The sub-agents a Turn of the main conversation launched in the background run when it has
     // ended; those of a Turn that did not complete are dropped.
-    let launches = actions.takes_up_ends();
+    let launches = actions.judged().agents == agent::Scope::Main;
     if launches {
         actions.agents.queued.clear();
     }
@@ -4923,7 +4926,7 @@ pub fn run_with_hooks<E: Effects>(
                 added.push(missing);
             }
             if launches {
-                agent::run_launched(actions, send, cancel, &mut denials, before, observe);
+                agent::run_launched(actions, send, cancel, &mut denials, before, observe, ask);
             }
             return Ok(Turn {
                 reply: turn,
@@ -5198,6 +5201,16 @@ pub fn run_with_hooks<E: Effects>(
                             directories.extend(added);
                             grant
                         }
+                        // subagent-write-modes-120x40, plan, esc-clean: decline this
+                        // Write and let the agent report the denial to its caller.
+                        Answer::No
+                            if child
+                                && call.name == "Write"
+                                && actions.judged().shell_mode() == Mode::Plan =>
+                        {
+                            let text = "Permission for this tool use was denied.";
+                            break (ToolResult::not_run(&call.id, text), Report::Denied);
+                        }
                         Answer::No if call.name == "Write" => {
                             rejected_write = true;
                             tool_record = Some(ToolRecord::RejectedWrite);
@@ -5309,7 +5322,16 @@ pub fn run_with_hooks<E: Effects>(
                     protect_result();
                     outcome
                 } else if call.name == agent::SPEC.name {
-                    agent::run(actions, call, grant, send, cancel, &mut denials, before)?
+                    agent::run_with_questions(
+                        actions,
+                        call,
+                        grant,
+                        send,
+                        cancel,
+                        &mut denials,
+                        before,
+                        ask,
+                    )?
                 } else if call.name.starts_with("mcp__") {
                     actions.run_mcp(call, grant, &model, &mut announcements)
                 } else if call.name == "WebSearch" {
@@ -6684,9 +6706,7 @@ mod tests {
             "Agent",
             r#"{"description":"Check","prompt":"Check","run_in_background":false}"#,
         );
-        // The shell doesn't offer Agent. Exercise the runner directly with
-        // the interactive parent's judgement and isolated, scripted replies.
-        assert!(!actions.offered().iter().any(|tool| tool.name == "Agent"));
+        assert!(actions.offered().contains(&agent::SPEC));
         let write = call(
             "w",
             "Write",

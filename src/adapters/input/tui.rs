@@ -798,10 +798,13 @@ fn session<P: Profile>(
         offers_bash,
     );
     chat.set_session_id(&opened.id);
-    chat.set_context(context);
-    if let (Ok(mut shared), Some(attachments)) = (actions.lock(), attachments) {
-        shared.attach_with(Box::new(attachments));
+    if let Ok(mut shared) = actions.lock() {
+        shared.enable_agents(&context, agents.clone(), None);
+        if let Some(attachments) = attachments {
+            shared.attach_with(Box::new(attachments));
+        }
     }
+    chat.set_context(context);
     let mentioned = workspace.clone();
     let mut conversation = conversation(
         chat,

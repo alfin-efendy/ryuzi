@@ -464,6 +464,7 @@ fn prepare<E: Effects>(actions: &mut Actions<E>, call: &ToolUse) -> Result<Child
     let mut context = actions.agents.context.clone();
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
+    child.active_agent = Some(name.to_owned());
     child.mcp_tools.clear();
     if let Some(file) = &file {
         if let Err(text) = restrict(&mut child, file, shell) {
@@ -498,10 +499,25 @@ fn prepare<E: Effects>(actions: &mut Actions<E>, call: &ToolUse) -> Result<Child
     })
 }
 
+/// Keep the live shell policy, mode and places under the same lock the UI edits.
+/// Only the agent's tool inventory changes for the duration of the child Turn.
+fn swap_inventory(session: &mut super::Judgement, child: &mut super::Judgement) {
+    use std::mem::swap;
+    swap(&mut session.agents, &mut child.agents);
+    swap(&mut session.active_agent, &mut child.active_agent);
+    swap(&mut session.agent_tools, &mut child.agent_tools);
+    swap(&mut session.agent_exclusions, &mut child.agent_exclusions);
+    swap(&mut session.mcp_tools, &mut child.mcp_tools);
+    swap(&mut session.discovery, &mut child.discovery);
+}
+
+type Ask<'a> = dyn FnMut(&ToolUse, super::Inquiry<'_>) -> Answer + 'a;
+
 /// Runs `child` to its end through the Turn loop, on the Actions with the child's judgement in
 /// the place of the main conversation's, and counts how it ended. `apart` says that it runs once
 /// the Turn that launched it has ended, not within its call. The calls it was denied join
 /// `denials`.
+#[allow(clippy::too_many_arguments)]
 fn drive<E: Effects>(
     actions: &mut Actions<E>,
     child: &Child,
@@ -510,11 +526,19 @@ fn drive<E: Effects>(
     cancel: &Cancel,
     denials: &mut Vec<ToolUse>,
     before: &mut super::BeforeTool<'_>,
+    ask: &mut Ask<'_>,
 ) -> Result<Ended, TurnError> {
     let (limit, shell) = (child.limit, child.shell);
+    let interactive = actions.judged().interactive;
+    let parent = actions.judgement();
+    if interactive {
+        swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
+    } else {
+        actions.judgement = child.judgement.clone();
+    }
+    let inventory = actions.judgement();
     // Preserve the stale-write checks, but a file in the parent's context must
     // still be read in full here. Child reads cannot authorize a later parent write.
-    let parent = std::mem::replace(&mut actions.judgement, child.judgement.clone());
     let reads = actions.read.clone();
     actions.compact_reads();
     let profile = actions.plan_profile.take();
@@ -533,7 +557,7 @@ fn drive<E: Effects>(
                         )));
                     }
                     rounds += 1;
-                    let mut inventory = judged(&child.judgement);
+                    let mut inventory = judged(&inventory);
                     let tools = inventory.offered(shell);
                     inventory.agents = Scope::Child(tools.iter().map(|t| t.name).collect());
                     (
@@ -564,7 +588,13 @@ fn drive<E: Effects>(
             last = reply.usage.clone();
             Ok(reply)
         },
-        &mut |_, _| Answer::Unanswerable,
+        &mut |call, question| {
+            if interactive {
+                ask(call, question)
+            } else {
+                Answer::Unanswerable
+            }
+        },
         &mut |step, _| {
             if let Step::Answered(tool, _, report) = step {
                 calls += 1;
@@ -577,6 +607,9 @@ fn drive<E: Effects>(
         &mut |_, _| Ok(()),
         before,
     );
+    if interactive {
+        swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
+    }
     actions.judgement = parent;
     actions.read = reads;
     actions.plan_profile = profile;
@@ -621,11 +654,7 @@ fn launch<E: Effects>(
     Ok(text)
 }
 
-/// Runs the Agent `call`, allowed under `grant`. With run_in_background false the sub-agent runs
-/// within the call, which hands its final message back
-/// (fixtures/background/subagent-run-print.json, run-2). Otherwise, with true or without the
-/// member, it is launched in the background and the call answers at once (run-1 there;
-/// chunk-g998fret.js, `dr`).
+#[cfg(test)]
 pub(super) fn run<E: Effects>(
     actions: &mut Actions<E>,
     call: &ToolUse,
@@ -634,6 +663,34 @@ pub(super) fn run<E: Effects>(
     cancel: &Cancel,
     denials: &mut Vec<ToolUse>,
     before: &mut super::BeforeTool<'_>,
+) -> Result<(ToolResult, Report), TurnError> {
+    run_with_questions(
+        actions,
+        call,
+        grant,
+        send,
+        cancel,
+        denials,
+        before,
+        &mut |_, _| Answer::Unanswerable,
+    )
+}
+
+/// Runs the Agent `call`, allowed under `grant`. With run_in_background false the sub-agent runs
+/// within the call, which hands its final message back
+/// (fixtures/background/subagent-run-print.json, run-2). Otherwise, with true or without the
+/// member, it is launched in the background and the call answers at once (run-1 there;
+/// chunk-g998fret.js, `dr`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run_with_questions<E: Effects>(
+    actions: &mut Actions<E>,
+    call: &ToolUse,
+    grant: Grant,
+    send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
+    cancel: &Cancel,
+    denials: &mut Vec<ToolUse>,
+    before: &mut super::BeforeTool<'_>,
+    ask: &mut Ask<'_>,
 ) -> Result<(ToolResult, Report), TurnError> {
     let refused = |text: String| Ok((ToolResult::not_run(&call.id, text), Report::Refused));
     let ran = Report::Ran {
@@ -651,7 +708,7 @@ pub(super) fn run<E: Effects>(
             Err(text) => refused(text),
         };
     }
-    let result = match drive(actions, &child, false, send, cancel, denials, before)? {
+    let result = match drive(actions, &child, false, send, cancel, denials, before, ask)? {
         Ended::Stopped => {
             return Ok((
                 ToolResult::not_run(&call.id, super::REJECTED),
@@ -685,10 +742,11 @@ pub(super) fn run_launched<E: Effects>(
     denials: &mut Vec<ToolUse>,
     before: &mut super::BeforeTool<'_>,
     observe: &mut dyn FnMut(Step<'_>, Meta),
+    ask: &mut Ask<'_>,
 ) {
     while let Some(queued) = actions.agents.queued.pop_front() {
         let child = &queued.child;
-        let end = match drive(actions, child, true, send, cancel, denials, before) {
+        let end = match drive(actions, child, true, send, cancel, denials, before, ask) {
             Ok(Ended::Completed(text, tokens, calls)) => Ok(Final {
                 text,
                 tokens,
