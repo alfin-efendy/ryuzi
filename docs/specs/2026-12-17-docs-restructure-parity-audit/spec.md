@@ -8,8 +8,8 @@ approved: "2026-12-17 by alfin-efendy"
 approved_digest: "sha256:d3cddb05a95bfe50f0c33e94f7ddaf5eff338bf11aecc415e941f4efe1713ad8"
 language: id
 published: []
-tickets: ""
-tracker: ""
+tickets: docs/specs/2026-12-17-docs-restructure-parity-audit/tickets/
+tracker: local
 tracker_epic: ""
 ---
 
