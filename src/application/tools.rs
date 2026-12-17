@@ -6080,7 +6080,7 @@ mod tests {
         let policy = Policy::new(&launch, &[(Source::User, &rules)], true);
         let mut memory = Memory::default();
         let mut actions = Actions::new(policy, places(), &mut memory).interactive();
-        actions.enable_agents(&Default::default(), None);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
         let agent = call("a", "Agent", r#"{"description":"Check","prompt":"Check"}"#);
         // The shell doesn't offer Agent. Exercise the runner directly with
         // the interactive parent's judgement and isolated, scripted replies.
