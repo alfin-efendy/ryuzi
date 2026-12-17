@@ -1,11 +1,11 @@
 ---
 title: "F05 Turns and streaming: the Turn lifecycle, streamed replies, interruption, retries and errors, thinking, the fallback Model and Turn limits"
 spec_id: f05-turns-and-streaming
-status: draft
+status: approved
 size: standard
 created: 2026-12-18
-approved: ""
-approved_digest: ""
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:bf7b85449c8c80d05574f76b892c9b55546ac817c69e4bb58b5499aba1601a7d"
 language: id
 published: []
 tickets: ""
@@ -41,7 +41,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | Id | Capability | Reference evidence | Scope |
 |---|---|---|---|
 | **R1** | A print Turn streams the Provider's reply and writes it when the reply completes: the text and LF in text mode, the result object in json, and in stream-json each content block's `assistant` record after its block stops, then one result. | chunk-apeq4vjx.js: "case"content_block_stop":if(o.index===e.openTextIndex)e.openTextIndex=void 0;return;"; research/register.md, the `-p … --output-format stream-json --verbose` row | in |
-| **R2** | An interactive Turn draws nothing of a text block before the block stops; meanwhile the spinner row shows the elapsed seconds and the streamed token estimate, and at the message's stop a completion row replaces the spinner row. | chunk-w5hzhzjk.js: "Show "Cooked for Nm Ns" after each assistant turn"; research/register.md, "The Turn's spinner row, timer, tip row and stream order" | in |
+| **R2** | An interactive Turn draws nothing of a text block before the block stops; meanwhile the spinner row shows the elapsed seconds and the streamed token estimate, and at the message's stop a completion row replaces the spinner row, which the `showTurnDuration` setting can turn off. | chunk-w5hzhzjk.js: "Show "Cooked for Nm Ns" after each assistant turn"; research/register.md, "The Turn's spinner row, timer, tip row and stream order" | in |
 | **R3** | A thinking block adds ` · thinking` to the spinner row, is shown as `Thinking for Ns…` with its text and collapses to `Thought for Ns` when the text block stops; the next request carries the thinking block with its signature as streamed. | chunk-d6s07s7y.js: "let wb=M?"Thinking":"Thought""; research/register.md, the thinking and tool-use blocks row | in |
 | **R4** | `--thinking`, `--max-thinking-tokens`, the `alwaysThinkingEnabled` setting and the thinking variables choose whether a request asks for thinking, adaptive or with a token budget, and whether interleaved thinking and `ultrathink` apply. | chunk-ht86dyvc.js: "new wi("--thinking <mode>","Thinking mode: enabled (equivalent to adaptive), disabled")"; chunk-apeq4vjx.js: "{type:"enabled",budget_tokens:Math.min(Ke,U-1)}" | in |
 | **R5** | `--thinking-display`, the `showThinkingSummaries` setting and `CLAUDE_CODE_THINKING_DISPLAY_UPDATES` choose how thinking content appears in the response and in the transcript. | chunk-ht86dyvc.js: "new wi("--thinking-display <display>","How thinking content appears in the response")" | in |
@@ -98,7 +98,7 @@ Acceptance examples:
 Notes on the rows:
 
 - The record shapes these rows produce belong to F01: `system/api_retry` (f01/R29), `system/thinking_tokens` (f01/R30), `system/model_fallback` and `model_refusal_fallback` (f01/R34), `system/turn_duration` and the other Turn lifecycle records (f01/R36), `stream_event` (f01/R24), `rate_limit_event` (f01/R41), `prompt_suggestion` (f01/R43) and the result's keys (f01/R19, f01/R21).
-- The interactive screen's drawing of a reply (Markdown, word wrap, trailing spaces, the scroll hint, the classic renderer, the spinner's verbs, frames and tips, and `showTurnDuration`) belongs to F02, though some of its fixtures sit in this family's register part.
+- The interactive screen's drawing of a reply (Markdown, word wrap, trailing spaces, the scroll hint, the classic renderer, the spinner's verbs, frames and tips) belongs to F02, though some of its fixtures sit in this family's register part.
 - `--effort`, the effort cap and `/fast` belong to F04 (Model selection and effort); ADR 0034 decides how the effort cap applies in print mode.
 - The Esc and Ctrl+C keys themselves, and the exit window of Ctrl+C twice, belong to F02; the rows here own what an interrupt does to the Turn.
 - The session records a follow-up or an interrupt leaves, and the session title request, belong to F06; the task-list and to-do-list tools of the register part belong to F08 and F12.
@@ -125,7 +125,7 @@ The survey of 2026-12-17 traced 17 F05 capabilities (notes in the run's research
 
 ## Approaches considered
 
-1. **One row per observable behaviour of a Turn, with the variables grouped by the behaviour they tune (chosen).** 57 environment variables share 18 rows; each group can be delivered and ticketed as one piece, and the surface list still names every variable.
+1. **One row per observable behaviour of a Turn, with the variables grouped by the behaviour they tune (chosen).** 56 environment variables share 18 rows, and R44 withdraws the 57th; each group can be delivered and ticketed as one piece, and the surface list still names every variable.
 2. One row per fixture of the register part. Rejected: about 110 rows, many of which measure the same behaviour on another screen size or output format, and several of which belong to F02 or F06.
 3. Leaving the retry and timeout variables to F09 as settings. Rejected: a variable belongs to the family whose behaviour it changes (product-parity, "Ownership in practice").
 
@@ -136,6 +136,7 @@ The survey of 2026-12-17 traced 17 F05 capabilities (notes in the run's research
 - F05's options are the root options whose effect is a Turn's thinking, its fallback Model, its limits and budgets or its suggestions: `--fallback-model`, `--max-turns`, `--max-budget-usd`, `--task-budget`, `--thinking`, `--thinking-display`, `--max-thinking-tokens` and `--prompt-suggestions`.
 - Thinking (whether a request asks for it and how it is shown) is F05's, because F05's subjects name the thinking display and F04's name effort only (D2).
 - Prompt suggestions and `/goal` are F05's, because both act at the end of a Turn (D5, D6).
+- `showTurnDuration` is F05's, because it decides whether a Turn's completion row (R2) is drawn (D12).
 - Prompt caching is F05's, because its markers and lifetime are part of each request a Turn sends (D7).
 - The silent-turn reminder is F05's, because it is inserted during a Turn by the Turn's length (D8).
 - Every message subtype and top-level record is F01's (F01 D1); the control subtypes, `interrupt` among them, are F11's.
@@ -181,6 +182,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D9 | `CLAUDE_CODE_STALL_TIMEOUT_MS_FOR_TESTING` is withdrawn as not applicable (product-parity/D23): it serves the reference's own tests | withdrawn; in | withdrawn | agent's call |
 | D10 | The retry watchdog (R31) is `in`, not deferred: it serves unattended local runs and needs no host | in; deferred: server and web-app phase | in | agent's call |
 | D11 | The reply-drawing fixtures of the register part (Markdown, wrap, trailing spaces, scroll hint, classic renderer) are F02's subject and get no row here | F02; F05 | F02 | agent's call |
+| D12 | `showTurnDuration` belongs to F05 (R2), because a setting key belongs to the family whose behaviour it changes and the key decides whether a Turn's completion row is drawn | F05; F02 | F05 | agent's call |
 
 ## Left to the builder
 

@@ -20,6 +20,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `promptCacheTtl` | setting-key | chunk-w5hzhzjk.js: "promptCacheTtl:()=>" | R41 |
 | `promptSuggestionEnabled` | setting-key | chunk-w5hzhzjk.js: "promptSuggestionEnabled:()=>" | R42 |
 | `showThinkingSummaries` | setting-key | chunk-w5hzhzjk.js: "showThinkingSummaries:()=>" | R5 |
+| `showTurnDuration` | setting-key | chunk-w5hzhzjk.js: "showTurnDuration:()=>" | R2 |
 | `API_FORCE_IDLE_TIMEOUT` | env-var | chunk-gw03y702.js: "API_FORCE_IDLE_TIMEOUT:()=>dM" | R13 |
 | `API_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "API_TIMEOUT_MS:()=>bM" | R14 |
 | `CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS:()=>zM" | R13 |
@@ -114,7 +115,7 @@ Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modu
 - `subcommand`: 77 `.command(` lines. None is F05's.
 - `slash-command`: 101 names. F05 takes `/btw` and `/goal` (spec D6). `/fast` and `/effort` are F04's, `/recap` is F06's, `/stop` stops a background Session (F12), and `/compact` is F07's.
 - `keybinding-action`: 178 strings. None is F05's: the keys that interrupt, queue or send now are F02's (spec, "Ownership in this family").
-- `setting-key`: 237 members. F05 takes `alwaysThinkingEnabled`, `showThinkingSummaries`, `fallbackModel`, `promptCacheTtl`, `promptSuggestionEnabled` and `modelProposedGoals`. `showTurnDuration`, `spinnerVerbs`, `spinnerTipsEnabled` and `spinnerTipsOverride` are the screen's (F02), `effortLevel` and `maxEffortLevel` are F04's, `autoContinueAtUsageLimit` is quota (F04), `subagentPromptCacheTtl` is F12's (spec D7), and the `@internal` keys `totalTokensReminder`, `totalTokensReminderAfterUserTurn` and `totalTokensReminderBudget` change the system prompt (F07).
+- `setting-key`: 237 members. F05 takes `alwaysThinkingEnabled`, `showThinkingSummaries`, `showTurnDuration` (spec D12), `fallbackModel`, `promptCacheTtl`, `promptSuggestionEnabled` and `modelProposedGoals`. `spinnerVerbs`, `spinnerTipsEnabled` and `spinnerTipsOverride` are the screen's (F02), `effortLevel` and `maxEffortLevel` are F04's, `autoContinueAtUsageLimit` is quota (F04), `subagentPromptCacheTtl` is F12's (spec D7), and the `@internal` keys `totalTokensReminder`, `totalTokensReminderAfterUserTurn` and `totalTokensReminderBudget` change the system prompt (F07).
 - `env-var`: 1427 registry names and 390 `process.env` names. F05 takes the 57 names of spec D4, each read where the modules use it; all 57 are registry names, quoted from `chunk-gw03y702.js`.
 - `hook-event`: 35 names. None is F05's; the Stop and other hook events are F10's.
 - `tool`: 52 files and 93 definitions. None is F05's. `tool-input-key` was not read for F05, because F05 owns no tool.
