@@ -190,12 +190,15 @@ fn assert_chat_request(request: &Json, model: &str, workspace: &Path, prompt: &s
         "macos" => "darwin",
         os => os,
     };
-    // fixtures/context/tool-search-select-print.json, same environment for every Provider. Print
-    // mode offers Agent, so the paragraph of agent types stands before the announcement.
-    let agent_types = "Agent types the Agent tool can start:\n- general-purpose: For a task of many steps that needs searching, reading and running commands: a question to research across the code, something to find, or a self-contained piece of work to carry out.";
+    // fixtures/context/tool-search-select-print.json, same environment for every Provider.
     assert_eq!(
         messages[4]["content"].str(),
-        format!("# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: {platform}\n\n{agent_types}\n\n{}", workspace.display(),common::with_tasks(common::ANNOUNCEMENT))
+        format!(
+            "# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: {platform}\n\n{}\n\n{}",
+            workspace.display(),
+            common::AGENT_TYPES,
+            common::with_tasks(common::ANNOUNCEMENT)
+        )
     );
     let mut names = Vec::new();
     for tool in parsed["tools"].array() {

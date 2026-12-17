@@ -160,11 +160,12 @@ fn assert_chat_request(probe: &Probe, request: &Json, messages: &[(&str, &str)])
         .strip_suffix(&format!("\n</system-reminder>\n\n{}", messages[0].1))
         .expect("the exact initial prompt follows the reminder");
     assert!(reminder.starts_with("<system-reminder>\nCommit and pull request attribution:"));
-    // fixtures/context/tool-search-select-print.json, same environment for every Provider.
+    // fixtures/background/subagent-run-120x40.json, first main request.
     let environment = format!(
-        "# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: win32\n\n{}",
-        // authorization/plan-mode-120x40.json, toolsOffered
-        probe.dir("ws").display(),common::with_tasks(common::SHELL_ANNOUNCEMENT)
+        "# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: win32\n\n{}\n\n{}",
+        probe.dir("ws").display(),
+        common::AGENT_TYPES,
+        common::with_tasks(common::SHELL_ANNOUNCEMENT)
     );
     assert_eq!(sent[4], ("system", environment.as_str()));
     assert_eq!(&sent[5..], &messages[1..]);
