@@ -1,6 +1,6 @@
 # Verification: F05 Turns and streaming
 
-The second agent's check of the draft (docs-restructure-parity-audit R10, AC4 of ticket 11), on 2026-12-18. It read only this folder, the reference `D:\Documents\repo\reference\claude-code-2.1.337\modules\` and the code at the integration tip `224cef4e`, which already holds the root spec's D45 and D46 and the approved F01 spec.
+The second agent's check of the draft (docs-restructure-parity-audit R10, AC4 of ticket 11), on 2026-12-18. It read only this folder, the reference `D:\Documents\repo\reference\claude-code-2.1.337\modules\` and the code at the start commit `224cef4e`, which already holds the root spec's D45 and D46 and the approved F01 spec. The checks were run again after the merges of the integration tips `655b7792` (F09) and `de214a67` (F02 and F04); the code the proofs cite did not change in them.
 
 ## Method
 
@@ -33,7 +33,7 @@ The second agent's check of the draft (docs-restructure-parity-audit R10, AC4 of
 | R22 | the five proofs compare `print/retry-before-stream.json`, `print/invalid-key-401.json`, `print/connection-error-before-response.json`, `print/connection-reset-before-response.json` and `print/rate-limit-429.json` | holds | none |
 | R23 | the three proofs compare the `retry-after` and `x-should-retry` fixtures they name; the two gap fixtures are loaded by no test | holds | none |
 | R24 | `three_529s_in_a_row_end_the_turn` compares `retry-notice-terminal-stderr.json`, 529x3 | holds | none |
-| R25 | the three proofs compare `error-401-120x40.json`, `draft-during-retry-wait-120x40.json` and `rate-limit-unified-429-120x40.json`; the claim that the first fails under load comes from inventory row P10#5 | holds | none |
+| R25 | the three proofs compare `error-401-120x40.json`, `draft-during-retry-wait-120x40.json` and `rate-limit-unified-429-120x40.json`; the claim that the first fails under load comes from the migration inventory's row for this ticket area | holds | none |
 | R26 | both proofs compare `retry-notice-terminal-stderr.json`; `retry-notice-on-console.json` is loaded by no test | holds | none |
 | R28 | the proofs assert the notice rows and the placeholders | holds | none |
 | R32 | `failures-json-and-stream-json.json` is named only in a doc comment of `src/adapters/input/failure.rs`, not compared | holds | none |
@@ -63,7 +63,7 @@ Items that another family's draft also lists, or that this family leaves to anot
 
 | Item | Listed by | Owner by the verifier's rules | Why |
 |---|---|---|---|
-| `showTurnDuration` | F02 R26 (branch `docs/rewrite-specs--08`) and now F05 R2 | F05 | a setting key belongs to the family whose behaviour it changes; it gates the Turn's completion row |
+| `showTurnDuration` | F02 R26 (approved and merged with ticket 08, so two approved specs list it until the cross-family pass) and F05 R2 | F05 | a setting key belongs to the family whose behaviour it changes; it gates the Turn's completion row |
 | `--thinking`, `--max-thinking-tokens`, `alwaysThinkingEnabled`, `MAX_THINKING_TOKENS`, `CLAUDE_CODE_DISABLE_THINKING`, `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING`, `CLAUDE_CODE_DISABLE_ULTRATHINK`, `DISABLE_INTERLEAVED_THINKING` | F04 R38 and F05 R4 | F05 | F05's scope column names thinking specifically; F04's names effort |
 | `CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | F04 R29 and F05 R36 | F05 | F05's scope column names the fallback Model specifically; F04's names Model selection |
 | `CLAUDE_ENABLE_BYTE_WATCHDOG_BEDROCK` | F04 R17 and F05 R13 | F05 | the stream watchdog is a Turn's streaming; the variable names one Provider only |
