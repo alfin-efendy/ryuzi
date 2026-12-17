@@ -8,7 +8,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 - Every proof of `ledger.md` was looked up. Each `tests/<file>.rs::<function>` and `src/<file>::<function>` was found as a `fn` in that file, and each fixture path as a file under `fixtures/`. All of them exist.
 - The cited tests of the rows below were read to see whether they compare the fixture or the behaviour the row names. Every fixture of `fixtures/protocols/` was searched for in `tests/` and `src/`: 15 of the 49 are compared by no test, as the Current state section says.
 - The control-subtype commands of the root spec were rerun. They return 111 names, then 177 names, of which 90 remain after the 87 message-subtype names are removed. The union is 127 names, and it equals the surface list's control subtypes without `success`. The env-var commands were rerun too: 1547 distinct names, 86 of which hold `MCP`, `SDK`, `ENTRYPOINT` or `XAA`. Each of the 86 is either a surface row or named under "Not reached", with the four `CLOUDSDK_*` names counted as one group.
-- The surface lists of all fifteen families were compared item by item. F01 to F09 came from the integration tip. F10 and F12 to F15 came from their draft branches `docs/rewrite-specs--16` and `--18` to `--21`, read with `git show`.
+- The surface lists of all fifteen families were compared item by item. F01 to F09 came from the integration tip. F10 and F12 to F15 came from their draft branches, rewrite-specs--16 and rewrite-specs--18 to rewrite-specs--21 under the docs prefix, read with `git show`.
 - The first implementer's concerns were checked first: the boundary items, the env-var reading and the two `.requiredOption(` registrations.
 
 ## Rows checked
