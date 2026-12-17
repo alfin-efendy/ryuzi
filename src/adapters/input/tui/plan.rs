@@ -383,7 +383,12 @@ impl Dialog {
             Key::Up if self.past > 0 => self.past -= 1,
             Key::Up => self.focus = (self.focus + 2) % 3,
             Key::BackTab => {
-                self.approve(first_mode, trimmed(&self.feedback), judgement, transcript);
+                self.approve(
+                    Mode::AcceptEdits,
+                    trimmed(&self.feedback),
+                    judgement,
+                    transcript,
+                );
                 return true;
             }
             Key::Esc => {
@@ -415,6 +420,8 @@ impl Dialog {
                 );
                 return true;
             }
+            // Only Enter on the named choice can switch into bypass.
+            Key::Char('1') if self.bypass => self.focus = 0,
             Key::Char('1') => {
                 self.approve(first_mode, trimmed(&self.feedback), judgement, transcript);
                 return true;

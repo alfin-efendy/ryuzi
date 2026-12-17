@@ -3788,21 +3788,6 @@ impl Conversation {
         tools::judged(&self.judgement).shell_mode()
     }
 
-    pub fn bypass_plan_notice(&self, transcript: &mut Vec<Entry>) {
-        const NOTICE: &str = "Session was started with bypass permissions, so plan mode won't ask \
-            before most edits or commands. Start a new session without bypass permissions for \
-            prompts in plan mode.";
-        let judged = tools::judged(&self.judgement);
-        if judged.shell_mode() == Mode::Plan
-            && judged.policy.bypass_available
-            && !transcript
-                .iter()
-                .any(|e| matches!(e, Entry::Notice(s) if s == NOTICE))
-        {
-            transcript.push(Entry::Notice(NOTICE.into()));
-        }
-    }
-
     pub(super) fn refresh_skills(&self, catalog: super::Catalog) -> super::Catalog {
         tools::judged(&self.judgement).set_skills(catalog).clone()
     }
@@ -3919,7 +3904,7 @@ impl Conversation {
             self.chat.restore_journal(reopened);
         }
         let mut points = Vec::new();
-        let mut rows = transcript(
+        let rows = transcript(
             &reopened.records,
             self.places.as_ref(),
             self.mode(),
@@ -3932,7 +3917,6 @@ impl Conversation {
         self.install_recorder(recorder);
         self.prompts = prompts;
         self.points = points;
-        self.bypass_plan_notice(&mut rows);
         rows
     }
 

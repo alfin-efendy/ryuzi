@@ -651,6 +651,39 @@ fn permission_mode_bypass_warning_and_cycle() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn relative_workspace_profile_cannot_grant_bypass() {
+    let mut probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.profile = probe.dir("ws/config");
+    probe.seed_profile(&[&ws]);
+    let env = [("RYUZI_CONFIG_DIR", "./config".to_owned())];
+    let saved = r#"{"skipDangerousModePermissionPrompt":true,"permissions":{"defaultMode":"bypassPermissions"}}"#;
+    probe.write_settings(saved);
+    let mut steps = vec![wait_for("manual", "manual mode on")];
+    steps.extend(exit_by_ctrl_c_twice());
+    assert_eq!(
+        probe.launch_with(&[], &ws, SIZE, &steps, &env).exit_code(),
+        0
+    );
+
+    let mut steps = vec![
+        wait_for("warning", "Yes, I accept"),
+        keys("down", &["Down"]),
+        wait_for("focus", "❯ Yes, I accept"),
+        keys("yes", &["Enter"]),
+        wait_for("accepted", "bypass permissions on"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    for settings in [saved, "{}", "{}"] {
+        probe.write_settings(settings);
+        let capture = probe.launch_with(&["--yolo"], &ws, SIZE, &steps, &env);
+        assert_eq!(capture.exit_code(), 0);
+        assert_eq!(probe.settings(), Json::parse(settings));
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn permission_mode_bypass_decline_and_disable() {
     let fixture = common::fixture("settings/permission-default-mode-and-bypass-120x40.json");
     let screens = &fixture["screens"];

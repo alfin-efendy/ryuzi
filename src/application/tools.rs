@@ -6043,6 +6043,88 @@ mod tests {
 
     #[test]
     #[cfg(windows)]
+    fn interactive_bypass_limits_also_apply_in_the_agent_runner() {
+        let rules = SourceSettings {
+            deny: vec![
+                Rule::parse("Bash(mkdir denied)").unwrap(),
+                Rule::parse("Read(.ryuzi/**)").unwrap(),
+            ],
+            ask: vec![Rule::parse("Bash(mkdir ask)").unwrap()],
+            ..Default::default()
+        };
+        let launch = Launch {
+            skip: true,
+            bypass_confirmed: true,
+            ..Default::default()
+        };
+        let policy = Policy::new(&launch, &[(Source::User, &rules)], true);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(policy, places(), &mut memory).interactive();
+        actions.enable_agents(&Default::default(), None);
+        let agent = call("a", "Agent", r#"{"description":"Check","prompt":"Check"}"#);
+        // The shell doesn't offer Agent. Exercise the runner directly with
+        // the interactive parent's judgement and isolated, scripted replies.
+        assert!(!actions.offered().iter().any(|tool| tool.name == "Agent"));
+        let write = call(
+            "w",
+            "Write",
+            r#"{"file_path":".ryuzi/settings.json","content":"{}"}"#,
+        );
+        for (tool, expected) in [
+            (hook_command("mkdir marker"), ""),
+            (hook_command("mkdir denied"), "has been denied"),
+            (hook_command("mkdir ask"), "haven't granted it yet"),
+            (write, "Read deny rule"),
+            (hook_command("rm -rf ."), "Dangerous rm operation detected"),
+        ] {
+            match actions.check(&tool) {
+                Check::Run(Grant::Mode) => assert!(expected.is_empty()),
+                Check::Ask(q) => {
+                    assert_eq!(q.ask, Ask::Rule);
+                    assert_eq!(expected, "haven't granted it yet");
+                }
+                Check::Refuse(result, Report::Denied) => {
+                    assert!(!expected.is_empty() && result.content.contains(expected));
+                }
+                other => panic!("{other:?}"),
+            }
+            let mut replies = [
+                reply(vec![Content::ToolUse(tool.clone())], "tool_use"),
+                reply(vec![Content::Text("Done".into())], "end_turn"),
+            ]
+            .into_iter();
+            let mut answered = Vec::new();
+            agent::run(
+                &mut actions,
+                &agent,
+                Grant::Mode,
+                &mut |request| {
+                    let TurnRequest::Isolated(request, Some(_)) = request else {
+                        panic!()
+                    };
+                    answered = request.messages;
+                    Ok(replies.next().unwrap())
+                },
+                &Cancel::default(),
+                &mut Vec::new(),
+                &mut |_, _, _| None,
+            )
+            .unwrap();
+            let Some(Message::UserBlocks(blocks)) = answered.last() else {
+                panic!("{answered:?}")
+            };
+            let Content::ToolResult(result) = &blocks[0] else {
+                panic!("{blocks:?}")
+            };
+            assert_eq!(result.tool_use_id, tool.id);
+            assert!(result.content.contains(expected), "{result:?}");
+        }
+        assert_eq!(memory.commands, ["mkdir marker"]);
+        assert!(memory.files.is_empty());
+    }
+
+    #[test]
+    #[cfg(windows)]
     fn agent_cannot_overwrite_a_file_changed_since_the_parent_read_it() {
         let mut memory = Memory::default();
         let path = Path::new(r"D:\p\ws\note.txt");

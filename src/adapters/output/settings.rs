@@ -587,18 +587,23 @@ fn set_tui(settings: &mut Map<String, Value>, renderer: Renderer) {
 
 /// The shell currently supports only the bypass disable in an explicit
 /// settings argument. Leave other settings invocations unsupported.
-pub fn explicit_bypass_disable(input: &str, managed: bool) -> bool {
-    let parsed = if managed || input.trim_start().starts_with('{') {
-        serde_json::from_str::<Value>(input).ok()
+pub fn explicit_bypass_disable(input: &str) -> bool {
+    let file;
+    let text = if input.trim_start().starts_with('{') {
+        input
     } else {
-        fs::read(input)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        let Ok(contents) = fs::read_to_string(input) else {
+            return false;
+        };
+        file = contents;
+        &file
     };
-    parsed
-        .as_ref()
-        .and_then(permissions)
-        .is_some_and(|settings| settings.disable_bypass)
+    // Value collapses duplicate keys. The only accepted strings contain no
+    // colons, so exactly two member separators must be present in the input.
+    text.matches(':').count() == 2
+        && serde_json::from_str::<Value>(text).is_ok_and(|value| {
+            value == serde_json::json!({"permissions":{"disableBypassPermissionsMode":"disable"}})
+        })
 }
 
 const BYPASS_CONSENT: &str = "skipDangerousModePermissionPrompt";
@@ -715,9 +720,55 @@ fn model(settings: &Value) -> Option<String> {
 /// `permissions.disableBypassPermissionsMode` is invalid is skipped, as the comparator skips a
 /// file with a schema error (fixtures/settings/permission-default-mode-print.json and
 /// disable-bypass-permissions-mode-print.json).
-pub fn tool_settings(workspace: &Path) -> (Service, Vec<(Source, SourceSettings)>) {
-    let settings = read_tool_settings(workspace, false);
-    (settings.web_search, settings.sources)
+pub fn tool_settings<'a>(
+    workspace: &Path,
+    user_file: Option<&'a Path>,
+) -> (ToolSettings, BypassConsent<'a>) {
+    let consent = match user_file {
+        None => BypassConsent::Missing,
+        Some(file) if outside_workspace(workspace, file).unwrap_or(false) => {
+            BypassConsent::File(file)
+        }
+        Some(_) => BypassConsent::SessionOnly,
+    };
+    let mut settings = read_tool_settings_in(workspace, false, user_file);
+    if !matches!(consent, BypassConsent::File(_)) {
+        for (source, rules) in &mut settings.sources {
+            if *source == Source::User && rules.default_mode == Some(Some(Mode::BypassPermissions))
+            {
+                rules.default_mode = None;
+            }
+        }
+    }
+    (settings, consent)
+}
+
+pub enum BypassConsent<'a> {
+    File(&'a Path),
+    SessionOnly,
+    Missing,
+}
+
+// Check the profile directory and any existing file target. A new file
+// can be created only under a resolved, external profile directory.
+fn outside_workspace(workspace: &Path, file: &Path) -> io::Result<bool> {
+    let repository = super::repository::root(workspace);
+    let workspace = workspace.canonicalize()?;
+    let root = repository.map(fs::canonicalize).transpose()?;
+    let outside = |path: &Path| {
+        !path.starts_with(&workspace) && root.as_ref().is_none_or(|dir| !path.starts_with(dir))
+    };
+    let Some(parent) = file.parent() else {
+        return Ok(false);
+    };
+    if !outside(&parent.canonicalize()?) {
+        return Ok(false);
+    }
+    match file.symlink_metadata() {
+        Ok(_) => Ok(outside(&file.canonicalize()?)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error),
+    }
 }
 
 pub struct ToolSettings {

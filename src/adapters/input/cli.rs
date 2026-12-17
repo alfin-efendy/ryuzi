@@ -1111,7 +1111,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             }
             "--settings" | "--managed-settings" => {
                 let value = words.next_if(|value| !value.starts_with('-'))?;
-                if !settings::explicit_bypass_disable(value, word == "--managed-settings") {
+                if !settings::explicit_bypass_disable(value) {
                     return None;
                 }
                 permissions.disable_bypass = true;

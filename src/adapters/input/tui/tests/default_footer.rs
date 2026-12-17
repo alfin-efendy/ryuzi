@@ -1,6 +1,7 @@
 use super::*;
 use permission::{Launch, SourceSettings};
 use serde_json::{json, Value};
+use settings::BypassConsent;
 use std::ffi::OsString;
 use std::fs;
 
@@ -199,7 +200,9 @@ fn warning_and_exit_keys() {
             (&[Key::CtrlC, Key::CtrlC], 1),
         ] {
             let mut options = launch(&[flag]);
-            let result = confirm_bypass(&mut options, &[], Some(&file), || Ok(answer(keys)));
+            let result = confirm_bypass(&mut options, &[], BypassConsent::File(&file), || {
+                Ok(answer(keys))
+            });
             let ending = result.unwrap().unwrap_err();
             assert_eq!(ending.code, status);
             assert!(!file.exists());
@@ -230,7 +233,7 @@ fn consent_is_user_only_and_once() {
         let sources = if args.is_empty() { &sources[..] } else { &[] };
         for first in [true, false] {
             let mut options = launch(args);
-            let result = confirm_bypass(&mut options, sources, Some(&file), || {
+            let result = confirm_bypass(&mut options, sources, BypassConsent::File(&file), || {
                 assert!(first);
                 Ok(answer(&[Key::Down, Key::Enter]))
             });
@@ -256,7 +259,12 @@ fn consent_is_user_only_and_once() {
             let mut options = Launch::default();
             let sources = [(source, &user)];
             assert!(matches!(
-                confirm_bypass(&mut options, &sources, Some(&file), || panic!()),
+                confirm_bypass(
+                    &mut options,
+                    &sources,
+                    BypassConsent::File(&file),
+                    || panic!()
+                ),
                 Ok(Ok(false))
             ));
             let start = policy(&options, &sources);
@@ -278,7 +286,7 @@ fn disable_drops_bypass_even_after_allow_consent() {
             let scratch = Scratch::new("bypass-disabled");
             let file = scratch.0.join("settings.json");
             let mut options = launch(&[flag]);
-            let result = confirm_bypass(&mut options, &sources, Some(&file), || {
+            let result = confirm_bypass(&mut options, &sources, BypassConsent::File(&file), || {
                 assert_eq!(flag, ALLOW);
                 Ok(answer(&[Key::Down, Key::Enter]))
             });
@@ -309,23 +317,95 @@ fn disable_drops_bypass_even_after_allow_consent() {
 }
 
 #[test]
+fn explicit_settings_must_only_disable_bypass() {
+    let scratch = Scratch::new("bypass-extra");
+    let file = scratch.0.join("settings.json");
+    let unsupported = |args: &[&str]| {
+        let args: Vec<_> = args.iter().map(OsString::from).collect();
+        assert!(
+            matches!(cli::parse(&args), Ok(cli::Invocation::Unsupported)),
+            "{args:?}"
+        );
+    };
+    for extra in [
+        r#"{"permissions":{"disableBypassPermissionsMode":"disable","deny":["Write"]}}"#,
+        r#"{"permissions":{"disableBypassPermissionsMode":"disable"},"model":"m"}"#,
+        r#"{"permissions":{"ask":["Write"]},"permissions":{"disableBypassPermissionsMode":"disable"}}"#,
+    ] {
+        fs::write(&file, extra).unwrap();
+        for option in ["--settings", "--managed-settings"] {
+            for value in [extra, file.to_str().unwrap()] {
+                unsupported(&[option, value, SKIP[0]]);
+            }
+        }
+    }
+    let disable = r#"{"permissions":{"disableBypassPermissionsMode":"disable"}}"#;
+    unsupported(&["--settings", disable, "-p", "prompt"]);
+    unsupported(&["-p", "prompt", ALLOW]);
+}
+
+#[test]
+fn skip_precedes_plan_and_stays_in_the_cycle() {
+    for flag in SKIP {
+        let mut options = launch(&[flag, "--permission-mode", "plan"]);
+        let scratch = Scratch::new("skip-plan");
+        let file = scratch.0.join("settings.json");
+        assert!(matches!(
+            confirm_bypass(&mut options, &[], BypassConsent::File(&file), || Ok(
+                super::super::Answer::Proceed
+            )),
+            Ok(Ok(false))
+        ));
+        let mut boot = Boot::default();
+        let (mut shell, _) = tool_shell(&mut boot, vec![], policy(&options, &[]), None);
+        assert_eq!(shell.screen()[39], FOOTER);
+        for footer in [DEFAULT_FOOTER, ACCEPT_EDITS_FOOTER, PLAN_FOOTER, FOOTER] {
+            shell.key(Key::BackTab);
+            assert_eq!(shell.screen()[39], footer);
+            assert!(!shell
+                .screen()
+                .join("\n")
+                .contains("Session was started with bypass"));
+        }
+    }
+}
+
+#[test]
 fn explicit_disables_and_resume() {
     let scratch = Scratch::new("bypass-explicit");
     let file = scratch.0.join("settings.json");
     let disable = r#"{"permissions":{"disableBypassPermissionsMode":"disable"}}"#;
     fs::write(&file, disable).unwrap();
+    let saved_file = scratch.0.join("user.json");
+    settings::record_bypass_consent(&saved_file).unwrap();
     for flag in SKIP {
         for (option, value) in [
             ("--settings", disable),
             ("--settings", file.to_str().unwrap()),
             ("--managed-settings", disable),
+            ("--managed-settings", file.to_str().unwrap()),
         ] {
             let mut options = launch(&[option, value, flag]);
             assert!(matches!(
-                confirm_bypass(&mut options, &[], None, || panic!()),
+                confirm_bypass(
+                    &mut options,
+                    &[],
+                    BypassConsent::File(&saved_file),
+                    || panic!()
+                ),
                 Ok(Ok(true))
             ));
-            assert_eq!(policy(&options, &[]).mode, Mode::Default);
+            let start = policy(&options, &[]);
+            assert_eq!(start.mode, Mode::Default);
+            assert!(!start.bypass_available);
+            let mut allowed = launch(&[option, value, ALLOW]);
+            let saved = BypassConsent::File(&saved_file);
+            assert!(matches!(
+                confirm_bypass(&mut allowed, &[], saved, || panic!()),
+                Ok(Ok(false))
+            ));
+            assert!(allowed.bypass_confirmed);
+            assert!(!policy(&allowed, &[]).bypass_available);
         }
         let id = "11111111-1111-4111-8111-111111111111";
         let saved = Some(SavedMode::PromptOrKey(Mode::BypassPermissions));
@@ -344,26 +424,180 @@ fn explicit_disables_and_resume() {
 }
 
 #[test]
+fn invalid_or_unwritable_consent_stops_launch() {
+    let scratch = Scratch::new("consent-failure");
+    let file = scratch.0.join("settings.json");
+    let failure = |consent| {
+        let mut options = launch(&[SKIP[0]]);
+        let Err(error) = confirm_bypass(&mut options, &[], consent, || {
+            Ok(super::super::Answer::Proceed)
+        }) else {
+            panic!("expected a launch error")
+        };
+        assert!(!options.bypass_confirmed);
+        assert_eq!(policy(&options, &[]).mode, Mode::Default);
+        error
+    };
+    assert_eq!(
+        failure(BypassConsent::Missing).to_string(),
+        "No user settings folder."
+    );
+    assert!(!file.exists());
+    for input in ["{", "[]", r#"{"theme":"auto"}"#] {
+        fs::write(&file, input).unwrap();
+        let original = file.metadata().unwrap().permissions();
+        let readonly = input.starts_with("{\"");
+        if readonly {
+            let mut locked = original.clone();
+            locked.set_readonly(true);
+            fs::set_permissions(&file, locked).unwrap();
+        }
+        let error = failure(BypassConsent::File(&file));
+        if readonly {
+            fs::set_permissions(&file, original).unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        } else {
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        }
+        assert_eq!(fs::read_to_string(&file).unwrap(), input);
+        assert!(!settings::bypass_consent(&file));
+    }
+}
+
+#[test]
+fn repository_profile_cannot_grant_bypass() {
+    let scratch = Scratch::new("repo-consent");
+    let ws = scratch.0.join("child");
+    fs::create_dir(&ws).unwrap();
+    fs::create_dir(scratch.0.join(".git")).unwrap();
+    let file = scratch.0.join("settings.json");
+    let input = r#"{"permissions":{"defaultMode":"bypassPermissions","deny":["Write"]}}"#;
+    fs::write(&file, input).unwrap();
+    for folder in [&ws, &ws.join("missing")] {
+        let (settings, consent) = settings::tool_settings(folder, Some(&file));
+        assert!(matches!(consent, BypassConsent::SessionOnly));
+        let (source, user) = &settings.sources[0];
+        assert_eq!(*source, Source::User);
+        assert_eq!(user.deny.len(), 1);
+        assert_eq!(user.default_mode, None);
+        let mut options = launch(&[SKIP[1]]);
+        assert!(matches!(
+            confirm_bypass(&mut options, &[], consent, || Ok(
+                super::super::Answer::Proceed
+            )),
+            Ok(Ok(false))
+        ));
+        assert!(options.bypass_confirmed);
+        assert_eq!(fs::read_to_string(&file).unwrap(), input);
+    }
+}
+
+#[test]
+fn picker_rereads_the_disable_and_drops_bypass() {
+    let scratch = Scratch::new("disable-reread");
+    let file = settings::source_file(&scratch.0, Source::Project).unwrap();
+    fs::create_dir(file.parent().unwrap()).unwrap();
+    let mut options = launch(&[SKIP[0]]);
+    options.bypass_confirmed = true;
+    let reread = || {
+        let (settings, _) = settings::tool_settings(&scratch.0, None);
+        let sources: Vec<_> = settings.sources.iter().map(|(s, r)| (*s, r)).collect();
+        (policy(&options, &sources), settings.web_search)
+    };
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![], reread().0, None);
+    assert_eq!(shell.screen()[39], FOOTER);
+    fs::write(
+        &file,
+        r#"{"permissions":{"disableBypassPermissionsMode":"disable"}}"#,
+    )
+    .unwrap();
+    let (policy, service) = reread();
+    shell
+        .conversation
+        .resume_session(policy, read_places(), service);
+    assert_eq!(shell.screen()[39], DEFAULT_FOOTER);
+    for footer in [ACCEPT_EDITS_FOOTER, PLAN_FOOTER, DEFAULT_FOOTER] {
+        shell.key(Key::BackTab);
+        assert_eq!(shell.screen()[39], footer);
+    }
+}
+
+#[test]
+fn narrow_and_empty_plan_approval_with_bypass() {
+    for plan in [PLAN, ""] {
+        let mut options = launch(&[ALLOW, "--permission-mode", "plan"]);
+        options.bypass_confirmed = true;
+        let mut boot = Boot::default();
+        let mut shell = planning_with(&mut boot, plan, policy(&options, &[]));
+        shell.enter("Plan the marker.");
+        shell.wait(|s| s.conversation.modal());
+        shell.screen_at(40, 20);
+        shell.key_at(Key::Enter, 40, 20);
+        assert_eq!(shell.conversation.mode(), Mode::Plan);
+        let rows = shell.screen().join("\n");
+        assert_eq!(
+            rows.contains("switch to BYPASS PERMISSIONS"),
+            !plan.is_empty()
+        );
+        shell.key(Key::Enter);
+        shell.wait(|s| !s.conversation.busy());
+        assert_eq!(
+            shell.screen()[39],
+            if plan.is_empty() {
+                DEFAULT_FOOTER
+            } else {
+                FOOTER
+            }
+        );
+    }
+}
+
+#[test]
 fn plan_approval_with_bypass() {
-    for key in [Key::Enter, Key::BackTab, Key::Char('1')] {
+    for (keys, footer) in [
+        (&[Key::Enter][..], FOOTER),
+        (&[Key::Char('1'), Key::Enter], FOOTER),
+        (&[Key::BackTab], ACCEPT_EDITS_FOOTER),
+        (&[Key::Down, Key::BackTab], ACCEPT_EDITS_FOOTER),
+        (&[Key::Down, Key::Down, Key::BackTab], ACCEPT_EDITS_FOOTER),
+    ] {
         let mut options = launch(&[ALLOW, "--permission-mode", "plan"]);
         options.bypass_confirmed = true;
         let mut boot = Boot::default();
         let mut shell = planning_with(&mut boot, PLAN, policy(&options, &[]));
         shell.enter("Plan the marker.");
         shell.wait(|s| s.conversation.modal());
-        assert!(shell.screen()[34].contains("switch to BYPASS PERMISSIONS"));
-        shell.key(key);
+        assert_eq!(
+            shell.screen()[34],
+            "   ❯ 1. Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session"
+        );
+        for &key in keys {
+            shell.key(key);
+            if key == Key::Char('1') {
+                assert_eq!(shell.conversation.mode(), Mode::Plan);
+            }
+        }
         shell.wait(|s| !s.conversation.busy());
-        assert_eq!(shell.screen()[39], FOOTER);
+        assert_eq!(shell.screen()[39], footer);
     }
 }
 
 #[test]
 fn tools_cycle_and_journal() {
+    use crate::adapters::output::journal::{path, Projects};
+    use crate::application::session::Store;
+
     for flag in SKIP.into_iter().chain([ALLOW]) {
         let scratch = Scratch::new("bypass-tools");
-        let path = scratch.0.join("session.jsonl");
+        let store = Projects {
+            workspace: PathBuf::from(r"D:\p\ws"),
+            data: scratch.0.clone(),
+            entrypoint: Entrypoint::Shell,
+            recipient: None,
+        };
+        let id = "11111111-1111-4111-8111-111111111111";
+        let path = path(&store.data, &store.workspace, id);
         let mut options = launch(&[flag]);
         options.bypass_confirmed = true;
         let rules = SourceSettings {
@@ -405,12 +639,28 @@ fn tools_cycle_and_journal() {
         shell.key(Key::Esc);
         shell.wait(|s| !s.conversation.busy());
         drop(shell);
-        assert!(kept(&path).iter().any(|r| matches!(
+        let records = kept(&path);
+        assert!(records.iter().any(|r| matches!(
             r,
             Record::PermissionMode {
                 mode: Mode::BypassPermissions,
                 ..
             }
         )));
+        let reopen = cli::Reopen::Continue;
+        for (opening, saved) in [
+            (ModeOpening::Picker, store.list().pop().unwrap()),
+            (
+                ModeOpening::Launch(Opener::Shell, &reopen),
+                store.latest(true).unwrap(),
+            ),
+        ] {
+            let mode = store.read(&saved).saved_mode;
+            assert_eq!(mode, Some(SavedMode::PromptOrKey(Mode::BypassPermissions)));
+            let start = shell_policy(&Launch::default(), &[], mode, opening);
+            assert!(!start.bypass_available);
+            let (reopened, _) = journal_shell(&mut boot, vec![], start, None, &path);
+            assert_eq!(reopened.screen()[39], DEFAULT_FOOTER);
+        }
     }
 }

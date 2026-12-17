@@ -246,8 +246,10 @@ fn shell_permissions(
     saved: Option<SavedMode>,
     opening: ModeOpening<'_>,
 ) -> (Policy, Places, Service) {
-    let (web_search, sources) = settings::tool_settings(workspace);
-    let sources: Vec<_> = sources
+    let (settings, _) =
+        settings::tool_settings(workspace, settings::user_settings_file().as_deref());
+    let sources: Vec<_> = settings
+        .sources
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
@@ -264,7 +266,7 @@ fn shell_permissions(
         places.add(folder.clone());
     }
     let policy = shell_policy(launch, &sources, saved, opening);
-    (policy, places, web_search)
+    (policy, places, settings.web_search)
 }
 
 fn shell_policy(
@@ -277,7 +279,7 @@ fn shell_policy(
     policy.mode = resumed_mode(policy.mode, saved, launch, opening);
     // A picker re-reads settings. It cannot grant consent or override a new disable.
     policy.bypass_available = launch.bypass_confirmed
-        && (launch.allow_skip || policy.mode == Mode::BypassPermissions)
+        && (launch.skip || launch.allow_skip || policy.mode == Mode::BypassPermissions)
         && !launch.bypass_disabled(sources);
     if policy.mode == Mode::BypassPermissions && !policy.bypass_available {
         policy.mode = Mode::Default;
@@ -388,16 +390,26 @@ fn shell_actions(
 fn confirm_bypass(
     launch: &mut permission::Launch,
     sources: &[(Source, &permission::SourceSettings)],
-    user_file: Option<&Path>,
+    consent: settings::BypassConsent<'_>,
     ask: impl FnOnce() -> io::Result<Answer>,
 ) -> io::Result<Result<bool, Ending>> {
     let requested = launch.requests_bypass(sources);
     let blocked = requested && launch.bypass_disabled(sources);
     if launch.allow_skip || (requested && !blocked) {
-        let file = user_file.ok_or_else(|| io::Error::other("No user settings folder."))?;
-        if !settings::bypass_consent(file) {
+        let file = match consent {
+            settings::BypassConsent::File(file) => Some(file),
+            settings::BypassConsent::SessionOnly => None,
+            settings::BypassConsent::Missing => {
+                return Err(io::Error::other("No user settings folder."))
+            }
+        };
+        if !file.is_some_and(settings::bypass_consent) {
             match ask()? {
-                Answer::Proceed => settings::record_bypass_consent(file)?,
+                Answer::Proceed => {
+                    if let Some(file) = file {
+                        settings::record_bypass_consent(file)?;
+                    }
+                }
                 Answer::End(ending) | Answer::Erase(ending) => return Ok(Err(ending)),
                 _ => unreachable!("the bypass warning requires explicit acceptance"),
             }
@@ -695,14 +707,16 @@ fn session<P: Profile>(
         directories: Vec::new(),
         ..launch.permissions
     };
-    let (_, sources) = settings::tool_settings(&workspace);
-    let sources: Vec<_> = sources.iter().map(|(source, s)| (*source, s)).collect();
-    let bypass_blocked = match confirm_bypass(
-        &mut permissions,
-        &sources,
-        settings::user_settings_file().as_deref(),
-        || ask(console, &Dialog::Bypass),
-    )? {
+    let user_file = settings::user_settings_file();
+    let (settings, consent) = settings::tool_settings(&workspace, user_file.as_deref());
+    let sources: Vec<_> = settings
+        .sources
+        .iter()
+        .map(|(source, s)| (*source, s))
+        .collect();
+    let bypass_blocked = match confirm_bypass(&mut permissions, &sources, consent, || {
+        ask(console, &Dialog::Bypass)
+    })? {
         Ok(blocked) => blocked,
         Err(ending) => return Ok(ending),
     };
@@ -1702,7 +1716,6 @@ impl Shell<'_> {
             }
             Input::Key(Key::BackTab) => {
                 self.conversation.cycle_mode();
-                self.conversation.bypass_plan_notice(&mut self.transcript);
                 return Vec::new();
             }
             Input::Paste(text) if self.conversation.modal() => {
