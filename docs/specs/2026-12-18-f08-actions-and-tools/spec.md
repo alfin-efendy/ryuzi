@@ -1,11 +1,11 @@
 ---
 title: "F08 Actions and tools: the built-in tools and their inputs, permission prompts and modes, diffs and checkpoints, and the sandbox"
 spec_id: f08-actions-and-tools
-status: draft
+status: approved
 size: standard
 created: 2026-12-18
-approved: ""
-approved_digest: ""
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:b903d650fe47ed9262822aa98c5de89f3293df5a3add23eedb609c28a7534736"
 language: id
 published: []
 tickets: ""
@@ -42,7 +42,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 |---|---|---|---|
 | **R1** | The Bash tool runs `command` with its `description`, `timeout` and `run_in_background` inputs and returns the recorded result texts: stdout, then stderr, and `Exit code <n>` for a nonzero exit. | chunk-apeq4vjx.js: "searchHint:"execute shell commands""; research/register.md, the Bash failures rows | in |
 | **R2** | A Bash `timeout` defaults to 120000 ms, is capped at the maximum that `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` set, and a command that reaches it is ended with exit code 143 and "Command timed out after <n>s", or moved to the background where the reference moves it. | chunk-apeq4vjx.js: "Command did not complete within its ${le}s timeout and was m"; research/register.md, the Bash process control rows | in |
-| **R3** | A successful command's output over the limit (30000 characters, or what `BASH_MAX_OUTPUT_LENGTH` or `bashOutputMaxChars` sets) is saved to the profile and replaced by a preview that names the file. | chunk-w5hzhzjk.js: "How many characters of a successful Bash or PowerShell command's output Claude receives inline" | in |
+| **R3** | A successful command's output over the limit (30000 characters, or what `BASH_MAX_OUTPUT_LENGTH` or `bashOutputMaxChars` sets, clamped to 4000 to 128000) is saved to the profile and replaced by a preview that names the file. | chunk-w5hzhzjk.js: "How many characters of a successful Bash or PowerShell command's output Claude receives inline" | in |
 | **R4** | `run_in_background` and ctrl+b move a running command to the background at once, with `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` as its limit there. | chunk-gw03y702.js: "BASH_DEFAULT_BACKGROUND_TIMEOUT_MS:()=>lN"; research/register.md, the Bash process control rows | in |
 | **R5** | The shell the Bash tool starts follows `CLAUDE_CODE_SHELL`, `CLAUDE_CODE_SHELL_PREFIX`, `CLAUDE_CODE_GIT_BASH_PATH`, `CLAUDE_ENV_FILE`, the working-directory and launcher variables, and `disableWindowsBashCommandSplit`. | chunk-gw03y702.js: "CLAUDE_CODE_SHELL:()=>ZU,CLAUDE_CODE_SHELL_PREFIX:()=>JU" | in |
 | **R6** | With `bashEditDiffEnabled` or `CLAUDE_CODE_BASH_EDIT_DIFF`, the Bash tool shows a diff of the files a command changed. | chunk-w5hzhzjk.js: "Whether the Bash tool shows a diff of the files a Bash command changed" | in |
@@ -56,11 +56,11 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R14** | The Glob tool lists the files that match `pattern` under `path`, following the Glob variables for hidden files, ignore files and its timeout. | chunk-apeq4vjx.js: "searchHint:"find files by name pattern or wildcard"" | in |
 | **R15** | The Grep tool searches file contents with its 15 inputs and returns the recorded output modes, following the ripgrep and native-search variables. | chunk-apeq4vjx.js: "searchHint:"search file contents with regex (ripgrep)"" | in |
 | **R16** | The NotebookEdit tool replaces, inserts or deletes a notebook cell, and leaves the other cells and the metadata unchanged. | chunk-gdz2eg6a.js: "searchHint:"edit Jupyter notebook cells (.ipynb)""; research/register.md, the NotebookEdit rows | in |
-| **R17** | With `ENABLE_LSP_TOOL` and a language server, the LSP tool answers definition, reference, symbol and hover operations. | chunk-706v46py.js: "searchHint:"code intelligence (definitions, references, symbols, hover)"" | in |
+| **R17** | Once a language server has connected, the LSP tool answers definition, reference, symbol and hover operations. | chunk-706v46py.js: "searchHint:"code intelligence (definitions, references, symbols, hover)"" | in |
 | **R18** | The WebFetch tool fetches `url`, answers `prompt` about the page from `offset`, follows the recorded redirect, size and cache limits and the WebFetch variables, and checks the domain before the request. | chunk-apeq4vjx.js: "searchHint:"fetch and extract content from a URL""; research/register.md, the WebFetch rows | in; Deviates: ADR 0042 |
 | **R19** | The WebSearch tool searches the web for `query` within `allowed_domains` and `blocked_domains` and returns its sources, following the web search variables. | chunk-706v46py.js: "searchHint:"search the web for current information""; research/register.md, the WebSearch rows | in; Deviates: ADR 0057 |
 | **R20** | The AskUserQuestion tool shows one to four questions with options, previews and an Other input, returns the answers with the call's id, and follows `askUserQuestionTimeout` and the question variables. | chunk-8a0csnnw.js: "searchHint:"prompt the user with a multiple-choice question""; research/register.md, the AskUserQuestion rows | in |
-| **R21** | The TodoWrite tool replaces the Session's checklist of `todos` and shows it, offered where `CLAUDE_CODE_ENABLE_TODO_TOOLS` and `todoFeatureEnabled` allow. | chunk-706v46py.js: "searchHint:"manage the session task checklist"" | in |
+| **R21** | The TodoWrite tool replaces the Session's checklist of `todos` and shows it, offered in place of the task tools when `CLAUDE_CODE_ENABLE_TASKS` is false, where `CLAUDE_CODE_ENABLE_TODO_TOOLS`, the Model and `todoFeatureEnabled` allow. | chunk-706v46py.js: "searchHint:"manage the session task checklist"" | in |
 | **R22** | Deferred tools are offered by name and loaded through the ToolSearch tool (`select:` lookups and keyword searches, `max_results`), following the tool search variables. | chunk-mhtjeqr1.js: "Reserved placeholder that keeps deferred tool loading active; never call this tool." | in; Deviates: ADR 0058 |
 | **R23** | `--tools` sets which built-in tools a Session offers. | chunk-ht86dyvc.js: ".option("--tools <tools...>"" | in |
 | **R24** | Tool calls of one reply run at the same time where the tool is read-only for that input, up to `CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY`. | chunk-gw03y702.js: "CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY:()=>PM" | in |
@@ -91,26 +91,10 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R49** | `edit-sandbox-settings` applies one sandbox settings edit for an editor extension (product-parity/D17). | chunk-gj0z18zb.js: "Apply one sandbox settings edit read as JSON from stdin" | deferred: server and web-app phase |
 | **R50** | The StructuredOutput tool returns the final reply as the structured output that `--json-schema` asks for (f01/R22). | chunk-wvbg23tp.js: "searchHint:"return the final response as structured JSON"" | in |
 | **R51** | The ReportFindings tool returns code-review findings as a structured list. | chunk-706v46py.js: "searchHint:"report code-review findings as a structured list"" | in |
-| **R52** | The ScheduleWakeup tool schedules the Session's next Turn after `delaySeconds`, or stops the schedule. | chunk-p9y6rpay.js: ""ScheduleWakeup","SendFeedback","SendMes" | in |
-| **R53** | The CronCreate, CronDelete and CronList tools schedule, cancel and list recurring or one-shot prompts, unless `CLAUDE_CODE_DISABLE_CRON` is set. | chunk-rz4hgjf2.js: "searchHint:"schedule a recurring or one-shot prompt"" | in |
-| **R54** | The Monitor tool watches a command or a WebSocket and turns each output line into a notification, after its "Monitor command" prompt. | chunk-pttehbb1.js: "searchHint:"watch, monitor, or keep an eye on a process/log/command" | in |
-| **R55** | The EnterWorktree and ExitWorktree tools move the Session into a worktree and back, keeping or removing it. | chunk-706v46py.js: "searchHint:"exit a worktree session and return to the original directory"" | in |
-| **R56** | The Workflow tool runs a workflow script that orchestrates sub-agents. | chunk-8d7sd4x9.js: "searchHint:"orchestrate subagents with deterministic JavaScript workflow"" | in |
-| **R57** | The ListAgents, SendMessage and SendFile tools list the agents and Sessions that can be reached and send them messages or files. | chunk-k56wtb0k.js: "searchHint:"list agents you can SendMessage to"" | in |
-| **R58** | The SubagentHandback, Yield and Poll tools deliver a sub-agent's final report, wait for background work, and receive queued harness events. | chunk-dy1shxyf.js: "searchHint:"deliver your final report to the agent that spawned you"" | in |
-| **R59** | The SendUserMessage, SendUserFile and PushNotification tools send the user a message, files or a terminal notification. | chunk-wa3pvff1.js: "searchHint:"send a notification to the user via terminal and optionally mobile"" | in |
-| **R60** | The EndConversation tool ends the conversation when the user asks or after sustained abuse. | chunk-1pyk47mw.js: "searchHint:"end the conversation \u2014" | in |
-| **R61** | The WrapUp tool offers the user a next step with reply buttons when a Turn ends. | chunk-706v46py.js: "searchHint:"offer the user a next step when a turn ends"" | in |
-| **R62** | With `CLAUDE_CODE_REPL`, the REPL tool runs JavaScript with programmatic access to the other tools. | chunk-ar95wx5w.js: "searchHint:"execute JavaScript with programmatic tool access"" | in |
-| **R63** | The SetGoal, GetGoal and PauseGoal tools set, read and pause the Session's goal condition, with `CLAUDE_CODE_GOAL_CHECKIN_MINUTES`. | chunk-40n1g5xq.js: "searchHint:"set a session goal condition, asking the user first (set_goal)"" | in |
-| **R64** | The tool-server resource tools (ListMcpResourcesTool, ReadMcpResourceTool, ReadMcpResourceDirTool), RefreshMcpTools, ReadWidgetContext and WaitForMcpServers read and refresh what connected tool servers offer. | chunk-rk6sjbvx.js: "searchHint:"list resources from connected MCP servers"" | in |
-| **R65** | The propose_skills tool proposes skills from recurring procedures for the user to review and save. | chunk-5gpk7yzd.js: "searchHint:"propose skills from recurring procedures for the user to review and save"" | in |
-| **R66** | The memory store tools (memory_list, memory_read, memory_write) read and write the vendor's hosted memory stores (product-parity/D5, product-parity/D19). | chunk-3xbbwbcr.js: "searchHint:"save a document to a memory store"" | deferred: server and web-app phase |
-| **R67** | The design, project and artifact tools (ClaudeDesign, DesignSync, Projects, SendToProject, SendToProjectContext, Artifact, ArtifactComments, ArtifactData, ArtifactCheck, AppifactRepl) and the `CLAUDE_CODE_ARTIFACT_*` variables work with the vendor's hosted projects and pages (product-parity/D19). | chunk-yx0ap946.js: "searchHint:"render an HTML file to a claude.ai web page"" | deferred: server and web-app phase |
-| **R68** | The cloud session, trigger, notification and inbox tools (ReadCloudSession, RemoteTrigger, ReadNotifications, FetchInboxMessage) read and drive remotely owned work (product-parity/D5, product-parity/D17). | chunk-706v46py.js: "searchHint:"read a cloud session's report, transcript and status"" | deferred: server and web-app phase |
-| **R69** | The self-hosted runner tools read, start and requeue the runners of a self-hosted environment (product-parity/D5). | chunk-gv6z86c7.js: "searchHint:"list registered self-hosted runners for an environment"" | deferred: server and web-app phase |
-| **R70** | The connector, plugin and skill suggestion tools (ListConnectors, SearchMcpRegistry, SuggestConnectors, SuggestPluginInstall, SuggestSkills, PublishPlugin) use the vendor's hosted registries and libraries (product-parity/D19). | chunk-yy4gj6ra.js: "searchHint:"discover MCP connectors by keyword"" | deferred: server and web-app phase |
-| **R71** | The onboarding, browser setup and feedback tools (ShareOnboardingGuide, ShowOnboardingRolePicker, OfferChromeSetup, SendFeedback) use the vendor's hosted sharing, browser and feedback services (product-parity/D19). | chunk-706v46py.js: "searchHint:"offer the user Claude in Chrome setup for their own browser"" | deferred: server and web-app phase |
+| **R52** | The SendUserMessage and SendUserFile tools send the user a message or files, offered in brief mode (`--brief`, f01), under `CLAUDE_CODE_PEWTER_OWL_TOOL`, and for SendUserFile where attachments go by path. | chunk-epp9py4g.js: "searchHint:"deliver files (screenshots, reports, artifacts) to the user"" | in |
+| **R53** | With REPL mode turned on (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` and its opt-in), the REPL tool runs JavaScript with programmatic access to the other tools. | chunk-ar95wx5w.js: "searchHint:"execute JavaScript with programmatic tool access"" | in |
+| **R54** | The Monitor tool's permission prompt shows the command to watch as a "Monitor command" and runs, refuses or saves as chosen; the Monitor tool itself is F12's. | chunk-7efwbsvy.js: "Monitor commands cannot safely reference" | in |
+| **R55** | The EndConversation, WrapUp, SetGoal, GetGoal and PauseGoal tools, which only the vendor's feature flags turn on (product-parity/D46). | chunk-p7298pm7.js: "function ahs(){return S("tengu_propose_goal",!1)}" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 
 Acceptance examples:
 
@@ -127,7 +111,8 @@ Notes on the rows:
 - R29 to R34 own the modes; the permission rules that a mode applies, their sources and the added directories are F09's.
 - R41 owns the decision of a sub-agent's call; launching the sub-agent and the Agent tool are F12's.
 - R45 owns the snapshot of a file before an edit; `/rewind` and the restore are F06's.
-- R50 to R65 are tools by the root spec's tool rule (a tool belongs to F08 unless it is the Agent tool, a task tool, the Skill tool or a tool server's tool). The behaviour they serve may be another family's subject: scheduling and worktrees (R52 to R55), workflows and teams (R56 to R58) are F12's, and the tool servers behind R64 are F11's. Those families cite these rows for the tool and own the behaviour behind it.
+- R50 to R53 are the remaining built-in tools. The tools of background tasks, scheduling, worktrees, teams and workflows are F12's, the tool-server resource and refresh tools F11's, and the tools of the vendor's hosted services F14's (D2, D6). F08 still owns the permission prompt of every tool, such as the Monitor prompt (R54).
+- R55 groups the tools that the reference registers but that only the vendor's feature flags turn on, so that no user or script can reach them (product-parity/D46, D13).
 
 ## Current state
 
@@ -135,7 +120,7 @@ The survey of 2026-12-17 traced 60 capabilities for F08 (notes in the run's rese
 
 - Ryuzi offers Bash, Read, Edit, Write, Glob, Grep, NotebookEdit, WebFetch, WebSearch, AskUserQuestion, EnterPlanMode, ExitPlanMode and ToolSearch, with the reference's input keys, except Bash's `dangerouslyDisableSandbox` and Read's `pages` (`src/application/tools.rs`).
 - The modes `default`, `acceptEdits`, `plan`, `dontAsk` and `bypassPermissions` are built, without auto mode (ADR 0025, ADR 0041). The Bash, file, notebook and web prompts are built and compared at 120x40 (`tests/terminal_shell.rs`, `tests/terminal_plan.rs`).
-- Ryuzi has no PowerShell, LSP, TodoWrite, Monitor, Cron, worktree, Workflow or messaging tool, no `/diff`, no sandbox, and reads none of the output-limit, checkpoint or tool search variables.
+- Ryuzi has no PowerShell, LSP, TodoWrite, StructuredOutput, ReportFindings, SendUserMessage, SendUserFile or REPL tool, no Monitor prompt, no `/diff`, no sandbox, and reads none of the output-limit, checkpoint or tool search variables.
 - The verbatim register part of this family is [research/register.md](research/register.md).
 
 ## Constraints
@@ -147,15 +132,17 @@ The survey of 2026-12-17 traced 60 capabilities for F08 (notes in the run's rese
 
 ## Approaches considered
 
-1. **One row per tool or per prompt, with the hosted tools grouped by the service they need (chosen).** Each core tool can be delivered and ticketed alone, and the 30 hosted tools share six deferred rows. The surface list still names every tool and input key.
+1. **One row per tool or per prompt (chosen).** Each tool can be delivered and ticketed alone. The surface list still names every tool and input key.
 2. One row per input key. Rejected: 141 rows that differ only in a name, and tickets that cut one tool many ways.
-3. Leaving the tools whose behaviour is another family's subject (the worktree, schedule, workflow and messaging tools) to those families. Rejected for the surface list: the root spec's tool rule gives every tool to F08 except the Agent tool, the task tools, the Skill tool and the tools of a tool server. The rows here own the tool; the behaviour stays with its family (Notes on the rows).
+3. Keeping every tool in F08 by the root spec's tool rule, with the behaviour behind the worktree, schedule, workflow, team, tool-server and hosted tools cited from other families. Rejected under the run's ownership rule of 2026-12-18: where two subject columns could take an item, the column that names its subject specifically takes it (D2, D6). The root spec's tool rule still reads the other way; see `research/verification.md`.
 
 ## Design
 
 ### Ownership in this family
 
-- The tools are every tool the `tool` search returns, plus the tools the reference's public tool list names without a `searchHint` (ToolSearch, ScheduleWakeup, EnterWorktree, WaitForMcpServers) and the DeferredToolPlaceholder, except: the Agent tool, the task tools and the Skill tool. The task tools are the tools whose name holds `Task` (TaskCreate, TaskGet, TaskList, TaskUpdate, TaskStop, GetTask and the three McpTask tools); they are F12's (D1).
+- The tools are the built-in tools the `tool` search returns, plus ToolSearch, which the reference's public tool list names without a `searchHint`, and the DeferredToolPlaceholder, except the tools whose subject another family's column names specifically (D2, D6): the Agent tool, the task tools and the tools of background tasks, scheduling, worktrees, teams and workflows (F12); the Skill tool (F10); the tool-server resource and refresh tools (F11); the tools of the vendor's hosted services (F14). The task tools are the tools whose name holds `Task` (D1).
+- F08 owns the permission prompt of every tool, whichever family owns the tool (R54).
+- A tool that the reference registers but that no user or script can turn on is withdrawn under product-parity/D46 (D13).
 - Every input key of an F08 tool whose schema was read is an F08 item, written `<tool>.<key>`.
 - F08's root options are those whose effect is a permission mode, a permission prompt, plan mode or the tool set: `--permission-mode`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--enable-auto-mode`, `--inherit-permission-mode`, `--permission-prompt-tool`, `--permission-prompts`, `--plan-mode-instructions`, `--plan-mode-required` and `--tools`. `--allowedTools`, `--disallowedTools` and `--add-dir` change permission rules and directories, F09's subject (D3).
 - The keybinding actions, `permission:toggleDebug`, `confirm:*` and `diff:*` included, are F02's: F02's subject names keybindings and their actions, and F02 comes first (D4).
@@ -173,7 +160,7 @@ The survey of 2026-12-17 traced 60 capabilities for F08 (notes in the run's rese
 
 - A call to a tool Ryuzi does not offer gets the reference's "No such tool available" result; a tool's row stays open until the tool exists.
 - A tool that the reference gates behind a variable or a setting (PowerShell, LSP, TodoWrite, REPL) is offered under the same gate; the gate is part of the row.
-- A tool whose recorded schema is the only measurement (ReportFindings, ScheduleWakeup, Workflow) is `measured` for its offer and `unmeasured` for its behaviour, and the gap says so.
+- A tool whose recorded schema is the only measurement (ReportFindings) is `measured` for its offer and `unmeasured` for its behaviour, and the gap says so.
 - Text that a tool returns, a page WebFetch reads or a file Read returns cannot grant a permission; the decision is the mode's and the rules'.
 
 ## Testing decisions
@@ -191,17 +178,19 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | # | Decision | Options | Recommended | Decided by |
 |---|---|---|---|---|
 | D1 | The task tools of the root spec's tool rule are the tools whose name holds `Task` (TaskCreate, TaskGet, TaskList, TaskUpdate, TaskStop, GetTask, McpTaskCheck, McpTaskResumePolling, McpTaskShowQuestion), and they are F12's; TodoWrite is not a task tool and is F08's (R21) | names with `Task`; every tool of background or delegated work | names with `Task` | agent's call |
-| D2 | Every other tool is F08's, the worktree, schedule, workflow, messaging and hosted tools included, because the root spec's tool rule names only the Agent tool, the task tools, the Skill tool and a tool server's tools as exceptions; their behaviour is cited from the family of its subject | F08 by the tool rule; the family of each tool's subject | F08 by the tool rule | agent's call |
+| D2 | The tools of background tasks, scheduling and worktrees (ScheduleWakeup, CronCreate, CronDelete, CronList, Monitor, Yield, Poll, EnterWorktree, ExitWorktree), of teams and workflows (ListAgents, SendMessage, SendFile, SubagentHandback, Workflow) are F12's, and the tool-server resource and refresh tools (ListMcpResourcesTool, ReadMcpResourceTool, ReadMcpResourceDirTool, RefreshMcpTools, WaitForMcpServers, ReadWidgetContext) are F11's, because those columns name their subject specifically; F08 keeps their permission prompts | the family whose column names the subject; F08 by the root spec's tool rule | the family whose column names the subject | orchestrator's ruling of 2026-12-18 |
 | D3 | `--allowedTools`, `--disallowedTools`, `--add-dir`, `/permissions` and `edit-permission-rules` are F09's (permission rules and added directories); the modes and prompts that apply them are F08's | F09; F08 | F09 | agent's call |
 | D4 | Every keybinding action is F02's, the permission, confirm and diff contexts included | F02; F08 for the permission and diff contexts | F02 | agent's call |
 | D5 | `/rewind`, its aliases and `--rewind-files` are F06's; the snapshot of a file before an edit (R45) is F08's | F06 for the restore; F08 for all checkpoints | F06 for the restore | agent's call |
-| D6 | The hosted tools share six rows by the service they need (R66 to R71), deferred to the server and web-app phase under product-parity/D5, D17 and D19 | deferred; not-copied as vendor-hosted | deferred | agent's call |
+| D6 | The tools of the vendor's hosted services (memory stores, design, projects, artifacts, cloud sessions, triggers, inbox, self-hosted runners, connector and plugin registries, onboarding, browser setup, feedback), PushNotification and propose_skills, which the reference turns on only in a remotely owned Session or a vendor-hosted environment, are F14's | F14; F08 as deferred rows | F14 | orchestrator's ruling of 2026-12-18 |
 | D7 | Auto mode and its subcommands, settings, variables and the GitStatusCheck tool are deferred until after the daily core (product-parity/D21) | deferred; not-copied | deferred | agent's call |
 | D8 | The tool memory limit (R9) is deferred to the further platforms phase, because a control group exists on Linux only (product-parity/D16) | deferred; in | deferred | agent's call |
 | D9 | `edit-sandbox-settings` (R49) serves an editor extension and is deferred to Ryuzi's own editor extension (product-parity/D17); the sandbox itself (R46 to R48) is `in` | deferred; in | deferred | agent's call |
 | D10 | The F08 env-var items are the names of the two env-var searches that name a shell, Bash, PowerShell, a built-in tool, a permission mode, plan mode, checkpoints or the sandbox, read one by one; the other names are left to the families of their subjects | this filter; every name | this filter | agent's call |
 | D11 | The row of a tool cites the deviation of the ADR that changes it: WebFetch ADR 0042, WebSearch ADR 0057, ToolSearch ADR 0058, plan mode ADR 0041, the modes ADR 0025 | mark them; leave `in` | mark them | agent's call |
 | D12 | `dialogExpiry` and the parked-permission variable (R43) serve a remote client and are deferred (product-parity/D5) | deferred; in | deferred | agent's call |
+| D13 | EndConversation, WrapUp, SetGoal, GetGoal and PauseGoal are withdrawn as not applicable (R55): each is enabled only by a vendor feature flag that defaults off, and the build reads no local override of those flags | withdrawn; in | withdrawn | agent's call |
+| D14 | A gated tool stays `in` when a user or script can turn it on locally: PowerShell (`CLAUDE_CODE_USE_POWERSHELL_TOOL`), LSP (a connected language server), TodoWrite (`CLAUDE_CODE_ENABLE_TASKS`, `CLAUDE_CODE_ENABLE_TODO_TOOLS`), SendUserMessage (`--brief`, `CLAUDE_CODE_PEWTER_OWL_TOOL`), SendUserFile (`CLAUDE_CODE_ATTACHMENTS_BY_PATH`) and REPL (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`) | in; withdrawn | in | agent's call |
 
 ## Left to the builder
 
@@ -212,7 +201,8 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 
 - The permission rules, their sources, their lint warnings and the added directories: F09.
 - The Agent tool, sub-agent types, the task tools and background Tasks: F12.
-- The Skill tool: F10. A tool server's own tools: F11.
+- The Skill tool: F10. A tool server's own tools and the tool-server resource and refresh tools: F11.
+- The tools of background tasks, scheduling, worktrees, teams and workflows: F12. The tools of the vendor's hosted services: F14.
 - `/rewind` and the restore of files and conversation: F06.
 
 ## Open questions

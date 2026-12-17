@@ -53,17 +53,6 @@ The ticket cells stay `—` until ticket 32 of the docs-restructure-parity-audit
 | R48 | unmeasured | gap: nothing records the `sandbox` subcommands, and Ryuzi has none | — |
 | R50 | unmeasured | gap: nothing records the StructuredOutput tool, and Ryuzi has none (f01/R22) | — |
 | R51 | measured | `fixtures/background/subagent-offer-print.json` gap: the fixture records only the tool's offer and schema; Ryuzi has no ReportFindings tool | — |
-| R52 | measured | `fixtures/background/subagent-offer-print.json` gap: the fixture records only the tool's offer and schema; Ryuzi has no ScheduleWakeup tool | — |
-| R53 | unmeasured | gap: nothing records the Cron tools, and Ryuzi has none | — |
-| R54 | measured | `fixtures/background/bg-monitor-print.json; fixtures/background/bg-monitor-tty-120x40.json` gap: Ryuzi has no Monitor tool | — |
-| R55 | unmeasured | gap: nothing records the worktree tools, and Ryuzi has none | — |
-| R56 | measured | `fixtures/background/subagent-offer-print.json` gap: the fixture records only the tool's offer and schema; Ryuzi has no Workflow tool | — |
-| R57 | measured | `fixtures/background/list-agents-and-send-message-120x40.json` gap: Ryuzi has no ListAgents, SendMessage or SendFile tool | — |
-| R58 | unmeasured | gap: nothing records SubagentHandback, Yield or Poll, and Ryuzi has none | — |
-| R59 | unmeasured | gap: nothing records SendUserMessage, SendUserFile or PushNotification, and Ryuzi has none | — |
-| R60 | unmeasured | gap: nothing records EndConversation, and Ryuzi has none | — |
-| R61 | unmeasured | gap: nothing records WrapUp, and Ryuzi has none | — |
-| R62 | unmeasured | gap: nothing records the REPL tool, and Ryuzi has none | — |
-| R63 | unmeasured | gap: nothing records the goal tools, and Ryuzi has none | — |
-| R64 | unmeasured | gap: nothing records the tool-server resource tools, RefreshMcpTools, ReadWidgetContext or WaitForMcpServers, and Ryuzi has none | — |
-| R65 | unmeasured | gap: nothing records propose_skills, and Ryuzi has none | — |
+| R52 | unmeasured | gap: nothing records SendUserMessage, SendUserFile or their gates, and Ryuzi has neither tool | — |
+| R53 | unmeasured | gap: nothing records the REPL tool or REPL mode, and Ryuzi has none | — |
+| R54 | unmeasured | gap: `fixtures/background/bg-monitor-tty-120x40.json` records the Monitor tool without its prompt; nothing records the "Monitor command" prompt, and Ryuzi has no Monitor tool (F12) | — |
