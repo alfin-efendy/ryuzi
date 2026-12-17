@@ -506,7 +506,28 @@ impl Probe {
         steps: &[Step],
         extra: &[(&'static str, String)],
     ) -> Capture {
-        self.run_with(env!("CARGO_BIN_EXE_ryuzi"), args, cwd, size, steps, extra)
+        self.launch_program(env!("CARGO_BIN_EXE_ryuzi"), args, cwd, size, steps, extra)
+    }
+
+    /// Like launch_with, but deliver each complete harness record while the scenario runs,
+    /// including a timed-out wait before the harness checks below can fail.
+    pub fn launch_observed(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+        mut observe: impl FnMut(&Json),
+    ) -> Capture {
+        self.run_with(
+            (env!("CARGO_BIN_EXE_ryuzi"), args),
+            cwd,
+            size,
+            steps,
+            extra,
+            Some(&mut observe),
+        )
     }
 
     /// Runs the packaged binary under `cmd.exe` after 45 shell lines, as
@@ -532,7 +553,7 @@ impl Probe {
         steps: &[Step],
         extra: &[(&'static str, String)],
     ) -> Capture {
-        self.run_with(executable, args, cwd, size, steps, extra)
+        self.run_with((executable, args), cwd, size, steps, extra, None)
     }
 
     /// Runs the packaged binary with no arguments in `cwd`, with stdin, stdout and stderr piped
@@ -615,17 +636,17 @@ impl Probe {
         size: (usize, usize),
         steps: &[Step],
     ) -> Capture {
-        self.run_with(executable, args, cwd, size, steps, &[])
+        self.run_with((executable, args), cwd, size, steps, &[], None)
     }
 
     fn run_with(
         &self,
-        executable: &str,
-        args: &[&str],
+        (executable, args): (&str, &[&str]),
         cwd: &Path,
         size: (usize, usize),
         steps: &[Step],
         extra: &[(&'static str, String)],
+        observe: Option<&mut dyn FnMut(&Json)>,
     ) -> Capture {
         static RUNS: AtomicUsize = AtomicUsize::new(0);
         let path = |dir: &Path| dir.to_string_lossy().into_owned();
@@ -659,11 +680,15 @@ impl Probe {
         fs::write(&scenario_path, scenario).unwrap();
         let out = harness.join("capture");
         let listing = inject_mock_listing(&self.profile);
-        let status = Command::new(conpty_capture())
+        let mut child = Command::new(conpty_capture())
             .arg(&scenario_path)
             .arg(&out)
-            .status()
+            .spawn()
             .expect("run conpty-capture");
+        if let Some(observe) = observe {
+            follow_steps(&mut child, &out.join("steps.jsonl"), observe);
+        }
+        let status = child.wait().expect("wait for conpty-capture");
         if let Some(listing) = listing {
             restore_mock_listing(listing);
         }
@@ -698,6 +723,33 @@ impl Probe {
             Ok((_, peer)) => panic!("a connection reached the Provider stand-in from {peer}"),
             Err(error) => panic!("accept: {error}"),
         }
+    }
+}
+
+fn follow_steps(child: &mut process::Child, path: &Path, observe: &mut dyn FnMut(&Json)) {
+    use std::io::{BufRead, BufReader};
+    use std::time::Duration;
+
+    let mut reader = None;
+    let mut line = Vec::new();
+    loop {
+        let done = child.try_wait().unwrap().is_some();
+        if reader.is_none() && path.exists() {
+            reader = Some(BufReader::new(fs::File::open(path).unwrap()));
+        }
+        if let Some(reader) = &mut reader {
+            // At the current end of the log even a UTF-8 character may be incomplete.
+            while reader.read_until(b'\n', &mut line).unwrap() != 0 {
+                if line.ends_with(b"\n") {
+                    observe(&Json::parse(std::str::from_utf8(&line).unwrap()));
+                    line.clear();
+                }
+            }
+        }
+        if done {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
