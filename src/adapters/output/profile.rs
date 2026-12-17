@@ -514,10 +514,31 @@ fn config_dir() -> Option<PathBuf> {
 
 /// The user's home directory: `USERPROFILE` on Windows and `HOME` elsewhere.
 pub fn home_dir() -> Option<PathBuf> {
-    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    env::var_os(name)
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
+    #[cfg(test)]
+    return Some(test_home());
+    #[cfg(not(test))]
+    {
+        let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        env::var_os(name)
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)
+    }
+}
+
+/// The home of a unit test: one scratch folder of the test process, emptied when the process
+/// first asks for it. No unit test reads or writes the home of the person who runs the tests,
+/// nor the profile under it; what a test needs there, it puts there. A test that starts the
+/// test program again with `RYUZI_CONFIG_DIR` set keeps the profile it names.
+#[cfg(test)]
+fn test_home() -> PathBuf {
+    static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = env::temp_dir().join(format!("ryuzi-unit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(home.join(".ryuzi")).expect("scratch home of the unit tests");
+        home
+    })
+    .clone()
 }
 
 /// The key a folder has under `projects`: its absolute path with forward slashes.
