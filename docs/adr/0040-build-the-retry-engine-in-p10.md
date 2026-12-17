@@ -18,6 +18,6 @@ Rationale: P08's entries (stream-json, the interactive reply display and ADR 003
 
 - ADR 0009's rules are unchanged; only the ticket that delivers them moves.
 - C05's other fixtures of retries before response content need the same engine, so they clear with P10 as well: 429 and the unified rate-limit headers, `retry-after`, `x-should-retry`, connection errors before a response, the retry notice on a terminal stderr, the interactive retry before streaming, and typing during a retry wait. No P08 clearance claims any of them.
-- The [delivery map](../../plans/README.md)'s M2 needs P10 with the retry engine. Tickets 22 and 24 record the move.
+- The [delivery map](../plans/README.md)'s M2 needs P10 with the retry engine. Tickets 22 and 24 record the move.
 - P08's next cycle reports the 401 display as moved here, not as blocked. Its checks then run on its six entries (wave 8 report, frontier item 1).
 - ADR 0009's Consequences point here.

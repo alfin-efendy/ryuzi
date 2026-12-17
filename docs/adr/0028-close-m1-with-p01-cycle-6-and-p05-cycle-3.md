@@ -29,7 +29,7 @@ Rationale: M1 exists to give development a working shell, so its exit should not
 
 ## Consequences
 
-- The [delivery map](../../plans/README.md)'s M1 sentence and exit evidence name these steps. This decision changes no gate Status: M1 stays In progress until they are integrated.
+- The [delivery map](../plans/README.md)'s M1 sentence and exit evidence name these steps. This decision changes no gate Status: M1 stays In progress until they are integrated.
 - Tickets 16 and 20 record their M1 scope. [Ticket 22](../../.scratch/full-product/issues/22-stream-an-anthropic-reply.md) gains a Delivery item for the formats, and C01 joins its contract tracks. [Ticket 32](../../.scratch/full-product/issues/32-read-and-write-ordered-stream-records.md) records the move. The register's group for print and stream records lists P08.
 - `P05-uncleared-boundaries.json` says that P18 owns the stream-json records. P05's cycle 3 restates it to name P08. Until P08 delivers them, the formats stay refused as that record pins.
 - Review notes that the wave 5 report lists outside these items do not gate M1. Examples are P01's `--pool` stdin read in `main.rs` and its console-mode test of fixed values, and P05's model selection in `main.rs`. They may ride in either cycle.

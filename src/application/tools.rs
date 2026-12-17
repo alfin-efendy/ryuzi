@@ -1,4 +1,4 @@
-//! A Turn's Actions (plans/001-product-design.md "One turn through the layers"; ADR 0025): the
+//! A Turn's Actions (docs/plans/001-product-design.md "One turn through the layers"; ADR 0025): the
 //! tools Ryuzi offers, the decision for each tool_use before any effect, its execution or its
 //! refusal, and the loop that answers a reply's tool uses with their results in the next request
 //! to the same destination. The short results keep the comparator's wording, with Ryuzi's name in

@@ -45,7 +45,7 @@ Rationale: M1 exists to give development a usable shell (ADR 0028), and a user m
 
 ## Consequences
 
-- The [delivery map](../../plans/README.md)'s M1 sentence and exit evidence name P03's M1 scope. M1 stays In progress until P04 and this scope are integrated on `main`.
+- The [delivery map](../plans/README.md)'s M1 sentence and exit evidence name P03's M1 scope. M1 stays In progress until P04 and this scope are integrated on `main`.
 - Wave 7's C02 recovery measures the default-renderer entries first. Its classic cases are still measured, because they stay required for full parity.
 - Ticket 18 records this scope. Ticket 02's queued item is split by renderer, and [ticket 64](../../.scratch/full-product/issues/64-close-the-release-scope-against-evidence.md) tracks the classic entries.
 - A P03 cycle that clears the three fixtures may start now ([ADR 0029](0029-clear-a-ticket-on-its-own-prerequisites.md)). Their contracts are on `main`, and P03's predecessor P02 is integrated.

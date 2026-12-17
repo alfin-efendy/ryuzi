@@ -6,7 +6,7 @@ The comparator's trust dialog has a ` Security guide` row ([first run, 120x40](.
 
 - Ryuzi draws the same words, ` Security guide`, in the same row and cells, without an OSC 8 hyperlink.
 - This holds until Ryuzi has a published documentation URL. A later decision then names the link target.
-- The [compatibility register](../../plans/compatibility-register.md) tracks the difference under F02.
+- The [compatibility register](../plans/compatibility-register.md) tracks the difference under F02.
 
 Rationale: linking to the comparator's documentation would send Ryuzi's users to another product's guidance, and a made-up address would be a broken link. Keeping the words keeps the dialog's layout and rows at parity.
 

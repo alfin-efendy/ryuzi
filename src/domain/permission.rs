@@ -1,4 +1,4 @@
-//! Whether an Action may run (plans/001-product-design.md "Action and permission"; ADR 0025): the
+//! Whether an Action may run (docs/plans/001-product-design.md "Action and permission"; ADR 0025): the
 //! permission mode, the rules from the command line and the settings files, and the decision for
 //! one call, made before any effect. Rules keep the comparator's syntax: a tool name alone, or a
 //! tool name with its content in parentheses, such as `Bash(git *)` or `Edit(src/**)`

@@ -1,2 +1,6 @@
 /target/
 /tools/*/target/
+/.scratch/
+/.agent-work/
+/.ryuzi/
+/.worktrees/

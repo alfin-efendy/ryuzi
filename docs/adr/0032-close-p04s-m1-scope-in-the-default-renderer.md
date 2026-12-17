@@ -23,6 +23,6 @@ Rationale: M1 gives development a usable shell (ADR 0028), and a user meets the 
 
 ## Consequences
 
-- The [delivery map](../../plans/README.md)'s M1 sentence and exit evidence name P04's M1 scope. M1 stays In progress until a P04 cycle clears these fixtures and is integrated on `main`. The wave 7 report also recommends one parity run on the merged tree for P03's and P04's default-renderer entries and P06's model label (finding 5).
+- The [delivery map](../plans/README.md)'s M1 sentence and exit evidence name P04's M1 scope. M1 stays In progress until a P04 cycle clears these fixtures and is integrated on `main`. The wave 7 report also recommends one parity run on the merged tree for P03's and P04's default-renderer entries and P06's model label (finding 5).
 - Ticket 19 records this scope, and [ticket 64](../../.scratch/full-product/issues/64-close-the-release-scope-against-evidence.md) tracks the classic panels.
 - A P04 cycle that clears these fixtures may start now ([ADR 0029](0029-clear-a-ticket-on-its-own-prerequisites.md)): their contracts are on `main`, and P04's predecessors are integrated. It also carries [ADR 0038](0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md)'s `/color` list.
