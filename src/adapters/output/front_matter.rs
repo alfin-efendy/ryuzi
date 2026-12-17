@@ -43,19 +43,89 @@ impl FrontMatter<'_> {
         Some(tools.unwrap_or_default())
     }
 
-    /// Whether the list under `key` holds the entry `item`, quoted or not. The list is the one
-    /// `tool_list` reads: the first field of that key.
-    pub fn lists(&self, key: &str, item: &str) -> bool {
-        self.fields
-            .iter()
-            .find(|field| field.key == key)
-            .is_some_and(|field| {
-                entries(field)
-                    .into_iter()
-                    .flatten()
-                    .any(|entry| unquote(entry.trim()).as_deref() == Some(item))
-            })
+    /// Agent lists keep readable names even in a broken list. Only a complete list can
+    /// declare a wildcard. Preserve an unreadable declaration for the zero-tools refusal.
+    pub fn agent_list(&self, key: &str) -> Option<Result<Vec<String>, String>> {
+        let field = self.fields.iter().find(|field| field.key == key)?;
+        let mut valid = true;
+        let items = if field.value.is_empty() {
+            entries(field)
+        } else {
+            let value = field.value.trim();
+            let inner = match value.strip_prefix('[') {
+                Some(list) => list.strip_suffix(']').unwrap_or_else(|| {
+                    valid = false;
+                    list
+                }),
+                None => value,
+            };
+            agent_entries(inner)
+        };
+        let mut names = Vec::new();
+        for item in items {
+            let name = item.and_then(|item| match item.trim() {
+                "*" | "'*'" | "\"*\"" => Some("*".to_owned()),
+                entry => tool(entry).filter(|name| balanced(name)),
+            });
+            match name {
+                Some(name) => names.push(name),
+                None => valid = false,
+            }
+        }
+        if !valid {
+            names.retain(|name| name != "*");
+            if names.is_empty() {
+                return Some(Err(if field.value.is_empty() {
+                    field.block.join(", ")
+                } else {
+                    field.value.clone()
+                }));
+            }
+        }
+        Some(Ok(names))
     }
+}
+
+/// Rule::parse only checks for a final ')'. Check the whole entry in both list forms
+/// before letting a wildcard elsewhere in the list take effect.
+fn balanced(entry: &str) -> bool {
+    let mut depth = 0usize;
+    for c in entry.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return false,
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    depth == 0
+}
+
+/// Keep commas inside rules, quotes and nested collections. A nested collection is
+/// rejected as one entry, including any tool names inside it.
+fn agent_entries(inner: &str) -> Vec<Option<&str>> {
+    if inner.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut depth = 0usize;
+    let mut nested = 0usize;
+    let mut quote = None;
+    inner
+        .split(|c| {
+            match (quote, c) {
+                (Some(end), _) if c == end => quote = None,
+                (Some(_), _) => {}
+                (_, '"' | '\'') if depth == 0 => quote = Some(c),
+                (_, '(') => depth += 1,
+                (_, ')') => depth = depth.saturating_sub(1),
+                (_, '[' | '{') if depth == 0 => nested += 1,
+                (_, ']' | '}') if depth == 0 => nested = nested.saturating_sub(1),
+                _ => {}
+            }
+            c == ',' && depth == 0 && nested == 0 && quote.is_none()
+        })
+        .map(Some)
+        .collect()
 }
 
 /// The entries of a list as written: a block of `- ` lines, or one line of entries separated by
@@ -205,7 +275,7 @@ mod tests {
         }
         let skill = parse("---\nallowed-tools: Bash(mkdir *)\n---\n");
         assert_eq!(skill.tool_list("allowed-tools").unwrap(), ["Bash(mkdir *)"]);
-        assert!(!skill.lists("allowed-tools", "*"));
+        assert_eq!(skill.agent_list("tools"), None);
     }
 
     #[test]
@@ -217,10 +287,10 @@ mod tests {
             "\n- Read\n- \"*\"",
         ] {
             let text = format!("---\ntools:{value}\n---\n");
-            assert!(parse(&text).lists("tools", "*"), "{value}");
-            assert!(!parse(&text).lists("allowed-tools", "*"), "{value}");
+            let tools = parse(&text).agent_list("tools").unwrap().unwrap();
+            assert!(tools.iter().any(|tool| tool == "*"), "{value}");
+            assert_eq!(parse(&text).agent_list("allowed-tools"), None);
         }
-        assert!(!parse("---\ntools: Read, Grep\n---\n").lists("tools", "*"));
     }
 
     #[test]

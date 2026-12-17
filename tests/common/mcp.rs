@@ -22,7 +22,7 @@ fn fixture() -> Value {
     .unwrap()
 }
 
-fn server(root: &Path, name: &str, extra: &[&str]) -> Value {
+pub(super) fn server(root: &Path, name: &str, extra: &[&str]) -> Value {
     let mut args = json!([
         "--log",
         root.join(format!("{name}.jsonl")),

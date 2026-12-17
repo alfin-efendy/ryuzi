@@ -696,6 +696,256 @@ fn zero_tools(agent: &str, reasons: &str) -> String {
     format!("Agent '{agent}' would be spawned with zero tools \u{2014} refusing. Its tools list resolved to nothing: {reasons}. Fix the agent's tools frontmatter or pass a different subagent_type.")
 }
 
+fn probe(fields: &str) -> Setup {
+    let text = format!("---\nname: probe-agent\ndescription: Probe\n{fields}\n---\nProbe.\n");
+    Setup {
+        contents: vec![(PROBE.0.into(), text.into_bytes())],
+        ..Setup::default()
+    }
+}
+
+#[test]
+fn file_exclusions() {
+    for fields in [
+        "disallowedTools: Bash, Write\ndisallowedTools: Read",
+        "tools: \"*\"\ndisallowedTools:\n  - Bash\n  - 'Write'",
+    ] {
+        let call = tool_use_script("msg_tool", "child_call", "Bash", r#"{"command":"true"}"#);
+        let run = started(&probe(fields), typed("probe-agent"), &[call]);
+        assert!(environment(&body(&run, 0))
+            .contains("- probe-agent: Probe (Tools: All tools except Bash, Write)"));
+        let child = body(&run, 1);
+        assert_eq!(tools_of(&child), OFFERED[2..8]);
+        assert!(!attributed(&child, "Say PROBE_OK."));
+        // B5 for disallowedTools follows rule 9. This case was not measured.
+        let result = &run.tool_results(2)[0];
+        assert_eq!(result["content"].str(), not_offered("Bash"));
+        assert!(result["is_error"].bool());
+        check_output(&run, &json!({"permission_denials":[]}));
+    }
+    let setup = probe("tools: Grep, Bash(git *), Read\ndisallowedTools: [Bash, Write]");
+    let run = started(&setup, typed("probe-agent"), &[]);
+    assert!(environment(&body(&run, 0)).contains("- probe-agent: Probe (Tools: Grep, Read)"));
+    assert_eq!(tools_of(&body(&run, 1)), ["Grep", "Read"]);
+}
+
+#[test]
+fn exclusions_leave_nothing() {
+    // B4 after disallowedTools removes the last tool was not measured.
+    let setup = probe("tools: Read\ndisallowedTools: Read");
+    let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
+    assert_eq!(text, zero_tools("probe-agent", "unrecognized [Read]"));
+    assert!(environment(&body(&run, 0)).contains("- probe-agent: Probe (Tools: None)"));
+    check_zero_tools(&run, "probe-agent");
+
+    // With no tools declaration the exclusions can also exhaust the ordinary child set.
+    let all =
+        "Bash, Edit, Glob, Grep, Read, Skill, Write, NotebookEdit, TaskStop, WebFetch, WebSearch";
+    let setup = probe(&format!("disallowedTools: {all}"));
+    let (run, text) = refused(&setup, ARGS, typed("probe-agent"));
+    assert_eq!(
+        text,
+        zero_tools("probe-agent", &format!("unrecognized [{all}]"))
+    );
+    check_zero_tools(&run, "probe-agent");
+}
+
+#[test]
+fn rule_commas() {
+    let setup = probe("tools: Bash(echo 1, *, 2), Read");
+    let run = started(&setup, typed("probe-agent"), &[]);
+    assert_eq!(tools_of(&body(&run, 1)), ["Bash", "Read"]);
+    assert!(environment(&body(&run, 0)).contains("(Tools: Bash(echo 1, *, 2), Read)"));
+}
+
+#[test]
+fn malformed_star() {
+    for fields in [
+        "tools: [Read, *",
+        "tools: [Read, {name: Grep}, '*']",
+        "tools:\n  - Read\n  - name: Grep\n  - *",
+    ] {
+        let run = started(&probe(fields), typed("probe-agent"), &[]);
+        assert_eq!(tools_of(&body(&run, 1)), ["Read"], "{fields}");
+    }
+}
+
+#[test]
+fn malformed_empty() {
+    for fields in ["tools:\n  - name: Grep\n  - *", "tools: [*"] {
+        let (run, text) = refused(&probe(fields), ARGS, typed("probe-agent"));
+        assert!(text.starts_with("Agent 'probe-agent' would be spawned with zero tools"));
+        check_zero_tools(&run, "probe-agent");
+    }
+}
+
+#[test]
+fn search_needs_deferred_tools() {
+    for fields in [
+        "tools: ToolSearch",
+        "tools: ToolSearch, NotebookEdit\ndisallowedTools: NotebookEdit",
+    ] {
+        let (run, text) = refused(&probe(fields), ARGS, typed("probe-agent"));
+        assert!(text.contains("unrecognized [ToolSearch"));
+        check_zero_tools(&run, "probe-agent");
+    }
+    let setup = probe("tools: ToolSearch, NotebookEdit");
+    let run = started(&setup, typed("probe-agent"), &[common::select_all()]);
+    assert_eq!(tools_of(&body(&run, 1)), ["ToolSearch"]);
+    assert_eq!(tools_of(&body(&run, 2)), ["ToolSearch", "NotebookEdit"]);
+}
+
+#[test]
+fn unavailable_skips_hooks() {
+    let block = json!([{"matcher":"Bogus|Bash","hooks":[
+        {"type":"command","command":"echo hook >> marker; exit 2"}
+    ]}]);
+    let settings = json!({"permissions":{"deny":["Bash"]},"hooks":{
+        "PreToolUse":block,"PostToolUse":block,"PostToolUseFailure":block
+    }});
+    let mut setup = probe("tools: Read, Bash");
+    setup.settings.push(("user", settings.to_string()));
+    let calls = pair(
+        tool_use_script("msg_bad", "unknown", "Bogus", "{}"),
+        tool_use_script("msg_tool", "disabled", "Bash", r#"{"command":"true"}"#),
+    );
+    let run = ToolRun::new(ARGS, &setup, |_| {
+        vec![
+            calls.clone(),
+            delegate(typed("probe-agent")),
+            calls.clone(),
+            text_script("msg_sub", "done"),
+            text_script("msg_main", "MAIN_DONE"),
+        ]
+    });
+    assert!(!run.dirs.workspace.join("marker").exists());
+    check_output(&run, &json!({"permission_denials":[]}));
+    assert_eq!(tools_of(&body(&run, 2)), ["Read"]);
+    for i in [1, 3] {
+        let results = run.tool_results(i);
+        assert_eq!(
+            results[0]["content"].str(),
+            "<tool_use_error>Error: No such tool available: Bogus</tool_use_error>"
+        );
+        let suffix = if i == 1 {
+            ". Bash is disabled for this session, in subagents as well as here."
+        } else {
+            ""
+        };
+        assert_eq!(
+            results[1]["content"].str(),
+            format!("<tool_use_error>Error: No such tool available: Bash{suffix}</tool_use_error>")
+        );
+    }
+}
+
+#[test]
+fn withheld_skips_hooks() {
+    let mut setup = files(&[PROBE]);
+    let settings = json!({"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[
+        {"type":"command","command":"echo hook >> marker; exit 2"}
+    ]}]}});
+    setup.settings.push(("user", settings.to_string()));
+    let call = tool_use_script("msg_tool", "child_call", "Bash", r#"{"command":"true"}"#);
+    let run = started(&setup, typed("probe-agent"), &[call]);
+    assert!(!run.dirs.workspace.join("marker").exists());
+    assert_eq!(run.tool_results(2)[0]["content"].str(), not_offered("Bash"));
+    check_output(&run, &json!({"permission_denials":[]}));
+}
+
+#[test]
+fn cli_exclusions() {
+    let args = [ARGS, &["--disallowedTools", "Bash"]].concat();
+    for (fields, expected) in [
+        ("tools: Read, Bash", &["Read"][..]),
+        ("tools: \"*\"", &OFFERED[2..]),
+    ] {
+        let run = ToolRun::new(&args, &probe(fields), |_| {
+            vec![delegate(typed("probe-agent")), text_script("msg_sub", "ok")]
+        });
+        assert_eq!(tools_of(&body(&run, 1)), expected);
+        assert_eq!(stats(&run)["completed"], 1);
+    }
+}
+
+#[test]
+fn parent_ask() {
+    let mut setup = probe("tools: Read, Bash");
+    setup
+        .settings
+        .push(("user", json!({"permissions":{"ask":["Bash"]}}).to_string()));
+    let args = json!({"command":"echo hello"});
+    let call = tool_use_script("msg_tool", "child_call", "Bash", &args.to_string());
+    let parent = ToolRun::new(ARGS, &setup, |_| vec![call.clone()]);
+    let child = started(&setup, typed("probe-agent"), &[call]);
+    assert_eq!(tools_of(&body(&child, 1)), ["Read", "Bash"]);
+    assert!(child.tool_results(2)[0]["is_error"].bool());
+    assert_eq!(child.tool_results(2), parent.tool_results(1));
+    check_output(
+        &child,
+        &json!({"permission_denials":[{"tool_name":"Bash","tool_use_id":"child_call","tool_input":args}]}),
+    );
+}
+
+#[test]
+fn parent_server() {
+    for fields in ["tools: Read, mcp__peer__echo", ""] {
+        let mut setup = probe(fields);
+        setup.env.push(("ENABLE_TOOL_SEARCH", "false".into()));
+        let run = ToolRun::new_with_argv(
+            |root| {
+                let config = json!({"mcpServers":{"peer":mcp::server(root, "peer", &[])}});
+                let path = root.join("peer.json");
+                fs::write(&path, config.to_string()).unwrap();
+                [ARGS, &["--mcp-config", path.to_str().unwrap()]]
+                    .concat()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            },
+            &setup,
+            |_| vec![delegate(typed("probe-agent")), text_script("msg_sub", "ok")],
+        );
+        assert_eq!(stats(&run)["completed"], 1);
+        let offered = run.offered();
+        assert!(offered[0].iter().any(|name| name == "mcp__peer__echo"));
+        assert!(!offered[1].iter().any(|name| name.starts_with("mcp__")));
+        if !fields.is_empty() {
+            assert_eq!(offered[1], ["Read"]);
+        }
+    }
+}
+
+#[test]
+fn ignored_agent_settings() {
+    let setup = probe(
+        r#"tools: Bash
+permissionMode: bypassPermissions
+hooks:
+  PreToolUse:
+    - matcher: Bash
+      hooks:
+        - type: command
+          command: echo hook > hook-marker
+mcpServers:
+  - probe:
+      command: bash
+      args: ["-c", "echo server > server-marker"]"#,
+    );
+    let args = json!({"command":"mkdir mode-marker"});
+    let call = tool_use_script("msg_tool", "child_call", "Bash", &args.to_string());
+    let run = started(&setup, typed("probe-agent"), &[call]);
+    assert_eq!(tools_of(&body(&run, 1)), ["Bash"]);
+    assert!(run.tool_results(2)[0]["is_error"].bool());
+    check_output(
+        &run,
+        &json!({"permission_denials":[{"tool_name":"Bash","tool_use_id":"child_call","tool_input":args}]}),
+    );
+    for marker in ["mode-marker", "hook-marker", "server-marker"] {
+        assert!(!run.dirs.workspace.join(marker).exists(), "{marker}");
+    }
+}
+
 #[test]
 fn file_agents_are_listed_with_their_tools() {
     let run = ToolRun::new(ARGS, &files(&[PROBE, HELPER]), |_| {

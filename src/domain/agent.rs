@@ -13,12 +13,24 @@ pub enum Source {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tools {
+    All,
+    Only(Vec<String>),
+    /// No readable entries. Unlike an explicitly empty list, this refuses launch.
+    Invalid(String),
+}
+
+pub fn tool_name(entry: &str) -> &str {
+    entry.split_once('(').map_or(entry, |(name, _)| name.trim())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Agent {
     pub name: String,
     pub description: String,
     pub instructions: String,
-    /// No declaration leaves tools unrestricted. An empty list permits none.
-    pub tools: Option<Vec<String>>,
+    pub tools: Tools,
+    pub disallowed_tools: Vec<String>,
     pub source: Source,
 }
 
@@ -28,14 +40,31 @@ impl Agent {
         format!("{} (agent)", self.name)
     }
 
-    /// The tools the list of agent types names for the agent: its declared entries as written,
-    /// names that are no tool included, and `All tools` without a declaration or with an empty
-    /// one (fixtures/background/subagent-custom-print.json, entry; the empty list by static
-    /// reading of the comparator's bundle, chunk-1ptnbpd3.js).
+    pub fn disallows(&self, tool: &str) -> bool {
+        self.disallowed_tools
+            .iter()
+            .any(|entry| tool_name(entry) == tool)
+    }
+
+    /// List entries as written, even unknown tools. The comparator lists an explicitly
+    /// empty declaration like an absent one (fixtures/background/subagent-custom-print.json).
     pub fn tools_text(&self) -> String {
-        match self.tools.as_deref() {
-            None | Some([]) => "All tools".to_owned(),
-            Some(tools) => tools.join(", "),
+        match &self.tools {
+            Tools::Invalid(_) => "None".to_owned(),
+            Tools::Only(tools) if !tools.is_empty() => {
+                let kept: Vec<_> = tools
+                    .iter()
+                    .filter(|entry| !self.disallows(tool_name(entry)))
+                    .map(String::as_str)
+                    .collect();
+                if kept.is_empty() {
+                    "None".to_owned()
+                } else {
+                    kept.join(", ")
+                }
+            }
+            _ if self.disallowed_tools.is_empty() => "All tools".to_owned(),
+            _ => format!("All tools except {}", self.disallowed_tools.join(", ")),
         }
     }
 }
@@ -68,7 +97,8 @@ pub fn agent(name: &str, description: &str) -> Agent {
         name: name.into(),
         description: description.into(),
         instructions: String::new(),
-        tools: None,
+        tools: Tools::All,
+        disallowed_tools: Vec::new(),
         source: Source::User,
     }
 }
@@ -113,7 +143,9 @@ mod tests {
     fn the_listed_tools_are_the_declared_entries_or_all_tools() {
         let tools = |tools: Option<&[&str]>| {
             let mut agent = agent("helper", "Help");
-            agent.tools = tools.map(|tools| tools.iter().map(|tool| tool.to_string()).collect());
+            if let Some(tools) = tools {
+                agent.tools = Tools::Only(tools.iter().map(|tool| tool.to_string()).collect());
+            }
             agent.tools_text()
         };
         assert_eq!(tools(None), "All tools");

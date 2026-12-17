@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::{files, front_matter, profile};
-use crate::domain::agent::{Agent, Source};
+use crate::domain::agent::{Agent, Source, Tools};
 
 /// The user's agents.
 pub fn user() -> Vec<Agent> {
@@ -49,7 +49,7 @@ pub(super) fn read_folder(folder: &Path, source: Source) -> Vec<Agent> {
 
 /// The instructions start at offset zero of the system block and lose the final newline
 /// (fixtures/background/subagent-custom-print.json, request 2). A tools list that holds `*`
-/// declares nothing: the agent keeps every tool.
+/// starts with the usual child tools before exclusions.
 fn agent(text: &str, source: Source) -> Option<Agent> {
     let text = text.replace("\r\n", "\n");
     let front = front_matter::parse(&text);
@@ -58,10 +58,16 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
         name: field("name")?.to_owned(),
         description: field("description")?.to_owned(),
         instructions: front.body.trim().to_owned(),
-        tools: match front.lists("tools", "*") {
-            true => None,
-            false => front.tool_list("tools"),
+        tools: match front.agent_list("tools") {
+            None => Tools::All,
+            Some(Ok(entries)) if entries.iter().any(|entry| entry == "*") => Tools::All,
+            Some(Ok(entries)) => Tools::Only(entries),
+            Some(Err(text)) => Tools::Invalid(text),
         },
+        disallowed_tools: front
+            .agent_list("disallowedTools")
+            .and_then(Result::ok)
+            .unwrap_or_default(),
         source,
     })
 }
@@ -83,7 +89,7 @@ mod tests {
         assert_eq!(probe.name, "probe-agent");
         assert_eq!(probe.description, "PROBE_AGENT_DESC");
         assert_eq!(probe.instructions, "PROBE_AGENT_BODY");
-        assert_eq!(probe.tools.unwrap(), ["Read"]);
+        assert_eq!(probe.tools, Tools::Only(vec!["Read".into()]));
     }
 
     #[test]
@@ -95,20 +101,24 @@ mod tests {
         assert_eq!(reader.name, "reader");
         assert_eq!(reader.description, "READER_AGENT_DESC");
         assert_eq!(reader.instructions, "READER_AGENT_BODY");
-        assert_eq!(reader.tools.unwrap(), ["Read"]);
+        assert_eq!(reader.tools, Tools::Only(vec!["Read".into()]));
     }
 
     #[test]
     fn a_file_without_tools_leaves_the_user_agent_unrestricted() {
         let user = agent("---\nname: helper\ndescription: Help\n---\nHelp out.\n").unwrap();
-        assert_eq!(user.tools, None);
+        assert_eq!(user.tools, Tools::All);
         assert_eq!(user.source, Source::User);
         assert_eq!(user.instructions, "Help out.");
     }
 
     fn tools(value: &str) -> Option<Vec<String>> {
         let text = format!("---\nname: helper\ndescription: Help\ntools:{value}\n---\nHelp out.");
-        agent(&text).unwrap().tools
+        match agent(&text).unwrap().tools {
+            Tools::All => None,
+            Tools::Only(tools) => Some(tools),
+            Tools::Invalid(_) => panic!("invalid list: {value}"),
+        }
     }
 
     #[test]
@@ -137,15 +147,14 @@ mod tests {
     }
 
     #[test]
-    fn unreadable_tools_allow_nothing() {
-        for value in [
-            "",
-            " [Read, Grep",
-            " {name: Read}",
-            "\n  - Read\n  - name: Grep",
-        ] {
-            assert_eq!(tools(value), Some(vec![]), "{value:?}");
-        }
+    fn unreadable_entries_leave_only_readable_tools() {
+        assert_eq!(tools(""), Some(vec![]));
+        assert_eq!(tools(" [Read, Grep").unwrap(), ["Read", "Grep"]);
+        assert_eq!(tools("\n  - Read\n  - name: Grep").unwrap(), ["Read"]);
+        assert_eq!(tools("\n- Read\n- Bash(a))\n- *").unwrap(), ["Read"]);
+        assert_eq!(tools(" [Read, 'x, Write, y', *]").unwrap(), ["Read"]);
+        let text = "---\nname: helper\ndescription: Help\ntools: {name: Read}\n---\n";
+        assert!(matches!(agent(text).unwrap().tools, Tools::Invalid(_)));
     }
 
     #[test]
@@ -171,7 +180,7 @@ mod tests {
         assert_eq!(agents.len(), 1);
         assert_eq!(agents[0].source, Source::Project);
         assert_eq!(agents[0].instructions, "Project copy.");
-        assert_eq!(agents[0].tools, Some(vec!["Read".to_owned()]));
+        assert_eq!(agents[0].tools, Tools::Only(vec!["Read".to_owned()]));
     }
 
     #[test]
@@ -184,7 +193,8 @@ mod tests {
                 name: "probe-agent".into(),
                 description: "Probe agent for mention tests".into(),
                 instructions: "Hi.".into(),
-                tools: None,
+                tools: Tools::All,
+                disallowed_tools: Vec::new(),
                 source: Source::User,
             })
         );

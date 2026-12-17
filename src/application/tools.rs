@@ -1048,6 +1048,7 @@ pub struct Judgement {
     /// The tools the agent file of this sub-agent declares, in declared order: it has no other
     /// (fixtures/background/subagent-custom-print.json, request 2).
     agent_tools: Option<Vec<&'static str>>,
+    agent_exclusions: Vec<&'static str>,
     task_tools: tasks::TaskTools,
     /// The Model at launch, for model-less inventory paths; requests use their own Model.
     launch_model: Option<String>,
@@ -1199,12 +1200,17 @@ impl Judgement {
             .map(|tool| tool.spec)
     }
 
+    fn withheld_by_agent(&self, name: &str) -> bool {
+        (self.agent_tools.as_ref()).is_some_and(|tools| !tools.contains(&name))
+            || self.agent_exclusions.contains(&name)
+    }
+
     fn disabled_for(&self, name: &str, model: &str, server: Option<McpServer<'_>>) -> bool {
         let model = match model.is_empty() {
             true => self.launch_model.as_deref().unwrap_or(""),
             false => model,
         };
-        (self.agent_tools.as_ref()).is_some_and(|tools| !tools.contains(&name))
+        self.withheld_by_agent(name)
             || (name == agent::SPEC.name && (self.interactive || self.agents != agent::Scope::Main))
             || (tasks::is_task(name) && !tasks::enabled_for(self.task_tools, model))
             || ((name == question::SPEC.name
@@ -1648,6 +1654,7 @@ impl<E: Effects> Actions<E> {
                 agents: agent::Scope::Disabled,
                 agent_list: String::new(),
                 agent_tools: None,
+                agent_exclusions: Vec::new(),
                 task_tools: Default::default(),
                 launch_model: None,
                 task_list: Default::default(),
@@ -2572,6 +2579,10 @@ impl<E: Effects> Actions<E> {
         self.available_in(name, &judged, "")
     }
 
+    fn callable(&self, name: &str, judged: &Judgement, model: &str) -> bool {
+        !judged.agents.omits(name) && self.available_in(name, judged, model)
+    }
+
     fn available_in(&self, name: &str, judged: &Judgement, model: &str) -> bool {
         let server = judged.mcp_server(name);
         judged.places.root().is_some()
@@ -2667,14 +2678,15 @@ impl<E: Effects> Actions<E> {
         self.dangerous_removal = false;
         self.safety_check = false;
         let name = call.name.as_str();
-        let absent = matches!(&judged.agents, agent::Scope::Child(names) if !names.contains(&name));
-        if absent || !self.available_in(name, &judged, model) {
+        if !self.callable(name, &judged, model) {
             // A tool that only the tools list of the sub-agent's agent file keeps out, Agent
             // included (fixtures/background/subagent-tools-print.json, thirdRequestToolResult).
-            let undeclared = (judged.agent_tools.take())
-                .is_some_and(|tools| !tools.contains(&name))
-                && (name == agent::SPEC.name || self.available_in(name, &judged, model));
-            let known = !absent
+            let withheld = judged.withheld_by_agent(name);
+            judged.agent_tools = None;
+            judged.agent_exclusions.clear();
+            let undeclared =
+                withheld && (name == agent::SPEC.name || self.available_in(name, &judged, model));
+            let known = !judged.agents.omits(name)
                 && TOOLS.iter().any(|tool| tool.name == name)
                 && (name != agent::SPEC.name || !judged.interactive)
                 && (name != plan::SPEC.name || judged.interactive)
@@ -4499,7 +4511,7 @@ pub fn run_with_hooks<E: Effects>(
                 before: verdict,
                 after,
                 post_progress,
-            } = if cancel.stopped() {
+            } = if cancel.stopped() || !actions.callable(&call.name, &snapshot, &model) {
                 None
             } else {
                 before(call, mode, child)
@@ -6256,7 +6268,7 @@ mod tests {
     }
 
     #[test]
-    fn mcp_invalid_hook_input_does_not_retry_an_unavailable_tool() {
+    fn unavailable_mcp_skips_hooks() {
         struct Refused;
         impl mcp::Mcp for Refused {
             fn servers(&self) -> &[mcp::Server] {
@@ -6266,7 +6278,7 @@ mod tests {
                 (tool == "mcp__peer__echo").then(|| "peer".into())
             }
             fn retry_unavailable(&mut self, _: &str, _: &Cancel) -> Option<String> {
-                panic!("unexpected retry")
+                Some("peer unavailable".into())
             }
             fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<mcp::CallResult, String> {
                 panic!("unexpected call")
@@ -6288,12 +6300,7 @@ mod tests {
             &mut |_, _| {},
             &Cancel::default(),
             &mut |_, _| Ok(()),
-            &mut |_, _, _| {
-                Some(hooks::ToolHooks {
-                    before: Some(Verdict::Allow(Some(serde_json::json!("bad")))),
-                    ..Default::default()
-                })
-            },
+            &mut |_, _, _| panic!("unexpected hook"),
         )
         .unwrap();
         let Message::UserBlocks(blocks) = &turn.messages[1] else {
@@ -6302,9 +6309,11 @@ mod tests {
         let Content::ToolResult(result) = &blocks[0] else {
             panic!()
         };
-        assert!(result
-            .content
-            .contains("InputValidationError: mcp__peer__echo"));
+        assert_eq!(
+            result.content,
+            "<tool_use_error>Error: No such tool available: mcp__peer__echo. peer unavailable</tool_use_error>"
+        );
+        assert!(turn.denials.is_empty());
     }
 
     #[test]

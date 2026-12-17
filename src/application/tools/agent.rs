@@ -8,9 +8,8 @@ use super::{
     ToolResult, ToolSpec, ToolUse, TurnError, TurnRequest,
 };
 use crate::application::chat::{AgentTurn, Request};
-use crate::domain::agent::{normalized, Agent};
+use crate::domain::agent::{normalized, tool_name, Agent, Tools};
 use crate::domain::context::{attribution_reminder, Context};
-use crate::domain::permission::Rule;
 use crate::domain::turn::Usage;
 
 pub(super) const SPEC: ToolSpec = ToolSpec {
@@ -46,6 +45,12 @@ pub(super) enum Scope {
     /// The exact names sent with the request this reply answers. A discovery
     /// in the same reply can only change the next request's offer.
     Child(Vec<&'static str>),
+}
+
+impl Scope {
+    pub(super) fn omits(&self, name: &str) -> bool {
+        matches!(self, Self::Child(names) if !names.contains(&name))
+    }
 }
 
 #[derive(Default, Clone)]
@@ -160,27 +165,25 @@ fn find<'a>(agents: &'a [Agent], given: &str) -> Result<Option<&'a Agent>, Strin
 
 /// The tools a declared list gives a sub-agent, in declared order and each once: the entries
 /// whose tool name, rule content aside, is one of `inventory`, the tools a sub-agent of this
-/// Session can have. A list with entries that names none of them gives the refusal instead,
-/// with its entries as written.
-fn resolve(
-    agent: &Agent,
-    declared: &[String],
-    inventory: &[&'static str],
-) -> Result<Vec<&'static str>, String> {
+/// Session can have.
+fn resolve(declared: &[String], inventory: &[&'static str]) -> Vec<&'static str> {
     let mut tools = Vec::new();
-    let (mut unrecognized, mut unavailable) = (Vec::new(), Vec::new());
     for entry in declared {
-        let name = Rule::parse(entry).map_or_else(|| entry.clone(), |rule| rule.tool);
-        match inventory.iter().find(|tool| **tool == name) {
-            Some(tool) if !tools.contains(tool) => tools.push(*tool),
-            Some(_) => {}
-            None if name == SPEC.name => unavailable.push(entry.as_str()),
-            None => unrecognized.push(entry.as_str()),
+        let name = tool_name(entry);
+        if let Some(tool) = inventory.iter().find(|tool| **tool == name) {
+            if !tools.contains(tool) {
+                tools.push(*tool);
+            }
         }
     }
-    if !tools.is_empty() || declared.is_empty() {
-        return Ok(tools);
-    }
+    tools
+}
+
+fn zero_tools(agent: &Agent, entries: &[String]) -> String {
+    let (unavailable, unrecognized): (Vec<_>, Vec<_>) = entries
+        .iter()
+        .map(String::as_str)
+        .partition(|entry| tool_name(entry) == SPEC.name);
     let reasons = [
         ("unrecognized", unrecognized),
         ("not available to subagents", unavailable),
@@ -190,10 +193,35 @@ fn resolve(
     .map(|(reason, entries)| format!("{reason} [{}]", entries.join(", ")))
     .collect::<Vec<_>>()
     .join("; ");
-    Err(format!(
+    format!(
         "Agent '{}' would be spawned with zero tools \u{2014} refusing. Its tools list resolved to nothing: {reasons}. Fix the agent's tools frontmatter or pass a different subagent_type.",
         agent.name
-    ))
+    )
+}
+
+fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(), String> {
+    child.agent_exclusions = super::TOOLS
+        .iter()
+        .map(|tool| tool.name)
+        .filter(|name| file.disallows(name))
+        .collect();
+    let entries = match &file.tools {
+        Tools::All => &file.disallowed_tools,
+        Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text))),
+        Tools::Only(declared) => {
+            let inventory: Vec<_> = (child.offered(shell).iter())
+                .chain(&child.pool())
+                .map(|tool| tool.name)
+                .collect();
+            child.agent_tools = Some(resolve(declared, &inventory));
+            declared
+        }
+    };
+    // ToolSearch itself disappears when the restricted pool has no deferred tool.
+    if !entries.is_empty() && child.offered(shell).is_empty() {
+        return Err(zero_tools(file, entries));
+    }
+    Ok(())
 }
 
 pub(super) fn valid(call: &ToolUse) -> bool {
@@ -259,18 +287,9 @@ pub(super) fn run<E: Effects>(
     child.agents = Scope::Child(Vec::new());
     child.mcp_tools.clear();
     if let Some(file) = &file {
-        if let Some(declared) = &file.tools {
-            let inventory: Vec<_> = (child.offered(shell).iter())
-                .chain(&child.pool())
-                .map(|tool| tool.name)
-                .collect();
-            match resolve(file, declared, &inventory) {
-                Ok(tools) => child.agent_tools = Some(tools),
-                Err(text) => {
-                    actions.agents.stats.failed += 1;
-                    return refused(text);
-                }
-            }
+        if let Err(text) = restrict(&mut child, file, shell) {
+            actions.agents.stats.failed += 1;
+            return refused(text);
         }
         if let Some(main) = context.system.get_mut(2) {
             main.text = match file.instructions.as_str() {
@@ -395,7 +414,7 @@ mod tests {
 
     fn declaring(name: &str, tools: &[&str]) -> Agent {
         let mut agent = agent(name, "Described");
-        agent.tools = Some(tools.iter().map(|tool| tool.to_string()).collect());
+        agent.tools = Tools::Only(tools.iter().map(|tool| tool.to_string()).collect());
         agent
     }
 
@@ -463,10 +482,12 @@ mod tests {
 
     #[test]
     fn a_declared_list_gives_its_known_tools_once_in_declared_order() {
-        let inventory = ["Bash", "Grep", "NotebookEdit", "Read"];
-        let tools = |tools: &[&str]| {
+        let tools = |tools: &[&str]| -> Result<_, String> {
             let agent = declaring("picky", tools);
-            resolve(&agent, agent.tools.as_deref().unwrap(), &inventory)
+            let mut child = super::super::Judgement::default();
+            child.places.add("workspace".into());
+            restrict(&mut child, &agent, true)?;
+            Ok(child.agent_tools.unwrap())
         };
         assert_eq!(
             tools(&[
