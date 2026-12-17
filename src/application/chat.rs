@@ -486,6 +486,12 @@ fn dispatch(
 }
 
 impl Outgoing {
+    fn helper_turn(&self, role: &'static str) -> Option<Arc<RequestTurn>> {
+        self.turn
+            .as_ref()
+            .map(|parent| Arc::new(RequestTurn::new(format!("{}:{role}", parent.session_id))))
+    }
+
     fn responder(&self) -> Option<(&dyn Provider, &Credential, &str)> {
         match &self.attempts {
             Some(attempts) => attempts.responder(),
@@ -508,18 +514,19 @@ impl Outgoing {
     ) -> Result<Reply, TurnError> {
         let (provider, credential, model) = self.responder().ok_or(TurnError::Cut)?;
         model.clone_into(&mut request.model);
-        let turn = agent.map(|agent| {
-            agent
-                .turn
-                .get_or_init(|| {
-                    let parent = self
-                        .turn
-                        .as_ref()
-                        .map_or("", |turn| turn.session_id.as_str());
+        let turn = match agent {
+            Some(agent) => {
+                let parent = self
+                    .turn
+                    .as_ref()
+                    .map_or("", |turn| turn.session_id.as_str());
+                let turn = agent.turn.get_or_init(|| {
                     Arc::new(RequestTurn::new(format!("{parent}:agent:{}", agent.id)))
-                })
-                .clone()
-        });
+                });
+                Some(turn.clone())
+            }
+            None => self.helper_turn("agent-web-fetch"),
+        };
         dispatch(
             provider,
             credential,
@@ -532,6 +539,10 @@ impl Outgoing {
 
     /// An approved helper request stays with the Provider already handling the Turn.
     pub fn helper<'a>(&'a self, prompt: &'a str) -> Option<Helper<'a>> {
+        self.helper_for("web-fetch", prompt)
+    }
+
+    pub fn helper_for<'a>(&'a self, role: &'static str, prompt: &'a str) -> Option<Helper<'a>> {
         let (provider, credential, model) = self.responder()?;
         let model = if provider.id() == "anthropic" {
             self.anthropic_fetch_model.as_deref().unwrap_or(model)
@@ -539,6 +550,7 @@ impl Outgoing {
             model
         };
         Some(Helper {
+            turn: self.helper_turn(role),
             prompt,
             provider,
             credential,
@@ -619,6 +631,7 @@ impl Outgoing {
 }
 
 pub struct Helper<'a> {
+    turn: Option<Arc<RequestTurn>>,
     prompt: &'a str,
     provider: &'a dyn Provider,
     credential: &'a Credential,
@@ -641,7 +654,7 @@ impl Helper<'_> {
             self.credential,
             &mut |_| {},
             &mut |_| {},
-            interrupt,
+            &interrupt.for_turn(self.turn.clone()),
         )
     }
 }
@@ -1494,6 +1507,7 @@ impl Chat {
             return Ok(None);
         }
         self.summary_request(
+            "compaction",
             "Condense the conversation for the next turn.",
             instructions,
             None,
@@ -1509,11 +1523,12 @@ impl Chat {
             "Condense the recent part of the conversation for the next turn: the messages after \
              the earlier context. The earlier context stays as it is and needs no summary."
         };
-        self.summary_request(scope, context, before)
+        self.summary_request("summary", scope, context, before)
     }
 
     fn summary_request(
         &self,
+        role: &'static str,
         scope: &str,
         instructions: &str,
         before: Option<usize>,
@@ -1528,6 +1543,7 @@ impl Chat {
         prompt.push_str("\nReturn a concise <summary>...</summary> section.");
 
         let mut outgoing = self.history_request(self.session.context_model()?)?;
+        outgoing.turn = outgoing.helper_turn(role);
         let model = outgoing.request.model.clone();
         let request = &mut outgoing.request;
         request.tools = self.offered_for(&model);

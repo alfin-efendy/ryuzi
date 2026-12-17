@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::application::tools::ToolSpec;
+use crate::application::{chat::Chat, tools::ToolSpec};
 use crate::domain::{
     action::ToolResult,
     context::{Context, SystemBlock},
@@ -573,7 +573,10 @@ fn codex_transient_sse_error_retries_before_output() {
     let error = json!({"type": "response.failed", "response": {"error": {
         "code": "server_is_overloaded", "message": "busy"
     }}});
-    let (endpoint, worker) = mock(vec![sse(&[error]), sse(&[final_text("OK")])]);
+    let (endpoint, worker) = mock(vec![
+        ("200 OK\r\nx-codex-turn-state: retry", sse(&[error]).1),
+        sse(&[final_text("OK")]),
+    ]);
     let mut retries = 0;
     let reply = send_to(
         Target {
@@ -593,6 +596,8 @@ fn codex_transient_sse_error_retries_before_output() {
     assert_eq!(reply.text, "OK");
     assert_eq!(retries, 1);
     let records = worker.join().unwrap();
+    assert_eq!(records[0].state(), None);
+    assert_eq!(records[1].state(), Some("retry"));
     assert_eq!(records[0].json, records[1].json);
 }
 
@@ -1108,6 +1113,86 @@ fn codex_usage_limit_stops() {
 }
 
 #[test]
+fn codex_interruption_discards_state_before_the_turn_is_dropped() {
+    let key = Credential::api_key(TOKEN);
+    let part = json!({"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"partial"});
+    let (endpoint, worker) = mock(vec![
+        ("200 OK\r\nx-codex-turn-state: interrupted", sse(&[part]).1),
+        sse(&[final_text("OK")]),
+    ]);
+    let target = Target {
+        endpoint: &endpoint,
+        access: Access::Codex(&key, None),
+    };
+    let turn = Arc::new(RequestTurn::new("one".into()));
+    let stop = Interrupt::default().for_turn(Some(turn.clone()));
+    let result = send_to(
+        target,
+        &request(),
+        &mut |delta| {
+            if matches!(delta, Delta::Text(_)) {
+                stop.set();
+            }
+        },
+        &mut |_| {},
+        &stop,
+    );
+    assert!(matches!(result, Err(TurnError::Interrupted)));
+    // Even a retained handle cannot replay a cancelled stream's state.
+    send_to(
+        target,
+        &request(),
+        &mut |_| {},
+        &mut |_| {},
+        &Interrupt::default().for_turn(Some(turn)),
+    )
+    .unwrap();
+    let records = worker.join().unwrap();
+    assert_eq!(records[1].state(), None);
+    assert_eq!(records[0].session(), records[1].session());
+    assert_ne!(
+        records[0].json["client_metadata"]["turn_id"],
+        records[1].json["client_metadata"]["turn_id"]
+    );
+}
+
+#[test]
+fn codex_model_changes_discard_turn_state() {
+    let key = Credential::api_key(TOKEN);
+    let ok = sse(&[final_text("OK")]);
+    let (endpoint, worker) = mock(vec![
+        ("200 OK\r\nx-codex-turn-state: initial", ok.1.clone()),
+        ("200 OK\r\nx-codex-turn-state: switched", ok.1.clone()),
+        ok.clone(),
+        ok,
+    ]);
+    let id = "00000000-0000-4000-8000-000000000001";
+    let turn = Interrupt::default().for_turn(Some(Arc::new(RequestTurn::new(id.into()))));
+    for model in ["fixture-a", "fixture-b", "fixture-b", "fixture-a"] {
+        let mut request = request();
+        request.model = model.into();
+        send_to(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(&key, None),
+            },
+            &request,
+            &mut |_| {},
+            &mut |_| {},
+            &turn,
+        )
+        .unwrap();
+    }
+    let records = worker.join().unwrap();
+    assert_eq!(records[1].state(), None);
+    assert_eq!(records[2].state(), Some("switched"));
+    assert_eq!(records[3].state(), None);
+    for record in records {
+        assert_eq!(record.session(), id);
+    }
+}
+
+#[test]
 fn codex_state_only_within_turn() {
     let mut key = Credential::api_key(TOKEN);
     key.account_id = Some("first".into());
@@ -1148,12 +1233,10 @@ fn codex_state_only_within_turn() {
     }
     let records = worker.join().unwrap();
     for (index, record) in records.iter().enumerate() {
-        let state = [None, Some("s1"), Some("s2"), None, Some("s3"), None, None];
+        let state = [None, Some("s1"), Some("s1"), None, Some("s3"), None, None];
         assert_eq!(record.state(), state[index]);
-        let account = if matches!(index, 3 | 4 | 6) { 3 } else { 0 };
-        assert_eq!(record.session(), records[account].session());
+        assert_eq!(record.session(), records[0].session());
     }
-    assert_ne!(records[0].session(), records[3].session());
     let turn_id = |i: usize| &records[i].json["client_metadata"]["turn_id"];
     assert_eq!(turn_id(0), turn_id(2));
     assert_ne!(turn_id(0), turn_id(3));
@@ -1169,9 +1252,24 @@ impl RequestRecord {
 
     fn session(&self) -> &str {
         let id = self.json["prompt_cache_key"].as_str().unwrap();
+        assert!(crate::application::session::is_uuid(id));
+        let metadata = &self.json["client_metadata"];
+        assert_eq!(metadata["session_id"], id);
+        assert_eq!(metadata["thread_id"], id);
+        let turn: Value =
+            serde_json::from_str(metadata["x-codex-turn-metadata"].as_str().unwrap()).unwrap();
+        assert_eq!(turn["session_id"], id);
+        assert_eq!(turn["thread_id"], id);
+        assert_eq!(turn["turn_id"], metadata["turn_id"]);
+        let fields = || self.head.lines().filter_map(|line| line.split_once(": "));
         for header in ["session-id", "thread-id", "x-client-request-id"] {
-            assert!(self.head.contains(&format!("{header}: {id}\r\n")));
+            let mut values = fields()
+                .filter(|(name, _)| name.eq_ignore_ascii_case(header))
+                .map(|(_, value)| value);
+            assert_eq!(values.next(), Some(id));
+            assert!(values.next().is_none());
         }
+        assert!(!fields().any(|(name, _)| matches!(name, "session_id" | "thread_id")));
         assert!(self
             .head
             .contains(&format!("x-codex-window-id: {id}:0\r\n")));
@@ -1179,13 +1277,9 @@ impl RequestRecord {
     }
 }
 
-#[test]
-fn codex_combo_changeover_and_three_agent_rounds() {
+fn loopback_chat(endpoint: Endpoint) -> Chat {
     use crate::adapters::output::credentials::Memory;
-    use crate::application::{
-        chat::{AgentTurn, Catalog, Chat, Provider},
-        combo::parse_combos,
-    };
+    use crate::application::chat::{Catalog, Provider};
 
     struct Loopback(Endpoint);
     impl Provider for Loopback {
@@ -1219,8 +1313,144 @@ fn codex_combo_changeover_and_three_agent_rounds() {
         }
     }
 
+    Chat::new(vec![Arc::new(Loopback(endpoint))], Box::<Memory>::default())
+}
+
+#[test]
+fn codex_session_survives_tools_compaction_model_switch_and_resume() {
+    use crate::domain::journal::Reopened;
+
+    let open = |endpoint, id: &str| {
+        let mut chat = loopback_chat(endpoint);
+        chat.set_session_id(id);
+        chat.use_environment("openai", "FIXTURE", Credential::api_key(TOKEN));
+        chat.login("openai").unwrap();
+        chat.choose_headless("openai::fixture-model").unwrap();
+        chat
+    };
+    let id = "00000000-0000-4000-8000-000000000001";
+    let other = "00000000-0000-4000-8000-000000000002";
+    let ok = sse(&[final_text("OK")]);
+    let call = json!({"type":"response.completed","response":{"output":[
+        {"type":"function_call","id":"fc_a","call_id":"call_a","name":"Read","arguments":"{}"}
+    ]}});
+    let (endpoint, worker) = mock(vec![
+        ("200 OK\r\nx-codex-turn-state: main", sse(&[call]).1),
+        ("200 OK\r\nx-codex-turn-state: title", ok.1.clone()),
+        ok.clone(),
+        ok.clone(),
+        ok.clone(),
+        ok.clone(),
+        ok.clone(),
+        ok.clone(),
+    ]);
+    let mut chat = open(endpoint, id);
+    let stop = Interrupt::default();
+    let first = chat.submit("same opening").unwrap();
+    let reply = first.run(&mut |_| {}, &stop).unwrap();
+    // Titles are local today. Exercise the provider helper without adding a title call.
+    for prompt in ["title", "revised title"] {
+        first
+            .helper_for("title", prompt)
+            .unwrap()
+            .send(&stop)
+            .unwrap();
+    }
+    let mut messages = first.messages().to_vec();
+    messages.push(Message::AssistantBlocks(reply.content));
+    messages.push(Message::UserBlocks(vec![Content::ToolResult(ToolResult {
+        tool_use_id: "call_a".into(),
+        content: "done".into(),
+        image: None,
+        outcome: crate::domain::action::Outcome::Ran(Some(true)),
+    })]));
+    first
+        .continue_with(&messages, &mut |_| {}, &mut |_| {}, &stop)
+        .unwrap();
+    chat.finish("OK");
+    chat.submit("second")
+        .unwrap()
+        .run(&mut |_| {}, &stop)
+        .unwrap();
+    chat.finish("OK");
+    chat.summarize("", None)
+        .unwrap()
+        .run(&mut |_| {}, &stop)
+        .unwrap();
+    chat.compaction("")
+        .unwrap()
+        .unwrap()
+        .run(&mut |_| {}, &stop)
+        .unwrap();
+    chat.compact("short".into());
+    chat.choose_headless("openai::another-model").unwrap();
+    chat.submit("third")
+        .unwrap()
+        .run(&mut |_| {}, &stop)
+        .unwrap();
+    chat.finish("OK");
+    let records = worker.join().unwrap();
+    let turn = |i: usize| &records[i].json["client_metadata"]["turn_id"];
+    for i in [0, 3, 4, 7] {
+        assert_eq!(records[i].session(), id);
+    }
+    assert_eq!(turn(0), turn(3));
+    assert_ne!(turn(0), turn(4));
+    assert_ne!(turn(4), turn(7));
+    assert_eq!(records[7].json["model"], "another-model");
+    assert_eq!(records[3].state(), Some("main"));
+    assert!(records[3].json["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["type"] == "function_call_output" && item["call_id"] == "call_a"));
+    for i in [0, 1, 2, 4, 5, 6, 7] {
+        assert_eq!(records[i].state(), None);
+    }
+    assert_eq!(records[1].session(), records[2].session());
+    assert_ne!(turn(1), turn(2));
+    let scopes: std::collections::HashSet<_> = [0, 1, 5, 6]
+        .map(|i| records[i].session())
+        .into_iter()
+        .collect();
+    assert_eq!(scopes.len(), 4);
+
+    let saved = Reopened {
+        id: Some(id.into()),
+        history: chat.history().to_vec(),
+        ..Default::default()
+    };
+    let (endpoint, worker) = mock(vec![ok.clone()]);
+    let mut resumed = open(endpoint, saved.id.as_deref().unwrap());
+    resumed.reopen_headless(&saved).unwrap();
+    resumed
+        .submit("again")
+        .unwrap()
+        .run(&mut |_| {}, &stop)
+        .unwrap();
+    let resumed = worker.join().unwrap();
+    assert_eq!(resumed[0].session(), id);
+    assert_eq!(resumed[0].state(), None);
+    assert_ne!(&resumed[0].json["client_metadata"]["turn_id"], turn(7));
+
+    let (endpoint, worker) = mock(vec![ok]);
+    open(endpoint, other)
+        .submit("same opening")
+        .unwrap()
+        .run(&mut |_| {}, &stop)
+        .unwrap();
+    let separate = worker.join().unwrap();
+    assert_eq!(separate[0].session(), other);
+    assert_eq!(separate[0].state(), None);
+}
+
+#[test]
+fn codex_combo_changeover_and_three_agent_rounds() {
+    use crate::application::{chat::AgentTurn, combo::parse_combos};
+
     let ok = sse(&[final_text("OK")]);
     let (endpoint, worker) = mock(vec![
+        ("200 OK\r\nx-codex-turn-state: original", ok.1.clone()),
         (
             "429 Too Many Requests",
             json!({"error":{"type":"usage_limit_reached"}}).to_string(),
@@ -1232,12 +1462,14 @@ fn codex_combo_changeover_and_three_agent_rounds() {
         ok.clone(),
         ok,
     ]);
-    let mut chat = Chat::new(vec![Arc::new(Loopback(endpoint))], Box::<Memory>::default());
+    let mut chat = loopback_chat(endpoint);
     chat.set_session_id("parent");
-    let combo = parse_combos(&json!({"combos":{"team":{"strategy":"priority","targets":[
-        {"provider":"openai","model":"fixture-model","account":"one"},
-        {"provider":"openai","model":"fixture-model","account":"two"}
-    ]}}}))
+    let combo = parse_combos(
+        &json!({"combos":{"team":{"strategy":"priority","continueTurn":true,"targets":[
+            {"provider":"openai","model":"fixture-model","account":"one"},
+            {"provider":"openai","model":"fixture-model","account":"two"}
+        ]}}}),
+    )
     .unwrap()
     .remove("team")
     .unwrap();
@@ -1250,6 +1482,7 @@ fn codex_combo_changeover_and_three_agent_rounds() {
     let outgoing = chat.submit("prompt").unwrap();
     let stop = Interrupt::default();
     outgoing.run(&mut |_| {}, &stop).unwrap();
+    outgoing.run(&mut |_| {}, &stop).unwrap();
     let child = AgentTurn::new("first".into());
     let sibling = AgentTurn::new("second".into());
     for agent in [&child, &child, &child, &sibling] {
@@ -1260,19 +1493,24 @@ fn codex_combo_changeover_and_three_agent_rounds() {
     outgoing.run(&mut |_| {}, &stop).unwrap();
     let records = worker.join().unwrap();
     let turn = |i: usize| &records[i].json["client_metadata"]["turn_id"];
-    assert_ne!(records[0].session(), records[1].session());
-    assert_ne!(turn(0), turn(1));
-    assert_eq!(records[1].state(), None);
-    assert_ne!(records[1].session(), records[2].session());
+    assert_eq!(records[0].state(), None);
+    assert_eq!(records[1].state(), Some("original"));
+    assert_eq!(records[0].session(), records[1].session());
+    assert_eq!(turn(0), turn(1));
+    assert_eq!(records[1].session(), records[2].session());
+    assert_ne!(turn(1), turn(2));
     assert_eq!(records[2].state(), None);
-    for i in [3, 4] {
-        assert_eq!(records[i].session(), records[2].session());
-        assert_eq!(turn(i), turn(2));
+    assert_ne!(records[2].session(), records[3].session());
+    assert_eq!(records[3].state(), None);
+    for i in [4, 5] {
+        assert_eq!(records[i].session(), records[3].session());
+        assert_eq!(turn(i), turn(3));
         assert_eq!(records[i].state(), Some("child"));
     }
-    assert_ne!(records[5].session(), records[2].session());
-    assert_eq!(records[5].state(), None);
-    assert_eq!(records[6].state(), Some("parent"));
+    assert_ne!(records[6].session(), records[3].session());
+    assert_eq!(records[6].state(), None);
+    assert_eq!(records[7].state(), Some("parent"));
+    assert_eq!(turn(7), turn(2));
 }
 
 #[test]

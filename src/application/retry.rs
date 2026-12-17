@@ -97,7 +97,7 @@ impl RequestTurn {
         }
     }
 
-    /// A Combo change-over starts a fresh turn at the new destination.
+    /// A change of account or Model starts a fresh turn at the new destination.
     pub fn for_account(
         &self,
         owner: String,
@@ -118,8 +118,13 @@ impl RequestTurn {
     pub fn remember_state(&self, id: &str, state: &str) {
         let mut account = self.account.lock().unwrap();
         if let Some(turn) = account.as_mut().filter(|a| a.id == id) {
-            turn.state = Some(state.to_owned());
+            // The first routing value stays fixed through retries and tool steps.
+            turn.state.get_or_insert_with(|| state.to_owned());
         }
+    }
+
+    pub fn discard_state(&self) {
+        *self.account.lock().unwrap() = None;
     }
 }
 

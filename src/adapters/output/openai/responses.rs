@@ -96,24 +96,18 @@ fn is_responses_lite_model(model: &str) -> bool {
 
 impl CodexIdentity {
     fn for_request(request: &Request, turn: &RequestTurn, key: &Credential) -> Self {
+        // Main Sessions already have a UUID. Only role-qualified child IDs need encoding.
+        let session_id = if crate::application::session::is_uuid(&turn.session_id) {
+            turn.session_id.clone()
+        } else {
+            stable_uuid(&turn.session_id)
+        };
+        // Local routing boundary only. Neither account identifier enters a wire UUID.
         let account = key
-            .account_id
+            .authorization
             .as_deref()
-            .or_else(|| {
-                key.authorization
-                    .as_deref()?
-                    .get("chatgpt_account_id")?
-                    .as_str()
-            })
-            .unwrap_or_default();
-        let session_id = stable_uuid(&format!(
-            "ryuzi:codex-session:{}:{account}",
-            turn.session_id
-        ));
-        let owner = format!(
-            "{session_id}:{}",
-            key.revision.as_deref().unwrap_or_default()
-        );
+            .and_then(|grant| grant["chatgpt_account_id"].as_str());
+        let owner = json!([key.account_id, key.revision, account, request.model]).to_string();
         let (turn_id, turn_state) = turn.for_account(owner, super::super::history::new_session_id);
         Self {
             installation_id: installation_id(),
@@ -283,6 +277,11 @@ fn send_with_recovery(
             sinks,
             interrupt,
         );
+        if matches!(result, Err(TurnError::Interrupted)) {
+            if let Some(turn) = interrupt.turn() {
+                turn.discard_state();
+            }
+        }
         let Err(TurnError::Answered(answer)) = &mut result else {
             return result;
         };
