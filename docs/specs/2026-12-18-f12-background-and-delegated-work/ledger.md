@@ -1,0 +1,78 @@
+# Ledger: F12 background and delegated work
+
+Requirements: [spec.md](spec.md). Rules: product-parity R8 and R14.
+
+The ticket cells stay `—` until ticket 36 of the docs-restructure-parity-audit plan cuts this family's tickets and names the work ticket of each open row.
+
+| Requirement | State | Proof or gap | Ticket |
+|---|---|---|---|
+| R1 | partial | `tests/tool_loop/agent.rs::offer; tests/tool_loop/agent.rs::restricted_offer_omits_listing; tests/tool_loop/agent.rs::search_needs_deferred_tools; fixtures/background/subagent-offer-print.json` gap: the shell offers no Agent tool, and `name`, `team_name`, `mode`, `isolation` and `cwd` are not compared with the offer of `fixtures/background/subagent-offer-print.json` | — |
+| R2 | delivered | `tests/tool_loop/agent.rs::run_2; tests/tool_loop/agent.rs::read; tests/tool_loop/agent.rs::bound; tests/tool_loop/agent.rs::two_calls; tests/tool_loop/agent.rs::retries_exhausted; tests/tool_loop/agent.rs::private_context; tests/tool_loop/agent.rs::stream_hides_child_rounds` | — |
+| R3 | measured | `fixtures/background/subagent-run-print.json` gap: Ryuzi refuses `run_in_background` (`tests/tool_loop/agent.rs::background`) and runs every sub-agent in the foreground | — |
+| R4 | measured | `fixtures/background/subagent-background-120x40.json; fixtures/background/subagent-run-120x40.json` gap: the shell has no Agent tool and no background agent rows | — |
+| R5 | measured | `fixtures/background/subagents-parallel-120x40.json` gap: no grouped launch row and no parallel background agents | — |
+| R6 | measured | `fixtures/background/nested-agents-120x40.json` gap: Ryuzi offers no Agent tool inside a sub-agent and has no spawn depth limit | — |
+| R7 | measured | `fixtures/background/subagent-escape-120x40.json` gap: no background agents to stop in the shell | — |
+| R8 | measured | `fixtures/background/subagent-navigation-120x40.json` gap: no agent views in the shell | — |
+| R9 | measured | `fixtures/background/subagent-detailed-transcript-120x40.json` gap: no background Agent call to expand in the shell | — |
+| R10 | partial | `tests/tool_loop/agent.rs::offer; tests/tool_loop/agent.rs::unknown_type; tests/tool_loop/agent.rs::unknown_type_lists_the_types` gap: only `general-purpose` is built in; `Explore`, `Plan`, `statusline-setup`, `claude-code-guide` and `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS` are missing | — |
+| R11 | unmeasured | gap: no recording of a fork sub-agent, and Ryuzi has no fork type | — |
+| R12 | unmeasured | gap: no recording of the sub-agent Model and effort order; Ryuzi reads none of the sub-agent variables | — |
+| R13 | delivered | `tests/tool_loop/agent.rs::file_agents_are_listed_with_their_tools; tests/tool_loop/agent.rs::custom_type; tests/tool_loop/agent.rs::declared_tools_are_offered_in_declared_order; tests/tool_loop/agent.rs::undeclared_tool; tests/tool_loop/agent.rs::file_exclusions; tests/tool_loop/agent.rs::project_agent_hides_the_users; tests/tool_loop/agent.rs::type_name_ignores_case_and_separators; tests/tool_loop/agent.rs::ambiguous_type; fixtures/background/subagent-custom-print.json` | — |
+| R14 | unmeasured | gap: no recording of `--agents`, and Ryuzi has no such option | — |
+| R15 | unmeasured | gap: no recording of `--agent` or the `agent` setting, and Ryuzi has neither | — |
+| R16 | partial | `tests/tool_loop/agent.rs::bash_denied; tests/tool_loop/agent.rs::bash_allowed; tests/tool_loop/agent.rs::deny_agent; tests/tool_loop/agent.rs::parent_ask; tests/tool_loop/agent.rs::parent_server; tests/tool_loop/agent.rs::ignored_agent_settings; fixtures/background/subagent-bash-120x40.json` gap: the interactive permission prompt of a sub-agent is not built (`fixtures/background/subagent-bash-120x40.json`) | — |
+| R17 | unmeasured | gap: no recording of SubagentHandback, and Ryuzi has no such tool | — |
+| R18 | measured | `fixtures/background/list-agents-and-send-message-120x40.json` gap: ListAgents and `/list-agents` are not built | — |
+| R19 | measured | `fixtures/background/list-agents-and-send-message-120x40.json` gap: SendMessage is not built | — |
+| R20 | unmeasured | gap: no recording of messages or files between Sessions; SendFile is not built | — |
+| R22 | unmeasured | gap: no recording of progress summaries | — |
+| R23 | unmeasured | gap: no recording of the concurrency limit or the stall timeout | — |
+| R24 | unmeasured | gap: no recording of the configuration warning or the sub-agent history variables | — |
+| R25 | unmeasured | gap: no recording of `/subtask`, and Ryuzi lists the name only | — |
+| R26 | measured | `fixtures/background/agents-command-with-project-agent-120x40.json` gap: Ryuzi lists `/agents` and does not print the removal notice | — |
+| R27 | delivered | `tests/tool_loop.rs::bg_start_print; tests/tool_loop.rs::print_a_background_commands_end_during_its_turn_is_sent_within_it; tests/tool_loop.rs::a_background_command_with_a_key_is_masked_in_the_journal; tests/tool_loop.rs::a_sub_agents_background_command_has_no_task_records; tests/tool_loop.rs::a_failed_notification_turn_tells_the_ends_taken_up_before_its_result; tests/tool_loop.rs::an_interrupted_notification_turn_tells_the_ends_taken_up_before_its_result; tests/terminal_shell.rs::a_background_commands_end_starts_a_turn_with_allowed_tools_given_at_launch; tests/sessions.rs::print_reopens_a_session_whose_bash_call_started_a_background_command; tests/print/stop.rs::a_notification_turn_runs_no_stop_hook` | — |
+| R28 | delivered | `tests/tool_loop.rs::background_task_read_print` | — |
+| R29 | delivered | `tests/tool_loop.rs::bk_stop_print; tests/tool_loop.rs::bk_stop_shellid_print; tests/tool_loop.rs::bk_stop_ended_print; tests/tool_loop.rs::bg_unknown_stop_print; tests/tool_loop.rs::background_task_stop_print` | — |
+| R30 | measured | `fixtures/background/bg-monitor-print.json; fixtures/background/bg-monitor-tty-120x40.json` gap: Monitor is not built; the Provider adapter only maps its name | — |
+| R31 | delivered | `src/adapters/input/tui/tests/background_footer.rs::one_idle; src/adapters/input/tui/tests/background_footer.rs::two_idle; src/adapters/input/tui/tests/background_footer.rs::open_list; src/adapters/input/tui/tests/background_footer.rs::detail_enter_and_space; src/adapters/input/tui/tests/background_footer.rs::list_x; src/adapters/input/tui/tests/background_footer.rs::stop_task; src/adapters/input/tui/tests/background_footer.rs::no_shell; tests/terminal_shell.rs::ctrl_b_moves_the_running_bash_process_and_exit_stops_it` | — |
+| R32 | partial | `src/adapters/input/tui/tests/background_footer.rs::open_list; fixtures/background/subagent-tasks-120x40.json` gap: `/tasks` and its sub-agent rows are not built (`fixtures/background/subagent-tasks-120x40.json`) | — |
+| R33 | partial | `tests/tool_loop.rs::print_a_background_commands_end_during_its_turn_is_sent_within_it; tests/tool_loop.rs::print_ctrl_c_while_waiting_for_a_background_command_ends_the_wait; tests/tool_loop.rs::print_ctrl_break_while_waiting_for_a_background_command_leaves_no_task_folder; tests/print/stop.rs::an_ended_background_command_is_no_longer_listed` gap: `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` is not read, and no recording gives the ceiling | — |
+| R34 | unmeasured | gap: no recording of the background task switches, and Ryuzi reads none of them | — |
+| R35 | unmeasured | gap: no recording of Yield or Poll, and Ryuzi has neither | — |
+| R36 | unmeasured | gap: no recording of background MCP tasks, and Ryuzi has none | — |
+| R37 | delivered | `tests/tool_loop/tasks.rs::task_offers_in_print; tests/tool_loop/tasks.rs::task_tools_default_only_to_measured_models; tests/tool_loop/tasks.rs::task_changes_and_journal_replay_in_print; tests/tool_loop/tasks.rs::reopened_session_reads_back_its_task_list; tests/tool_loop/tasks.rs::reopened_session_skips_task_files_it_cannot_read; tests/tool_loop/tasks.rs::task_input_validation` | — |
+| R39 | measured | `fixtures/background/bg-launch-piped.json; fixtures/background/bg-start-1-print.json` gap: Ryuzi has no background Sessions; the parser knows the words only | — |
+| R40 | measured | `fixtures/background/bg-launch-piped.json` gap: no background service | — |
+| R41 | measured | `fixtures/background/agents-list-piped.json` gap: `agents` and its options are not built | — |
+| R42 | unmeasured | gap: no recording of the agent view or its dispatch options | — |
+| R43 | measured | `fixtures/background/logs-piped.json` gap: `logs` is not built | — |
+| R44 | measured | `fixtures/background/attach-120x40.json` gap: `attach` is not built | — |
+| R45 | measured | `fixtures/background/stop-and-kill.json` gap: `stop` and `kill` are not built | — |
+| R46 | measured | `fixtures/background/rm-piped.json; fixtures/background/bg-worktree-permission.json` gap: `rm` and its options are not built | — |
+| R47 | measured | `fixtures/background/bg-resume.json` gap: `--bg --resume` is not built | — |
+| R48 | unmeasured | gap: no recording of `respawn` | — |
+| R49 | unmeasured | gap: no recording of `/background`; Ryuzi lists the name only | — |
+| R50 | unmeasured | gap: no recording of `/stop` in a background Session | — |
+| R51 | unmeasured | gap: no recording of `/daemon` | — |
+| R52 | measured | `fixtures/background/bg-launch-piped.json` gap: Ryuzi reads neither `disableAgentView` nor `RYUZI_DISABLE_AGENT_VIEW` | — |
+| R53 | unmeasured | gap: no recording of a background Session in tmux | — |
+| R54 | unmeasured | gap: no recording of `worktree.bgIsolation` | — |
+| R55 | measured | `fixtures/background/bg-launch-piped.json` gap: Ryuzi makes no title, classification or label request for a background Session | — |
+| R56 | measured | `fixtures/background/bg-worktree-permission.json` gap: `--worktree` is not built | — |
+| R57 | unmeasured | gap: no recording of `--tmux` | — |
+| R58 | unmeasured | gap: no recording of EnterWorktree or ExitWorktree, and Ryuzi has neither | — |
+| R59 | unmeasured | gap: no recording of the `worktree` settings | — |
+| R61 | unmeasured | gap: no recording of a sub-agent in a worktree | — |
+| R62 | unmeasured | gap: no recording of agent teams | — |
+| R63 | unmeasured | gap: no recording of a teammate process | — |
+| R64 | unmeasured | gap: no recording of observer agents | — |
+| R65 | unmeasured | gap: no recording of coordinator mode | — |
+| R66 | unmeasured | gap: no recording of the Workflow tool, and Ryuzi has none | — |
+| R67 | unmeasured | gap: no recording of the workflow switches | — |
+| R68 | unmeasured | gap: no recording of the size guideline or warning | — |
+| R70 | unmeasured | gap: no recording of the `ultracode` keyword or setting | — |
+| R71 | unmeasured | gap: no recording of `/workflows`; Ryuzi lists the name only | — |
+| R73 | unmeasured | gap: no recording of the Cron tools, and Ryuzi has none | — |
+| R74 | unmeasured | gap: no recording of ScheduleWakeup or the dynamic `/loop` | — |
+| R75 | unmeasured | gap: no recording of proactivity | — |
