@@ -1,11 +1,11 @@
 ---
 title: "F03 Command and mention discovery: the slash command menu, the command registry, aliases and arguments, the help panel and @ mentions"
 spec_id: f03-command-and-mention-discovery
-status: draft
+status: approved
 size: standard
 created: 2026-12-18
-approved: ""
-approved_digest: ""
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:3edef8ee76502c0fb5abe42e50845fbed18a804f55d031ad66a090fa9547e499"
 language: id
 published: []
 tickets: ""
@@ -43,7 +43,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 |---|---|---|---|
 | **R1** | `/` at the start of the draft opens the command menu with every available command, grouped built-in, user, project, then bundled prompt and plugin commands, each group in ASCII order, the first entry selected, Up and Down wrapping, and no request; a second `/` or a slash after a non-name character opens nothing. | chunk-7efwbsvy.js: "No commands match "${Hr}""; research/register.md, the command menu and no-menu rows | in |
 | **R2** | The menu's five-row window, its description column (4, plus the longest name, plus 3, held at two fifths of the width plus 4), labels cut from their start and descriptions wrapped or cut by terminal cells follow the recorded rules at every recorded size. | chunk-7efwbsvy.js: "No commands match "${Hr}""; research/register.md, the menu window, narrow sizes and wide descriptions rows | in |
-| **R3** | Typing after `/` filters by name, alias and description words, case-insensitively, ranked by the reference's sort keys and tie order; a filter that leads its first match selects it, and a filter with no match draws `No commands match "<filter>"`. | chunk-7efwbsvy.js: "No commands match "${Hr}""; research/register.md, the hints, aliases and tied matches row | in |
+| **R3** | Typing after `/` filters by name, alias and description words, case-insensitively, ranked by the reference's sort keys and tie order; a filter that leads its first match selects it, and a filter with no match draws `No commands match "<filter>"`. | chunk-7efwbsvy.js: "return[U.name,z,...U.aliases??[]"; chunk-7efwbsvy.js: "No commands match "${Hr}""; research/register.md, the hints, aliases and tied matches row | in |
 | **R4** | Tab completes the selected command with one space and draws its argument hint; Enter runs the selected command; commands with choices (`/color`, `/config`, `/effort`, `/mcp`, `/model`, `/plugin`, `/tui`) list argument rows that Down, Up and Tab walk and write. | chunk-apeq4vjx.js: "type:"local-jsx",name:"help",description:"Show help and available commands",argumentHint:"[command]""; research/register.md, the argument rows row | in |
 | **R5** | Each built-in alias is shown as `/<name> (<alias>)` when the filter matches it, Tab writes the alias with its command's hint, the canonical command runs, and the history keeps the alias as typed. | chunk-apeq4vjx.js: "name:"exit",aliases:["quit"]"; research/register.md, the aliases row | in |
 | **R6** | Esc closes an open menu and keeps the draft, the cursor and the focus; Backspace widens the filter and closes the menu with the `/`; PageUp and PageDown move nothing; Esc on the no-match row changes nothing, and Up there recalls the history. | chunk-7efwbsvy.js: "No commands match "${Hr}""; research/register.md, the menu keys and Esc in a filtered menu rows | in |
@@ -54,9 +54,9 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R11** | A command is checked again when it runs: one disabled, removed or replaced after it was listed or selected is refused (`Args from disabled skill: <args>` with secrets masked), and a stale selection never runs another command of the same name. | chunk-7ret7g8y.js: "Args from disabled skill: ${ee}" | in |
 | **R12** | User and project commands and skills join the menu with ` (user)` or ` (project)`, subfolders joined by `:`, the description from front matter or else the first body line, their argument hint, and skills marked `user-invocable: false` left out; the repository root's and a subfolder's commands both load, also in a linked worktree. | chunk-7ret7g8y.js: "Args from unknown skill: ${afe(A)}"; research/register.md, the user commands, project commands, skills and subfolder rows | in |
 | **R13** | Name clashes resolve as the reference resolves them: a user command hides a project command of its name, a user command replaces a bundled skill, a user `/help` is listed beside the built-in one and runs, and a command and a skill of one name make one entry that runs the skill. | chunk-7efwbsvy.js: "No commands match "${Hr}""; research/register.md, the project commands and contributed commands rows | in |
-| **R14** | A contributed command's front matter is read as the reference reads it for the menu: one parse, a retry with quoted values and tabs replaced, an empty front matter when both fail, only top-level keys, and the recorded handling of empty, duplicate, commented and folded descriptions. | chunk-7ret7g8y.js: "Args from unknown skill: ${afe(A)}"; research/register.md, the nested and indented front matter row and the YAML descriptions row | in |
+| **R14** | A contributed command's front matter is read as the reference reads it for the menu: one parse, a retry with quoted values and tabs replaced, an empty front matter when both fail, only top-level keys, and the recorded handling of empty, duplicate, commented and folded descriptions. | chunk-vat4xdyc.js: "Failed to parse YAML frontmatter${p}: ${m}"; research/register.md, the nested and indented front matter row and the YAML descriptions row | in |
 | **R15** | A plugin's commands and skills are listed as `(<plugin>) <description>` among the bundled prompt commands, and its agents join the @ list. | chunk-7efwbsvy.js: "No commands match "${Hr}""; research/register.md, the plugin command, skill and agent row | in |
-| **R16** | An approved tool server's prompts are listed as `/<server>:<prompt> (MCP)` with their arguments, and Tab completes `/mcp__<server>__<prompt> ` with the argument hint. | chunk-bh762e2f.js: "type:"prompt",name:"mcp__"+Un(e.name)+"__"+M.name"; research/register.md, the workspace MCP server rows | in |
+| **R16** | An approved tool server's prompts are listed as `/<server>:<prompt> (MCP)` with their arguments, and Tab completes `/mcp__<server>__<prompt> ` with the argument hint. | chunk-bh762e2f.js: "type:"prompt",name:"mcp__"+Un(e.name)+"__"+M.name"; chunk-7efwbsvy.js: "U.isMcp?cg(Ls(U)," (MCP)"):Ls(U)"; research/register.md, the workspace MCP server rows | in |
 | **R17** | `/help` opens a panel with the General, Commands and Custom commands tabs; Left and Right move between them and wrap; the Commands list has its search row; Esc closes it with the composer empty and focused, writes one history line, and in the classic renderer prints `Help dialog dismissed`. | chunk-fzk5qmt5.js: "t("Help dialog dismissed",{display:"system"})"; chunk-fzk5qmt5.js: "title:"Browse custom commands",emptyMessage:"No custom commands yet"" | in |
 | **R18** | In the classic renderer the menu and the @ list open below the composer, take half the screen's rows (at least 6, at most 3 fewer than the screen) with an indicator row, keep the recorded window rule, leave out `/scroll-speed`, and wrap only the selected entry's description; the help panel and submissions follow the recordings at 80x24. | chunk-7efwbsvy.js: "No commands match "${Hr}""; research/register.md, the classic renderer and classic list rows | in |
 | **R19** | An open list or no-match row is drawn over the transcript, hiding the rows it covers and the row above, without moving the transcript. | chunk-7efwbsvy.js: "No commands match "${Hr}""; research/register.md, the transcript under an open list row | in |
@@ -64,11 +64,11 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R21** | The @ file index follows the reference: in a git repository `git ls-files` with untracked files and ignored files not offered for a query, outside git the ripgrep listing with ignored files offered, `.ignore` and `.rgignore` applied, `respectGitignore` honoured, paths relative to the launch folder, and the recorded order of tied matches. | chunk-bvx2hrjb.js: "s=[".ignore",".rgignore"]"; chunk-w5hzhzjk.js: "respectGitignore:()=>M().optional().describe("Whether file picker should respect .gitignore files" | in |
 | **R22** | In the mention list, Tab writes the longest common prefix when it is longer than the query and keeps the list open, and otherwise writes the suggestion whole with one space and closes it; Enter writes the selection; Enter with nothing selected submits the draft; Esc closes the list and keeps the draft; Backspace widens the query and closes the list with the `@`. | chunk-7efwbsvy.js: "${Se.agentType} (agent)"; research/register.md, the @ list keys and folder suggestions rows | in |
 | **R23** | While a file list is open, a second part typed or pasted in one write keeps the search on the token at the cursor, with the recorded separators; with no list open, a search starts only at an `@` at the start of the draft or after whitespace. | chunk-7efwbsvy.js: "${Se.agentType} (agent)"; research/register.md, the open @ list's word rule row | in |
-| **R24** | A chosen suggestion is inserted in the recorded form: a folder with its trailing separator, a path with spaces as `@"<path>"`, an agent as `@"<name> (agent)"` and a tool server resource as `@<server>:<uri>`, each followed by one space. | chunk-7efwbsvy.js: "${Se.agentType} (agent)"; research/register.md, the submitted @ mention breadth and agent mentions rows | in |
+| **R24** | A chosen suggestion is inserted in the recorded form: a folder with its trailing separator, a path with spaces as `@"<path>"`, an agent as `@"<name> (agent)"` and a tool server resource as `@<server>:<uri>`, each followed by one space. | chunk-7efwbsvy.js: "function JRe(h,U){if(h.includes(" "))"; chunk-7efwbsvy.js: "${Se.agentType} (agent)"; research/register.md, the submitted @ mention breadth and agent mentions rows | in |
 | **R25** | The @ list shows user, project, built-in and plugin agents together in case-insensitive order, the project agent winning a name clash, descriptions cut to 60 cells, the loaded agent files' absolute paths for a query, and a file without both `name` and `description` only as a file. | chunk-7efwbsvy.js: "${Se.agentType} (agent)"; research/register.md, the agents in @ mentions and run-directory dependence rows | in |
 | **R26** | An approved tool server's resources appear in the @ list as `◇ <server>:<uri>`, its resource templates are listed at the first `@`, and nothing is read before submit. | chunk-bh762e2f.js: "type:"prompt",name:"mcp__"+Un(e.name)+"__"+M.name"; research/register.md, the workspace MCP server rows | in |
 | **R27** | The `fileSuggestion` setting replaces the built-in file index with a command's output for @ suggestions, and is skipped with the recorded debug line in a folder nobody trusted. | chunk-w5hzhzjk.js: "fileSuggestion:()=>u({type:x("command"),command:n()}).optional().describe("Custom file suggestion configuration for @ mentions")"; chunk-apeq4vjx.js: "Skipping the fileSuggestion command: nobody vouched for this folder." | in |
-| **R28** | A `:name:` shortcode opens the emoji suggestion list and is replaced inline, unless `emojiCompletionEnabled` is false. | chunk-w5hzhzjk.js: "emojiCompletionEnabled:()=>M().optional().describe("When false, the :emoji: shortcode typeahead" | in |
+| **R28** | The aliases of the two built-in commands that the reference registers but disables with `isEnabled:()=>!1`: `/breaks`, `/break-reminder` and `/downtime` of `/wellbeing`, and `/memory-pause` and `/toggle-memory` of `/pause-memory`. No user or script can reach them (product-parity/D46). | chunk-apeq4vjx.js: "name:"wellbeing",aliases:["breaks","break-reminder","downtime"]"; chunk-apeq4vjx.js: "name:"pause-memory",aliases:["memory-pause","toggle-memory"]" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 
 Acceptance examples:
 
@@ -89,11 +89,11 @@ Notes on the rows:
 
 ## Current state
 
-The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the run's research folder of the main checkout, `ref-f02-f03.md` and its detail file). For F03, on branch `docs/rewrite-specs`:
+The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the run's research folder of the main checkout, `ref-f02-f03.md` and its detail file). For F03, on the branch docs/rewrite-specs:
 
 - The menu, the filter, Tab, aliases, the unknown and hidden command notices, `--disable-slash-commands` and the @ list are built and compared at AS2 in `tests/terminal_discovery.rs`, with unit tests in `src/domain/command.rs`, `src/domain/mention.rs`, `src/adapters/input/tui/menu.rs` and `src/adapters/input/tui/composer.rs`.
 - Many wave 8 and wave 9 fixtures under `fixtures/discovery/` are not yet compared by a test (the gaps in `ledger.md` name them).
-- Ryuzi lists no tool server prompt as a command and no tool server resource in the @ list, has no emoji typeahead, and only knows the names of `fileSuggestion`, `respectGitignore` and `emojiCompletionEnabled`.
+- Ryuzi lists no tool server prompt as a command and no tool server resource in the @ list, and only knows the names of `fileSuggestion` and `respectGitignore`.
 - Ryuzi lists 63 built-in commands and dispatches 24 of them; Enter on the others does nothing. Each such command's effect is owned by its family.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
 
@@ -115,8 +115,8 @@ The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the r
 ### Ownership in this family
 
 - F03's slash commands are `/help` and the computed tool server prompt command `/mcp__<server>__<prompt>`. Every other slash command belongs to the family of its effect; F03 owns how it is listed, filtered, completed and refused.
-- The aliases of the built-in command descriptors are F03 items of kind `other`, written with their slash (D3). The aliases of bundled prompt commands (such as `checkup` of `/doctor`) belong with those commands to their families.
-- F03's root option is `--disable-slash-commands`. Its setting keys are `fileSuggestion`, `respectGitignore` and `emojiCompletionEnabled` (D5).
+- The aliases of the built-in command descriptors are F03 items of kind `other`, written with their slash (D3). The aliases of bundled prompt commands (such as `checkup` of `/doctor`) belong with those commands to their families. The aliases of a command that the reference disables are withdrawn under product-parity/D46 (R28).
+- F03's root option is `--disable-slash-commands`. Its setting keys are `fileSuggestion` and `respectGitignore`. `emojiCompletionEnabled` and the emoji typeahead are F02's (D5).
 - The selectors' keybinding actions belong to F02 (D4), and the message subtypes (`system/commands_changed` included) to F01.
 - The @ file index (git listing, ripgrep listing, ignore files) is F03's, because it decides what the selector offers. The file contents a submitted mention attaches are F07's.
 
@@ -152,7 +152,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D2 | What a submitted @ mention sends belongs to F07 (attachments and file mentions sent as context); F03 owns the list and the insertion, and the old item about it moves to F07 | F07; F03 | F07 | agent's call |
 | D3 | The aliases of the built-in command descriptors are F03 items of kind `other`, written with their slash, because aliases are F03's subject and no kind of the root spec names them | `other` in F03; listed by each command's family | `other` in F03 | agent's call |
 | D4 | The selectors' keybinding actions (`autocomplete:*`, `help:dismiss`) are F02's items, because keybindings and their actions are F02's subject and F02 comes first in family order | F02; F03 | F02 | agent's call |
-| D5 | `emojiCompletionEnabled` and the emoji typeahead belong to F03, because the typeahead is the same suggestion list that shows commands and mentions | F03; F02 | F03 | agent's call |
+| D5 | `emojiCompletionEnabled` and the emoji typeahead belong to F02, because the subjects of both F02 (the composer and the draft) and F03 (the menu and the @ selector) name the typeahead, and F02 comes first in family order (product-parity/D24); the F02 draft lists it | F02; F03 | F02 | agent's call |
 | D6 | Contributed commands, plugin commands, tool server prompts and agents are listed under F03's rows, because their discovery is F03's subject and F03 comes before F10, F11 and F12 | F03; the contribution's family | F03 | agent's call |
 | D7 | Tool server prompts in the menu (R16) and resources in the @ list (R26) are `in`, because they work with a local tool server and need no hosted service | in; deferred | in | agent's call |
 
@@ -168,6 +168,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 - Loading skills, plugins and their files, and running a contributed command: F10. Running a tool server prompt or reading a resource: F11.
 - The session files and the warm-up marketplace record that the discovery fixtures observe: F06 and F10.
 - Ryuzi-only commands (`/connect`, Combos in `/model`): F04.
+- The emoji typeahead and `emojiCompletionEnabled`: F02 (D5).
 
 ## Open questions
 
