@@ -778,7 +778,7 @@ fn mcp_panel_connected_replays_recording() {
         }
     }
 
-    // Step 1, the /mcp menu. Difference 5: these menu rows below /mcp depend on commands
+    // Step 1, the /mcp menu. Difference 4: these menu rows below /mcp depend on commands
     // Ryuzi does not have (a server's prompt as a command) and are not compared:
     //   32 "    /probe:hello (MCP)          Greet by name. (arguments: name)"
     //   33 "    /fewer-permission-prompts   Pre-approve safe read-only commands based on your usage"
@@ -822,32 +822,23 @@ fn mcp_panel_connected_replays_recording() {
     }
 
     // Steps 3 and 5, server details.
-    let mut details = recorded_rows(&connected, 3);
-    for (index, text) in &mut details {
-        match *index {
-            // Difference 2: comparator row 32 as recorded:
-            //   "  Capabilities:     2 tools · 1 resource · 1 prompt"
-            // Ryuzi's client reads tools only: the row names the tools and nothing else.
-            32 => *text = "  Capabilities:     2 tools".into(),
-            // Difference 3: comparator rows 35 to 37 as recorded:
-            //   35 "    Reconnect"
-            //   36 "    Disable in this project"
-            //   37 "    Back"
-            // Reconnect and Disable in this project are not built and are not drawn; the menu
-            // is "View tools" and "Back", on the rows they then fall on.
-            35 => *text = "    Back".into(),
-            36 | 37 => text.clear(),
-            _ => {}
+    for step in [3, 5] {
+        let mut details = recorded_rows(&connected, step);
+        for (index, text) in &mut details {
+            if *index == 32 {
+                // Difference 2: the recording also lists 1 resource and 1 prompt.
+                // This test's peer offers only the two tools.
+                *text = "  Capabilities:     2 tools".into();
+            }
         }
+        assert_recorded(&cap, &step.to_string(), &details);
     }
-    assert_recorded(&cap, "3", &details);
-    assert_recorded(&cap, "5", &details);
 
     // Step 4, tools view.
     let mut tools = recorded_rows(&connected, 4);
     for (index, text) in &mut tools {
         if *index == 39 {
-            // Difference 4: comparator row 39 as recorded:
+            // Difference 3: comparator row 39 as recorded:
             //   "  ↑/↓ to navigate · Enter to view · Esc to go back"
             // Ryuzi does not answer Enter there and does not draw that hint.
             *text = "  ↑/↓ to navigate · Esc to go back".into();

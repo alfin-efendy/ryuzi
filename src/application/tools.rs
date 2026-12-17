@@ -5424,7 +5424,14 @@ pub fn run_with_hooks<E: Effects>(
                         ask,
                     )?
                 } else if call.name.starts_with("mcp__") {
-                    actions.run_mcp(call, grant, &model, &mut announcements, &mut count_results)
+                    actions.run_mcp(
+                        call,
+                        grant,
+                        &model,
+                        &mut announcements,
+                        &mut count_results,
+                        cancel,
+                    )
                 } else if call.name == "WebSearch" {
                     web_search::run(call, grant, cancel, |search, interrupt| {
                         let reply = actions.effects.web_search(search, interrupt);

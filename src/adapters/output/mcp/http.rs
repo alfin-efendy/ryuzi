@@ -325,6 +325,44 @@ impl Retries {
     }
 }
 
+// A reconnect negotiates a fresh session with the same proxy and retry policy.
+fn startup_fault(io: &mut Session, fault: Fault) -> Fault {
+    match fault {
+        Fault::Refused => {
+            let endpoint = io.endpoint.clone();
+            io.retries = Some(Retries::start(io.name.clone(), false, move |cancel| {
+                let clock =
+                    PageClock::new(Instant::now() + START_LIMIT, START_LIMIT, cancel.clone());
+                // Recovery is unrecorded. Stop at a successful TCP connection
+                // without sending headers or changing the inventory.
+                (0..2).all(|_| {
+                    matches!(Persistent::connect(&endpoint, &clock),
+                    Err(e) if e.kind() == io::ErrorKind::ConnectionRefused)
+                })
+            }));
+            Fault::Refused
+        }
+        Fault::Tunnel(status @ (403 | 407)) if status == 403 || !io.config.legacy => {
+            let endpoint = io.endpoint.clone();
+            let proxy = io.proxy.clone().unwrap();
+            let legacy = io.config.legacy;
+            let last_only = status == 403 && !legacy;
+            io.retries = Some(Retries::start(io.name.clone(), last_only, move |cancel| {
+                let clock =
+                    PageClock::new(Instant::now() + START_LIMIT, START_LIMIT, cancel.clone());
+                let attempts = if status == 407 { 2 } else { 1 };
+                (0..attempts).all(|_| matches!(tunnel(&proxy, &endpoint, &clock), Err(Fault::Tunnel(code)) if code == status))
+            }));
+            if legacy {
+                Fault::SseTunnelForbidden
+            } else {
+                Fault::Tunnel(status)
+            }
+        }
+        other => other,
+    }
+}
+
 pub(super) fn connect(
     name: String,
     config: Config,
@@ -338,54 +376,17 @@ pub(super) fn connect(
     };
     let (info, tools) = match protocol.handshake(Instant::now() + START_LIMIT) {
         Ok(connected) => connected,
-        Err(Error::Http(Fault::Refused)) => {
-            let endpoint = protocol.io.endpoint.clone();
-            protocol.io.retries = Some(Retries::start(
-                protocol.io.name.clone(),
-                false,
-                move |cancel| {
-                    let clock =
-                        PageClock::new(Instant::now() + START_LIMIT, START_LIMIT, cancel.clone());
-                    // Recovery is unrecorded. Stop at a successful TCP connection
-                    // without sending headers or changing the inventory.
-                    (0..2).all(|_| {
-                        matches!(Persistent::connect(&endpoint, &clock),
-                    Err(e) if e.kind() == io::ErrorKind::ConnectionRefused)
-                    })
-                },
-            ));
-            refused.insert(protocol.io.name.clone(), protocol);
-            return Err(Error::Http(Fault::Refused));
-        }
-        Err(Error::Http(Fault::Tunnel(status @ (403 | 407))))
-            if status == 403 || !protocol.io.config.legacy =>
-        {
-            let endpoint = protocol.io.endpoint.clone();
-            let proxy = protocol.io.proxy.clone().unwrap();
-            let legacy = protocol.io.config.legacy;
-            let last_only = status == 403 && !legacy;
-            protocol.io.retries = Some(Retries::start(
-                protocol.io.name.clone(),
-                last_only,
-                move |cancel| {
-                    let clock =
-                        PageClock::new(Instant::now() + START_LIMIT, START_LIMIT, cancel.clone());
-                    let attempts = if status == 407 { 2 } else { 1 };
-                    (0..attempts).all(|_| matches!(tunnel(&proxy, &endpoint, &clock), Err(Fault::Tunnel(code)) if code == status))
-                },
-            ));
-            refused.insert(protocol.io.name.clone(), protocol);
-            return Err(Error::Http(if legacy {
-                Fault::SseTunnelForbidden
-            } else {
-                Fault::Tunnel(status)
-            }));
-        }
-        Err(Error::Http(
-            fault @ (Fault::Forbidden(_) | Fault::InsufficientScope(_) | Fault::ProxyAuth(_)),
-        )) => {
-            // Keep the POST socket until a call names this server.
-            refused.insert(protocol.io.name.clone(), protocol);
+        Err(Error::Http(fault)) => {
+            let fault = startup_fault(&mut protocol.io, fault);
+            if protocol.io.retries.is_some()
+                || matches!(
+                    fault,
+                    Fault::Forbidden(_) | Fault::InsufficientScope(_) | Fault::ProxyAuth(_)
+                )
+            {
+                // Keep the retry worker or POST socket until a call names this server.
+                refused.insert(protocol.io.name.clone(), protocol);
+            }
             return Err(Error::Http(fault));
         }
         Err(error) => return Err(protocol.io.mask(error)),
@@ -1218,7 +1219,12 @@ impl Protocol<Session> {
     fn reconnect(&mut self) {
         self.io.close();
         self.next_id = 0;
-        self.io.failed = self.initialize(Some(Instant::now() + START_LIMIT)).is_err();
+        self.io.first_request = true;
+        let result = self.initialize(Some(Instant::now() + START_LIMIT));
+        self.io.failed = result.is_err();
+        if let Err(Error::Http(fault)) = result {
+            startup_fault(&mut self.io, fault);
+        }
     }
 
     pub(super) fn call_http(
@@ -1263,11 +1269,8 @@ impl Protocol<Session> {
             Err(Error::Http(Fault::Timeout)) => {
                 // A timed-out send already dropped its SSE response socket.
                 if self.meta.is_none() && !self.io.config.legacy {
-                    let _ = self.io.exchange(
-                        &json!({"jsonrpc":"2.0","method":"notifications/cancelled",
-                            "params":{"requestId":id,"reason":"SdkError: Request timed out"}}),
-                        None,
-                    );
+                    let notice = super::cancellation(json!(id), super::TIMEOUT_REASON);
+                    let _ = self.io.exchange(&notice, None);
                 }
                 format!(
                     "MCP server {server:?} tool {name:?} timed out after {}s",

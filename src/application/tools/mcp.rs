@@ -24,6 +24,15 @@ pub trait Mcp: Send {
         None
     }
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String>;
+    fn call_with_cancel(
+        &mut self,
+        server: &str,
+        tool: &str,
+        call: &ToolUse,
+        _cancel: &Cancel,
+    ) -> Result<CallResult, String> {
+        self.call(server, tool, call)
+    }
     /// The full names of the tools that a server's list change added to [`Mcp::servers`] since
     /// the last time this was asked.
     fn take_added(&mut self) -> Vec<String> {
@@ -260,7 +269,11 @@ impl<E: Effects> Actions<E> {
         self.mcp.as_ref().map_or(&[], |mcp| mcp.needs_auth())
     }
 
-    fn call_mcp(&mut self, call: &ToolUse) -> Result<(CallResult, bool, Option<Image>), String> {
+    fn call_mcp(
+        &mut self,
+        call: &ToolUse,
+        cancel: &Cancel,
+    ) -> Result<(CallResult, bool, Option<Image>), String> {
         let client = self.mcp.as_mut().expect("checked MCP inventory");
         // Resolve against the advertised names. A name can itself contain "__".
         let mut matches = client.servers().iter().flat_map(|server| {
@@ -274,7 +287,7 @@ impl<E: Effects> Actions<E> {
         }
         let (server, tool) = (server.clone(), tool.clone());
         let stdio = client.is_stdio(&server);
-        let mut reply = client.call(&server, &tool, call)?;
+        let mut reply = client.call_with_cancel(&server, &tool, call, cancel)?;
         let image = if stdio && !reply.is_error {
             self.mcp_image(&server, &mut reply.content)?
         } else {
@@ -290,8 +303,15 @@ impl<E: Effects> Actions<E> {
         model: &str,
         announcements: &mut Vec<Message>,
         count_results: &mut Vec<String>,
+        cancel: &Cancel,
     ) -> (ToolResult, Report) {
-        let reply = self.call_mcp(call);
+        let reply = self.call_mcp(call, cancel);
+        if cancel.stopped() && reply.is_err() {
+            return (
+                ToolResult::not_run(&call.id, super::REJECTED),
+                Report::Rejected,
+            );
+        }
         // A list change taken up during the call is announced after its result
         // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1]).
         let added = self.mcp.as_mut().map(|mcp| mcp.take_added());

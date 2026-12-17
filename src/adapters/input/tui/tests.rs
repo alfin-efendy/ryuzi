@@ -42,6 +42,7 @@ mod help;
 mod help_recordings;
 mod hooks;
 mod lifecycle_hooks;
+mod mcp_recordings;
 mod mention_recordings;
 mod menu_recordings;
 mod model_picker;

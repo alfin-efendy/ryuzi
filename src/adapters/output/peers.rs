@@ -141,6 +141,42 @@ pub fn find(workspace: &Path, name: &str) -> Result<Scope, String> {
     }
 }
 
+/// The panel's per-workspace switch is separate from .mcp.json approval.
+pub fn disable(file: &Path, workspace: &Path, name: &str) -> Result<(), String> {
+    let mut saved = false;
+    profile::update_object(file, |state| {
+        let Some(projects) = state
+            .entry("projects")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+        else {
+            return;
+        };
+        let Some(project) = projects
+            .entry(profile::project_key(workspace))
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+        else {
+            return;
+        };
+        let Some(names) = project
+            .entry("disabledMcpServers")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+        else {
+            return;
+        };
+        if !names.iter().any(|entry| entry == name) {
+            names.push(json!(name));
+        }
+        saved = true;
+    })
+    .map_err(|error| error.to_string())?;
+    saved
+        .then_some(())
+        .ok_or_else(|| format!("Invalid MCP settings in {}", file.display()))
+}
+
 /// Recheck the entry under the writer's lock. An absent replacement means removal.
 pub fn change(
     workspace: &Path,

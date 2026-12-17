@@ -34,6 +34,7 @@ pub fn decision(grant: Option<Grant>) -> Value {
     }
 }
 
+#[derive(Clone)]
 pub struct StdioConfig {
     pub command: String,
     pub args: Vec<String>,
@@ -101,6 +102,7 @@ type Dynamic = StdioConfig;
 #[cfg(not(test))]
 type Dynamic = Config;
 
+#[derive(Clone)]
 pub struct ServerInfo {
     pub name: String,
     #[cfg_attr(not(test), allow(dead_code))]
@@ -456,6 +458,17 @@ pub struct StartupServer {
     name: String,
     source: &'static str,
     config: StdioConfig,
+    shadowed_user: Option<String>,
+}
+
+impl StdioConfig {
+    pub fn command_line(&self) -> String {
+        std::iter::once(&self.command)
+            .chain(&self.args)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
 /// Drops from the entries of a scope every server whose name a command-line (`--mcp-config`)
@@ -522,6 +535,7 @@ impl From<(String, StdioConfig)> for StartupServer {
             name,
             source: "dynamic",
             config,
+            shadowed_user: None,
         }
     }
 }
@@ -563,10 +577,21 @@ impl Startup {
         };
         let approved = |(name, config)| (name, Some(config));
         let project = project.into_iter().map(approved).collect();
-        let scopes = one_per_name([saved(user), project, saved(local)], &dynamic).into_iter();
+        let user = saved(user);
+        // Retain only the command line needed for the user/local conflict diagnostic.
+        let mut shadowed = BTreeMap::new();
+        for (name, config) in &user {
+            if let Some(config) = config.as_ref().filter(|_| local.contains_key(name)) {
+                shadowed.insert(name.clone(), config.command_line());
+            }
+        }
+        let scopes = one_per_name([user, project, saved(local)], &dynamic).into_iter();
         let scopes = scopes.filter_map(|(name, source, config)| {
             let config = config?;
             Some(StartupServer {
+                shadowed_user: shadowed
+                    .remove(&name)
+                    .filter(|user| source == "local" && *user != config.command_line()),
                 name,
                 source,
                 config,
@@ -606,6 +631,7 @@ impl Startup {
                 name,
                 source,
                 mut config,
+                shadowed_user,
             } = server.into();
             let workspace = workspace.to_owned();
             let slot = Slot::default();
@@ -615,7 +641,25 @@ impl Startup {
             let worker = thread::Builder::new().spawn(move || {
                 let _until_finished = sender;
                 session_names(&mut config.env, &workspace, "cli");
-                Peer::connect_in_slot(&config, &workspace, None, deadline, &process_slot, true)
+                let (peer, tools) = Peer::connect_in_slot(
+                    &config,
+                    &workspace,
+                    None,
+                    deadline,
+                    &process_slot,
+                    Discovery::Interactive,
+                )?;
+                let managed = Peer {
+                    launch: None,
+                    info: peer.info.clone(),
+                    transport: Transport::Interactive {
+                        shadowed_user,
+                        config: Arc::new(config),
+                        live: Arc::new(Mutex::new(Some(peer))),
+                    },
+                    relisted: None,
+                };
+                Ok((managed, tools))
             });
             pending.push(Pending {
                 name,
@@ -970,28 +1014,90 @@ impl Client {
     pub fn started_servers(&self) -> Vec<StartedServer> {
         self.servers
             .iter()
-            .filter(|server| self.peers.contains_key(&server.name))
-            .map(|server| StartedServer {
-                name: server.name.clone(),
-                source: server.source,
-                tools: server.tools.iter().map(|tool| tool.name.clone()).collect(),
+            .filter_map(|server| {
+                let peer = self.peers.get(&server.name)?;
+                let (control, shadowed_user) = match &peer.transport {
+                    Transport::Interactive {
+                        config,
+                        live,
+                        shadowed_user,
+                    } => (Some((config.clone(), live.clone())), shadowed_user.clone()),
+                    _ => (None, None),
+                };
+                Some(StartedServer {
+                    name: server.name.clone(),
+                    source: server.source,
+                    tools: server.tools.iter().map(|tool| tool.name.clone()).collect(),
+                    control,
+                    shadowed_user,
+                    shutdown: None,
+                    disabled: false,
+                })
             })
             .collect()
     }
 }
 
-/// A connected server as the read-only /mcp panel shows it.
+type LivePeer = Arc<Mutex<Option<Peer>>>;
+
+/// The panel controls only the process selected at startup, never a re-read declaration.
 pub struct StartedServer {
     pub name: String,
     pub source: &'static str,
     pub tools: Vec<String>,
+    control: Option<(Arc<StdioConfig>, LivePeer)>,
+    pub shadowed_user: Option<String>,
+    shutdown: Option<Shutdown>,
+    pub disabled: bool,
+}
+
+impl StartedServer {
+    pub fn config(&self) -> Option<&StdioConfig> {
+        self.control.as_ref().map(|(config, _)| config.as_ref())
+    }
+
+    pub fn reconnect(&self, workspace: &Path) -> Option<(Startup, Shutdown)> {
+        let config = self.config()?.clone();
+        Some(Startup::begin(vec![(self.name.clone(), config)], workspace))
+    }
+
+    /// Keep the admitted tool definitions and their owners. Reconnect replaces only the peer.
+    pub fn replace(&mut self, mut client: Client, shutdown: Shutdown) -> bool {
+        let Some(peer) = client.peers.remove(&self.name) else {
+            return false;
+        };
+        let Transport::Interactive { live, .. } = peer.transport else {
+            return false;
+        };
+        let Some((_, current)) = &self.control else {
+            return false;
+        };
+        let Some(replacement) = lock(&live).take() else {
+            return false;
+        };
+        let mut current = lock(current);
+        let Some(peer) = current.as_mut() else {
+            return false;
+        };
+        peer.replace(replacement);
+        self.shutdown = Some(shutdown);
+        true
+    }
+
+    pub fn disable(&mut self) {
+        if let Some((_, live)) = &self.control {
+            lock(live).take();
+            self.shutdown = None;
+            self.disabled = true;
+        }
+    }
 }
 
 impl Mcp for Client {
     fn is_stdio(&self, server: &str) -> bool {
         self.peers
             .get(server)
-            .is_some_and(|peer| matches!(peer.transport, Transport::Stdio { .. }))
+            .is_some_and(|peer| !matches!(peer.transport, Transport::Http(_)))
     }
 
     fn servers(&self) -> &[Server] {
@@ -1029,6 +1135,16 @@ impl Mcp for Client {
     }
 
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String> {
+        self.call_with_cancel(server, tool, call, &Cancel::default())
+    }
+
+    fn call_with_cancel(
+        &mut self,
+        server: &str,
+        tool: &str,
+        call: &ToolUse,
+        cancel: &Cancel,
+    ) -> Result<CallResult, String> {
         if !self.servers.iter().any(|s| {
             s.name == server
                 && s.tools
@@ -1041,7 +1157,12 @@ impl Mcp for Client {
             .peers
             .get_mut(server)
             .ok_or_else(|| format!("MCP server {server} is unavailable"))?;
-        let result = peer.call_tool(tool, Value::Object(call.input.clone()), &call.id);
+        let result = peer.call_until_cancel(
+            tool,
+            Value::Object(call.input.clone()),
+            &call.id,
+            Some(cancel),
+        );
         if let (Err(Error::Timeout), Some(timeout)) =
             (&result, peer.launch.as_ref().and_then(|l| l.timeout))
         {
@@ -1104,11 +1225,25 @@ pub struct Peer {
 
 type StdioProtocol = Arc<Mutex<Protocol<Pipes<PipeWriter>>>>;
 
+#[derive(Clone, Copy)]
+enum Discovery {
+    Print,
+    Interactive,
+    Restart,
+}
+
 struct Launch {
     config: StdioConfig,
     workspace: PathBuf,
     timeout: Option<Duration>,
     closed: bool,
+}
+
+const TIMEOUT_REASON: &str = "SdkError: Request timed out";
+
+fn cancellation(id: Value, reason: &str) -> Value {
+    json!({"jsonrpc":"2.0","method":"notifications/cancelled",
+        "params":{"requestId":id,"reason":reason}})
 }
 
 fn plain_failure(message: String) -> CallResult {
@@ -1121,6 +1256,11 @@ fn plain_failure(message: String) -> CallResult {
 }
 
 enum Transport {
+    Interactive {
+        shadowed_user: Option<String>,
+        config: Arc<StdioConfig>,
+        live: LivePeer,
+    },
     // Fields drop in order. Close stdin before waiting for the server to exit. Only a listing
     // after a list change holds the protocol besides the Peer, and only while it runs; the
     // relister closes stdin first, without waiting for that listing.
@@ -1188,6 +1328,16 @@ fn relist_stdio(protocol: Weak<Mutex<Protocol<Pipes<PipeWriter>>>>, mark: Arc<Ma
 }
 
 impl Peer {
+    // Keep the existing inventory and launch settings. The fresh protocol owns
+    // the request IDs and any subsequent list changes.
+    fn replace(&mut self, mut peer: Self) {
+        peer.launch = self.launch.take();
+        if let Some(saved) = &mut peer.launch {
+            saved.closed = false;
+        }
+        *self = peer;
+    }
+
     pub fn connect(
         config: &StdioConfig,
         workspace: &Path,
@@ -1202,7 +1352,14 @@ impl Peer {
         plugin: Option<&Plugin>,
         deadline: Instant,
     ) -> Connection {
-        Self::connect_in_slot(config, workspace, plugin, deadline, &Slot::default(), true)
+        Self::connect_in_slot(
+            config,
+            workspace,
+            plugin,
+            deadline,
+            &Slot::default(),
+            Discovery::Print,
+        )
     }
 
     fn connect_in_slot(
@@ -1211,7 +1368,7 @@ impl Peer {
         plugin: Option<&Plugin>,
         mut deadline: Instant,
         slot: &Slot,
-        list: bool,
+        discovery: Discovery,
     ) -> Connection {
         for retry in [false, true] {
             if retry {
@@ -1242,13 +1399,7 @@ impl Peer {
             protocol.io.step = process.step.clone();
             protocol.io.retry = retry;
             protocol.io.starting = true;
-            let result = if list {
-                protocol.handshake(deadline)
-            } else {
-                protocol
-                    .initialize(Some(deadline))
-                    .map(|info| (info, Vec::new()))
-            };
+            let result = protocol.discover(deadline, discovery);
             protocol.io.starting = false;
             if !retry && protocol.io.restart {
                 process.end_tree();
@@ -1301,28 +1452,46 @@ impl Peer {
         unreachable!()
     }
 
+    #[cfg(test)]
     pub fn call_tool(
         &mut self,
         name: &str,
         arguments: Value,
         tool_use_id: &str,
     ) -> Result<CallResult, Error> {
+        self.call_until_cancel(name, arguments, tool_use_id, None)
+    }
+
+    fn call_until_cancel(
+        &mut self,
+        name: &str,
+        arguments: Value,
+        tool_use_id: &str,
+        cancel: Option<&Cancel>,
+    ) -> Result<CallResult, Error> {
         // An interrupted call may have run. Only a later call reconnects,
         // using the existing inventory and fresh request IDs.
-        if let Some(saved) = self.launch.as_mut().filter(|saved| saved.closed) {
-            let (mut peer, _) = Self::connect_in_slot(
+        if let Some(saved) = self.launch.as_ref().filter(|saved| saved.closed) {
+            let (peer, _) = Self::connect_in_slot(
                 &saved.config,
                 &saved.workspace,
                 None,
                 Instant::now() + START_LIMIT,
                 &Slot::default(),
-                false,
+                Discovery::Restart,
             )?;
-            saved.closed = false;
-            peer.launch = self.launch.take();
-            *self = peer;
+            self.replace(peer);
         }
         let mut result = match &mut self.transport {
+            Transport::Interactive { live, .. } => {
+                let mut current = lock(live);
+                let peer = current
+                    .as_mut()
+                    .ok_or_else(|| Error::Failed("MCP server disabled".into()))?;
+                let result = peer.call_until_cancel(name, arguments, tool_use_id, cancel);
+                self.relisted = peer.relisted.take();
+                return result;
+            }
             Transport::Stdio {
                 relister,
                 protocol,
@@ -1332,6 +1501,9 @@ impl Peer {
                 // A running listing gives the pipe up for the call.
                 relister.mark.update(|state| state.calls += 1);
                 let mut protocol = lock(protocol);
+                if protocol.io.interactive {
+                    protocol.io.cancel = cancel.cloned();
+                }
                 let deadline = self
                     .launch
                     .as_ref()
@@ -1339,11 +1511,9 @@ impl Peer {
                     .map(|d| Instant::now() + d);
                 let id = protocol.next_id;
                 let result = protocol.call_tool(name, &arguments, tool_use_id, deadline);
+                protocol.io.cancel = None;
                 if matches!(result, Err(Error::Timeout)) {
-                    let _ = protocol
-                        .io
-                        .send(&json!({"jsonrpc":"2.0","method":"notifications/cancelled",
-                        "params":{"requestId":id,"reason":"SdkError: Request timed out"}}));
+                    let _ = protocol.io.send(&cancellation(json!(id), TIMEOUT_REASON));
                 }
                 // A listing that follows the answer is taken up by a later call: the second
                 // request of the recorded Turn has no announcement
@@ -1378,6 +1548,7 @@ impl Peer {
             for block in &mut result.content {
                 if let Some(Value::String(text)) = block.get_mut("text") {
                     *text = match &self.transport {
+                        Transport::Interactive { .. } => unreachable!(),
                         Transport::Stdio { process, .. } => process.clean(text),
                         Transport::Http(protocol) => protocol.io.clean(text),
                     };
@@ -1459,6 +1630,8 @@ struct Pipes<W> {
     list_page: usize,
     starting: bool,
     eof: bool,
+    interactive: bool,
+    cancel: Option<Cancel>,
     retry: bool,
     unanswered: bool,
     restart: bool,
@@ -1492,6 +1665,33 @@ fn string(object: &Value, key: &str) -> Result<String, Error> {
 }
 
 impl<W: Write> Protocol<Pipes<W>> {
+    fn discover(
+        &mut self,
+        deadline: Instant,
+        discovery: Discovery,
+    ) -> Result<(ServerInfo, Vec<Tool>), Error> {
+        if matches!(discovery, Discovery::Restart) {
+            return self
+                .initialize(Some(deadline))
+                .map(|info| (info, Vec::new()));
+        }
+        self.io.interactive = matches!(discovery, Discovery::Interactive);
+        let (info, tools) = self.handshake(deadline)?;
+        if self.io.interactive {
+            for (capability, method) in
+                [("prompts", "prompts/list"), ("resources", "resources/list")]
+            {
+                if info.capabilities[capability].is_object() {
+                    match self.request(method, None, Some(deadline)) {
+                        Ok(_) | Err(Error::Rpc(_)) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+        }
+        Ok((info, tools))
+    }
+
     fn new(
         mut reader: impl BufRead + Send + 'static,
         writer: impl FnOnce(Frames) -> io::Result<W>,
@@ -1545,6 +1745,8 @@ impl<W: Write> Protocol<Pipes<W>> {
                 list_page: 0,
                 starting: false,
                 eof: false,
+                interactive: false,
+                cancel: None,
                 retry: false,
                 unanswered: false,
                 restart: false,
@@ -1792,6 +1994,15 @@ impl<W: Write> Pipes<W> {
 impl<W: Write> Exchange for Pipes<W> {
     fn probe(&mut self, probe: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
         let limit = Instant::now() + if self.retry { START_LIMIT } else { PROBE_LIMIT };
+        let mut interactive;
+        let probe = if self.interactive {
+            interactive = probe.clone();
+            interactive["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"]
+                ["extensions"] = json!({"io.modelcontextprotocol/tasks":{}});
+            &interactive
+        } else {
+            probe
+        };
         match self.exchange(probe, Some(deadline.map_or(limit, |d| d.min(limit)))) {
             Err(Error::Timeout) if !self.retry && deadline.is_none_or(|d| Instant::now() < d) => {
                 self.unanswered = true;
@@ -1824,6 +2035,11 @@ impl<W: Write> Exchange for Pipes<W> {
             return Ok(Value::Null);
         };
         loop {
+            if self.cancel.as_ref().is_some_and(Cancel::is_cancelled) {
+                self.send(&cancellation(id.clone(), "AbortError: user-cancel"))?;
+                // A late reply has this id and is skipped by the next exchange.
+                return Err(Error::Failed("MCP call cancelled".into()));
+            }
             if self.yielding && self.mark.interrupted() {
                 return Err(Error::Failed("MCP listing gave the pipe up".into()));
             }
@@ -1835,7 +2051,7 @@ impl<W: Write> Exchange for Pipes<W> {
                     let remaining = end
                         .checked_duration_since(Instant::now())
                         .ok_or(Error::Timeout)?;
-                    let wait = match self.yielding {
+                    let wait = match self.yielding || self.cancel.is_some() {
                         true => remaining.min(YIELD_POLL),
                         false => remaining,
                     };
@@ -1848,6 +2064,13 @@ impl<W: Write> Exchange for Pipes<W> {
                         }
                     }
                 }
+                None if self.cancel.is_some() => match frames.recv_timeout(YIELD_POLL) {
+                    Ok(frame) => frame,
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        return Err(Error::Failed("MCP reader stopped".into()))
+                    }
+                },
                 None => frames
                     .recv()
                     .map_err(|_| Error::Failed("MCP reader stopped".into()))?,

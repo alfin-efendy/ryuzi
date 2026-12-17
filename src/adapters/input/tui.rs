@@ -865,6 +865,7 @@ fn session<P: Profile>(
     if has_mcp {
         let (startup, shutdown) = mcp::Startup::begin(servers, &workspace);
         _shutdown = shutdown;
+        conversation.mcp_state = profile::state_file();
         conversation.mcp_startup = Some((startup, opened.reopened.records));
     }
     transcript.extend(
@@ -1963,20 +1964,7 @@ impl Shell<'_> {
                     hooks.extend_from_slice(&self.plugin_hooks);
                     self.conversation.show_hooks(hooks_panel::Panel::new(hooks));
                 }
-                Effect::Mcp => {
-                    // The shell starts only --mcp-config's dynamic stdio servers.
-                    let servers = self
-                        .conversation
-                        .started_servers()
-                        .iter()
-                        .filter(|server| server.source == "dynamic")
-                        .map(|server| mcp_panel::Server {
-                            name: server.name.clone(),
-                            tools: server.tools.clone(),
-                        })
-                        .collect();
-                    self.conversation.show_mcp(mcp_panel::Panel::new(servers));
-                }
+                Effect::Mcp => self.conversation.show_mcp(&self.workspace),
                 Effect::SkillPanel(entries) => self
                     .conversation
                     .show_skills(skill_panel::Panel::new(entries)),

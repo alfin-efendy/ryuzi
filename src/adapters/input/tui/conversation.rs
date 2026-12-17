@@ -169,7 +169,8 @@ pub struct Conversation {
     /// Command hooks of the current Session and its Turns.
     pub(super) hooks: Option<ToolHooks>,
     mcp: McpTools,
-    /// Connected servers as the read-only /mcp panel lists them.
+    /// The /mcp panel uses the same profile file as the saved server declarations.
+    pub(super) mcp_state: Option<std::path::PathBuf>,
     started_servers: Vec<mcp::StartedServer>,
     // Retain the current journal chain until ToolSearch can see the server inventory.
     pub(super) mcp_startup: Option<(mcp::Startup, Vec<Record>)>,
@@ -952,7 +953,7 @@ impl Running {
             }
             Event::Running(id) => {
                 if let Some(call) = self.select(&id, transcript) {
-                    call.phase = Phase::Running;
+                    call.begin_execution(now);
                 }
             }
             Event::Answered {
@@ -1319,6 +1320,8 @@ struct Call {
     pattern: Option<String>,
     phase: Phase,
     started: Instant,
+    /// The worker starts after streaming and any permission wait. Blinking starts earlier.
+    execution_started: Option<Instant>,
     /// The files the call's read attached, named relative to the working directory.
     loaded: Vec<String>,
     /// The calls of the group refused with the user's words: the first one's target, and how
@@ -1406,12 +1409,18 @@ impl Call {
             pattern: None,
             phase: Phase::Streaming,
             started,
+            execution_started: None,
             loaded: Vec::new(),
             declined: None,
             change: None,
             hunks: Vec::new(),
             failed: false,
         }
+    }
+
+    fn begin_execution(&mut self, now: Instant) {
+        self.phase = Phase::Running;
+        self.execution_started = Some(now);
     }
 
     fn describe(&mut self, call: &ToolUse, places: Option<&Places>, mode: Mode) {
@@ -1494,7 +1503,13 @@ impl Call {
                 }
                 .rows(width);
             }
-            return wrap::hard(&format!("{blink}Calling {server}…"), width);
+            let elapsed = self
+                .execution_started
+                .map(|start| now.saturating_duration_since(start))
+                .filter(|time| time.as_secs() > 0)
+                .map(|time| format!(" · {}", duration(time)))
+                .unwrap_or_default();
+            return wrap::hard(&format!("{blink}Calling {server}{elapsed}…"), width);
         }
         // A Read names its file once its block stopped
         // (fixtures/authorization/read-outside-prompt-120x40.json: 'Reading ~\outside\notes.txt').
@@ -1594,6 +1609,10 @@ impl Call {
 
     /// What the call acts on, as its rows show it: a command after `$`, or a Read's file.
     fn target(&self) -> Option<String> {
+        if let Some(server) = &self.server {
+            let tool = self.tool.strip_prefix(&format!("mcp__{server}__"))?;
+            return Some(format!("{server} - {tool} (MCP)"));
+        }
         match (&self.command, &self.pattern) {
             (Some(command), _) => Some(format!("$ {command}")),
             (_, Some(pattern)) => Some(quoted(pattern)),
@@ -3912,6 +3931,7 @@ impl Conversation {
             hooks: None,
             mcp: McpTools::new(),
             started_servers: Vec::new(),
+            mcp_state: None,
             mcp_startup: None,
             agents: background::Agents::default(),
             footer_shells: Vec::new(),
@@ -4774,11 +4794,14 @@ impl Conversation {
                     self.panel = None;
                 }
             }
-            Some(Panel::Mcp(panel)) => {
-                if panel.key(key) {
+            Some(Panel::Mcp(panel)) => match panel.handle(key, &mut self.started_servers) {
+                Ok(true) => self.panel = None,
+                Ok(false) => (),
+                Err(message) => {
                     self.panel = None;
+                    self.context_notice("/mcp".into(), message, transcript);
                 }
-            }
+            },
             Some(Panel::Skills(panel)) => {
                 if panel.key(key) {
                     self.panel = None;
@@ -6778,6 +6801,12 @@ impl Conversation {
                     .map(|notice| Entry::Notice(web_permission_text(&notice, false).into_owned())),
             );
         }
+        if let Some(Panel::Mcp(panel)) = &mut self.panel {
+            if let Some(message) = panel.poll(&mut self.started_servers) {
+                self.panel = None;
+                self.context_notice("/mcp".into(), message, transcript);
+            }
+        }
         // A key already read belongs to the browser wait. Let Esc drop even
         // a queued success before the next idle poll can commit it.
         if !input_pending || !matches!(self.panel, Some(Panel::Connect(_))) {
@@ -7607,8 +7636,12 @@ impl Conversation {
         self.panel = Some(Panel::Hooks(panel));
     }
 
-    pub fn show_mcp(&mut self, panel: mcp_panel::Panel) {
-        self.panel = Some(Panel::Mcp(panel));
+    pub fn show_mcp(&mut self, workspace: &std::path::Path) {
+        self.panel = Some(Panel::Mcp(mcp_panel::Panel::open(
+            &self.started_servers,
+            workspace,
+            self.mcp_state.clone(),
+        )));
     }
 
     pub fn show_status(&mut self, snapshot: status::Snapshot) {
@@ -7746,10 +7779,6 @@ impl Conversation {
                 })
                 .unwrap_or_else(|| "default".into()),
         }
-    }
-
-    pub fn started_servers(&self) -> &[mcp::StartedServer] {
-        &self.started_servers
     }
 
     pub fn show_plugins(&mut self, panel: plugin_panel::Panel) {
@@ -10229,6 +10258,23 @@ mod tests {
     #[test]
     fn mcp_frame_40x20() {
         check_mcp_frame(40, 20);
+    }
+
+    #[test]
+    fn mcp_call_time_excludes_permission_wait() {
+        let start = Instant::now();
+        let mut call = Call::streaming("mcp__probe__echo".into(), start, &McpTools::new());
+        call.server = Some("probe".into());
+        call.phase = Phase::Asking;
+        let row = |call: &Call, seconds| {
+            let now = start + Duration::from_secs(seconds);
+            call.rows(now, &Cancel::default(), 120, false)[0].replacen('●', " ", 1)
+        };
+        assert_eq!(row(&call, 1), "  Calling probe…");
+        assert_eq!(row(&call, 12), "  Calling probe…");
+        call.begin_execution(start + Duration::from_secs(12));
+        assert_eq!(row(&call, 12), "  Calling probe…");
+        assert_eq!(row(&call, 24), "  Calling probe · 12s…");
     }
 
     fn check_mcp_rows(keys: usize, value_size: usize, description_size: usize) {
