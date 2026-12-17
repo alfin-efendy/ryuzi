@@ -2,12 +2,6 @@
 
 | Item | Kind | Reference evidence | Requirement |
 |---|---|---|---|
-| `--deep-link-cwd-b64` | option | chunk-ht86dyvc.js: "new wi("--deep-link-cwd-b64 <b64>","Base64url-encoded working directory (deep-link shell-safe launch paths)"" | R7 |
-| `--deep-link-last-fetch` | option | chunk-ht86dyvc.js: "new wi("--deep-link-last-fetch <ms>","FETCH_HEAD mtime in epoch ms, precomputed by the deep link trampoline"" | R7 |
-| `--deep-link-origin` | option | chunk-ht86dyvc.js: "new wi("--deep-link-origin","Signal that this session was launched from a deep link"" | R7 |
-| `--deep-link-repo` | option | chunk-ht86dyvc.js: "new wi("--deep-link-repo <slug>","Repo slug the deep link ?repo= parameter resolved to the current cwd"" | R7 |
-| `--desktop` | option | chunk-ht86dyvc.js: ".option("--desktop","Open in the Claude Desktop app instead of the terminal" | R13 |
-| `--ide` | option | chunk-ht86dyvc.js: ".option("--ide","Automatically connect to IDE on startup if exactly one valid IDE is available"" | R9 |
 | `/copy` | slash-command | chunk-apeq4vjx.js: "name:"copy",description:"Copy the last response to clipboard (/copy 2 for the one before)"" | R1 |
 | `/desktop` | slash-command | chunk-apeq4vjx.js: "name:"desktop",aliases:["app"],description:"Continue the current session in Claude Desktop"" | R13 |
 | `/ide` | slash-command | chunk-apeq4vjx.js: "name:"ide",description:"Manage IDE integrations and show status",argumentHint:"[open]"" | R8 |
@@ -38,7 +32,7 @@
 | `CLAUDE_CODE_SSE_PORT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SSE_PORT:()=>QN" | R9 |
 | `DISPLAY` | env-var | chunk-gw03y702.js: "DISPLAY:()=>QA" | R4 |
 | `FORCE_CODE_TERMINAL` | env-var | chunk-gw03y702.js: "FORCE_CODE_TERMINAL:()=>IA" | R11 |
-| `TERMINAL` | env-var | chunk-gw03y702.js: "TERMINAL:()=>AT" | R6 |
+| `TERMINAL` | env-var | chunk-gw03y702.js: "TERMINAL:()=>AT" | R15 |
 | `WAYLAND_DISPLAY` | env-var | chunk-gw03y702.js: "WAYLAND_DISPLAY:()=>zA" | R4 |
 | `--handle-uri` | other | chunk-sk23fbq3.js: "let v=B_e((b)=>b==="--handle-uri")" | R6 |
 | `.deep-link-register-failed` | other | chunk-e0vrc82c.js: "let i=o.join(rt(),".deep-link-register-failed")" | R5 |
@@ -47,7 +41,7 @@
 | `Couldn't open a terminal. Make sure a supported terminal app is installed.` | other | chunk-x2q84p4s.js: "Couldn't open a terminal. Make sure a supported terminal app is installed." | R6 |
 | `No IDEs with the Claude Code extension found.` | other | chunk-qxc8x148.js: "return p("No IDEs with the Claude Code extension found."),null" | R8 |
 | `No assistant message to copy` | other | chunk-sh96k28f.js: "return o("No assistant message to copy"),null" | R1 |
-| `No terminal emulator detected` | other | chunk-x2q84p4s.js: "if(!e)return t("No terminal emulator detected",{level:"error"}),!1" | R6 |
+| `No terminal emulator detected` | other | chunk-x2q84p4s.js: "if(!e)return t("No terminal emulator detected",{level:"error"}),!1" | R15 |
 | `Usage: /copy [N] where N is 1 (latest), 2, 3,` | other | chunk-sh96k28f.js: "Usage: /copy [N] where N is 1 (latest), 2, 3," | R1 |
 | `anthropic.claude-code` | other | chunk-brc4am3v.js: "var Q="anthropic.claude-code";async function Pe(e)" | R10 |
 | `autoConnectIde` | other | chunk-48dbct1s.js: "messageIdleNotifThresholdMs:60000,autoConnectIde:!1,autoInstallIdeExtension:!0" | R9 |
@@ -68,7 +62,7 @@
 
 Searched, on 2026-12-18, with the commands of the root spec from the reference's `modules` folder. Every count equals the root spec's count of 2026-12-18:
 
-- `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` options. F13 takes the 6 root options of spec, "Ownership in this family". The option descriptions were filtered by the words IDE, editor, terminal, clipboard, desktop, host, app and deep link, and read.
+- `option`: 124 `.option(` registrations and 121 `new wi(`/`new ekt(` options. F13 lists none: every root option is F01's item (spec D9). The option descriptions were filtered by the words IDE, editor, terminal, clipboard, desktop, host, app and deep link, and read; `--ide`, `--desktop` and the four `--deep-link-*` options have their effect in R9, R13 and R7. No subcommand option is F13's.
 - `subcommand`: 77. None is F13's. `mcp add-from-claude-desktop` imports tool servers (F11), `remote-control` is a remotely owned Session (F14), and `edit-chrome-settings` is the browser (F14).
 - `slash-command`: 101 names. F13 takes `/copy`, `/desktop` and `/ide`. Reading the 23 files that `rg -l 'type:"(local|local-jsx|prompt)"' .` lists found `/chrome` (name after other fields; F14). `/terminal-setup` is F02's (spec D4).
 - `keybinding-action`: 178. None is F13's: `selection:copy`, `chat:externalEditor`, `chat:imagePaste` and `app:toggleTerminal` are F02's.

@@ -1,11 +1,11 @@
 ---
 title: "F13 Host handoff: the clipboard, deep links into a local terminal, editor hosts and the desktop host"
 spec_id: f13-host-handoff
-status: draft
+status: approved
 size: standard
 created: 2026-12-18
-approved: ""
-approved_digest: ""
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:ff623075ec501222a3ce5072988bba283871a673b85083eae19b0347836632e8"
 language: id
 published: []
 tickets: ""
@@ -41,19 +41,20 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | Id | Capability | Reference evidence | Scope |
 |---|---|---|---|
 | **R1** | `/copy` copies the latest assistant reply to the clipboard, and `/copy N` the Nth latest; with no reply, an N that is not a positive integer, or an N past the last reply, it shows the recorded message and copies nothing. | chunk-apeq4vjx.js: "name:"copy",description:"Copy the last response to clipboard (/copy 2 for the one before)""; chunk-sh96k28f.js: "return o("No assistant message to copy"),null" | in |
-| **R2** | When the reply holds code blocks or quotes, `/copy` opens a picker of the full response and each block, with an "Always copy full response" choice that sets `copyFullResponse`; with `copyFullResponse` on, it copies the full response without the picker. | chunk-sh96k28f.js: "if(he==="always"){if(!_e().copyFullResponse)await Ye(ot,u)"; chunk-sh96k28f.js: "label:"Always copy full response"" | in |
-| **R3** | A copy goes through the native clipboard, the tmux buffer or an OSC 52 sequence, in the reference's order, writes the text to a temporary `response.md` or `copy.md` as well, and its notice names the path used and that file. | chunk-fkfff33e.js: "osc52:"sent to your terminal's clipboard",none:"not copied to clipboard"}"; chunk-sh96k28f.js: "var J="response.md",te="copy.md"" | in |
+| **R2** | When the reply holds code blocks or quotes, `/copy` opens a picker of the full response and each block, where `w` writes the chosen part to a file, with an "Always copy full response" choice that sets `copyFullResponse`; with `copyFullResponse` on, it copies the full response without the picker. | chunk-sh96k28f.js: "if(he==="always"){if(!_e().copyFullResponse)await Ye(ot,u)"; chunk-sh96k28f.js: "label:"Always copy full response"" | in |
+| **R3** | A copy writes the text to the native clipboard, loads it into the tmux buffer inside tmux and writes an OSC 52 sequence to the terminal (wrapped for tmux or screen) as the reference does, writes it to a temporary `response.md` or `copy.md` as well, and its notice names the path the reference reports for the platform (native clipboard, tmux buffer, OSC 52 or none) and that file. | chunk-fkfff33e.js: "osc52:"sent to your terminal's clipboard",none:"not copied to clipboard"}"; chunk-sh96k28f.js: "var J="response.md",te="copy.md"" | in |
 | **R4** | On Linux the native clipboard tool is chosen from `WAYLAND_DISPLAY` and `DISPLAY` (wl-copy, then xclip or xsel); it waits for the Linux certification (product-parity/D16). | chunk-g2fmx5fx.js: "let{display:e,waylandDisplay:n}=U();if(n&&await op("wl-copy"))" | deferred: further platforms phase |
-| **R5** | At start the reference registers its deep link protocol handler with the operating system, retries a failed registration only after a wait, and registers nothing when `disableDeepLinkRegistration` is `disable`. | chunk-e0vrc82c.js: "Auto-registered claude-cli:// deep link protocol handler"; chunk-w5hzhzjk.js: "describe("Prevent claude-cli:// protocol handler registration with the OS")" | in |
-| **R6** | `--handle-uri <uri>` parses a deep link, opens a terminal program (the one `TERMINAL` names, or a detected one) in the link's folder and starts a Session there with the link's prompt filled in but not sent; a link it cannot parse or a missing terminal gives the recorded error and status 1. | chunk-sk23fbq3.js: "let v=B_e((b)=>b==="--handle-uri")"; chunk-x2q84p4s.js: "Couldn't open a terminal. Make sure a supported terminal app is installed." | in |
-| **R7** | A Session launched from a deep link takes the hidden launch options that mark its origin, the repository the link named, the time of the last fetch and the working folder. | chunk-ht86dyvc.js: "new wi("--deep-link-origin","Signal that this session was launched from a deep link"" | in |
+| **R5** | At the start of an interactive Session the reference registers its deep link protocol handler with the operating system unless it is already registered; after a registration that failed for lack of permission or space it writes a marker file and retries only after a wait; it registers nothing when `disableDeepLinkRegistration` is `disable`. | chunk-e0vrc82c.js: "Auto-registered claude-cli:// deep link protocol handler"; chunk-w5hzhzjk.js: "describe("Prevent claude-cli:// protocol handler registration with the OS")" | in |
+| **R6** | `--handle-uri <uri>` parses a deep link and opens a terminal program in the link's folder (on Windows: Windows Terminal, else PowerShell 7, else Windows PowerShell, else the Command Prompt) running a Session with the link's prompt filled in but not sent; a link it cannot parse, a link that puts a git address into `/plugin install`, or a terminal program that fails to start gives the recorded error on stderr and status 1. | chunk-sk23fbq3.js: "let v=B_e((b)=>b==="--handle-uri")"; chunk-x2q84p4s.js: "Couldn't open a terminal. Make sure a supported terminal app is installed." | in |
+| **R7** | A Session launched from a deep link takes F01's hidden launch options `--deep-link-origin`, `--deep-link-repo`, `--deep-link-last-fetch` and `--deep-link-cwd-b64`, which mark its origin, the repository the link named, the time of the last fetch and the working folder. | chunk-ht86dyvc.js: "new wi("--deep-link-origin","Signal that this session was launched from a deep link"" | in |
 | **R8** | `/ide` lists the editors that run the integration for this workspace, connects to the chosen one and shows the connection's status; `/ide open` offers the editors with the extension, or says that none was found; Ryuzi's own editor extension comes in the host phase (product-parity/D17). | chunk-apeq4vjx.js: "name:"ide",description:"Manage IDE integrations and show status",argumentHint:"[open]"" | deferred: server and web-app phase |
-| **R9** | `--ide`, the `autoConnectIde` preference, `CLAUDE_CODE_AUTO_CONNECT_IDE` and `CLAUDE_CODE_SSE_PORT` connect to the editor at start when exactly one valid editor is available, and `CLAUDE_CODE_AUTO_CONNECT_IDE` set false turns that off. | chunk-ht86dyvc.js: ".option("--ide","Automatically connect to IDE on startup if exactly one valid IDE is available""; chunk-brc4am3v.js: "if(r.CLAUDE_CODE_AUTO_CONNECT_IDE===!1)return!1" | deferred: server and web-app phase |
+| **R9** | F01's `--ide` option, the `autoConnectIde` preference, `CLAUDE_CODE_AUTO_CONNECT_IDE`, `CLAUDE_CODE_SSE_PORT` and a start in a supported editor's terminal connect to the editor at start when exactly one valid editor is available, and `CLAUDE_CODE_AUTO_CONNECT_IDE` set false turns that off. | chunk-ht86dyvc.js: ".option("--ide","Automatically connect to IDE on startup if exactly one valid IDE is available""; chunk-brc4am3v.js: "if(r.CLAUDE_CODE_AUTO_CONNECT_IDE===!1)return!1" | deferred: server and web-app phase |
 | **R10** | Started from a supported editor's terminal, the reference installs its editor extension, unless `autoInstallIdeExtension` is off or `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL` is set. | chunk-brc4am3v.js: "if(r.CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL)return"CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL is set"" | deferred: server and web-app phase |
 | **R11** | An editor is found through the lock files its extension writes under the profile, checked against the workspace folder, the editor's terminal and the host address, which `CLAUDE_CODE_IDE_HOST_OVERRIDE`, `CLAUDE_CODE_IDE_SKIP_VALID_CHECK` and `FORCE_CODE_TERMINAL` change. | chunk-brc4am3v.js: "let P=C.replace(".lock","");return{workspaceFolders:o,port:parseInt(P),pid:s,ideName:u" | deferred: server and web-app phase |
 | **R12** | While an editor is connected, the reference announces itself to it, shows a proposed file edit as a diff in the editor when `diffTool` is `auto`, closes those diffs, and reads the editor's diagnostics. | chunk-9mrg4cy5.js: "if(_e().diffTool!=="auto")return null"; chunk-brc4am3v.js: "await e.notification({method:"ide_connected",params:{pid:process.pid}})" | deferred: server and web-app phase |
-| **R13** | `/desktop` (alias `/app`) continues the current Session in the vendor's desktop app, and `--desktop` opens it there instead of the terminal, with `--continue` or `--resume` choosing the Session; Ryuzi's own desktop app comes in the host phase (product-parity/D17). | chunk-apeq4vjx.js: "name:"desktop",aliases:["app"],description:"Continue the current session in Claude Desktop""; chunk-ht86dyvc.js: ".option("--desktop","Open in the Claude Desktop app instead of the terminal" | deferred: server and web-app phase |
-| **R14** | Run inside the desktop app, the reference reads the variables that app sets (its version, its connectors, skills and plugin folders, the cards and result order it draws, diffs it draws itself, short temporary folders, notifications, attachments by path, the editor's co-delivery and the side chat) and changes its behaviour for that host. | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_APP_VERSION:()=>wR"; chunk-jr8btpsj.js: "case"claude-desktop":return r.CLAUDE_CODE_HOST_SHORT_SCRATCHPAD" | deferred: server and web-app phase |
+| **R13** | `/desktop` (alias `/app`) continues the current Session in the vendor's desktop app, and F01's `--desktop` option opens it there instead of the terminal, with `--continue` or `--resume` choosing the Session; Ryuzi's own desktop app comes in the host phase (product-parity/D17). | chunk-apeq4vjx.js: "name:"desktop",aliases:["app"],description:"Continue the current session in Claude Desktop""; chunk-ht86dyvc.js: ".option("--desktop","Open in the Claude Desktop app instead of the terminal" | deferred: server and web-app phase |
+| **R14** | Run inside the desktop app, the reference reads the variables that app sets (its version, the hosted desktop marker, its connectors, skills and plugin folders, skill switches and plugin install frames, the cards and result order it draws, diffs it draws itself, short temporary folders, notifications, attachments by path, the editor's co-delivery and the side chat) and changes its behaviour for that host. | chunk-gw03y702.js: "CLAUDE_CODE_DESKTOP_APP_VERSION:()=>wR"; chunk-jr8btpsj.js: "case"claude-desktop":return r.CLAUDE_CODE_HOST_SHORT_SCRATCHPAD" | deferred: server and web-app phase |
+| **R15** | On Linux a deep link opens the terminal program that `TERMINAL` names, else `x-terminal-emulator`, else the first known terminal found, and logs that none was detected when there is none; on macOS it opens a known terminal app or Terminal.app; it waits for the further platforms (product-parity/D16). | chunk-x2q84p4s.js: "async function A(){let n=r.TERMINAL;if(n){let e=await op(n);"; chunk-x2q84p4s.js: "if(!e)return t("No terminal emulator detected",{level:"error"}),!1" | deferred: further platforms phase |
 
 Acceptance examples:
 
@@ -61,15 +62,15 @@ Acceptance examples:
 - R1: Given a Session with no assistant reply, when the user runs `/copy`, then `No assistant message to copy` is shown and nothing is written to the clipboard or to a file.
 - R3: Given no native clipboard and no tmux, when `/copy` runs, then the text is sent as an OSC 52 sequence, written to the temporary file, and the notice names OSC 52 and the file.
 - R5: Given `disableDeepLinkRegistration` set to `disable`, when Ryuzi starts, then no protocol handler is registered with the operating system.
-- R6: Given a deep link and no terminal program on the machine, when `--handle-uri` runs, then stderr holds the recorded "Couldn't open a terminal" message, the status is 1 and no Session is created.
+- R6: Given a deep link and a terminal program that fails to start, when `--handle-uri` runs, then stderr holds the recorded "Couldn't open a terminal" message, the status is 1 and no Session is created.
 
 Notes on the rows:
 
 - R3 owns the copy path for every copy: `/copy` (R1), and the clipboard choice of the export dialog, whose dialog is F06's (f06/R19). The selection copy of the fullscreen renderer, and `copyOnSelect`, belong to F02 (f02/R22).
 - R6 owns the deep link's `open` action. A link whose action installs a plugin hands the install to F10, and the text the link puts in the draft is drawn by F02 (f02/R51).
-- R7's options are parsed by F01's parser (f01/R9); their effect is the deep link launch here.
+- R7, R9 and R13 name root options. Every root option is F01's item (the run's ownership rules), parsed by F01's parser (f01/R9); their effect is the deep link launch, the editor connection and the desktop handoff here.
 - R8 to R12 use a tool server that the editor's extension provides; the tool server protocol and its transports (`sse-ide`, `ws-ide`) are F11's.
-- R14 lists only the variables whose effect is the desktop host's own presentation or files. Variables a host sets for sign-in (F04), worktrees (F12), skills and plugins catalogs (F10), settings and trust (F09), artifacts and remote tools (F14) or the programmatic client (F11) belong to those families.
+- R14 lists the variables whose effect is the desktop host's own presentation or files, and the three `CLAUDE_CODE_DESKTOP_*` skill and plugin variables, which the orchestrator gave to F13 over F10. Other variables a host sets for sign-in (F04), worktrees (F12), skills and plugins catalogs (F10), settings and trust (F09), artifacts and remote tools (F14) or the programmatic client (F11) belong to those families.
 
 ## Current state
 
@@ -77,14 +78,14 @@ The survey of 2026-12-17 traced 7 capabilities for F13 (notes in the run's resea
 
 - `/copy`, `/ide` and `/desktop` are rows of Ryuzi's command catalog (`src/domain/command.rs`); `/copy` does nothing on Enter, and `/desktop` is hidden.
 - Ryuzi writes to the Windows clipboard only from the export dialog and the `/connect` sign-in screen (`src/adapters/output/process.rs`). It has no OSC 52 or tmux path and no temporary copy file.
-- `--ide` is in Ryuzi's root help, and the four deep link options are in its list of hidden options (`src/adapters/input/cli/hidden.rs`); none has an effect. Ryuzi registers no protocol handler and has no `--handle-uri`.
+- `--ide` and `--desktop` are in Ryuzi's root help (`src/adapters/input/cli/help.rs`), and the four deep link options are in its list of hidden options (`src/adapters/input/cli/hidden.rs`); none has an effect. Ryuzi registers no protocol handler and has no `--handle-uri`.
 - No fixture records a reference behaviour of this family. The register part of this family holds no characterization entry ([research/register.md](research/register.md)); its row in the product surfaces table is in the root folder's register part.
 
 ## Constraints
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
-- The verification sample of this family is all rows, since it has fewer than 20 (product-parity Constraints).
+- The verification sample of this family is all 15 requirement rows and surface rows up to at least 20 rows in all (product-parity Constraints; the orchestrator's ruling for ticket 19).
 - The first release is the terminal program on Windows (product-parity/D7). Local terminal and clipboard integration is in it, whole (product-parity/D9). Handing a Session to an editor or desktop host is deferred to Ryuzi's own hosts (product-parity/D17), and its measurements stay open for them (product-parity/D18).
 - Identity: Ryuzi never registers the reference's protocol scheme, installs the reference's editor extension or opens the vendor's desktop app (product-parity/D1, ADR 0001).
 
@@ -98,7 +99,7 @@ The survey of 2026-12-17 traced 7 capabilities for F13 (notes in the run's resea
 
 ### Ownership in this family
 
-- F13's root options are the ones whose effect is an editor, the desktop app or a deep link launch: `--ide`, `--desktop`, `--deep-link-origin`, `--deep-link-repo`, `--deep-link-last-fetch` and `--deep-link-cwd-b64`. `--chrome` and `--no-chrome` are F14's (browser capabilities). `--await-claim` and `--hold-repository-while-parked`, which a programmatic host sends, are F11's. `--host-auth-is-org-sign-in` is F04's.
+- F13 lists no root option: every root option is F01's item (the run's ownership rules). R7, R9 and R13 own the effect of `--deep-link-origin`, `--deep-link-repo`, `--deep-link-last-fetch`, `--deep-link-cwd-b64`, `--ide` and `--desktop`. `--handle-uri` is not a registered option: the reference finds it in argv before the parser runs, so it is an `other` item of R6.
 - `/copy` is F13's (local clipboard integration). `/terminal-setup` is F02's (f02/R63), which comes first in family order. `/chrome`, `/mobile`, `/voice` and `/remote-control` are F14's.
 - The keybinding actions that copy (`selection:copy`) or open an editor (`chat:externalEditor`) are F02's: every keybinding action is F02's.
 - `autoConnectIde`, `autoInstallIdeExtension`, `diffTool` and `copyFullResponse` are keys of the profile's global configuration, not of the settings schema, so they are `other` items. `copyOnSelect`, `diffSidebarOpen` and `externalEditorContext` are F02's (the screen and the composer).
@@ -114,10 +115,10 @@ The survey of 2026-12-17 traced 7 capabilities for F13 (notes in the run's resea
 
 ## Behaviour, edge cases and errors
 
-- No copy happens without a user's action: `/copy`, a picker choice or the export dialog's clipboard choice. A failed native copy falls to the next path; the notice names the path that was used, and `none` when nothing reached a clipboard.
+- No copy happens without a user's action: `/copy`, a picker choice or the export dialog's clipboard choice. The notice names the path the reference predicts for the platform (the native clipboard on Windows, macOS and WSL outside SSH, the tmux buffer inside tmux, else OSC 52), and `none` when that is OSC 52 and no sequence was written.
 - The temporary copy file is transient. ADR 0015 compares only the files left after exit, so its name and folder are compared through the notice, not on disk.
 - A deep link names a folder and a prompt; it never sends the prompt. A link that asks `/plugin install` to fetch a git address is refused with the recorded message.
-- A failed protocol registration is retried only after a wait, kept in a marker file; the failure is not shown to the user.
+- A protocol registration that failed for lack of permission or space is retried only after a wait, kept in a marker file; another failure is retried at the next start. No failure is shown to the user.
 - With no editor or desktop app, `/ide` and `/desktop` show their status or are hidden as the reference shows them. These rows are deferred, so Ryuzi keeps its catalog rows as they are until its own hosts exist (product-parity/D40).
 
 ## Testing decisions
@@ -143,6 +144,8 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D6 | `copyOnSelect` stays with the selection copy of F02 (f02/R22), and `copyFullResponse` is F13's (R2) | split by behaviour; both F13 | split by behaviour | agent's call |
 | D7 | The env-var items of F13 are the names that hold `IDE`, `SSE_PORT`, `DESKTOP`, `HOST`, `TERMINAL`, `DISPLAY`, `CODELIVERY`, `SIDE_CHAT` or `ATTACHMENTS_BY_PATH`, read one by one; a name whose effect is another family's subject is left to that family | this filter; every name read | this filter | agent's call |
 | D8 | The global configuration keys of the profile (`autoConnectIde`, `autoInstallIdeExtension`, `diffTool`, `copyFullResponse`) are `other` items, as the item kinds have no kind for them | other; setting-key | other | agent's call |
+| D9 | The six root options of the family's behaviour are F01's items, and R7, R9 and R13 own their effect | F01 lists them; F13 lists them | F01 lists them | orchestrator's ruling under the owner's delegation |
+| D10 | The terminal choice of a deep link on Linux and macOS, with `TERMINAL`, is R15, `deferred: further platforms phase` under product-parity/D16; R6 keeps the Windows choice | split by platform; all in R6 | split by platform | agent's call |
 
 ## Left to the builder
 
