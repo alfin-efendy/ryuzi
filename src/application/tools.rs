@@ -230,6 +230,8 @@ pub struct Cancel {
     cancelled: Arc<AtomicBool>,
     dispatch: Arc<Mutex<Dispatch>>,
     interrupt: super::retry::Interrupt,
+    /// Ends the Turn's running hook once the Turn is being stopped.
+    hooks: super::retry::Interrupt,
     foreground: Arc<Mutex<Option<bash::Foreground>>>,
     /// A replacement cannot split a local mutation from its result, or
     /// a committed result from its notification.
@@ -302,11 +304,18 @@ impl Cancel {
             return false;
         }
         self.cancel();
+        self.hooks.set();
         if dispatch.worker == Worker::Web {
             drop(dispatch);
             self.interrupt.set();
         }
         !replace
+    }
+
+    /// What interrupts the Turn's tool hooks: set when Escape stops the Turn's calls and when
+    /// its results are closed.
+    pub fn hooks(&self) -> &super::retry::Interrupt {
+        &self.hooks
     }
 
     pub fn can_move(&self, id: &str) -> bool {
@@ -317,6 +326,8 @@ impl Cancel {
     }
 
     pub fn close_results(&self) {
+        // A hook that runs under the result guard ends first, so that the guard is given up.
+        self.hooks.set();
         #[cfg(test)]
         if let Some(release) = &self.release_on_contention {
             if self.results_closed.try_lock().is_err() {
@@ -2867,6 +2878,46 @@ impl<E: Effects> Actions<E> {
         Ok(())
     }
 
+    /// The decision for `call` under its PreToolUse hooks' `verdict`, judged on the snapshot
+    /// `judged`. Where somebody can be asked, a hook's ask gives this one call a whole-tool ask
+    /// rule of the Session, so that the usual evaluator forms the question, also over an allow
+    /// rule (fixtures/extensions/pretooluse-ask-with-allow-rule-120x40.json). A Glob or a Grep
+    /// is judged by the rules that name Read, so its rule names Read, and its question is the
+    /// one about reading where it searches.
+    fn check_hooked(
+        &mut self,
+        call: &mut ToolUse,
+        verdict: &Verdict,
+        mut judged: Judgement,
+        model: &str,
+    ) -> (Check, Meta) {
+        let child = matches!(judged.agents, agent::Scope::Child(_));
+        let interactive = judged.interactive;
+        let asks = interactive && matches!(verdict, Verdict::Ask(_));
+        let search = asks && matches!(call.name.as_str(), "Glob" | "Grep");
+        if asks {
+            let rule = Rule {
+                tool: if search { "Read" } else { &call.name }.to_owned(),
+                content: None,
+            };
+            judged.policy.ask(rule, Source::Session);
+        }
+        let (mut check, meta) =
+            hooks::decide(call, Some(verdict), child, interactive, |call, allow| {
+                self.check_snapshot(call, allow, judged, model)
+            });
+        if let (true, Check::Ask(question)) = (search, &mut check) {
+            if question.ask == Ask::Rule {
+                let (searched, _) = read_aliases(call);
+                question.ask = Ask::Read(match call.name.as_str() {
+                    "Glob" => self.glob_target(&searched).0,
+                    _ => self.search_target(&searched),
+                });
+            }
+        }
+        (check, meta)
+    }
+
     fn check_snapshot(
         &mut self,
         call: &ToolUse,
@@ -4649,6 +4700,7 @@ type RecordMessage<'a> = dyn FnMut(&Message, Option<RecordDetail<'_>>) -> Result
 /// reply's blocks before any of its calls runs, which records each call's start, and each call's
 /// result as soon as it has one. A message that cannot be recorded ends the Turn there, before
 /// any further call or request.
+#[cfg(test)]
 pub fn run_turn<E: Effects>(
     actions: &mut Actions<E>,
     messages: &[Message],
@@ -4828,20 +4880,28 @@ pub fn run_with_hooks<E: Effects>(
             let mut tool_record = None;
             let mut discovered = None;
             let mut committing = None;
-            let snapshot = actions.judged().clone();
-            let hook_revision = snapshot.mode_revision;
-            let mode = snapshot.shell_mode();
-            let child = matches!(snapshot.agents, agent::Scope::Child(_));
+            let (hook_revision, mode, child) = {
+                let judged = actions.judged();
+                let child = matches!(judged.agents, agent::Scope::Child(_));
+                (judged.mode_revision, judged.shell_mode(), child)
+            };
+            // A tool that cannot be called here runs no hook.
+            let offered = {
+                let judged = actions.judged().clone();
+                actions.callable(&call.name, &judged, &model)
+            };
             let hooks::ToolHooks {
                 before: verdict,
                 after,
                 post_progress,
-            } = if cancel.stopped() || !actions.callable(&call.name, &snapshot, &model) {
+            } = if cancel.stopped() || !offered {
                 None
             } else {
                 before(call, mode, child)
             }
             .unwrap_or_default();
+            // A stopped guard never counts as a pass: its call does not run.
+            let hook_stopped = cancel.hooks.is_set();
             // A hook allow can settle a call before dontAsk refuses it. Plan
             // keeps the ordinary approval question (ha-dontask and ha-plan,
             // measurement n98, evidence 70aa0bac).
@@ -4852,30 +4912,42 @@ pub fn run_with_hooks<E: Effects>(
             // A call that ended before its check was read leaves no mark for the next one.
             actions.dangerous_removal = false;
             actions.safety_check = false;
+            // The hooks come before the decision: it is made on the rules as they are once the
+            // hooks have ended, which the user may have changed while one ran. A mode changed
+            // meanwhile is told by the revision read before them.
             let mut initial = verdict.as_ref().map(|verdict| {
-                let (decision, details) =
-                    hooks::decide(call, Some(verdict), child, |call, allow| {
-                        actions.check_snapshot(call, allow, snapshot, &model)
-                    });
+                let judged = actions.judged().clone();
+                let (decision, details) = actions.check_hooked(call, verdict, judged, &model);
                 meta = details;
                 (decision, hook_revision)
             });
             let call = &*call;
             let (answered, report) = loop {
-                if cancel.stopped() {
+                if cancel.stopped() || hook_stopped {
                     break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                 }
                 // An answer grants this call even if the user has already cycled
                 // again. An automatic decision lasts only until dispatch.
-                let (decision, revision) = initial.take().unwrap_or_else(|| {
-                    let revision = actions.judged().mode_revision;
-                    (actions.check_for(call, &model), revision)
+                let (decision, revision) = initial.take().unwrap_or_else(|| match &verdict {
+                    // A hook's ask outlasts a mode change: the call is judged with it again.
+                    Some(asked @ Verdict::Ask(_)) => {
+                        let judged = actions.judged().clone();
+                        let revision = judged.mode_revision;
+                        let (decision, details) =
+                            actions.check_hooked(&mut call.clone(), asked, judged, &model);
+                        meta = details;
+                        (decision, revision)
+                    }
+                    _ => {
+                        let revision = actions.judged().mode_revision;
+                        (actions.check_for(call, &model), revision)
+                    }
                 });
                 let skill_body = actions.skill_body.take();
                 let dangerous_removal = std::mem::take(&mut actions.dangerous_removal);
                 let safety_check = std::mem::take(&mut actions.safety_check);
                 if revision != actions.judged().mode_revision
-                    && !matches!(verdict, Some(Verdict::Block(_) | Verdict::Ask(_)))
+                    && !matches!(verdict, Some(Verdict::Block(_)))
                 {
                     meta = Meta::Ordinary;
                     continue;
@@ -6180,6 +6252,55 @@ mod tests {
         )
         .unwrap();
         assert_eq!(turn.denials.len(), 1);
+        assert!(memory.commands.is_empty());
+    }
+
+    /// The hooks come before the decision: a deny rule the user adds while a hook runs refuses
+    /// the call, as it refuses a call that no hook matched.
+    #[test]
+    fn hook_rule_change_before_decision() {
+        use crate::domain::permission::Kind;
+        let launch = Launch {
+            allow: vec![Rule::parse("Bash(mkdir *)").unwrap()],
+            ..Launch::default()
+        };
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let shared = actions.judgement();
+        let mut replies = [
+            reply(
+                vec![Content::ToolUse(hook_command("mkdir marker"))],
+                "tool_use",
+            ),
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+        ]
+        .into_iter();
+        let mut reports = Vec::new();
+        run_with_hooks(
+            &mut actions,
+            &[],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, _| Answer::Unanswerable,
+            &mut |step, _| match step {
+                Step::Running(_) => panic!("the call runs"),
+                Step::Answered(_, _, report) => reports.push(report.clone()),
+                _ => {}
+            },
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+            &mut |_, _, _| {
+                let denied = Rule::parse("Bash(mkdir *)").unwrap();
+                judged(&shared)
+                    .policy
+                    .add(Kind::Deny, denied, Source::Session);
+                Some(hooks::ToolHooks {
+                    before: Some(Verdict::Pass),
+                    ..Default::default()
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(reports, [Report::Denied]);
         assert!(memory.commands.is_empty());
     }
 

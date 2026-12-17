@@ -27,6 +27,7 @@ use super::question::Dialog;
 use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
 use super::status::{self, Tab};
+use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, failure, selection};
@@ -39,11 +40,12 @@ use crate::application::chat::{
     replacement, BareLogout, Chat, Credential, Delta, LoginError, LogoutError, Outgoing, Source,
     USER_INTERRUPT,
 };
+use crate::application::hooks::Meta;
 use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
 use crate::application::tools::{
-    self, bash, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step,
+    self, bash, run_with_hooks, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step,
     TurnRequest, INTERRUPTED, REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
@@ -152,6 +154,8 @@ pub struct Conversation {
     /// The Actions Turns run, with what saves a prompt's lasting rule; none when the shell
     /// offers no tools.
     actions: Option<(SharedActions, SaveRule)>,
+    /// The tool hooks the Turns' calls run; none runs no hook.
+    pub(super) hooks: Option<ToolHooks>,
     mcp: McpTools,
     /// Connected servers as the read-only /mcp panel lists them.
     started_servers: Vec<mcp::StartedServer>,
@@ -922,7 +926,9 @@ impl Running {
                 report,
                 content,
                 failed,
-            } => self.answered(&id, &report, &content, failed, transcript, usage),
+                hook,
+            } => self.answered(&id, &report, (&content, hook), failed, transcript, usage),
+            Event::Notice(text) => transcript.push(Entry::Notice(text)),
             Event::Loaded(id, files) => {
                 if let Some(call) = self.select(&id, transcript) {
                     call.loaded.extend(files);
@@ -984,12 +990,14 @@ impl Running {
     /// once (fixtures/authorization/edit-write-remaining-120x40.json,
     /// write-over-and-edit-failures-120x40.json): its call, and what it changed, what the user
     /// rejected or that it could not change the file. A tool Ryuzi does not have leaves its error
-    /// under the rows before it, with no blank row between.
+    /// under the rows before it, with no blank row between. A call a PreToolUse hook blocked,
+    /// which `hook` tells, leaves the rows of a denied call and the hook's reason
+    /// (fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json, rows 8 to 11).
     fn answered(
         &mut self,
         id: &str,
         report: &Report,
-        content: &str,
+        (content, hook): (&str, bool),
         failed: bool,
         transcript: &mut Vec<Entry>,
         usage: &mut SessionUsage,
@@ -998,6 +1006,15 @@ impl Running {
             return;
         };
         call.failed = failed;
+        // A hook's block leaves the same rows under every tool, also one whose other refusals
+        // are drawn by its own rows or by none.
+        if hook && *report == Report::Denied {
+            let mut rows = call.not_run();
+            rows.extend(denied_rows(None, content));
+            transcript.push(Entry::Rows(rows));
+            self.call = None;
+            return;
+        }
         if call.tool == "AskUserQuestion" {
             super::question::error(report, content, transcript);
             self.call = None;
@@ -1182,11 +1199,7 @@ impl Running {
                     }
                     _ => call.not_run(),
                 };
-                rows.push(format!(
-                    "  ⎿ \u{a0}Not run · permission denied · rule from {}",
-                    rule_source(*source)
-                ));
-                rows.push(format!("     │ Reason: {content}"));
+                rows.extend(denied_rows(Some(*source), content));
                 transcript.push(Entry::Rows(rows));
                 self.call = None;
             }
@@ -2125,13 +2138,17 @@ enum Event {
     Plan(tools::plan::Approval, Sender<Answer>),
     /// The call with this ID is about to run.
     Running(String),
-    /// The result and report belong to the same tool-use block, even for a refusal.
+    /// The result and report belong to the same tool-use block, even for a refusal; `hook`
+    /// says that a PreToolUse hook blocked the call.
     Answered {
         id: String,
         report: Report,
         content: String,
         failed: bool,
+        hook: bool,
     },
+    /// What keeps a configured tool hook from running, told once.
+    Notice(String),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(String, Vec<String>),
     /// A TaskStop call ended a background command; the background commands still running.
@@ -3798,6 +3815,7 @@ impl Conversation {
             detailed: false,
             placeholder: None,
             actions: None,
+            hooks: None,
             mcp: McpTools::new(),
             started_servers: Vec::new(),
             mcp_startup: None,
@@ -3875,6 +3893,9 @@ impl Conversation {
 
     pub(super) fn set_session_id(&mut self, id: &str) {
         self.chat.set_session_id(id);
+        if let Some(hooks) = &mut self.hooks {
+            hooks.set_session(id);
+        }
     }
 
     pub(super) fn credential_mask(&self) -> &crate::application::chat::CredentialMask {
@@ -4068,6 +4089,23 @@ impl Conversation {
         }
         self.actions = Some((actions, save_rule));
         self
+    }
+
+    /// The tool hooks of the Turn about to start, with the Session's transcript and the effort
+    /// level in force for its Model.
+    fn turn_hooks(&self) -> Option<tool_hooks::Turn> {
+        let hooks = self.hooks.as_ref()?;
+        let transcript = self.journal.as_ref().and_then(|journal| {
+            journal
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .transcript_path()
+        });
+        let effort = self
+            .chat
+            .active()
+            .and_then(|model| self.effort.level(&model.provider, &model.id).ok().flatten());
+        Some(hooks.turn(transcript, effort))
     }
 
     /// Shows and changes the Actions' policy and working directories in the /permissions panel
@@ -5858,7 +5896,10 @@ impl Conversation {
             (Message::User(text), Some(attach)) => attach(text),
             _ => Mentioned::default(),
         };
-        let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
+        let actions = self
+            .actions
+            .as_ref()
+            .map(|(actions, _)| (actions.clone(), self.turn_hooks()));
         let submitted = self
             .chat
             .submit_message(submission.request.clone(), &mentioned);
@@ -5959,7 +6000,7 @@ impl Conversation {
         let Some(ended) = ended else {
             return false;
         };
-        let actions = Some(actions.clone());
+        let actions = Some((actions.clone(), self.turn_hooks()));
         self.panel = None;
         self.shells_changed(transcript);
         transcript.push(Entry::Row(format!("● {}", ended.summary)));
@@ -6240,7 +6281,7 @@ impl Conversation {
                     running.answered(
                         &call.id,
                         &Report::Rejected,
-                        REJECTED,
+                        (REJECTED, false),
                         true,
                         transcript,
                         &mut self.usage,
@@ -8159,7 +8200,11 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
                 rows.push(" (ctrl+o to expand description)".into());
             }
             rows.extend(["╌".repeat(width), " ToolSearch".into(), "╌".repeat(width)]);
-            rows.extend(ask_rule_rows(rule, *source));
+            // A question that offers no rule is a hook's ask: the rule that formed it is the
+            // hook's for this one call, and no rule the user could find and update.
+            if prompt.question.offer != Offer::Nothing {
+                rows.extend(ask_rule_rows(rule, *source));
+            }
             "Do you want to proceed?".to_owned()
         }
         "WebSearch" => {
@@ -8376,6 +8421,19 @@ fn rule_source(source: permission::Source) -> &'static str {
         permission::Source::Local => "project local settings",
         permission::Source::Session => "the Session",
     }
+}
+
+/// The rows under a call that a rule or a hook denied: 'Not run · permission denied', with the
+/// source of the rule when a rule denied it, and the reason its result `content` gives
+/// ([`tool_hooks::reason`]).
+fn denied_rows(source: Option<permission::Source>, content: &str) -> Vec<String> {
+    let mut row = "  ⎿ \u{a0}Not run · permission denied".to_owned();
+    if let Some(source) = source {
+        row.push_str(&format!(" · rule from {}", rule_source(source)));
+    }
+    let mut rows = vec![row];
+    rows.extend(tool_hooks::reason(content).map(|reason| format!("     │ Reason: {reason}")));
+    rows
 }
 
 fn ask_rule_rows(rule: &Rule, source: permission::Source) -> [String; 2] {
@@ -8709,14 +8767,14 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
 /// thread first records the prompt in `journal`, after the files its mentions `attached`, and
 /// sends nothing when it cannot, or when the Turn was withdrawn meanwhile. With the shell's `actions`, the thread runs the Turn's tool loop:
 /// it asks the shell about each call that needs approval and waits for the answer, and reports
-/// each call as it runs and ends. The Turn's messages go to `journal` as they come (ADR 0010,
-/// part 4).
+/// each call as it runs and ends, with the Turn's tool hooks around each call when it has any.
+/// The Turn's messages go to `journal` as they come (ADR 0010, part 4).
 fn start(
     outgoing: Outgoing,
     prompt: Draft,
     (recorded, mode): (Message, Mode),
     attached: Vec<Attachment>,
-    actions: Option<SharedActions>,
+    actions: Option<(SharedActions, Option<tool_hooks::Turn>)>,
     journal: Option<SharedRecorder>,
     now: Instant,
 ) -> Running {
@@ -8797,7 +8855,7 @@ fn start(
                     }
                     Ok(None)
                 }),
-            Some(actions) => {
+            Some((actions, hooks)) => {
                 let mut actions = actions
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -8808,8 +8866,8 @@ fn start(
                     control
                 };
                 let messages = outgoing.messages().to_vec();
-                let (asks, steps) = (send.clone(), send.clone());
-                let turn = run_turn(
+                let (asks, steps, notices) = (send.clone(), send.clone(), send.clone());
+                let turn = run_with_hooks(
                     &mut actions,
                     &messages,
                     &mut |request| match request {
@@ -8850,12 +8908,13 @@ fn start(
                             Err(_) => Answer::No,
                         }
                     },
-                    &mut |step| {
+                    &mut |step, meta| {
                         let _ = steps.send(match step {
                             Step::Running(id) => Event::Running(id.to_owned()),
                             Step::Answered(_, result, report) => {
                                 Event::Answered {
                                     id: result.tool_use_id.clone(),
+                                    hook: matches!(meta, Meta::Blocked),
                                     report: report.clone(),
                                     // MCP results are visible until the next reply.
                                     content: match report {
@@ -8889,6 +8948,14 @@ fn start(
                     },
                     &stop,
                     &mut record,
+                    &mut |call, mode, child| {
+                        let mut notice = |text| {
+                            let _ = notices.send(Event::Notice(text));
+                        };
+                        hooks
+                            .as_ref()?
+                            .before(call, mode, child, stop.hooks(), &mut notice)
+                    },
                 )
                 .map(Some);
                 #[cfg(test)]

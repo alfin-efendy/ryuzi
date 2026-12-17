@@ -40,6 +40,7 @@ mod hooks;
 mod model_picker;
 mod panel;
 mod project_mcp;
+mod shell_hooks;
 mod shortcuts;
 mod skill_panel;
 mod skill_tool;

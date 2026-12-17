@@ -1125,12 +1125,9 @@ fn hook_writer<'a>(
     move |progress| {
         let session = session.as_ref();
         let subtype = match progress {
-            Progress::InvalidMatcher(event, matcher) => {
-                return cli::report(format_args!(
-                    "A {event} hook was not run: Ryuzi cannot test its matcher \"{matcher}\" (it is not a string, or it uses look-around or a back-reference)."
-                ));
+            Progress::InvalidMatcher(..) | Progress::NoShell => {
+                return cli::report(progress.not_run().unwrap_or_default());
             }
-            Progress::NoShell => return cli::report("Hooks were not run: Git Bash was not found."),
             _ if output != cli::OutputFormat::StreamJson => return,
             Progress::Notice(message) => {
                 return system(

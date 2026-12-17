@@ -34,6 +34,7 @@ mod skill_panel;
 mod skills;
 mod status;
 mod terminal;
+mod tool_hooks;
 mod view;
 mod wrap;
 
@@ -51,8 +52,8 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::session::{self as sessions, Opened, Opener};
 use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, instructions, mcp, peers, plugins,
-    process, profile, settings, temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, hooks, instructions, mcp, peers,
+    plugins, process, profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
@@ -77,6 +78,7 @@ use menu::Menu;
 use skills::{Refusal as CommandRefusal, Skills, Update};
 pub use terminal::name_console;
 use terminal::{Console, Event};
+use tool_hooks::ToolHooks;
 use view::{DraftView, Entry, Frame};
 
 /// How the shell ends: its exit status, the lines printed below what it left on screen, and
@@ -813,6 +815,17 @@ fn session<P: Profile>(
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
+    // The tool hooks are read here, after the trust dialog's answer: the project's and the
+    // local settings' hooks belong to a trusted Workspace only (ADR 0052).
+    if let Some(data) = profile::data_dir() {
+        let commands = hooks::Commands::for_shell(&workspace, true, &loaded);
+        conversation.hooks = Some(ToolHooks::new(
+            commands,
+            data,
+            workspace.clone(),
+            &opened.id,
+        ));
+    }
     conversation.memory = memory::Memory::new(&workspace, sources);
     if let Some(provider) = conversation.transfer_target(&opened.reopened) {
         match ask(console, &Dialog::Transfer(provider))? {

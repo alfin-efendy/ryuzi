@@ -681,6 +681,11 @@ impl Policy {
         self.allow.push((rule, source));
     }
 
+    /// Adds an ask rule from `source`.
+    pub fn ask(&mut self, rule: Rule, source: Source) {
+        self.ask.push((rule, source));
+    }
+
     /// A hook's allow settles the ordinary question for one call. Ryuzi keeps
     /// three bounds. A working directory, the home folder and their ancestors
     /// cannot be removed, moved or overwritten as a whole. A protected name

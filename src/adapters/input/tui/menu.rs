@@ -370,7 +370,7 @@ fn first_row(text: &str, room: usize) -> (String, &str) {
 
 /// `text` in at most `room` cells, ending in '…' when it had to be cut: whole graphemes while
 /// one more and '…' fit.
-fn cut(text: &str, room: usize) -> String {
+pub(super) fn cut(text: &str, room: usize) -> String {
     if wrap::cells(text) <= room {
         return text.into();
     }
