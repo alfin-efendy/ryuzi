@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-R61 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: call Agent with isolation worktree and read the kept or removed worktree.
+R61 of the family spec holds in Ryuzi, as the ledger row describes the gap today. Demo path: call Agent with isolation worktree and read the kept or removed worktree.
 
 ## Why
 

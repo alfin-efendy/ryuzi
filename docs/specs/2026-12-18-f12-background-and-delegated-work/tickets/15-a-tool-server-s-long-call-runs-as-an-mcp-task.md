@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-R36 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: call a tool of a mock tool server that exceeds CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS and follow it with McpTaskCheck.
+R36 of the family spec holds in Ryuzi, as the ledger row describes the gap today. Demo path: call a tool of a mock tool server that exceeds CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS and follow it with McpTaskCheck.
 
 ## Why
 

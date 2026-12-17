@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-R73 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: call CronCreate, CronList and CronDelete.
+R73 of the family spec holds in Ryuzi, as the ledger row describes the gap today. Demo path: call CronCreate, CronList and CronDelete.
 
 ## Why
 

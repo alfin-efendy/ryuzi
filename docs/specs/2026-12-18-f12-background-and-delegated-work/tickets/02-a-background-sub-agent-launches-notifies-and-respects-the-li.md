@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-R3, R6, R23 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: launch an Agent call without run_in_background false in print mode and read the notification Turn that carries its result.
+R3, R6, R23 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: launch an Agent call that does not set run_in_background to false in print mode and read the notification Turn that carries its result.
 
 ## Why
 

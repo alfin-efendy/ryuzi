@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-R71 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: run /workflows while a workflow runs and after it ended.
+R71 of the family spec holds in Ryuzi, as the ledger row describes the gap today. Demo path: run /workflows while a workflow runs and after it ended.
 
 ## Why
 

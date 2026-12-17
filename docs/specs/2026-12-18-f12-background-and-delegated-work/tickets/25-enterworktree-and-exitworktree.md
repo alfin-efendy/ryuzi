@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-R58 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: call EnterWorktree, then ExitWorktree keeping and removing the worktree.
+R58 of the family spec holds in Ryuzi, as the ledger row describes the gap today. Demo path: call EnterWorktree, then ExitWorktree keeping and removing the worktree.
 
 ## Why
 

@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-R1 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: run a print-mode Turn on the mock Provider and read the Agent tool in the first request.
+R1 of the family spec holds in Ryuzi, as the ledger row describes the gap today. Demo path: run a print-mode Turn on the mock Provider and read the Agent tool in the first request.
 
 ## Why
 

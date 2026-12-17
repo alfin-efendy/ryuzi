@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-R65 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: set CLAUDE_CODE_COORDINATOR_MODE and read the tools and the system prompt of the main request.
+R65 of the family spec holds in Ryuzi, as the ledger row describes the gap today. Demo path: set CLAUDE_CODE_COORDINATOR_MODE and read the tools and the system prompt of the main request.
 
 ## Why
 

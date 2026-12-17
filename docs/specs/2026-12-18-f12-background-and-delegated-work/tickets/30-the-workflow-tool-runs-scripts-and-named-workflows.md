@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-R66 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: call Workflow with a named workflow and with a script, and resume an earlier run.
+R66 of the family spec holds in Ryuzi, as the ledger row describes the gap today. Demo path: call Workflow with a named workflow and with a script, and resume an earlier run.
 
 ## Why
 

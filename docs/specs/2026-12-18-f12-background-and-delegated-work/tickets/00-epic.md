@@ -4,7 +4,7 @@ type: epic
 title: "F12 background and delegated work"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:452428d5dace92d77b4abb54efc5c0736e960873373fc3b11d22ecb334e1fae2"
+approved_digest: "sha256:665aef104a31df035fde348916d65365b70d960710ad24727bf5628684156728"
 spec: docs/specs/2026-12-18-f12-background-and-delegated-work/spec.md
 spec_digest: "sha256:e697fd4e830973e3ef5ad040ebc730914ef7e4d2859fb656c74aca44b7e301b9"
 method: flow
@@ -31,7 +31,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 
 ## Binding constraints
 
-- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
+- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - One writer per Session: a detach succeeds only after the background service owns the Session, and a second writer is refused (product-parity, "Detached work: owner and observers").
