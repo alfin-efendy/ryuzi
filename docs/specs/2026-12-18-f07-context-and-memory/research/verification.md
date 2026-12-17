@@ -9,7 +9,7 @@ The second agent's check of [spec.md](../spec.md), its [ledger](../ledger.md) an
 - Every `fixtures/` proof was opened for the case its row claims.
 - The code was searched for each behaviour that an `unmeasured` or `measured` row says Ryuzi lacks.
 - The slash commands of the family were read for `isEnabled` (product-parity/D46).
-- The surface lists of the other drafts (branches `docs/rewrite-specs--08` to `--15`) were read, read-only, for the boundary items.
+- The surface lists of the other drafts (the draft branches named rewrite-specs--08 to --15) were read, read-only, for the boundary items.
 
 ## Rows checked
 
