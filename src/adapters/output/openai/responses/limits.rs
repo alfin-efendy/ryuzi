@@ -1,4 +1,5 @@
 //! Subscription windows have percentages and durations, unlike the API quota observer.
+use super::super::identity;
 use super::{Access, Answer, Response, Value};
 use crate::domain::turn::Limit;
 use time::OffsetDateTime;
@@ -39,16 +40,13 @@ fn timestamp(seconds: u64, now: u64) -> Option<u64> {
 impl Limits {
     pub(super) fn parse(response: &Response) -> Self {
         let id = response
-            .header("x-codex-active-limit")
+            .header(identity::ACTIVE_LIMIT)
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or(DEFAULT)
             .to_ascii_lowercase()
             .replace('_', "-");
-        let reached = match response
-            .header("x-codex-rate-limit-reached-type")
-            .map(str::trim)
-        {
+        let reached = match response.header(identity::REACHED_TYPE).map(str::trim) {
             Some("workspace_owner_credits_depleted") => {
                 Some("Your workspace is out of credits. Add credits to continue.")
             }
@@ -69,7 +67,7 @@ impl Limits {
         Self {
             reached,
             promotion: response
-                .header("x-codex-promo-message")
+                .header(identity::PROMO_MESSAGE)
                 .map(str::trim)
                 .filter(|text| !text.is_empty())
                 .map(str::to_owned),

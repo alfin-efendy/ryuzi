@@ -4,6 +4,7 @@
 //! User-Agent and sends only the headers the API defines (ADR 0017, ADR 0037).
 //! Registered Codex subscription requests use the Responses protocol in [`responses`].
 
+pub(super) mod identity;
 pub(super) mod responses;
 
 use std::cell::RefCell;
@@ -24,115 +25,19 @@ use crate::domain::session::Message;
 use crate::domain::turn::{
     reminder, Answer, Block, Event, Part, Reply, Timeline, TurnError, Usage,
 };
+#[cfg(test)]
 use crate::identity::USER_AGENT;
+#[cfg(test)]
+pub(super) use identity::codex_user_agent;
+use identity::DEFAULT_BASE_URL;
+#[cfg(test)]
+use identity::{codex_arch_name, codex_os_name, codex_version, os_version, valid_codex_version};
 
 /// The variable the base URL comes from, which a dropped connection's message names.
 const BASE_URL: &str = "OPENAI_BASE_URL";
-/// The base URL of the OpenAI API, which requests go to when `OPENAI_BASE_URL` is unset. As in
-/// OpenAI's own clients, a base URL includes the API's `/v1`.
-const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 
 /// The code OpenAI gives an unknown Model, and the kind of the answer that tells it.
 const MODEL_NOT_FOUND: &str = "model_not_found";
-
-pub(super) const CODEX_BASE: &str = "https://chatgpt.com/backend-api/codex";
-/// The Codex client identity the backend requires on subscription requests.
-pub(super) const CODEX_VERSION: &str = "0.177.4";
-
-fn valid_codex_version(value: &str) -> bool {
-    let parts: Vec<&str> = value.split('.').collect();
-    parts.len() == 3
-        && parts.iter().all(|part| {
-            !part.is_empty() && part.len() <= 9 && part.bytes().all(|byte| byte.is_ascii_digit())
-        })
-}
-
-/// The latest installed Codex client version the backend gates models on can
-/// be overridden with a safe dotted triple in `CODEX_CLIENT_VERSION`, as the
-/// reference clients allow; otherwise the pinned version is advertised.
-pub(super) fn codex_version() -> String {
-    std::env::var("CODEX_CLIENT_VERSION")
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| valid_codex_version(value))
-        .unwrap_or_else(|| CODEX_VERSION.to_owned())
-}
-
-fn codex_os_name(os: &str) -> &str {
-    match os {
-        "windows" => "Windows",
-        "macos" => "macOS",
-        "linux" => "Linux",
-        other => other,
-    }
-}
-
-fn codex_arch_name(arch: &str) -> &str {
-    match arch {
-        "x86_64" => "x64",
-        "aarch64" => "arm64",
-        "x86" => "x86",
-        other => other,
-    }
-}
-
-fn os_version() -> String {
-    #[cfg(windows)]
-    {
-        #[link(name = "ntdll")]
-        extern "system" {
-            fn RtlGetVersion(info: *mut [u32; 69]) -> i32;
-        }
-        // RTL_OSVERSIONINFOW has five DWORDs followed by 128 WCHARs.
-        let mut info = [0; 69];
-        info[0] = std::mem::size_of_val(&info) as u32;
-        if unsafe { RtlGetVersion(&mut info) } == 0 {
-            return format!("{}.{}.{}", info[1], info[2], info[3]);
-        }
-    }
-    #[cfg(unix)]
-    {
-        let mut info = std::mem::MaybeUninit::uninit();
-        // On macOS this is the kernel release. The macOS product version is unmeasured.
-        // uname initializes the structure and null terminates its release field.
-        if unsafe { libc::uname(info.as_mut_ptr()) } == 0 {
-            let info = unsafe { info.assume_init() };
-            return unsafe { std::ffi::CStr::from_ptr(info.release.as_ptr()) }
-                .to_string_lossy()
-                .into_owned();
-        }
-    }
-    "unknown".into()
-}
-
-fn terminal_agent(var: impl Fn(&str) -> Option<String>) -> String {
-    let value = |name| var(name).filter(|s| !s.is_empty());
-    let token = if let Some(program) = value("TERM_PROGRAM") {
-        match value("TERM_PROGRAM_VERSION") {
-            Some(version) => format!("{program}/{version}"),
-            None => program,
-        }
-    } else if value("WT_SESSION").is_some() {
-        "WindowsTerminal".into()
-    } else {
-        value("TERM").unwrap_or_else(|| "unknown".into())
-    };
-    token.replace(
-        |c: char| !c.is_ascii_alphanumeric() && !"-_./".contains(c),
-        "_",
-    )
-}
-
-pub(super) fn codex_user_agent() -> String {
-    let os = codex_os_name(std::env::consts::OS);
-    let arch = codex_arch_name(std::env::consts::ARCH);
-    let terminal = terminal_agent(|name| std::env::var(name).ok());
-    format!(
-        "codex_cli_rs/{} ({os} {}; {arch}) {terminal}",
-        codex_version(),
-        os_version()
-    )
-}
 
 /// The Chat Completions endpoint of one OpenAI-compatible server, or why this build cannot reach
 /// its base URL, with the environment's key, if any.
@@ -283,25 +188,24 @@ impl OpenAi {
             .as_ref()
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
         let body = request_body(request, follow_up, streaming, effort);
-        let authorization = format!("Bearer {api_key}");
-        let mut headers = vec![
-            ("Accept", "application/json"),
-            ("Content-Type", "application/json"),
-        ];
-        if let Some(session) = self.free_session.as_deref() {
-            headers.push(("User-Agent", super::opencode::FREE_USER_AGENT));
-            headers.push(("Authorization", authorization.as_str()));
-            headers.push(("x-opencode-client", "cli"));
-            headers.push(("x-opencode-session", session));
-            headers.push(("x-opencode-session-id", session));
-            headers.push(("x-session-affinity", session));
-            headers.push(("x-session-id", session));
-            headers.push(("x-opencode-project", "global"));
+        let authorization = identity::authorization(api_key);
+        let headers = if let Some(session) = self.free_session.as_deref() {
+            vec![
+                ("Accept", "application/json"),
+                ("Content-Type", "application/json"),
+                ("User-Agent", super::opencode::FREE_USER_AGENT),
+                ("Authorization", authorization.as_str()),
+                ("x-opencode-client", "cli"),
+                ("x-opencode-session", session),
+                ("x-opencode-session-id", session),
+                ("x-session-affinity", session),
+                ("x-session-id", session),
+                ("x-opencode-project", "global"),
+            ]
         } else {
-            headers.push(("User-Agent", USER_AGENT));
-            headers.push(("Authorization", authorization.as_str()));
-        }
-        let target = endpoint.target("/chat/completions");
+            identity::chat_headers(&authorization)
+        };
+        let target = endpoint.target(identity::CHAT_PATH);
         let sent = Instant::now();
         let mut connected = |stream: &TcpStream| {
             if let Ok(stream) = stream.try_clone() {

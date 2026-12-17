@@ -4,6 +4,7 @@
 use super::anthropic::identity as claude;
 use super::anthropic::identity::{CLAUDE_CLIENT, CLAUDE_MANUAL_REDIRECT, CLAUDE_SCOPES};
 use super::antigravity::identity as antigravity;
+use super::openai::identity::{self as openai, CODEX_CLIENT, CODEX_SCOPES};
 use super::{
     credentials::{Change, Protect, Protected},
     http::{self, Endpoint},
@@ -45,8 +46,6 @@ struct Registration<'a> {
 // in a Workspace, chooses a client, scope, or callback.
 /// How long logout waits for the revoke answer before deleting locally.
 const REVOKE_TIMEOUT: Duration = Duration::from_secs(5);
-const CODEX_CLIENT: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
-const CODEX_SCOPES: &str = "openid profile email offline_access";
 #[cfg(test)]
 use antigravity::{ANTIGRAVITY_CLIENT, ANTIGRAVITY_SECRET};
 
@@ -66,11 +65,11 @@ fn registration(provider: &str) -> Result<Registration<'_>, String> {
             CODEX_CLIENT,
             "",
             CODEX_SCOPES,
-            "https://auth.openai.com/oauth/authorize",
-            "https://auth.openai.com",
-            "/oauth/token",
-            1455,
-            "auth/callback",
+            openai::AUTHORIZE,
+            openai::ISSUER,
+            openai::TOKEN_PATH,
+            openai::PORT,
+            openai::CALLBACK,
         ),
         "antigravity" => (
             antigravity::ANTIGRAVITY_CLIENT,
@@ -112,6 +111,18 @@ pub(super) fn antigravity_test_grants(issuer: &str) {
     for grant in ["authorization_code", "refresh_token"] {
         let _ = cfg.exchange(&[("grant_type", grant)], None, None);
     }
+}
+
+#[cfg(test)]
+pub(super) fn codex_test_grants(issuer: &str) {
+    let cfg = Registration {
+        issuer,
+        ..registration("openai").unwrap()
+    };
+    for grant in ["authorization_code", "refresh_token"] {
+        let _ = cfg.exchange(&[("grant_type", grant)], None, None);
+    }
+    revoke_with(&cfg, &cfg.revoke_path().unwrap(), "sample", "refresh_token").unwrap();
 }
 
 fn field<'a>(data: &'a Value, name: &str) -> Result<&'a str, String> {
@@ -475,7 +486,7 @@ impl Registration<'_> {
     fn revoke_path(&self) -> Option<String> {
         match self.provider {
             "anthropic" => Some(claude::revoke_path(self.path)),
-            "openai" => Some("/oauth/revoke".to_owned()),
+            "openai" => Some(openai::REVOKE_PATH.to_owned()),
             _ => None,
         }
     }
@@ -502,21 +513,14 @@ impl Registration<'_> {
             ("application/x-www-form-urlencoded", loopback::form(fields))
         };
         let agent;
-        let mut headers = match self.provider {
+        let headers = match self.provider {
             "antigravity" => antigravity::token_headers(kind),
             "anthropic" => claude::token_headers(),
             _ => {
-                agent = super::openai::codex_user_agent();
-                vec![
-                    ("Accept", "application/json"),
-                    ("Content-Type", kind),
-                    ("User-Agent", agent.as_str()),
-                ]
+                agent = openai::codex_user_agent();
+                openai::token_headers(kind, &agent)
             }
         };
-        if self.provider == "openai" {
-            headers.push(("originator", "codex_cli_rs"));
-        }
         let resp = if self.provider == "openai" && refresh {
             http::post_with_timeout(
                 &endpoint,
@@ -813,7 +817,7 @@ fn revoke_with(cfg: &Registration, path: &str, token: &str, hint: &str) -> Resul
     let body = body.to_string();
     let issuer = cfg.issuer.to_owned();
     let path = path.to_owned();
-    let codex_agent = (cfg.provider == "openai").then(super::openai::codex_user_agent);
+    let codex_agent = (cfg.provider == "openai").then(openai::codex_user_agent);
     let stop = Interrupt::default();
     let worker = stop.clone();
     let (send, receive) = std::sync::mpsc::channel();
@@ -821,12 +825,7 @@ fn revoke_with(cfg: &Registration, path: &str, token: &str, hint: &str) -> Resul
         .spawn(move || {
             let status = Endpoint::parse(&issuer).and_then(|endpoint| {
                 let headers = if let Some(agent) = codex_agent.as_deref() {
-                    vec![
-                        ("Accept", "application/json"),
-                        ("Content-Type", "application/json"),
-                        ("User-Agent", agent),
-                        ("originator", "codex_cli_rs"),
-                    ]
+                    openai::revoke_headers(agent)
                 } else {
                     claude::token_headers()
                 };
@@ -1006,11 +1005,7 @@ fn authorize(
             // Asks Anthropic to show the code on its page, for manual entry.
             authorize.push(claude::CLAUDE_CODE);
         } else {
-            authorize.extend([
-                ("id_token_add_organizations", "true"),
-                ("codex_cli_simplified_flow", "true"),
-                ("originator", "codex_cli_rs"),
-            ]);
+            authorize.extend(openai::AUTHORIZE_PARAMS);
         }
         let query = loopback::form(&authorize).replace('+', "%20");
         format!("{}?{query}", cfg.authorize)

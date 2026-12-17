@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use super::anthropic::identity as claude;
 use super::credentials::{Protect, Protected};
 use super::http::{self, Endpoint, Response};
+use super::openai::identity as openai;
 use super::sse::read_events;
 use crate::application::chat::{Credential, CredentialStore};
 use crate::application::retry::Interrupt;
@@ -516,7 +517,7 @@ impl Provider {
     fn base(self) -> (&'static str, &'static str) {
         match self {
             Self::Anthropic => ("ANTHROPIC_BASE_URL", claude::DEFAULT_BASE_URL),
-            Self::OpenAi => ("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+            Self::OpenAi => ("OPENAI_BASE_URL", openai::DEFAULT_BASE_URL),
             Self::Zen => ("", "https://opencode.ai/zen/v1"),
             Self::Antigravity => ("", super::antigravity::identity::BASE_URL),
         }
@@ -659,7 +660,7 @@ fn dispatch(
     let mut client = if credential.is_plan() {
         let base = match provider {
             Provider::Anthropic => claude::DEFAULT_BASE_URL,
-            Provider::OpenAi => super::openai::CODEX_BASE,
+            Provider::OpenAi => openai::CODEX_BASE,
             Provider::Zen => return Err("OpenCode Free uses public access.".into()),
             Provider::Antigravity => unreachable!("handled above"),
         };
@@ -728,13 +729,27 @@ fn antigravity_catalog(
     }
 }
 
+#[cfg(test)]
+pub(super) fn openai_test_catalog(base: &str, key: &Credential) {
+    let endpoint = Endpoint::parse(base).unwrap();
+    let api = Client::new(Provider::OpenAi, &endpoint, key).unwrap();
+    let plan = Client::plan(Provider::OpenAi, &endpoint, key).unwrap();
+    let _ = api.model_page(Provider::OpenAi.models_path());
+    for client in [&api, &plan] {
+        for format in [Format::Chat, Format::Responses] {
+            let _ = client.test_model("model", format);
+        }
+    }
+    let _ = responses_catalog(&plan, Operation::Test("model"), &mut BTreeMap::new());
+}
+
 fn responses_catalog(
     client: &Client<'_>,
     operation: Operation<'_>,
     effort: &mut BTreeMap<String, Levels>,
 ) -> Result<String, String> {
     let endpoint = client.endpoint;
-    let owned = format!("/models?client_version={}", super::openai::codex_version());
+    let owned = openai::models_path();
     let path = if client.plan {
         owned.as_str()
     } else {
@@ -755,7 +770,7 @@ fn responses_catalog(
         let body = json!({"model":id,"input":[{"role":"user","content":PROMPT}],"instructions":"Answer briefly.","store":false,"stream":true});
         let reply = response(http::discovery(
             endpoint,
-            "/responses",
+            openai::RESPONSES_PATH,
             &client.headers(true),
             Some(body.to_string().as_bytes()),
             Some(&client.interrupt),
@@ -904,8 +919,7 @@ struct Client<'a> {
     auth: String,
     plan: bool,
     account: Option<String>,
-    codex_version: String,
-    codex_user_agent: String,
+    codex: openai::CodexClient,
     interrupt: Interrupt,
 }
 
@@ -930,8 +944,7 @@ impl<'a> Client<'a> {
             auth,
             plan: false,
             account: None,
-            codex_version: super::openai::codex_version(),
-            codex_user_agent: super::openai::codex_user_agent(),
+            codex: openai::CodexClient::new(),
             interrupt: Interrupt::default(),
         })
     }
@@ -957,25 +970,25 @@ impl<'a> Client<'a> {
         if self.provider == Provider::Anthropic {
             return claude::catalog_headers(&self.auth, self.plan, stream);
         }
+        if self.provider == Provider::OpenAi {
+            return openai::catalog_headers(
+                &self.auth,
+                stream,
+                self.plan.then_some(&self.codex),
+                self.account.as_deref(),
+            );
+        }
         let accept = if stream {
             "text/event-stream"
         } else {
             "application/json"
         };
-        let mut headers = vec![("Accept", accept), ("Content-Type", "application/json")];
-        headers.push(("Authorization", &self.auth));
-        if self.plan && self.provider == Provider::OpenAi {
-            headers.push(("User-Agent", self.codex_user_agent.as_str()));
-            headers.push(("originator", "codex_cli_rs"));
-            headers.push(("version", self.codex_version.as_str()));
-            headers.push(("OpenAI-Beta", "responses_websockets=2026-02-06"));
-            if let Some(account) = self.account.as_deref() {
-                headers.push(("chatgpt-account-id", account));
-            }
-        } else {
-            headers.push(("User-Agent", USER_AGENT));
-        }
-        headers
+        vec![
+            ("Accept", accept),
+            ("Content-Type", "application/json"),
+            ("Authorization", &self.auth),
+            ("User-Agent", USER_AGENT),
+        ]
     }
 
     fn run(&self, operation: Operation<'_>) -> Result<String, String> {
