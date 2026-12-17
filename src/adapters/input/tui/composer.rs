@@ -1207,7 +1207,9 @@ impl Composer {
             if text.is_empty() {
                 return Vec::new();
             }
-            let prompt = self.draft.snapshot(true, true);
+            // A leading line break survives in the request, but not in the
+            // transcript (keys-before-question-120x40.json, text).
+            let prompt = self.draft.snapshot(!typed.starts_with('\n'), true);
             self.draft.clear();
             return vec![Effect::History(prompt.clone()), Effect::Submit(prompt)];
         };

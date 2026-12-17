@@ -2890,28 +2890,35 @@ impl Shell<'_> {
         }
         let mut group = self.conversation.group(Instant::now(), width);
         let mut placeholder = self.conversation.placeholder();
+        let mut queued = false;
         for effect in &self.queue {
-            if let Effect::Submit(line) = effect {
-                if self.conversation.mcp_startup.is_none() {
-                    placeholder = Some("Press up to edit queued messages");
-                }
-                let rows = group.get_or_insert_default();
-                if !rows.is_empty() {
-                    rows.push(String::new());
-                }
-                rows.extend(
-                    Entry::Submitted {
-                        line: line.echo(),
-                        result: Vec::new(),
-                    }
-                    .rows(width),
-                );
+            let line = match effect {
+                Effect::Submit(line) => line.echo(),
+                // Show the queued menu command without exposing login arguments
+                // or treating it as a prompt for the model.
+                Effect::Login { line, .. } if line == "/login" => line.clone(),
+                _ => continue,
+            };
+            queued = true;
+            let rows = group.get_or_insert_default();
+            if !rows.is_empty() {
+                rows.push(String::new());
             }
+            rows.extend(
+                Entry::Submitted {
+                    line,
+                    result: Vec::new(),
+                }
+                .rows(width),
+            );
         }
-        if panel.is_none() && self.has_prompts() && self.conversation.mcp_startup.is_none() {
-            group
-                .get_or_insert_default()
-                .push("  ⎿  Queued · ctrl+x ctrl+s to send now".into());
+        if queued && self.conversation.mcp_startup.is_none() {
+            placeholder = Some("Press up to edit queued messages");
+            if panel.is_none() {
+                group
+                    .get_or_insert_default()
+                    .push("  ⎿  Queued · ctrl+x ctrl+s to send now".into());
+            }
         }
         let shown = Shown {
             size: (width, height),

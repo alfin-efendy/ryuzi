@@ -26,6 +26,8 @@ use crate::domain::session::{Login, Message};
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
 mod argument_rows;
+#[cfg(windows)]
+mod authorization;
 mod background_footer;
 mod combo_carry;
 #[path = "tests/connect.rs"]

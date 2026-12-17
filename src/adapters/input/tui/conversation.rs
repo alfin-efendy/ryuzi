@@ -2287,9 +2287,7 @@ impl Prompt {
         };
         let mut choices = vec!["Yes".to_owned()];
         if let Some(mut label) = second {
-            if self.file_shortcut()
-                || self.call.name == "NotebookEdit" && self.question.offer == Offer::AcceptEdits
-            {
+            if self.file_shortcut() {
                 label.push_str(" (shift+tab)");
             }
             choices.push(label);
@@ -2304,6 +2302,9 @@ impl Prompt {
     }
 
     fn file_shortcut(&self) -> bool {
+        if self.call.name == "NotebookEdit" {
+            return self.question.offer == Offer::AcceptEdits;
+        }
         matches!(self.call.name.as_str(), "Write" | "Edit")
             && matches!(
                 self.question.offer,
@@ -4786,7 +4787,11 @@ impl Conversation {
                     Key::Up => prompt.focus_on((prompt.focus + count - 1) % count),
                     Key::Down if prompt.focus + 1 == count => prompt.past += 1,
                     Key::Down => prompt.focus_on(prompt.focus + 1),
-                    Key::BackTab if prompt.file_shortcut() => self.answer(1),
+                    Key::BackTab
+                        if prompt.file_shortcut() && prompt.amend.iter().all(Option::is_none) =>
+                    {
+                        self.answer(1)
+                    }
                     Key::Tab => {
                         if let Some(slot) = slot {
                             prompt.amend[slot] = Some(Amend::default());

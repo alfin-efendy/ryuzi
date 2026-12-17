@@ -140,12 +140,23 @@ pub struct Reply {
 }
 
 impl Reply {
+    /// In max-tokens-tool-120x40.json the single Write block closed before
+    /// the output limit. Its result, not a blank-reply follow-up, comes next.
+    pub fn complete_write_at_limit(&self) -> bool {
+        self.stop_reason.as_deref() == Some("max_tokens")
+            && matches!(self.content.as_slice(), [Content::ToolUse(call)]
+                if call.name == "Write"
+                    && !call.id.is_empty()
+                    && call.file_path().is_some_and(|path| !path.is_empty())
+                    && call.text("content").is_some())
+    }
+
     /// The text that follows up this reply in the same Turn, if it needs one: a first reply that
     /// stopped at the end of its turn, at a stop sequence or at the output limit with no text
     /// block holding more than whitespace (no block, blank text or thinking only). Only one
     /// follow-up is sent per Turn.
     pub fn follow_up(&self) -> Option<&'static str> {
-        if self.requests > 1 || !is_blank(&self.text) {
+        if self.requests > 1 || !is_blank(&self.text) || self.complete_write_at_limit() {
             return None;
         }
         match self.stop_reason.as_deref()? {
