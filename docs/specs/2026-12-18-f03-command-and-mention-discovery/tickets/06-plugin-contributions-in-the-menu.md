@@ -23,7 +23,7 @@ A plugin installed from a marketplace lists its commands and skills as `(<plugin
 
 ## Why
 
-Row R15 is partial: only a plugin given by directory is tested. Spec: f03-command-and-mention-discovery R15.
+Row R15 is partial: only a plugin given by directory is tested. Spec: f03-command-and-mention-discovery R15; the disabled-plugin criterion (AC2) comes from R11.
 
 ## Interfaces
 

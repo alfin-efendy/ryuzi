@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F03 Command and mention discovery into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:b187b8d3b3d9a3ab53b6436f3c8f847f62dad73246ec2c41d6a90fefa33d73ce"
+approved_digest: "sha256:7bdec7c3f0f5c4728baf3d461ca90b458aebfe8e16fc091e07dfeff1203b2ffc"
 spec: docs/specs/2026-12-18-f03-command-and-mention-discovery/spec.md
 spec_digest: "sha256:3edef8ee76502c0fb5abe42e50845fbed18a804f55d031ad66a090fa9547e499"
 method: flow
@@ -31,7 +31,7 @@ The open work of the family, cut from its approved spec. Spec: f03-command-and-m
 
 ## Binding constraints
 
-- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
+- The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The recorded menu in the default mode holds 79 entries at 120x40: 58 built-in commands, then 21 prompt commands (`fixtures/discovery/slash-menu-120x40.json`).
