@@ -1,11 +1,11 @@
 ---
 title: "F15 Distribution and support: install, update and channels, the diagnosis command, import and purge, and platform certification"
 spec_id: f15-distribution-and-support
-status: draft
+status: approved
 size: standard
 created: 2026-12-18
-approved: ""
-approved_digest: ""
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:eade8050c5ad111d0f9c258baccf0fb192d35eabd91b460629d9807e4fba209c"
 language: id
 published: []
 tickets: ""
@@ -17,7 +17,7 @@ tracker_epic: ""
 
 ## Summary
 
-This family spec lists every capability of Claude Code 2.1.337 (the reference) that the root spec `product-parity` places in F15: installing the executable, updating it and its release channels, the version limits an organization sets, the diagnosis command and its report, the release notes, importing configuration and purging a project's data, the vendor's feedback commands, and the certification of each platform. Each capability is one requirement row with its reference evidence and its scope. The state of each row and its proof live in [ledger.md](ledger.md), and every reference item of the family is listed with its owning row in [research/surface.md](research/surface.md). Agents are the main readers.
+This family spec lists every capability of Claude Code 2.1.337 (the reference) that the root spec `product-parity` places in F15: installing the executable, updating it and its release channels, the version limits an organization sets, the diagnosis command and its report, the release notes, importing configuration and purging a project's data, and the certification of each platform. Each capability is one requirement row with its reference evidence and its scope. The state of each row and its proof live in [ledger.md](ledger.md), and every reference item of the family is listed with its owning row in [research/surface.md](research/surface.md). Agents are the main readers.
 
 ## Intent and success
 
@@ -44,14 +44,14 @@ Most of this family's reference surface is out of the first release by the owner
 | Id | Capability | Reference evidence | Scope |
 |---|---|---|---|
 | **R1** | `doctor` prints a health report headed by the product's name, reading the settings files of the current directory without a trust prompt, and sends no Model request. | chunk-sk23fbq3.js: "Reads settings files in the current directory without a trust prompt."; chunk-4kzdaxvx.js: "c=["Claude Code doctor","""; product-parity/D11 | in |
-| **R2** | The report lists each invalid settings file with its errors under `Invalid settings`, each warning with its `Fix:` line, and ends with `No installation issues found.` when there is no warning. | chunk-4kzdaxvx.js: "yellow(iy("Invalid settings",""))"; chunk-4kzdaxvx.js: "UM("No installation issues found.",""))" | in |
+| **R2** | The report lists each invalid settings entry under `Invalid settings`, as its file and path, its error and a `Suggested fix:` line where there is one; it lists each warning with its `Fix:` line under the count of warnings, and ends with `No installation issues found.` when there is no warning. A settings error is not a warning. | chunk-4kzdaxvx.js: "yellow(iy("Invalid settings",""))"; chunk-4kzdaxvx.js: "UM("No installation issues found.",""))" | in |
 | **R3** | The report lists the permission rules that may not work as written. | chunk-4kzdaxvx.js: "yellow(iy("Permission rules that may not work as written",""))" | in |
 | **R4** | The report names each environment variable whose value is invalid or over its limit, with the reason. | chunk-4kzdaxvx.js: "yellow(iy("Environment variables",""))" | in |
 | **R5** | The report holds no credential, secret, prompt or conversation: a sensitive variable is reported only as set or not set. | chunk-4kzdaxvx.js: "NODE_EXTRA_CA_CERTS: ${C.extra_ca_certs?"set":"not set"}"; product-parity/D11 | in |
-| **R6** | The report names the running version, the platform and whether the search tool works. | chunk-4kzdaxvx.js: "Running: ${a.installationType} (${a.version})"; chunk-4kzdaxvx.js: "Search: ${a.ripgrepStatus.working?"OK":"Not working"}" | in |
+| **R6** | The report names the running version, the commit the build was made from, the platform and whether the search tool works. | chunk-4kzdaxvx.js: "Running: ${a.installationType} (${a.version})"; chunk-4kzdaxvx.js: "Search: ${a.ripgrepStatus.working?"OK":"Not working"}" | in |
 | **R7** | The report's installation facts and checks: the install path, the invoked binary, the configured install method, the package manager, the auto-update state and channel, the last update attempt, several installations found, and the installation warnings that `DISABLE_INSTALLATION_CHECKS` turns off; they report on an installer and an updater that the first release does not have (product-parity/D13, product-parity/D14). | chunk-4kzdaxvx.js: "Config install method: ${p(a.configInstallMethod)}"; chunk-25gsfr1p.js: "if(Ie(process.env.DISABLE_INSTALLATION_CHECKS))return[]" | deferred: after the first release |
 | **R8** | The report's connectivity check: a request to the sign-in host and the API host, with the HTTP status and the time of each answer; the small diagnosis form of the first release sends no request (product-parity/D11). | chunk-4kzdaxvx.js: "answered HTTP ${n.status} in ${n.elapsedMs} ms" | deferred: after the first release |
-| **R9** | The report's lines on remote managed settings, which Ryuzi never requests. | chunk-4kzdaxvx.js: "Managed settings (remote): ${p(NCo(h))}" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0016) |
+| **R9** | The report's lines on remote managed settings, fetched and cached, which Ryuzi never requests. | chunk-4kzdaxvx.js: "Managed settings (remote): ${p(NCo(h))}" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0016) |
 | **R10** | The report's lines on the organization's policy, the API provider the organization chose, and Remote Control; they wait for Ryuzi's own server (product-parity/D5, product-parity/D10). | chunk-4kzdaxvx.js: "Organization policy: ${p(Vps(Kps()))}"; chunk-4kzdaxvx.js: "API provider: ${VSt(m)} (chosen by your organization)" | deferred: server and web-app phase |
 | **R11** | `/doctor` (alias `/checkup`) asks the Model to health-check the setup and fix its issues, `doctor` ends with a line pointing to it, and `DISABLE_DOCTOR_COMMAND` removes both; the first release has the small diagnosis form only (product-parity/D11). | chunk-q28p4etq.js: "Health-check your setup and fix issues: installation, unused extensions"; chunk-4kzdaxvx.js: "For a full setup checkup that can also fix issues, run /doctor" | deferred: after the first release |
 | **R12** | `/heapdump` writes a dump of the process's memory to the Desktop folder; it is outside the small diagnosis form (product-parity/D11). | chunk-apeq4vjx.js: "type:"local",name:"heapdump",description:"Dump the JS heap to the Desktop;" | deferred: after the first release |
@@ -59,32 +59,33 @@ Most of this family's reference surface is out of the first release by the owner
 | **R14** | `install [target]`, `install --force` and `/install` install the native build of a channel or version, with its launcher and shell integration, and report success; the first release has no installer (product-parity/D13). | chunk-ke89sfnf.js: "children:"Claude Code successfully installed!""; chunk-ke89sfnf.js: "type:"local-jsx",name:"install",description:"Install Claude Code native build"" | deferred: after the first release |
 | **R15** | `update` (alias `upgrade`) checks for a newer version and installs it, through the package manager where one installed it, refusing under `DISABLE_UPDATES`, capped by a version policy, from the configured download mirror, with its messages for a running executable and a concurrent update; the first release has no updater (product-parity/D14). | chunk-sk23fbq3.js: "s.command("update").alias("upgrade").description("Check for updates and install if available;"; chunk-4mkdnxwh.js: "Updates are disabled by your administrator. Contact your IT team to get the latest version." | deferred: after the first release |
 | **R16** | The background auto-updater, its release channel and minimum version, and the variables that turn it off; the first release has no automatic updater (product-parity/D14). | chunk-w5hzhzjk.js: "autoUpdatesChannel:()=>B(["latest","stable","rc"]).optional().describe("Release channel for auto-updates" | deferred: after the first release |
-| **R17** | `requiredMinimumVersion` and `requiredMaximumVersion`, read from managed settings only, stop the start of a version outside the range with the recorded message. | chunk-w5hzhzjk.js: "requiredMinimumVersion:()=>n().optional().describe("Minimum Claude Code version required to start."; chunk-0ky9nj1r.js: "Your organization requires version ${n} or older." | in |
-| **R18** | `/restart` restarts the program on a newly installed version and keeps the Session; the reference offers it on macOS and Linux only (product-parity/D16). | chunk-apeq4vjx.js: "type:"local",name:"restart",aliases:["update"]" | deferred: further platforms phase |
+| **R17** | `requiredMinimumVersion` and `requiredMaximumVersion`, read from managed settings only, stop the start of a version outside the range with the recorded message; the `update`, `install` and `doctor` subcommands still run, and a limit that is not a valid version is ignored. | chunk-w5hzhzjk.js: "requiredMinimumVersion:()=>n().optional().describe("Minimum Claude Code version required to start."; chunk-0ky9nj1r.js: "Your organization requires version ${n} or older." | in |
+| **R18** | `/restart` restarts the program on a newly installed version and keeps the Session; the reference enables it only on macOS and Linux and only when the vendor's flag service turns it on. | chunk-apeq4vjx.js: "type:"local",name:"restart",aliases:["update"]"; chunk-apeq4vjx.js: "var T_e="tengu_fancy_wand"" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D46) |
 | **R19** | `/release-notes` shows the release notes of the product's versions. | chunk-apeq4vjx.js: "description:"View release notes",name:"release-notes",type:"local-jsx"" | in |
-| **R20** | `import [source]`, its `--dry-run` and `--yes` options and `/import` import the configuration of another coding agent after a preview (product-parity/D15). | chunk-sk23fbq3.js: "s.command("import").argument("[source]","Which agent to import from (codex, gemini, cursor)")" | deferred: after the first release |
+| **R20** | `import [source]` with its `--dry-run` and `--yes` options: where the import is not turned on, it prints that the import is not yet available in this build (product-parity/D15). | chunk-sk23fbq3.js: "s.command("import").argument("[source]","Which agent to import from (codex, gemini, cursor)")"; chunk-apeq4vjx.js: "is not yet available in this build. Run" | deferred: after the first release |
 | **R21** | `purge [path]` and its old name `project purge` delete a project's data from this computer, with a dry run, a confirmation, a per-item question and every project at once (product-parity/D15). | chunk-sk23fbq3.js: "o.command("purge [path]",{hidden:g})"; chunk-sk23fbq3.js: ".option("--dry-run","List what would be deleted without deleting anything")" | deferred: after the first release |
-| **R22** | `/feedback` and `/bug` send feedback or a bug report with the Session to the vendor, and their switches. | chunk-apeq4vjx.js: "type:"local-jsx",name:"feedback",description:"Send feedback to Anthropic or report a bug"" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0038) |
 | **R23** | Every interactive behaviour of the families measured on conhost is measured again in Windows Terminal itself, and matches the reference there. | chunk-8ztk2q1k.js: "!!r.WT_SESSION"; product-parity/D12 | in |
 | **R24** | The entry, credential, process and packaging checks repeated per further platform (Linux, then macOS), each with its own native build (product-parity/D16). | chunk-48dbct1s.js: ""linux-x64","linux-arm64","linux-x64-musl"" | deferred: further platforms phase |
 | **R25** | Internal switches of the installer, the updater and the release notes that change no behaviour a user or a script can observe: lockless updates, version locking by process id, the test deadline of a download and a development changelog address. | chunk-gw03y702.js: "ENABLE_LOCKLESS_UPDATES:()=>" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
+| **R26** | `/import` and the import of another coding agent's configuration after a preview, which only the vendor's flag service turns on. | chunk-apeq4vjx.js: "function cRt(){return S("tengu_import",!1)}"; chunk-apeq4vjx.js: "[--dry-run]",isEnabled:cRt,get isHidden(){return!cRt()}" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D46) |
 
 Acceptance examples:
 
 - R1: Given a fresh profile and an untrusted workspace with a project settings file, when `ryuzi doctor` runs in a pipe, then it prints the report, reads the project settings file without a trust prompt, exits, and no request reaches a Provider.
-- R2: Given a user settings file that is not valid JSON, when `ryuzi doctor` runs, then the report lists the file under `Invalid settings` with its error, and does not end with `No installation issues found.`
+- R2: Given a user settings file that is not valid JSON and no warning, when `ryuzi doctor` runs, then the report lists the file under `Invalid settings` with its error, and still ends with `No installation issues found.`, because a settings error is not a warning.
 - R5: Given a user settings file that holds a synthetic secret and a Provider key in the environment, when `ryuzi doctor` runs, then neither the secret nor the key appears in stdout or stderr.
 - R13: Given a clean Windows account with no other assistant installed and an empty profile, when the executable fetched by hand runs `--help`, `--version` and `doctor`, then each answers and exits without a network request.
-- R17: Given managed settings with `requiredMinimumVersion` above the running version, when Ryuzi starts, then it stops with the recorded message, under Ryuzi's name, and starts no Session.
+- R17: Given managed settings with `requiredMinimumVersion` above the running version, when Ryuzi starts, then it stops with the recorded message, under Ryuzi's name, and starts no Session; `ryuzi doctor` still prints its report.
 - R23: Given the Windows Terminal certification harness, when the AS2 cases of a family run in Windows Terminal, then each cell result matches the reference's in Windows Terminal, or the difference is an accepted identity difference.
 
 Notes on the rows:
 
 - The `doctor` report's lines on Providers and sign-ins are F04's subject; R1 to R6 own the report's shape, its sections and what it must not print. The validity of a settings file is F09's (settings errors); R2 owns only how the report lists it.
-- The record shapes that this family's behaviour writes are F01's. The control subtype `submit_feedback` is F11's. The alias `/update` of `/restart` and the alias `/share` of `/bug` are F03 items (f03 D3); `/checkup` of `/doctor` is listed here, because F03 leaves the aliases of bundled prompt commands to their families.
+- The record shapes that this family's behaviour writes are F01's. The control subtype `submit_feedback` is F11's. The alias `/update` of `/restart` is an F03 item (f03 D3); `/checkup` of `/doctor` is listed here, because F03 leaves the aliases of bundled prompt commands to their families.
 - `/upgrade` is F04's (the vendor's plans); the `sandbox` subcommands, `install` and `uninstall` among them, are F08's; plugin `install`, `uninstall` and `update` are F10's; `import-conversations` is F06's.
 - Help and version are F01's. R13 owns the clean install around them.
-- R22's commands stay listed in the menu, and each answers that it is not available in Ryuzi (ADR 0038); the listing and that answer are F03's rows.
+- `/feedback`, `/bug`, `CLAUDE_CODE_SEND_FEEDBACK`, `DISABLE_BUG_COMMAND` and `DISABLE_FEEDBACK_COMMAND` send to the vendor's services and are F14's (the run's ownership ruling of 2026-12-18); the diagnosis command stays F15's. Their former row is removed, and its number is not reused.
+- `/restart` (R18) and `/import` (R26) are enabled only by the vendor's flag service (`tengu_fancy_wand`, `tengu_import`), so they are withdrawn under product-parity/D46. The `import` subcommand's answer without the flag is what a user reaches, and R20 keeps it.
 
 ## Current state
 
@@ -92,8 +93,8 @@ The survey of 2026-12-17 traced 95 capabilities over F01 and F15 (notes in the r
 
 - `ryuzi doctor` prints a short fixed report of Ryuzi's own design (`src/adapters/input/cli/doctor.rs`): the settings files, each Provider's sign-in, the terminal and a problem count, with no path and no request, exit 1 when a problem is found. It skips the project settings of an untrusted workspace, where the reference reads them without a trust prompt. `tests/cli_doctor.rs` pins it.
 - `ryuzi install`, `ryuzi update` and `ryuzi upgrade` refuse with one line that says the executable is fetched and replaced by hand, exit 1 (`src/main.rs`, `tests/cli_root.rs`). No ADR records these lines; they follow the rulings product-parity/D13 and product-parity/D14.
-- `/release-notes`, `/heapdump`, `/bug` and `/feedback` are in Ryuzi's command list (`src/domain/command.rs`); `/feedback` answers as a hosted-service command (ADR 0038). None of their panels exists.
-- Ryuzi has no import, no purge, no `/doctor` prompt, no version limits from managed settings and no `/restart`.
+- `/release-notes` and `/heapdump` are in Ryuzi's command list (`src/domain/command.rs`), and neither has its panel or its effect.
+- Ryuzi has no import, no purge, no `/doctor` prompt and no `/restart`. It accepts `requiredMinimumVersion` and `requiredMaximumVersion` as known setting keys (`src/adapters/output/settings.rs`) without acting on them.
 - No fixture or evidence folder records an F15 behaviour of the reference. The AS2 comparisons of every family run on conhost until the Windows Terminal certification (ADR 0001, product-parity/D33).
 - The register part of this family, [research/register.md](research/register.md), holds no characterization entry. The old interaction contract has no F15 part.
 
@@ -101,7 +102,7 @@ The survey of 2026-12-17 traced 95 capabilities over F01 and F15 (notes in the r
 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is `D:\Documents\repo\reference\claude-code-2.1.337\`. Its binary is never run to write this spec.
-- The verification sample of this family covers all rows, because the family has fewer than 20 (product-parity Constraints).
+- The verification sample of this family covers every requirement row (research/verification.md).
 - Ryuzi's names replace the reference's where it names itself, its profile or its files (ADR 0001, ADR 0004). `DISABLE_AUTOUPDATER` is a generic name that ADR 0004 keeps unchanged.
 - The first-release scope: install by hand (product-parity/D13), replacement by hand with no automatic updater (product-parity/D14), a diagnosis command in a small form that discloses no data (product-parity/D11), import, purge and uninstall after the first release (product-parity/D15), the Windows Terminal certification whole (product-parity/D12), and further platforms after it (product-parity/D16).
 
@@ -117,7 +118,7 @@ The survey of 2026-12-17 traced 95 capabilities over F01 and F15 (notes in the r
 
 - F15 lists no root option: none of the reference's root options has install, update, diagnosis or purge as its effect. Its options are those of its subcommands, written `<subcommand path> <flag>` (product-parity/D45).
 - F15's subcommands are `doctor`, `install`, `update`, `import`, `purge`, `project` and `project purge`. The `sandbox` subcommands are F08's, the plugin subcommands F10's, `import-conversations` F06's.
-- The setting keys and environment variables of this family are those whose behaviour is installing, updating, the release channel, the version limits, the diagnosis command and the feedback commands (D6). `requiredMinimumVersion` and `requiredMaximumVersion` are F15's although only managed settings set them, because their effect is the version that may start; F09 owns managed settings as a source.
+- The setting keys and environment variables of this family are those whose behaviour is installing, updating, the release channel, the version limits, and the diagnosis command (D6). `requiredMinimumVersion` and `requiredMaximumVersion` are F15's although only managed settings set them, because their effect is the version that may start; F09 owns managed settings as a source.
 - Every message subtype is F01's, every control subtype F11's, and every keybinding action F02's. No hook event and no tool is F15's.
 
 ### Files of the family
@@ -154,9 +155,9 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D4 | The report's remote managed settings lines (R9) are withdrawn under ADR 0016, and its organization and Remote Control lines (R10) wait for Ryuzi's server under product-parity/D5 and product-parity/D10 | withdrawn and deferred; all deferred | withdrawn and deferred | agent's call |
 | D5 | The reference's installer, updater, auto-updater, import and purge (R14 to R16, R20, R21) are `deferred: after the first release`: product-parity/D22 names that phase for D15's work, and the installer and updater that D13 and D14 leave out of the first release wait in the same phase | after the first release; not-copied | after the first release | agent's call |
 | D6 | The env-var items of F15 are chosen from the names of the two env-var searches by the word filter of research/surface.md ("Completeness"); a hit whose code serves another family's subject is left to it | a word filter, hits read; every name read | a word filter, hits read | agent's call |
-| D7 | `/feedback` and `/bug` (R22) are F15's (support), and withdrawn as `vendor-hosted` under ADR 0038, as F04 withdraws `/upgrade` | F15 withdrawn; F14 deferred | F15 withdrawn | agent's call |
-| D8 | `/restart` (R18) is F15's, because it restarts on a newly installed version, and waits for the further platforms phase, because the reference offers it on macOS and Linux only | F15 deferred; F06 | F15 deferred | agent's call |
-| D9 | `import` (R20) follows product-parity/D15 as a whole, although the reference turns the import itself on by a vendor flag and otherwise prints only that it is not available | deferred under D15; not-copied under product-parity/D46 for the flagged part | deferred under D15 | agent's call |
+| D7 | `/feedback`, `/bug` and their variables are F14's, which owns the vendor's services, and F15 does not list them; their former row is removed and its number not reused (the run's ownership ruling of 2026-12-18) | F14; F15 withdrawn | F14 | agent's call |
+| D8 | `/restart` (R18) is F15's, because it restarts on a newly installed version, and is withdrawn under product-parity/D46, because only the vendor's flag `tengu_fancy_wand` enables it, on macOS and Linux only | F15 withdrawn; F15 deferred to further platforms; F06 | F15 withdrawn | agent's call |
+| D9 | The import itself and `/import`, which only the vendor's flag `tengu_import` enables, are withdrawn under product-parity/D46 (R26); the `import` subcommand's answer without the flag, which every user reaches, is deferred under product-parity/D15 (R20) | split; all deferred under D15 | split | agent's call |
 | D10 | The version limits of managed settings (R17) are `in`, because a managed settings file is local and in the first release (ADR 0016 keeps file-based managed settings) | in; deferred with the updater | in | agent's call |
 | D11 | The first-release install (R13) is `in; Deviates: ADR 0001`, because it is one executable under Ryuzi's own identity in place of the reference's installer | in with the deviation; own | in with the deviation | agent's call |
 
