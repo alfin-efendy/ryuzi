@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's safe mode cases (the option, the variable, and what each customization source contributes with it on) are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 Fixtures record the reference's safe mode cases (the option, the variable, and what each customization source contributes with it on), by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given `--safe-mode`, when a print run starts in a workspace with customizations, then the request holds none of them, as the recording says. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 Given the safe-mode variable, then the run behaves as with the option. Verify: a test at the print seam compares the fixture.
 - [ ] AC4 The ledger row of R7 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

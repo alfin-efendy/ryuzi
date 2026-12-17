@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's restricted mode cases (the option, the variable, the tools removed, `--tools` naming one, and `--settings` with it on) are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 Fixtures record the reference's restricted mode cases (the option, the variable, the tools removed, `--tools` naming one, and `--settings` with it on), by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given `--restricted`, when a print run starts, then the code-running tools are not offered and the three files do not apply, as the recording says. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 Given `--restricted` and `--tools` naming a code-running tool, then the tool is offered. Verify: a test at the print seam compares the fixture.
 - [ ] AC4 Given `--restricted` and `--settings`, then the `--settings` values apply. Verify: a test at the print seam compares the fixture.

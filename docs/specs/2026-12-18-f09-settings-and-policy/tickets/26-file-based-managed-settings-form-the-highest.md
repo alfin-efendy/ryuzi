@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's managed settings file, drop-in folder, policy keys and path variable, taken on a disposable machine are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 Fixtures record the reference's managed settings file, drop-in folder, policy keys and path variable, taken on a disposable machine, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a managed file that sets a key also set in the other sources, when a print run starts, then the managed value wins, as the recording says. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 Given `--safe-mode` or `--restricted` and a managed file, then the managed settings still apply. Verify: a test at the print seam compares the fixture.
 - [ ] AC4 The ledger rows of R3, R27 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

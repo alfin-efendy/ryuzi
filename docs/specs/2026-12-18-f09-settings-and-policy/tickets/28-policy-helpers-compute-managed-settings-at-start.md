@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's policy helper keys, what the helper receives and returns, and the sources that may name one are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 Fixtures record the reference's policy helper keys, what the helper receives and returns, and the sources that may name one, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a helper named in a managed source, then it runs and its settings apply; named in another source, then it does not run, as the recording says. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 The ledger row of R29 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

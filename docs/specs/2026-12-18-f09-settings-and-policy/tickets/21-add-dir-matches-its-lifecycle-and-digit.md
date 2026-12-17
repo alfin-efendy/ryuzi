@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's environment update after a grant to a folder that is already a working directory are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 Fixtures record the reference's environment update after a grant to a folder that is already a working directory, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given each case of `fixtures/settings/add-dir-lifecycle-120x40-and-print.json` and `fixtures/settings/add-dir-confirm-digits-120x40.json`, then the frames, the files and the print refusal equal the recordings. Verify: a test at each seam compares the fixtures.
 - [ ] AC3 The ledger row of R43 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

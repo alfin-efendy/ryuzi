@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's `--settings` cases (a file, an inline string, malformed JSON and the precedence over the three files) are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 Fixtures record the reference's `--settings` cases (a file, an inline string, malformed JSON and the precedence over the three files), by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given a `--settings` file or inline JSON that sets `model` and a permission rule, when a print run starts, then its values win over the user, project and local files and rule arrays are unions, as `fixtures/settings/setting-sources-print.json` records. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 Given malformed inline JSON, when a print run starts, then it ends with the recorded stderr line, exit 1 and no request. Verify: a test at the print seam compares the fixture.
 - [ ] AC4 Given `--settings` that only turns bypass mode off, then that use keeps working. Verify: the existing test `src/adapters/input/tui/tests/default_footer.rs::explicit_settings_must_only_disable_bypass` still passes.

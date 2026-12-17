@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's handling of an empty profile variable are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 Fixtures record the reference's handling of an empty profile variable, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given an empty `RYUZI_CONFIG_DIR`, when a print run starts, then it ends as the recording says and no file is written. Verify: a test at the print seam compares the fixture.
 - [ ] AC3 Given a set `RYUZI_CONFIG_DIR`, when a print run starts, then the user settings file and the state file are read from that folder. Verify: a test at the print seam observes the files read.
 - [ ] AC4 The ledger row of R2 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's the folder rule over 160 characters, a local file whose `permissions` or `allow` has another shape, and the key order after a save are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 Fixtures record the reference's folder rule over 160 characters, a local file whose `permissions` or `allow` has another shape, and the key order after a save, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given each case, when a lasting choice is made, then the file written equals the recording. Verify: a test at the file seam compares the fixture.
 - [ ] AC3 The ledger row of R22 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
