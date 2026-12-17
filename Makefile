@@ -49,7 +49,7 @@ help:
 	@echo   lint      Run Clippy on every target
 	@echo   check     Type-check without linking
 	@echo   clean     Remove the build output
-	@echo   docs-check Check the ledgers, surface lists and index.md
+	@echo   docs-check Check ledgers, surface lists, paths, ADRs, old ids and index.md
 	@echo   docs-index Write index.md in the product-parity folder
 	@echo Variables:
 	@echo   ARGS      Arguments for run, test and e2e. Passed before run goals.

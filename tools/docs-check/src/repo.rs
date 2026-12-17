@@ -11,7 +11,7 @@ pub struct Family {
 }
 
 /// The spec id of a folder named `<YYYY-MM-DD>-<spec_id>`.
-fn spec_id(folder: &str) -> Option<&str> {
+pub fn spec_id(folder: &str) -> Option<&str> {
     let b = folder.as_bytes();
     if b.len() > 11 && b[4] == b'-' && b[7] == b'-' && b[10] == b'-' {
         Some(&folder[11..])

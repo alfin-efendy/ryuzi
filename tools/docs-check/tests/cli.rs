@@ -29,6 +29,30 @@ fn out(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).to_string()
 }
 
+/// A well-formed ADR.
+fn adr(n: usize) -> String {
+    format!(
+        "# {n:04}. title\n\n- Status: accepted\n- Date: 2026-12-07\n- Decided by: not recorded\n\
+- Kind: parity\n- Deviates from reference: no\n- Spec: none\n- Amends: none\n- Amended by: none\n\
+- Superseded by: none\n\n## Context\n\nc\n\n## Decision\n\nd\n\n## Options not chosen\n\nNone recorded\n\n\
+## Consequences\n\nc\n\n## Evidence\n\ne\n"
+    )
+}
+
+/// The root spec with an allowlist table holding the given rows.
+fn root_spec(rows: &str) -> String {
+    format!(
+        "# root\n\n### Allowlist\n\n| Path | Text | Reason |\n|---|---|---|\n\
+| `docs/specs/2026-12-17-docs-restructure-parity-audit/` | — | the old layout |\n{rows}\n## Next\n"
+    )
+}
+
+// The old ids and paths are built here so that this file holds none of them.
+const OLD_P: &str = concat!("P", "12");
+const OLD_C: &str = concat!("C", "07");
+const PLANS: &str = concat!("docs/", "plans/");
+const SCRATCH: &str = concat!(".scratch", "/");
+
 fn ticket(id: &str, status: &str, covers: &str) -> String {
     format!("---\nid: {id}\nstatus: {status}\ncovers: [{covers}]\n---\n\n# t\n")
 }
@@ -39,14 +63,22 @@ fn tree() -> PathBuf {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("t{}", N.fetch_add(1, Ordering::SeqCst)));
     let _ = fs::remove_dir_all(&root);
-    put(&root, "docs/adr/0007-seven.md", "# 0007\n");
+    for n in 1..=7 {
+        put(&root, &format!("docs/adr/{n:04}-adr.md"), &adr(n));
+    }
+    put(&root, &format!("{ROOT}/spec.md"), &root_spec(""));
+    put(
+        &root,
+        &format!("{AUDIT}/spec.md"),
+        "# audit
+",
+    );
     put(
         &root,
         "tests/a.rs",
         "#[test]\nfn works() {}\n#[test]\nfn also_works() {}\n",
     );
     put(&root, "fixtures/x.json", "{}\n");
-    put(&root, &format!("{ROOT}/spec.md"), "# root\n");
     put(
         &root,
         &format!("{F01}/spec.md"),
@@ -303,7 +335,7 @@ fn ac6_a_stale_index_fails_and_names_index_md() {
 #[test]
 fn a_cited_adr_that_does_not_exist_fails() {
     let root = tree();
-    fs::remove_file(root.join("docs/adr/0007-seven.md")).unwrap();
+    fs::remove_file(root.join("docs/adr/0007-adr.md")).unwrap();
     let l = lines(&run(&root, "check"));
     assert!(l.iter().any(|x| x.contains("ADR 0007")), "{l:?}");
 }
@@ -315,4 +347,224 @@ fn a_bad_command_line_exits_two() {
         .output()
         .unwrap();
     assert_eq!(o.status.code(), Some(2));
+}
+
+const AUDIT: &str = "docs/specs/2026-12-17-docs-restructure-parity-audit";
+
+fn has(l: &[String], path_line: &str, check: u8) -> bool {
+    l.iter()
+        .any(|x| x.starts_with(path_line) && x.contains(&format!(": {check}: ")))
+}
+
+#[test]
+fn ac1_a_missing_repository_path_in_backticks_or_a_link_fails_on_its_line() {
+    let root = tree();
+    put(
+        &root,
+        "docs/notes.md",
+        "# n\n\nSee `src/nowhere.rs` and `tests/a.rs`.\n\n[ok](../tests/a.rs) [bad](missing.md)\n",
+    );
+    put(&root, "src/real.rs", "");
+    let o = run(&root, "check");
+    assert_eq!(o.status.code(), Some(1));
+    let l = lines(&o);
+    assert!(has(&l, "docs/notes.md:3: ", 4), "{l:?}");
+    assert!(l.iter().any(|x| x.contains("src/nowhere.rs")), "{l:?}");
+    assert!(has(&l, "docs/notes.md:5: ", 4), "{l:?}");
+    assert_eq!(l.len(), 2, "{l:?}");
+}
+
+#[test]
+fn ac1_patterns_absolute_paths_urls_and_anchors_are_not_checked() {
+    let root = tree();
+    put(
+        &root,
+        "docs/notes.md",
+        "`src/<x>.rs` `src/*.rs` `src/...` `/etc/passwd` `src/two words` \n\
+[a](#top) [b](https://example.com/x) [c](/abs/path) [d](../tests/a.rs#L3) [e](<odd target>)\n\
+```\n`src/in_fence.rs`\n```\nA word `plans` and `lib` stay.\n",
+    );
+    let o = run(&root, "check");
+    assert!(o.status.success(), "{}", out(&o));
+}
+
+#[test]
+fn ac1_a_proof_with_a_test_function_checks_only_its_file_part() {
+    let root = tree();
+    put(
+        &root,
+        "docs/notes.md",
+        "`tests/a.rs::works` `tests/gone.rs::works`\n",
+    );
+    let l = lines(&run(&root, "check"));
+    assert_eq!(l.len(), 1, "{l:?}");
+    assert!(l[0].contains("tests/gone.rs"), "{l:?}");
+}
+
+#[test]
+fn ac2_this_specs_folder_may_cite_old_paths_and_missing_files() {
+    let root = tree();
+    put(
+        &root,
+        &format!("{AUDIT}/research/old.md"),
+        &format!("`{PLANS}README.md` and `{SCRATCH}` and {OLD_P}\n"),
+    );
+    let o = run(&root, "check");
+    assert!(o.status.success(), "{}", out(&o));
+}
+
+#[test]
+fn ac3_an_adr_without_a_required_line_or_section_fails() {
+    let root = tree();
+    edit(&root, "docs/adr/0003-adr.md", "- Spec: none\n", "");
+    edit(
+        &root,
+        "docs/adr/0004-adr.md",
+        "## Options not chosen",
+        "## Alternatives",
+    );
+    let l = lines(&run(&root, "check"));
+    assert!(has(&l, "docs/adr/0003-adr.md:", 5), "{l:?}");
+    assert!(l.iter().any(|x| x.contains("`Spec`")), "{l:?}");
+    assert!(has(&l, "docs/adr/0004-adr.md:", 5), "{l:?}");
+    assert!(l.iter().any(|x| x.contains("Options not chosen")), "{l:?}");
+    assert_eq!(l.len(), 2, "{l:?}");
+}
+
+#[test]
+fn ac3_a_gap_in_the_adr_numbers_fails_on_the_missing_number() {
+    let root = tree();
+    fs::remove_file(root.join("docs/adr/0003-adr.md")).unwrap();
+    let l = lines(&run(&root, "check"));
+    assert!(
+        l.iter().any(|x| x.contains(": 5: ") && x.contains("0003")),
+        "{l:?}"
+    );
+}
+
+#[test]
+fn ac3_superseded_by_must_name_an_existing_adr() {
+    let root = tree();
+    edit(
+        &root,
+        "docs/adr/0002-adr.md",
+        "- Superseded by: none",
+        "- Superseded by: 0099",
+    );
+    let l = lines(&run(&root, "check"));
+    assert_eq!(l.len(), 1, "{l:?}");
+    assert!(l[0].starts_with("docs/adr/0002-adr.md:11: 5: "), "{l:?}");
+
+    let root = tree();
+    edit(
+        &root,
+        "docs/adr/0002-adr.md",
+        "- Superseded by: none",
+        "- Superseded by: 0005",
+    );
+    assert!(run(&root, "check").status.success());
+}
+
+#[test]
+fn ac4_adr_0020_keeps_the_sentence_that_starts_with_the_line_is() {
+    let root = tree();
+    for n in 8..=20 {
+        put(&root, &format!("docs/adr/{n:04}-adr.md"), &adr(n));
+    }
+    let l = lines(&run(&root, "check"));
+    assert!(has(&l, "docs/adr/0020-adr.md:", 5), "{l:?}");
+    assert_eq!(l.len(), 1, "{l:?}");
+
+    edit(
+        &root,
+        "docs/adr/0020-adr.md",
+        "## Decision\n\nd",
+        "## Decision\n\nThe line is `x`.",
+    );
+    let o = run(&root, "check");
+    assert!(o.status.success(), "{}", out(&o));
+}
+
+#[test]
+fn ac5_old_ids_fail_in_markdown_and_rust_and_the_allowlist_permits_a_text() {
+    let root = tree();
+    put(
+        &root,
+        "docs/h.md",
+        &format!("history\n\nsee {OLD_P} here\n"),
+    );
+    put(
+        &root,
+        "src/x.rs",
+        &format!("// {OLD_C} note\nlet s = \"{OLD_C}\";\n"),
+    );
+    put(&root, "docs/words.md", "plans, plan mode and docs-plans\n");
+    let l = lines(&run(&root, "check"));
+    assert!(has(&l, "docs/h.md:3: ", 6), "{l:?}");
+    assert!(has(&l, "src/x.rs:1: ", 6), "{l:?}");
+    assert!(has(&l, "src/x.rs:2: ", 6), "{l:?}");
+    assert_eq!(l.len(), 3, "{l:?}");
+
+    let rows = format!(
+        "| `docs/h.md` | `{OLD_P}` | a literal |\n| `src/x.rs` | `let s = \"{OLD_C}\"` | a literal |\n"
+    );
+    put(&root, &format!("{ROOT}/spec.md"), &root_spec(&rows));
+    let l = lines(&run(&root, "check"));
+    assert_eq!(l.len(), 1, "{l:?}");
+    assert!(l[0].starts_with("src/x.rs:1: 6: "), "{l:?}");
+}
+
+#[test]
+fn ac5_ids_need_word_boundaries_and_the_listed_range() {
+    let root = tree();
+    put(
+        &root,
+        "docs/ok.md",
+        "P00 P61 C16 C00 XP12 P123 P1 PC07 a_C07\nspeP12x\n",
+    );
+    let o = run(&root, "check");
+    assert!(o.status.success(), "{}", out(&o));
+    put(&root, "docs/bad.md", "(C01) P60, X-C09-y and P01\n");
+    let l = lines(&run(&root, "check"));
+    assert_eq!(l.len(), 4, "{l:?}");
+}
+
+#[test]
+fn ac5_old_paths_fail_unless_a_folder_row_covers_the_file() {
+    let root = tree();
+    put(&root, "docs/h.md", &format!("old: {PLANS} and {SCRATCH}\n"));
+    put(&root, "notes/x.md", &format!("{SCRATCH}\n"));
+    let l = lines(&run(&root, "check"));
+    assert!(has(&l, "docs/h.md:1: ", 6), "{l:?}");
+    assert!(has(&l, "notes/x.md:1: ", 6), "{l:?}");
+
+    let rows = "| `notes/` | — | a folder |\n| `docs/h.md` | — | a file |\n";
+    put(&root, &format!("{ROOT}/spec.md"), &root_spec(rows));
+    let o = run(&root, "check");
+    assert!(o.status.success(), "{}", out(&o));
+}
+
+#[test]
+fn ac5_the_allowlist_table_itself_is_not_scanned() {
+    let root = tree();
+    let rows = format!("| `src/a.rs` | `{OLD_P}` | the {OLD_P} literal |\n");
+    put(&root, &format!("{ROOT}/spec.md"), &root_spec(&rows));
+    put(&root, "src/a.rs", &format!("let s = \"{OLD_P}\";\n"));
+    let o = run(&root, "check");
+    assert!(o.status.success(), "{}", out(&o));
+}
+
+#[test]
+fn ac6_a_passing_tree_with_every_new_check_exits_zero_and_changes_nothing() {
+    let root = tree();
+    put(
+        &root,
+        "docs/notes.md",
+        "[ok](../tests/a.rs) `src/real.rs`\n",
+    );
+    put(&root, "src/real.rs", "// plans only\n");
+    let before = snapshot(&root);
+    let o = run(&root, "check");
+    assert!(o.status.success(), "{}", out(&o));
+    assert_eq!(before, snapshot(&root));
 }

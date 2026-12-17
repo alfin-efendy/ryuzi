@@ -1,4 +1,4 @@
-//! Checks 2 (ledger), 3 (surface) and 7 (index).
+//! Checks 2 (ledger), 3 (surface) and 7 (index); 4 to 6 run from their own modules.
 
 use crate::parse::{self, Req, Scope};
 use crate::repo::{self, Family};
@@ -21,7 +21,7 @@ impl std::fmt::Display for Failure {
     }
 }
 
-fn fail(path: &str, line: usize, check: u8, message: String) -> Failure {
+pub fn fail(path: &str, line: usize, check: u8, message: String) -> Failure {
     Failure {
         path: path.to_string(),
         line,
@@ -38,6 +38,10 @@ pub fn run(root: &Path) -> Vec<Failure> {
         out.extend(family(root, &fam));
     }
     out.extend(index(root));
+    let tree = crate::files::tree(root);
+    out.extend(crate::paths::run(root, &tree));
+    out.extend(crate::adr::run(root, &tree));
+    out.extend(crate::oldids::run(root, &tree));
     out
 }
 

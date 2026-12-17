@@ -1,8 +1,12 @@
 //! `docs-check`: the command behind `make docs-check` and `make docs-index`.
 
+mod adr;
 mod check;
+mod files;
 mod index;
+mod oldids;
 mod parse;
+mod paths;
 mod repo;
 
 use std::path::PathBuf;
