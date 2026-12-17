@@ -257,12 +257,6 @@ fn ac4_a_surface_item_needs_its_requirement_and_a_withdrawn_one_passes() {
 #[test]
 fn ac5_the_index_counts_scopes_states_tickets_deviations_and_missing_evidence() {
     let root = tree();
-    edit(
-        &root,
-        &format!("{F01}/ledger.md"),
-        "(evidence missing)",
-        "(evidence missing)",
-    );
     let text = fs::read_to_string(root.join(ROOT).join("index.md")).unwrap();
     let rows: Vec<&str> = text.lines().filter(|l| l.starts_with("| f0")).collect();
     // family, requirements, in, own, deferred, not-copied, withdrawn, 4 states, open tickets

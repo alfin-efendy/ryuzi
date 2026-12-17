@@ -7,7 +7,7 @@ docs-check check [--root DIR]   checks 2, 3 and 7 of the product-parity spec; on
 docs-check index [--root DIR]   writes index.md in the product-parity folder
 ```
 
-A failure line is `<repository path>:<line>: <check number>: <message>`. The command exits 0 when every check passes, 1 on failures and 2 on a usage or read error.
+A failure line is `<repository path>:<line>: <check number>: <message>`. The command exits 0 when every check passes, 1 on failures (an unreadable spec is a check 2 failure) and 2 on a usage error or a failed write of `index.md`.
 
 - Check 2, ledger: each `in` or `own` requirement has one ledger row, test and fixture proofs exist, an open row's ticket exists and covers it, and cited ADRs exist.
 - Check 3, surface: each item names a requirement of its own spec.

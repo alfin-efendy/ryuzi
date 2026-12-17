@@ -39,7 +39,7 @@ fn folders(root: &Path) -> Vec<(String, String, PathBuf)> {
             }
         }
     }
-    out.sort();
+    out.sort_by(|a, b| (&a.1, &a.0).cmp(&(&b.1, &b.0)));
     out
 }
 
