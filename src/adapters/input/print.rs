@@ -10,6 +10,7 @@ mod records;
 use pricing::Spending;
 pub use pricing::Usd;
 
+use std::collections::HashMap;
 use std::env;
 use std::fmt::Write;
 use std::hash::{BuildHasher, RandomState};
@@ -1017,21 +1018,25 @@ fn tells_console(output: OutputFormat, stderr_terminal: bool, stdout_terminal: b
 /// notice rule).
 struct Notices {
     started: Instant,
-    last: u32,
+    last_by_max: HashMap<u32, u32>,
 }
 
 impl Notices {
     fn new(started: Instant) -> Notices {
-        Notices { started, last: 0 }
+        Notices {
+            started,
+            last_by_max: HashMap::new(),
+        }
     }
 
     /// The notice to write for `retrying`, announced at `now`, if any.
     fn notice(&mut self, retrying: &Retrying, now: Instant) -> Option<String> {
         let waited = now.saturating_duration_since(self.started) + retrying.delay;
-        if retrying.attempt <= self.last || waited < Duration::from_secs(5) {
+        let last = self.last_by_max.entry(retrying.max_retries).or_default();
+        if retrying.attempt <= *last || waited < Duration::from_secs(5) {
             return None;
         }
-        self.last = retrying.attempt;
+        *last = retrying.attempt;
         let label = match &retrying.error {
             TurnError::Answered(answer) => match answer.status {
                 429 => "Rate limited",
@@ -2082,6 +2087,27 @@ mod tests {
             "API error"
         );
         assert_eq!(label(TurnError::Cut), "API error");
+    }
+
+    #[test]
+    fn retry_budgets_announce_the_same_attempt_independently() {
+        let started = Instant::now();
+        for budgets in [[4, 5], [5, 4]] {
+            let mut notices = Notices::new(started);
+            for attempt in 1..=2 {
+                for max_retries in budgets {
+                    let mut wait = retrying(attempt, 5_000, answered(500));
+                    wait.max_retries = max_retries;
+                    assert_eq!(
+                        notices.notice(&wait, started),
+                        Some(format!(
+                            "API error · retrying in 5s · attempt {attempt} of {max_retries}"
+                        ))
+                    );
+                    assert_eq!(notices.notice(&wait, started), None);
+                }
+            }
+        }
     }
 
     /// A wait over a minute is announced again every 30 s with the same attempt; only its first

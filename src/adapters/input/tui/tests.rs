@@ -3193,12 +3193,21 @@ fn the_retry_row_names_what_failed_as_the_comparator_does() {
         retrying(1, 900, limited),
         retrying(1, 65_000, answered(429, "mock-provider: rate limited")),
         retrying(4, 4_400, answered(500, "Internal server error")),
+        Delta::Retry(Retrying {
+            attempt: 3,
+            max_retries: 5,
+            delay: Duration::from_millis(900),
+            error: TurnError::StreamStopped {
+                idle: None,
+                partial: None,
+            },
+        }),
     ];
     let mut boot = Boot::default();
     let (mut shell, release) = scripted(&mut boot, deltas, None);
     shell.enter("Say hello.");
     let mut rows = Vec::new();
-    for _ in 0..7 {
+    for _ in 0..8 {
         deliver(&mut shell, &release);
         rows.push(shell.conversation.spinner(Instant::now()).unwrap());
     }
@@ -3225,9 +3234,54 @@ fn the_retry_row_names_what_failed_as_the_comparator_does() {
             format!("✻ 5-hour limit reached · retrying in 1s ({reset}) · attempt 1/10"),
             "✻ API error · retrying in 1m 5s · attempt 1/10".to_owned(),
             "✻ 500 Internal server error · retrying in 5s · attempt 4/10".to_owned(),
+            "✻ Connection dropped (ECONNRESET) · retrying in 1s · attempt 3/5".to_owned(),
         ]
     );
     drop(release);
+}
+
+#[test]
+fn stopped_streams_offer_resend_only_before_output_and_keep_the_same_journal_row() {
+    for partial in [false, true] {
+        let mut boot = Boot::default();
+        let scratch = Scratch::new("stream-error");
+        let path = scratch.0.join("session.jsonl");
+        let writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+        let error = TurnError::StreamStopped {
+            idle: None,
+            partial: partial.then(Default::default),
+        };
+        let (mut shell, release) = scripted(&mut boot, vec![], Some(error));
+        shell
+            .conversation
+            .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+        shell.enter("First.");
+        release.send(()).unwrap();
+        shell.wait(|s| !s.conversation.busy());
+        let reason = "API Error: The stream stopped before the reply was complete.";
+        let text = if partial {
+            assert_eq!(composer_row(&shell), "❯\u{a0}");
+            let row = format!("  ⎿ \u{a0}{reason}");
+            assert_eq!(shell.transcript.last(), Some(&Entry::Row(row.clone())));
+            row
+        } else {
+            assert_eq!(
+                composer_row(&shell),
+                "❯\u{a0}Resend your message to try again"
+            );
+            assert_eq!(shell.transcript.last(), Some(&Entry::Notice(reason.into())));
+            reason.to_owned()
+        };
+        drop(shell);
+        assert_eq!(
+            kept(&path).last(),
+            Some(&Record::TurnError {
+                text,
+                status: None,
+                kind: None,
+            })
+        );
+    }
 }
 
 /// After the last attempt, a server error, a rate limit or a connection that failed is the

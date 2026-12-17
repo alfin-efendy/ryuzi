@@ -638,7 +638,9 @@ impl Wait {
 fn error_label(error: &TurnError) -> String {
     match error {
         TurnError::Answered(answer) => format!("{} {}", answer.status, answer.message),
-        TurnError::Unreachable(Connection::Dropped) | TurnError::Cut => {
+        TurnError::Unreachable(Connection::Dropped)
+        | TurnError::Cut
+        | TurnError::StreamStopped { partial: None, .. } => {
             "Connection dropped (ECONNRESET)".to_owned()
         }
         error => {
@@ -6615,6 +6617,7 @@ impl Conversation {
                     TurnError::Answered(_)
                     | TurnError::Overloaded(_)
                     | TurnError::Unreachable(_)
+                    | TurnError::StreamStopped { partial: None, .. }
                     | TurnError::Cut => reason.into_owned(),
                     _ => format!("  ⎿ \u{a0}{reason}"),
                 };
@@ -6634,6 +6637,7 @@ impl Conversation {
                     TurnError::Answered(_)
                     | TurnError::Overloaded(_)
                     | TurnError::Unreachable(_)
+                    | TurnError::StreamStopped { partial: None, .. }
                     | TurnError::Cut => Some(RESEND),
                     _ => None,
                 };

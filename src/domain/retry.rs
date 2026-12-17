@@ -9,6 +9,8 @@ use super::turn::{is_whitespace, TurnError};
 /// How many times a request is sent again before the Turn gives up: 11 attempts in all
 /// (fixtures/print/invalid-key-401.json).
 pub const MAX_RETRIES: u32 = 10;
+// A Codex step sends at most ten requests (one initial request, four request retries
+// and five stream retries). The single recovery after a 401 starts a new count.
 const CODEX_REQUEST_RETRIES: u32 = 4;
 const CODEX_STREAM_RETRIES: u32 = 5;
 /// The backoff before retry n is min(500 ms × 2^(n−1), 32000 ms), plus up to a quarter of it
