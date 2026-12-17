@@ -749,19 +749,59 @@ pub enum BypassConsent<'a> {
     Missing,
 }
 
-// Check the profile directory and any existing file target. A new file
-// can be created only under a resolved, external profile directory.
+// A fresh profile can have missing directories. Stop at the first existing
+// entry, even for a dangling link, so a failed resolution cannot grant consent.
+fn profile_directory(folder: &Path) -> io::Result<PathBuf> {
+    // Windows can normalize missing/.. away before even checking for missing.
+    for path in folder.ancestors().filter(|path| path.ends_with("..")) {
+        if let Some(base) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            base.metadata()?;
+        }
+    }
+    for ancestor in folder.ancestors() {
+        match ancestor.symlink_metadata() {
+            Err(error) => {
+                // Only ordinary folder names can be appended to the resolved path.
+                if error.kind() != io::ErrorKind::NotFound || ancestor.file_name().is_none() {
+                    return Err(error);
+                }
+            }
+            Ok(_) => {
+                let remaining = folder.strip_prefix(ancestor).unwrap();
+                return Ok(ancestor.canonicalize()?.join(remaining));
+            }
+        }
+    }
+    Err(io::ErrorKind::NotFound.into())
+}
+
+fn within(path: &Path, directory: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let folded = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+        folded(path).starts_with(folded(directory))
+    }
+    #[cfg(not(windows))]
+    path.starts_with(directory)
+}
+
+// A link can put the launch path and its target in different repositories.
+// Neither repository can supply the profile directory or the settings file.
 fn outside_workspace(workspace: &Path, file: &Path) -> io::Result<bool> {
-    let repository = super::repository::root(workspace);
-    let workspace = workspace.canonicalize()?;
-    let root = repository.map(fs::canonicalize).transpose()?;
+    let canonical = workspace.canonicalize()?;
+    let root = |path: &Path| {
+        super::repository::root(path)
+            .map(fs::canonicalize)
+            .transpose()
+    };
+    let roots = [root(workspace)?, root(&canonical)?];
     let outside = |path: &Path| {
-        !path.starts_with(&workspace) && root.as_ref().is_none_or(|dir| !path.starts_with(dir))
+        !within(path, &canonical) && !roots.iter().flatten().any(|dir| within(path, dir))
     };
     let Some(parent) = file.parent() else {
         return Ok(false);
     };
-    if !outside(&parent.canonicalize()?) {
+    if !outside(&profile_directory(parent)?) {
         return Ok(false);
     }
     match file.symlink_metadata() {
@@ -1064,6 +1104,31 @@ mod tests {
 
     fn file() -> PathBuf {
         PathBuf::from(r"D:\w\.ryuzi\settings.json")
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn consent_paths_ignore_case_but_respect_directory_boundaries() {
+        let scratch = profile::tests::Scratch::new("consent-case");
+        let root = scratch.0.join("Workspace");
+        let alias = scratch.0.join("WORKSPACE");
+        assert!(within(&alias, &root));
+        assert!(within(&root.join("settings.json"), &alias));
+        assert!(!within(&scratch.0.join("Workspace2"), &root));
+    }
+
+    #[test]
+    fn unresolved_profile_paths_cannot_grant_consent() {
+        let scratch = profile::tests::Scratch::new("unresolved-consent");
+        let workspace = scratch.0.join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        for file in [
+            scratch.0.join("missing/../new/settings.json"),
+            PathBuf::from("missing-consent-folder/settings.json"),
+        ] {
+            let (_, consent) = tool_settings(&workspace, Some(&file));
+            assert!(matches!(consent, BypassConsent::SessionOnly), "{file:?}");
+        }
     }
 
     #[test]

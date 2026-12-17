@@ -156,9 +156,9 @@ fn policy(launch: &Launch, sources: &[(Source, &SourceSettings)]) -> Policy {
 fn answer(keys: &[Key]) -> super::super::Answer {
     let dialog = Dialog::Bypass;
     let mut focus = dialog.first_focus();
-    let mut armed = None;
+    let mut console = super::super::terminal::scripted("");
     for &key in keys {
-        if let Some(answer) = dialog_key(&dialog, key, &mut focus, &mut armed) {
+        if let Some(answer) = dialog_key(&dialog, key, &mut focus, &mut console) {
             return answer;
         }
     }
@@ -173,6 +173,13 @@ fn warning_and_exit_keys() {
     .unwrap();
     let dialog = Dialog::Bypass;
     assert_eq!(dialog.first_focus(), 0);
+    let mut console = super::super::terminal::scripted("");
+    let mut focus = dialog.first_focus();
+    assert!(dialog_key(&dialog, Key::CtrlC, &mut focus, &mut console).is_none());
+    assert_eq!(
+        dialog.rows(WIDTH, focus, console.dialog_interrupt.is_some())[16],
+        "  Press Ctrl-C again to exit"
+    );
     for (index, screen) in ["consentDialog", "consentAcceptFocused"].iter().enumerate() {
         let rows = dialog.rows(WIDTH, index, false);
         assert_eq!(rows.len(), 17);
@@ -345,6 +352,34 @@ fn explicit_settings_must_only_disable_bypass() {
 }
 
 #[test]
+fn explicit_disable_requires_one_exact_json_value() {
+    let scratch = Scratch::new("bypass-json");
+    let file = scratch.0.join("{settings.json");
+    let exact = r#"{"permissions":{"disableBypassPermissionsMode":"disable"}}"#;
+    let bom = format!("\u{feff}{exact}");
+    let duplicate = r#"{"permissions":{"disableBypassPermissionsMode":"disable","disableBypassPermissionsMode":"disable"}}"#;
+    let escaped = r#"{"permissions":{"disableBypassPermissionsMode":"\u0064isable"}}"#;
+    let trailing = format!("{exact} extra");
+    for (text, accepted) in [
+        (bom.as_str(), false),
+        (duplicate, false),
+        (escaped, true),
+        (trailing.as_str(), false),
+        (exact, true),
+    ] {
+        assert_eq!(settings::explicit_bypass_disable(text), accepted, "{text}");
+        // A full path can name a file starting with '{'. A bare '{' starts inline JSON.
+        fs::write(&file, text).unwrap();
+        assert_eq!(
+            settings::explicit_bypass_disable(file.to_str().unwrap()),
+            accepted,
+            "{text}"
+        );
+    }
+    assert!(!settings::explicit_bypass_disable("{settings.json"));
+}
+
+#[test]
 fn skip_precedes_plan_and_stays_in_the_cycle() {
     for flag in SKIP {
         let mut options = launch(&[flag, "--permission-mode", "plan"]);
@@ -461,6 +496,111 @@ fn invalid_or_unwritable_consent_stops_launch() {
         }
         assert_eq!(fs::read_to_string(&file).unwrap(), input);
         assert!(!settings::bypass_consent(&file));
+    }
+}
+
+#[test]
+fn fresh_external_profile_saves_consent_once() {
+    let scratch = Scratch::new("fresh-consent");
+    let workspace = scratch.0.join("workspace");
+    fs::create_dir(&workspace).unwrap();
+    let file = scratch.0.join("home/.ryuzi/settings.json");
+    assert!(!file.parent().unwrap().exists());
+    for first in [true, false] {
+        let (_, consent) = settings::tool_settings(&workspace, Some(&file));
+        assert!(matches!(consent, BypassConsent::File(path) if path == file));
+        let mut options = launch(&[SKIP[0]]);
+        let result = confirm_bypass(&mut options, &[], consent, || {
+            assert!(first, "the second launch should use saved consent");
+            Ok(answer(&[Key::Down, Key::Enter]))
+        });
+        assert!(matches!(result, Ok(Ok(false))));
+        assert!(options.bypass_confirmed);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(),
+            json!({"skipDangerousModePermissionPrompt": true})
+        );
+    }
+}
+
+#[test]
+fn home_as_workspace_never_saves_consent() {
+    let home = Scratch::new("home-consent");
+    let profile = home.0.join(".ryuzi");
+    let file = profile.join("settings.json");
+    for existing in [false, true] {
+        if existing {
+            fs::create_dir(&profile).unwrap();
+        }
+        let (_, consent) = settings::tool_settings(&home.0, Some(&file));
+        assert!(matches!(consent, BypassConsent::SessionOnly));
+    }
+}
+
+fn link_folder(target: &Path, link: &Path) -> bool {
+    #[cfg(windows)]
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()
+        .is_ok_and(|output| output.status.success());
+    #[cfg(not(windows))]
+    let made = std::os::unix::fs::symlink(target, link).is_ok();
+    if !made {
+        eprintln!("Skipping consent check: could not link {link:?} to {target:?}");
+    }
+    made
+}
+
+#[test]
+fn linked_workspace_rejects_consent_from_either_repository() {
+    let scratch = Scratch::new("linked-workspace-consent");
+    let real = scratch.0.join("real");
+    let launch_dir = scratch.0.join("launch");
+    let workspace = real.join("child");
+    let link = launch_dir.join("link");
+    for root in [&real, &launch_dir] {
+        fs::create_dir_all(root.join(".git")).unwrap();
+    }
+    fs::create_dir(&workspace).unwrap();
+    if !link_folder(&workspace, &link) {
+        return;
+    }
+    for root in [&launch_dir, &real] {
+        let file = root.join("profile/settings.json");
+        fs::create_dir(file.parent().unwrap()).unwrap();
+        let input = r#"{"skipDangerousModePermissionPrompt":true,"permissions":{"defaultMode":"bypassPermissions"}}"#;
+        fs::write(&file, input).unwrap();
+        let (settings, consent) = settings::tool_settings(&link, Some(&file));
+        assert!(matches!(consent, BypassConsent::SessionOnly), "{file:?}");
+        let (source, user) = &settings.sources[0];
+        assert_eq!(*source, Source::User);
+        assert_eq!(user.default_mode, None);
+        let mut options = launch(&[SKIP[0]]);
+        let result = confirm_bypass(&mut options, &[(*source, user)], consent, || {
+            Ok(answer(&[Key::Esc]))
+        });
+        assert!(matches!(result, Ok(Err(ending)) if ending.code == 0));
+        assert!(!options.bypass_confirmed);
+    }
+}
+
+#[test]
+fn profile_link_into_workspace_is_session_only() {
+    let scratch = Scratch::new("linked-profile-consent");
+    let workspace = scratch.0.join("workspace");
+    let profile = scratch.0.join("profile");
+    fs::create_dir(&workspace).unwrap();
+    if !link_folder(&workspace, &profile) {
+        return;
+    }
+    for file in [
+        profile.join("settings.json"),
+        profile.join("new/settings.json"),
+    ] {
+        let (_, consent) = settings::tool_settings(&workspace, Some(&file));
+        assert!(matches!(consent, BypassConsent::SessionOnly));
     }
 }
 
