@@ -1180,7 +1180,12 @@ pub(super) fn hook<'a>(
     hook: Hook<'a>,
 ) -> impl FnMut(Progress<'_>) + 'a {
     let (name, event, include, tool_id) = match hook {
-        Hook::SessionStart => ("SessionStart:startup".into(), "SessionStart", true, ""),
+        Hook::SessionStart | Hook::SessionResume | Hook::SessionClear => (
+            format!("SessionStart:{}", hook.session_source().unwrap()),
+            "SessionStart",
+            true,
+            "",
+        ),
         Hook::UserPromptSubmit { .. } => {
             ("UserPromptSubmit".into(), "UserPromptSubmit", include, "")
         }

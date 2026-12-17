@@ -1202,6 +1202,47 @@ fn hint_rows(id: &str) -> Vec<(usize, String)> {
         .collect()
 }
 
+/// Trust precedes the refusal and closing the console clears the title.
+/// fixtures/sessions/tty-resume-unknown-id-120x40.json
+#[test]
+#[ignore = "needs the Windows pseudo console"]
+fn tty_resume_unknown_id() {
+    for trusted in [true, false] {
+        let probe = Probe::new();
+        let ws = probe.dir(r"home\ws-a");
+        if trusted {
+            probe.seed_profile(&[&ws]);
+        } else {
+            probe.seed_profile(&[]);
+        }
+        let mut steps = Vec::new();
+        if !trusted {
+            steps.extend([
+                wait_for("trust", "Accessing workspace:"),
+                keys("yes", &["Down"]),
+                wait_for("focused", "❯ Yes, I trust this folder"),
+                keys("accept", &["Enter"]),
+            ]);
+        }
+        steps.push(wait_exit("exit"));
+        let capture = probe.launch_with(&["--resume", U], &ws, SIZE, &steps, &[]);
+        assert_eq!(capture.exit_code(), 1);
+        let screen = capture.screen("after-exit");
+        assert_restored(screen, "unknown ID");
+        assert_screen(
+            screen,
+            &[(0, format!("No conversation found with session ID: {U}"))],
+            "unknown ID",
+        );
+        assert_eq!(screen["title"].str(), "");
+        assert_eq!(screen["cursor"]["row"].integer(), 1);
+        assert_eq!(screen["cursor"]["col"].integer(), 0);
+        assert_eq!(probe.trusted_projects().len(), 1);
+        assert!(!probe.profile.join("projects").exists());
+        probe.assert_no_provider_request();
+    }
+}
+
 /// Launches Ryuzi with `args` in `workspace`, which is refused before the shell opens: status 1,
 /// `line` alone on row 0 of the main screen, the cursor shown at the start of row 1, no shell mode
 /// set, the console named after Ryuzi's command

@@ -95,6 +95,16 @@ struct Running {
 }
 
 impl Local {
+    fn save_result(&mut self, folder: &Path, file: PathBuf, data: &[u8]) -> io::Result<PathBuf> {
+        if let Some(transient) = &mut self.transient {
+            transient.save(folder, &file, data)?;
+        } else {
+            fs::create_dir_all(folder)?;
+            fs::File::create_new(&file)?.write_all(data)?;
+        }
+        Ok(file)
+    }
+
     #[cfg(test)]
     pub fn for_task_test(cwd: &Path) -> (Self, PathBuf) {
         let mut local = Self::new(|_| None, false);
@@ -1030,13 +1040,29 @@ impl Effects for Local {
     /// digits (fixtures/authorization/bash-failures-print.json).
     fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
         let file = folder.join(format!("{}.txt", random_id("", 9)));
-        if let Some(transient) = &mut self.transient {
-            transient.save(folder, &file, output)?;
-        } else {
-            fs::create_dir_all(folder)?;
-            fs::File::create_new(&file)?.write_all(output.as_bytes())?;
+        self.save_result(folder, file, output.as_bytes())
+    }
+
+    fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
+        let server = server.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let file = folder.join(format!("mcp-{server}-blob-{now}-{}.png", random_id("", 6)));
+        self.save_result(folder, file, data)
+    }
+
+    fn save_mcp_json(&mut self, folder: &Path, id: &str, data: &[u8]) -> io::Result<PathBuf> {
+        // A tool ID comes from the model, never treat it as a path.
+        if !id.starts_with("toolu_")
+            || !id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
         }
-        Ok(file)
+        self.save_result(folder, folder.join(format!("{id}.json")), data)
     }
 
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {

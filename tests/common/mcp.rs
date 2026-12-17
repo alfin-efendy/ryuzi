@@ -1198,6 +1198,388 @@ fn list_changed_over_stdio() {
     assert_eq!(received[5], line(5).replace(r#""id":5}"#, r#""id":3}"#));
 }
 
+// A scripted stdio peer in this test binary, like list_changed_peer. Keep the script
+// outside the workspace so that project discovery sees only the recorded file.
+#[test]
+fn recorded_peer() {
+    let Some(path) = std::env::var_os("MCP_REPLAY") else {
+        return;
+    };
+    let path = PathBuf::from(path);
+    let script: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let mut log = fs::File::create(path.with_extension("jsonl")).unwrap();
+    let mut out = std::io::stdout();
+    for line in std::io::stdin().lines() {
+        let line = line.unwrap();
+        writeln!(log, "{line}").unwrap();
+        let request: Value = serde_json::from_str(&line).unwrap();
+        if let Some(id) = request.get("id") {
+            let mut reply = script[request["method"].as_str().unwrap()].clone();
+            reply["id"] = id.clone();
+            writeln!(out, "{reply}").unwrap();
+            out.flush().unwrap();
+        }
+    }
+}
+
+fn replay_stdio(case: &Value, name: &str, script: &Value, calls: &[Value], done: &str) -> ToolRun {
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    ToolRun::new_with_argv(
+        |root| {
+            let path = root.join("recorded.json");
+            fs::write(&path, script.to_string()).unwrap();
+            let peer = if case["name"] == "mc-fail-start" {
+                // The launcher starts, but the missing script closes its output.
+                json!({"command":std::env::current_exe().unwrap(),"args":["--exact","missing"]})
+            } else {
+                json!({"command":std::env::current_exe().unwrap(),
+                    "args":["--exact","mcp::recorded_peer","--nocapture","--quiet"],
+                    "env":{"MCP_REPLAY":path}})
+            };
+            let file = if case.get("projectMcpJson").is_some() {
+                ".mcp.json"
+            } else {
+                "mcp-config.json"
+            };
+            fs::write(
+                root.join("workspace").join(file),
+                json!({"mcpServers":{name:peer}}).to_string(),
+            )
+            .unwrap();
+            serde_json::from_value(case["argv"].clone()).unwrap()
+        },
+        &setup,
+        |_| {
+            let mut scripts = Vec::new();
+            for call in calls {
+                scripts.push(tool_use_script(
+                    &format!("msg_{}", scripts.len()),
+                    call["id"].as_str().unwrap(),
+                    call["name"].as_str().unwrap(),
+                    &call["input"].to_string(),
+                ));
+            }
+            scripts.push(common::mock::text_script("msg_done", done));
+            scripts
+        },
+    )
+}
+
+fn journal_result(run: &ToolRun, id: &Value) -> Value {
+    let path = run
+        .dirs
+        .entries("config")
+        .into_iter()
+        .find(|p| p.ends_with(".jsonl"))
+        .unwrap();
+    let entries = lines(&fs::read_to_string(run.dirs.dir("config").join(path)).unwrap());
+    let result = entries
+        .iter()
+        .find(|entry| entry["message"]["content"][0]["tool_use_id"] == *id)
+        .unwrap();
+    assert_eq!(result["permissionDecision"]["decision"], "accept");
+    result["message"]["content"][0].clone()
+}
+
+fn check_definitions(request: &Value) {
+    let names: Vec<_> = request["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, OFFERED);
+}
+
+fn probe_result(f: &Value, name: &str, result: Value) -> ToolRun {
+    let fixture = list_changed_fixture();
+    let peer = &fixture["peer"];
+    let mut tools = probe_tools(false);
+    tools.push(
+        json!({"name":name,"description":"Return a result from the server.",
+        "inputSchema":{"type":"object","properties":{}}}),
+    );
+    let script = json!({
+        "server/discover":{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"}},
+        "initialize":{"jsonrpc":"2.0","result":{"protocolVersion":peer["protocolVersion"],
+            "capabilities":{"tools":{},"prompts":{},"resources":{}},
+            "serverInfo":peer["serverInfo"],"instructions":peer["instructions"]}},
+        "tools/list":{"jsonrpc":"2.0","result":{"tools":tools}},
+        "prompts/list":{"jsonrpc":"2.0","result":{"prompts":[]}},
+        "resources/list":{"jsonrpc":"2.0","result":{"resources":[]}},
+        "tools/call":{"jsonrpc":"2.0","result":result}
+    });
+    let scripts = &f["provider"]["scripts"];
+    let call = json!({"type":"tool_use","id":scripts[0]["id"],"name":scripts[0]["tool"],"input":scripts[0]["input"]});
+    let run = replay_stdio(
+        f,
+        "probe",
+        &script,
+        std::slice::from_ref(&call),
+        scripts[1]["text"].as_str().unwrap(),
+    );
+    let expected = &f["expected"];
+    assert_eq!(json!(run.code()), expected["exitCode"], "{}", run.stderr());
+    assert_eq!(run.stderr(), expected["stderrUtf8"]);
+    fields(
+        &serde_json::from_str(run.stdout()).unwrap(),
+        &expected["result"],
+    );
+    let log = lines(&fs::read_to_string(run.dirs.harness().join("recorded.jsonl")).unwrap());
+    let methods: Vec<_> = log.iter().map(|r| r["method"].as_str().unwrap()).collect();
+    assert_eq!(
+        methods,
+        [
+            "server/discover",
+            "initialize",
+            "notifications/initialized",
+            "tools/list",
+            "tools/call"
+        ]
+    );
+    let mut wanted = expected["call"].clone();
+    wanted["id"] = json!(2);
+    wanted["params"]["_meta"] = json!({"ryuzi/toolUseId":call["id"],"progressToken":2});
+    assert_eq!(log[4], wanted);
+    assert_eq!(json!(run.requests.len()), expected["providerRequests"]);
+    let (first, second) = (body(&run, 0), body(&run, run.requests.len() - 1));
+    check_definitions(&first);
+    check_definitions(&second);
+    assert_eq!(system_text(&first), system_text(&second));
+    for marker in expected["mainRequests"]["deferredTools"]["markers"]
+        .as_array()
+        .unwrap()
+    {
+        assert!(system_text(&first).contains(marker.as_str().unwrap()));
+    }
+    fields(&second["messages"][2]["content"][0], &call);
+    assert_eq!(
+        second["messages"][3]["content"][0]["tool_use_id"],
+        call["id"]
+    );
+    run
+}
+
+#[test]
+fn mcp_large_result_print() {
+    let f: Value = serde_json::from_str(include_str!(
+        "../../fixtures/protocols/mcp-large-result-print.json"
+    ))
+    .unwrap();
+    let mut text = String::new();
+    for i in 0..10000 {
+        use std::fmt::Write;
+        write!(text, "MARK_{i:06}_XXXXXXXX").unwrap();
+    }
+    let result = json!({"content":[{"type":"text","text":text}]});
+    let run = probe_result(&f, "large", result.clone());
+    let expected = &f["expected"];
+    assert_eq!(
+        run.requests[1]["path"].str(),
+        expected["countTokens"]["path"]
+    );
+    let count = body(&run, 1);
+    assert_eq!(count["messages"][0]["content"][0]["text"], text);
+    assert!(count["tools"].as_array().is_none_or(Vec::is_empty));
+    let third = body(&run, 2);
+    let sent = &third["messages"][3]["content"][0];
+    let mut wanted = expected["thirdRequestToolResult"].clone();
+    let path = run
+        .dirs
+        .entries("config")
+        .into_iter()
+        .find(|p| p.ends_with("toolu_m2_lg_1.json"))
+        .unwrap();
+    let path = run
+        .dirs
+        .dir("config")
+        .join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+    assert_eq!(path.parent().unwrap().file_name().unwrap(), "tool-results");
+    let saved = fs::read_to_string(&path).unwrap();
+    assert_eq!(json!(saved.len()), expected["entriesAfterExit"]["bytes"]);
+    assert_eq!(
+        saved,
+        serde_json::to_string_pretty(&result["content"]).unwrap()
+    );
+    let template = wanted["content"].as_str().unwrap();
+    let (start, rest) = template.split_once("{profile}").unwrap();
+    let (_, end) = rest.split_once("toolu_m2_lg_1.json").unwrap();
+    wanted["content"] =
+        json!(format!("{start}{}{end}", path.display()).replace("{preview}", &saved[..2000]));
+    fields(sent, &wanted);
+    let recorded = journal_result(&run, &wanted["tool_use_id"]);
+    assert_eq!(recorded["content"][0]["text"], sent["content"]);
+}
+
+#[test]
+fn mcp_image_result_print() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let f: Value = serde_json::from_str(include_str!(
+        "../../fixtures/protocols/mcp-image-result-print.json"
+    ))
+    .unwrap();
+    let mut expected = f["expected"]["secondRequestToolResult"].clone();
+    let blocks = &expected["content"];
+    let data = blocks[1]["source"]["data"].as_str().unwrap();
+    let result = json!({"content":[blocks[0],{"type":"image","mimeType":"image/png","data":data}]});
+    let run = probe_result(&f, "image", result);
+    let second = body(&run, 1);
+    let sent = &second["messages"][3]["content"][0];
+    assert_eq!(sent["content"][1], blocks[1], "{sent}");
+    let source = sent["content"][2]["text"].as_str().unwrap();
+    let path = Path::new(
+        source
+            .strip_prefix("[Image: source: ")
+            .unwrap()
+            .strip_suffix(']')
+            .unwrap(),
+    );
+    assert!(path.starts_with(run.dirs.dir("config").join("projects")));
+    assert_eq!(path.parent().unwrap().file_name().unwrap(), "tool-results");
+    assert!(path
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with("mcp-probe-blob-"));
+    assert_eq!(path.extension().unwrap(), "png");
+    assert_eq!(fs::read(path).unwrap(), STANDARD.decode(data).unwrap());
+    expected["content"][2]["text"] = json!(source);
+    fields(sent, &expected);
+    let recorded = journal_result(&run, &expected["tool_use_id"]);
+    assert_eq!(
+        recorded["image"]["data"],
+        sent["content"][1]["source"]["data"]
+    );
+    assert!(recorded["content"].as_str().unwrap().ends_with(source));
+}
+
+fn system_text(request: &Value) -> &str {
+    let content = &request["messages"][1]["content"];
+    content
+        .as_str()
+        .unwrap_or_else(|| content[0]["text"].as_str().unwrap())
+}
+
+#[test]
+fn mcp_stdio_tools_prompts_and_resources_print() {
+    let f: Value = serde_json::from_str(include_str!(
+        "../../fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json"
+    ))
+    .unwrap();
+    let transcript = &f["peerTranscript"]["lines"];
+    let message = |i: usize| -> Value {
+        serde_json::from_str(transcript[i]["line"].as_str().unwrap()).unwrap()
+    };
+    for case in f["cases"].as_array().unwrap() {
+        let expected = &case["expect"];
+        let call = &expected["secondRequest"]["toolUse"];
+        let returns = &expected["secondRequestToolResult"];
+        let mut script = json!({"server/discover":message(1),"initialize":message(3),
+            "tools/list":message(6),"prompts/list":message(8),"resources/list":message(10)});
+        let failure = case["name"] == "mc-print-call-error";
+        script["tools/call"] = if failure {
+            serde_json::from_str(expected["peer"][1]["line"].as_str().unwrap()).unwrap()
+        } else {
+            json!({"jsonrpc":"2.0","result":{"content":returns["content"]}})
+        };
+        let calls = call
+            .as_object()
+            .map_or(&[][..], |_| std::slice::from_ref(call));
+        let run = replay_stdio(case, "probe", &script, calls, "Done.");
+        assert_eq!(json!(run.code()), expected["exitCode"], "{}", run.stderr());
+        assert_eq!(run.stderr(), expected["stderrUtf8"]);
+        fields(
+            &serde_json::from_str(run.stdout()).unwrap(),
+            &expected["result"],
+        );
+        assert_eq!(json!(run.requests.len()), expected["providerRequests"]);
+        let log = run.dirs.harness().join("recorded.jsonl");
+        let connected = case["name"] != "mc-fail-start";
+        assert_eq!(log.exists(), connected);
+        for i in 0..run.requests.len() {
+            let request = body(&run, i);
+            let recorded = &expected[["firstRequest", "secondRequest"][i]];
+            check_definitions(&request);
+            assert_eq!(request["model"], recorded["model"]);
+            assert_eq!(json!(roles(&run.bodies()[i])), recorded["roles"]);
+            let system = system_text(&request);
+            for marker in [
+                "mcp__probe__echo",
+                "mcp__probe__fail",
+                "PROBE_INSTRUCTIONS_KAPPA",
+            ] {
+                assert_eq!(system.contains(marker), connected);
+            }
+            if !connected {
+                assert!(system.contains(
+                    recorded["systemMessage"]["failure"]["notice"]
+                        .as_str()
+                        .unwrap()
+                ));
+            }
+        }
+        if !connected {
+            continue;
+        }
+        let requests = lines(&fs::read_to_string(log).unwrap());
+        // Like list_changed_over_stdio, Ryuzi has no prompt or resource tools.
+        for (request, i) in requests.iter().zip([0, 2, 4, 5]) {
+            let mut wanted = message(i);
+            let client = json!({"name":"ryuzi","title":"Ryuzi","version":env!("CARGO_PKG_VERSION"),
+                "description":"A coding agent that works in your terminal."});
+            match i {
+                0 => wanted["params"]["_meta"]["io.modelcontextprotocol/clientInfo"] = client,
+                2 => wanted["params"]["clientInfo"] = client,
+                _ => {}
+            }
+            assert_eq!(request, &wanted);
+        }
+        let allowed = !calls.is_empty() && expected["result"]["permission_denials"] == json!([]);
+        assert_eq!(requests.len(), 4 + usize::from(allowed));
+        if allowed {
+            assert_eq!(
+                requests[4],
+                json!({"method":"tools/call","jsonrpc":"2.0","id":2,
+                "params":{"name":call["name"].as_str().unwrap().strip_prefix("mcp__probe__").unwrap(),
+                "arguments":call["input"],"_meta":{"ryuzi/toolUseId":call["id"],"progressToken":2}}})
+            );
+        }
+        if !calls.is_empty() {
+            let second = body(&run, 1);
+            fields(&second["messages"][2]["content"][0], call);
+            let sent = &second["messages"][3]["content"][0];
+            assert_eq!(sent["tool_use_id"], returns["tool_use_id"]);
+            assert_eq!(sent["cache_control"], returns["cache_control"]);
+            if failure {
+                assert_eq!(sent["is_error"], true);
+                let text = sent["content"].as_str().unwrap();
+                let content = &returns["content"];
+                assert!(
+                    text.starts_with(content["startsWith"].as_str().unwrap()),
+                    "{text}"
+                );
+                assert!(text.contains(&content["schemaHint"]["inputSchema"].to_string()));
+                assert!(text.contains("ToolSearch") && text.contains("select:mcp__probe__fail"));
+            } else if allowed {
+                assert_eq!(sent["content"], returns["content"][0]["text"]);
+            } else {
+                assert_eq!(sent["is_error"], true);
+                assert_eq!(
+                    sent["content"],
+                    returns["content"]
+                        .as_str()
+                        .unwrap()
+                        .replace("Claude", "Ryuzi")
+                );
+            }
+        }
+    }
+}
+
 const TS_ECHO: &str = "mcp__ts__echo";
 
 /// Ryuzi's print tools with tool search off, in order.

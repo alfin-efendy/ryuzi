@@ -498,6 +498,12 @@ pub trait Effects {
     fn save_output(&mut self, _folder: &Path, _output: &str) -> io::Result<PathBuf> {
         Err(io::ErrorKind::Unsupported.into())
     }
+    fn save_mcp_png(&mut self, _folder: &Path, _server: &str, _data: &[u8]) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn save_mcp_json(&mut self, _folder: &Path, _id: &str, _data: &[u8]) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// The bytes of the file at `path`.
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>>;
     /// The size and reader for the same open file, for a bounded Read.
@@ -881,6 +887,12 @@ impl Effects for Box<dyn Effects + Send> {
     fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
         (**self).save_output(folder, output)
     }
+    fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
+        (**self).save_mcp_png(folder, server, data)
+    }
+    fn save_mcp_json(&mut self, folder: &Path, id: &str, data: &[u8]) -> io::Result<PathBuf> {
+        (**self).save_mcp_json(folder, id, data)
+    }
 
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
         (**self).read(path)
@@ -978,7 +990,14 @@ pub enum Step<'a> {
     Loaded(&'a str, &'a [String]),
     /// The interactive Turn is ready to send its results. Take submitted
     /// prompts only here, after all the calls have been decided.
-    TakePrompts(&'a mut Result<Vec<Content>, String>),
+    TakePrompts(&'a mut Result<Vec<WaitingPrompt>, String>),
+}
+
+/// A prompt joining the tool results and the hook notes that follow the batch.
+#[derive(Debug)]
+pub struct WaitingPrompt {
+    pub block: Content,
+    pub notes: Vec<Message>,
 }
 
 // fixtures/sessions/waiting-prompts-120x40.json. The journal keeps the same
@@ -1092,6 +1111,9 @@ pub enum Folder {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Judgement {
     agents: agent::Scope,
+    /// The agent whose tools the shell is currently judging.
+    pub active_agent: Option<String>,
+    pub background_agents: bool,
     /// The list of agent types a request carries while it offers the Agent tool.
     agent_list: String,
     /// The tools the agent file of this sub-agent declares, in declared order: it has no other
@@ -1263,7 +1285,7 @@ impl Judgement {
             false => model,
         };
         self.withheld_by_agent(name)
-            || (name == agent::SPEC.name && (self.interactive || self.agents != agent::Scope::Main))
+            || (name == agent::SPEC.name && self.agents != agent::Scope::Main)
             || (tasks::is_task(name) && !tasks::enabled_for(self.task_tools, model))
             || ((name == question::SPEC.name
                 || name == plan::SPEC.name
@@ -1351,6 +1373,11 @@ impl Judgement {
             .filter(|tool| !self.disabled_for(tool.name, model, None))
             .filter(|tool| !needs_shell(tool.name) || shell)
             .collect::<Vec<_>>();
+        if self.background_agents {
+            if let Some(agent) = tools.iter_mut().find(|tool| tool.name == agent::SPEC.name) {
+                *agent = agent::SHELL;
+            }
+        }
         tools.sort_by_key(|tool| tool.name);
         if searching {
             tools.extend(
@@ -1765,6 +1792,8 @@ impl<E: Effects> Actions<E> {
             steps: None,
             judgement: Arc::new(Mutex::new(Judgement {
                 agents: agent::Scope::Disabled,
+                active_agent: None,
+                background_agents: false,
                 agent_list: String::new(),
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
@@ -1912,6 +1941,7 @@ impl<E: Effects> Actions<E> {
     /// ([`Actions::take_up_ends`]) belongs to the Session left, whose output files go here: it
     /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
+        self.agents.active.clear();
         self.taken.clear();
         self.untold.clear();
         if let Some((id, _)) = self.session.take() {
@@ -1922,7 +1952,7 @@ impl<E: Effects> Actions<E> {
     /// Whether a background command the Actions started is still running, or ended with its
     /// notification still to deliver ([`Actions::take_up_ends`]).
     pub fn running(&self) -> bool {
-        !self.tasks.is_empty() || !self.taken.is_empty()
+        !self.tasks.is_empty() || !self.taken.is_empty() || !self.agents.active.is_empty()
     }
 
     pub fn shell_count(&self) -> usize {
@@ -2008,6 +2038,21 @@ impl<E: Effects> Actions<E> {
             let text = format!("<tool_use_error>{}</tool_use_error>", bash::no_task(id));
             (ToolResult::not_run(&call.id, text), Report::Refused, None)
         };
+        if let Some(mut task) = self.agents.stop(id) {
+            task.running = self.running_tasks();
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            let text = serde_json::json!({
+                "message": format!("Successfully stopped task: {id} ({})", task.shell.description),
+                "task_id": id,
+                "task_type": "local_agent",
+            })
+            .to_string();
+            return (ToolResult::ran(&call.id, text, None), report, Some(task));
+        }
         let Some(started) = self.stoppable(id).cloned() else {
             return not_found();
         };
@@ -2028,6 +2073,21 @@ impl<E: Effects> Actions<E> {
             change: None,
         };
         (ToolResult::ran(&call.id, text, None), report, Some(stopped))
+    }
+
+    /// Agent completions already waiting together form a single shell Turn.
+    /// Do not cross a command notification or wait for an unfinished agent.
+    pub fn notification_batch(&mut self) -> Vec<Notification> {
+        let Some(first) = self.notification(None) else {
+            return Vec::new();
+        };
+        let mut batch = vec![first];
+        if batch[0].ended.launched.is_some() {
+            while let Some(next) = self.taken.pop_front_if(|n| n.ended.launched.is_some()) {
+                batch.push(next);
+            }
+        }
+        batch
     }
 
     /// The notification of a background command that ended: the prompt its end sends, and its
@@ -2246,7 +2306,7 @@ impl<E: Effects> Actions<E> {
     /// notifications are kept, in order, for [`Actions::notification`] to deliver where it
     /// delivers any: the Turn's next request, or the notification Turn once the Turn has ended;
     /// outside the interactive shell they are also kept for [`Actions::ended_now`] to give.
-    fn take_up_ends(&mut self) {
+    pub(crate) fn take_up_ends(&mut self) {
         let mut taken = std::mem::take(&mut self.taken);
         let ended: Vec<Notification> = std::iter::from_fn(|| self.notification(None)).collect();
         if !self.judged().interactive {
@@ -2265,7 +2325,18 @@ impl<E: Effects> Actions<E> {
     }
 
     fn judged(&self) -> MutexGuard<'_, Judgement> {
-        judged(&self.judgement)
+        let mut child = judged(&self.judgement);
+        if let Some(live) = &self.agents.live {
+            // Keep discovery and file restrictions local. Refresh the session
+            // state on every check, including a recheck after a hook or prompt.
+            let session = judged(live);
+            child.policy.clone_from(&session.policy);
+            child.places.clone_from(&session.places);
+            child.mode_revision = session.mode_revision;
+            child.root_granted = session.root_granted;
+            child.plan.clone_from(&session.plan);
+        }
+        child
     }
 
     /// Attaches what `attachments` finds after each read that runs.
@@ -3068,7 +3139,7 @@ impl<E: Effects> Actions<E> {
                 Err(None) => return invalid(),
             };
             self.take_up_ends();
-            if self.stoppable(id).is_none() {
+            if self.stoppable(id).is_none() && !self.agents.active().any(|a| a.task.id == id) {
                 return refused(bash::no_task(id));
             }
         }
@@ -4716,8 +4787,14 @@ pub type EndsNow<'a> = dyn FnMut() -> Vec<Notification> + 'a;
 
 pub enum TurnRequest<'a> {
     /// History to send, denials to retain if a limit stops this round, and what takes up the
-    /// background commands' ends while the request is out.
-    Conversation(&'a [Message], &'a [ToolUse], &'a mut EndsNow<'a>),
+    /// background commands' ends while the request is out, followed by the full text
+    /// of newly persisted MCP results to count before the next print request.
+    Conversation(
+        &'a [Message],
+        &'a [ToolUse],
+        &'a mut EndsNow<'a>,
+        Vec<String>,
+    ),
     WebFetch(&'a str),
     /// A separate conversation pinned to this Turn's actual responder: a helper's, or a
     /// sub-agent's with its turn, and whether that sub-agent runs apart from the Turn, launched
@@ -4738,7 +4815,8 @@ pub enum RecordDetail<'a> {
     Exit(Option<String>, Mode),
 }
 
-type RecordMessage<'a> = dyn FnMut(&Message, Option<RecordDetail<'_>>) -> Result<(), String> + 'a;
+pub(crate) type RecordMessage<'a> =
+    dyn FnMut(&Message, Option<RecordDetail<'_>>) -> Result<(), String> + 'a;
 
 /// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
 /// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
@@ -4833,12 +4911,16 @@ pub fn run_with_hooks<E: Effects>(
     let mut wire = messages.to_vec();
     let mut added = Vec::new();
     let mut denials = Vec::new();
+    let mut count_results = Vec::new();
     let mut total: Option<Reply> = None;
-    // The sub-agents a Turn of the main conversation launched in the background run when it has
-    // ended; those of a Turn that did not complete are dropped.
-    let launches = actions.takes_up_ends();
+    // The shell manages its own queue across Stop continuations. Otherwise we
+    // discard unfinished launches here and run new ones after the final reply.
+    let launches = {
+        let judged = actions.judged();
+        judged.agents == agent::Scope::Main && !judged.background_agents
+    };
     if launches {
-        actions.agents.queued.clear();
+        actions.agents.discard_launches();
     }
     loop {
         // tVi scans before the submitted prompt, even when a files-only
@@ -4878,9 +4960,12 @@ pub fn run_with_hooks<E: Effects>(
                 plan_rejected: false,
             });
         }
-        let reply = send(TurnRequest::Conversation(&wire, &denials, &mut || {
-            actions.ended_now()
-        }))?;
+        let reply = send(TurnRequest::Conversation(
+            &wire,
+            &denials,
+            &mut || actions.ended_now(),
+            std::mem::take(&mut count_results),
+        ))?;
         let model = reply.model.clone();
         let mut calls: Vec<ToolUse> = reply
             .content
@@ -4923,7 +5008,16 @@ pub fn run_with_hooks<E: Effects>(
                 added.push(missing);
             }
             if launches {
-                agent::run_launched(actions, send, cancel, &mut denials, before, observe);
+                agent::run_launched(
+                    actions,
+                    send,
+                    cancel,
+                    &mut denials,
+                    before,
+                    observe,
+                    ask,
+                    &mut |_, _| Ok(()),
+                );
             }
             return Ok(Turn {
                 reply: turn,
@@ -5198,6 +5292,16 @@ pub fn run_with_hooks<E: Effects>(
                             directories.extend(added);
                             grant
                         }
+                        // subagent-write-modes-120x40, plan, esc-clean: decline this
+                        // Write and let the agent report the denial to its caller.
+                        Answer::No
+                            if child
+                                && call.name == "Write"
+                                && actions.judged().shell_mode() == Mode::Plan =>
+                        {
+                            let text = "Permission for this tool use was denied.";
+                            break (ToolResult::not_run(&call.id, text), Report::Denied);
+                        }
                         Answer::No if call.name == "Write" => {
                             rejected_write = true;
                             tool_record = Some(ToolRecord::RejectedWrite);
@@ -5309,9 +5413,18 @@ pub fn run_with_hooks<E: Effects>(
                     protect_result();
                     outcome
                 } else if call.name == agent::SPEC.name {
-                    agent::run(actions, call, grant, send, cancel, &mut denials, before)?
+                    agent::run_with_questions(
+                        actions,
+                        call,
+                        grant,
+                        send,
+                        cancel,
+                        &mut denials,
+                        before,
+                        ask,
+                    )?
                 } else if call.name.starts_with("mcp__") {
-                    actions.run_mcp(call, grant, &model, &mut announcements)
+                    actions.run_mcp(call, grant, &model, &mut announcements, &mut count_results)
                 } else if call.name == "WebSearch" {
                     web_search::run(call, grant, cancel, |search, interrupt| {
                         let reply = actions.effects.web_search(search, interrupt);
@@ -5508,7 +5621,10 @@ pub fn run_with_hooks<E: Effects>(
             // The shell journals the batch while handing it to this request.
             let mut prompts = Ok(Vec::new());
             observe(Step::TakePrompts(&mut prompts), Meta::Ordinary);
-            results.extend(prompts.map_err(TurnError::Failed)?);
+            for prompt in prompts.map_err(TurnError::Failed)? {
+                results.push(prompt.block);
+                post_notes.extend(prompt.notes);
+            }
         }
         // The shell can take Escape before it takes the prompt handoff.
         stopped |= cancel.stopped();
@@ -6684,9 +6800,7 @@ mod tests {
             "Agent",
             r#"{"description":"Check","prompt":"Check","run_in_background":false}"#,
         );
-        // The shell doesn't offer Agent. Exercise the runner directly with
-        // the interactive parent's judgement and isolated, scripted replies.
-        assert!(!actions.offered().iter().any(|tool| tool.name == "Agent"));
+        assert!(actions.offered().contains(&agent::SPEC));
         let write = call(
             "w",
             "Write",

@@ -26,13 +26,13 @@ impl ToolUse {
     }
 }
 
-/// The result that answers a tool use: its text, or an image in place of text.
+/// The result that answers a tool use, including any image.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolResult {
     pub tool_use_id: String,
     pub content: String,
-    /// An image the tool returns as its whole content, as the Read tool returns a picture
-    /// (fixtures/context/read-tool-results-print.json, the PNG case); `content` is then empty.
+    /// Read returns only an image. For a captioned MCP image, `content` holds
+    /// the caption and a final line naming the saved file.
     pub image: Option<Image>,
     pub outcome: Outcome,
 }

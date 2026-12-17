@@ -261,7 +261,37 @@ pub(super) struct Persistent {
     clock: Arc<std::sync::Mutex<PageClock>>,
 }
 
+/// A single response carrying multiple messages, each with its own deadline.
+pub(super) struct MessageStream {
+    body: BufReader<Box<dyn Read + Send>>,
+    clock: Arc<std::sync::Mutex<PageClock>>,
+}
+
+impl MessageStream {
+    pub(super) fn reader(&mut self, clock: PageClock) -> &mut impl BufRead {
+        *self.clock.lock().unwrap() = clock;
+        &mut self.body
+    }
+}
+
 impl Persistent {
+    pub(super) fn into_stream(self, length: Option<u64>, chunked: bool) -> MessageStream {
+        let reader: Box<dyn Read + Send> = if chunked {
+            Box::new(Chunked {
+                inner: self.reader,
+                left: 0,
+                done: false,
+                page: true,
+            })
+        } else {
+            Box::new(self.reader.take(length.unwrap_or(u64::MAX)))
+        };
+        MessageStream {
+            body: BufReader::new(reader),
+            clock: self.clock,
+        }
+    }
+
     pub(super) fn has_more(&mut self) -> bool {
         self.reader.fill_buf().is_ok_and(|buf| !buf.is_empty())
     }

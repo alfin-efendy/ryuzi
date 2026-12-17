@@ -29,6 +29,7 @@ pub struct Recording {
     failure: Mutex<Option<TurnError>>,
     /// Each part, the block's end and the message's end wait for one release.
     gate: Mutex<Option<Receiver<()>>>,
+    held: Mutex<std::collections::HashMap<String, Receiver<Vec<Content>>>>,
     requests: Mutex<Vec<Request>>,
     /// The secret of each credential a login used.
     logins: Mutex<Vec<String>>,
@@ -59,6 +60,7 @@ impl Recording {
             turns: None,
             failure: Mutex::new(None),
             gate: Mutex::new(None),
+            held: Mutex::default(),
             requests: Mutex::new(Vec::new()),
             logins: Mutex::new(Vec::new()),
             keys: Mutex::new(Vec::new()),
@@ -101,6 +103,13 @@ impl Recording {
     pub fn turns(mut self, turns: Vec<Vec<Content>>) -> Recording {
         self.turns = Some(turns);
         self
+    }
+
+    /// Hold an isolated request independently of concurrent requests.
+    pub fn hold_prompt(&mut self, prompt: &str) -> Sender<Vec<Content>> {
+        let (send, replies) = mpsc::channel();
+        self.held.get_mut().unwrap().insert(prompt.into(), replies);
+        send
     }
 
     pub fn shared(self) -> Arc<Recording> {
@@ -150,7 +159,7 @@ impl Provider for Recording {
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
         _event: &mut dyn FnMut(Event),
-        _interrupt: &Interrupt,
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let sent = Instant::now();
         self.keys
@@ -162,7 +171,30 @@ impl Provider for Recording {
             requests.push(request.clone());
             requests.len()
         };
-        if let Some(content) = self.turns.as_ref().and_then(|turns| turns.get(count - 1)) {
+        let held = match request.messages.last() {
+            Some(crate::domain::session::Message::User(prompt)) => {
+                self.held.lock().unwrap().remove(prompt)
+            }
+            _ => None,
+        };
+        let held = if let Some(receiver) = held {
+            loop {
+                if interrupt.is_set() {
+                    return Err(TurnError::Interrupted);
+                }
+                match receiver.recv_timeout(std::time::Duration::from_millis(10)) {
+                    Ok(content) => break Some(content),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break None,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+            }
+        } else {
+            None
+        };
+        if let Some(content) = held
+            .as_ref()
+            .or_else(|| self.turns.as_ref().and_then(|turns| turns.get(count - 1)))
+        {
             let mut text = String::new();
             let mut tool_use = false;
             for block in content {

@@ -56,6 +56,7 @@ use crate::adapters::output::{
     plugins, process, profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
+use crate::application::hooks::Hook;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
 use crate::application::tools::bash::{AfterMove, Timeouts};
@@ -229,7 +230,8 @@ pub struct Launched {
     pub permissions: permission::Launch,
     pub reopen: cli::Reopen,
     /// Bare `--resume` defers opening until the picker returns a selection.
-    pub opened: Option<Opened>,
+    /// An unknown ID is reported after workspace trust (tty-resume-unknown-id).
+    pub opened: Result<Option<Opened>, String>,
     pub plugin_dirs: Vec<String>,
     pub servers: Vec<(String, mcp::StdioConfig)>,
     pub strict_mcp_config: bool,
@@ -558,6 +560,10 @@ fn session<P: Profile>(
         // The environment's key is asked about once the Workspace is trusted and before the
         // settings dialog, as the comparator asks (evidence e589b20d-e9ad-4c97-970f-7129ef15f93b).
         if !matches!(decision, Some(Decision::Trust { .. })) {
+            if let Err(reason) = &launch.opened {
+                terminal::write(&format!("\x1b[H\x1b[J{reason}\r\n"))?;
+                return Ok(quit(1));
+            }
             if !mcp_checked {
                 mcp_checked = true;
                 if launch.strict_mcp_config {
@@ -724,8 +730,9 @@ fn session<P: Profile>(
     };
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
-    let picked = launch.opened.is_none();
-    let opened = match launch.opened {
+    let opened = launch.opened.expect("refusal handled after trust");
+    let picked = opened.is_none();
+    let opened = match opened {
         Some(opened) => opened,
         None => {
             let store = sessions::shell_store(&workspace);
@@ -798,10 +805,13 @@ fn session<P: Profile>(
         offers_bash,
     );
     chat.set_session_id(&opened.id);
-    chat.set_context(context);
-    if let (Ok(mut shared), Some(attachments)) = (actions.lock(), attachments) {
-        shared.attach_with(Box::new(attachments));
+    if let Ok(mut shared) = actions.lock() {
+        shared.enable_agents(&context, agents.clone(), None);
+        if let Some(attachments) = attachments {
+            shared.attach_with(Box::new(attachments));
+        }
     }
+    chat.set_context(context);
     let mentioned = workspace.clone();
     let mut conversation = conversation(
         chat,
@@ -815,7 +825,9 @@ fn session<P: Profile>(
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
-    // The tool hooks are read here, after the trust dialog's answer: the project's and the
+    conversation
+        .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
+    // The hooks are read here, after the trust dialog's answer: the project's and the
     // local settings' hooks belong to a trusted Workspace only (ADR 0052).
     if let Some(data) = profile::data_dir() {
         let commands = hooks::Commands::for_shell(&workspace, true, &loaded);
@@ -836,7 +848,7 @@ fn session<P: Profile>(
             }
         }
     }
-    let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
+    let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
     transcript.extend(mcp_notices.into_iter().map(Entry::Notice));
     // The servers saved in the user scope and the local scope start with no dialog once the
     // Workspace is trusted (fixtures/protocols/ms-user-120x40.json, ms-local-120x40.json and
@@ -1616,6 +1628,8 @@ impl Shell<'_> {
                 return Vec::new();
             } else if panel {
                 input = Input::Key(Key::Esc);
+            } else if self.conversation.stop_agents(&mut self.transcript) {
+                return Vec::new();
             }
         }
         self.conversation.summary_notice = None;
@@ -1774,6 +1788,7 @@ impl Shell<'_> {
         }
         let mut effects = Vec::new();
         let ctrl_c = input == Input::Key(Key::CtrlC);
+        self.composer.has_session_store = self.session_data.is_some();
         for effect in self
             .composer
             .handle(input, now, view::text_width(width), height)
@@ -1795,10 +1810,12 @@ impl Shell<'_> {
             match effect {
                 Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
-                Effect::Resume(Resume::Picker(line)) if !self.can_resume() => {
+                Effect::Resume(Resume::Picker(line) | Resume::Argument { line, .. })
+                    if !self.can_resume() =>
+                {
                     self.refuse_busy(line)
                 }
-                Effect::Clear(line) | Effect::Export { line, .. }
+                Effect::Clear(line) | Effect::Export { line, .. } | Effect::Rename(line, _)
                     if self.conversation.busy()
                         || self.checking_skills()
                         || !self.queue.is_empty() =>
@@ -1806,6 +1823,11 @@ impl Shell<'_> {
                     self.refuse_busy(line)
                 }
                 Effect::Export { line, filename } => self.export(line, &filename),
+                Effect::Rename(line, name) => {
+                    let result = self.conversation.rename(&line, name);
+                    self.transcript.push(Entry::Submitted { line, result });
+                    self.scroll = 0;
+                }
                 Effect::Usage | Effect::Status => {
                     let snapshot = self.conversation.status_snapshot(
                         &self.workspace,
@@ -1842,6 +1864,7 @@ impl Shell<'_> {
                 | Effect::Help(..)
                 | Effect::PluginPanel(_)
                 | Effect::Hooks
+                | Effect::Tasks
                 | Effect::Mcp
                 | Effect::SkillPanel(_)
                 | Effect::Rewind
@@ -1933,6 +1956,7 @@ impl Shell<'_> {
                         self.plugin_failures.clone(),
                     ))
                 }
+                Effect::Tasks => self.conversation.show_tasks(now),
                 Effect::Hooks => {
                     let mut hooks =
                         settings::hooks::read(&self.workspace, self.session_data.as_deref());
@@ -2006,11 +2030,13 @@ impl Shell<'_> {
         line: &str,
     ) -> io::Result<Option<Opened>> {
         let store = sessions::shell_store(&self.workspace);
-        let choice = resume::choose(
+        let choice = resume::choose_masked(
             console,
             self.boot,
             &self.workspace,
-            store.as_ref(),
+            store
+                .as_ref()
+                .map(|store| (store, self.conversation.credential_mask())),
             Some(&self.session),
             |saved| self.conversation.preview_model(saved),
             |rows, cursor| resume::draw(self, drawing, rows, cursor),
@@ -2040,7 +2066,7 @@ impl Shell<'_> {
     ) -> io::Result<bool> {
         let picked = match &source {
             Resume::Picker(line) => self.pick_session(console, drawing, line)?,
-            Resume::Previous(_) => None,
+            Resume::Previous(_) | Resume::Argument { .. } => None,
         };
         self.resume_selected(source, picked, |shell, dialog| {
             ask_with(console, shell.boot, dialog, |rows| {
@@ -2060,20 +2086,30 @@ impl Shell<'_> {
                 Some(opened) => opened,
                 None => return Ok(false),
             },
-            Resume::Previous(id) => match sessions::open_in(
-                self.session_data.clone(),
-                &cli::Reopen::Resume(id.clone()),
-                Opener::Shell,
-                true,
-                &self.workspace,
-                None,
-            ) {
-                Ok(opened) => opened,
-                Err(why) => {
-                    self.transcript.push(Entry::Notice(why));
-                    return Ok(true);
+            Resume::Previous(id) | Resume::Argument { value: id, .. } => {
+                match sessions::try_open_in(
+                    self.session_data.clone(),
+                    &cli::Reopen::Resume(id.clone()),
+                    Opener::Shell,
+                    true,
+                    &self.workspace,
+                    None,
+                ) {
+                    Ok(opened) => opened,
+                    Err(refusal) => {
+                        let why = match refusal {
+                            sessions::Refusal::NoSuchTitle(value) => {
+                                format!("No conversation found with session title: {value}")
+                            }
+                            _ => sessions::refused(&refusal),
+                        };
+                        self.transcript
+                            .extend(why.lines().map(|row| Entry::Notice(row.into())));
+                        self.scroll = 0;
+                        return Ok(matches!(source, Resume::Previous(_)));
+                    }
                 }
-            },
+            }
         };
         // Keep the old writer until the selected journal is locked, read
         // and approved. Declining drops just the candidate's writer.
@@ -2083,7 +2119,7 @@ impl Shell<'_> {
             }
         }
         match source {
-            Resume::Picker(_) => {
+            Resume::Picker(_) | Resume::Argument { .. } => {
                 opened.recorder.mark_resumed();
                 let (policy, places, service) = shell_permissions(
                     &self.workspace,
@@ -2105,6 +2141,8 @@ impl Shell<'_> {
         self.transcript = self
             .conversation
             .open_journal(opened.recorder, &opened.reopened);
+        self.conversation
+            .session_start(Hook::SessionResume, &mut self.transcript);
         if let Some((_, records)) = &mut self.conversation.mcp_startup {
             *records = opened.reopened.records;
         }
@@ -2146,6 +2184,8 @@ impl Shell<'_> {
                     line,
                     result: Vec::new(),
                 });
+                self.conversation
+                    .session_start(Hook::SessionClear, &mut self.transcript);
                 self.scroll = 0;
                 true
             }
@@ -2324,6 +2364,12 @@ impl Shell<'_> {
         let took =
             self.conversation
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending);
+        if let Some(mut draft) = self.conversation.blocked_draft.take() {
+            if !self.composer.draft().is_empty() {
+                draft = draft::Draft::join(&[draft, self.composer.draft().clone()]);
+            }
+            self.composer.restore(draft, None);
+        }
         if let Some(prompt) = self.conversation.restored_prompt.take() {
             self.composer.restore_prompt(&prompt);
             self.scroll = 0;
@@ -2648,7 +2694,14 @@ impl Shell<'_> {
         // screen. Switching renderers later keeps the current transcript position.
         drawing.printed = 0;
         let mut first = picked;
+        let mut title = None;
         loop {
+            if title != self.conversation.session_title {
+                title.clone_from(&self.conversation.session_title);
+                let name = title.as_deref().unwrap_or(view::PRODUCT);
+                let safe = name.replace(char::is_control, "");
+                terminal::write(&format!("\x1b]0;✳ {safe}\x07"))?;
+            }
             let rewinding = self.conversation.rewind_open();
             let input = if let Some(prompt) = initial_prompt.take() {
                 let (width, height) = drawing.size()?;
@@ -2698,7 +2751,7 @@ impl Shell<'_> {
                                 dialog.edited(result, Instant::now());
                                 drawing.invalidate()?;
                             } else if let Effect::Resume(source) = effect {
-                                let picker = matches!(source, Resume::Picker(_));
+                                let picker = !matches!(source, Resume::Previous(_));
                                 let switched = self.resume(source, console, &mut drawing)?;
                                 drawing.shown = None;
                                 first = picker || !switched;
@@ -2735,9 +2788,11 @@ impl Shell<'_> {
                         | Effect::Status
                         | Effect::PluginPanel(_)
                         | Effect::Hooks
+                        | Effect::Tasks
                         | Effect::Mcp
                         | Effect::SkillPanel(_)
                         | Effect::Rewind
+                        | Effect::Rename(..)
                         | Effect::Export { .. }
                         | Effect::SubmitCommand(_)
                         | Effect::ReloadSkills(_)
@@ -2920,13 +2975,42 @@ impl Shell<'_> {
                     .push("  ⎿  Queued · ctrl+x ctrl+s to send now".into());
             }
         }
-        let shown = Shown {
+        let agent = self.conversation.agent_view();
+        let mut agent_hint = None;
+        let mut spinner = self.conversation.spinner(Instant::now());
+        if let Some(task) = agent {
+            if let Some(child) = &task.launched {
+                let kind = conversation::web_permission_text(&child.kind, false);
+                agent_hint = Some(format!("Message @{kind}…"));
+                let prompt = conversation::web_permission_text(&child.prompt, true);
+                let mut rows = vec!["› From main".into()];
+                rows.extend(wrap::hard(&format!("❯ {prompt}"), width));
+                if let Some(end) = &child.end {
+                    spinner = None;
+                    rows.push(String::new());
+                    let text = match end {
+                        Ok(report) => &report.text,
+                        Err(why) => why,
+                    };
+                    rows.extend(
+                        Entry::Reply(conversation::web_permission_text(text, true).into_owned())
+                            .rows(width),
+                    );
+                } else {
+                    let elapsed = conversation::duration(task.shell.started.elapsed());
+                    spinner = Some(format!("✽ Working… ({elapsed})"));
+                }
+                group = Some(rows);
+            }
+        }
+        let mut shown = Shown {
             size: (width, height),
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
-                .with_placeholder(placeholder),
+                .with_name(self.conversation.session_name.clone())
+                .with_placeholder(agent_hint.as_deref().or(placeholder)),
             menu: self.composer.menu(),
             notice: self
                 .conversation
@@ -2938,12 +3022,12 @@ impl Shell<'_> {
                 .composer
                 .footer()
                 .map(str::to_owned)
-                .or_else(|| self.mode_footer())
+                .or_else(|| self.mode_footer(width))
                 .or_else(|| self.interrupt_hint().map(str::to_owned)),
             shortcuts: self.composer.shortcuts,
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
-            spinner: self.conversation.spinner(Instant::now()),
+            spinner,
             scroll: if panel.is_some() {
                 self.panel_scroll
             } else {
@@ -2955,10 +3039,17 @@ impl Shell<'_> {
             detailed: self.conversation.detailed(),
             group,
         };
+        shown.draft.agent = agent.map(|task| {
+            conversation::web_permission_text(&task.shell.description, false).into_owned()
+        });
         let frame = Frame {
             workspace: &self.shown,
             message,
-            transcript: &self.transcript,
+            transcript: if agent.is_some() {
+                &[]
+            } else {
+                &self.transcript
+            },
             draft: shown.draft.clone(),
             menu: shown.menu.clone(),
             notice: shown.notice.clone(),
@@ -2992,11 +3083,11 @@ impl Shell<'_> {
     /// (fixtures/authorization/mode-cycle-no-auto-120x40.json,
     /// settings/permission-default-mode-and-bypass-120x40.json,
     /// terminal/classic-stream-and-esc-120x40.json).
-    fn mode_footer(&self) -> Option<String> {
+    fn mode_footer(&self, width: usize) -> Option<String> {
         let empty = self.composer.draft().is_empty();
         let busy = self.conversation.busy() && empty;
         let footer = match (self.conversation.mode(), busy) {
-            (Mode::Default, _) => return Some(self.conversation.shell_footer(empty)),
+            (Mode::Default, _) => return Some(self.conversation.shell_footer(empty, width)),
             (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
             (Mode::BypassPermissions, true) => {
                 "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"

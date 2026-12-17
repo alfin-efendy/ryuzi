@@ -1,5 +1,5 @@
 //! Session picker (fixtures/sessions/resume-picker-and-continue-120x40.json).
-//! Listing and previewing take no writer lock. Only the caller opens the chosen Session.
+//! Listing and previewing take no writer lock. Saving a title locks just that Session.
 
 use super::draft::Draft;
 use super::{backend, conversation, process, profile, settings, terminal, view, wrap};
@@ -7,7 +7,7 @@ use super::{
     Chat, Console, Entry, Event, Input, Key, Line, ModelSources, Models, Paragraph, Terminal,
 };
 use crate::adapters::output::{git, journal::Projects};
-use crate::application::chat::Billing;
+use crate::application::chat::{Billing, CredentialMask};
 use crate::application::session::{self, Choice, Saved};
 use crate::domain::action::Content;
 use crate::domain::journal::{Record, Reopened};
@@ -31,11 +31,11 @@ pub(super) fn pick(
     console.enter_alternate()?;
     terminal::write(&format!("\x1b]0;{} · resume\x07", view::COMMAND))?;
     let mut terminal = Terminal::new(backend())?;
-    let selected = choose(
+    let selected = choose_masked(
         console,
         &super::Boot::default(),
         workspace,
-        store,
+        store.map(|store| (store, chat.credential_mask())),
         None,
         |saved| preview_model(chat, Some(&sources), saved),
         |rows, _| {
@@ -70,6 +70,7 @@ pub(super) fn draw(
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn choose(
     console: &mut Console,
     boot: &super::Boot,
@@ -77,8 +78,30 @@ pub(super) fn choose(
     store: Option<&Projects>,
     current: Option<&str>,
     model: impl Fn(&Reopened) -> Option<String>,
+    draw: impl FnMut(Vec<String>, Option<(usize, usize)>) -> io::Result<()>,
+) -> io::Result<Option<Saved>> {
+    let mask = CredentialMask::default();
+    choose_masked(
+        console,
+        boot,
+        workspace,
+        store.map(|s| (s, &mask)),
+        current,
+        model,
+        draw,
+    )
+}
+
+pub(super) fn choose_masked(
+    console: &mut Console,
+    boot: &super::Boot,
+    workspace: &Path,
+    project: Option<(&Projects, &CredentialMask)>,
+    current: Option<&str>,
+    model: impl Fn(&Reopened) -> Option<String>,
     mut draw: impl FnMut(Vec<String>, Option<(usize, usize)>) -> io::Result<()>,
 ) -> io::Result<Option<Saved>> {
+    let store = project.map(|(store, _)| store);
     let pages = store.into_iter().flat_map(Projects::picker_pages);
     let mut pages = session::picker_pages(pages, current);
     let mut loaded = pages.next().unwrap_or_default();
@@ -91,6 +114,8 @@ pub(super) fn choose(
     let shown = view::shown_workspace(workspace, profile::home_dir().as_deref());
     let mut focus = 0;
     let mut search = Search::default();
+    let mut rename: Option<Draft> = None;
+    let mut error = None;
     let mut preview = None;
     let mut scroll: usize = 0;
     let mut exits = [None, None];
@@ -137,18 +162,31 @@ pub(super) fn choose(
                 current.is_some(),
             )
         };
-        if let Some((_, hint)) = pending {
+        if let Some(draft) = &rename {
+            rows.truncate(5);
+            rows.extend([
+                String::new(),
+                "  New session name".into(),
+                format!("  > {}", view::cut(&draft.text(), width.saturating_sub(4))),
+                String::new(),
+                error
+                    .take()
+                    .unwrap_or_else(|| "  Enter to save · Esc to cancel".into()),
+            ]);
+        } else if let Some((_, hint)) = pending {
             if let Some(last) = rows.last_mut() {
                 let action = if current.is_some() { "close" } else { "exit" };
                 *last = format!("  Press {hint} again to {action}");
             }
         }
-        let cursor = search.editing.then(|| {
-            let before: String = search.draft.chars()[..search.draft.cursor()]
-                .iter()
-                .collect();
-            (4, 4 + wrap::cells(&before))
-        });
+        let cursor = rename
+            .as_ref()
+            .map(|draft| (7, draft))
+            .or_else(|| search.editing.then_some((4, &search.draft)))
+            .map(|(row, draft)| {
+                let before: String = draft.chars()[..draft.cursor()].iter().collect();
+                (row, 4 + wrap::cells(&before))
+            });
         draw(rows, cursor)?;
         if first {
             console.first_frame()?;
@@ -166,7 +204,9 @@ pub(super) fn choose(
             Input::Key(key) => key,
             Input::Paste(text) => {
                 let line = text.split(['\r', '\n']).next().unwrap_or_default();
-                if search.editing {
+                if let Some(draft) = &mut rename {
+                    draft.insert(line);
+                } else if search.editing {
                     search.draft.insert(line);
                     focus = 0;
                 } else if preview.is_none() && !items.is_empty() && !line.trim().is_empty() {
@@ -177,6 +217,42 @@ pub(super) fn choose(
                 continue;
             }
         };
+        if let Some(draft) = &mut rename {
+            match key {
+                Key::Esc => rename = None,
+                Key::Enter => {
+                    let name = draft.text().trim().to_owned();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let saved = items[focus].saved.clone();
+                    let Some((store, mask)) = project else {
+                        continue;
+                    };
+                    let name = mask.redact(&name);
+                    if let Err(why) = store.rename(&saved, &name) {
+                        error = Some(format!("  {why}"));
+                        continue;
+                    }
+                    if let Some(item) = loaded
+                        .iter_mut()
+                        .find(|item| item.saved.location == saved.location)
+                    {
+                        item.name = name;
+                        if let Ok(info) = std::fs::metadata(&saved.location) {
+                            item.saved.bytes = info.len();
+                        }
+                    }
+                    rename = None;
+                    if !query.is_empty() {
+                        search.draft.clear();
+                        focus = 0;
+                    }
+                }
+                _ => edit_text(draft, key),
+            }
+            continue;
+        }
         if console.alternate {
             if let Some(next) = key.scroll(scroll, height.saturating_sub(3), usize::MAX) {
                 if preview.is_some() {
@@ -245,6 +321,15 @@ pub(super) fn choose(
             Key::Up if preview.is_some() => scroll = scroll.saturating_sub(1),
             Key::Down if preview.is_some() => scroll += 1,
             _ if preview.is_some() => {}
+            Key::CtrlR
+                if items
+                    .get(focus)
+                    .is_some_and(|item| item.other_project.is_none()) =>
+            {
+                let mut draft = Draft::default();
+                draft.set(&items[focus].name, true);
+                rename = Some(draft);
+            }
             Key::Up if focus == 0 => search.editing = true,
             Key::Up => focus -= 1,
             Key::Down => {
@@ -290,18 +375,24 @@ impl Search {
                 self.draft.clear();
                 self.editing = false;
             }
-            Key::Esc | Key::Backspace if self.draft.is_empty() => self.editing = false,
+            Key::Esc if self.draft.is_empty() => self.editing = false,
             Key::Esc => self.draft.clear(),
-            Key::Char(c) => self.draft.insert(&c.to_string()),
-            Key::Backspace => self.draft.backspace(),
-            Key::Delete => self.draft.delete(),
-            Key::Left => self.draft.left(),
-            Key::Right => self.draft.right(),
-            Key::Home => self.draft.home(usize::MAX),
-            Key::End => self.draft.end(usize::MAX),
-            Key::MetaBackspace => self.draft.delete_word_before(),
-            _ => {}
+            _ => edit_text(&mut self.draft, key),
         }
+    }
+}
+
+fn edit_text(draft: &mut Draft, key: Key) {
+    match key {
+        Key::Char(c) => draft.insert(&c.to_string()),
+        Key::Backspace => draft.backspace(),
+        Key::Delete => draft.delete(),
+        Key::Left => draft.left(),
+        Key::Right => draft.right(),
+        Key::Home => draft.home(usize::MAX),
+        Key::End => draft.end(usize::MAX),
+        Key::MetaBackspace => draft.delete_word_before(),
+        _ => {}
     }
 }
 

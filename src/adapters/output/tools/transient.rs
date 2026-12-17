@@ -20,7 +20,7 @@ impl Transient {
         }
     }
 
-    pub(super) fn save(&mut self, folder: &Path, path: &Path, output: &str) -> io::Result<()> {
+    pub(super) fn save(&mut self, folder: &Path, path: &Path, output: &[u8]) -> io::Result<()> {
         let relative = folder
             .strip_prefix(&self.profile)
             .map_err(io::Error::other)?;
@@ -39,7 +39,7 @@ impl Transient {
             options.access_mode(GENERIC_WRITE | DELETE);
         }
         let mut file = options.open(path)?;
-        let written = file.write_all(output.as_bytes());
+        let written = file.write_all(output);
         // Even a partial write belongs to this run.
         self.files.push(Owned {
             file,

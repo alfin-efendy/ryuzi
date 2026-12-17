@@ -245,16 +245,12 @@ impl<P: FnOnce()> Configured<P> {
         // A Stop hook that blocks keeps the Turn going: the loop runs again over the history,
         // the Turn's messages and the hooks' reminder
         // (fixtures/extensions/stop-hook-print.json).
-        let cap = env::var("RYUZI_STOP_HOOK_BLOCK_CAP")
-            .ok()
-            .and_then(|value| value.trim().parse().ok())
-            .unwrap_or(hooks::STOP_BLOCK_CAP);
+        let cap = super::stop_block_cap();
         let mut total: Option<Reply> = None;
         let mut denied = Vec::new();
-        let mut active = false;
-        // The blocks in a row, and the request count at the last of them.
-        let mut blocked = (0, 0);
+        let mut blocked = hooks::StopBlocks::default();
         let outcome = loop {
+            let previous = rounds;
             let outcome = run_with_hooks(
                 actions,
                 &messages,
@@ -262,7 +258,12 @@ impl<P: FnOnce()> Configured<P> {
                     let metered = spending.limit.is_some()
                         && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
                     let (wire, denials, ends) = match request {
-                        TurnRequest::Conversation(wire, denials, ends) => (wire, denials, ends),
+                        TurnRequest::Conversation(wire, denials, ends, counts) => {
+                            for text in counts {
+                                outgoing.count_mcp_result(text, &self.interrupt);
+                            }
+                            (wire, denials, ends)
+                        }
                         TurnRequest::Isolated(request, agent, apart) => {
                             // A sub-agent launched in the background spends for the run, not for
                             // the Turn that launched it
@@ -505,7 +506,7 @@ impl<P: FnOnce()> Configured<P> {
                         prompt_id: &ctx.prompt_id,
                         mode: actions.mode(),
                         effort: &ctx.effort,
-                        active,
+                        active: blocked.active(),
                         reply: &reply.text,
                         background: &background,
                     };
@@ -541,17 +542,12 @@ impl<P: FnOnce()> Configured<P> {
             if self.max_turns == Some(rounds) {
                 break Ok((reply, End::MaxTurns(rounds)));
             }
-            // A tool round since the last block starts the count again.
-            let earlier = if rounds > blocked.1 + 1 { 0 } else { blocked.0 };
-            blocked = (earlier + 1, rounds);
-            if cap > 0 && blocked.0 > cap {
+            if let Some(warning) = blocked.blocked(rounds > previous + 1, cap) {
                 if let Some(ctx) = &self.tool_context {
-                    let warning = hooks::stop_cap_warning(blocked.0);
                     records::warning(ctx.output, &ctx.session, &warning);
                 }
                 break Ok((reply, End::Completed(skill_bodies)));
             }
-            active = true;
             if bounded {
                 partial = Some(reply.clone());
             }

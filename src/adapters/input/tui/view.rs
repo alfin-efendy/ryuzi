@@ -530,6 +530,12 @@ fn manual_row(footer: &str, width: usize) -> Option<String> {
 /// The footer row's hint wrapped at spaces to the draft's text width, two cells in: two rows
 /// below 30 columns for the Ctrl+C hint (fixtures/terminal/ctrl-c-hint-narrow-widths.json).
 fn footer_rows(footer: &str, width: usize) -> Vec<String> {
+    if footer.contains('\n') {
+        return footer
+            .lines()
+            .map(|line| line.chars().take(width).collect())
+            .collect();
+    }
     if let Some(row) = manual_row(footer, width) {
         return vec![row];
     }
@@ -584,6 +590,8 @@ pub struct DraftView {
     pub cursor: (usize, usize),
     /// The label of the rule above the draft while it shows a history entry.
     pub history: Option<String>,
+    pub name: Option<String>,
+    pub agent: Option<String>,
 }
 
 impl DraftView {
@@ -602,7 +610,33 @@ impl DraftView {
             rows,
             cursor: (row, column + 2),
             history: None,
+            name: None,
+            agent: None,
         }
+    }
+
+    pub fn with_name(mut self, name: Option<String>) -> Self {
+        self.name = name;
+        self
+    }
+
+    fn upper_rule(&self, width: usize, above: Option<&str>) -> String {
+        if let Some(agent) = &self.agent {
+            let tail = format!(" {agent} ─");
+            let left = rule(width.saturating_sub(wrap::cells(&tail)));
+            return format!("{left}{tail}");
+        }
+        let label = self.history.as_deref().or(above);
+        if label.is_none() && width > 4 {
+            if let Some(name) = &self.name {
+                let name = cut(name, width - 4);
+                return format!(
+                    "{} {name} ─",
+                    rule(width.saturating_sub(wrap::cells(&name) + 3))
+                );
+            }
+        }
+        labelled_rule(width, label)
     }
 
     /// The view with `label` in the rule above it, as '─── History 1/1 ' and the rest of the
@@ -654,6 +688,14 @@ pub enum Entry {
     Searches(usize),
     /// Rows drawn as they are, with no blank row between them.
     Rows(Vec<String>),
+    /// A foreground answer, or a launch when the agent was queued.
+    Agent {
+        managed: bool,
+        row: String,
+        result: Option<String>,
+        prompt: String,
+        label: String,
+    },
     ApprovedPlan {
         text: String,
         path: Option<String>,
@@ -695,6 +737,24 @@ impl Entry {
     /// 694b6f36-cf78-48de-b5e2-598987e0358d, case zwj-wide-m).
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
+            Entry::Agent {
+                managed: true, row, ..
+            } => {
+                let mut rows = wrap::hard(row, width);
+                rows.extend(result_rows(
+                    &["Backgrounded agent (↓ to manage · ctrl+o to expand)".into()],
+                    width,
+                ));
+                rows
+            }
+            Entry::Agent { row, result, .. } => {
+                let text = result
+                    .as_deref()
+                    .unwrap_or("Backgrounded agent (ctrl+o to expand)");
+                let mut rows = wrap::hard(row, width);
+                rows.extend(result_rows(&[text.to_owned()], width));
+                rows
+            }
             Entry::ToolError(lines) => result_rows(lines, width).collect(),
             Entry::Refusal(line) => result_rows(std::slice::from_ref(line), width).collect(),
             Entry::Summary(summary) => summary
@@ -811,6 +871,10 @@ pub fn export(
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Searches(_) => entry.clone(),
             Entry::Rows(rows) => Entry::Rows(rows.iter().map(|row| redact(row)).collect()),
+            Entry::Agent { row, result, .. } => Entry::Answered {
+                row: redact(row),
+                result: vec![redact(result.as_deref().unwrap_or("Backgrounded agent"))],
+            },
             Entry::ApprovedPlan { text, path } => Entry::ApprovedPlan {
                 text: redact(text),
                 path: path.as_deref().map(redact),
@@ -1039,8 +1103,7 @@ impl Widget for &Frame<'_> {
         put(lower, &labelled_rule(width, below.as_deref()));
         if let Some(rule_row) = top.checked_sub(1) {
             let above = (skipped_rows > 0).then(|| format!("↑ {skipped_rows} more"));
-            let label = self.draft.history.as_deref().or(above.as_deref());
-            put(rule_row, &labelled_rule(width, label));
+            put(rule_row, &self.draft.upper_rule(width, above.as_deref()));
         }
         // The open list, ending on the notice row, and its first row.
         let list = match (self.menu.as_ref(), top.checked_sub(2)) {
@@ -1162,21 +1225,44 @@ impl Frame<'_> {
         above.extend(startup_rows(self.startup.as_deref(), width));
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
+        let mut agent_label = None;
         for entry in self.transcript {
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
             }
             if !matches!(entry, Entry::ToolError(_) | Entry::Refusal(_)) {
-                above.push(String::new());
+                above.push(agent_label.take().unwrap_or_default());
             }
             if let Entry::Submitted { .. } = entry {
                 prompts.push(above.len());
             }
-            above.extend(entry.rows(width));
+            match entry {
+                Entry::Agent {
+                    row,
+                    result,
+                    prompt,
+                    label,
+                    ..
+                } if self.detailed => {
+                    above.extend(wrap::hard(row, width));
+                    let text = result.as_deref().unwrap_or("Backgrounded agent");
+                    above.extend(result_rows(&[text.to_owned()], width));
+                    above.push("  ⎿ \u{a0}Prompt:".into());
+                    for line in prompt.lines() {
+                        let lines = wrap::hard(line, width.saturating_sub(7));
+                        above.extend(lines.into_iter().map(|line| format!("       {line}")));
+                    }
+                    above.push(String::new());
+                    let padding = width.saturating_sub(1 + wrap::cells(label));
+                    agent_label = Some(format!("{}{label}", " ".repeat(padding)));
+                }
+                _ => above.extend(entry.rows(width)),
+            }
             if self.panel.is_some() || !self.detailed {
                 entry_ends.push(above.len());
             }
         }
+        above.extend(agent_label);
         if let Some(group) = &self.group {
             above.push(String::new());
             above.extend(group.iter().cloned());
@@ -1209,6 +1295,8 @@ impl Frame<'_> {
         } else {
             vec![String::new()]
         };
+        let mut footer = footer;
+        footer.truncate(height.saturating_sub(shown + 3));
         (shown, skipped, footer)
     }
 
@@ -1369,7 +1457,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         rows.push(spinner.clone());
         rows.push(String::new());
     }
-    rows.push(labelled_rule(width, frame.draft.history.as_deref()));
+    rows.push(frame.draft.upper_rule(width, None));
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
         rows.push(match index == cursor_row {

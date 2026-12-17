@@ -36,6 +36,7 @@ pub enum Key {
     /// Ctrl+O: the detailed transcript.
     CtrlO,
     CtrlP,
+    CtrlR,
     CtrlU,
     CtrlN,
     /// Ctrl+X followed by Ctrl+S.
@@ -375,6 +376,7 @@ fn next(text: &str) -> Parsed {
         '\x07' => key(one, Key::CtrlG),
         '\x0f' => key(one, Key::CtrlO),
         '\x10' => key(one, Key::CtrlP),
+        '\x12' => key(one, Key::CtrlR),
         '\x15' => key(one, Key::CtrlU),
         '\x0e' => key(one, Key::CtrlN),
         '\x7f' | '\x08' => key(one, Key::Backspace),

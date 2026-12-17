@@ -1,12 +1,17 @@
 //! MCP servers selected for a launch. The tool loop sees their inventory,
 //! sign-in requirements and calls, never the underlying transport.
 use super::{Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse};
+use crate::domain::action::Image;
 use crate::domain::permission::McpServer;
-use serde_json::Value;
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub trait Mcp: Send {
     fn servers(&self) -> &[Server];
+    fn is_stdio(&self, _server: &str) -> bool {
+        false
+    }
     fn needs_auth(&self) -> &[String] {
         &[]
     }
@@ -136,6 +141,46 @@ pub fn text(blocks: &[Value]) -> Result<String, String> {
 }
 
 impl<E: Effects> Actions<E> {
+    fn mcp_image(
+        &mut self,
+        server: &str,
+        blocks: &mut Vec<Value>,
+    ) -> Result<Option<Image>, String> {
+        let [caption, image] = blocks.as_mut_slice() else {
+            return Ok(None);
+        };
+        if caption["type"] != "text"
+            || !caption["text"].is_string()
+            || image["type"] != "image"
+            || image["mimeType"] != "image/png"
+        {
+            return Ok(None);
+        }
+        let data = image["data"].as_str().ok_or("Missing MCP image data")?;
+        let bytes = STANDARD
+            .decode(data)
+            .map_err(|_| "Invalid MCP image data")?;
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err("Invalid MCP image data".into());
+        }
+        let folder = self
+            .own_results()
+            .into_iter()
+            .next()
+            .ok_or("No MCP image folder")?;
+        let file = self
+            .effects
+            .save_mcp_png(&folder, server, &bytes)
+            .map_err(|_| "Could not save MCP image")?;
+        let saved = Image {
+            media_type: "image/png".into(),
+            data: data.to_owned(),
+        };
+        *image = json!({"type":"image","source":{"type":"base64","media_type":saved.media_type,"data":saved.data}});
+        blocks.push(json!({"type":"text","text":format!("[Image: source: {}]", file.display())}));
+        Ok(Some(saved))
+    }
+
     pub fn with_mcp(mut self, client: impl Mcp + 'static) -> Self {
         self.set_mcp(client);
         self
@@ -152,10 +197,14 @@ impl<E: Effects> Actions<E> {
                 .as_deref()
                 .filter(|s| !s.trim().is_empty())
             {
-                instructions.push(format!(
-                    "MCP server {} provides this tool guidance\n{text}",
-                    server.name
-                ));
+                if server.display_name.is_none() {
+                    instructions.push(format!("MCP server failed to start\n{text}"));
+                } else {
+                    instructions.push(format!(
+                        "MCP server {} provides this tool guidance\n{text}",
+                        server.name
+                    ));
+                }
             }
         }
         {
@@ -181,7 +230,7 @@ impl<E: Effects> Actions<E> {
         self.mcp.as_ref().map_or(&[], |mcp| mcp.needs_auth())
     }
 
-    fn call_mcp(&mut self, call: &ToolUse) -> Result<CallResult, String> {
+    fn call_mcp(&mut self, call: &ToolUse) -> Result<(CallResult, bool, Option<Image>), String> {
         let client = self.mcp.as_mut().expect("checked MCP inventory");
         // Resolve against the advertised names. A name can itself contain "__".
         let mut matches = client.servers().iter().flat_map(|server| {
@@ -194,7 +243,14 @@ impl<E: Effects> Actions<E> {
             return Err(format!("Ambiguous MCP tool: {}", call.name));
         }
         let (server, tool) = (server.clone(), tool.clone());
-        client.call(&server, &tool, call)
+        let stdio = client.is_stdio(&server);
+        let mut reply = client.call(&server, &tool, call)?;
+        let image = if stdio && !reply.is_error {
+            self.mcp_image(&server, &mut reply.content)?
+        } else {
+            None
+        };
+        Ok((reply, stdio, image))
     }
 
     pub(super) fn run_mcp(
@@ -203,6 +259,7 @@ impl<E: Effects> Actions<E> {
         grant: Grant,
         model: &str,
         announcements: &mut Vec<Message>,
+        count_results: &mut Vec<String>,
     ) -> (ToolResult, Report) {
         let reply = self.call_mcp(call);
         // A list change taken up during the call is announced after its result
@@ -214,10 +271,57 @@ impl<E: Effects> Actions<E> {
         {
             announcements.push(Message::System(announcement));
         }
-        let reply = reply.and_then(|reply| Ok((text(&reply.content)?, reply)));
-        let plain_error = reply.as_ref().is_ok_and(|(_, reply)| reply.plain_error);
+        let mut image = None;
+        let reply = reply.and_then(|(reply, stdio, saved)| {
+            let text = if saved.is_some() {
+                format!(
+                    "{}\n{}",
+                    reply.content[0]["text"].as_str().unwrap(),
+                    reply.content[2]["text"].as_str().unwrap()
+                )
+            } else {
+                text(&reply.content)?
+            };
+            image = saved;
+            Ok((text, reply, stdio))
+        });
+        let plain_error = reply.as_ref().is_ok_and(|(_, reply, _)| reply.plain_error);
         let (text, error, blocks) = match reply {
-            Ok((text, reply)) => {
+            Ok((mut text, mut reply, stdio)) => {
+                // The recording establishes persistence at 200,000 characters, not
+                // the lower bound. Keep smaller results inline.
+                if stdio
+                    && !reply.is_error
+                    && reply.content.len() == 1
+                    && text.chars().count() >= 200_000
+                {
+                    let json = serde_json::to_string_pretty(&reply.content).unwrap();
+                    let saved = self.own_results().first().and_then(|folder| {
+                        self.effects
+                            .save_mcp_json(folder, &call.id, json.as_bytes())
+                            .ok()
+                    });
+                    if let Some(path) = saved {
+                        count_results.push(text);
+                        text = super::bash::persisted(&path, &json, &json);
+                        reply.content = vec![json!({"type":"text","text":text})];
+                    }
+                }
+                if reply.is_error && stdio {
+                    let judged = self.judged();
+                    if judged.searching(model)
+                        && !judged.discovery.loaded.contains(call.name.as_str())
+                    {
+                        if let Some(tool) = judged.enabled_mcp(model).find(|t| t.name == call.name)
+                        {
+                            text.push_str(&format!(
+                                "\n\nThe schema for {} was not loaded in the prompt. Its input schema is {}. \
+                                 Use ToolSearch with query \"select:{}\" to load it before retrying.",
+                                tool.name, tool.schema, tool.name
+                            ));
+                        }
+                    }
+                }
                 if let Some(server) = reply.reconnected_server {
                     announcements.push(Message::System(format!(
                         "The following MCP servers are still connecting — their tools (typically named \
@@ -241,7 +345,10 @@ impl<E: Effects> Actions<E> {
             ),
         };
         (
-            ToolResult::ran(&call.id, text, error),
+            ToolResult {
+                image,
+                ..ToolResult::ran(&call.id, text, error)
+            },
             Report::Mcp {
                 grant,
                 blocks,

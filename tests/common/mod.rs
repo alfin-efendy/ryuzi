@@ -34,9 +34,10 @@ pub const OFFERED: [&str; 9] = [
     "ToolSearch",
     "Write",
 ];
-/// The shell offers both AskUserQuestion and Skill from the first request
-/// (fixtures/authorization/ask-user-question-single-and-other-120x40.json).
-pub const SHELL_OFFERED: [&str; 9] = [
+/// First main request in fixtures/background/subagent-run-120x40.json and
+/// fixtures/authorization/ask-user-question-single-and-other-120x40.json, restricted to Ryuzi.
+pub const SHELL_OFFERED: [&str; 10] = [
+    "Agent",
     "AskUserQuestion",
     "Bash",
     "Edit",
@@ -49,8 +50,12 @@ pub const SHELL_OFFERED: [&str; 9] = [
 ];
 
 pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nMonitor\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
-// fixtures/authorization/plan-mode-120x40.json: EnterPlanMode and ExitPlanMode are deferred in
-// the shell.
+/// fixtures/background/subagent-{offer-print,run-120x40}.json list agent types in the
+/// environment. Ryuzi lists its built-in type before the deferred tools.
+pub const AGENT_TYPES: &str = "Agent types the Agent tool can start:\n- general-purpose: For a task of many steps that needs searching, reading and running commands: a question to research across the code, something to find, or a self-contained piece of work to carry out.";
+
+/// Deferred paragraph in fixtures/context/tool-search-120x40.json, restricted to Ryuzi.
+/// EnterPlanMode and ExitPlanMode are deferred even in fixtures/authorization/plan-mode-120x40.json.
 pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nEnterPlanMode\nExitPlanMode\nNotebookEdit\nTaskStop\nWebFetch\nWebSearch";
 
 /// The announcement for a Model that is offered the four Task tools: another vendor's Model by
@@ -112,7 +117,7 @@ pub fn check_discovery_with(requests: &[Json], offered: &[&str]) {
         let text = content
             .as_str()
             .unwrap_or_else(|| content[0]["text"].as_str().unwrap());
-        assert!(text.ends_with(&format!("\n\n{announcement}")));
+        assert!(text.ends_with(&format!("\n\n{AGENT_TYPES}\n\n{announcement}")));
         assert_eq!(
             request
                 .to_string()

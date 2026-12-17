@@ -1,0 +1,951 @@
+//! Interactive Agent replays, including the foreground runner in isolation.
+
+use super::*;
+use crate::application::tools::{self, search};
+use serde_json::Value;
+
+struct Offline {
+    ran: Arc<Mutex<Vec<String>>>,
+    files: Files,
+}
+
+impl Effects for Offline {
+    fn agent_output(&mut self, id: &str, _: &Path, _: &str) -> Result<PathBuf, String> {
+        Ok(PathBuf::from(format!(r"D:\t\{id}.output")))
+    }
+
+    fn has_shell(&self) -> bool {
+        true
+    }
+
+    fn bash(
+        &mut self,
+        shell: &tools::ShellCommand<'_>,
+        _: &tools::Cancel,
+    ) -> Result<tools::ShellRun, String> {
+        self.ran.lock().unwrap().push(shell.command.into());
+        Ok(tools::ShellRun {
+            output: shell.command.strip_prefix("echo ").unwrap_or("").into(),
+            code: Some(0),
+            ..Default::default()
+        })
+    }
+
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        file(&self.files, path).ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
+        let bytes = self.read(path)?;
+        Ok((bytes.len() as u64, Box::new(io::Cursor::new(bytes))))
+    }
+
+    fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        put_file(&self.files, path, content);
+        Ok(())
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        file(&self.files, path).is_some()
+    }
+
+    fn is_dir(&self, _: &Path) -> bool {
+        false
+    }
+
+    fn resolved(&self, _: &Path) -> Option<PathBuf> {
+        None
+    }
+
+    fn find_files(&mut self, _: &search::FileQuery) -> Result<Vec<search::Found>, String> {
+        unreachable!()
+    }
+
+    fn search(&mut self, _: &search::LineQuery) -> Result<Vec<search::FileHits>, String> {
+        unreachable!()
+    }
+}
+
+fn agent_shell(boot: &mut Boot, provider: Recording, policy: Policy) -> (Shell<'_>, ToolRecord) {
+    let ran = Arc::default();
+    let files = Files::default();
+    let effects: Box<dyn Effects + Send> = Box::new(Offline {
+        ran: Arc::clone(&ran),
+        files: files.clone(),
+    });
+    let mut actions = Actions::new(policy, read_places(), effects).interactive();
+    actions.enable_agents(&Default::default(), Vec::new(), None);
+    let record = ToolRecord {
+        provider: provider.shared(),
+        judgement: actions.judgement(),
+        ran,
+        rules: Default::default(),
+        files,
+        ended: Default::default(),
+    };
+    let saved = record.rules.clone();
+    let conversation = talk(chat(std::slice::from_ref(&record.provider)))
+        .0
+        .with_actions(
+            Arc::new(Mutex::new(actions)),
+            Box::new(move |rule| saved.lock().unwrap().push(rule.text())),
+        );
+    let mut shell = shell(boot, conversation);
+    shell.login_recording("anthropic");
+    shell.transcript.clear();
+    (shell, record)
+}
+
+fn queued(tool: &Value) -> Vec<Content> {
+    vec![tool_call(
+        tool["id"].as_str().unwrap(),
+        tool["name"].as_str().or(tool["tool"].as_str()).unwrap(),
+        tool["input"].clone(),
+    )]
+}
+
+fn result(request: &Request, id: &str) -> String {
+    let Some(Message::UserBlocks(blocks)) = request.messages.last() else {
+        panic!("{:?}", request.messages);
+    };
+    let Content::ToolResult(result) = &blocks[0] else {
+        panic!("{blocks:?}");
+    };
+    assert_eq!(result.tool_use_id, id);
+    result.content.clone()
+}
+
+fn background_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord) {
+    let (mut shell, record) = agent_shell(boot, provider, Policy::default());
+    let ran = record.ran.clone();
+    let files = record.files.clone();
+    shell.conversation.background_agents(move || {
+        Box::new(Offline {
+            ran: ran.clone(),
+            files: files.clone(),
+        })
+    });
+    (shell, record)
+}
+
+fn background_run(index: usize) {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagent-background-120x40.json"
+    ))
+    .unwrap();
+    let run = &fixture["launches"][index];
+    let queue = &run["queue"];
+    let agent = &queue[0]["queuedToolUse"];
+    let model = fixture["argv"][1].as_str().unwrap();
+    let (provider, gate) = Recording::new("anthropic", "Anthropic", &[model], Some(model))
+        .turns(vec![
+            queued(agent),
+            text(queue[1]["text"].as_str().unwrap()),
+        ])
+        .gated(&[queue[2]["text"].as_str().unwrap()]);
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    let steps = &run["steps"];
+    shell.enter(steps[3]["input"]["text"].as_str().unwrap());
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    let requests = record.provider.requests();
+    let spec = &requests[0].tools[0];
+    assert_eq!(spec.name, run["requests"][1]["toolsOffered"][0]);
+    let schema: Value = serde_json::from_str(spec.schema).unwrap();
+    let recorded: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagent-run-120x40.json"
+    ))
+    .unwrap();
+    let expected = &recorded["expected"]["toolDefinitions"]["Agent"]["input_schema"];
+    assert_eq!(schema["required"], expected["required"]);
+    let props = schema["properties"].as_object().unwrap();
+    assert_eq!(
+        props.len(),
+        expected["properties"].as_object().unwrap().len()
+    );
+    for (key, value) in props {
+        for field in ["type", "enum"] {
+            assert_eq!(value[field], expected["properties"][key][field]);
+        }
+    }
+    let launch = result(&requests[1], agent["id"].as_str().unwrap());
+    assert!(launch.starts_with("Async agent launched successfully."));
+    assert!(launch.contains(".output"));
+    assert_eq!(requests[2].messages, [user("Say BG_ALPHA.")]);
+    let screen = shell.screen();
+    let rows = &steps[7]["rows"];
+    for row in [6, 8, 9, 11, 13, 34, 36, 38] {
+        assert_eq!(screen[row], rows[row.to_string()]);
+    }
+    assert!(screen[39].starts_with("  ◯ general-purpose  BG task"));
+    drop(gate);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+}
+
+fn held_agent(run: &Value, model: &str) -> (Recording, std::sync::mpsc::Sender<Vec<Content>>) {
+    let scripts = &run["provider"]["scripts"];
+    let mut provider = Recording::new("anthropic", "Anthropic", &[model], Some(model)).turns(vec![
+        queued(&scripts[0]["toolUse"]),
+        text(scripts[1]["text"].as_str().unwrap()),
+        vec![],
+        text(scripts[3]["text"].as_str().unwrap()),
+    ]);
+    let release = provider.hold_prompt(scripts[0]["toolUse"]["input"]["prompt"].as_str().unwrap());
+    (provider, release)
+}
+
+fn navigation(index: usize) {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagent-navigation-120x40.json"
+    ))
+    .unwrap();
+    let run = &fixture["launches"][index.min(1)];
+    let steps = &fixture["launches"][index]["steps"];
+    let (provider, release) = held_agent(run, fixture["argv"][1].as_str().unwrap());
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    shell.enter(steps[0]["input"][0]["text"].as_str().unwrap());
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    let mut released = false;
+    for step in steps.as_array().unwrap().iter().skip(1) {
+        let label = step["label"].as_str().unwrap();
+        if matches!(label, "reopen-left" | "key-up") {
+            release.send(text("SUB_DOWN done")).unwrap();
+            released = true;
+            shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+        }
+        if label == "exit" && released {
+            break;
+        }
+        let key = match step["input"][0]["keys"][0].as_str().unwrap() {
+            "Down" => Key::Down,
+            "Up" => Key::Up,
+            "Enter" => Key::Enter,
+            "Escape" => Key::Esc,
+            "Left" => Key::Left,
+            "Ctrl+C" => Key::CtrlC,
+            other => Key::Char(other.chars().next().unwrap()),
+        };
+        shell.key(key);
+        let screen = shell.screen();
+        if let Some(rows) = step["rows"].as_object() {
+            for (row, expected) in rows {
+                let actual = &screen[row.parse::<usize>().unwrap()];
+                let expected = expected.as_str().unwrap();
+                if expected.contains("{pad") || expected.contains("finished ·") {
+                    assert!(
+                        actual.starts_with(expected.split(['{', '·']).next().unwrap()),
+                        "{label}: {actual}"
+                    );
+                    if label == "exit" {
+                        assert!(actual.contains("stopped"));
+                    }
+                } else if expected.starts_with("{rule") {
+                    assert!(actual.starts_with('─'));
+                } else if !expected.contains("{clock}") && row != "31" {
+                    assert_eq!(actual, expected, "{label}");
+                }
+            }
+        }
+    }
+    assert_eq!(
+        record.provider.requests().len(),
+        if released { 4 } else { 3 }
+    );
+    assert_eq!(
+        record.provider.requests()[2].messages,
+        [user("Say SUB_DOWN.")]
+    );
+    if !released {
+        assert_eq!(shell.conversation.agent_count(), 0);
+        assert!(shell.key(Key::CtrlC).contains(&Effect::Exit));
+    }
+}
+
+// Exercise the same held task through the main conversation's stop tool.
+// The recording shows the stop control, but does not invoke TaskStop.
+#[test]
+fn subagent_tasks_run_1_task_stop() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagent-tasks-120x40.json"
+    ))
+    .unwrap();
+    let run = &fixture["launches"][0];
+    let (mut provider, child) = held_agent(run, fixture["argv"][1].as_str().unwrap());
+    let stop = provider.hold_prompt("Stop it.");
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    shell.enter(run["steps"][0]["input"][0]["text"].as_str().unwrap());
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    let launch = result(&record.provider.requests()[1], "toolu_ag_tasks_1");
+    let id = launch
+        .lines()
+        .nth(1)
+        .unwrap()
+        .strip_prefix("agentId: ")
+        .unwrap();
+    stop.send(vec![tool_call(
+        "stop",
+        "TaskStop",
+        serde_json::json!({"task_id": id}),
+    )])
+    .unwrap();
+    shell.prompt("Stop it.");
+    assert_eq!(shell.conversation.agent_count(), 0);
+    let requests = record.provider.requests();
+    let stopped: Value = serde_json::from_str(&result(&requests[4], "stop")).unwrap();
+    assert_eq!(stopped["task_id"], id);
+    assert_eq!(stopped["task_type"], "local_agent");
+    drop(child);
+    shell.tick(Instant::now());
+    assert_eq!(record.provider.requests().len(), 5);
+}
+
+#[test]
+fn subagent_navigation_run_1() {
+    navigation(0);
+}
+
+#[test]
+fn subagent_navigation_run_2() {
+    navigation(1);
+}
+
+#[test]
+fn subagent_navigation_run_3() {
+    navigation(2);
+}
+
+#[test]
+fn subagent_tasks_run_1() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagent-tasks-120x40.json"
+    ))
+    .unwrap();
+    let run = &fixture["launches"][0];
+    let steps = &run["steps"];
+    let (provider, release) = held_agent(run, fixture["argv"][1].as_str().unwrap());
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    let scratch = Scratch::new("agent-tasks");
+    let writer = Writer::create(
+        scratch.0.join("session.jsonl"),
+        Path::new(r"D:\p\ws"),
+        Entrypoint::Shell,
+    );
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.enter(steps[0]["input"][0]["text"].as_str().unwrap());
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    for row in [8, 9, 11, 13, 36, 38] {
+        assert_eq!(shell.screen()[row], steps[0]["rows"][row.to_string()]);
+    }
+    shell.enter("/tasks");
+    let screen = shell.screen();
+    for row in [33, 36, 37, 39] {
+        assert_eq!(screen[row], steps[1]["rows"][row.to_string()]);
+    }
+    assert!(screen[34].starts_with("  general-purpose · "));
+    assert!(screen[34].ends_with(" · Opus 5.5"));
+    shell.key(Key::Esc);
+    for row in [34, 36, 38] {
+        assert_eq!(shell.screen()[row], steps[2]["rows"][row.to_string()]);
+    }
+    release
+        .send(text(
+            run["provider"]["scripts"][2]["text"].as_str().unwrap(),
+        ))
+        .unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    shell.enter("/tasks");
+    let screen = shell.screen();
+    for row in [13, 17, 32, 34, 35, 37] {
+        assert_eq!(screen[row], steps[3]["rows"][row.to_string()]);
+    }
+    shell.key(Key::Esc);
+    for row in [37, 39] {
+        assert_eq!(shell.screen()[row], steps[4]["rows"][row.to_string()]);
+    }
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[2].messages, [user("Say SUB_TASKS.")]);
+    assert!(
+        matches!(requests[3].messages.last(), Some(Message::User(note))
+        if note.contains("toolu_ag_tasks_1") && note.contains("SUB_TASKS done"))
+    );
+    let launch = result(&requests[1], "toolu_ag_tasks_1");
+    let id = launch
+        .lines()
+        .nth(1)
+        .unwrap()
+        .strip_prefix("agentId: ")
+        .unwrap();
+    let path = scratch
+        .0
+        .join(format!("session/subagents/agent-{id}.meta.json"));
+    let metadata: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(metadata, fixture["expected"]["files"]["metadata"][0]);
+}
+
+#[test]
+fn subagent_background_run_1() {
+    background_run(0);
+}
+
+#[test]
+fn subagent_background_run_2() {
+    background_run(1);
+}
+
+#[test]
+fn subagents_parallel_run_1() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagents-parallel-120x40.json"
+    ))
+    .unwrap();
+    let run = &fixture["launches"][0];
+    let queue = &run["queue"];
+    let agents = queue[0]["queuedToolUses"].as_array().unwrap();
+    let mut provider = anthropic().turns(vec![
+        agents.iter().flat_map(queued).collect(),
+        text(queue[1]["text"].as_str().unwrap()),
+        vec![],
+        vec![],
+        text(queue[4]["text"].as_str().unwrap()),
+    ]);
+    let gates = agents
+        .iter()
+        .map(|agent| provider.hold_prompt(agent["input"]["prompt"].as_str().unwrap()))
+        .collect::<Vec<_>>();
+    let mut boot = Boot::default();
+    let scratch = Scratch::new("parallel-agents");
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    let writer = Writer::create(
+        scratch.0.join("session.jsonl"),
+        Path::new(r"D:\p\ws"),
+        Entrypoint::Shell,
+    );
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    let steps = &run["steps"];
+    shell.enter(steps[3]["input"]["text"].as_str().unwrap());
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    let screen = shell.screen();
+    let rows = &steps[6]["rows"];
+    for row in [6, 8, 9, 10, 12, 14, 33, 35, 37] {
+        assert_eq!(screen[row], rows[row.to_string()]);
+    }
+    let requests = record.provider.requests();
+    assert_eq!(requests[2].tools, requests[3].tools);
+    for (i, agent) in agents.iter().enumerate() {
+        let prompt = agent["input"]["prompt"].as_str().unwrap();
+        assert!(requests[2..].iter().any(|r| r.messages == [user(prompt)]));
+        assert!(screen[38 + i].starts_with(
+            rows[(38 + i).to_string()]
+                .as_str()
+                .unwrap()
+                .trim_end_matches("2s")
+                .trim_end()
+        ));
+        gates[i]
+            .send(text(queue[2 + i]["text"].as_str().unwrap()))
+            .unwrap();
+        // Both completions arrive before the next redraw, as in request 6.
+        let until = Instant::now() + Duration::from_secs(10);
+        while shell.conversation.agent_count() != 1 - i {
+            assert!(Instant::now() < until);
+            thread::yield_now();
+        }
+    }
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() >= 5);
+    let screen = shell.screen();
+    let rows = &steps[8]["rows"];
+    for row in [8, 9, 10, 12, 14, 20, 39] {
+        assert_eq!(screen[row], rows[row.to_string()]);
+    }
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 5);
+    let Some(Message::UserBlocks(notes)) = requests[4].messages.last() else {
+        panic!("expected both notifications");
+    };
+    assert_eq!(notes.len(), 2);
+    for (i, note) in notes.iter().enumerate() {
+        let Content::Text(note) = note else { panic!() };
+        let expected = &run["requests"][5]["messages"][5]["blocks"][i];
+        for key in ["tool-use-id", "summary", "result"] {
+            assert!(note.contains(expected[key].as_str().unwrap()), "{note}");
+        }
+        assert!(screen[16 + 2 * i].contains(expected["summary"].as_str().unwrap()));
+    }
+    let folder = scratch.0.join("session/subagents");
+    let mut journals = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().unwrap() == "jsonl" {
+            assert!(path.with_extension("meta.json").is_file());
+            journals.push(std::fs::read_to_string(path).unwrap());
+        }
+    }
+    assert_eq!(journals.len(), 2);
+    for (i, prompt) in ["Say PAR_A.", "Say PAR_B."].iter().enumerate() {
+        let journal = journals.iter().find(|j| j.contains(prompt)).unwrap();
+        assert!(journal.contains(queue[2 + i]["text"].as_str().unwrap()));
+        assert!(!journal.contains(queue[3 - i]["text"].as_str().unwrap()));
+    }
+}
+
+#[test]
+fn subagent_bash_prompt_background_run_1() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/authorization/subagent-bash-prompt-120x40.json"
+    ))
+    .unwrap();
+    let queue = &fixture["queues"]["bash"];
+    let steps = &fixture["steps"];
+    for deny in [false, true] {
+        let mut provider = anthropic().turns(vec![
+            queued(&queue[0]),
+            text(queue[1]["text"].as_str().unwrap()),
+            vec![],
+            text(queue[3]["text"].as_str().unwrap()),
+            text(queue[4]["text"].as_str().unwrap()),
+        ]);
+        let release = provider.hold_prompt(queue[0]["input"]["prompt"].as_str().unwrap());
+        let mut boot = Boot::default();
+        let (mut shell, record) = background_shell(&mut boot, provider);
+        shell.enter(steps[0]["input"]["text"].as_str().unwrap());
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+        assert!(result(&record.provider.requests()[1], "toolu_pm_aa_1").contains("Async agent"));
+        if deny {
+            tools::judged(&record.judgement).cycle_to(Mode::DontAsk);
+        }
+        release.send(queued(&queue[2])).unwrap();
+        if !deny {
+            shell.wait(|s| s.conversation.panel(WIDTH).is_some());
+            let screen = shell.screen();
+            for row in [6, 8, 9, 11, 13, 27, 28, 31] {
+                assert_eq!(screen[row], steps[0]["rows"][row.to_string()]);
+            }
+            assert!(record.ran().is_empty());
+            shell.key(Key::Enter);
+        }
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+        assert!(record.rules().is_empty());
+        if deny {
+            assert!(record.ran().is_empty());
+        } else {
+            assert_eq!(record.ran(), ["mkdir probe-dir-4"]);
+            assert_eq!(shell.screen()[17], steps[1]["rows"]["17"]);
+            assert_eq!(shell.screen()[39], steps[1]["rows"]["39"]);
+        }
+    }
+}
+
+#[test]
+fn subagent_escape_run_2() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagent-escape-120x40.json"
+    ))
+    .unwrap();
+    let run = &fixture["launches"][1];
+    let steps = &run["steps"];
+    let queue = &run["queue"];
+    let mut provider = anthropic().turns(vec![
+        queued(&queue[0]["queuedToolUse"]),
+        text(queue[1]["text"].as_str().unwrap()),
+        vec![],
+        text(queue[3]["text"].as_str().unwrap()),
+        text(queue[4]["text"].as_str().unwrap()),
+    ]);
+    let release = provider.hold_prompt("Say the word SUB_ALPHA.");
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    shell.enter(steps[3]["input"]["text"].as_str().unwrap());
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    for step in [5, 8] {
+        if step == 8 {
+            shell.key(Key::Esc);
+        }
+        let screen = shell.screen();
+        for row in [6, 8, 9, 11, 13, 34, 38] {
+            assert_eq!(screen[row], steps[step]["rows"][row.to_string()]);
+        }
+        assert!(screen[39].starts_with("  ◯ general-purpose  Say SUB_ALPHA"));
+    }
+    let next = steps[9]["input"]["text"].as_str().unwrap();
+    shell.prompt(next);
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[3].messages.last(), Some(&user(next)));
+    assert!(!format!("{:?}", requests[3].messages).contains("interrupted by user"));
+    release
+        .send(text(queue[2]["text"].as_str().unwrap()))
+        .unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    let screen = shell.screen();
+    for row in [8, 11, 13, 15, 17, 19, 23, 37, 39] {
+        assert_eq!(screen[row], steps[13]["rows"][row.to_string()]);
+    }
+    let requests = record.provider.requests();
+    assert!(
+        matches!(requests[4].messages.last(), Some(Message::User(note))
+        if note.contains("toolu_sa_te_1") && note.contains("SUB_ALPHA done"))
+    );
+}
+
+#[test]
+fn subagent_detailed_transcript_run_1() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagent-detailed-transcript-120x40.json"
+    ))
+    .unwrap();
+    let run = &fixture["launches"][0];
+    let steps = &run["steps"];
+    let model = fixture["argv"][1].as_str().unwrap();
+    let (provider, _release) = held_agent(run, model);
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    let scratch = Scratch::new("agent-detail");
+    let writer = Writer::create(
+        scratch.0.join("session.jsonl"),
+        Path::new(r"D:\p\ws"),
+        Entrypoint::Shell,
+    );
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.enter(steps[0]["input"][0]["text"].as_str().unwrap());
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    for step in 0..=2 {
+        if step > 0 {
+            shell.key(Key::CtrlO);
+        }
+        let rows = &steps[step]["rows"];
+        let screen = shell.screen();
+        if step == 1 {
+            for row in [8, 9, 10, 14, 16] {
+                assert_eq!(screen[row], rows[row.to_string()]);
+            }
+            assert_eq!(screen[11].trim(), "Say SUB_EXPAND.");
+            assert!(screen[13].ends_with(model));
+            assert_eq!(screen[39], view::DETAILED_FOOTER);
+        } else {
+            for row in [8, 9, 11, 13, 36, 38] {
+                assert_eq!(screen[row], rows[row.to_string()]);
+            }
+            assert!(screen[39].starts_with("  ◯ general-purpose  Say SUB_EXPAND"));
+        }
+    }
+    shell.key(Key::CtrlC);
+    assert_eq!(shell.screen()[15], steps[3]["rows"]["15"]);
+    assert!(shell.screen()[39].contains("stopped · "));
+    let launch = result(&record.provider.requests()[1], "toolu_ag_exp_1");
+    let id = launch
+        .lines()
+        .nth(1)
+        .unwrap()
+        .strip_prefix("agentId: ")
+        .unwrap();
+    let path = scratch
+        .0
+        .join(format!("session/subagents/agent-{id}.meta.json"));
+    shell.wait(|_| {
+        std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .is_some_and(|meta| meta == fixture["expected"]["files"]["metadata"][0])
+    });
+    assert_eq!(record.provider.requests().len(), 3);
+    assert!(shell.key(Key::CtrlC).contains(&Effect::Exit));
+}
+
+#[test]
+fn subagent_run() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagent-run-120x40.json"
+    ))
+    .unwrap();
+    for run in fixture["launches"].as_array().unwrap() {
+        let queue = &run["queue"];
+        let agent = &queue[0]["queuedToolUse"];
+        // Replay the two replies in their recorded roles, with the child first.
+        let child = queue[2]["text"].as_str().unwrap();
+        let main = queue[1]["text"].as_str().unwrap();
+        let turns = vec![queued(agent), text(child), text(main)];
+        let mut boot = Boot::default();
+        let (mut shell, record) =
+            agent_shell(&mut boot, anthropic().turns(turns), Policy::default());
+        let steps = &run["steps"];
+        let steps_rx = shell.conversation.hold_steps();
+        shell.enter(steps[3]["input"]["text"].as_str().unwrap());
+        let resume = at_step(&steps_rx, ToolStep::Running);
+        shell.tick(Instant::now());
+        let rows = &steps[6]["rows"];
+        assert_eq!(shell.screen()[6], rows["6"]);
+        let title = rows["8"].as_str().unwrap().strip_prefix("● ").unwrap();
+        assert_blinking(&shell.screen()[8], title);
+        drop(steps_rx);
+        resume.send(()).unwrap();
+        shell.wait(|s| !s.conversation.busy());
+        let requests = record.provider.requests();
+        assert_eq!(
+            requests[0].tools[0].name,
+            run["requests"][1]["toolsOffered"][0]
+        );
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[1].messages, [user("Say the word SUB_ALPHA.")]);
+        assert!(!requests[1].tools.iter().any(|tool| tool.name == "Agent"));
+        assert!(result(&requests[2], "toolu_sa_tr_1").contains(child));
+        let screen = shell.screen();
+        assert_eq!(screen[8], rows["8"]);
+        assert!(screen[9].ends_with(child));
+        assert_eq!(screen[11], steps[8]["rows"]["11"]);
+        shell.key(Key::CtrlO);
+        let detailed = shell.screen();
+        assert_eq!(detailed[8], rows["8"]);
+        assert_eq!(detailed[9], screen[9]);
+        assert_eq!(detailed[11].trim(), agent["input"]["prompt"]);
+        assert!(detailed[13].ends_with(&requests[1].model));
+        shell.key(Key::CtrlO);
+        assert_eq!(shell.screen()[8..12], screen[8..12]);
+    }
+}
+
+#[test]
+fn subagent_bash() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagent-bash-120x40.json"
+    ))
+    .unwrap();
+    let run = &fixture["launches"][0];
+    let queue = &run["queue"];
+    let turns = vec![
+        queued(&queue[0]["queuedToolUse"]),
+        queued(&queue[2]["queuedToolUse"]),
+        text(queue[3]["text"].as_str().unwrap()),
+        text(queue[4]["text"].as_str().unwrap()),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, record) = agent_shell(&mut boot, anthropic().turns(turns), Policy::default());
+    let steps = &run["steps"];
+    shell.prompt(steps[3]["input"]["text"].as_str().unwrap());
+    assert_eq!(record.ran(), ["echo sub-one"]);
+    for step in [7, 10] {
+        let screen = shell.screen();
+        let rows = &steps[step]["rows"];
+        assert_eq!(screen[6], rows["6"]);
+        assert_eq!(screen[8], rows["8"]);
+        assert_eq!(screen[11], rows["17"]);
+        if step == 7 {
+            shell.key(Key::Enter);
+        }
+    }
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(
+        result(&requests[2], "toolu_sa_tp_bash"),
+        run["requests"][4]["messages"][3]["blocks"][0]["content"]
+    );
+    assert!(result(&requests[3], "toolu_sa_tp_1").contains("SUB_PERM_DONE"));
+}
+
+#[test]
+fn subagent_bash_prompt() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/authorization/subagent-bash-prompt-120x40.json"
+    ))
+    .unwrap();
+    let queue = &fixture["queues"]["bash"];
+    let turns = vec![
+        queued(&queue[0]),
+        queued(&queue[2]),
+        text(queue[3]["text"].as_str().unwrap()),
+        text(queue[4]["text"].as_str().unwrap()),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, record) = agent_shell(&mut boot, anthropic().turns(turns), Policy::default());
+    let steps = &fixture["steps"];
+    shell.enter(steps[0]["input"]["text"].as_str().unwrap());
+    shell.wait(|s| s.conversation.panel(WIDTH).is_some() || !s.conversation.busy());
+    let screen = shell.screen();
+    let rows = &steps[0]["rows"];
+    for row in [6, 8, 27, 28, 31] {
+        assert_eq!(screen[row], rows[row.to_string()]);
+    }
+    assert_eq!(screen[9], "  ⎿  Bash(mkdir probe-dir-4)");
+    assert!(record.ran().is_empty());
+    assert_eq!(record.provider.requests().len(), 2);
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(record.ran(), ["mkdir probe-dir-4"]);
+    assert!(record.rules().is_empty());
+    assert_eq!(shell.screen()[11], steps[1]["rows"]["17"]);
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[1].messages, [user("Run mkdir probe-dir-4.")]);
+    assert_eq!(
+        result(&requests[2], "toolu_pm_aa_bash"),
+        tools::bash::NO_OUTPUT
+    );
+    assert!(result(&requests[3], "toolu_pm_aa_1").contains("SUB_ASK_DONE"));
+}
+
+#[test]
+fn subagent_write_modes() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/authorization/subagent-write-modes-120x40.json"
+    ))
+    .unwrap();
+    let path = r"D:\p\ws\sub-note.txt";
+    for case in fixture["cases"].as_array().unwrap() {
+        let mode = case["argv"][1].as_str().unwrap();
+        let expect = &case["expect"];
+        let mut queue = fixture["queues"][mode].clone();
+        queue[2]["input"]["file_path"] = path.into();
+        let turns = vec![
+            queued(&queue[0]),
+            queued(&queue[2]),
+            text(queue[3]["text"].as_str().unwrap()),
+            text(queue[4]["text"].as_str().unwrap()),
+        ];
+        let mut policy = Policy::default();
+        policy.mode = match mode {
+            "acceptEdits" => Mode::AcceptEdits,
+            "plan" => Mode::Plan,
+            _ => unreachable!(),
+        };
+        let mut boot = Boot::default();
+        let (mut shell, record) = agent_shell(&mut boot, anthropic().turns(turns), policy);
+        let first = &fixture["steps"][0];
+        shell.enter(first["input"]["text"].as_str().unwrap());
+        shell.wait(|s| s.conversation.panel(WIDTH).is_some() || !s.conversation.busy());
+        let screen = shell.screen();
+        assert_eq!(screen[6], first["rows"]["6"]);
+        assert_eq!(screen[8], first["rows"]["8"]);
+        assert_eq!(
+            shell.conversation.panel(WIDTH).is_some(),
+            expect["question"]
+        );
+        if mode == "plan" {
+            for row in [27, 28, 31, 34] {
+                assert_eq!(screen[row], fixture["questions"]["plan"][row.to_string()]);
+            }
+            assert!(record.file(path).is_none());
+        }
+        shell.key(Key::Esc);
+        shell.wait(|s| !s.conversation.busy());
+        assert_eq!(shell.screen()[11], fixture["outcomes"][mode]["17"]);
+        assert!(record.rules().is_empty());
+        let requests = record.provider.requests();
+        assert_eq!(requests.len(), 4);
+        let expected = &expect["fifthRequestToolResult"];
+        let write = result(&requests[2], expected["tool_use_id"].as_str().unwrap());
+        if mode == "plan" {
+            assert!(write.starts_with(expected["content"].as_str().unwrap()));
+            assert!(record.files.lock().unwrap().is_empty());
+        } else {
+            assert!(write.contains(path));
+            assert_eq!(record.file(path).unwrap(), expect["subNoteTxtBytesUtf8"]);
+        }
+        assert!(result(&requests[3], queue[0]["id"].as_str().unwrap()).contains("SUB_WRITE_DONE"));
+    }
+}
+
+#[test]
+fn subagent_escape() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagent-escape-120x40.json"
+    ))
+    .unwrap();
+    // Run 1 holds the main continuation after the agent has answered. Run 2
+    // needs a concurrent agent that outlives the first main Turn.
+    let run = &fixture["launches"][0];
+    let queue = &run["queue"];
+    let turns = vec![
+        queued(&queue[0]["queuedToolUse"]),
+        text(queue[2]["text"].as_str().unwrap()),
+    ];
+    let (provider, gate) = anthropic().turns(turns).gated(&["ok"]);
+    let mut boot = Boot::default();
+    let (mut shell, record) = agent_shell(&mut boot, provider, Policy::default());
+    let steps = &run["steps"];
+    shell.enter(steps[3]["input"]["text"].as_str().unwrap());
+    shell.wait(|_| record.provider.requests().len() == 3);
+    assert_eq!(shell.screen()[8], steps[5]["rows"]["8"]);
+    shell.key(Key::Esc);
+    drop(gate);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(shell.screen()[8], steps[8]["rows"]["8"]);
+    assert!(shell.screen()[11].contains("Interrupted"));
+    let next = steps[9]["input"]["text"].as_str().unwrap();
+    shell.prompt(next);
+    let screen = shell.screen();
+    assert!(screen.iter().any(|line| line == &steps[13]["rows"]["19"]));
+    assert!(screen.iter().any(|line| line == &steps[13]["rows"]["21"]));
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4);
+    let messages = &requests[3].messages;
+    assert_eq!(messages.last(), Some(&user(next)));
+    let marker = &run["requests"][4]["messages"][3]["blocks"][1]["text"];
+    assert!(messages.iter().any(|message| {
+        matches!(message, Message::UserBlocks(blocks)
+            if blocks.contains(&Content::Text(marker.as_str().unwrap().into())))
+    }));
+}
+
+#[test]
+fn subagent_detailed_transcript() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/background/subagent-detailed-transcript-120x40.json"
+    ))
+    .unwrap();
+    let run = &fixture["launches"][0];
+    let scripts = &run["provider"]["scripts"];
+    let model = fixture["argv"][1].as_str().unwrap();
+    let (provider, gate) = Recording::new("anthropic", "Anthropic", &[model], Some(model))
+        .turns(vec![
+            queued(&scripts[0]["toolUse"]),
+            text(scripts[1]["text"].as_str().unwrap()),
+        ])
+        .gated(&[scripts[2]["text"].as_str().unwrap()]);
+    let mut boot = Boot::default();
+    let (mut shell, record) = agent_shell(&mut boot, provider, Policy::default());
+    let steps = &run["steps"];
+    shell.enter(steps[0]["input"][0]["text"].as_str().unwrap());
+    shell.wait(|_| record.provider.requests().len() == 3);
+    shell.tick(Instant::now());
+    let requests = record.provider.requests();
+    assert!(result(&requests[1], "toolu_ag_exp_1").contains("Async agent launched"));
+    assert_eq!(requests[2].messages, [user("Say SUB_EXPAND.")]);
+    for step in [0, 1, 2] {
+        if step > 0 {
+            shell.key(Key::CtrlO);
+        }
+        let screen = shell.screen();
+        let rows = &steps[step]["rows"];
+        assert_eq!(screen[8], rows["8"]);
+        if step == 1 {
+            assert_eq!(screen[9], rows["9"]);
+            assert_eq!(screen[10], rows["10"]);
+            assert_eq!(
+                screen[11],
+                rows["11"].as_str().unwrap().replace("{pad7}", "       ")
+            );
+            assert_eq!(screen[13].trim(), format!("01:05 PM {model}"));
+            assert_eq!(screen[14], rows["14"]);
+            assert_eq!(screen[39], view::DETAILED_FOOTER);
+        } else {
+            assert_eq!(screen[9], "  ⎿ \u{a0}Backgrounded agent (ctrl+o to expand)");
+            assert_eq!(screen[11], rows["11"]);
+        }
+    }
+    drop(gate);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    let requests = record.provider.requests();
+    assert!(
+        matches!(requests[3].messages.last(), Some(Message::User(note))
+        if note.contains("SUB_EXPAND done") && note.contains("toolu_ag_exp_1"))
+    );
+}

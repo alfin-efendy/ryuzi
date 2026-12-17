@@ -268,7 +268,13 @@ pub fn restore_prefixes(mut records: Vec<Record>, prefixes: Vec<RewindSummary>) 
 
 /// Reads a Session back from the valid `records` of its journal.
 pub fn reopen(records: Vec<Record>) -> Reopened {
-    let (kept, starts, summarized_prefix, restored_skills) = project(&records);
+    reopen_with_renames(records, false)
+}
+
+/// The shell replays an explicit rename on the next request. Print
+/// continues to exclude local commands, even when reading a shell journal.
+pub fn reopen_with_renames(records: Vec<Record>, replay: bool) -> Reopened {
+    let (kept, starts, summarized_prefix, restored_skills) = project(&records, replay);
     // A prefix summary with a retained suffix leaves that suffix's ending intact.
     let last = records.iter().rev().find(|r| {
         !matches!(
@@ -292,7 +298,7 @@ pub fn reopen(records: Vec<Record>) -> Reopened {
     } else {
         let mut all = records.clone();
         all.extend(repairs.iter().cloned());
-        history(&all)
+        project(&all, replay).0
     };
     let route = records.iter().rev().find_map(|record| match record {
         Record::Prompt { model, .. } => Some(model.clone()),
@@ -321,14 +327,28 @@ pub fn title(records: &[Record]) -> Option<&str> {
     })
 }
 
+/// Only an explicit, successful /rename changes the composer name. Editing
+/// the picker title leaves the last such name in place.
+pub fn renamed(record: &Record) -> Option<&str> {
+    let Record::Command { line, result } = record else {
+        return None;
+    };
+    let (command, name) = line.split_once(' ')?;
+    let output = result.first()?.strip_prefix("Session renamed to: ")?;
+    (matches!(command, "/rename" | "/name") && output == name).then_some(name)
+}
+
 /// The Conversation History `records` keep. The results of one reply, recorded one by one as
 /// each Action ended, and the interruption after them join into one user message, as the Turn
 /// kept them.
 pub fn history(records: &[Record]) -> Vec<Message> {
-    project(records).0
+    project(records, false).0
 }
 
-fn project(records: &[Record]) -> (Vec<Message>, Starts, bool, RestoredSkills) {
+fn project(
+    records: &[Record],
+    replay_renames: bool,
+) -> (Vec<Message>, Starts, bool, RestoredSkills) {
     let mut history: Vec<Message> = Vec::new();
     let mut skills = RestoredSkills::default();
     let mut starts = Starts::new();
@@ -382,6 +402,25 @@ fn project(records: &[Record]) -> (Vec<Message>, Starts, bool, RestoredSkills) {
             Record::Command { line, .. } if id == 0 && line.starts_with("/clear") => {
                 starts.insert(id, 0);
                 continue;
+            }
+            Record::Command { .. } if replay_renames => {
+                let Some(name) = renamed(record) else {
+                    continue;
+                };
+                // picker-search-and-rename measures the reminder's length
+                // and name only. Its wording is local.
+                Message::UserBlocks(vec![
+                    Content::Text(format!(
+                        "<command-name>/rename</command-name>\n            <command-message>rename</command-message>\n            <command-args>{name}</command-args>\n"
+                    )),
+                    Content::Text(format!(
+                        "<local-command-stdout>Session renamed to: {name}</local-command-stdout>\n"
+                    )),
+                    Content::Text(format!(
+                        "<system-reminder>The user renamed this session to \"{name}\". \
+                         This is the current name of the conversation.</system-reminder>"
+                    )),
+                ])
             }
             Record::TurnEnded { .. } | Record::Title(_) | Record::Command { .. } => continue,
         };

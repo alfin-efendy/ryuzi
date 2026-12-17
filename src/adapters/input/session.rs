@@ -97,6 +97,17 @@ pub fn open_in(
     cwd: &Path,
     recipient: Option<String>,
 ) -> Result<Opened, String> {
+    try_open_in(data, reopen, opener, persist, cwd, recipient).map_err(|refusal| refused(&refusal))
+}
+
+pub fn try_open_in(
+    data: Option<std::path::PathBuf>,
+    reopen: &Reopen,
+    opener: Opener,
+    persist: bool,
+    cwd: &Path,
+    recipient: Option<String>,
+) -> Result<Opened, Refusal> {
     let entrypoint = match opener {
         Opener::Print => Entrypoint::Print,
         Opener::Shell => Entrypoint::Shell,
@@ -109,7 +120,6 @@ pub fn open_in(
     });
     let store = store.as_ref().map(|store| store as &dyn Store);
     session::open(store, reopen, opener, persist, history::new_session_id)
-        .map_err(|refusal| refused(&refusal))
 }
 
 /// The line that refuses a Session, with Ryuzi's command name (ADR 0001).
