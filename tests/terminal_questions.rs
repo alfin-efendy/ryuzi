@@ -1,4 +1,4 @@
-//! P52. Replay the recorded questions and inspect the request after each answer.
+//! Replay the recorded questions and inspect the request after each answer.
 #![cfg(windows)]
 
 mod common;

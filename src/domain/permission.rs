@@ -1,4 +1,4 @@
-//! Whether an Action may run (docs/plans/001-product-design.md "Action and permission"; ADR 0025): the
+//! Whether an Action may run (the original product design "Action and permission"; ADR 0025): the
 //! permission mode, the rules from the command line and the settings files, and the decision for
 //! one call, made before any effect. Rules keep the comparator's syntax: a tool name alone, or a
 //! tool name with its content in parentheses, such as `Bash(git *)` or `Edit(src/**)`
@@ -618,7 +618,7 @@ pub enum Ask {
 /// Commands that create, change or remove files: in acceptEdits they run when every path they
 /// name lies in a working directory, and otherwise the approval names the path
 /// (fixtures/authorization/bash-default-deny-print.json for `mkdir`; the others, and paths outside,
-/// observed in P20 probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910). The comparator's list
+/// observed in probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910). The comparator's list
 /// also holds `sed`, which this build asks about.
 const FILE_COMMANDS: [&str; 6] = ["mkdir", "touch", "rm", "rmdir", "mv", "cp"];
 
@@ -1302,7 +1302,7 @@ impl Policy {
                     .iter()
                     .any(|(c, kind)| *kind == Read::Bare && matches!(c, '(' | ')'))
                 || (target.is_none() && hidden(part));
-            // The first path outside is named, whatever the mode (P20 probe evidence
+            // The first path outside is named, whatever the mode (probe evidence
             // e55720c8-0424-42ce-83e0-e30a2cce3910, q06 and q16 to q20), and before any allow
             // rule with content is read (comparator runs of 2026-12-14, ticket 34's comments of
             // that date).
@@ -2688,7 +2688,7 @@ fn outside_question(name: &str, paths: &[(PathBuf, String)], places: &Places) ->
 
 /// The name of a file command and the paths it names, when `part` is one, names at least one
 /// path and hides none of them (see [`hidden`]): each as judged (see [`shell_path`]) and as an
-/// approval shows it, as written when it is absolute and otherwise resolved (P20 probe evidence
+/// approval shows it, as written when it is absolute and otherwise resolved (probe evidence
 /// e55720c8-0424-42ce-83e0-e30a2cce3910, q16; fixtures/settings/add-dir-120x40-and-print.json,
 /// print-default-mode). An option, with a value or without, is passed over. A word that starts
 /// with the home directory (see [`mark_home`]) names the path under it and is shown as that
@@ -6385,7 +6385,7 @@ mod tests {
         }
     }
 
-    /// The file commands inside and outside the workspace (P20 probe evidence
+    /// The file commands inside and outside the workspace (probe evidence
     /// e55720c8-0424-42ce-83e0-e30a2cce3910): inside, acceptEdits runs each of them and the
     /// default mode asks, naming the first path; a path outside is asked about in either mode,
     /// naming the first path outside and the working directories.

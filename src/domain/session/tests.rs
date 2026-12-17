@@ -1,4 +1,4 @@
-//! The routing table of docs/plans/001-product-design.md "Routing, access and consent", row by row.
+//! The routing table of the original product design "Routing, access and consent", row by row.
 
 use super::*;
 

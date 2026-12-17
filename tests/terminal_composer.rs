@@ -1,11 +1,11 @@
 //! Editing a draft in the composer on a Windows pseudo console, driven through
-//! `tools/conpty-capture` and checked against the C02 terminal fixtures after Ryuzi's identity
+//! `tools/conpty-capture` and checked against the terminal fixtures after Ryuzi's identity
 //! substitutions (seams S2 and S4): editing in the fullscreen and the classic renderer at 120x40
 //! and 80x24, resizing with a draft, and the lone-Esc hold with its Esc-key pairs.
 //!
 //! Default-mode footers follow authorization/mode-cycle-no-auto-120x40.json and
 //! authorization/turn-keys-120x40.json. The timed agents suffix is omitted (ADR 0025).
-//! Enter submits a draft that is not a command (P06); the probe's profile selects no Model, so the
+//! Enter submits a draft that is not a command; the probe's profile selects no Model, so the
 //! prompt is echoed with the no-model row and nothing is sent (ADR 0010 part 2).
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
@@ -845,7 +845,7 @@ fn fixture_rows_at_80(rows: &Json, workspace: &str) -> Vec<(usize, String)> {
 }
 
 /// One lone-Esc context's first-output delays: at least 45 ms for the held Esc, under 20 ms for
-/// the other keys of the same launch (P03-lone-esc-and-meta-pairs.json).
+/// the other keys of the same launch (lone-esc-and-meta-pairs.json).
 fn assert_held(capture: &Capture, esc: &str, others: &[&str], context: &str) {
     let held = capture.first_output_delay(esc);
     assert!(

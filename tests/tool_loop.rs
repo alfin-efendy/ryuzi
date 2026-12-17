@@ -1,12 +1,12 @@
-//! P20 in print mode: the tool loop through the Anthropic adapter's event stream. A tool_use
+//! Print mode: the tool loop through the Anthropic adapter's event stream. A tool_use
 //! block, the permission decision made before any effect, the tool's execution or its denial, the
-//! correlated tool_result and the next request, checked against C08's and C09's print fixtures and
-//! C05's stream-json tool records with the packaged binary and `tools/mock-provider` (seams S1, S3
+//! correlated tool_result and the next request, checked against print fixtures and
+//! The stream-json tool records with the packaged binary and `tools/mock-provider` (seams S1, S3
 //! and S4). Ryuzi keeps the comparator's tool names, inputs, rule syntax and short results, with
 //! its own name in their identity spans, and has no auto mode or hosted check (ADR 0025).
 //!
-//! P21 adds the Read, Grep and Glob results of C07's print fixtures and the workspace boundary of
-//! C08's and C09's: a read outside the working directories, `--add-dir`,
+//! The tests add the Read, Grep and Glob results of print fixtures and the workspace boundary of
+//! the settings fixtures': a read outside the working directories, `--add-dir`,
 //! `permissions.additionalDirectories` and the Read rule forms.
 
 #[path = "tool_loop/agent.rs"]
@@ -1250,7 +1250,7 @@ impl ToolRun {
 }
 
 /// A request's messages without Ryuzi's environment message, which follows the first prompt's
-/// message (P16; fixtures/context/prompt-sources-print.json).
+/// message (fixtures/context/prompt-sources-print.json).
 fn conversation(body: &Json) -> Vec<Json> {
     body["messages"]
         .array()
@@ -2453,8 +2453,8 @@ fn print_dont_ask_denies_and_bypass_runs_both_calls() {
 /// the workspace's entries after the run.
 type FileCase<'a> = (&'a [&'a str], &'a str, Option<String>, &'a [&'a str]);
 
-/// The file commands as the comparator was observed deciding them in print mode (P20 probe
-/// evidence e55720c8-0424-42ce-83e0-e30a2cce3910, queued for C08): acceptEdits runs rm, rmdir,
+/// The file commands as the comparator was observed deciding them in print mode (probe
+/// evidence e55720c8-0424-42ce-83e0-e30a2cce3910, queued for the tool tests): acceptEdits runs rm, rmdir,
 /// mv, cp and touch on paths in the workspace; the default mode denies them with the inside text
 /// naming the first path; a path outside the working directories is denied in either mode with
 /// the outside text, naming the first path outside.
@@ -2966,7 +2966,7 @@ fn print_an_option_or_a_home_word_does_not_hide_a_file_commands_path() {
     }
 }
 
-/// One rule-precedence case of C09's settings fixtures: the rules placed in each source, whether
+/// One rule-precedence case of settings fixtures: the rules placed in each source, whether
 /// the workspace is trusted, and the outcome named by the fixture.
 struct RuleCase {
     name: String,
@@ -2975,7 +2975,7 @@ struct RuleCase {
     outcome: String,
 }
 
-/// The tool_result text of each outcome of the C09 rule fixtures, for `mkdir c09-marker`.
+/// The tool_result text of each outcome of the rule fixtures, for `mkdir c09-marker`.
 fn rule_outcome_text(outcome: &str, workspace: &Path) -> (String, bool) {
     let text = match outcome {
         "ran" | "allowed" => "(Bash completed with no output)".to_owned(),
@@ -2997,7 +2997,7 @@ fn rule_outcome_text(outcome: &str, workspace: &Path) -> (String, bool) {
     (text, ran)
 }
 
-/// Runs one rule case with the C09 Bash call and checks its outcome.
+/// Runs one rule case with the Bash call and checks its outcome.
 fn assert_rule_case(case: &RuleCase, argv: &[&str], description: &str) {
     let input = bash_input("mkdir c09-marker", description);
     let settings = case
@@ -3294,7 +3294,7 @@ fn print_default_mode_setting_decides_the_mode_as_measured() {
                 }
             }
             None => {
-                // Ryuzi reports a settings schema error only in text output (C09's rule); the
+                // Ryuzi reports a settings schema error only in text output (the settings fixtures' rule); the
                 // JSON cases print nothing on stderr, plan mode included (ADR 0025).
                 assert_eq!(run.stderr(), "", "{name}");
                 let result = run.result();
@@ -3423,7 +3423,7 @@ fn assert_text_rule_case(case: &RuleCase, argv: &[&str], fixture_case: &Json) {
 /// command runs only when every part is allowed; a part not allowed blocks it and a deny on one
 /// part denies it all. Edit rules take gitignore-style globs relative to the workspace, '~/' the
 /// home directory, and an absolute path in its plain drive form but not as '//D:/…'; a deny gives
-/// a tool_use_error. The Read groups belong to P21.
+/// a tool_use_error. The Read groups belong to the Read tests.
 #[test]
 #[cfg(windows)]
 fn print_bash_and_edit_rule_forms_decide_as_measured() {
@@ -3833,7 +3833,7 @@ fn print_ctrl_break_during_a_tool_call_ends_the_run_without_a_record() {
 /// background case, with a 60 s sleep) ends the wait: the run answers with the result of the Turn
 /// it has, sends no notification, ends the command's tree and leaves only an empty `ryuzi\` in
 /// the temporary directory (ADR 0019). What the comparator does then is not measured
-/// (P24.json, narrowed.interruptWhileWaiting).
+/// (a clearance record, narrowed.interruptWhileWaiting).
 #[cfg(windows)]
 #[test]
 fn print_ctrl_c_while_waiting_for_a_background_command_ends_the_wait() {
@@ -4296,7 +4296,7 @@ fn the_shell_refuses_to_start_in_another_mode() {
 }
 
 /// The comparator conforms a tool use's input to its tool's schema before its records, its
-/// denials and its next request see it (P20 differential, evidence
+/// denials and its next request see it (differential, evidence
 /// dc630df2-1c9b-4607-a3f3-59644dfdd214, cases e1-deny-json, e4-edit-norule and
 /// e7-stream-json-tool): a streamed `{description, command}` becomes `{command, description}`,
 /// and an Edit gains `replace_all: false`, last in the denial and first in the next request.
@@ -4374,7 +4374,7 @@ fn git_bash_is_installed_where_the_lanes_bash_tool_looks() {
     );
 }
 
-// P21: the Read, Grep and Glob results and the workspace boundary in print mode.
+// The Read, Grep and Glob results and the workspace boundary in print mode.
 
 /// A probe-owned 4x3 RGB PNG of 96 bytes.
 const PNG: &str = "89504e470d0a1a0a0000000d49484452000000040000000308020000003b963991000000274944415478da0dc7310100300cc330030b9220e9695001b8e91360f0700835f5eafa33336f6e3ee8cb0e7147edd3ea0000000049454e44ae426082";
@@ -4428,7 +4428,7 @@ fn rooted_text(text: &str, run: &ToolRun) -> String {
         .replace("{home}", &root)
 }
 
-/// C07's tool_result as request 2 sends it: the fixture's members in wire order, the last one
+/// The fixture's tool_result as request 2 sends it: the fixture's members in wire order, the last one
 /// cache_control ephemeral (the request's last block), and the content.
 fn assert_c07_result(result: &Json, members: &[&str], content: &Json, name: &str) {
     assert_eq!(names(result), members, "{name}");
@@ -4440,7 +4440,7 @@ fn assert_c07_result(result: &Json, members: &[&str], content: &Json, name: &str
     assert_eq!(result["content"], *content, "{name}");
 }
 
-/// The members C07's grep and glob fixtures list in their requestLayout text: those of
+/// The members the grep and glob fixtures list in their requestLayout text: those of
 /// read-tool-results-print.json.
 fn c07_members(failed: bool) -> Vec<String> {
     let layout = &common::fixture("context/read-tool-results-print.json")["requestLayout"];
@@ -6136,7 +6136,7 @@ fn print_read_rule_forms_decide_as_measured() {
 /// A file placed before a run: its probe path and its bytes.
 type ProbeFile = (String, Vec<u8>);
 
-/// The extra files of a C07 rider case: each `{ws}\…` or `{home}\…` key as a probe file with the
+/// The extra files of a rider case: each `{ws}\…` or `{home}\…` key as a probe file with the
 /// content and modification time the case's text gives (`'text' (N = n)`, `text (+n s)` and
 /// the like), as `content` builds it from the key and the case's text.
 fn rider_files(
@@ -6177,7 +6177,7 @@ fn plain_content(text: &str) -> String {
     text.trim_matches('\'').replace("\\n", "\n")
 }
 
-/// The stdout json of a C07 rider run: 'Mock reply.' after `turns` turns, with the case's
+/// The stdout json of a rider run: 'Mock reply.' after `turns` turns, with the case's
 /// permission denials or none.
 fn assert_rider_result(run: &ToolRun, case: &Json, turns: i64, name: &str) {
     let result = run.result();
@@ -6199,7 +6199,7 @@ fn assert_rider_result(run: &ToolRun, case: &Json, turns: i64, name: &str) {
     assert_eq!(run.code(), Some(0), "{name}");
 }
 
-/// context/grep-tool-results-more-print.json (C07, evidence
+/// context/grep-tool-results-more-print.json (evidence
 /// a8f371bc-f54b-414e-8512-3ea04f9c0927): Grep's paging, -i, -o, context without line numbers,
 /// no match in each mode, a file path, a refused folder, ripgrep's refusals, a hidden file and a
 /// .gitignore outside and inside a repository, a binary file, UTF-16, multiline and its refusal
@@ -6294,7 +6294,7 @@ fn named_ws(input: &str, ws: &Path) -> String {
     input.replace("\"ws/g/", &format!("\"{name}/g/"))
 }
 
-/// context/glob-tool-results-more-print.json (C07, evidence
+/// context/glob-tool-results-more-print.json (evidence
 /// 59a5ece3-bf43-422f-a182-bc907765b852): an absolute pattern, a bare pattern with a path, a
 /// pattern with '/' matched from the working directory, the rewrite of a pattern that repeats the
 /// end of path (not made when the repeated folders exist under path), equal modification times in
@@ -6397,7 +6397,7 @@ fn print_glob_returns_the_more_measured_results() {
     }
 }
 
-/// context/searches-under-read-deny-print.json (C07, evidence
+/// context/searches-under-read-deny-print.json (evidence
 /// b8b18ee7-e33e-4ae8-9ad2-31584194e257): under a user `Read(./secret/**)` deny rule, Glob and
 /// Grep leave the denied file out of their results in every mode without a denial, the count
 /// mode's summary counting only what is listed; a Glob or Grep whose path is the denied folder is
@@ -6510,7 +6510,7 @@ fn rooted_denials(denials: &Json, run: &ToolRun) -> Json {
     )
 }
 
-/// Checks a run of a P22 print case against its `expect`: stderr, the exit status, `requests`
+/// Checks a run of a print case against its `expect`: stderr, the exit status, `requests`
 /// requests offering Ryuzi's tools, the tool_result each of requests 2 on carries last, members in
 /// order (`results` of the fixture's, from `from`), the result object and its denials, and the
 /// workspace files the fixture names.
@@ -7145,7 +7145,7 @@ fn failures_setup() -> Setup {
 /// current' note that an Edit after a Read carries. An Edit whose old_string equals its
 /// new_string fails its input check before the permission check in both modes, unlisted, and
 /// MultiEdit is no tool of this build. The files keep their bytes but for the Edit that ran.
-/// Ryuzi adds no reminder to keep the user updated after five silent calls (P22 clearance).
+/// Ryuzi adds no reminder to keep the user updated after five silent calls (clearance).
 #[test]
 #[cfg(windows)]
 fn print_edit_and_write_remaining_cases_decide_as_measured() {
@@ -7404,7 +7404,7 @@ fn print_an_unread_edit_outside_fails_before_the_permission_check() {
     assert!(!extra.join("note.txt").exists());
 }
 
-/// A P22 tool_result that failed, its members in the comparator's order.
+/// A tool_result that failed, its members in the comparator's order.
 fn failed_result(id: &str, text: &str) -> Json {
     Json::Object(vec![
         ("type".into(), Json::String("tool_result".into())),
@@ -7414,7 +7414,7 @@ fn failed_result(id: &str, text: &str) -> Json {
     ])
 }
 
-/// A P22 tool_result of a call that ran, its members in the comparator's order.
+/// A tool_result of a call that ran, its members in the comparator's order.
 fn ran_result(id: &str, text: &str) -> Json {
     Json::Object(vec![
         ("tool_use_id".into(), Json::String(id.into())),
@@ -7474,7 +7474,7 @@ fn assert_p22_measured(
 
 /// The two print fixtures' calls in bypassPermissions, which neither fixture has a case for
 /// (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, cases remaining-bypass and failures-bypass,
-/// and the parity check d9f504d6-edd5-4b44-b7e2-e21ae4159e55; queued in C08): as acceptEdits,
+/// and the parity check d9f504d6-edd5-4b44-b7e2-e21ae4159e55; queued for the tool tests): as acceptEdits,
 /// but the Write outside the workspace creates its file, unlisted. Edit's input checks fail as in
 /// the other modes, and the Write over a file the Session never read runs as in acceptEdits
 /// (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case failures-bypassPermissions, two runs per
@@ -7566,7 +7566,7 @@ fn print_edit_and_write_cases_in_bypass_permissions() {
     );
 }
 
-/// Evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4 (no fixture yet; queued in C08): a Write's or
+/// Evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4 (no fixture yet; queued for the tool tests): a Write's or
 /// an Edit's deny rules come before its file is read, in the default mode and bypassPermissions
 /// alike. An Edit rule refuses an Edit whatever its old_string would find in the file, and a Read
 /// rule refuses an Edit or a Write of a file under it with its own text; each is listed among the
@@ -7636,7 +7636,7 @@ fn print_change_deny_rules_come_before_the_file_is_read() {
     }
 }
 
-/// Evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4 (no fixture yet; queued in C08): an Edit of a
+/// Evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4 (no fixture yet; queued for the tool tests): an Edit of a
 /// missing file fails its input check with the Read tool's text, and an empty old_string over a
 /// file that holds more than whitespace is refused; neither is a denial. An empty old_string
 /// makes a missing file or fills a blank one as any write: denied in the default mode, run in
@@ -7724,7 +7724,7 @@ fn print_edit_of_a_missing_file_fails_unless_old_string_is_empty() {
     assert_eq!(fs::read_to_string(ws.join("b.txt")).unwrap(), "beta line\n");
 }
 
-/// The text of a P24 fixture's result or request with the run's values in place: `{profile}` the
+/// The text of a fixture's result or request with the run's values in place: `{profile}` the
 /// profile override, `{projectKey}` the one project folder the run's journal made in it,
 /// `{sessionId}` the run's Session, `{temp}` the run's temporary directory, under which Ryuzi's
 /// folder is `ryuzi\` where the comparator's is `claude\` (ADR 0019), and `{x*n}` n characters 'x'.
@@ -7832,7 +7832,7 @@ fn assert_text(actual: &str, expected: &str, context: &str) {
 /// with the task's ID, call, output file, status and summary, as the fixtures describe them. The
 /// opening is Ryuzi's own (ADR 0025's prose; the comparator's longer reminder, evidence
 /// c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0, waits for the owner's classification:
-/// P24.json, registerNotes.notificationReminder).
+/// a clearance record, registerNotes.notificationReminder).
 fn notification(task: &str, call: &str, file: &str, summary: &str) -> String {
     format!(
         "<system-reminder>\nA background command ended. Ryuzi sent this notice on its own: no \
@@ -8153,9 +8153,9 @@ fn print_bash_process_control_returns_the_measured_results() {
 }
 
 /// A background command that ends while its Turn still runs is announced within that Turn, as
-/// the comparator does in the P24 parity check of 3dbc2f3 (evidence
+/// the comparator does in the parity check of 3dbc2f3 (evidence
 /// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19, 2 of 2 runs: a background echo, then a foreground
-/// 'sleep 3; echo'; not in a fixture yet, queued for C08). The request after the foreground call's
+/// 'sleep 3; echo'; not in a fixture yet, queued for the tool tests). The request after the foreground call's
 /// result carries, after it, a system message whose one text block, with the cache marker, is the
 /// notification without its system reminder; no notification turn follows, and the run prints
 /// the Turn's result: num_turns 3, result_index 0, no origin. Here the background command waits

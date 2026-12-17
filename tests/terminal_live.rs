@@ -102,7 +102,7 @@ const P11_PROMPTS: [&str; 3] = [
     "Reply in one short sentence about a cloud.",
 ];
 
-/// P11 runs one Session and observes each chat request at the loopback relay.
+/// This test runs one Session and observes each chat request at the loopback relay.
 /// The relay forwards the live SSE responses from Ollama without replacing their content.
 #[test]
 #[ignore = "P11: needs conpty-capture and local Ollama at 127.0.0.1:11434 with qwen3:0.6b"]

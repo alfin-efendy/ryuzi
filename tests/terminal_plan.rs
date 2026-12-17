@@ -1,4 +1,4 @@
-//! P20, interactive plan mode on the Windows pseudo console.
+//! Interactive plan mode on the Windows pseudo console.
 #![cfg(windows)]
 
 mod common;

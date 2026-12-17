@@ -167,7 +167,7 @@ pub use crate::application::session::Reopen;
 
 /// A `--session-id` value that is not a UUID (fixtures/sessions/print-session-id.json).
 const INVALID_SESSION_ID: &str = "Error: Invalid session ID. Must be a valid UUID.";
-/// `--session-id` with `-c` or `--resume`, which needs `--fork-session` (P15).
+/// `--session-id` with `-c` or `--resume`, which needs `--fork-session`.
 const SESSION_ID_NEEDS_FORK: &str =
     "Error: --session-id with --continue or --resume also needs --fork-session.";
 /// `--no-session-persistence` outside print mode
@@ -1748,7 +1748,7 @@ mod tests {
             parsed(&["--allowedTools", "Bash", "-p", "x"]),
             Ok(Invocation::Print(_))
         ));
-        // A print option after them makes it a print launch, whatever mode comes first (the P24
+        // A print option after them makes it a print launch, whatever mode comes first (the
         // parity check of 3dbc2f3, evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, x1: the
         // comparator answers this argv).
         let print = |args: &[&str]| match parsed(args) {

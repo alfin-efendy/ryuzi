@@ -1,4 +1,4 @@
-//! A Turn's Actions (docs/plans/001-product-design.md "One turn through the layers"; ADR 0025): the
+//! A Turn's Actions (the original product design "One turn through the layers"; ADR 0025): the
 //! tools Ryuzi offers, the decision for each tool_use before any effect, its execution or its
 //! refusal, and the loop that answers a reply's tool uses with their results in the next request
 //! to the same destination. The short results keep the comparator's wording, with Ryuzi's name in
@@ -136,7 +136,7 @@ pub const TOOLS: [ToolSpec; 20] = [
 
 /// `call` as the comparator's input parsing leaves it, before its decision and its denial records
 /// see it: the members its tool's schema names in the schema's order, a default the schema gives
-/// for a missing member added in its place, then any other member as streamed (P20 differential,
+/// for a missing member added in its place, then any other member as streamed (differential,
 /// evidence in the clearance: a streamed `{description, command}` is reported as
 /// `{command, description}`, and an Edit gains `replace_all: false`). A tool Ryuzi does not run is
 /// left as streamed. What the next request sends back is [`kept`].
@@ -174,7 +174,7 @@ pub fn conform(call: &ToolUse, tools: &[ToolSpec]) -> ToolUse {
 }
 
 /// The tools whose input the comparator rebuilds from its schema before its conversation keeps
-/// the call. It keeps any other tool's input as streamed (P21 differential, evidence
+/// the call. It keeps any other tool's input as streamed (differential, evidence
 /// aba0b5a6-2fb3-4334-aa0b-e947ca7ce4c7: a Read, Grep or Glob input streamed out of the schema's
 /// order is sent back in the model's order, a Bash input in the schema's).
 const REBUILT: [&str; 3] = ["Bash", "Edit", "Write"];
@@ -201,13 +201,13 @@ const DECLINED: &str = "The user doesn't want to proceed with this tool use. The
                         the file). To tell you how to proceed, the user said:\n";
 /// The result each later call of the same reply gets once a call was refused or interrupted: the
 /// comparator's cancellation text for a tool use that did not start (static reading of its
-/// bundle, chunk-apeq4vjx.js; not measured, queued for C08).
+/// bundle, chunk-apeq4vjx.js; not measured, queued for the tool tests).
 pub const CANCELLED: &str = "The user doesn't want to take this action right now. STOP what you \
                              are doing and wait for the user to tell you how to proceed.";
 /// The result a tool use gets when its reply stopped for another reason than tool use, so that
 /// every tool use in the history has its result: the text the comparator's request repair gives a
 /// tool use without one (static reading, chunk-apeq4vjx.js `ensureToolResultPairing`; not
-/// measured, queued for C08).
+/// measured, queued for the tool tests).
 pub const MISSING: &str = "[Tool result missing due to internal error]";
 /// How long a wait for a background command's end goes before it looks again whether to stop.
 const WAIT_STEP: Duration = Duration::from_millis(50);
@@ -1964,7 +1964,7 @@ impl<E: Effects> Actions<E> {
     /// The notifications of the background commands whose ends were taken up while a Turn runs
     /// ([`Actions::ended_now`] just before), in the order they ended, whose notices the Turn's
     /// next request carries (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The interactive
-    /// shell gets none: it notifies once the Turn has ended (P24-interactive.json,
+    /// shell gets none: it notifies once the Turn has ended (interactive.json,
     /// narrowed.interactiveNotificationTurn).
     fn ended_within_turn(&mut self) -> Vec<Notification> {
         if !self.takes_up_ends() {
@@ -2334,7 +2334,7 @@ impl<E: Effects> Actions<E> {
 
     /// What running the Write or Edit `call` makes of the file at `path`: the change its check
     /// proposed, or one proposed now (an input check's text when it fails), as it stands against
-    /// the file now, as the comparator applies it (the P22 clearance P22-stale-and-unknown.json,
+    /// the file now, as the comparator applies it (the clearance stale-and-unknown.json,
     /// evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2). A Write is judged against the Session's
     /// read of its file, not against its proposal: one whose file the Session read and which no
     /// longer holds the bytes its change was proposed from writes nothing (case stale-write); one
@@ -4058,7 +4058,7 @@ fn inside_approval(subject: &str, working: &[PathBuf]) -> String {
 /// (fixtures/authorization/bash-default-deny-print.json, write-default-and-accept-edits-print.json
 /// and settings/permission-ask-rules-print.json).
 pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
-    // Each working directory quoted, comma-separated (P20 probe evidence
+    // Each working directory quoted, comma-separated (probe evidence
     // e55720c8-0424-42ce-83e0-e30a2cce3910 with one; fixtures/settings/
     // add-dir-120x40-and-print.json, print-default-mode, with two).
     match ask {
@@ -8927,7 +8927,7 @@ mod tests {
         assert!(memory.commands.is_empty(), "the call did not run");
     }
 
-    /// A background command that ends while its Turn runs, as in the P24 parity check's o19
+    /// A background command that ends while its Turn runs, as in the parity check's o19
     /// (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa: a background echo, then a foreground
     /// 'sleep 3; echo'): outside the interactive shell, the request after the foreground call's
     /// result carries the command's notice, as it is, in a system message after that result, the
@@ -9574,7 +9574,7 @@ mod tests {
     }
 
     /// A file command whose path lies outside the working directories is denied in print mode
-    /// with the comparator's outside text (P20 probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910,
+    /// with the comparator's outside text (probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910,
     /// q16), and its prompt offers the folder that holds the path
     /// (fixtures/authorization/grant-outside-and-repeat-120x40.json).
     #[test]
@@ -10045,7 +10045,7 @@ mod tests {
     }
 
     /// The history keeps a Bash, Edit or Write input conformed, and a Read, Grep or Glob input as
-    /// streamed (P21 differential, evidence aba0b5a6-2fb3-4334-aa0b-e947ca7ce4c7: zx1, rx7, g2,
+    /// streamed (differential, evidence aba0b5a6-2fb3-4334-aa0b-e947ca7ce4c7: zx1, rx7, g2,
     /// g5 and lx8).
     #[test]
     fn the_history_keeps_only_a_rebuilt_input_conformed() {
@@ -11196,7 +11196,7 @@ mod tests {
     }
 
     /// A shell command's text drops its output's leading blank lines and trailing whitespace, as
-    /// ping's leading CRLF goes (P20 differential evidence 61488211-c61f-4abc-af5f-506be06e21b6,
+    /// ping's leading CRLF goes (differential evidence 61488211-c61f-4abc-af5f-506be06e21b6,
     /// bash-repeat-approval-120x40); nothing printed gives the no-output text.
     #[test]
     fn a_commands_text_drops_its_leading_blank_lines() {
@@ -11340,7 +11340,7 @@ mod tests {
         );
 
         // A Git Bash path in an added folder is in a working directory too, so its choice 2
-        // offers the folder that holds it (P27 differential evidence
+        // offers the folder that holds it (differential evidence
         // 2adb76b0-bfb7-4a88-8dd0-b9692f18c668, ad-session-w).
         let mut memory = Memory::default();
         let mut places = places();
@@ -11550,9 +11550,9 @@ mod tests {
 
     /// A Write over an existing file the Session never read is refused with the read-first text
     /// where the Session may not read the file without asking, as outside the working directories
-    /// in the default mode; nothing is written. P22's rule refuses it before the prompt (its
+    /// in the default mode; nothing is written. the permission rule refuses it before the prompt (its
     /// unread_refused, after the static reading of the comparator's bundle and evidence
-    /// 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc; P22.json condition (4)).
+    /// 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc; a clearance record condition (4)).
     #[test]
     #[cfg(windows)]
     fn a_write_over_an_unread_file_it_may_not_read_is_refused() {

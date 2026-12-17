@@ -1,6 +1,20 @@
-# Load deferred tools through ToolSearch in a form every Provider accepts
+# 0058. Load deferred tools through ToolSearch in a form every Provider accepts
 
-[ADR 0056](0056-offer-deferred-tools-directly-until-tool-search-exists.md) sent the NotebookEdit, WebFetch and WebSearch schemas with the other tools until ToolSearch existed. [P53](../../.scratch/full-product/issues/67-discover-deferred-tools-with-tool-search.md) delivers ToolSearch, so the three are deferred again: a request names them in one announcement and carries a definition only after a search matched it. This replaces ADR 0056, except its last paragraph: every tool a Model may call still needs a check that a request from a real launch path offers it or announces it.
+- Status: accepted
+- Date: 2026-12-14 (date of the first commit)
+- Decided by: the owner
+- Kind: deliberate difference (agent's call)
+- Deviates from reference: yes: a deferred tool is loaded as a text result and an ordinary definition, in a form every Provider accepts
+- Spec: f08/R22
+- Amends: 0056
+- Amended by: none
+- Superseded by: none
+
+## Context
+
+[ADR 0056](0056-offer-deferred-tools-directly-until-tool-search-exists.md) sent the NotebookEdit, WebFetch and WebSearch schemas with the other tools until ToolSearch existed. The ticket that discovers deferred tools with ToolSearch delivers ToolSearch, so the three are deferred again: a request names them in one announcement and carries a definition only after a search matched it. This replaces ADR 0056, except its last paragraph: every tool a Model may call still needs a check that a request from a real launch path offers it or announces it.
+
+## Decision
 
 The comparator's form depends on its Provider. A hit is a result of `tool_reference` blocks, the next request declares the matched tools with `defer_loading`, and the request names a tool-search beta ([select](../../fixtures/context/tool-search-select-print.json), [persistence](../../fixtures/context/tool-search-persistence-120x40.json)). The owner decided on 2026-12-14 that Ryuzi does not send that form. A hit is a text result: a `<functions>` block with one `<function>` line per matched tool, holding its name, description and parameters. From the next request on, each matched tool is an ordinary definition in the tool list. No Provider adapter changes, and every Model gets the same requests.
 
@@ -18,4 +32,16 @@ A tool that is already offered is found by its exact name or by `select:` and re
 
 Not measured: `/clear` drops the loaded definitions, as a new Session holds none.
 
-**Amended 2026-12-17 (TaskStop).** TaskStop is a new tool and joins the deferred tools: it is named in the announcement and loaded through ToolSearch in the text form above; where ToolSearch is off, or the Model has no tool search, it is offered in full with the other deferred tools; a deny rule naming it takes it out of the announcement and the offer. `select:KillShell` finds it. Its name and input schema are the comparator's (`task_id`, and `shell_id` as its deprecated spelling, neither required); its description text is Ryuzi's own, as the recording holds only its length. It stops only a background command the Session's main conversation started with Bash and still holds, named by the identifier the Bash result gave, through the same stop as the background panel; a sub-agent's command is not reached, and a sub-agent's call reaches none. Its answers, permission rule and records are in [P24](../../.scratch/full-product/issues/38-run-and-interrupt-an-owned-process.md), comment of 2026-12-17. Evidence: `fixtures/background/bk-stop-print.json` and the other stop recordings, replayed by the `task_stop` tests and `tool_search_disabled` in `tests/tool_loop.rs`; `kill_shell_selects_task_stop` in `src/application/tools/tool_search.rs`.
+**Amended 2026-12-17 (TaskStop).** TaskStop is a new tool and joins the deferred tools: it is named in the announcement and loaded through ToolSearch in the text form above; where ToolSearch is off, or the Model has no tool search, it is offered in full with the other deferred tools; a deny rule naming it takes it out of the announcement and the offer. `select:KillShell` finds it. Its name and input schema are the comparator's (`task_id`, and `shell_id` as its deprecated spelling, neither required); its description text is Ryuzi's own, as the recording holds only its length. It stops only a background command the Session's main conversation started with Bash and still holds, named by the identifier the Bash result gave, through the same stop as the background panel; a sub-agent's command is not reached, and a sub-agent's call reaches none. Its answers, permission rule and records are in the ticket that runs and interrupts an owned process, comment of 2026-12-17.
+
+## Options not chosen
+
+None recorded.
+
+## Consequences
+
+None recorded.
+
+## Evidence
+
+Evidence: `fixtures/background/bk-stop-print.json` and the other stop recordings, replayed by the `task_stop` tests and `tool_search_disabled` in `tests/tool_loop.rs`; `kill_shell_selects_task_stop` in `src/application/tools/tool_search.rs`.

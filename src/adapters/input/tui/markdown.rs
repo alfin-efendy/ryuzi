@@ -10,7 +10,7 @@
 //! paragraphs, headings, code and blank lines gather into one text, each source line of which
 //! keeps its own rows, wrapped at words as the comparator wraps a reply's lines ([`wrap::hard`]);
 //! a list, a table or a block quote is drawn on its own, after the text before it is drawn
-//! without the whitespace it ends with (P03-reply-line-before-block.json).
+//! without the whitespace it ends with (reply-line-before-block.json).
 //!
 //! Block quotes nest as the comparator nests them (chunk-8ztk2q1k.js, `isAtMaxNesting` and
 //! `Je`; measured 2026-12-14 on a line of 2 to 10000 '>' and a word, at 120x40 and 80x24): a

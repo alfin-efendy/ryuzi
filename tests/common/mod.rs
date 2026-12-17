@@ -302,7 +302,7 @@ impl FreshDirs {
     }
 }
 
-/// `entries` of a profile directory without the Session journal of one print run (P13,
+/// `entries` of a profile directory without the Session journal of one print run (
 /// fixtures/sessions/print-create.json): `{prefix}projects/`, the working directory's project
 /// folder and one `{sessionId}.jsonl` in it, and `prefix` itself when the journal was all it
 /// held. An environment-backed Session can also leave its profile binding key (ADR 0055).

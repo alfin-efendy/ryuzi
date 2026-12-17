@@ -1,5 +1,5 @@
-//! P16 in print mode: the context a request carries besides the conversation, checked against
-//! C07's print fixtures with the packaged binary and `tools/mock-provider` (seams S1, S3 and S4).
+//! Print mode: the context a request carries besides the conversation, checked against
+//! print fixtures with the packaged binary and `tools/mock-provider` (seams S1, S3 and S4).
 //! Ryuzi reads `AGENTS.md` where the comparator reads `CLAUDE.md` (ADR 0026), loads imports from
 //! outside the workspace only with `hasAgentsMdExternalIncludesApproved` (ADR 0043), and shapes the
 //! system field as the comparator does with its own text (ADR 0044). Each case varies one input,
@@ -1783,7 +1783,7 @@ fn the_environment_names_the_repository_and_added_directories() {
 
 /// The attribution reminder goes with the Bash tool: with `--disallowedTools Bash` the comparator
 /// sends the first prompt alone, as a string, and the environment message after it (lane
-/// TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, P20's a07-disallowed-bash and
+/// TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, a07-disallowed-bash and
 /// a09-plan-disallowed).
 #[test]
 fn the_attribution_reminder_goes_only_with_the_bash_tool() {
@@ -1807,7 +1807,7 @@ fn the_attribution_reminder_goes_only_with_the_bash_tool() {
 }
 
 /// The environment message names every additional working directory the Actions judge against
-/// (P21-workspace-boundary.json): the settings' `permissions.additionalDirectories` first, then
+/// (workspace-boundary.json): the settings' `permissions.additionalDirectories` first, then
 /// `--add-dir`'s, each once; a missing folder and a file are not working directories and are not
 /// named (lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, p21-d04, d13 and ax3).
 #[test]

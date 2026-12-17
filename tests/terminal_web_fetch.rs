@@ -1,4 +1,4 @@
-//! P25. WebFetch's authorization, receipt and saved domain on a Windows pseudo console.
+//! WebFetch's authorization, receipt and saved domain on a Windows pseudo console.
 #![cfg(windows)]
 
 mod common;

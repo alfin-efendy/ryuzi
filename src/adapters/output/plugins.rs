@@ -54,7 +54,7 @@ pub(super) fn environment<'a>(root: &'a str, data: &'a str) -> [(&'static str, &
 /// `--plugin-dir` folder that fails to load is reported unless an `enabledPlugins` false hides it
 /// (`plugin::hides_failure`). Nothing is written: the comparator makes a plugin's
 /// `data/{name}-{market}` folder only when one of its hooks runs (evidence
-/// 8460b317-c0a0-413d-bac5-98d350b3115f), which is P30's.
+/// 8460b317-c0a0-413d-bac5-98d350b3115f), which a later plugin ticket covers.
 pub fn load(workspace: &Path, dirs: &[String], trusted: bool) -> Inventory {
     let data_dir = profile::data_dir();
     load_with(workspace, data_dir.as_deref(), dirs, true, trusted)

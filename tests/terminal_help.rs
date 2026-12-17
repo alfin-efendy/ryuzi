@@ -1,5 +1,5 @@
 //! Root help with all three standard streams on a Windows pseudo console, driven through
-//! `tools/conpty-capture` and checked against the C01 terminal fixtures (seam S2), with ADR
+//! `tools/conpty-capture` and checked against the terminal fixtures (seam S2), with ADR
 //! 0003's wording in the identity rows.
 //!
 //! These tests are the pseudo-console lane. They build the harness with Cargo and need the inbox

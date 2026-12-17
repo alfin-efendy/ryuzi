@@ -1,6 +1,6 @@
-//! Plugins (P28, ADR 0046): a `--plugin-dir` plugin in print mode, a directory marketplace's add
+//! Plugins (ADR 0046): a `--plugin-dir` plugin in print mode, a directory marketplace's add
 //! and install through the CLI forms, `enabledPlugins` in the settings files, and ADR 0052's
-//! withheld plugin hooks and servers in an untrusted Workspace. They are checked against C10's
+//! withheld plugin hooks and servers in an untrusted Workspace. They are checked against the plugin fixtures'
 //! fixtures with the packaged binary and `tools/mock-provider` (seams S1, S3 and S5).
 
 mod common;
@@ -136,7 +136,7 @@ fn plugin_entry(name: &str, path: &Path, source: &str, version: &str) -> Json {
 /// writes nothing to the profile. The comparator's four built-in plugins are its own catalog (ADR
 /// 0046), so the list holds only the user's plugin, and their `plugins/store/` is its own too; the
 /// fixture's `plugins/data/c10-plugin-inline/` comes with the plugin's hook's run (evidence
-/// 8460b317-c0a0-413d-bac5-98d350b3115f: none for a hook that does not run), which is P30's.
+/// 8460b317-c0a0-413d-bac5-98d350b3115f: none for a hook that does not run), which a later plugin ticket covers.
 #[test]
 fn plugin_dir_lists_the_plugin_in_system_init() {
     let fixture = common::fixture("extensions/plugin-dir-print.json");
@@ -693,7 +693,7 @@ fn enabled_plugins_decide_whether_an_installed_plugin_loads() {
     }
 }
 
-/// ADR 0052 and its Consequence for P28 (D54): in print mode, a plugin that only an untrusted
+/// ADR 0052 and its Consequence for plugins (D54): in print mode, a plugin that only an untrusted
 /// Workspace's own files enable contributes no hook and starts no server there, with one stderr
 /// line per kind in the form of ADR 0005's notices; the run goes on as without them. A trusted
 /// Workspace, a value in the user's own file and a `--plugin-dir` plugin are not withheld.
@@ -1883,7 +1883,7 @@ fn marketplace_add_keeps_or_repoints_as_the_comparator_does() {
     );
 }
 
-/// The parity check of d75e7a5 (P28-plugin-dir.json, dio-user) and group q of evidence
+/// The parity check of d75e7a5 (plugin-dir.json, dio-user) and group q of evidence
 /// 658ce079-33e2-4c9d-bda6-35eca8539af4: an `enabledPlugins` false in the user's file hides a
 /// `--plugin-dir` folder's failure, one in the project file does not; a missing folder is
 /// path-not-found.

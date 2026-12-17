@@ -1389,7 +1389,7 @@ fn a_bare_logout_with_no_connected_provider_disconnects_the_first_provider() {
 }
 
 /// ADR 0035 with ADR 0036: a launch's configured Model that only a Provider without access lists
-/// makes that Provider the active one, with or without access, as P09 proposed.
+/// makes that Provider the active one, with or without access, as the first design proposed.
 #[test]
 fn a_bare_logout_disconnects_the_provider_of_a_configured_model_without_access() {
     let (mut chat, _, _) = two(&["anthropic"], &[], false);

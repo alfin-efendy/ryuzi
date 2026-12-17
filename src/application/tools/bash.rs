@@ -163,7 +163,7 @@ pub fn exit_code(status: i32) -> i32 {
 /// matched or differed, when it is the command line's last command, after any variable
 /// assignments. Only grep and test were measured (evidence c7818a7c-6b52-4d85-a8b2-22bb28389765,
 /// batch b0); the other commands and the skipped assignments come from static reading of the
-/// comparator's bundle (P24.json, narrowed.quietExitList).
+/// comparator's bundle (a clearance record, narrowed.quietExitList).
 pub fn is_error(command: &str, code: i32) -> bool {
     if code == 0 {
         return false;
@@ -348,7 +348,7 @@ pub fn summary(description: &str, code: i32) -> String {
 /// What a background command's notification says before its task: that Ryuzi sent it and that
 /// it is no user input. Ryuzi's own words (ADR 0025's prose); the comparator's longer reminder
 /// (evidence c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0) is not copied while the owner has not
-/// classed it as a short functional message (P24.json, registerNotes.notificationReminder).
+/// classed it as a short functional message (a clearance record, registerNotes.notificationReminder).
 const NOTICE: &str = "A background command ended. Ryuzi sent this notice on its own: no user \
                       wrote it, and it neither answers a question nor approves anything.";
 

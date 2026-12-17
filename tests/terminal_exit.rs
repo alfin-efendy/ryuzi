@@ -1,7 +1,7 @@
 //! Leaving the shell on a Windows pseudo console, driven through `tools/conpty-capture` and
-//! checked against the C02 terminal fixtures after Ryuzi's identity substitutions (seams S2 and
+//! checked against the terminal fixtures after Ryuzi's identity substitutions (seams S2 and
 //! S4): the exit paths under cmd.exe, a forced termination and what the next launches make of it
-//! (Ryuzi's boot record in `.ryuzi.json`, compared under ADR 0015 as P03's clearance settles), and
+//! (Ryuzi's boot record in `.ryuzi.json`, compared under ADR 0015 as clearance settles), and
 //! the console modes around an interactive launch.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console

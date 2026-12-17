@@ -736,7 +736,7 @@ fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_session() {
 }
 
 /// Entry 5: bare `/login` lists the Providers in the pattern of the comparator's method menu,
-/// one numbered row per Provider of the build (Anthropic, then OpenAI since P09, then
+/// one numbered row per Provider of the build (Anthropic, then OpenAI since the OpenAI Provider, then
 /// Antigravity) with its state (DECISIONS.md section 1), replacing the composer and its
 /// footer; Down moves the focus; Esc closes it with 'Login interrupted'. Nothing is saved or
 /// sent.
