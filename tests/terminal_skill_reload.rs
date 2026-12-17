@@ -1,4 +1,4 @@
-//! Reloading contributions through a Windows pseudo console (P29, seams S2 and S5).
+//! Reloading contributions through a Windows pseudo console (seams S2 and S5).
 
 #![cfg(windows)]
 

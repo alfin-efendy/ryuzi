@@ -22,7 +22,7 @@ const KEY: &str = "sk-p09-openai-mock-not-a-real-key";
 const MODEL: &str = "gpt-mock";
 /// The message of a stream cut after its response started, naming the variable the OpenAI
 /// Provider reads its gateway from (ADR 0004), as the Anthropic path's names its own
-/// (P08-dropped-stream.json).
+/// (dropped-stream.json).
 const DROPPED: &str = "API Error: Connection dropped (ECONNRESET). Check the gateway set in \
                        OPENAI_BASE_URL, then try again.";
 
@@ -351,7 +351,7 @@ fn an_openai_model_id_is_sent_unchanged_from_the_option_or_the_settings() {
 /// it (ADR 0036): with the Anthropic Provider configured too it goes there, and without the
 /// Anthropic key only the Anthropic Provider, without access, lists it, so the dispatch check
 /// refuses the prompt with the measured missing-key line after print mode's set-up and sends
-/// nothing (ADR 0036, P06-print-submit.json). A qualified OpenAI ID goes to the OpenAI Provider
+/// nothing (ADR 0036, print-submit.json). A qualified OpenAI ID goes to the OpenAI Provider
 /// only, whatever else is configured.
 #[test]
 fn a_bare_model_id_never_resolves_to_the_openai_provider() {
@@ -377,7 +377,7 @@ fn a_bare_model_id_never_resolves_to_the_openai_provider() {
 }
 
 /// A 400 ends at once. A 401 or 500 retries the same request and ends when the Provider
-/// sends x-should-retry: false. Each final error uses P10's text display (ADR 0040).
+/// sends x-should-retry: false. Each final error uses the retry engine's text display (ADR 0040).
 #[test]
 fn openai_describes_terminal_errors_and_retries_only_eligible_statuses() {
     let anthropic = [
@@ -442,7 +442,7 @@ fn openai_describes_terminal_errors_and_retries_only_eligible_statuses() {
 /// a reset, ends the Turn once with the dropped-connection message on stdout, naming
 /// OPENAI_BASE_URL, stderr empty and exit 1, after one request: no re-send (ADR 0009). A stream
 /// that ends after its finish_reason holds the complete reply, as the Anthropic path completes a
-/// stream that ends after its stop reason (P08-dropped-stream.json).
+/// stream that ends after its stop reason (dropped-stream.json).
 #[test]
 fn a_dropped_openai_stream_ends_the_run_once() {
     let selector = format!("openai::{MODEL}");

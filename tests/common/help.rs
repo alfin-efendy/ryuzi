@@ -1,4 +1,4 @@
-//! Root help as Ryuzi prints it: the comparator's rows from the C01 fixtures, with ADR 0003's
+//! Root help as Ryuzi prints it: the comparator's rows from the fixtures, with ADR 0003's
 //! wording in place of each span that `fixtures/cli/root-help.json` lists under
 //! `identity.undecided`, and Ryuzi's own commands in alphabetical order.
 

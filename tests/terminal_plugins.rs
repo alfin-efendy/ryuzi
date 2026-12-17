@@ -1,5 +1,5 @@
 //! A `--plugin-dir` plugin's commands and skills in the command menu on a Windows pseudo console
-//! (P28, seam S2), driven through `tools/conpty-capture` and checked against
+//! (seam S2), driven through `tools/conpty-capture` and checked against
 //! fixtures/extensions/plugin-dir-120x40.json after Ryuzi's identity substitutions (ADR 0046:
 //! `.ryuzi-plugin/` for `.claude-plugin/`).
 //!

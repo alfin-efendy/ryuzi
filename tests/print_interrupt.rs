@@ -1,4 +1,4 @@
-//! Print mode's console interrupts (P10, ADR 0040): Ctrl+C before the reply's first event and
+//! Print mode's console interrupts (ADR 0040): Ctrl+C before the reply's first event and
 //! during a wait before a retry, and Ctrl+Break, raised as console control events on the packaged
 //! binary's own hidden console while the loopback mock holds the stream (seams S1 and S3).
 #![cfg(windows)]

@@ -1,4 +1,4 @@
-//! P17, S3/S4. Drive the shell through a pseudo console, then inspect the receiving
+//! Seams S3 and S4. Drive the shell through a pseudo console, then inspect the receiving
 //! Provider, the workspace and the reopened Session (ADR 0026).
 #![cfg(windows)]
 

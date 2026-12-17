@@ -1,4 +1,4 @@
-//! A Session's journal as the Session sees it (ADR 0010, part 4; docs/plans/001-product-design.md
+//! A Session's journal as the Session sees it (ADR 0010, part 4; the original product design
 //! "Data, recovery and trust"): the records that keep its Conversation History, each made durable
 //! as the Turn produces it, and how a reopened Session reads them back. A Turn's prompt is recorded
 //! before its request, a reply before any Action it asks for runs, and each Action's result as soon

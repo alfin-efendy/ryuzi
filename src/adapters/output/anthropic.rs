@@ -2236,7 +2236,7 @@ fn block(content: &Content) -> Value {
 }
 
 /// A tool use's input as the comparator sends it back in the history: as the history keeps it
-/// (`kept`), except that an Edit's `replace_all` comes first (P20 differential: `{replace_all,
+/// (`kept`), except that an Edit's `replace_all` comes first (differential: `{replace_all,
 /// file_path, old_string, new_string}` where the denial lists `{file_path, old_string,
 /// new_string, replace_all}`).
 fn echoed(call: &ToolUse) -> Map<String, Value> {
@@ -2730,7 +2730,7 @@ impl Stream {
     /// The complete reply to a request for `model`. The message is complete once message_stop
     /// arrived, or, as on the comparator, once message_delta gave a stop reason with no block
     /// open and no content event after it. A stream that ended before message_start was cut
-    /// before any response content (P08-dropped-stream.json's boundary); one that ended after it
+    /// before any response content (dropped-stream.json's boundary); one that ended after it
     /// and before the message was complete dropped the Turn, with the usage reported until then.
     fn finish(mut self, model: &str) -> Result<Reply, TurnError> {
         let complete = self.complete || (self.stop_reason_last && !self.in_block);
@@ -3379,7 +3379,7 @@ mod tests {
     /// and the last one as one text block with the marker; the first prompt's message keeps the
     /// reminders as blocks, and a prompt after an interrupted call joins the rejection's message
     /// (lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, repeat-ping: requests 5,
-    /// 6 and 8; P16-system-field.json).
+    /// 6 and 8; system-field.json).
     #[test]
     fn an_earlier_typed_prompt_is_sent_as_a_string() {
         let context = Context {
@@ -4332,7 +4332,7 @@ mod tests {
     /// The Provider exists without a key, which gives no access, and without a base URL this build
     /// can reach: an unset one is https://api.anthropic.com, and only a plain http:// URL is
     /// reached. Print mode with a key refuses a base URL it cannot reach (ADR 0036's restatement of
-    /// P06-cli-resolution.json).
+    /// cli-resolution.json).
     #[test]
     fn the_provider_exists_without_a_key_and_accepts_http_and_https() {
         let vars = |pairs: &'static [(&'static str, &'static str)]| {

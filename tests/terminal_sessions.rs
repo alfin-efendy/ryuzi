@@ -1,5 +1,5 @@
 //! The shell's Session options on a Windows pseudo console, driven through `tools/conpty-capture`
-//! and checked against C06's fixtures after Ryuzi's identity substitutions (seams S2 and S4): a
+//! and checked against fixtures after Ryuzi's identity substitutions (seams S2 and S4): a
 //! new Session named by `--session-id`, the exit's resume hint in both renderers, and the launches
 //! refused before the shell opens, which leave the console named.
 //!
@@ -3193,7 +3193,7 @@ fn the_classic_exit_hint_follows_the_footer_after_a_blank_row() {
     probe.assert_no_provider_request();
 }
 
-/// C06 clear-and-export and export-dialog-and-paths: both export paths read the visible
+/// Fixtures clear-and-export and export-dialog-and-paths: both export paths read the visible
 /// transcript, an explicit path refuses a duplicate, and /clear leaves the old Session and
 /// Workspace files while rerouting the next Turn to a fresh journal.
 #[test]
@@ -3453,7 +3453,7 @@ fn exports_and_clear_act_on_the_selected_history() {
     probe.assert_no_provider_request();
 }
 
-/// C06 interactive-forks-and-ids launches 2 and 3: continue and resume both restore the
+/// Fixtures interactive-forks-and-ids launches 2 and 3: continue and resume both restore the
 /// chosen parent, write their own journal with inherited ancestry, and leave the parent intact.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]

@@ -2319,7 +2319,7 @@ fn a_save_failure_naming_a_long_path_is_shown_whole() {
 }
 
 /// /logout removes one Provider's saved key and keeps the other's; a model there is unset and the
-/// history stays (P06's path).
+/// history stays (path).
 #[test]
 fn logout_removes_one_saved_key_and_keeps_the_other() {
     let anthropic = anthropic().shared();
@@ -3032,7 +3032,7 @@ fn a_blank_text_block_draws_nothing() {
     assert!(screen[10].starts_with("✻ Worked for "), "{:?}", screen[10]);
 }
 
-// The retry engine in the shell (P10, ADR 0040): the retry row during each wait, the display
+// The retry engine in the shell (ADR 0040): the retry row during each wait, the display
 // after the last attempt, and Esc during a wait or before the first event.
 
 /// A wait the engine announces: retry `attempt` after `ms` milliseconds, following `error`.
@@ -4940,7 +4940,7 @@ fn yes_with_words_runs_the_call_and_sends_them_after_its_result() {
     assert_eq!(shell.inverse(), []);
     shell.key(Key::Tab);
     // The cursor cell follows a typed space too: after 'Then ' it is the cell after the space
-    // (P20 parity check, evidence c4a9bb08-d078-443d-b1be-6eef96efc524, amend-yes).
+    // (parity check, evidence c4a9bb08-d078-443d-b1be-6eef96efc524, amend-yes).
     type_text(&mut shell, "Then ");
     assert_eq!(shell.screen()[35], " ❯ 1. Yes, Then");
     assert_eq!(shell.inverse(), [(35, 16)]);
@@ -7066,7 +7066,7 @@ fn the_shell_starts_in_its_settings_mode_and_the_cycle_leaves_dont_ask() {
 
 /// fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json, w10-e4-ask: with auto mode
 /// disabled, which is always Ryuzi's case, the comparator asks for a Write in plan mode with the
-/// default mode's prompt, and Esc refuses it before it runs (also the P20 parity check, evidence
+/// default mode's prompt, and Esc refuses it before it runs (also the parity check, evidence
 /// c4a9bb08-d078-443d-b1be-6eef96efc524, plan-start-write). The shell's plan mode, from its
 /// settings or from the cycle, asks and keeps its footer. Only cycling in removes
 /// the middle choice (fixtures/authorization/turn-keys-120x40.json, s-write-plan).
@@ -7365,7 +7365,7 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
         " ❯ 2. Yes, and don\u{2019}t ask again for: ping *"
     );
     assert_eq!(screen[39], " Esc to cancel");
-    // The rule's words are an input whose cursor cell follows them while it has focus (P20
+    // The rule's words are an input whose cursor cell follows them while it has focus (the
     // differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6: inverse at column 42).
     assert_eq!(shell.inverse(), [(36, 42)]);
     shell.key(Key::Enter);
@@ -9505,7 +9505,7 @@ fn a_failed_shell_command_is_counted_in_its_collapsed_row() {
 
 /// fixtures/authorization/bash-process-control-120x40.json, the checks prompt: four replies that
 /// are each one call. The comparator folds them into 'Read 1 file, ran 3 shell commands · 1
-/// failed', which Ryuzi does not build (P24.json, narrowed.foldedSummaryRow); each call that ran
+/// failed', which Ryuzi does not build (a clearance record, narrowed.foldedSummaryRow); each call that ran
 /// collapses to its own row when the next call starts, and the blocked sleep, which runs nothing,
 /// leaves its 'Did not run 1 call' rows, so that no call goes without a row.
 #[test]
@@ -10122,7 +10122,7 @@ fn outside_files() -> Vec<(PathBuf, Vec<u8>)> {
 /// choice from 0, in the comparator's layout (fixtures/authorization/read-outside-prompt-120x40.json,
 /// settings/webfetch-read-ask-prompt-120x40.json): no description row and no row between the
 /// question and the choices. The hint leaves out ' · Tab to amend', which waits for the amend
-/// input (P20).
+/// input.
 fn read_prompt(path: &str, choices: &[&str], focus: usize) -> Vec<String> {
     let marker = |index| if index == focus { '❯' } else { ' ' };
     let choices: Vec<String> = choices
@@ -10647,7 +10647,7 @@ fn tool_call(id: &str, name: &str, input: serde_json::Value) -> Content {
 
 /// The Read prompt's rows from its rule to its hint on a screen `width` columns wide: the call's
 /// rows `call` between the dashed rules, the choices as drawn, and the blank rows around the call
-/// when `margins`. Yes has focus, so the hint offers ' · Tab to amend' (P20-amend.json).
+/// when `margins`. Yes has focus, so the hint offers ' · Tab to amend' (amend.json).
 fn read_prompt_layout(
     width: usize,
     call: &[String],
@@ -10721,7 +10721,7 @@ const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file e
 /// the title, the file named from the workspace, a blank row, the `preview` between dashed rules,
 /// a blank row, the question and the choices, each further row of a choice six cells in, with
 /// `focus` on a choice from 0. Choice 2 shows its Shift+Tab shortcut. The
-/// hint offers ' · Tab to amend' while Yes or No has focus (P20-amend.json).
+/// hint offers ' · Tab to amend' while Yes or No has focus (amend.json).
 fn file_prompt(
     title: &str,
     file: &str,
@@ -10756,7 +10756,7 @@ fn file_prompt(
     rows
 }
 
-/// fixtures/authorization/read-prompt-root-lengths-120x40-80x24.json (C08, evidence
+/// fixtures/authorization/read-prompt-root-lengths-120x40-80x24.json (evidence
 /// 4baf93ad-aa94-4e0c-9e9d-d6ec84a93fda), past webfetch-read-ask-prompt-120x40.json's lengths:
 /// - the Read row ' Read({path})' is broken after column 118 and goes on in column 1, mid-word
 ///   (readRow), and ends ' · lines {a}-{b}' with offset and limit, ' · from line {a}' with offset
@@ -13047,7 +13047,7 @@ fn long_edit(id: &str) -> Content {
 /// more lines' in place of the blank row above the hint (evidence
 /// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and long-no). The new Write's
 /// choice 2 includes '(shift+tab)' (fixtures/authorization/turn-keys-120x40.json,
-/// s-bash-during). Yes has focus, so the hint offers ' · Tab to amend' (P20-amend.json).
+/// s-bash-during). Yes has focus, so the hint offers ' · Tab to amend' (amend.json).
 fn long_prompt(preview: Vec<String>, question: &str, more: usize) -> Vec<String> {
     let mut rows = preview;
     rows.extend([
@@ -13378,7 +13378,7 @@ fn yes_on_an_overwrite_and_a_replace_all_edit_draws_their_diffs() {
     );
 }
 
-/// Delivery of P22: a preview that went stale while its prompt was open, measured on the
+/// Delivery of the stale-preview rule: a preview that went stale while its prompt was open, measured on the
 /// comparator at 120x40 (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2). The file changed on
 /// disk after the Overwrite or Edit prompt showed its diff, then Yes. A Write of a file the
 /// Session read writes nothing and the model is told to read the file again; a file made while
@@ -13526,7 +13526,7 @@ fn a_stale_preview_is_applied_only_where_it_still_applies() {
     }
 }
 
-/// Delivery of P22 with P13's journal: an Edit whose reply was recorded but whose result never
+/// Delivery of the stale-preview rule with the journal: an Edit whose reply was recorded but whose result never
 /// was is reopened with its outcome unknown and never applied again: the next prompt sends the
 /// unknown outcome, and the file stays as it was.
 #[test]

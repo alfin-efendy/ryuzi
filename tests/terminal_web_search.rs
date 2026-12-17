@@ -1,4 +1,4 @@
-//! P25. Exercise the three permission choices and cancellation on conhost.
+//! Exercise the three permission choices and cancellation on conhost.
 #![cfg(windows)]
 
 mod common;

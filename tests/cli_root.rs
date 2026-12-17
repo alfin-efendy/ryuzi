@@ -1,5 +1,5 @@
 //! Root help, its short aliases, version precedence and the build commit, parser errors and
-//! early-closed readers, checked against the C01 fixtures.
+//! early-closed readers, checked against the fixtures.
 
 mod common;
 
@@ -332,8 +332,8 @@ fn version_reader_closed_in_a_fresh_pipe() {
 }
 
 /// Argument lists next to cleared entries that stay uncleared, so they must not succeed or
-/// answer on stdout (P01-uncleared-boundaries.json). None of them has a fixture. The last four
-/// are the unknown-option shapes that P01-unknown-option-shapes.json pins (ADR 0028).
+/// answer on stdout (uncleared-boundaries.json). None of them has a fixture. The last four
+/// are the unknown-option shapes that unknown-option-shapes.json pins (ADR 0028).
 #[test]
 fn uncleared_boundaries_stay_non_successful_in_a_fresh_pipe() {
     let boundaries: [&[&str]; 8] = [
@@ -546,10 +546,10 @@ fn hidden_options_in_a_fresh_pipe() {
     }
 }
 
-/// The `--attach-serve`, `--sdk-url` and `--forward-home-settings` checks as C01 wave 6 recorded
+/// The `--attach-serve`, `--sdk-url` and `--forward-home-settings` checks as wave 6 recorded
 /// them, each case and each negative path with a measured result, with ADR 0022's wording. The
 /// comparator's profile writes are recorded, not prescribed: Ryuzi leaves every observed
-/// directory empty. The uses P01-hidden-options.json keeps pinned stay non-successful.
+/// directory empty. The uses hidden-options.json keeps pinned stay non-successful.
 #[test]
 fn hidden_option_checks_match_their_fixtures_in_a_fresh_pipe() {
     let mut checked = 0;
@@ -605,7 +605,7 @@ fn hidden_option_checks_match_their_fixtures_in_a_fresh_pipe() {
     assert_eq!(checked, 19);
 }
 
-/// The uses C01 wave 6 recorded that P01-hidden-options.json keeps pinned (a boundary, not
+/// The uses wave 6 recorded that hidden-options.json keeps pinned (a boundary, not
 /// parity): a URL whose segment is a session ID, an empty value, and two different values.
 const PINNED_CHECK_USES: [&[&str]; 3] = [
     &["--attach-serve", "https://127.0.0.1:9/code/session_x"],
@@ -613,7 +613,7 @@ const PINNED_CHECK_USES: [&[&str]; 3] = [
     &["--sdk-url", "x", "--sdk-url", "y"],
 ];
 
-/// `--pool`'s checks, which only P01's differentials measured on the comparator
+/// `--pool`'s checks, which only differentials measured on the comparator
 /// (`ae768f8b-7487-4d71-a6e5-aa35ecf3bdf6`, `2d659b16-906a-4b36-8d60-5c1cc111b34c`), and
 /// `--client-data-url`'s, with ADR 0022's wording; and the hosted uses Ryuzi reports unavailable:
 /// `--pool` with a self-hosted environment ID and a prompt. The prompt is read as print mode

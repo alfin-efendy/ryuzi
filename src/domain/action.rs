@@ -1,4 +1,4 @@
-//! An Action the Model asks for (docs/plans/001-product-design.md "Action and permission"): a tool use
+//! An Action the Model asks for (the original product design "Action and permission"): a tool use
 //! with its input, as the Provider streamed it, and the result that answers it, which records
 //! whether the tool ran. Content blocks carry both in the Conversation History.
 

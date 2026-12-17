@@ -401,7 +401,7 @@ mod tests {
         );
     }
 
-    /// Wave 9 report, finding 3 (Standards' review of P21): a context count near the limit of a
+    /// Wave 9 report, finding 3 (Standards' review): a context count near the limit of a
     /// number, which Grep takes as a whole number of 0 or more, shows the lines to the file's end
     /// rather than overflowing its sum.
     #[test]

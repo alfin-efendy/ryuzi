@@ -78,7 +78,7 @@ impl Records {
     /// (fixtures/extensions/plugin-dir-print.json). Where the comparator reports its other
     /// built-in inventories, vendor features or paths Ryuzi has no equivalent of, Ryuzi reports
     /// empty lists, its own state and ADR 0020's zero values
-    /// (.scratch/full-product/clearances/P08.json).
+    /// (a clearance record).
     pub fn init<E: Effects>(&mut self, actions: &Actions<E>, key_source: &str) {
         let empty = || "[]".to_owned();
         let (yes, no) = (|| "true".to_owned(), || "false".to_owned());

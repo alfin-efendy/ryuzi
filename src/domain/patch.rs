@@ -1,4 +1,4 @@
-//! A file change as its preview and its result show it (docs/plans/001-product-design.md "Action and
+//! A file change as its preview and its result show it (the original product design "Action and
 //! permission"): the line diff between a file's text before a Write or an Edit and after it,
 //! grouped in hunks as a unified diff groups them, with up to three lines of context around each
 //! run of changed lines, and the removed lines of a run before its added lines

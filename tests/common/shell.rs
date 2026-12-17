@@ -462,7 +462,7 @@ impl Probe {
 
     /// Saves `key` for the Provider `provider`, whose name the shell shows as `name`, in the
     /// probe's profile through `/login <provider> default` in a launch of its own at 120x40, as a user
-    /// does once (P07): the shell asks for the key, saves it with DPAPI and logs in. `extra` is
+    /// does once: the shell asks for the key, saves it with DPAPI and logs in. `extra` is
     /// added to the launch's environment.
     pub fn save_key(
         &self,

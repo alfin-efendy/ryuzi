@@ -684,7 +684,7 @@ fn session<P: Profile>(
         }
     }
     // The main screen keeps a line naming the folders left out where the dialog was, which stays
-    // there after the shell ends (P21 differential, read-outside-prompt-120x40's cases[2]).
+    // there after the shell ends (differential, read-outside-prompt-120x40's cases[2]).
     if !left_out.is_empty() {
         terminal::write(&format!("{}\r\n", view::starting_without(&left_out)))?;
     }

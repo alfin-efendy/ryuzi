@@ -476,7 +476,7 @@ mod tests {
     fn a_window_fills_from_above_when_the_entry_below_does_not_fit() {
         // The comparator at 120x40, column 38, with /bug selected: /clear below it takes two
         // rows and does not fit, so /background above it fills the fifth row (evidence of the
-        // P04 wave 7 differential, menu120 walk06).
+        // wave 7 differential, menu120 walk06).
         let long = "Start a new session with empty context; loops carry over, and the old one";
         let list = [
             ("/a0", "zero"),
