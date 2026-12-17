@@ -1459,6 +1459,9 @@ pub struct Actions<E: Effects> {
     /// The notifications of background commands whose ends were taken up before they could be
     /// delivered ([`Actions::take_up_ends`]), in the order they ended.
     taken: std::collections::VecDeque<Notification>,
+    /// The ends taken up outside the interactive shell that [`Actions::ended_now`] has not given
+    /// yet, wherever they were taken up, in the order they ended.
+    untold: Vec<Notification>,
 }
 
 #[cfg(test)]
@@ -1648,6 +1651,7 @@ impl<E: Effects> Actions<E> {
             session: None,
             tasks: Vec::new(),
             taken: Default::default(),
+            untold: Vec::new(),
         }
     }
 
@@ -1757,6 +1761,7 @@ impl<E: Effects> Actions<E> {
     /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
         self.taken.clear();
+        self.untold.clear();
         if let Some((id, _)) = self.session.take() {
             self.effects.remove_task_output(&id);
         }
@@ -1919,27 +1924,29 @@ impl<E: Effects> Actions<E> {
         !judged.interactive && !matches!(judged.agents, agent::Scope::Child(_))
     }
 
-    /// The notifications of the background commands that ended while a Turn runs, in the order
-    /// they ended, whose notices the Turn's next request carries (evidence
-    /// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The interactive shell gets none: it notifies
-    /// once the Turn has ended (P24-interactive.json, narrowed.interactiveNotificationTurn).
+    /// The notifications of the background commands whose ends were taken up while a Turn runs
+    /// ([`Actions::ended_now`] just before), in the order they ended, whose notices the Turn's
+    /// next request carries (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The interactive
+    /// shell gets none: it notifies once the Turn has ended (P24-interactive.json,
+    /// narrowed.interactiveNotificationTurn).
     fn ended_within_turn(&mut self) -> Vec<Notification> {
         if !self.takes_up_ends() {
             return Vec::new();
         }
-        std::iter::from_fn(|| self.notification(None)).collect()
+        self.taken.drain(..).collect()
     }
 
     /// Takes up the ends of the background commands that ended by now, as the Turn does between
-    /// its steps ([`Actions::take_up_ends`]), and gives their notifications, which are still
-    /// delivered where any is. The interactive shell and a sub-agent's Turn take up none here.
+    /// its steps ([`Actions::take_up_ends`]), and gives the notifications of every end taken up
+    /// since the last call, wherever it was taken up (TaskStop's lookup takes some up too), each
+    /// once; they are still delivered where any is. The interactive shell and a sub-agent's Turn
+    /// take up none here, and a sub-agent's Turn leaves what was taken up to the main one.
     pub fn ended_now(&mut self) -> Vec<Notification> {
         if !self.takes_up_ends() {
             return Vec::new();
         }
-        let before = self.taken.len();
         self.take_up_ends();
-        self.taken.iter().skip(before).cloned().collect()
+        std::mem::take(&mut self.untold)
     }
 
     /// The background command the main conversation's Bash call `call` started, as print mode
@@ -1958,12 +1965,17 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Takes up the ends of the background commands that already ended, as the Turn does between
-    /// its steps ([`Actions::ended_within_turn`]), so that none is held as running any more. Their
+    /// its steps ([`Actions::ended_now`]), so that none is held as running any more. Their
     /// notifications are kept, in order, for [`Actions::notification`] to deliver where it
-    /// delivers any: the Turn's next request, or the notification Turn once the Turn has ended.
+    /// delivers any: the Turn's next request, or the notification Turn once the Turn has ended;
+    /// outside the interactive shell they are also kept for [`Actions::ended_now`] to give.
     fn take_up_ends(&mut self) {
         let mut taken = std::mem::take(&mut self.taken);
-        taken.extend(std::iter::from_fn(|| self.notification(None)));
+        let ended: Vec<Notification> = std::iter::from_fn(|| self.notification(None)).collect();
+        if !self.judged().interactive {
+            self.untold.extend(ended.iter().cloned());
+        }
+        taken.extend(ended);
         self.taken = taken;
     }
 
@@ -2685,7 +2697,8 @@ impl<E: Effects> Actions<E> {
         // TaskStop checks its input and looks its task up before its permission decision, so an
         // ID that names no task is refused without a question and lists no denial
         // (fixtures/background/bg-unknown-stop-print.json). A command that has ended is no task
-        // even before the Turn takes its end up (bk-stop-ended-print.json).
+        // even before the Turn takes its end up (bk-stop-ended-print.json); an end taken up here
+        // is told before the call's result, as any other ([`Actions::ended_now`]).
         if name == bash::STOP.name {
             let id = match bash::stop_target(&call.input) {
                 Ok(id) => id,
@@ -4822,8 +4835,9 @@ pub fn run_with_hooks<E: Effects>(
                     post_notes.extend(after(call, completion, duration, progress));
                 }
             }
-            // An end that came while the call ran is told before its result
-            // (fixtures/background/background-task-read-print.json, bs-read-ended).
+            // An end that came while the call ran, or that its check took up, is told before its
+            // result (fixtures/background/background-task-read-print.json, bs-read-ended;
+            // bk-stop-ended-print.json, stdout.taskRecordsRelativeToTaskStopUser).
             for ended in actions.ended_now() {
                 observe(Step::Ended(&ended), Meta::Ordinary);
             }
@@ -4905,8 +4919,10 @@ pub fn run_with_hooks<E: Effects>(
             messages.push(update);
         }
         if !stopped {
-            for ended in actions.ended_within_turn() {
+            for ended in actions.ended_now() {
                 observe(Step::Ended(&ended), Meta::Ordinary);
+            }
+            for ended in actions.ended_within_turn() {
                 let notice = Message::System(ended.notice);
                 record(&notice, None)?;
                 messages.push(notice);
@@ -7745,9 +7761,10 @@ mod tests {
     /// Effects in memory: files, folders, links (a path and where it leads), paths missing
     /// behind a link, a shell whose
     /// commands print nothing, and background commands, each of which ends, with exit code 0,
-    /// while the next command runs.
+    /// while the next command runs, or, once `release` is raised, by the next look for an end.
     #[derive(Default)]
     struct Memory {
+        release: Option<std::rc::Rc<std::cell::Cell<bool>>>,
         shell_home: Option<String>,
         shell_result: Option<ShellRun>,
         unreadable: Option<PathBuf>,
@@ -7807,6 +7824,13 @@ mod tests {
         }
 
         fn ended_task(&mut self, _: Option<Duration>) -> Option<(String, i32)> {
+            if self
+                .release
+                .as_ref()
+                .is_some_and(|release| release.replace(false))
+            {
+                self.ended.extend(self.running.drain(..));
+            }
             self.ended.pop_front().map(|id| (id, 0))
         }
 
@@ -9090,6 +9114,93 @@ mod tests {
         assert!(notice.contains("Background command \"BK_QUICK\" completed (exit code 0)"));
         assert!(!actions.running());
         assert_eq!(actions.notification(None), None);
+    }
+
+    /// A background command that ends after the last event of the reply that holds a TaskStop
+    /// call for it, before the call's check, whose lookup takes its end up: the end is told once,
+    /// before the call's answer, as the recording's task records all precede the TaskStop user
+    /// record (fixtures/background/bk-stop-ended-print.json,
+    /// stdout.taskRecordsRelativeToTaskStopUser), also when a later call of the batch is refused
+    /// by the user and the Turn stops there; otherwise its notice still comes with the next
+    /// request.
+    #[test]
+    fn an_end_a_task_stops_lookup_takes_up_is_told_once_before_its_answer() {
+        let launch = Launch {
+            allow: vec![Rule::parse("Bash(sleep 1)").unwrap()],
+            ..Launch::default()
+        };
+        for stops in [false, true] {
+            let release = std::rc::Rc::new(std::cell::Cell::new(false));
+            let mut memory = Memory {
+                release: Some(release.clone()),
+                ..Memory::default()
+            };
+            let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+            let start = call(
+                "t1",
+                "Bash",
+                r#"{"command":"sleep 1","description":"BK_QUICK","run_in_background":true}"#,
+            );
+            let mut batch = vec![Content::ToolUse(task_stop(r#"{"task_id":"b1"}"#))];
+            if stops {
+                batch.push(Content::ToolUse(call(
+                    "t3",
+                    "Bash",
+                    r#"{"command":"mkdir asked"}"#,
+                )));
+            }
+            let mut replies = [
+                reply(vec![Content::ToolUse(start)], "tool_use"),
+                reply(batch, "tool_use"),
+                reply(vec![Content::Text("Done.".into())], "end_turn"),
+            ]
+            .into_iter()
+            .collect::<std::collections::VecDeque<_>>();
+            let mut sent = Vec::new();
+            let mut steps = Vec::new();
+            let turn = run_with_hooks(
+                &mut actions,
+                &[Message::User("Start it, then stop it.".into())],
+                &mut |request| {
+                    if let TurnRequest::Conversation(messages, ..) = request {
+                        sent.push(messages.to_vec());
+                    }
+                    let next = replies.pop_front().unwrap();
+                    // The command ends once the TaskStop call's reply has come.
+                    release.set(replies.len() == 1);
+                    Ok(next)
+                },
+                &mut |_, _| Answer::No,
+                &mut |step, _| {
+                    steps.push(match step {
+                        Step::Began(began) => format!("began {}", began.task.id),
+                        Step::Ended(ended) => format!("ended {}", ended.ended.task.id),
+                        Step::Answered(call, ..) => format!("answered {}", call.id),
+                        _ => return,
+                    })
+                },
+                &Cancel::default(),
+                &mut |_, _| Ok(()),
+                &mut |_, _, _| None,
+            )
+            .unwrap();
+            let mut expected = vec!["began b1", "answered t1", "ended b1", "answered stop"];
+            if stops {
+                expected.push("answered t3");
+            }
+            assert_eq!(steps, expected, "stops: {stops}");
+            assert!(actions.effects.stops.is_empty());
+            assert_eq!(turn.stopped, stops);
+            assert_eq!(sent.len(), if stops { 2 } else { 3 });
+            if !stops {
+                let last = sent.last().unwrap();
+                let [.., Message::UserBlocks(_), Message::System(notice)] = last.as_slice() else {
+                    panic!("the round's results, then the notification: {last:?}");
+                };
+                assert!(notice.contains("<task-id>b1</task-id>"));
+                assert!(!actions.running());
+            }
+        }
     }
 
     /// In the interactive shell the end a TaskStop's lookup took up waits in the queue after the

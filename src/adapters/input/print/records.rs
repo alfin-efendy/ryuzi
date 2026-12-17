@@ -218,6 +218,16 @@ impl Records {
             },
             Some(&mut |ended| self.ended(ended)),
         );
+        // The origin names the run of the task whose end started the Turn
+        // (fixtures/background/bg-start-1-print.json, resultRecords[1].origin). A sub-agent's
+        // command has no task records, so its Turn's result has none, as before it had them.
+        let origin = notified.filter(|notified| !notified.agent).map(|notified| {
+            object(&[
+                ("kind", string("task-notification")),
+                ("producer", string("session-task")),
+                ("runId", string(&self.run_id(&notified.ended.task.id))),
+            ])
+        });
         let (usage, ended, denied, end) = match &outcome {
             Ok(turn) => (
                 &turn.reply.usage,
@@ -231,8 +241,10 @@ impl Records {
                 &[][..],
                 End::Completed(0),
             ),
-            Err(error) if is_unanswered(error) => return Err(self.failed(error, started)),
-            Err(TurnError::Interrupted) => return Err(self.interrupted(started)),
+            Err(error) if is_unanswered(error) => {
+                return Err(self.failed(error, started, actions, origin))
+            }
+            Err(TurnError::Interrupted) => return Err(self.interrupted(started, actions, origin)),
             Err(error) => return Err(fail(error)),
         };
         if let Err(error) = &outcome {
@@ -241,18 +253,7 @@ impl Records {
         if matches!(end, End::Interrupted) {
             self.interruption(tools::INTERRUPTED);
         }
-        for ended in actions.ended_now() {
-            self.ended(&ended);
-        }
-        // The origin names the run of the task whose end started the Turn
-        // (fixtures/background/bg-start-1-print.json, resultRecords[1].origin).
-        let origin = notified.map(|notified| {
-            object(&[
-                ("kind", string("task-notification")),
-                ("producer", string("session-task")),
-                ("runId", string(&self.run_id(&notified.ended.task.id))),
-            ])
-        });
+        self.ended_now(actions);
         let model = &run.model;
         let turn = Turn {
             stats: actions.agents.stats,
@@ -372,10 +373,14 @@ impl Records {
         system(record, &self.session);
     }
 
-    /// Writes system/background_tasks_changed with the background commands `running` at `now`.
+    /// Writes system/background_tasks_changed with the background commands `running` at `now`
+    /// whose start a task_started record told: a sub-agent's command, which has no task records,
+    /// is in none of these lists.
     fn tasks_changed(&self, running: &[tools::RunningShell], now: u64) {
+        let began = self.began.borrow();
         let tasks: Vec<Value> = running
             .iter()
+            .filter(|shell| began.iter().any(|began| began.task.id == shell.id))
             .map(|shell| {
                 json!({"task_id":shell.id,"run_id":self.run_id(&shell.id),
                     "task_type":"local_bash","description":shell.description,
@@ -738,11 +743,28 @@ impl Records {
         ]));
     }
 
+    /// Writes the records of the ends taken up by now that no record told yet
+    /// ([`Actions::ended_now`]), as the last records before a Turn's result.
+    fn ended_now<E: Effects>(&self, actions: &mut Actions<E>) {
+        for ended in actions.ended_now() {
+            self.ended(&ended);
+        }
+    }
+
     /// Writes the records of a Turn that failed before any response content: the synthetic
-    /// assistant record with the comparator's message and the error result; the run fails.
-    fn failed(&mut self, error: &TurnError, started: Instant) -> ExitCode {
+    /// assistant record with the comparator's message, the records of the ends taken up by then,
+    /// and the error result, with the `origin` of a notification Turn; the run fails.
+    fn failed<E: Effects>(
+        &mut self,
+        error: &TurnError,
+        started: Instant,
+        actions: &mut Actions<E>,
+        origin: Option<String>,
+    ) -> ExitCode {
         self.synthetic(error);
+        self.ended_now(actions);
         let mut members = Failure::new(error, started).result(&self.session, self.results);
+        with_origin(&mut members, origin);
         members.extend([
             ("model_usage_since_last_result", "{}".to_owned()),
             ("written_at", string(&now())),
@@ -753,14 +775,21 @@ impl Records {
     }
 
     /// Writes the records of a Turn the user interrupted before any reply content: the user
-    /// record that says so and the error result, in the order and with the values of
-    /// fixtures/print/interrupt-before-first-event.json and interrupt-during-retry-wait.json; the
-    /// run succeeds.
-    fn interrupted(&mut self, started: Instant) -> ExitCode {
+    /// record that says so, the records of the ends taken up by then and the error result, in the
+    /// order and with the values of fixtures/print/interrupt-before-first-event.json and
+    /// interrupt-during-retry-wait.json, with the `origin` of a notification Turn; the run
+    /// succeeds.
+    fn interrupted<E: Effects>(
+        &mut self,
+        started: Instant,
+        actions: &mut Actions<E>,
+        origin: Option<String>,
+    ) -> ExitCode {
         self.interruption(INTERRUPTED);
+        self.ended_now(actions);
         let zero = || "0".to_owned();
         let diagnostic = "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null";
-        write(&object(&[
+        let mut members = vec![
             ("duration_api_ms", zero()),
             ("stop_reason", "null".to_owned()),
             ("session_id", string(&self.session)),
@@ -784,7 +813,9 @@ impl Records {
             ("result_index", self.results.to_string()),
             ("model_usage_since_last_result", "{}".to_owned()),
             ("written_at", string(&now())),
-        ]));
+        ];
+        with_origin(&mut members, origin);
+        write(&object(&members));
         self.results += 1;
         ExitCode::SUCCESS
     }
@@ -856,6 +887,20 @@ impl Records {
         }
         write(&object(&members));
     }
+}
+
+/// Gives the error result `members` of a notification Turn that failed or was interrupted its
+/// `origin`, after fast_mode_disabled_reason. No recording shows such a Turn: the form follows
+/// Ryuzi's other results of a notification Turn (a point to measure).
+fn with_origin(members: &mut Vec<(&'static str, String)>, origin: Option<String>) {
+    let Some(origin) = origin else {
+        return;
+    };
+    let at = members
+        .iter()
+        .position(|(name, _)| *name == "fast_mode_disabled_reason")
+        .map_or(members.len(), |at| at + 1);
+    members.insert(at, ("origin", origin));
 }
 
 /// The permission decision of a call that ran: an allow rule from a settings file is the user's

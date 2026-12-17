@@ -1042,7 +1042,8 @@ fn write_input(path: &Path, content: &str) -> String {
 }
 
 /// A run's setup: the settings files placed (a source and its content), whether the workspace is
-/// trusted, extra environment variables, and the files and empty folders placed under the probe
+/// trusted, extra environment variables (`{root}` in a value is the probe root), and the files and
+/// empty folders placed under the probe
 /// root before the run; files with any bytes, the modification times set after every file is
 /// written (seconds after a fixed probe time), whether the home directory is the probe root,
 /// which holds the workspace as the fixtures' homes hold theirs, and the mock's other options.
@@ -1150,8 +1151,9 @@ impl ToolRun {
                 .env("HOME", dirs.harness())
                 .env("USERPROFILE", dirs.harness());
         }
+        let root = dirs.harness().to_string_lossy().into_owned();
         for (name, value) in &setup.env {
-            command.env(name, value);
+            command.env(name, value.replace("{root}", &root));
         }
         for name in &setup.unset {
             command.env_remove(name);
@@ -8520,9 +8522,34 @@ printf '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecisio
         "cat > /dev/null\ntouch go\n".to_owned()
     }
 
-    /// A command that waits for [`release`], then half a second, then runs `rest`.
+    /// A command that waits for [`release`], then half a second, then runs `rest`. Without the
+    /// file after 30 s it exits 1, so that a hook that failed cannot hang the run.
     fn released(rest: &str) -> String {
-        format!("until [ -f go ]; do sleep 0.1; done; sleep 0.5; {rest}")
+        format!(
+            "for i in {{1..300}}; do [ -f go ] && break; sleep 0.1; done; [ -f go ] || exit 1; \
+             sleep 0.5; {rest}"
+        )
+    }
+
+    /// A workspace script that waits until the mock's log, beside the workspace, holds the
+    /// record its arguments name: `request N`, the Nth request, or `status S`, a response with
+    /// status S. It exits 0 then, or 1 after 30 s, so that it cannot hang the run.
+    const AWAIT_LOG: &str = r#"case $1 in
+  request) pattern="\"type\":\"request\",\"seq\":$2," ;;
+  status) pattern="\"status\":$2,\"eventsWritten\"" ;;
+  *) exit 2 ;;
+esac
+for i in $(seq 300); do
+  grep -q "$pattern" ../mock.jsonl 2>/dev/null && exit 0
+  sleep 0.1
+done
+exit 1
+"#;
+
+    /// Puts [`AWAIT_LOG`] in the workspace as `await-log.sh`.
+    fn await_log(setup: &mut Setup) {
+        let script = ("ws/await-log.sh".to_owned(), AWAIT_LOG.as_bytes().to_vec());
+        setup.contents.push(script);
     }
 
     /// The tool_result for `id` that request `index` (from 0) sends, without its cache marker.
@@ -8566,7 +8593,13 @@ printf '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecisio
 
     /// The background command request 2 reports started: its ID and output file.
     fn started(run: &ToolRun, call: &str) -> (String, String) {
-        let content = sent_result(run, 1, call)["content"].str().to_owned();
+        started_in(run, 1, call)
+    }
+
+    /// The background command request `index` (from 0) reports the call `call` started: its ID
+    /// and output file.
+    fn started_in(run: &ToolRun, index: usize, call: &str) -> (String, String) {
+        let content = sent_result(run, index, call)["content"].str().to_owned();
         let rest = content
             .strip_prefix("Command running in background with ID: ")
             .unwrap();
@@ -8784,10 +8817,11 @@ printf '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecisio
     }
 
     /// bk-stop-ended-print.json: the quick command ends while the request after its start is
-    /// out, as the recording's delay before ToolSearch let it, here with the mock holding each
-    /// event 500 ms: stdout tells its end before that reply, the next request carries its
-    /// notification, and TaskStop with its ID then answers that no task has it and the journal
-    /// keeps that text. A PreToolUse hook puts the ID in.
+    /// out, as the recording's delay before ToolSearch let it: here it waits until the mock has
+    /// logged that request, whose events the mock holds 500 ms each. Stdout tells its end before
+    /// that reply, every task record before the TaskStop call's user record and each end once,
+    /// the next request carries its notification, and TaskStop with its ID then answers that no
+    /// task has it and the journal keeps that text. A PreToolUse hook puts the ID in.
     #[test]
     fn bk_stop_ended_print() {
         let fixture = common::fixture("background/bk-stop-ended-print.json");
@@ -8795,8 +8829,14 @@ printf '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecisio
         let mut setup = setup(&fixture["localSettings"]["permissions"]);
         setup.mock.extend(["--tick-ms", "500"]);
         hooked(&mut setup, &[("TaskStop", "fill.sh", fill("task_id"))]);
+        await_log(&mut setup);
         let queue = fixture["provider"]["queueEvents"].array();
-        let run = replay(&fixture["argv"], &setup, queue, &|input| input);
+        let run = replay(&fixture["argv"], &setup, queue, &|input| {
+            input.replace(
+                "echo QUICK_END",
+                "bash await-log.sh request 2 && echo QUICK_END",
+            )
+        });
 
         assert_eq!(
             run.requests.len() as i64,
@@ -8833,11 +8873,25 @@ printf '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecisio
             journaled(&run, "tu_bk_end_3"),
             Some(Json::String(journal.str().replace("{taskId}", &task)))
         );
-        assert_eq!(
-            kinds(&records(&run)),
-            expected["stdout"]["records"].strings()
-        );
-        assert_result(&run, &expected["stdout"]["result"], "ended");
+        let records = records(&run);
+        let stdout = &expected["stdout"];
+        assert_eq!(kinds(&records), stdout["records"].strings());
+        let (_, file) = started(&run, "tu_bk_end_1");
+        let recorded = stdout["taskRecords"].array();
+        assert_task_records(&records, recorded, &UNTIMED, (&task, &file));
+        let stop = records
+            .iter()
+            .position(|record| std::ptr::eq(record, user_record(&records, "tu_bk_end_3")))
+            .unwrap();
+        assert_eq!(stop as i64 + 1, stdout["taskStopUserRecord"].integer());
+        for entry in recorded {
+            assert!(entry["stdoutRecord"].integer() <= stop as i64);
+        }
+        let ends = records
+            .iter()
+            .filter(|record| record.get("subtype").map(Json::str) == Some("task_notification"));
+        assert_eq!(ends.count(), 1);
+        assert_result(&run, &stdout["result"], "ended");
     }
 
     /// bg-start-1-print.json and bg-start-2-print.json: a background start in stream-json. Its
@@ -8976,13 +9030,21 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
     }
 
     /// A background command whose text holds the run's key, with no description, so that its
-    /// task records name it by its text: stdout names it as the call's own assistant record does,
-    /// as a stop's records do, while the journal masks it wherever it keeps it, the end's
-    /// notification included, and keeps the start's object, which names no command.
+    /// task records name it by its text, and whose output file holds it too, as Ryuzi's
+    /// temporary directory is named by it, so that the start's object holds it in
+    /// backgroundOutputPath: stdout names both as the call's own records do, as a stop's records
+    /// do, while the journal masks the key wherever it keeps it, the end's notification and the
+    /// start's object included. Neither the key nor the object's unmasked path is in the
+    /// journal's text or in any of its records read back.
     #[test]
     fn a_background_command_with_a_key_is_masked_in_the_journal() {
         let mut setup = setup(&Json::parse(r#"{"allow":["Bash"]}"#));
         setup.mock.extend(["--tick-ms", "100"]);
+        setup
+            .contents
+            .push((format!("root/{DUMMY_KEY}/.keep"), Vec::new()));
+        let temporary = format!("{{root}}{}{DUMMY_KEY}", std::path::MAIN_SEPARATOR);
+        setup.env.push(("RYUZI_TMPDIR", temporary));
         let command = format!("echo {DUMMY_KEY} > /dev/null; sleep 0.5");
         let input = format!(
             "{{\"command\": {}, \"run_in_background\": true}}",
@@ -9008,21 +9070,401 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
         assert_eq!(subtype("task_started")["description"].str(), command);
         let ended = subtype("task_notification");
         assert!(ended["summary"].str().contains(&command));
+        let shown = &user_record(&records, "toolu_key_bg")["tool_use_result"];
+        let path = shown["backgroundOutputPath"].str().to_owned();
+        assert!(path.contains(DUMMY_KEY), "{path}");
         let used = journaled(&run, "toolu_key_bg").unwrap();
-        assert_eq!(
-            used,
-            user_record(&records, "toolu_key_bg")["tool_use_result"]
-        );
+        let masked = Json::parse(&shown.to_text().replace(DUMMY_KEY, "<token>"));
+        assert_eq!(used, masked);
         let session = result(&run)["session_id"].str().to_owned();
-        let path = run
+        let file = run
             .dirs
             .entries("config")
             .into_iter()
-            .find(|path| path.ends_with(&format!("{session}.jsonl")))
+            .find(|file| file.ends_with(&format!("{session}.jsonl")))
             .unwrap();
-        let journal = fs::read_to_string(run.dirs.dir("config").join(path)).unwrap();
+        let journal = fs::read_to_string(run.dirs.dir("config").join(file)).unwrap();
         assert!(journal.contains("<task-notification>"));
         assert!(!journal.contains(DUMMY_KEY));
+        let mut kept = Vec::new();
+        for record in journal.lines().map(Json::parse) {
+            texts(&record, &mut kept);
+        }
+        assert!(kept.contains(&path.replace(DUMMY_KEY, "<token>")));
+        for text in &kept {
+            assert!(!text.contains(DUMMY_KEY), "{text}");
+            assert!(!text.contains(&path), "{text}");
+        }
+    }
+
+    /// Every string in `value`, member names included, added to `into`.
+    fn texts(value: &Json, into: &mut Vec<String>) {
+        match value {
+            Json::Object(members) => {
+                for (name, value) in members {
+                    into.push(name.clone());
+                    texts(value, into);
+                }
+            }
+            Json::Array(items) => items.iter().for_each(|item| texts(item, into)),
+            Json::String(text) => into.push(text.clone()),
+            _ => {}
+        }
+    }
+
+    /// The run ID the task_started record of background command `task` gives it.
+    fn run_of(records: &[Json], task: &str) -> String {
+        records
+            .iter()
+            .find(|record| {
+                record.get("subtype").map(Json::str) == Some("task_started")
+                    && record["task_id"].str() == task
+            })
+            .unwrap_or_else(|| panic!("no task_started for {task}"))["run_id"]
+            .str()
+            .to_owned()
+    }
+
+    /// The kinds of the records from the last system/init on: the last Turn's.
+    fn last_turn(records: &[Json]) -> Vec<String> {
+        let kinds = kinds(records);
+        let init = kinds
+            .iter()
+            .rposition(|kind| kind == "system/init")
+            .unwrap();
+        kinds[init..].to_vec()
+    }
+
+    /// The task_notification records of background command `task`.
+    fn notifications<'a>(records: &'a [Json], task: &str) -> Vec<&'a Json> {
+        records
+            .iter()
+            .filter(|record| {
+                record.get("subtype").map(Json::str) == Some("task_notification")
+                    && record["task_id"].str() == task
+            })
+            .collect()
+    }
+
+    /// The input of a background Bash call that runs `command`, described as `description`.
+    fn in_background(command: &str, description: &str) -> String {
+        format!(
+            "{{\"command\": {}, \"description\": {}, \"run_in_background\": true}}",
+            quote(command),
+            quote(description)
+        )
+    }
+
+    const STREAM_JSON: [&str; 5] = [
+        "-p",
+        "Start both.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+
+    /// A notification Turn whose request is answered 500 twice: first with a retry-after of 2 s,
+    /// then marked not to be retried. A second background command waits for the first 500 in
+    /// the mock's log, so that it ends during that wait, where no event takes its end up. Its
+    /// records come after the Turn's synthetic assistant record and before the error result,
+    /// once, and the result carries the origin of the task whose end started the Turn. No
+    /// recording shows a failed notification Turn; the form is Ryuzi's other results'.
+    #[test]
+    fn a_failed_notification_turn_tells_the_ends_taken_up_before_its_result() {
+        let mut setup = setup(&Json::parse(r#"{"allow":["Bash"]}"#));
+        await_log(&mut setup);
+        for plan in [
+            "reply",
+            "reply",
+            "reply",
+            "status:500;retry-after=2",
+            "status:500;x-should-retry=false",
+        ] {
+            setup.mock.extend(["--respond", plan]);
+        }
+        // The first command ends once the Turn's last request is out, so that its end starts a
+        // notification Turn.
+        let first = in_background("bash await-log.sh request 3 && echo FIRST", "FIRST");
+        let second = in_background("bash await-log.sh status 500 && echo SECOND", "SECOND");
+        let run = ToolRun::new(&STREAM_JSON, &setup, |_| {
+            vec![
+                tool_use_script("msg_first", "toolu_first", "Bash", &first),
+                tool_use_script("msg_second", "toolu_second", "Bash", &second),
+                common::mock::text_script("msg_done", "Done."),
+            ]
+        });
+
+        assert_eq!(run.code(), Some(1), "{}", run.stderr());
+        assert_eq!(run.requests.len(), 5);
+        let records = records(&run);
+        let (first, _) = started_in(&run, 1, "toolu_first");
+        let (second, _) = started_in(&run, 2, "toolu_second");
+        assert_eq!(
+            last_turn(&records),
+            [
+                "system/init",
+                "system/api_retry",
+                "assistant",
+                "system/task_updated",
+                "system/task_notification",
+                "system/background_tasks_changed",
+                "result/success",
+            ],
+            "{}",
+            run.stdout()
+        );
+        let ended = notifications(&records, &second);
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0]["status"].str(), "completed");
+        assert_eq!(notifications(&records, &first).len(), 1);
+        let result = records.last().unwrap();
+        assert!(result["is_error"].bool());
+        assert_eq!(result["result_index"].integer(), 1);
+        assert_eq!(result["origin"]["kind"].str(), "task-notification");
+        assert_eq!(result["origin"]["producer"].str(), "session-task");
+        assert_eq!(result["origin"]["runId"].str(), run_of(&records, &first));
+        let order = names(result);
+        let at = order
+            .iter()
+            .position(|name| *name == "fast_mode_disabled_reason")
+            .unwrap();
+        assert_eq!(order[at + 1], "origin");
+    }
+
+    /// A notification Turn interrupted by Ctrl+C before its reply's first event. The mock holds
+    /// every event until the test releases it; once the Turn's request is out, the test releases
+    /// a second background command and waits for its end, which no event takes up, then raises
+    /// Ctrl+C in the run's console. The end's records come after the user record of the
+    /// interruption and before the error result, once, and the result carries the origin of the
+    /// task whose end started the Turn. No recording shows an interrupted notification Turn; the
+    /// form is Ryuzi's other results'.
+    #[cfg(windows)]
+    #[test]
+    fn an_interrupted_notification_turn_tells_the_ends_taken_up_before_its_result() {
+        use std::io::{BufRead, BufReader};
+        use std::os::windows::process::CommandExt;
+        use std::time::Instant;
+
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if !ctrl_c_delivered() {
+            eprintln!(
+                "skipping: synthetic Ctrl+C is not delivered to spawned children in this session"
+            );
+            return;
+        }
+        let dirs = FreshDirs::new();
+        fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        let local = settings_file(&dirs, "local");
+        fs::create_dir_all(local.parent().unwrap()).unwrap();
+        fs::write(&local, r#"{"permissions":{"allow":["Bash"]}}"#).unwrap();
+        fs::write(dirs.workspace.join("await-log.sh"), AWAIT_LOG).unwrap();
+        // The first command ends once the first Turn's last request is out, so that its end
+        // starts a notification Turn.
+        let scripts = [
+            tool_use_script(
+                "msg_first",
+                "toolu_first",
+                "Bash",
+                &in_background("bash await-log.sh request 3 && echo FIRST", "FIRST"),
+            ),
+            tool_use_script(
+                "msg_second",
+                "toolu_second",
+                "Bash",
+                &in_background(&released("echo SECOND"), "SECOND"),
+            ),
+            common::mock::text_script("msg_done", "Done."),
+        ];
+        let mut args = vec!["--manual-ticks".to_owned()];
+        for (n, script) in scripts.iter().enumerate() {
+            let file = dirs.harness().join(format!("queue-{}.sse", n + 1));
+            fs::write(&file, script).unwrap();
+            args.extend(["--queue-events".to_owned(), file.to_string_lossy().into()]);
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(dirs.harness(), &args);
+        let mut command = dirs.command(&STREAM_JSON);
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", MODEL)
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .envs(dirs.git_guard())
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let _turn = git_bash_turn();
+        let mut child = command.spawn().expect("launch the packaged binary");
+        drop(child.stdin.take());
+        let (lines, received) = std::sync::mpsc::channel();
+        let stdout = child.stdout.take().unwrap();
+        let reader = std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if lines.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        // The first Turn's three replies, six events each.
+        mock.tick(18);
+        let mut records: Vec<Json> = Vec::new();
+        while !records
+            .last()
+            .is_some_and(|record| record["type"].str() == "result")
+        {
+            let line = received
+                .recv_timeout(Duration::from_secs(30))
+                .expect("the first Turn's records");
+            records.push(Json::parse(&line));
+        }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let requests = || {
+            let log = mock.log();
+            log.iter().filter(|r| r["type"].str() == "request").count()
+        };
+        while requests() < 4 {
+            assert!(Instant::now() < deadline, "no notification Turn");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        fs::write(dirs.workspace.join("go"), "").unwrap();
+        let used = &user_record(&records, "toolu_second")["tool_use_result"];
+        let file = used["backgroundOutputPath"].str().to_owned();
+        while !fs::read_to_string(&file).is_ok_and(|text| text.contains("[exited with code 0]")) {
+            assert!(Instant::now() < deadline, "the second command did not end");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let helper = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "console_event_helper",
+                "--exact",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(
+                console::HELPER,
+                format!("{}:{}", child.id(), console::CTRL_C_EVENT),
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("run the console helper");
+        assert!(
+            helper.status.success(),
+            "the console helper failed: {}",
+            String::from_utf8_lossy(&helper.stderr)
+        );
+        let status = child.wait().unwrap();
+        reader.join().unwrap();
+        records.extend(received.try_iter().map(|line| Json::parse(&line)));
+        assert_eq!(mock.finish().len(), 4);
+
+        assert_eq!(status.code(), Some(0));
+        assert_eq!(
+            last_turn(&records),
+            [
+                "system/init",
+                "user",
+                "system/task_updated",
+                "system/task_notification",
+                "system/background_tasks_changed",
+                "result/error_during_execution",
+            ]
+        );
+        let task_of = |call: &str| {
+            let started = records.iter().find(|record| {
+                record.get("subtype").map(Json::str) == Some("task_started")
+                    && record["tool_use_id"].str() == call
+            });
+            started.unwrap()["task_id"].str().to_owned()
+        };
+        let (first, second) = (task_of("toolu_first"), task_of("toolu_second"));
+        assert_eq!(notifications(&records, &second).len(), 1);
+        assert_eq!(notifications(&records, &first).len(), 1);
+        let result = records.last().unwrap();
+        assert!(result["is_error"].bool());
+        assert_eq!(result["origin"]["kind"].str(), "task-notification");
+        assert_eq!(result["origin"]["runId"].str(), run_of(&records, &first));
+        let order = names(result);
+        let at = order
+            .iter()
+            .position(|name| *name == "fast_mode_disabled_reason")
+            .unwrap();
+        assert_eq!(order[at + 1], "origin");
+    }
+
+    /// A sub-agent's background command beside one of the main conversation's, each waiting
+    /// until the main Turn's last request is out, so that each end starts a notification Turn:
+    /// no task record names the sub-agent's command, no background_tasks_changed list holds it,
+    /// and its notification Turn's result has no origin, while the main command's has the run
+    /// its task records name.
+    #[test]
+    fn a_sub_agents_background_command_has_no_task_records() {
+        let mut setup = setup(&Json::parse(r#"{"allow":["Bash"]}"#));
+        await_log(&mut setup);
+        let agent = r#"{"description":"Start it","prompt":"Start the command."}"#;
+        let child = in_background("bash await-log.sh request 5 && echo CHILD", "CHILD");
+        let main = in_background("bash await-log.sh request 5 && echo MAIN", "MAIN");
+        let run = ToolRun::new(&STREAM_JSON, &setup, |_| {
+            vec![
+                tool_use_script("msg_agent", "toolu_agent", "Agent", agent),
+                tool_use_script("msg_child", "toolu_child", "Bash", &child),
+                common::mock::text_script("msg_child_done", "Started."),
+                tool_use_script("msg_main", "toolu_main", "Bash", &main),
+                common::mock::text_script("msg_done", "Done."),
+            ]
+        });
+
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        assert_eq!(run.requests.len(), 7);
+        let records = records(&run);
+        let (child, _) = started_in(&run, 2, "toolu_child");
+        let (main, _) = started_in(&run, 4, "toolu_main");
+        let tasks: Vec<&Json> = records
+            .iter()
+            .filter(|record| {
+                record.get("subtype").is_some_and(|subtype| {
+                    subtype.str().starts_with("task_")
+                        || subtype.str() == "background_tasks_changed"
+                })
+            })
+            .collect();
+        for record in &tasks {
+            assert!(!record.to_text().contains(&child), "{}", record.to_text());
+        }
+        let lists: Vec<Vec<&str>> = tasks
+            .iter()
+            .filter(|record| record["subtype"].str() == "background_tasks_changed")
+            .map(|record| {
+                let tasks = record["tasks"].array();
+                tasks.iter().map(|task| task["task_id"].str()).collect()
+            })
+            .collect();
+        assert_eq!(lists.first(), Some(&vec![main.as_str()]));
+        assert_eq!(lists.last(), Some(&vec![]));
+        assert_eq!(notifications(&records, &main).len(), 1);
+        let results: Vec<&Json> = records
+            .iter()
+            .filter(|record| record["type"].str() == "result")
+            .collect();
+        assert_eq!(results.len(), 3);
+        assert!(results[0].get("origin").is_none());
+        let mut origins = Vec::new();
+        for (at, result) in results.iter().enumerate().skip(1) {
+            let prompt = last_prompt(&run, 4 + at);
+            let task = if prompt.contains(&child) {
+                &child
+            } else {
+                &main
+            };
+            match result.get("origin") {
+                Some(origin) => origins.push((task.clone(), origin["runId"].str().to_owned())),
+                None => assert_eq!(task, &child, "result {at}"),
+            }
+        }
+        assert_eq!(origins, [(main.clone(), run_of(&records, &main))]);
     }
 }
 
