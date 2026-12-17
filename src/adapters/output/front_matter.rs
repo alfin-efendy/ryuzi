@@ -27,10 +27,14 @@ pub struct FrontMatter<'a> {
 impl FrontMatter<'_> {
     /// The value of `key`, without its quotes; `None` when the front matter has no such key.
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.fields
-            .iter()
-            .find(|field| field.key == key)
-            .map(|field| field.value.as_str())
+        let mut fields = self.fields.iter().filter(|field| field.key == key);
+        // descriptions-yaml-120x40.json: the last description wins.
+        let field = if key == "description" {
+            fields.next_back()
+        } else {
+            fields.next()
+        }?;
+        Some(&field.value)
     }
 
     /// Only an absent key means no declaration. A malformed entry invalidates the whole list.
@@ -229,6 +233,14 @@ fn fields(block: &str) -> Option<Vec<Field<'_>>> {
             continue;
         };
         let value = value.trim();
+        // A hash in a quoted description or inside a word is literal.
+        let value = if key.trim() == "description" && !value.starts_with(['"', '\'']) {
+            value
+                .split_once(" #")
+                .map_or(value, |(text, _)| text.trim_end())
+        } else {
+            value
+        };
         let unquoted = unquote(value)?;
         last = Some(match value {
             "" => Last::Open(fields.len()),

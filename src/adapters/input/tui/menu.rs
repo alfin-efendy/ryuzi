@@ -63,8 +63,8 @@ pub fn help_commands(catalog: &Catalog) -> Vec<HelpCommand> {
 }
 
 impl HelpCommand {
-    pub fn row(&self, selected: bool, width: usize) -> String {
-        entry(&self.item, selected, 32, width, 1).remove(0)
+    pub fn row(&self, selected: bool, column: usize, width: usize) -> String {
+        entry(&self.item, selected, column, width, 1).remove(0)
     }
 }
 

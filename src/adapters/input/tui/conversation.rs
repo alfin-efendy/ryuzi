@@ -7600,6 +7600,7 @@ impl Conversation {
     /// fields.
     pub fn panel_cursor(&self, width: usize, height: usize) -> Option<(usize, usize)> {
         let prompt = match self.panel.as_ref()? {
+            Panel::Help(panel) => return panel.cursor(),
             Panel::Rewind(picker) => return picker.cursor(),
             Panel::Collect(dialog) => {
                 return dialog.cursor(tools::judged(&self.judgement).plan_path().is_some())
