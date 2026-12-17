@@ -1,6 +1,20 @@
-# Open Provider access and Model selection from two commands
+# 0061. Open Provider access and Model selection from two commands
+
+- Status: accepted
+- Date: 2026-12-16 (date of the first commit)
+- Decided by: the owner
+- Kind: deliberate difference (agent's call)
+- Deviates from reference: yes: /connect opens Provider access, /model selects across Providers, and `--yolo` is a second name of an option
+- Spec: f04/R6; f04/R8; f04/R24; f04/R34; f04/R46; f04/R51; f04/R53
+- Amends: none
+- Amended by: none
+- Superseded by: none
+
+## Context
 
 On 2026-12-16 the owner chose two commands for work that had spread across nine. `/connect` opens Provider access and `/models` opens Model selection. The comparator's `/login` and `/model` are true aliases for those panels. They keep their menu and help entries, as do `/logout`, `/effort` and `/status`.
+
+## Decision
 
 Under [ADR 0001](0001-parity-contract.md) we deliberately add two rows to discovery and help. In the local alphabetical group, `/connect` follows `/config` with “Connect a Provider and manage its accounts”. The row after `/model` is `/models` with “Choose a Model, its effort or a Combo”. The other commands keep their relative order, matching, completion and argument hints as in `slash-menu-120x40.json`, `slash-menu-80x24.json`, `argument-rows-and-hidden-commands-120x40.json`, `argument-hints-and-tie-order-120x40.json` and `filter-and-help.json`.
 
@@ -16,9 +30,7 @@ Combos are rows under Combos. “New combo…” opens a builder for a name and 
 
 [ADR 0035](0035-log-out-of-the-active-provider-only.md) keeps the Provider-specific logout line and the open Session despite the comparator's exit in `status-and-logout-interactive-120x40.json`. That recording and `status-config-and-cost-120x40.json` fix the `Settings  Status   Config   Usage   Stats` strip and `←/→ to switch · Esc to close`. Tab also moves between tabs. Status reports version, Session, folder, Provider and account, Model and effort or Combo, servers and diagnostics without sending a request or changing settings. Usage shows the existing snapshot. Config and Stats say “Not available in this build yet.” Quota and reset actions belong to `/usage` and `ryuzi usage`.
 
-This supersedes the terminal workflow and corresponding command mappings in the [Provider accounts specification](../../.scratch/provider-accounts/spec.md). We remove `/setup`, `/account`, `/test`, `/combo` and all old `/models` operands. Removed names follow ordinary command lookup, including contributed commands. Scripts keep `ryuzi auth setup|login|accounts|use|rename|move|status|logout|models|test`, `ryuzi combo [list]|set|delete` and `ryuzi usage`. Ordering remains in `auth move`. The possibly billable inference checks remain in `auth models` with `--test MODEL` or `--test-all`. Account and method flags, `--model` including Combo selectors, print `--account`, `--effort`, `--fallback-model` and `setup-token` stay available.
-
-The Login recording stops before choosing a method. It does not measure sign-in completion, account management or the transition to Models. Provider grouping, catalog reload, filtering, Combo editing and the added rows are Ryuzi decisions. Saving Max through the Model picker was not measured.
+This supersedes the terminal workflow and corresponding command mappings in the Provider accounts specification. We remove `/setup`, `/account`, `/test`, `/combo` and all old `/models` operands. Removed names follow ordinary command lookup, including contributed commands. Scripts keep `ryuzi auth setup|login|accounts|use|rename|move|status|logout|models|test`, `ryuzi combo [list]|set|delete` and `ryuzi usage`. Ordering remains in `auth move`. The possibly billable inference checks remain in `auth models` with `--test MODEL` or `--test-all`. Account and method flags, `--model` including Combo selectors, print `--account`, `--effort`, `--fallback-model` and `setup-token` stay available.
 
 The owner confirmed these decisions on 2026-12-16: the one rule for Enter and `s`, the new sign-in in use at once, the recorded frames for `/login` and `/model`, and the waiting Config and Stats tabs. `/setup` stays removed and gets no alias to `/connect`: typed, it meets the command menu like any other query, as `no-match-row-and-unled-filters-120x40.json` records for the comparator.
 
@@ -29,3 +41,15 @@ Bare `/logout` and `/logout PROVIDER` log out the account that is in use in this
 **Amended 2026-12-17 (keep /model as the only name of the Model picker).** The two Model commands of 2026-12-16 are superseded (owner decision, 2026-12-17). `/model` alone opens the picker. Its menu row reads “Choose a Model, its effort or a Combo” and `/model NAME` keeps its typed form. Ryuzi removes `/models`, its menu and help row and its operand guidance. `/connect` and `/login` still open Provider access.
 
 **Add `--yolo` (owner decision, 2026-12-17).** Ryuzi adds its own second name for `--dangerously-skip-permissions`. Both select the same permission mode. Root help lists `--yolo` immediately after it with “Same as --dangerously-skip-permissions.” The comparator has no such option (`fixtures/cli/root-help.json`).
+
+## Options not chosen
+
+None recorded.
+
+## Consequences
+
+None recorded.
+
+## Evidence
+
+The Login recording stops before choosing a method. It does not measure sign-in completion, account management or the transition to Models. Provider grouping, catalog reload, filtering, Combo editing and the added rows are Ryuzi decisions. Saving Max through the Model picker was not measured.

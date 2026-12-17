@@ -1,8 +1,22 @@
-# Do not run an untrusted workspace's hooks or project servers in print mode
+# 0052. Do not run an untrusted workspace's hooks or project servers in print mode
 
-Accepted 2026-12-12 as an owner ruling, given by the owner in person. Source: D54 in the [wave 9 report](../../.scratch/full-product/waves/w9.md#decisions). Kind: deliberate difference. It extends [ADR 0006](0006-ignore-untrusted-routing-settings-in-print-mode.md) and reverses one bullet of [ADR 0037](0037-keep-protocol-keys-and-substitute-product-values.md).
+- Status: accepted
+- Date: 2026-12-12
+- Decided by: as an owner ruling, given by the owner in person
+- Kind: deliberate difference. It extends [ADR 0006](0006-ignore-untrusted-routing-settings-in-print-mode.md) and reverses one bullet of [ADR 0037](0037-keep-protocol-keys-and-substitute-product-values.md).
+- Deviates from reference: yes: print mode runs nothing that an untrusted workspace's own files declare
+- Spec: f09/R38; f11/R5
+- Amends: 0006; 0037
+- Amended by: none
+- Superseded by: none
+
+## Context
+
+Source: D54 in the wave 9 report.
 
 In a workspace that was never trusted, the comparator's print mode runs the project's hooks and starts the server that its `.mcp.json` declares, as in a trusted one ([hooks and servers before trust](../../fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json), evidence `0144fd6d-0b43-45b6-8330-4daa1c738d5a`, case `print-untrusted`). The SessionStart, UserPromptSubmit, PreToolUse and Stop hooks ran, and the server answered `initialize` and `tools/list`. The server got the comparator's whole environment, the API key included, and hooks get the same in the trusted runs that measured it. The run withheld only the project's `permissions.allow` entry, with one stderr notice, and wrote no trust record. Interactively, nothing of the folder runs before the trust answer.
+
+## Decision
 
 **The ruling.** In print mode, Ryuzi runs nothing that an untrusted workspace's own files declare.
 
@@ -17,13 +31,21 @@ In a workspace that was never trusted, the comparator's print mode runs the proj
 
 Rationale: a hook or a server is a command that the repository chooses. It runs with the user's rights and receives the environment, which holds the user's API keys. A print run never asks for trust, so in a fresh clone the comparator's behavior runs a stranger's command before the user has agreed to anything. ADR 0006 already withholds the settings that could send a prompt or a credential elsewhere, on the [design](../plans/001-product-design.md#data-recovery-and-trust)'s rule that a workspace preference cannot grant itself broader access. A hook or server that runs defeats that protection, because it can read the same credentials itself. The cost is small. A workspace that the user has opened interactively is trusted, so only fresh clones and automation on them differ, and the notice names the remedy.
 
+## Options not chosen
+
+None recorded.
+
 ## Consequences
 
 - ADR 0037's bullet "Project servers in untrusted print mode: parity" no longer holds for an untrusted workspace. The rest of it stays: in a trusted workspace, print mode starts a project server whether or not it was ever approved, and `disabledMcpjsonServers` keeps it from starting.
 - The fixture stays the record of what the comparator does. Its `print-untrusted` case is this deliberate difference. Its trusted print cases and its interactive cases stay contracts: interactively nothing of the folder runs before the trust answer, and no hook runs until the MCP-server dialog is answered.
 - Unchanged: the allow rules and additional directories that print mode withholds in an untrusted workspace (ADR 0005), and the routing keys that ADR 0006 withholds.
-- [P30](../../.scratch/full-product/issues/44-bound-a-hook-invocation.md) delivers the hooks half and [P31](../../.scratch/full-product/issues/45-configure-and-call-a-peer-as-a-client.md) the server half. Each has the notice, and a test that no command of an untrusted workspace's hook or server is started in print mode.
+- The ticket that bounds a hook invocation delivers the hooks half and the ticket that configures and calls a peer as a client the server half. Each has the notice, and a test that no command of an untrusted workspace's hook or server is started in print mode.
 - In machine-readable output, a withheld server is reported as the comparator reports one that `disabledMcpjsonServers` keeps from starting ([`--strict-mcp-config` and project servers](../../fixtures/protocols/mcp-strict-and-project-servers-print.json)).
-- The same rule covers anything else that an untrusted workspace's own files would make print mode run, when its ticket delivers it. A plugin that only those files enable is the example ([P28](../../.scratch/full-product/issues/42-install-and-remove-a-project-owned-plugin.md)). The owning ticket records it.
+- The same rule covers anything else that an untrusted workspace's own files would make print mode run, when its ticket delivers it. A plugin that only those files enable is the example (the ticket that installs and removes a project-owned plugin). The owning ticket records it.
 - A hook's typed permission decision ([ADR 0046](0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md)'s owner edit for D58) applies only to hooks that run under this rule.
-- Not measured, and not needed for this decision: whether a permission decision or another output of an untrusted project's hook takes effect in the comparator. In Ryuzi such a hook does not run. [C10](../../.scratch/full-product/issues/10-characterize-extension-lifecycle.md) keeps the measurement as a record of the comparator.
+- Not measured, and not needed for this decision: whether a permission decision or another output of an untrusted project's hook takes effect in the comparator. In Ryuzi such a hook does not run. The extension-lifecycle characterization keeps the measurement as a record of the comparator.
+
+## Evidence
+
+None recorded.
