@@ -90,7 +90,62 @@ pub(super) fn windows(row: &Value) -> String {
     if row["exhausted"] == true {
         text.push_str("Subscription limit reached.\n");
     }
+    if row["codex"] == true {
+        for limit in row["additional"].as_array().into_iter().flatten() {
+            let Some(name) = label(&limit["name"]) else {
+                continue;
+            };
+            if limit["session"].is_object() || !limit["weekly"].is_object() {
+                text += &line(&format!("{name} primary"), &limit["session"]);
+            }
+            if limit["weekly"].is_object() {
+                text += &line(&format!("{name} secondary"), &limit["weekly"]);
+            }
+            if limit["exhausted"] == true {
+                text += &format!("{name} limit reached.\n");
+            }
+        }
+        let credits = &row["credits"];
+        if credits["has_credits"] == true {
+            let balance = if credits["unlimited"] == true {
+                "unlimited"
+            } else {
+                balance(credits).unwrap_or("unknown")
+            };
+            text += &format!("Credits: {balance}\n");
+        }
+    }
     text
+}
+
+// Only single-line display names belong in the report. The panel reserves
+// lines starting with "choice " for reset offers.
+fn label(value: &Value) -> Option<&str> {
+    value.as_str().map(str::trim).filter(|s| {
+        !s.is_empty()
+            && !s.contains(char::is_control)
+            && !s.contains('@')
+            && !s.starts_with("choice ")
+    })
+}
+
+fn balance(credits: &Value) -> Option<&str> {
+    credits["balance"]
+        .as_str()
+        .filter(|s| s.parse::<f64>().is_ok_and(f64::is_finite))
+}
+
+fn codex_window(data: &Value) -> Value {
+    let mut reading = window(data);
+    let minutes = data["limit_window_seconds"]
+        .as_u64()
+        .filter(|&s| s > 0 && s <= i32::MAX as u64)
+        .map(|s| s.div_ceil(60));
+    if minutes.is_none() && reading["used"].is_null() && reading["reset"].is_null() {
+        return Value::Null;
+    }
+    reading["minutes"] = json!(minutes);
+    reading
 }
 
 fn limits(data: &Value) -> &Value {
@@ -102,13 +157,50 @@ fn limits(data: &Value) -> &Value {
 fn pair(data: &Value) -> (Value, Value) {
     let body = limits(data);
     (
-        window(
+        codex_window(
             body.get("primary_window")
                 .or_else(|| body.get("primary"))
                 .unwrap_or(body),
         ),
-        window(body.get("secondary_window").unwrap_or(&body["secondary"])),
+        codex_window(body.get("secondary_window").unwrap_or(&body["secondary"])),
     )
+}
+
+fn additional_limits(data: &Value) -> Vec<Value> {
+    let by_id = &data["rate_limits_by_limit_id"];
+    let review = data
+        .get("code_review_rate_limit")
+        .or_else(|| data.get("review_rate_limit"))
+        .or_else(|| {
+            ["code_review", "codex_review", "review"]
+                .iter()
+                .find_map(|k| by_id.get(*k))
+        });
+    let mut extra = Vec::new();
+    if let Some(review) = review.filter(|v| v.is_object()) {
+        let (session, weekly) = pair(review);
+        extra.push(json!({
+            "name": "Code review", "session": session, "weekly": weekly,
+            "exhausted": limits(review)["limit_reached"].as_bool()
+        }));
+    }
+    for item in data["additional_rate_limits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let Some(name) = label(&item["limit_name"]) else {
+            continue;
+        };
+        let (session, weekly) = pair(item);
+        extra.push(json!({
+            "name": name, "session": session, "weekly": weekly,
+            "metered_feature": label(&item["metered_feature"]),
+            "normal_model_slug": label(&item["normal_model_slug"]),
+            "exhausted": limits(item)["limit_reached"].as_bool()
+        }));
+    }
+    extra
 }
 
 pub(super) fn parse(data: &Value, codex: bool) -> (Value, String) {
@@ -121,7 +213,10 @@ pub(super) fn parse(data: &Value, codex: bool) -> (Value, String) {
     } else {
         (window(&data["five_hour"]), window(&data["seven_day"]))
     };
-    let row = json!({"at":now(),"codex":codex,"session":session,"weekly":weekly,"exhausted":codex && (limits(normal)["limit_reached"]==true || limits(normal)["allowed"]==false)});
+    let mut row = json!({
+        "at": now(), "codex": codex, "session": session, "weekly": weekly,
+        "exhausted": codex && (limits(normal)["limit_reached"] == true || limits(normal)["allowed"] == false)
+    });
     let plan = data
         .get("plan_type")
         .or_else(|| data.get("plan"))
@@ -131,43 +226,31 @@ pub(super) fn parse(data: &Value, codex: bool) -> (Value, String) {
     let name = match plan {
         "plus" | "pro" | "free" | "business" | "enterprise" | "team" | "edu" | "max" | "go"
         | "prolite" => plan,
+        "education" if codex => "edu",
+        "self_serve_business_prolite" | "self_serve_business_usage_based" if codex => plan,
+        "promax" | "ent26" | "hc_consumption" | "law" | "finserv" if codex => plan,
+        "enterprise_cbp_automation" | "enterprise_cbp_usage_based" if codex => plan,
+        "edu_plus" | "edu_pro" | "sci" | "sci_plus" if codex => plan,
         _ => "unknown",
     };
-    let product = if codex { "Codex" } else { "Claude" };
-    let mut text = format!("{product} subscription · plan {name}\n{}", windows(&row));
     if codex {
-        let by_id = &data["rate_limits_by_limit_id"];
-        let review = data
-            .get("code_review_rate_limit")
-            .or_else(|| data.get("review_rate_limit"))
-            .or_else(|| {
-                ["code_review", "codex_review", "review"]
-                    .iter()
-                    .find_map(|k| by_id.get(*k))
-            })
-            .or_else(|| {
-                data["additional_rate_limits"]
-                    .as_array()?
-                    .iter()
-                    .find(|item| {
-                        ["limit_name", "metered_feature", "id"].iter().any(|&k| {
-                            item[k]
-                                .as_str()
-                                .is_some_and(|s| s.to_ascii_lowercase().contains("review"))
-                        })
-                    })
-            });
-        if let Some(review) = review {
-            let (a, b) = pair(review);
-            text += &line("Code review primary", &a);
-            if !b["used"].is_null() {
-                text += &line("Code review secondary", &b);
-            }
-            if limits(review)["limit_reached"] == true {
-                text.push_str("Code review limit reached.\n");
-            }
+        if name != "unknown" {
+            row["plan"] = json!(name);
         }
-    } else if let Some(fields) = data.as_object() {
+        row["additional"] = json!(additional_limits(data));
+        let credits = &data["credits"];
+        if credits.is_object() {
+            row["credits"] = json!({
+                "has_credits": credits["has_credits"].as_bool(),
+                "unlimited": credits["unlimited"].as_bool(),
+                "balance": balance(credits)
+            });
+        }
+        let text = format!("Codex subscription · plan {name}\n{}", windows(&row));
+        return (row, text);
+    }
+    let mut text = format!("Claude subscription · plan {name}\n{}", windows(&row));
+    if let Some(fields) = data.as_object() {
         for (key, v) in fields {
             if let Some(model) = key.strip_prefix("seven_day_").filter(|_| v.is_object()) {
                 let model = match model {
@@ -233,6 +316,32 @@ pub(super) fn parse(data: &Value, codex: bool) -> (Value, String) {
 pub(super) fn load(path: &Path) -> Option<Value> {
     let row: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
     row.is_object().then_some(row)
+}
+
+// Text can show the last observation even after a reset time has passed.
+// Keep expired windows out of the snapshot used by Combo and --json.
+pub(super) fn saved_codex(path: &Path, failed: bool) -> Option<String> {
+    let row = load(path)?;
+    let has_reading = |limit: &Value| {
+        ["session", "weekly"].iter().any(|&key| {
+            let w = &limit[key];
+            w["used"].is_number() || w["reset"].is_number() || w["minutes"].is_number()
+        })
+    };
+    if row["codex"] != true
+        || !(has_reading(&row)
+            || row["additional"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(has_reading))
+            || row["credits"]["has_credits"] == true)
+    {
+        return None;
+    }
+    let mut text = windows(&row);
+    if failed || !fresh(&row) {
+        text.insert_str(0, "Last usage (stale)\n");
+    }
+    Some(text)
 }
 
 pub(super) fn fresh(row: &Value) -> bool {

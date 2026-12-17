@@ -140,6 +140,11 @@ pub fn snapshot(provider: &str, key: &Credential) -> Option<QuotaSnapshot> {
     read_snapshot(&profile::data_dir()?.join(scope(provider, key)?))
 }
 
+pub fn saved_codex(key: &Credential, failed: bool) -> Option<String> {
+    let path = profile::data_dir()?.join(scope("openai", key)?);
+    usage::saved_codex(&path, failed)
+}
+
 pub fn snapshot_for(provider: &str, key: &Credential, model: &str) -> Option<QuotaSnapshot> {
     if provider != "antigravity" {
         return snapshot(provider, key);

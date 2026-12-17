@@ -74,6 +74,152 @@ fn usage(used: u64) -> Value {
         "secondary_window":{"used_percent":50}},"code_review_rate_limit":{"limit_reached":true,"primary_window":{"used_percent":100}}})
 }
 
+fn rich_usage() -> Value {
+    json!({
+        "plan_type": "plus", "ignored": "private",
+        "rate_limit": {
+            "primary_window": {"used_percent": 25, "limit_window_seconds": 17999, "reset_at": 4102444800u64},
+            "secondary_window": {"used_percent": 50, "limit_window_seconds": 604800, "reset_at": 4102531200u64}
+        },
+        "additional_rate_limits": [
+            {"limit_name": "Fast requests", "metered_feature": "fast", "normal_model_slug": "model-a",
+             "rate_limit": {"primary_window": {"used_percent": 10, "limit_window_seconds": 60},
+                            "secondary_window": {"used_percent": 65, "reset_at": 4102444800u64}}},
+            {"limit_name": 42, "rate_limit": {"primary_window": {"used_percent": 88}}},
+            {"limit_name": "Deep review", "metered_feature": "review", "normal_model_slug": "model-b",
+             "rate_limit": {"primary_window": {"used_percent": 20, "limit_window_seconds": -1, "reset_at": "bad"}}}
+        ],
+        "credits": {"has_credits": true, "unlimited": false, "balance": "12.50"}
+    })
+}
+
+#[test]
+fn codex_usage_keeps_window_lengths_models_and_ordinary_credits() {
+    let (client, server) = fake("openai", vec![rich_usage(), json!({"available_count": 0})]);
+    let text = client.quota().unwrap();
+    server.join().unwrap();
+    assert!(text.contains("Fast requests primary · 10% used · 90% remaining · reset unknown"));
+    assert!(text.contains(&format!(
+        "Fast requests secondary · 65% used · 35% remaining · reset {}",
+        date(Some(4102444800))
+    )));
+    assert!(text.contains("Deep review primary · 20% used · 80% remaining · reset unknown"));
+    assert!(!text.contains("88%") && !text.contains("private"));
+    assert!(text.contains("Credits: 12.50\nReset credits available: 0\n"));
+    let row = usage::load(&client.path).unwrap();
+    assert_eq!(row["plan"], "plus");
+    assert_eq!(row["session"]["minutes"], 300);
+    assert_eq!(row["weekly"]["minutes"], 10080);
+    assert_eq!(row["credits"], rich_usage()["credits"]);
+    let extra = row["additional"].as_array().unwrap();
+    assert_eq!(extra.len(), 2);
+    assert_eq!(extra[0]["normal_model_slug"], "model-a");
+    assert_eq!(extra[0]["metered_feature"], "fast");
+    assert_eq!(extra[0]["session"]["minutes"], 1);
+    assert_eq!(extra[0]["weekly"]["reset"], 4102444800u64);
+    assert_eq!(extra[1]["normal_model_slug"], "model-b");
+    assert!(extra[1]["session"]["minutes"].is_null());
+    assert!(extra[1]["session"]["reset"].is_null());
+    assert!(extra[1]["weekly"]["used"].is_null());
+    assert!(!row.to_string().contains("private"));
+}
+
+#[test]
+fn ordinary_credits_require_an_entitlement_and_unlimited_takes_precedence() {
+    for has_credits in [true, false] {
+        let mut data = rich_usage();
+        data["credits"]["has_credits"] = json!(has_credits);
+        data["credits"]["unlimited"] = json!(true);
+        let (client, server) = fake("openai", vec![data, json!({})]);
+        let text = client.quota().unwrap();
+        server.join().unwrap();
+        assert_eq!(text.contains("Credits: unlimited\n"), has_credits);
+        assert_eq!(text.matches("Credits: ").count(), usize::from(has_credits));
+        assert!(!text.contains("12.50"));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_usage_only_falls_back_in_text_and_preserves_failure_status() {
+    use crate::adapters::input::accounts::usage_with;
+    use crate::adapters::output::credentials::{Change, Dpapi, Protected};
+
+    let scratch = Scratch::new("usage-fallback");
+    let mut store = Protected::at(Some(scratch.0.join("credentials.json")), Dpapi);
+    let grant = Credential::oauth(
+        json!({
+            "plan_provider": "openai",
+            "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
+            "scope": "openid profile email offline_access",
+            "expires_at": u64::MAX,
+            "access_token": "synthetic-access",
+            "refresh_token": "synthetic-refresh",
+        }),
+        None,
+    )
+    .unwrap();
+    store
+        .change("openai", Change::Add("Work", &grant, false))
+        .unwrap();
+    let failure = json!({"_status": 503, "message": "private"});
+    let (client, server) = fake(
+        "openai",
+        vec![
+            failure.clone(),
+            rich_usage(),
+            json!({}),
+            rich_usage(),
+            json!({}),
+            failure.clone(),
+            failure,
+        ],
+    );
+    let run = |args: &[String]| {
+        usage_with(
+            args,
+            &store,
+            |_, _, _| client.quota(),
+            |_, _| read_snapshot(&client.path),
+            |_| usage::saved_codex(&client.path, true),
+            |_, _| unreachable!(),
+        )
+        .unwrap()
+    };
+    let (first, status) = run(&[]);
+    assert_eq!(status, 1);
+    assert!(first.ends_with("\nunavailable\n"));
+    let (fresh, status) = run(&[]);
+    assert_eq!(status, 0);
+    let json = || {
+        let (text, status) = run(&["--json".into()]);
+        (serde_json::from_str::<Value>(&text).unwrap(), status)
+    };
+    let (mut expected, status) = json();
+    assert_eq!(status, 0);
+    assert_eq!(
+        expected,
+        json!([{"provider":"openai","label":"Work","active":true,"windows":[
+            {"name":"Codex primary","usedPercent":25.0,"remainingPercent":75.0,"resetsAt":"2100-01-01T00:00:00Z"},
+            {"name":"Codex secondary","usedPercent":50.0,"remainingPercent":50.0,"resetsAt":"2100-01-02T00:00:00Z"}
+        ]}])
+    );
+    let (stale, status) = run(&[]);
+    assert_eq!(status, 1);
+    assert!(stale.contains("Last usage (stale)\nCodex primary"));
+    for line in fresh
+        .lines()
+        .filter(|s| s.contains("% used") || s.starts_with("Credits: "))
+    {
+        assert!(stale.contains(line));
+    }
+    assert!(stale.contains("Deep review") && stale.contains("Credits: 12.50"));
+    assert!(!stale.contains("private") && !stale.contains("unavailable"));
+    expected[0]["windows"] = json!([]);
+    assert_eq!(json(), (expected, 1));
+    server.join().unwrap();
+}
+
 fn credits() -> Value {
     json!({"available_count":2,"credits":[
         {"id":"private-one","status":"available","reset_type":"codex_rate_limits","granted_at":"2025-01-01T00:00:00Z"},

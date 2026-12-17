@@ -398,15 +398,17 @@ pub fn usage(args: &[String]) -> Result<(String, u8), String> {
         &Protected::open(),
         plan::quota,
         plan::snapshot,
+        |key| plan::saved_codex(key, true),
         plan::redeem,
     )
 }
 
-fn usage_with(
+pub(crate) fn usage_with(
     args: &[String],
     store: &Protected,
     quota: impl Fn(&str, &Credential, &Interrupt) -> Result<String, String>,
     snapshot: impl Fn(&str, &Credential) -> Option<QuotaSnapshot>,
+    saved_codex: impl Fn(&Credential) -> Option<String>,
     redeem: impl Fn(&Credential, &str) -> Result<String, String>,
 ) -> Result<(String, u8), String> {
     let stop = &Interrupt::default();
@@ -489,17 +491,27 @@ fn usage_with(
         let mut windows = Vec::new();
         let report = store
             .by_id(p, &account.id)
-            .map_err(|e| e.0)
+            .map_err(|_| None)
             .and_then(|saved| {
                 if account.method != "plan" {
                     return Ok(crate::adapters::output::quota::report(p, &label, &saved));
                 }
-                let key = store.plan_key(p, &saved, stop)?;
-                let report = quota(p, &key, stop)?;
-                if json {
-                    windows = json_windows(p, snapshot(p, &key).unwrap_or_default());
-                }
-                Ok(format!("{p} subscription · {label}\n{report}"))
+                store
+                    .plan_key(p, &saved, stop)
+                    .and_then(|key| {
+                        let report = quota(p, &key, stop)?;
+                        if json {
+                            windows = json_windows(p, snapshot(p, &key).unwrap_or_default());
+                        }
+                        Ok(format!("{p} subscription · {label}\n{report}"))
+                    })
+                    .map_err(|_| {
+                        if p == "openai" && !json {
+                            saved_codex(&saved)
+                        } else {
+                            None
+                        }
+                    })
             });
         success |= report.is_ok();
         if json {
@@ -507,9 +519,10 @@ fn usage_with(
                 json!({"provider":p,"label":label,"active":account.default,"windows":windows}),
             );
         } else {
-            reports.push(
-                report.unwrap_or_else(|_| format!("{p} subscription · {label}\nunavailable\n")),
-            );
+            reports.push(report.unwrap_or_else(|fallback| {
+                let rows = fallback.as_deref().unwrap_or("unavailable\n");
+                format!("{p} subscription · {label}\n{rows}")
+            }));
         }
     }
     let text = if json {
@@ -564,7 +577,7 @@ fn usage_reports_and_resets_only_the_selected_subscription() {
             session: Some(QuotaWindow {remaining: Some(0.75), ..Default::default()}),
             weekly: Some(QuotaWindow {remaining: Some(0.625), reset_at: Some(UNIX_EPOCH + Duration::from_secs(4102444800)), ..Default::default()}),
             ..Default::default()
-        }), |key, choice| {
+        }), |_| None, |key, choice| {
             assert!(key.secret() == "synthetic-Work.B");
             assert_eq!(choice, "offer");
             spent.set(spent.get()+1);

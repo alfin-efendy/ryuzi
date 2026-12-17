@@ -292,11 +292,11 @@ impl PlanUsage {
         name: &str,
         label: &str,
         active: bool,
-        saved: Option<QuotaSnapshot>,
+        saved: Option<Vec<String>>,
         request: impl Fn(Option<&str>, &Interrupt) -> Result<String, String> + Send + Sync + 'static,
     ) -> Self {
         let mark = if active { '*' } else { ' ' };
-        let mut windows = saved.map_or_else(Vec::new, |snapshot| saved_windows(name, snapshot));
+        let mut windows = saved.unwrap_or_default();
         if windows.is_empty() {
             windows.push("loading…".into());
         }
@@ -362,13 +362,15 @@ impl PlanUsage {
                     self.choices
                         .push((token.to_owned(), description.to_owned()));
                 }
-            } else if line.split(" · ").any(|field| {
-                field == "usage unknown"
-                    || field
-                        .strip_suffix("% remaining")
-                        .and_then(|n| n.parse::<f64>().ok())
-                        .is_some_and(|n| (0.0..=100.0).contains(&n))
-            }) {
+            } else if (self.codex && line.starts_with("Credits: "))
+                || line.split(" · ").any(|field| {
+                    field == "usage unknown"
+                        || field
+                            .strip_suffix("% remaining")
+                            .and_then(|n| n.parse::<f64>().ok())
+                            .is_some_and(|n| (0.0..=100.0).contains(&n))
+                })
+            {
                 windows.push(line.to_owned());
             }
         }
@@ -7126,16 +7128,22 @@ impl Conversation {
                     .by_id(&provider, &account.id)
                     .ok()
                     .filter(Credential::is_plan);
-                let snapshot = saved
-                    .as_ref()
-                    .and_then(|key| plan::snapshot(&provider, key));
+                let rows = saved.as_ref().and_then(|key| {
+                    if provider == "openai" {
+                        plan::saved_codex(key, false)
+                            .map(|text| text.lines().map(str::to_owned).collect())
+                    } else {
+                        plan::snapshot(&provider, key)
+                            .map(|snapshot| saved_windows(&name, snapshot))
+                    }
+                });
                 let provider = provider.clone();
                 let label = account.label.clone();
                 plans.push(PlanUsage::start(
                     &name,
                     &account.label,
                     selected.as_ref() == Some(&account.id),
-                    snapshot,
+                    rows,
                     move |choice, stop| match choice {
                         None => read_plan(
                             &Protected::open(),
@@ -9029,7 +9037,10 @@ mod tests {
                 stale,
                 ..Default::default()
             };
-            let mut plan = PlanUsage::start("OpenAI", "Work.A", true, Some(saved), |_, _| {
+            let mut rows = saved_windows("OpenAI", saved);
+            rows.push("Fast requests primary · 10% used · 90% remaining · reset unknown".into());
+            rows.push("Credits: unlimited".into());
+            let mut plan = PlanUsage::start("OpenAI", "Work.A", true, Some(rows), |_, _| {
                 Err("private error".into())
             });
             let now = Instant::now();
@@ -9041,7 +9052,9 @@ mod tests {
                 plan.windows,
                 [
                     "Last usage (stale)",
-                    "Codex primary · 25% used · 75% remaining · reset unknown"
+                    "Codex primary · 25% used · 75% remaining · reset unknown",
+                    "Fast requests primary · 10% used · 90% remaining · reset unknown",
+                    "Credits: unlimited"
                 ]
             );
         }
@@ -9058,10 +9071,13 @@ mod tests {
             }),
             ..Default::default()
         };
-        let first = PlanUsage::start("OpenAI", "Work.A", true, Some(saved), |_, _| {
+        let rows = saved_windows("OpenAI", saved);
+        let first = PlanUsage::start("OpenAI", "Work.A", true, Some(rows), |_, _| {
             Ok("Codex subscription · plan plus\n\
                 Codex primary · 25% used · 75% remaining · reset 2030-01-02 03:04 local\n\
                 Codex secondary · 40% used · 60% remaining · reset 2030-01-06 09:30 local\n\
+                Fast requests primary · 10% used · 90% remaining · reset unknown\n\
+                Credits: 12.50\n\
                 choice private-token\n"
                 .into())
         });
@@ -9091,6 +9107,8 @@ mod tests {
                 "  * OpenAI · Work.A",
                 "    Codex primary · 25% used · 75% remaining · reset 2030-01-02 03:04 local",
                 "    Codex secondary · 40% used · 60% remaining · reset 2030-01-06 09:30 local",
+                "    Fast requests primary · 10% used · 90% remaining · reset unknown",
+                "    Credits: 12.50",
                 "    Antigravity · home",
                 "    unavailable",
                 "",
