@@ -43,14 +43,18 @@ impl FrontMatter<'_> {
         Some(tools.unwrap_or_default())
     }
 
-    /// Whether the list under `key` holds the entry `item`, quoted or not.
+    /// Whether the list under `key` holds the entry `item`, quoted or not. The list is the one
+    /// `tool_list` reads: the first field of that key.
     pub fn lists(&self, key: &str, item: &str) -> bool {
         self.fields
             .iter()
-            .filter(|field| field.key == key)
-            .flat_map(entries)
-            .flatten()
-            .any(|entry| unquote(entry.trim()).as_deref() == Some(item))
+            .find(|field| field.key == key)
+            .is_some_and(|field| {
+                entries(field)
+                    .into_iter()
+                    .flatten()
+                    .any(|entry| unquote(entry.trim()).as_deref() == Some(item))
+            })
     }
 }
 

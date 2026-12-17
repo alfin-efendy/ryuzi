@@ -131,6 +131,12 @@ mod tests {
     }
 
     #[test]
+    fn a_doubled_tools_key_declares_what_its_first_field_holds() {
+        assert_eq!(tools(" Read\ntools: \"*\"").unwrap(), ["Read"]);
+        assert_eq!(tools(" \"*\"\ntools: Read"), None);
+    }
+
+    #[test]
     fn unreadable_tools_allow_nothing() {
         for value in [
             "",

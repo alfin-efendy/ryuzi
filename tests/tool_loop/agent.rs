@@ -1007,3 +1007,78 @@ fn background_file_agent() {
     );
     assert_eq!(stats(&run)["by_type"], json!({}));
 }
+
+/// The type is looked up before the background member is read.
+#[test]
+fn unknown_type_in_the_background() {
+    let mut args = typed("nope");
+    args["run_in_background"] = json!(true);
+    let (run, text) = refused(&files(&[PROBE]), ARGS, args);
+    assert_eq!(
+        text,
+        "Agent type 'nope' not found. Available agents: general-purpose, probe-agent"
+    );
+    let stats = stats(&run);
+    assert_eq!(stats["spawned"], 0);
+    assert_eq!(stats["by_type"], json!({}));
+}
+
+/// A tool that is disabled for the Session keeps the text it has in any sub-agent, also when
+/// the agent file's tools list leaves it out.
+#[test]
+fn undeclared_tool_that_the_session_disables() {
+    let args = json!({"command":"mkdir probe-dir-6","description":"Create probe-dir-6"});
+    let call = tool_use_script("msg_tool", "child_call", "Bash", &args.to_string());
+    let argv = [ARGS, &["--disallowedTools", "Bash"]].concat();
+    let run = ToolRun::new(&argv, &files(&[PROBE]), |_| {
+        vec![
+            delegate(typed("probe-agent")),
+            call.clone(),
+            text_script("msg_sub", "PROBE_OK done"),
+            text_script("msg_main", "MAIN_DONE"),
+        ]
+    });
+    assert_eq!(run.requests.len(), 4);
+    assert_eq!(tools_of(&body(&run, 1)), ["Read"]);
+    let result = &run.tool_results(2)[0];
+    assert_eq!(
+        result["content"].str(),
+        "<tool_use_error>Error: No such tool available: Bash</tool_use_error>"
+    );
+    assert!(result["is_error"].bool());
+    assert!(!run.dirs.workspace.join("probe-dir-6").exists());
+    check_output(&run, &json!({"permission_denials":[]}));
+}
+
+/// A plugin's agent is no type: the plugin's skill is listed, its agent is not, and its name
+/// is refused as unknown.
+#[test]
+fn plugin_agents_are_no_types() {
+    let setup = files(&[
+        PROBE,
+        (
+            "ws/plug/.ryuzi-plugin/plugin.json",
+            "{\"name\":\"plug\",\"version\":\"0.0.1\",\"description\":\"Plug\"}\n",
+        ),
+        (
+            "ws/plug/skills/plug-skill/SKILL.md",
+            "---\nname: plug-skill\ndescription: PLUG_SKILL_DESC\n---\nPlug.\n",
+        ),
+        (
+            "ws/plug/agents/plug-agent.md",
+            "---\nname: plug-agent\ndescription: PLUG_AGENT_DESC\n---\nPLUG_AGENT_BODY\n",
+        ),
+    ]);
+    let argv = [ARGS, &["--plugin-dir", "plug"]].concat();
+    let (run, text) = refused(&setup, &argv, typed("plug-agent"));
+    assert_eq!(
+        text,
+        "Agent type 'plug-agent' not found. Available agents: general-purpose, probe-agent"
+    );
+    let first = body(&run, 0);
+    let environment = environment(&first);
+    assert!(environment.contains("PLUG_SKILL_DESC"));
+    assert!(environment.contains("- probe-agent: PROBE_AGENT_DESC (Tools: Read)"));
+    assert!(!environment.contains("PLUG_AGENT_DESC"));
+    assert!(!run.requests[0]["bodyUtf8"].str().contains("plug-agent"));
+}
