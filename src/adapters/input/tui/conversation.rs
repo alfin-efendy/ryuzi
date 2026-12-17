@@ -2953,6 +2953,35 @@ mod sign_in {
         }
 
         #[test]
+        fn active_removal_shows_any_revoke_warning_before_the_route_notice() {
+            let route = "No account in use for OpenAI in this Session.";
+            let warning = "The sign-in service did not revoke the sign-in (HTTP 500). \
+                           The account is removed from this computer.";
+            for (status, expected) in [
+                ("200 OK", route.to_owned()),
+                ("500 Internal Server Error", format!("{warning} {route}")),
+            ] {
+                enrollment::with_panel_revoke(status, |plan| {
+                    let (_scratch, _, mut view) = session("active-removal");
+                    view.sign_in_store()
+                        .change("openai", Change::Add("work", &plan, false))
+                        .unwrap();
+                    view.chat.login("openai").unwrap();
+                    view.open_connect("/connect".into());
+                    keys(&mut view, &[Key::Enter]);
+                    assert!(rows(&view).contains("work · Codex subscription · ✔ In use here"));
+                    keys(&mut view, &[Key::Char('d'), Key::Down, Key::Enter]);
+                    let panel = view.panel(120).unwrap();
+                    let footer = panel
+                        .iter()
+                        .position(|row| row.contains("Esc to go back"))
+                        .unwrap();
+                    assert_eq!(panel[footer + 1..].concat(), format!("  {expected}"));
+                });
+            }
+        }
+
+        #[test]
         fn removal_requires_explicit_confirmation_and_drops_only_that_route() {
             let (_scratch, provider, mut view) = pair("account-delete");
             let store = view.sign_in_store();
@@ -3601,12 +3630,11 @@ impl Conversation {
                 connect.return_from_accounts(&provider, matches!(action, Action::Add));
                 self.panel = Some(Panel::Connect(connect));
             }
-            Action::Removed(id) => {
+            Action::Removed { id, route_removed } => {
                 if provider == "openai" {
                     self.effort.forget_codex(&id);
                 }
-                if self.chat.account_removed(&provider, &id) {
-                    panel.route_removed();
+                if route_removed {
                     self.switch_catalog(&provider, None);
                     self.settle();
                 }

@@ -633,6 +633,10 @@ pub fn logout<P: Protect>(
     provider: &str,
     label: &str,
 ) -> Result<Option<String>, String> {
+    #[cfg(test)]
+    if let Some(issuer) = tests::PANEL_ISSUER.get() {
+        return logout_with(&tests::revoking_at(issuer), store, provider, label);
+    }
     logout_with(&revoking(), store, provider, label)
 }
 /// The registrations whose grants a logout revokes at their sign-in service.
@@ -655,7 +659,7 @@ fn logout_with<P: Protect>(
     store
         .change(provider, Change::Delete(label))
         .map_err(|error| error.0)?;
-    Ok(warning)
+    Ok(warning.map(after_removal))
 }
 /// Revokes `credential` at the service when it is a subscription grant saved
 /// for `provider` that one of `revoking` made; the warning to show when the
@@ -682,9 +686,16 @@ fn revoke_saved(
         cfg.check(grant).ok()?;
         (field(grant, "refresh_token").ok()?, "refresh_token")
     };
-    revoke_with(cfg, &path, token, hint)
-        .err()
-        .map(|error| format!("{error} The account is removed from this computer."))
+    revoke_with(cfg, &path, token, hint).err()
+}
+fn after_removal(error: String) -> String {
+    format!("{error} The account is removed from this computer.")
+}
+fn record_revoke_warning(warning: Option<String>, removed: bool) {
+    if let Some(error) = warning {
+        let message = if removed { after_removal(error) } else { error };
+        notices(|notices| notices.push(message));
+    }
 }
 /// Hands `act` the warnings of failed revokes that the chat's logout could not
 /// return: one list for the process.
@@ -719,11 +730,6 @@ impl<P: Protect> Revoking<P> {
             revoking: revoking(),
         }
     }
-    fn revoke(&self, provider: &str, credential: &Credential) {
-        if let Some(warning) = revoke_saved(&self.revoking, provider, credential) {
-            notices(|notices| notices.push(warning));
-        }
-    }
 }
 impl<P: Protect> CredentialStore for Revoking<P> {
     fn combo_limits(&self) -> Option<Box<dyn crate::application::chat::ComboLimits>> {
@@ -748,22 +754,27 @@ impl<P: Protect> CredentialStore for Revoking<P> {
         self.store.save(provider, credential)
     }
     fn remove(&mut self, provider: &str) -> Result<bool, StoreError> {
-        if let Ok(Some(saved)) = self.store.load(provider) {
-            self.revoke(provider, &saved);
-        }
-        self.store.remove(provider)
+        let warning = self
+            .store
+            .load(provider)
+            .ok()
+            .flatten()
+            .and_then(|saved| revoke_saved(&self.revoking, provider, &saved));
+        let result = self.store.remove(provider);
+        record_revoke_warning(warning, matches!(result, Ok(true)));
+        result
     }
     fn remove_selected(&mut self, provider: &str, key: &Credential) -> Result<(), StoreError> {
         // Only the saved revision the store is about to remove is revoked.
-        let saved = key
+        let warning = key
             .account_id
             .as_deref()
             .and_then(|id| self.store.by_id(provider, id).ok())
-            .filter(|saved| saved.revision == key.revision);
-        if let Some(saved) = saved {
-            self.revoke(provider, &saved);
-        }
-        self.store.remove_selected(provider, key)
+            .filter(|saved| saved.revision == key.revision)
+            .and_then(|saved| revoke_saved(&self.revoking, provider, &saved));
+        let result = self.store.remove_selected(provider, key);
+        record_revoke_warning(warning, result.is_ok());
+        result
     }
 }
 /// One revoke request for `token`, of the kind `hint` names, given up after
@@ -1069,6 +1080,9 @@ fn login_with(
     }
     Ok(grant)
 }
+
+#[cfg(test)]
+pub(crate) use tests::with_panel_revoke;
 
 #[cfg(test)]
 pub(super) mod tests {
@@ -1767,8 +1781,21 @@ pub(super) mod tests {
     }
 
     /// The registrations that revoke, both asking the loopback `issuer`.
-    fn revoking_at(issuer: &'static str) -> Vec<Registration<'static>> {
+    pub(super) fn revoking_at(issuer: &'static str) -> Vec<Registration<'static>> {
         vec![claude_at(issuer), codex_at(issuer)]
+    }
+
+    thread_local! {
+        pub(super) static PANEL_ISSUER: std::cell::Cell<Option<&'static str>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    pub(crate) fn with_panel_revoke(status: &'static str, remove: impl FnOnce(Credential)) {
+        let (issuer, server) = token_server(vec![(status, "{}".into())]);
+        PANEL_ISSUER.set(Some(issuer));
+        remove(Credential::oauth(fake_codex(), None).unwrap());
+        PANEL_ISSUER.set(None);
+        assert_eq!(served(server).len(), 1);
     }
 
     fn codex_grant(refresh: &str) -> Value {
@@ -2125,6 +2152,54 @@ pub(super) mod tests {
             })
             .collect();
         assert_eq!(tokens, ["refresh-d", "refresh-a", "refresh-b", "refresh-c"]);
+    }
+
+    #[test]
+    fn revoke_warning_reflects_the_local_delete_result() {
+        let failure = "The sign-in service did not revoke the sign-in (HTTP 500).";
+        for (provider, grant) in [("anthropic", saved_claude()), ("openai", fake_codex())] {
+            for selected in [false, true] {
+                for (status, block_delete, expected) in [
+                    ("200 OK", true, vec![]),
+                    (
+                        "500 Internal Server Error",
+                        false,
+                        vec![format!("{failure} {REMOVED}")],
+                    ),
+                    ("500 Internal Server Error", true, vec![failure.to_owned()]),
+                ] {
+                    let (_scratch, path, mut store) = scratch_store("revoke-delete");
+                    save_account(&mut store, provider, "work", grant.clone());
+                    let key = store.named(provider, "work").unwrap();
+                    if block_delete {
+                        // Keep the saved account readable but block profile::replace's write.
+                        let temp = format!("credentials.json.{}.tmp", std::process::id());
+                        std::fs::create_dir(path.with_file_name(temp)).unwrap();
+                    }
+                    let (issuer, server) = token_server(vec![(status, "private reply".into())]);
+                    let mut chat = Revoking {
+                        store,
+                        revoking: revoking_at(issuer),
+                    };
+                    let result = if selected {
+                        chat.remove_selected(provider, &key)
+                    } else {
+                        chat.remove(provider).map(|removed| assert!(removed))
+                    };
+                    assert_eq!(served(server).len(), 1);
+                    if block_delete {
+                        let error = result.unwrap_err();
+                        assert_eq!(error, chat.store.remove(provider).unwrap_err());
+                        assert!(!error.0.contains(REMOVED));
+                        assert!(chat.store.named(provider, "work").is_ok());
+                    } else {
+                        result.unwrap();
+                        assert!(chat.store.accounts(provider).unwrap().is_empty());
+                    }
+                    assert_eq!(revoke_notices(), expected, "{provider} selected={selected}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -47,7 +47,7 @@ pub enum Action {
     Back,
     Add,
     Use(String, Credential, Choice),
-    Removed(String),
+    Removed { id: String, route_removed: bool },
     Stay,
 }
 
@@ -183,12 +183,22 @@ impl Panel {
                     // A subscription sign-in is revoked before the local delete.
                     if let Ok(warning) = enrollment::logout(store, &self.provider, &label) {
                         let removed = self.saved.remove(self.focus);
-                        let done = format!("Removed saved sign-in for {}.", removed.label);
+                        let route_removed = chat.account_removed(&self.provider, &removed.id);
+                        let done = if route_removed {
+                            self.current = None;
+                            self.using_environment = false;
+                            format!("No account in use for {} in this Session.", self.name)
+                        } else {
+                            format!("Removed saved sign-in for {}.", removed.label)
+                        };
                         self.notice = Some(match warning {
                             Some(warning) => format!("{warning} {done}"),
                             None => done,
                         });
-                        return Action::Removed(removed.id);
+                        return Action::Removed {
+                            id: removed.id,
+                            route_removed,
+                        };
                     }
                     self.notice = Some("Could not remove the saved sign-in.".into());
                 }
@@ -260,15 +270,6 @@ impl Panel {
             },
         }
         Action::Stay
-    }
-
-    pub fn route_removed(&mut self) {
-        self.current = None;
-        self.using_environment = false;
-        self.notice = Some(format!(
-            "No account in use for {} in this Session.",
-            self.name
-        ));
     }
 
     fn check(&mut self, credential: Credential) {
