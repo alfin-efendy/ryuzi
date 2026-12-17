@@ -530,6 +530,12 @@ fn manual_row(footer: &str, width: usize) -> Option<String> {
 /// The footer row's hint wrapped at spaces to the draft's text width, two cells in: two rows
 /// below 30 columns for the Ctrl+C hint (fixtures/terminal/ctrl-c-hint-narrow-widths.json).
 fn footer_rows(footer: &str, width: usize) -> Vec<String> {
+    if footer.contains('\n') {
+        return footer
+            .lines()
+            .map(|line| line.chars().take(width).collect())
+            .collect();
+    }
     if let Some(row) = manual_row(footer, width) {
         return vec![row];
     }
@@ -585,6 +591,7 @@ pub struct DraftView {
     /// The label of the rule above the draft while it shows a history entry.
     pub history: Option<String>,
     pub name: Option<String>,
+    pub agent: Option<String>,
 }
 
 impl DraftView {
@@ -604,6 +611,7 @@ impl DraftView {
             cursor: (row, column + 2),
             history: None,
             name: None,
+            agent: None,
         }
     }
 
@@ -613,6 +621,11 @@ impl DraftView {
     }
 
     fn upper_rule(&self, width: usize, above: Option<&str>) -> String {
+        if let Some(agent) = &self.agent {
+            let tail = format!(" {agent} ─");
+            let left = rule(width.saturating_sub(wrap::cells(&tail)));
+            return format!("{left}{tail}");
+        }
         let label = self.history.as_deref().or(above);
         if label.is_none() && width > 4 {
             if let Some(name) = &self.name {
@@ -677,6 +690,7 @@ pub enum Entry {
     Rows(Vec<String>),
     /// A foreground answer, or a launch when the agent was queued.
     Agent {
+        managed: bool,
         row: String,
         result: Option<String>,
         prompt: String,
@@ -723,6 +737,16 @@ impl Entry {
     /// 694b6f36-cf78-48de-b5e2-598987e0358d, case zwj-wide-m).
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
+            Entry::Agent {
+                managed: true, row, ..
+            } => {
+                let mut rows = wrap::hard(row, width);
+                rows.extend(result_rows(
+                    &["Backgrounded agent (↓ to manage · ctrl+o to expand)".into()],
+                    width,
+                ));
+                rows
+            }
             Entry::Agent { row, result, .. } => {
                 let text = result
                     .as_deref()
@@ -1218,6 +1242,7 @@ impl Frame<'_> {
                     result,
                     prompt,
                     label,
+                    ..
                 } if self.detailed => {
                     above.extend(wrap::hard(row, width));
                     let text = result.as_deref().unwrap_or("Backgrounded agent");
@@ -1270,6 +1295,8 @@ impl Frame<'_> {
         } else {
             vec![String::new()]
         };
+        let mut footer = footer;
+        footer.truncate(height.saturating_sub(shown + 3));
         (shown, skipped, footer)
     }
 

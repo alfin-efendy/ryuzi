@@ -1,7 +1,7 @@
-//! The list and detail in fixtures/background. Only running shells are available.
+//! The list and detail in fixtures/background. Shell commands and agents share a list.
 
 use super::{conversation::duration, keys::Key, view, wrap};
-use crate::application::tools::RunningShell;
+use crate::application::tools::{Background, RunningShell};
 use std::time::{Duration, Instant};
 
 pub(super) const FOCUSED: &str = " · enter to view tasks";
@@ -15,6 +15,8 @@ pub(super) enum Action {
 
 pub(super) struct Panel {
     shells: Vec<RunningShell>,
+    agents: Vec<Background>,
+    model: String,
     selected: usize,
     detail: bool,
     runtime: Option<Duration>,
@@ -26,10 +28,36 @@ impl Panel {
         Self {
             detail: shells.len() == 1,
             shells,
+            agents: Vec::new(),
+            model: String::new(),
             selected: 0,
             runtime: None,
             lines: Vec::new(),
         }
+    }
+
+    pub fn with_agents(mut self, agents: Vec<Background>, model: &str) -> Self {
+        self.model = match model {
+            "claude-opus-5-5" => "Opus 5.5".into(),
+            other => plain(other),
+        };
+        self.shells.extend(agents.iter().map(|a| a.shell.clone()));
+        self.agents = agents;
+        self.detail = self.shells.len() == 1 && !self.completed(0);
+        self
+    }
+
+    fn agent(&self, index: usize) -> Option<&crate::application::tools::agent::Launched> {
+        let id = &self.shells.get(index)?.id;
+        self.agents
+            .iter()
+            .find(|a| &a.task.id == id)?
+            .launched
+            .as_ref()
+    }
+
+    fn completed(&self, index: usize) -> bool {
+        self.agent(index).is_some_and(|a| a.end.is_some())
     }
 
     pub fn key(&mut self, key: Key) -> Action {
@@ -39,7 +67,7 @@ impl Panel {
             Key::Down if !self.detail && self.selected + 1 < self.shells.len() => {
                 self.selected += 1;
             }
-            Key::Enter if !self.detail => self.detail = true,
+            Key::Enter if !self.detail && !self.shells.is_empty() => self.detail = true,
             Key::Enter | Key::Char(' ') if self.detail => return Action::Close,
             Key::Left if self.detail => {
                 if self.shells.len() == 1 {
@@ -49,7 +77,7 @@ impl Panel {
                 self.lines.clear();
                 self.runtime = None;
             }
-            Key::Char('x') if self.detail => {
+            Key::Char('x') if self.detail && !self.completed(self.selected) => {
                 return Action::Stop(self.shells[self.selected].id.clone());
             }
             _ => {}
@@ -78,10 +106,29 @@ impl Panel {
         let mut rows = vec!["─".repeat(width)];
         if !self.detail {
             rows.push("  Background".into());
-            rows.push(format!("  {} shells", self.shells.len()));
+            if self.agents.is_empty() {
+                rows.push(format!("  {} shells", self.shells.len()));
+            }
             rows.push(String::new());
             for (index, shell) in self.shells.iter().enumerate() {
                 let mark = if index == self.selected { "❯" } else { " " };
+                if self.agent(index).is_some() {
+                    let done = self.completed(index);
+                    if index == 0 || self.completed(index - 1) != done {
+                        rows.push(if done { "    Completed" } else { "    Running" }.into());
+                    }
+                    let (icon, status) = if done {
+                        ("✔", "done")
+                    } else {
+                        ("◯", "running")
+                    };
+                    let label = plain(&shell.description);
+                    rows.push(format!(
+                        "  {mark} {icon} {label}   {status} · {}",
+                        self.model
+                    ));
+                    continue;
+                }
                 let label = view::cut(&plain(&shell.command), 50.min(width.saturating_sub(16)));
                 rows.push(format!("  {mark} ● {label}   running"));
             }
@@ -93,6 +140,21 @@ impl Panel {
         }
         let shell = &self.shells[self.selected];
         rows.push(format!("  {}", plain(&shell.description)));
+        if let Some(agent) = self.agent(self.selected) {
+            let kind = plain(&agent.kind);
+            let elapsed = duration(self.runtime.unwrap_or_default());
+            rows.push(format!("  {kind} · {elapsed} · {}", self.model));
+            rows.push(String::new());
+            rows.push("  Prompt".into());
+            for line in agent.prompt.lines() {
+                for part in wrap::hard(&plain(line), width.saturating_sub(2)) {
+                    rows.push(format!("  {part}"));
+                }
+            }
+            rows.push(String::new());
+            rows.push("  ← to go back · x to stop · f to foreground · Enter/Space to close · Esc to close".into());
+            return rows;
+        }
         rows.push("  shell".into());
         rows.push(String::new());
         rows.push("  Status:   running".into());

@@ -101,6 +101,7 @@ pub enum Effect {
     Status,
     PluginPanel(String),
     Hooks,
+    Tasks,
     Mcp,
     SkillPanel(Vec<super::skill_panel::Skill>),
     Rewind,
@@ -1339,6 +1340,11 @@ impl Composer {
             ("usage", "") => Effect::Usage,
             ("status", "") => Effect::Status,
             ("plugin", "") => Effect::PluginPanel(line.clone()),
+            ("tasks", "") => {
+                effects.clear();
+                self.effort_notice = None;
+                Effect::Tasks
+            }
             ("hooks", "") => {
                 effects.clear(); // Browsing hooks leaves no history file.
                 self.effort_notice = None;

@@ -159,7 +159,7 @@ impl Turn {
     /// Runs the PreToolUse hooks of `call` and prepares the hooks for its end, until
     /// `interrupt` stops them. Nothing of a hook's progress is drawn; `notice` gets what keeps
     /// a configured hook from running, once per Session.
-    fn before(
+    pub(super) fn before(
         &self,
         call: &ToolUse,
         mode: Mode,
@@ -231,6 +231,8 @@ pub(super) fn run_turn<E: Effects>(
     let mut blocked = hooks::StopBlocks::default();
     let mut total: Option<Reply> = None;
     let mut denials = Vec::new();
+    // Drop launches from an unfinished Turn only once, before any Stop continuations.
+    actions.agents.discard_launches();
     loop {
         let mut turn = tools::run_with_hooks(
             actions,

@@ -825,6 +825,8 @@ fn session<P: Profile>(
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
+    conversation
+        .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
     // The hooks are read here, after the trust dialog's answer: the project's and the
     // local settings' hooks belong to a trusted Workspace only (ADR 0052).
     if let Some(data) = profile::data_dir() {
@@ -1626,6 +1628,8 @@ impl Shell<'_> {
                 return Vec::new();
             } else if panel {
                 input = Input::Key(Key::Esc);
+            } else if self.conversation.stop_agents(&mut self.transcript) {
+                return Vec::new();
             }
         }
         self.conversation.summary_notice = None;
@@ -1860,6 +1864,7 @@ impl Shell<'_> {
                 | Effect::Help(..)
                 | Effect::PluginPanel(_)
                 | Effect::Hooks
+                | Effect::Tasks
                 | Effect::Mcp
                 | Effect::SkillPanel(_)
                 | Effect::Rewind
@@ -1951,6 +1956,7 @@ impl Shell<'_> {
                         self.plugin_failures.clone(),
                     ))
                 }
+                Effect::Tasks => self.conversation.show_tasks(now),
                 Effect::Hooks => {
                     let mut hooks =
                         settings::hooks::read(&self.workspace, self.session_data.as_deref());
@@ -2782,6 +2788,7 @@ impl Shell<'_> {
                         | Effect::Status
                         | Effect::PluginPanel(_)
                         | Effect::Hooks
+                        | Effect::Tasks
                         | Effect::Mcp
                         | Effect::SkillPanel(_)
                         | Effect::Rewind
@@ -2968,14 +2975,42 @@ impl Shell<'_> {
                     .push("  ⎿  Queued · ctrl+x ctrl+s to send now".into());
             }
         }
-        let shown = Shown {
+        let agent = self.conversation.agent_view();
+        let mut agent_hint = None;
+        let mut spinner = self.conversation.spinner(Instant::now());
+        if let Some(task) = agent {
+            if let Some(child) = &task.launched {
+                let kind = conversation::web_permission_text(&child.kind, false);
+                agent_hint = Some(format!("Message @{kind}…"));
+                let prompt = conversation::web_permission_text(&child.prompt, true);
+                let mut rows = vec!["› From main".into()];
+                rows.extend(wrap::hard(&format!("❯ {prompt}"), width));
+                if let Some(end) = &child.end {
+                    spinner = None;
+                    rows.push(String::new());
+                    let text = match end {
+                        Ok(report) => &report.text,
+                        Err(why) => why,
+                    };
+                    rows.extend(
+                        Entry::Reply(conversation::web_permission_text(text, true).into_owned())
+                            .rows(width),
+                    );
+                } else {
+                    let elapsed = conversation::duration(task.shell.started.elapsed());
+                    spinner = Some(format!("✽ Working… ({elapsed})"));
+                }
+                group = Some(rows);
+            }
+        }
+        let mut shown = Shown {
             size: (width, height),
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
                 .with_name(self.conversation.session_name.clone())
-                .with_placeholder(placeholder),
+                .with_placeholder(agent_hint.as_deref().or(placeholder)),
             menu: self.composer.menu(),
             notice: self
                 .conversation
@@ -2987,12 +3022,12 @@ impl Shell<'_> {
                 .composer
                 .footer()
                 .map(str::to_owned)
-                .or_else(|| self.mode_footer())
+                .or_else(|| self.mode_footer(width))
                 .or_else(|| self.interrupt_hint().map(str::to_owned)),
             shortcuts: self.composer.shortcuts,
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
-            spinner: self.conversation.spinner(Instant::now()),
+            spinner,
             scroll: if panel.is_some() {
                 self.panel_scroll
             } else {
@@ -3004,10 +3039,17 @@ impl Shell<'_> {
             detailed: self.conversation.detailed(),
             group,
         };
+        shown.draft.agent = agent.map(|task| {
+            conversation::web_permission_text(&task.shell.description, false).into_owned()
+        });
         let frame = Frame {
             workspace: &self.shown,
             message,
-            transcript: &self.transcript,
+            transcript: if agent.is_some() {
+                &[]
+            } else {
+                &self.transcript
+            },
             draft: shown.draft.clone(),
             menu: shown.menu.clone(),
             notice: shown.notice.clone(),
@@ -3041,11 +3083,11 @@ impl Shell<'_> {
     /// (fixtures/authorization/mode-cycle-no-auto-120x40.json,
     /// settings/permission-default-mode-and-bypass-120x40.json,
     /// terminal/classic-stream-and-esc-120x40.json).
-    fn mode_footer(&self) -> Option<String> {
+    fn mode_footer(&self, width: usize) -> Option<String> {
         let empty = self.composer.draft().is_empty();
         let busy = self.conversation.busy() && empty;
         let footer = match (self.conversation.mode(), busy) {
-            (Mode::Default, _) => return Some(self.conversation.shell_footer(empty)),
+            (Mode::Default, _) => return Some(self.conversation.shell_footer(empty, width)),
             (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
             (Mode::BypassPermissions, true) => {
                 "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"

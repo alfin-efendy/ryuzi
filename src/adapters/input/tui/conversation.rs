@@ -173,6 +173,7 @@ pub struct Conversation {
     started_servers: Vec<mcp::StartedServer>,
     // Retain the current journal chain until ToolSearch can see the server inventory.
     pub(super) mcp_startup: Option<(mcp::Startup, Vec<Record>)>,
+    agents: background::Agents,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
     shell_focus: bool,
@@ -1055,6 +1056,7 @@ impl Running {
                 call.result.take()
             };
             transcript.push(Entry::Agent {
+                managed: false,
                 row: format!("● {}", call.agent_title()),
                 result,
                 prompt,
@@ -2250,6 +2252,7 @@ enum Event {
     Unrecorded(PromptFailure),
     /// The Turn ended: with the shell's Actions, the Turn and the messages it added.
     End {
+        launch: Option<Arc<Outgoing>>,
         result: Result<Option<tools::Turn>, TurnError>,
         request_failed: bool,
     },
@@ -3910,6 +3913,7 @@ impl Conversation {
             mcp: McpTools::new(),
             started_servers: Vec::new(),
             mcp_startup: None,
+            agents: background::Agents::default(),
             footer_shells: Vec::new(),
             shell_focus: false,
             places: None,
@@ -4134,6 +4138,8 @@ impl Conversation {
     pub fn reset_session(&mut self) {
         self.session_name = None;
         self.session_title = None;
+        self.agents.finished.clear();
+        self.agents.managed = false;
         if let Some((_, records)) = &mut self.mcp_startup {
             records.clear();
         }
@@ -4421,7 +4427,9 @@ impl Conversation {
             self.panel,
             Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
         ) {
-            if let (Some(running), Some(prompt)) = (&mut self.running, self.panel.take()) {
+            if self.agents.asking.is_some() || self.running.is_none() {
+                self.agents.deferred = self.panel.take();
+            } else if let (Some(running), Some(prompt)) = (&mut self.running, self.panel.take()) {
                 running.waiting = Some(prompt);
             }
         }
@@ -4458,14 +4466,16 @@ impl Conversation {
             );
         } else {
             self.panel = self
-                .running
-                .as_mut()
-                .and_then(|r| r.waiting.take())
+                .agents
+                .deferred
+                .take()
+                .or_else(|| self.running.as_mut().and_then(|r| r.waiting.take()))
                 .and_then(|panel| match panel {
                     Panel::Permission(prompt)
                         if prompt.question.mode_revision
                             != tools::judged(&self.judgement).mode_revision =>
                     {
+                        self.agents.asking = None;
                         let _ = prompt.reply.send(Answer::Recheck);
                         None
                     }
@@ -5102,6 +5112,7 @@ impl Conversation {
                     }
                     Key::CtrlO => {
                         self.detailed = !self.detailed;
+                        self.agents.managed |= !self.agents.active.is_empty();
                         true
                     }
                     // Ctrl+C leaves the detailed transcript and keeps the draft
@@ -5183,6 +5194,10 @@ impl Conversation {
             }
             Answer::Granted(grant, added)
         };
+        if self.agents.asking.take().is_some() {
+            let _ = prompt.reply.send(answer);
+            return;
+        }
         if let Some(running) = self.running.as_mut() {
             if let Answer::Granted(_, Some(dir)) = &answer {
                 let mut log = running.log.lock().unwrap_or_else(|p| p.into_inner());
@@ -6177,32 +6192,58 @@ impl Conversation {
         let Some((actions, _)) = &self.actions else {
             return false;
         };
-        let ended = match actions.try_lock() {
-            Ok(mut actions) => actions.notification(None),
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().notification(None),
-            Err(TryLockError::WouldBlock) => None,
+        let batch = match actions.try_lock() {
+            Ok(mut actions) => actions.notification_batch(),
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().notification_batch(),
+            Err(TryLockError::WouldBlock) => return false,
         };
-        let Some(ended) = ended else {
+        let Some(first) = batch.first() else {
             return false;
         };
         let actions = Some((actions.clone(), self.turn_hooks()));
         self.panel = None;
         self.shells_changed(transcript);
-        transcript.push(Entry::Row(format!("● {}", ended.summary)));
+        let at = transcript.len();
+        for ended in &batch {
+            let mut summary = format!("● {}", web_permission_text(&ended.summary, false));
+            if ended.ended.launched.is_some() && self.agents.enabled() {
+                summary.push_str(&format!(
+                    " · {}",
+                    duration(ended.ended.shell.started.elapsed())
+                ));
+                self.agents.finished.push(ended.ended.clone());
+            }
+            transcript.push(Entry::Row(summary));
+        }
         self.placeholder = None;
-        let Ok(outgoing) = self.chat.submit(&ended.prompt) else {
+        let recorded = if batch.len() == 1 {
+            Message::User(first.prompt.clone())
+        } else {
+            Message::UserBlocks(
+                batch
+                    .iter()
+                    .map(|n| Content::Text(n.prompt.clone()))
+                    .collect(),
+            )
+        };
+        let outgoing = match &recorded {
+            Message::User(prompt) => self.chat.submit(prompt),
+            _ => self
+                .chat
+                .submit_message(recorded.clone(), &Mentioned::default()),
+        };
+        let Ok(outgoing) = outgoing else {
             return true;
         };
         let journal = self.journal.clone();
         self.points.push(Point {
-            line: ended.prompt.clone(),
+            line: first.prompt.clone(),
             sent: now,
             history: Some(self.chat.history().len()),
-            transcript: transcript.len() - 1,
+            transcript: at,
             index: self.prompts,
         });
         self.prompts += 1;
-        let recorded = Message::User(ended.prompt.clone());
         self.running = Some(start(
             outgoing,
             None,
@@ -6250,10 +6291,13 @@ impl Conversation {
 
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
     /// unmeasured. Keep the mode alone there.
-    pub fn shell_footer(&self, empty: bool) -> String {
+    pub fn shell_footer(&self, empty: bool, width: usize) -> String {
         let mut row = view::MANUAL_MODE.to_owned();
         if self.busy() && !empty {
             return row;
+        }
+        if let Some(footer) = self.agents.footer(&row, empty, self.busy(), width) {
+            return footer;
         }
         let count = self.background_count().unwrap_or(self.footer_shells.len());
         if count > 0 {
@@ -6742,6 +6786,7 @@ impl Conversation {
         self.show_waiting_prompt();
         self.refresh_background(now);
         let mut took = self.poll_catalogs();
+        took |= self.poll_agents(transcript);
         if let Some(Panel::Connect(panel)) = &mut self.panel {
             took |= panel.poll();
         }
@@ -6782,6 +6827,7 @@ impl Conversation {
         };
         #[cfg(test)]
         let now = running.fixed_now.unwrap_or(now);
+        let mut launched = None;
         let (ended, request_failed) = loop {
             let next = match running.handoff.take() {
                 Some(reply) => Ok(Event::TakePrompts(reply)),
@@ -7011,9 +7057,13 @@ impl Conversation {
                     transcript,
                 ),
                 Event::End {
+                    launch,
                     result,
                     request_failed,
-                } => break (result, request_failed),
+                } => {
+                    launched = launch;
+                    break (result, request_failed);
+                }
                 event => running.tool_event(
                     event,
                     now,
@@ -7098,6 +7148,9 @@ impl Conversation {
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
+        if let Some(outgoing) = launched {
+            self.launch_agents(outgoing, transcript);
+        }
         if omitted {
             self.drop_failed_point();
         }
@@ -7106,6 +7159,9 @@ impl Conversation {
             let clock = process::clock();
             let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             conversation.record(|journal| journal.ended(elapsed_ms, &clock));
+            if let Some(waiting) = conversation.agents.waiting() {
+                return Entry::Row(waiting);
+            }
             let mut row = worked_row(elapsed, &clock);
             if conversation.background_count() == Some(1) {
                 row.push_str(STILL_RUNNING);
@@ -7499,7 +7555,11 @@ impl Conversation {
                 " Enter to select · Esc to cancel".into(),
             ]),
             Panel::Permission(prompt) => {
-                let agent = tools::judged(&self.judgement).active_agent.clone();
+                let agent = self
+                    .agents
+                    .asking_name()
+                    .map(str::to_owned)
+                    .or_else(|| tools::judged(&self.judgement).active_agent.clone());
                 Some(permission_rows_from(
                     prompt,
                     width,
@@ -9158,6 +9218,7 @@ fn start(
         let mut sent_error = |error: &TurnError| {
             request_failed = !matches!(error, TurnError::Invalid(_) | TurnError::Interrupted);
         };
+        let mut launch = None;
         let outcome = match actions {
             None => outgoing
                 .run(&mut delta, &ended)
@@ -9294,6 +9355,13 @@ fn start(
                     }
                     Some(turn)
                 });
+                if turn
+                    .as_ref()
+                    .is_ok_and(|t| t.as_ref().is_some_and(|t| !t.stopped))
+                    && actions.agents.has_launches()
+                {
+                    launch = Some(Arc::new(outgoing));
+                }
                 #[cfg(test)]
                 stop.pause_step(tools::ToolStep::End);
                 turn
@@ -9302,6 +9370,7 @@ fn start(
         stop.finished();
         drop(journal);
         let _ = send.send(Event::End {
+            launch,
             result: outcome,
             request_failed,
         });

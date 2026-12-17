@@ -1101,6 +1101,7 @@ pub struct Judgement {
     agents: agent::Scope,
     /// The agent whose tools the shell is currently judging.
     pub active_agent: Option<String>,
+    pub background_agents: bool,
     /// The list of agent types a request carries while it offers the Agent tool.
     agent_list: String,
     /// The tools the agent file of this sub-agent declares, in declared order: it has no other
@@ -1360,6 +1361,11 @@ impl Judgement {
             .filter(|tool| !self.disabled_for(tool.name, model, None))
             .filter(|tool| !needs_shell(tool.name) || shell)
             .collect::<Vec<_>>();
+        if self.background_agents {
+            if let Some(agent) = tools.iter_mut().find(|tool| tool.name == agent::SPEC.name) {
+                *agent = agent::SHELL;
+            }
+        }
         tools.sort_by_key(|tool| tool.name);
         if searching {
             tools.extend(
@@ -1775,6 +1781,7 @@ impl<E: Effects> Actions<E> {
             judgement: Arc::new(Mutex::new(Judgement {
                 agents: agent::Scope::Disabled,
                 active_agent: None,
+                background_agents: false,
                 agent_list: String::new(),
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
@@ -1922,6 +1929,7 @@ impl<E: Effects> Actions<E> {
     /// ([`Actions::take_up_ends`]) belongs to the Session left, whose output files go here: it
     /// is dropped, never delivered into the next one.
     pub fn leave_session(&mut self) {
+        self.agents.active.clear();
         self.taken.clear();
         self.untold.clear();
         if let Some((id, _)) = self.session.take() {
@@ -1932,7 +1940,7 @@ impl<E: Effects> Actions<E> {
     /// Whether a background command the Actions started is still running, or ended with its
     /// notification still to deliver ([`Actions::take_up_ends`]).
     pub fn running(&self) -> bool {
-        !self.tasks.is_empty() || !self.taken.is_empty()
+        !self.tasks.is_empty() || !self.taken.is_empty() || !self.agents.active.is_empty()
     }
 
     pub fn shell_count(&self) -> usize {
@@ -2018,6 +2026,21 @@ impl<E: Effects> Actions<E> {
             let text = format!("<tool_use_error>{}</tool_use_error>", bash::no_task(id));
             (ToolResult::not_run(&call.id, text), Report::Refused, None)
         };
+        if let Some(mut task) = self.agents.stop(id) {
+            task.running = self.running_tasks();
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            let text = serde_json::json!({
+                "message": format!("Successfully stopped task: {id} ({})", task.shell.description),
+                "task_id": id,
+                "task_type": "local_agent",
+            })
+            .to_string();
+            return (ToolResult::ran(&call.id, text, None), report, Some(task));
+        }
         let Some(started) = self.stoppable(id).cloned() else {
             return not_found();
         };
@@ -2038,6 +2061,21 @@ impl<E: Effects> Actions<E> {
             change: None,
         };
         (ToolResult::ran(&call.id, text, None), report, Some(stopped))
+    }
+
+    /// Agent completions already waiting together form a single shell Turn.
+    /// Do not cross a command notification or wait for an unfinished agent.
+    pub fn notification_batch(&mut self) -> Vec<Notification> {
+        let Some(first) = self.notification(None) else {
+            return Vec::new();
+        };
+        let mut batch = vec![first];
+        if batch[0].ended.launched.is_some() {
+            while let Some(next) = self.taken.pop_front_if(|n| n.ended.launched.is_some()) {
+                batch.push(next);
+            }
+        }
+        batch
     }
 
     /// The notification of a background command that ended: the prompt its end sends, and its
@@ -2275,7 +2313,18 @@ impl<E: Effects> Actions<E> {
     }
 
     fn judged(&self) -> MutexGuard<'_, Judgement> {
-        judged(&self.judgement)
+        let mut child = judged(&self.judgement);
+        if let Some(live) = &self.agents.live {
+            // Keep discovery and file restrictions local. Refresh the session
+            // state on every check, including a recheck after a hook or prompt.
+            let session = judged(live);
+            child.policy.clone_from(&session.policy);
+            child.places.clone_from(&session.places);
+            child.mode_revision = session.mode_revision;
+            child.root_granted = session.root_granted;
+            child.plan.clone_from(&session.plan);
+        }
+        child
     }
 
     /// Attaches what `attachments` finds after each read that runs.
@@ -3078,7 +3127,7 @@ impl<E: Effects> Actions<E> {
                 Err(None) => return invalid(),
             };
             self.take_up_ends();
-            if self.stoppable(id).is_none() {
+            if self.stoppable(id).is_none() && !self.agents.active().any(|a| a.task.id == id) {
                 return refused(bash::no_task(id));
             }
         }
@@ -4845,11 +4894,14 @@ pub fn run_with_hooks<E: Effects>(
     let mut added = Vec::new();
     let mut denials = Vec::new();
     let mut total: Option<Reply> = None;
-    // The sub-agents a Turn of the main conversation launched in the background run when it has
-    // ended; those of a Turn that did not complete are dropped.
-    let launches = actions.judged().agents == agent::Scope::Main;
+    // The shell manages its own queue across Stop continuations. Otherwise we
+    // discard unfinished launches here and run new ones after the final reply.
+    let launches = {
+        let judged = actions.judged();
+        judged.agents == agent::Scope::Main && !judged.background_agents
+    };
     if launches {
-        actions.agents.queued.clear();
+        actions.agents.discard_launches();
     }
     loop {
         // tVi scans before the submitted prompt, even when a files-only
@@ -4934,7 +4986,16 @@ pub fn run_with_hooks<E: Effects>(
                 added.push(missing);
             }
             if launches {
-                agent::run_launched(actions, send, cancel, &mut denials, before, observe, ask);
+                agent::run_launched(
+                    actions,
+                    send,
+                    cancel,
+                    &mut denials,
+                    before,
+                    observe,
+                    ask,
+                    &mut |_, _| Ok(()),
+                );
             }
             return Ok(Turn {
                 reply: turn,

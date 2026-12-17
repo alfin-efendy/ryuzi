@@ -37,6 +37,22 @@ impl Conversation {
         matches!(&self.panel, Some(Panel::BackgroundExit(dialog)) if dialog.confirmed)
     }
 
+    pub(in super::super) fn show_tasks(&mut self, now: Instant) {
+        let shells = self.shells().unwrap_or_else(|| self.footer_shells.clone());
+        let agents = self
+            .agents
+            .active
+            .iter()
+            .chain(self.agents.finished.iter().rev());
+        let panel = background_panel::Panel::open(shells).with_agents(
+            agents.cloned().collect(),
+            self.chat.model_id().unwrap_or_default(),
+        );
+        self.agents.managed = true;
+        self.panel = Some(Panel::Background(panel));
+        self.refresh_background(now);
+    }
+
     pub(in super::super) fn background_input(
         &mut self,
         input: &Input,
@@ -44,6 +60,9 @@ impl Conversation {
         now: Instant,
     ) -> bool {
         let focused = std::mem::take(&mut self.shell_focus);
+        if !self.modal() && self.agent_input(input, empty) {
+            return true;
+        }
         if self.modal() || !empty || self.mode() != Mode::Default {
             return false;
         }
@@ -94,7 +113,7 @@ impl Conversation {
             background_panel::Action::Stop(id) => {
                 let left = self.actions.as_ref().and_then(|(actions, _)| {
                     let mut actions = actions.try_lock().ok()?;
-                    let ended = actions.stop_shell(&id);
+                    let ended = actions.agents.stop(&id).is_some() || actions.stop_shell(&id);
                     ended.then(|| actions.shells().cloned().collect())
                 });
                 if let Some(left) = left {
@@ -142,5 +161,474 @@ fn shells_left(left: &[tools::RunningShell], focus: &mut bool, transcript: &mut 
                 }
             }
         }
+    }
+}
+
+type AgentEffects = Box<dyn Fn() -> Box<dyn Effects + Send>>;
+
+/// Each launch owns its provider interrupt, effects and inventory. Only the
+/// main thread draws and answers questions, including between main Turns.
+pub(super) struct Agents {
+    factory: Option<AgentEffects>,
+    pub(super) active: Vec<tools::Background>,
+    pub(super) managed: bool,
+    focus: Option<usize>,
+    view: Option<String>,
+    stopped: Vec<tools::Background>,
+    pub(super) finished: Vec<tools::Background>,
+    send: Sender<(String, Event)>,
+    events: Receiver<(String, Event)>,
+    pub(super) asking: Option<String>,
+    pub(super) deferred: Option<Panel>,
+}
+
+impl Default for Agents {
+    fn default() -> Self {
+        let (send, events) = mpsc::channel();
+        Self {
+            factory: None,
+            active: Vec::new(),
+            managed: false,
+            focus: None,
+            view: None,
+            stopped: Vec::new(),
+            finished: Vec::new(),
+            send,
+            events,
+            asking: None,
+            deferred: None,
+        }
+    }
+}
+
+impl Agents {
+    pub(super) fn asking_name(&self) -> Option<&str> {
+        let id = self.asking.as_ref()?;
+        let task = self.active.iter().find(|a| a.task.id == *id)?;
+        Some(&task.launched.as_ref()?.kind)
+    }
+
+    pub(super) fn enabled(&self) -> bool {
+        self.factory.is_some()
+    }
+
+    pub(super) fn waiting(&self) -> Option<String> {
+        let count = self.active.len();
+        let noun = if count == 1 { "agent" } else { "agents" };
+        (count > 0).then(|| format!("✻ Waiting for {count} background {noun} to finish"))
+    }
+
+    fn visible(&self) -> impl Iterator<Item = &tools::Background> {
+        self.active
+            .iter()
+            .chain(
+                self.finished
+                    .iter()
+                    .filter(|task| self.view.as_ref() == Some(&task.task.id)),
+            )
+            .chain(&self.stopped)
+    }
+
+    pub(super) fn footer(
+        &self,
+        mode: &str,
+        empty: bool,
+        busy: bool,
+        width: usize,
+    ) -> Option<String> {
+        let viewing = self.view.is_some();
+        if self.visible().next().is_none() {
+            return (!busy && !self.finished.is_empty())
+                .then(|| format!("{mode} · /tasks to see subagents"));
+        }
+        let mut rows = match self.focus {
+            Some(0) if viewing => "  ↑/↓ to select · enter to view".into(),
+            Some(0) => "  ↑/↓ to select".into(),
+            Some(_) if viewing => "  ↑/↓ to select".into(),
+            Some(_) => "  enter to view · x to stop".into(),
+            None => mode.to_owned(),
+        };
+        if self.focus.is_none() && empty && !busy && !viewing && self.stopped.is_empty() {
+            rows.push_str(" · ? for shortcuts");
+            if !self.managed {
+                rows.push_str(" · ← for agents");
+            }
+            rows.push_str(" · ↓ to manage");
+        }
+        let pointer = |index| {
+            if self.focus == Some(index) {
+                "❯"
+            } else {
+                " "
+            }
+        };
+        let main = if viewing { "◯" } else { "●" };
+        rows.push_str(&format!("\n\n{} {main} main", pointer(0)));
+        for (index, task) in self.visible().enumerate() {
+            let agent = task.launched.as_ref()?;
+            let kind = web_permission_text(&agent.kind, false);
+            let title = web_permission_text(&task.shell.description, false);
+            let icon = if self.view.as_ref() == Some(&task.task.id) {
+                "●"
+            } else {
+                "◯"
+            };
+            let elapsed = duration(task.shell.started.elapsed());
+            let status = match &agent.end {
+                Some(Ok(report)) => format!("{elapsed} · ↑ {} tokens", report.tokens),
+                _ if self.stopped.contains(task) => format!("stopped · {elapsed}"),
+                _ => elapsed,
+            };
+            let left = format!("{} {icon} {kind}  {title}", pointer(index + 1));
+            let pad = width.saturating_sub(wrap::cells(&left) + wrap::cells(&status) + 2);
+            rows.push_str(&format!("\n{left}{}{status}", " ".repeat(pad)));
+        }
+        Some(rows)
+    }
+}
+
+impl Conversation {
+    pub(in super::super) fn agent_view(&self) -> Option<&tools::Background> {
+        let id = self.agents.view.as_ref()?;
+        self.agents.visible().find(|a| &a.task.id == id)
+    }
+
+    pub(in super::super) fn stop_agents(&mut self, transcript: &mut Vec<Entry>) -> bool {
+        if self.agents.active.is_empty() || self.busy() {
+            return false;
+        }
+        let Some((shared, _)) = &self.actions else {
+            return false;
+        };
+        let Ok(mut actions) = shared.try_lock() else {
+            return false;
+        };
+        for agent in self.agents.active.drain(..) {
+            if let Some(task) = actions.agents.stop(&agent.task.id) {
+                self.agents.stopped.push(task);
+            }
+        }
+        self.agents.focus = None;
+        self.agents.view = None;
+        transcript.push(Entry::Row("∷ Background agents stopped".into()));
+        true
+    }
+
+    pub(super) fn agent_input(&mut self, input: &Input, empty: bool) -> bool {
+        let busy = self.busy();
+        let agents = &mut self.agents;
+        if agents.active.is_empty() && agents.view.is_none() {
+            return false;
+        }
+        match input {
+            Input::Key(Key::Esc)
+                if agents.focus.is_none() && agents.view.is_none() && empty && !busy =>
+            {
+                agents.managed = true;
+            }
+            Input::Key(Key::Down) if empty => {
+                let count = agents.visible().count();
+                agents.focus = Some(agents.focus.map_or(0, |i| (i + 1).min(count)));
+                agents.managed = true;
+            }
+            Input::Key(Key::Up) if agents.focus.is_some() => {
+                agents.focus = agents.focus.and_then(|i| i.checked_sub(1));
+            }
+            Input::Key(Key::Esc) if agents.focus.is_some() || agents.view.is_some() => {
+                agents.view = None;
+                agents.focus = None;
+            }
+            Input::Key(Key::Enter) if agents.focus.is_some() || agents.view.is_some() => {
+                match agents.focus {
+                    Some(0) if agents.view.is_some() => {
+                        agents.view = None;
+                        agents.focus = None;
+                    }
+                    Some(index) if index > 0 => {
+                        let id = agents.visible().nth(index - 1).map(|a| a.task.id.clone());
+                        agents.view = id;
+                    }
+                    _ => {}
+                }
+            }
+            Input::Key(Key::Left) if agents.view.is_some() && empty => {}
+            Input::Key(Key::Char('x')) if agents.focus.is_some_and(|i| i > 0) => {
+                if let Some(task) = agents.active.get(agents.focus.unwrap() - 1) {
+                    if let Some((shared, _)) = &self.actions {
+                        if let Ok(mut actions) = shared.try_lock() {
+                            actions.agents.stop(&task.task.id);
+                        }
+                    }
+                }
+                agents.focus = None;
+                agents.view = None;
+            }
+            _ => {
+                agents.focus = None;
+                return false;
+            }
+        }
+        true
+    }
+
+    #[cfg(test)]
+    pub(in super::super) fn agent_count(&self) -> usize {
+        self.actions
+            .as_ref()
+            .unwrap()
+            .0
+            .lock()
+            .unwrap()
+            .agents
+            .active()
+            .count()
+    }
+
+    pub(in super::super) fn background_agents(
+        &mut self,
+        effects: impl Fn() -> Box<dyn Effects + Send> + 'static,
+    ) {
+        tools::judged(&self.judgement).background_agents = true;
+        self.agents.factory = Some(Box::new(effects));
+    }
+
+    pub(super) fn launch_agents(&mut self, outgoing: Arc<Outgoing>, transcript: &mut Vec<Entry>) {
+        let (Some((shared, _)), Some(factory)) = (&self.actions, &self.agents.factory) else {
+            return;
+        };
+        let mut actions = shared.lock().unwrap_or_else(|p| p.into_inner());
+        self.agents.stopped.clear();
+        let mut titles = Vec::new();
+        while let Some((mut worker, cancel)) = actions.next_agent(factory) {
+            let task = actions.agents.active().last().unwrap().clone();
+            let id = task.task.id.clone();
+            let journal = self.journal.as_ref().and_then(|journal| {
+                let path = journal.lock().ok()?.transcript_path()?;
+                let folder = path.with_extension("").join("subagents");
+                let cwd = self.places.as_ref()?.root()?.to_owned();
+                let agent = task.launched.clone()?;
+                let mask = self.credential_mask().clone();
+                let model = outgoing.model().id;
+                let meta = serde_json::json!({
+                    "agentType": mask.redact(&agent.kind),
+                    "isBuiltIn": agent.built_in,
+                    "launchedWithDefaults": true,
+                    "description": mask.redact(&task.shell.description),
+                    "toolUseId": mask.redact(&task.call),
+                    "spawnDepth": 1,
+                    "requestShape": "background",
+                    "requestNonInteractive": true,
+                    "model": model,
+                    "modelNotNamed": true,
+                    "pickedEffortModel": model,
+                    "finished": false,
+                });
+                Some((folder, cwd, agent, mask, meta))
+            });
+            titles.push(web_permission_text(&task.shell.description, false).into_owned());
+            self.agents.active.push(task);
+            let parent = Arc::downgrade(shared);
+            let send = self.agents.send.clone();
+            let outgoing = outgoing.clone();
+            let hooks = self.turn_hooks();
+            thread::spawn(move || {
+                let mut log = TurnLog::default();
+                let mut metadata = None;
+                let journal = journal
+                    .map(|(folder, cwd, agent, mask, meta)| {
+                        use crate::adapters::output::journal::{Entrypoint, Writer};
+                        let path = folder.join(format!("agent-{id}.jsonl"));
+                        let mut recorder = Recorder::new(Box::new(Writer::create(
+                            path.clone(),
+                            &cwd,
+                            Entrypoint::Shell,
+                        )));
+                        recorder.protect(&mask);
+                        recorder.prompt_message(
+                            &[],
+                            &Message::User(agent.prompt),
+                            &outgoing.model(),
+                            None,
+                        )?;
+                        let mut file = std::fs::File::create_new(path.with_extension("meta.json"))
+                            .map_err(|e| e.to_string())?;
+                        serde_json::to_writer(&mut file, &meta).map_err(|e| e.to_string())?;
+                        metadata = Some((file, meta));
+                        Ok::<_, String>(Arc::new(Mutex::new(recorder)))
+                    })
+                    .transpose();
+                let end = worker.run_agent(
+                    &cancel,
+                    &mut |request, agent, interrupt| {
+                        if let Err(why) = &journal {
+                            return Err(TurnError::Failed(why.clone()));
+                        }
+                        outgoing.isolated(request, agent, &mut |_| {}, interrupt)
+                    },
+                    &mut |message, detail| {
+                        log.append(
+                            journal.as_ref().ok().and_then(Option::as_ref),
+                            message,
+                            detail,
+                        )
+                    },
+                    &mut |call, question| {
+                        let (reply, answer) = mpsc::channel();
+                        let event = match question {
+                            tools::Inquiry::Permission(q) => {
+                                Event::Ask(call.clone(), q.clone(), reply)
+                            }
+                            tools::Inquiry::Collect(item) => {
+                                Event::Collect(Dialog::new(item, reply))
+                            }
+                            tools::Inquiry::Plan(plan) => Event::Plan(plan.clone(), reply),
+                        };
+                        if send.send((id.clone(), event)).is_err() {
+                            return Answer::No;
+                        }
+                        while !cancel.is_cancelled() {
+                            match answer.recv_timeout(Duration::from_millis(50)) {
+                                Ok(answer) => return answer,
+                                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                            }
+                        }
+                        Answer::No
+                    },
+                    &mut |call, mode, child| {
+                        hooks
+                            .as_ref()?
+                            .before(call, mode, child, cancel.hooks(), &mut |text| {
+                                let _ = send.send((id.clone(), Event::Notice(text)));
+                            })
+                    },
+                );
+                if let Some((mut file, mut meta)) = metadata {
+                    use std::io::Seek;
+                    if cancel.is_cancelled() {
+                        meta.as_object_mut().unwrap().remove("finished");
+                        meta["stoppedByUser"] = true.into();
+                    } else {
+                        meta["finished"] = true.into();
+                    }
+                    let result = file.rewind().and_then(|_| {
+                        serde_json::to_writer(&mut file, &meta)?;
+                        let size = file.stream_position()?;
+                        file.set_len(size)
+                    });
+                    if let Err(error) = result {
+                        let _ = send.send((id.clone(), Event::Notice(error.to_string())));
+                    }
+                }
+                drop(worker);
+                if let Some(parent) = parent.upgrade() {
+                    parent
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .finish_agent(&id, end);
+                }
+            });
+        }
+        let mut remaining = titles.len();
+        let mut end = transcript.len();
+        while remaining > 0 && end > 0 {
+            let mut start = end;
+            while start > 0 && end - start < remaining {
+                match &mut transcript[start - 1] {
+                    Entry::Agent {
+                        managed,
+                        result: None,
+                        ..
+                    } if !*managed => *managed = true,
+                    _ => break,
+                }
+                start -= 1;
+            }
+            let count = end - start;
+            if count > 1 {
+                let mut rows = vec![format!(
+                    "● {count} background agents launched (↓ to manage)"
+                )];
+                for (index, title) in titles[remaining - count..remaining].iter().enumerate() {
+                    let branch = if index + 1 == count { "└" } else { "├" };
+                    rows.push(format!("   {branch} {title}"));
+                }
+                transcript.splice(start..end, [Entry::Rows(rows)]);
+            }
+            remaining -= count;
+            end = start.saturating_sub(1);
+        }
+    }
+
+    pub(super) fn poll_agents(&mut self, transcript: &mut Vec<Entry>) -> bool {
+        let mut changed = false;
+        if let Some((shared, _)) = self
+            .actions
+            .as_ref()
+            .filter(|_| !self.agents.active.is_empty())
+        {
+            if let Ok(actions) = shared.try_lock() {
+                let count = self.agents.active.len();
+                self.agents
+                    .active
+                    .retain(|task| actions.agents.active().any(|a| a.task.id == task.task.id));
+                changed = count != self.agents.active.len();
+            }
+        }
+        if changed {
+            if self.agents.view.is_none() {
+                self.agents.focus = None;
+            }
+            // TaskStop may have removed a worker while its prompt was visible.
+            if self.agents.asking.is_some() && self.agents.asking_name().is_none() {
+                self.agents.asking = None;
+                if self.agents.deferred.take().is_none() {
+                    self.panel = None;
+                }
+            }
+        }
+        if self.panel.is_some() {
+            return changed;
+        }
+        while let Ok((id, event)) = self.agents.events.try_recv() {
+            if let Event::Notice(text) = event {
+                transcript.push(Entry::Notice(text));
+                changed = true;
+                continue;
+            }
+            if !self.agents.active.iter().any(|task| task.task.id == id) {
+                continue;
+            }
+            self.panel = Some(match event {
+                Event::Ask(call, question, reply) => {
+                    if question.mode_revision != tools::judged(&self.judgement).mode_revision {
+                        let _ = reply.send(Answer::Recheck);
+                        continue;
+                    }
+                    self.agents.asking = Some(id);
+                    Panel::Permission(Box::new(Prompt {
+                        file: from_root(call.file_path().unwrap_or_default(), self.places.as_ref()),
+                        hunks: preview_hunks(&call, question.change.as_ref()),
+                        mcp: None,
+                        call,
+                        search: None,
+                        question,
+                        focus: 0,
+                        past: 0,
+                        drawn: false,
+                        description_expanded: false,
+                        amend: [None, None],
+                        reply,
+                    }))
+                }
+                Event::Collect(dialog) => Panel::Collect(dialog),
+                Event::Plan(plan, reply) => {
+                    Panel::Plan(PlanDialog::new(plan, self.places.as_ref(), reply))
+                }
+                _ => unreachable!(),
+            });
+            return true;
+        }
+        changed
     }
 }

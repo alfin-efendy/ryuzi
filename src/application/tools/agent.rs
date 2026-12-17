@@ -18,6 +18,14 @@ use crate::domain::agent::{normalized, tool_name, Agent, Tools};
 use crate::domain::context::{attribution_reminder, Context};
 use crate::domain::turn::Usage;
 
+/// subagent-run-120x40, expected.toolDefinitions.Agent. The captures
+/// give property types and enums but only lengths for prose.
+pub(super) const SHELL: ToolSpec = ToolSpec {
+    name: "Agent",
+    description: "Start an independent background agent for a self-contained task. Give it all the context it needs. Use general-purpose unless a listed agent fits better. The call returns a task ID immediately. Wait for its completion notification before relying on the result. Agents follow this session's permissions. Model and effort overrides, fork and isolation are unsupported.",
+    schema: r#"{"type":"object","properties":{"description":{"type":"string","description":"Short name for the background task"},"prompt":{"type":"string","description":"The complete task for the agent"},"subagent_type":{"type":"string","description":"Listed agent type, default general-purpose"},"model":{"type":"string","enum":["sonnet","opus","haiku","fable"]},"effort":{"type":"string","enum":["low","medium","high","xhigh","max"]},"isolation":{"type":"string","enum":["worktree","remote"]}},"required":["description","prompt"],"additionalProperties":false}"#,
+};
+
 pub(super) const SPEC: ToolSpec = ToolSpec {
     name: "Agent",
     description: r#"Starts a sub-agent: a separate conversation with the same Model that works on one task with its own tools and gives back one final answer. The sub-agent sees nothing of this conversation, only the prompt you write, so put everything it needs into the prompt: the goal, what you already know or have ruled out, the files or names to start from, and the form of the answer you want back. Use it for work of many steps whose intermediate output you do not need here, such as a search across many files or a question with several places to look. Do the work yourself when it is a few tool calls or when you already know where to look. The agent types that can be started are listed in this conversation, one per line as "- name: description"; give one as subagent_type, or leave it out for general-purpose. With run_in_background false the call waits, and its result holds the sub-agent's final answer. Otherwise the call returns at once and the answer comes later in a notification, after your turn has ended at the earliest. The user sees neither: say what matters from the answer in your own reply, and check it before you rely on it. The sub-agent's tool calls fall under the same permission rules as yours."#,
@@ -92,6 +100,101 @@ pub struct Runner {
     /// The sub-agents the main conversation's running Turn launched in the background, in launch
     /// order: each runs once that Turn has ended ([`run_launched`]).
     pub(super) queued: VecDeque<Queued>,
+    pub(super) active: Vec<Active>,
+    pub(super) live: Option<SharedJudgement>,
+}
+
+/// Dropping a task (including on session change) interrupts the provider,
+/// command and hooks. The child's own effects own its background processes.
+pub(super) struct Active {
+    pub task: Background,
+    cancel: Cancel,
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.cancel.escape(false, true);
+        self.cancel.cancel();
+        self.cancel.interrupt.set();
+        self.cancel.hooks.set();
+    }
+}
+
+impl Runner {
+    pub fn discard_launches(&mut self) {
+        self.queued.clear();
+    }
+
+    pub fn has_launches(&self) -> bool {
+        !self.queued.is_empty()
+    }
+
+    pub fn active(&self) -> impl Iterator<Item = &Background> {
+        self.active.iter().map(|agent| &agent.task)
+    }
+
+    pub fn stop(&mut self, id: &str) -> Option<Background> {
+        let index = self.active.iter().position(|a| a.task.task.id == id)?;
+        Some(self.active.remove(index).task.clone())
+    }
+}
+
+impl<E: Effects> Actions<E> {
+    pub fn next_agent(&mut self, effects: impl FnOnce() -> E) -> Option<(Self, Cancel)> {
+        let queued = self.agents.queued.pop_front()?;
+        let mut worker = Self::new(Default::default(), self.places(), effects());
+        worker.judgement = queued.child.judgement.clone();
+        worker.agents.live = Some(self.judgement());
+        worker.session.clone_from(&self.session);
+        worker.timeouts = self.timeouts;
+        worker.expand_skill = self.expand_skill;
+        worker.find_skills = self.find_skills;
+        worker.tool_results.clone_from(&self.tool_results);
+        worker.read.clone_from(&self.read);
+        let cancel = Cancel::default();
+        self.agents.active.push(Active {
+            task: queued.task(None, Vec::new()),
+            cancel: cancel.clone(),
+        });
+        worker.agents.queued.push_back(queued);
+        Some((worker, cancel))
+    }
+
+    pub fn finish_agent(&mut self, id: &str, end: Option<Notification>) {
+        if self.agents.stop(id).is_some() {
+            if let Some(end) = end {
+                self.taken.push_back(end);
+            }
+        }
+    }
+
+    pub fn run_agent(
+        &mut self,
+        cancel: &Cancel,
+        send: &mut impl FnMut(
+            Request,
+            Option<&AgentTurn>,
+            &super::super::retry::Interrupt,
+        ) -> Result<Reply, TurnError>,
+        record: &mut super::RecordMessage<'_>,
+        ask: &mut Ask<'_>,
+        before: &mut super::BeforeTool<'_>,
+    ) -> Option<Notification> {
+        run_launched(
+            self,
+            &mut |request| match request {
+                TurnRequest::Isolated(request, agent, _) => send(request, agent, &cancel.interrupt),
+                _ => unreachable!("isolated agent"),
+            },
+            cancel,
+            &mut Vec::new(),
+            before,
+            &mut |_, _| {},
+            ask,
+            record,
+        );
+        self.taken.pop_front()
+    }
 }
 
 /// A sub-agent ready to run: its turn with its ID, when its call started it, its type, its
@@ -101,6 +204,7 @@ struct Child {
     turn: AgentTurn,
     started: Instant,
     kind: String,
+    built_in: bool,
     prompt: String,
     context: Arc<Context>,
     judgement: SharedJudgement,
@@ -122,6 +226,7 @@ pub(super) struct Queued {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launched {
     pub kind: String,
+    pub built_in: bool,
     pub prompt: String,
     pub end: Option<Result<Final, String>>,
 }
@@ -158,6 +263,7 @@ impl Queued {
             running,
             launched: Some(Launched {
                 kind: self.child.kind.clone(),
+                built_in: self.child.built_in,
                 prompt: self.child.prompt.clone(),
                 end,
             }),
@@ -198,7 +304,7 @@ impl<E: Effects> Actions<E> {
             file_agents: agents,
             max_turns,
             stats: Stats::default(),
-            queued: VecDeque::new(),
+            ..Runner::default()
         };
     }
 }
@@ -491,6 +597,7 @@ fn prepare<E: Effects>(actions: &mut Actions<E>, call: &ToolUse) -> Result<Child
         turn,
         started,
         kind: name.to_owned(),
+        built_in: file.is_none(),
         prompt: prompt.to_owned(),
         context: Arc::new(context),
         judgement: Arc::new(Mutex::new(child)),
@@ -527,11 +634,13 @@ fn drive<E: Effects>(
     denials: &mut Vec<ToolUse>,
     before: &mut super::BeforeTool<'_>,
     ask: &mut Ask<'_>,
+    record: &mut super::RecordMessage<'_>,
 ) -> Result<Ended, TurnError> {
     let (limit, shell) = (child.limit, child.shell);
     let interactive = actions.judged().interactive;
+    let swap = interactive && actions.agents.live.is_none();
     let parent = actions.judgement();
-    if interactive {
+    if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
     } else {
         actions.judgement = child.judgement.clone();
@@ -604,10 +713,10 @@ fn drive<E: Effects>(
             }
         },
         cancel,
-        &mut |_, _| Ok(()),
+        record,
         before,
     );
-    if interactive {
+    if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
     }
     actions.judgement = parent;
@@ -702,13 +811,25 @@ pub(super) fn run_with_questions<E: Effects>(
         Ok(child) => child,
         Err(text) => return refused(text),
     };
-    if !matches!(call.input.get("run_in_background"), Some(value) if value == false) {
+    if actions.judged().background_agents
+        || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
+    {
         return match launch(actions, call, child) {
             Ok(text) => Ok((ToolResult::ran(&call.id, text, None), ran)),
             Err(text) => refused(text),
         };
     }
-    let result = match drive(actions, &child, false, send, cancel, denials, before, ask)? {
+    let result = match drive(
+        actions,
+        &child,
+        false,
+        send,
+        cancel,
+        denials,
+        before,
+        ask,
+        &mut |_, _| Ok(()),
+    )? {
         Ended::Stopped => {
             return Ok((
                 ToolResult::not_run(&call.id, super::REJECTED),
@@ -735,6 +856,7 @@ pub(super) fn run_with_questions<E: Effects>(
 /// and its notification queued for the wait after the Turn ([`Actions::notification`]), where it
 /// is the prompt of a Turn of its own. A sub-agent that an interrupt or a refused call stopped
 /// is dropped without a notification, and so are those behind it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run_launched<E: Effects>(
     actions: &mut Actions<E>,
     send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
@@ -743,10 +865,13 @@ pub(super) fn run_launched<E: Effects>(
     before: &mut super::BeforeTool<'_>,
     observe: &mut dyn FnMut(Step<'_>, Meta),
     ask: &mut Ask<'_>,
+    record: &mut super::RecordMessage<'_>,
 ) {
     while let Some(queued) = actions.agents.queued.pop_front() {
         let child = &queued.child;
-        let end = match drive(actions, child, true, send, cancel, denials, before, ask) {
+        let end = match drive(
+            actions, child, true, send, cancel, denials, before, ask, record,
+        ) {
             Ok(Ended::Completed(text, tokens, calls)) => Ok(Final {
                 text,
                 tokens,
