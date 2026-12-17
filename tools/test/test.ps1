@@ -15,8 +15,8 @@
   passed to `cargo test`; with none, the default lane runs.
 
 .EXAMPLE
-  ./scripts/test.ps1
-  ./scripts/test.ps1 --test print_interrupt -- --test-threads=1
+  ./tools/test/test.ps1
+  ./tools/test/test.ps1 --test print_interrupt -- --test-threads=1
 #>
 # Arguments are parsed by hand: a leading non-dash argument is the test root
 # override, everything else goes to `cargo test`. (A param block would bind
@@ -28,7 +28,7 @@ if ($Passthrough.Count -gt 0 -and -not ([string]$Passthrough[0]).StartsWith('-')
     $Passthrough = if ($Passthrough.Count -gt 1) { $Passthrough[1..($Passthrough.Count - 1)] } else { @() }
 }
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot -Parent
+$root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1

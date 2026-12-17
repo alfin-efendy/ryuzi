@@ -34,7 +34,7 @@ export RYUZI_TEST_ROOT="${RYUZI_TEST_ROOT:-/tmp/ryuzi-test-root}"
 export TEMP="${TEMP:-$RYUZI_TEST_ROOT/tmp}"
 export TMP="${TMP:-$TEMP}"
 mkdir -p "$TEMP"
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 if [ "$#" -gt 0 ]; then
   exec cargo test --locked "$@"
 else

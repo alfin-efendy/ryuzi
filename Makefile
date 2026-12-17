@@ -3,7 +3,7 @@
 # On Windows the build targets enter a Visual Studio developer shell first:
 # bindgen (btls-sys through wreq) needs its MSVC headers and a fresh BoringSSL
 # configure needs the checked-in CMake toolchain (CONTRIBUTING.md). Tests go
-# through scripts/test.ps1 and scripts/test.sh, which set up the rest of the
+# through tools/test/test.ps1 and tools/test/test.sh, which set up the rest of the
 # environment and a test root outside the home directory.
 
 .DEFAULT_GOAL := help
@@ -16,10 +16,10 @@ VSWHERE = $(shell pwsh -NoProfile -Command "& (Join-Path $${env:ProgramFiles(x86
 VSDEVCMD = $(VSWHERE)\Common7\Tools\VsDevCmd.bat
 # cargo in the developer shell, with the CMake toolchain file set.
 CARGO = call "$(VSDEVCMD)" -arch=amd64 -host_arch=amd64 >nul && set "CMAKE_TOOLCHAIN_FILE=$(CURDIR)/tools/cmake/no-asm-toolchain.cmake" && cargo
-TEST = pwsh -NoProfile -File scripts/test.ps1
+TEST = pwsh -NoProfile -File tools/test/test.ps1
 else
 CARGO := cargo
-TEST := bash scripts/test.sh
+TEST := bash tools/test/test.sh
 endif
 
 # End-to-end tests are integration tests named tests/e2e_*.rs. None exist yet;
