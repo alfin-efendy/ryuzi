@@ -11,7 +11,7 @@ The ticket cells stay `—` until ticket 31 of the docs-restructure-parity-audit
 | R3 | delivered | `tests/context.rs::imports_and_rules_follow_the_comparators_rules; tests/context.rs::import_paths_code_and_cycles_follow_the_comparator` | — |
 | R4 | partial | `tests/terminal_context.rs::the_imports_dialog_asks_once_and_keeps_the_answer; tests/terminal_context.rs::the_imports_dialog_lists_many_imports_and_a_rules_files; tests/terminal_context.rs::the_imports_dialog_is_not_shown_without_a_project_import_to_approve` gap: what the dialog shows in place of the reference's security link is an open owner question, and the cases of `fixtures/context/external-imports-dialog-more-120x40.json` (a tool server notice first, a symbolic link target, a failed save and the prompt again at the next start) are compared by no test | — |
 | R5 | partial | `tests/context.rs::a_read_attaches_a_child_folders_agents_md_and_a_matching_scoped_rule; tests/terminal_context.rs::the_shell_sends_the_context_and_draws_a_loaded_row_after_a_read` gap: the `Edit` and `Write` triggers, the absence after `Grep` and `Glob` and the single copy after a repeated read (`fixtures/context/child-instructions-after-tools-print.json`), and the session-naming request without instruction text (`fixtures/context/instruction-title-order-120x40.json`) are compared by no test | — |
-| R6 | delivered | `tests/context.rs::instruction_files_follow_the_comparators_layouts` | — |
+| R6 | delivered | `tests/context.rs::instruction_files_follow_the_comparators_layouts; tests/context.rs::ancestor_local_and_user_sources_load_in_the_comparators_order` | — |
 | R7 | partial | `tests/context.rs::the_environment_names_the_repository_and_added_directories` gap: Ryuzi parses `--instruction-dirs` and loads nothing from it | — |
 | R8 | unmeasured | gap: nothing records `claudeMdExcludes`; Ryuzi lists the key in its key order only | — |
 | R9 | unmeasured | gap: nothing records the managed `claudeMd` value; Ryuzi reads no managed settings file | — |
@@ -27,7 +27,7 @@ The ticket cells stay `—` until ticket 31 of the docs-restructure-parity-audit
 | R19 | unmeasured | gap: nothing records `includeGitInstructions` or its switch; Ryuzi reads neither | — |
 | R20 | delivered | `tests/context.rs::the_environment_names_the_repository_and_added_directories; tests/context.rs::the_environment_names_the_working_directories_the_settings_and_add_dir_add; tests/terminal_context.rs::the_shell_environment_names_the_settings_and_accepted_add_dir_folders` | — |
 | R21 | delivered | `tests/context.rs::the_environment_names_the_repository_and_added_directories; tests/context.rs::a_mention_comes_before_the_instruction_and_git_reminders` | — |
-| R22 | measured | `fixtures/sessions/print-resume.json` gap: Ryuzi sends no environment update when a Session reopens in another working directory (ADR 0048) | — |
+| R22 | measured | `fixtures/sessions/print-reopen-environment-update.json` gap: Ryuzi sends no environment update when a Session reopens in another working directory (ADR 0048) | — |
 | R23 | delivered | `tests/context.rs::the_prompt_source_does_not_move_the_reminders; tests/context.rs::the_attribution_reminder_goes_only_with_the_bash_tool` | — |
 | R24 | delivered | `tests/context.rs::a_mentioned_file_is_attached_as_a_read; tests/context.rs::print_mode_mentions_attach_what_the_comparator_attaches; tests/terminal_discovery.rs::a_submitted_mention_attaches_the_file_outside_and_inside_git; tests/terminal_discovery.rs::a_submitted_mention_of_a_binary_large_empty_or_missing_file` | — |
 | R25 | partial | `tests/context.rs::stream_json_records_attach_their_mentions; tests/terminal_discovery.rs::a_submitted_mention_of_a_folder_a_line_range_a_spaced_path_and_an_outside_file` gap: the byte and token limits, the range forms and the replay after `-c` of `fixtures/context/file-mentions-more-print.json` are compared by no test that names the fixture | — |
@@ -42,11 +42,11 @@ The ticket cells stay `—` until ticket 31 of the docs-restructure-parity-audit
 | R34 | delivered | `tests/terminal_compaction.rs::context_counts_only_loaded_files_without_entering_a_turn; tests/terminal_compaction.rs::context_preserves_conversation_roles_without_local_commands` | — |
 | R35 | delivered | `tests/terminal_compaction.rs::compact_changes_future_requests_and_survives_a_restart; tests/terminal_compaction.rs::an_incomplete_summary_leaves_the_original_history_intact` | — |
 | R36 | partial | `tests/terminal_compaction.rs::empty_compaction_is_local_and_does_not_create_a_summary; tests/terminal_compaction.rs::an_incomplete_summary_leaves_the_original_history_intact` gap: the reference's messages for too little conversation and for a failed summary are not recorded, and Ryuzi reads no compaction switch | — |
-| R37 | unmeasured | gap: nothing records automatic compaction; Ryuzi has none (ADR 0055) | — |
+| R37 | unmeasured | gap: nothing records automatic compaction; Ryuzi has none | — |
 | R38 | unmeasured | gap: nothing records `/autocompact` or `--autocompact`; Ryuzi lists the command and shows the option in help only | — |
 | R39 | unmeasured | gap: nothing records idle compaction; Ryuzi has none | — |
 | R40 | unmeasured | gap: nothing records the background summary; Ryuzi has none | — |
 | R42 | measured | `fixtures/context/workspace-isolation-print.json; fixtures/context/system-prompt-options-print.json` gap: the fixtures record only where the auto-memory folder is made; Ryuzi has no auto memory (ADR 0055) | — |
-| R43 | unmeasured | gap: nothing records `/pause-memory`; Ryuzi does not list it | — |
 | R44 | unmeasured | gap: nothing records memory consolidation; Ryuzi has none | — |
 | R46 | unmeasured | gap: nothing records `/init`; Ryuzi lists it, and its run does nothing | — |
+| R48 | partial | `src/application/tools.rs::choice_two_for_a_path_outside_grants_its_folder; src/application/tools.rs::granting_the_primary_folder_announces_it_once` gap: the cache marker on the update and its plain-string form in later requests (`fixtures/authorization/grant-update-request-120x40.json`) are compared by no test of the request on the wire | — |
