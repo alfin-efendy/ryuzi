@@ -31,7 +31,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `env` | setting-key | chunk-w5hzhzjk.js: ",env:()=>fe(()=>byl()).describe("Environment variables to set for Claude Code" | R4 |
 | `forceRemoteSettingsRefresh` | setting-key | chunk-w5hzhzjk.js: ",forceRemoteSettingsRefresh:()=>M().optional().describe("When set in managed settings," | R31 |
 | `managedSourcesBehavior` | setting-key | chunk-w5hzhzjk.js: ",managedSourcesBehavior:()=>B(["first-wins","merge"]).optional().describe('Controls how" | R28 |
-| `parentSettingsBehavior` | setting-key | chunk-w5hzhzjk.js: ",parentSettingsBehavior:()=>B(["first-wins","merge"]).optional().describe('Controls" | R28 |
+| `parentSettingsBehavior` | setting-key | chunk-w5hzhzjk.js: ",parentSettingsBehavior:()=>B(["first-wins","merge"]).optional().describe(" | R28 |
 | `permissions` | setting-key | chunk-w5hzhzjk.js: ",permissions:()=>fe(()=>Fi(e)).describe("Tool usage permissions" | R15 |
 | `permissions.additionalDirectories` | setting-key | chunk-w5hzhzjk.js: ",additionalDirectories:P(n()).optional().describe("Additional directories to include in" | R42 |
 | `permissions.allow` | setting-key | chunk-w5hzhzjk.js: "{allow:P(xi()).optional().describe("List of permission rules for allowed" | R15 |
@@ -44,7 +44,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `permissions.workingDirectoriesAsGiven` | setting-key | chunk-w5hzhzjk.js: ",workingDirectoriesAsGiven:P(n().catch("")).optional().catch(void 0).describe("For the" | R46 |
 | `permissions.workingDirectoriesExclude` | setting-key | chunk-w5hzhzjk.js: ",workingDirectoriesExclude:P(n().catch("")).optional().catch(void 0).describe('For the" | R46 |
 | `policyHelper` | setting-key | chunk-w5hzhzjk.js: ",policyHelper:()=>a(pn().optional(),(l)=>l&&typeof" | R29 |
-| `policyHelpers` | setting-key | chunk-w5hzhzjk.js: ",policyHelpers:()=>a(Rp().optional()).describe('@internal Per-OS variant of policyHelper," | R29 |
+| `policyHelpers` | setting-key | chunk-w5hzhzjk.js: ",policyHelpers:()=>a(Rp().optional()).describe(" | R29 |
 | `strictPluginOnlyCustomization` | setting-key | chunk-w5hzhzjk.js: ",strictPluginOnlyCustomization:()=>Zi().optional().catch(void 0).describe('When set in" | R30 |
 | `wslInheritsWindowsSettings` | setting-key | chunk-w5hzhzjk.js: ",wslInheritsWindowsSettings:()=>M().optional().describe("When set to true in either" | R32 |
 | `CLAUDE_CODE_CONFIG_LOCK_WAIT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CONFIG_LOCK_WAIT_MS:()=>Up" | R35 |
@@ -62,22 +62,22 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Adding a new directory:` | other | chunk-wzsfm6gq.js: "r?"Adding a new directory:":"Moving to a" | R43 |
 | `Claude Code didn't start because this folder isn't trusted.` | other | chunk-8znqvxxq.js: "Claude Code didn't start because this folder isn't trusted." | R33 |
 | `Claude requested permissions to use` | other | chunk-jr8btpsj.js: "Claude requested permissions to use" | R15 |
-| `Couldn't save this change to` | other | chunk-jr8btpsj.js: "'Couldn't save this change to ${A.join(" and ")}, so it may stop" | R25 |
+| `Couldn't save this change to` | other | chunk-jr8btpsj.js: "Couldn't save this change to ${A.join(" and ")}, so it may stop" | R25 |
 | `Exit and fix manually` | other | chunk-pvzsm34x.js: "{label:"Exit and fix manually",value:"exit"},{label:"Continue without these" | R12 |
 | `hasTrustDialogAccepted` | other | chunk-48dbct1s.js: "disabledMcpjsonServers:[],hasTrustDialogAccepted:!1,hasClaudeMdExternalIncludesApproved:!1" | R33 |
 | `Invalid or malformed JSON` | other | chunk-2bzq81y4.js: "l="Invalid or malformed JSON";else l='Expected ${s.expected}," | R11 |
 | `localSettingsSeenGitTracked` | other | chunk-hsgr4623.js: "return _e().projects?.[zGe()]?.localSettingsSeenGitTracked===!0}function W(e){let" | R39 |
 | `managed-settings.d` | other | chunk-008htpm2.js: "let r=d(n,"managed-settings.d"),a=await w(r,{withFileTypes:!0}).catch(e);if(typeof" | R27 |
 | `managed-settings.json` | other | chunk-2bzq81y4.js: "hklm:"the HKLM policy key",file:"managed-settings.json"};function Qt(e,n,o){let" | R27 |
-| `never matches` | other | chunk-cw4tx8gp.js: "rule ${xn(u.ruleValue)} never matches${f===io?"":'" | R20 |
+| `never matches` | other | chunk-cw4tx8gp.js: "rule ${xn(u.ruleValue)} never matches${f===io?"":" | R20 |
 | `Settings Error` | other | chunk-pvzsm34x.js: "const k=t?"Settings Error":"Settings Warning",S=t?d:n;let" | R12 |
-| `Started without --add-dir` | other | chunk-95501bc6.js: "hint:"use /add-dir to add a directory",children:'Started without --add-dir" | R42 |
+| `Started without --add-dir` | other | chunk-95501bc6.js: "Started without --add-dir ${P0(Zdt()??"")}" | R42 |
 | `the HKLM policy key` | other | chunk-2bzq81y4.js: "plist:"the managed preferences plist",hklm:"the HKLM policy" | R27 |
 | `These settings did not load, so nothing in them is in effect` | other | chunk-jweyq8hm.js: "These settings did not load, so nothing in them is in effect," | R10 |
 | `This is your home folder, so Yes lasts for this session only.` | other | chunk-8znqvxxq.js: "This is your home folder, so Yes lasts for this session only.";let" | R34 |
 | `this workspace has not been trusted` | other | chunk-hsgr4623.js: "this workspace has not been trusted. Run Claude Code interactively here once" | R36 |
 | `to let it run without asking` | other | chunk-zd8df33b.js: "to .claude/settings.local.json to let it run without" | R21 |
-| `Tool names must start with uppercase` | other | chunk-w5hzhzjk.js: "error:"Tool names must start with uppercase",suggestion:'Use" | R20 |
+| `Tool names must start with uppercase` | other | chunk-w5hzhzjk.js: "error:"Tool names must start with uppercase",suggestion:" | R20 |
 | `Where should this rule be saved?` | other | chunk-tghfrfc6.js: ""Where should this rule be saved?":"Where should these" | R24 |
 | `Yes, I trust this folder and its repository` | other | chunk-8znqvxxq.js: "ge="Yes, I trust this folder and its repository";function" | R34 |
 
