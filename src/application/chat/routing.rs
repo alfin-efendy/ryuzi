@@ -61,6 +61,10 @@ impl Destination {
 /// the Session's recipient because the Combo's order for the Turn starts there.
 const FIRST_IN_ORDER: &str = "First in the Combo's order for this Turn.";
 
+/// The reason of the change-over's line when a second call of a Turn's first request, after a
+/// failed one, sends the request again to the account it ended on, another than the recipient's.
+const TRIED_AGAIN: &str = "The Turn's request is tried again.";
+
 /// `message` masked with `mask`, its control characters replaced by spaces, cut at 512
 /// characters.
 fn reason(message: &str, mask: &CredentialMask) -> String {
@@ -80,6 +84,9 @@ pub(super) struct ComboRun {
     pending: Option<Attempts>,
     approved: Option<Attempts>,
     last: Arc<AtomicUsize>,
+    /// [`ComboRun::attempts`] saw the Session empty: the Session began under this run. A new
+    /// run, as `reset_combo` makes for another Session, has not.
+    began_empty: bool,
     /// A clone of the Chat's `credential_mask`, in which `select_combo` registered the keys of
     /// all the targets; it also holds the Session's.
     mask: CredentialMask,
@@ -92,13 +99,17 @@ pub(super) struct Attempts {
     /// The Turn's attempt order. The slots before `current` were attempted in this Turn.
     routes: Vec<(usize, Destination)>,
     /// How many routes the Turn's first request may use: all in an empty Session or with
-    /// [`ComboRun::change_over_consented`], otherwise those of the first route's account.
+    /// `consented`, otherwise those of the first route's account.
     first_routes: usize,
     /// [`ComboRun::change_over_consented`] for this Turn.
     change_over: bool,
-    /// In a Session with history and with [`ComboRun::change_over_consented`], the account of
-    /// the Session's recipient, empty when none is recorded: a first request of this Turn that
-    /// goes to another account is a change-over. `None` otherwise.
+    /// The Turn's first request goes under the standing consent: a Session with history that
+    /// began under this run or whose recipient this run recorded, and
+    /// [`ComboRun::change_over_consented`].
+    consented: bool,
+    /// With `consented`, the account of the Session's recipient when this run recorded one: a
+    /// first request of this Turn that goes to another account is a change-over. `None`
+    /// otherwise.
     recipient: Option<String>,
     /// The mask both notice lines take their reason through: [`ComboRun::mask`].
     mask: CredentialMask,
@@ -272,6 +283,7 @@ impl ComboRun {
             pending: None,
             approved: None,
             last: Arc::new(AtomicUsize::new(usize::MAX)),
+            began_empty: false,
             mask,
         }
     }
@@ -313,6 +325,9 @@ impl ComboRun {
         if let Some(plan) = self.approved.take() {
             return Ok(plan);
         }
+        if empty {
+            self.began_empty = true;
+        }
         let limits = store.combo_limits();
         let runtime = self.runtime.lock().unwrap();
         let now = SystemTime::now();
@@ -349,8 +364,11 @@ impl ComboRun {
         );
         let first = *selection.order.first().ok_or(Denied::NoModel)?;
         let previous = self.last.load(Ordering::Acquire);
-        // The standing consent covers the first request of a Turn in a Session with history.
-        let consented = !empty && self.change_over_consented();
+        // The standing consent covers the first request of a Turn in a Session with history only
+        // when the Session began under this run or its recipient is a target this run recorded.
+        let recipient = self.destinations.get(previous).map(|d| d.account.clone());
+        let consented =
+            !empty && self.change_over_consented() && (self.began_empty || recipient.is_some());
         let mut next = runtime.state.clone();
         next.record_dispatch(&selection, first);
         let plan = Attempts {
@@ -366,12 +384,8 @@ impl ComboRun {
                 .take_while(|&&i| empty || consented || self.same_account(first, i))
                 .count(),
             change_over: self.change_over_consented(),
-            recipient: consented.then(|| {
-                self.destinations
-                    .get(previous)
-                    .map(|d| d.account.clone())
-                    .unwrap_or_default()
-            }),
+            consented,
+            recipient: recipient.filter(|_| consented),
             mask: self.mask.clone(),
             current: AtomicUsize::new(0),
             answered: AtomicBool::new(false),
@@ -397,11 +411,13 @@ impl ComboRun {
 
     /// The consent a change-over needs. After a tool round, a request that fails before any
     /// content may move the Turn to the next target of this Combo, and the first request of a
-    /// Turn in a Session with history may go to any of its targets and move on through the
-    /// Turn's attempt order; each such target then receives the conversation so far without a
-    /// question, in the shell and in print mode, only when the Combo the Session runs on carries
-    /// its own `continueTurn` setting: the user's standing consent for its own targets. Nothing
-    /// else gives it; without it the first request of a Turn keeps the check above.
+    /// Turn in a Session with history that began under this run, or whose recipient this run
+    /// recorded, may go to any of its targets and move on through the Turn's attempt order; each
+    /// such target then receives the conversation so far without a question, in the shell and in
+    /// print mode, only when the Combo the Session runs on carries its own `continueTurn`
+    /// setting: the user's standing consent for its own targets. Nothing else gives it; without
+    /// it, and in another Session until this run recorded its recipient, the first request of a
+    /// Turn keeps the check above.
     fn change_over_consented(&self) -> bool {
         self.combo.continue_turn
     }
@@ -466,12 +482,20 @@ impl Attempts {
         let current = self.current.load(Ordering::Acquire);
         let mut slot = current.saturating_sub(1);
         // A first request that starts on another account than the Session's recipient is a
-        // change-over too, and shows its line.
+        // change-over too, and shows its line; so does a second call after a failed one that
+        // ended on such an account, before it sends there again.
         let mut starting = self
             .routes
-            .first()
-            .filter(|(_, d)| current == 0 && self.changes_over(d))
-            .map(|(_, d)| d.continuing_notice(FIRST_IN_ORDER, &self.mask));
+            .get(slot)
+            .filter(|(_, d)| !answered && self.changes_over(d))
+            .map(|(_, d)| {
+                let why = if current == 0 {
+                    FIRST_IN_ORDER
+                } else {
+                    TRIED_AGAIN
+                };
+                d.continuing_notice(why, &self.mask)
+            });
         while let Some((index, d)) = self.routes.get(slot) {
             if interrupt.is_set() {
                 return Err(TurnError::Interrupted);
@@ -555,11 +579,12 @@ impl Attempts {
                 self.last.store(*index, Ordering::Release);
             } else if !answered {
                 // A failed first request records the target it ended on, as before, without the
-                // standing consent: that target is one the first request may use. With it, as a
-                // failed tool follow-up, it records nothing, so that a change-over's target that
-                // did not answer is no recipient.
+                // standing consent, so in an empty Session with the setting or without: that
+                // target is one the first request may use. With it, as a failed tool follow-up,
+                // it records nothing, so that a change-over's target that did not answer is no
+                // recipient.
                 self.current.store(slot + 1, Ordering::Release);
-                if self.recipient.is_none() {
+                if !self.consented {
                     self.last.store(*index, Ordering::Release);
                 }
             }

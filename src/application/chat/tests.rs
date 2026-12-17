@@ -2892,7 +2892,7 @@ fn a_failed_first_request_records_its_target_with_the_setting_and_without() {
             TurnError::Unreachable(Connection::Refused),
         );
         let mut chat = carrying(
-            &[first, second],
+            &[first.clone(), second.clone()],
             Box::new(Memory::default()),
             &targets,
             carry,
@@ -2900,9 +2900,10 @@ fn a_failed_first_request_records_its_target_with_the_setting_and_without() {
         let outgoing = chat.submit("prompt").unwrap();
         assert!(outgoing.run(&mut |_| {}, &Interrupt::default()).is_err());
         chat.retain_failed_turn(Vec::new());
-        // The recipient is the target the failed first request of the empty Session ended on, as
-        // before, with the setting and without it.
-        assert_eq!(chat.combo_model().unwrap().provider, "anthropic");
+        // The Combo's recorded recipient, which the next Turn's check reads, is the target the
+        // failed first request of the empty Session ended on, Provider and Model, as before,
+        // with the setting and without it (unchanged by ruling).
+        assert_eq!(chat.combo_model(), Some(model("anthropic", "two")));
         if !carry {
             assert_eq!(
                 chat.submit("again").unwrap_err(),
@@ -2913,14 +2914,18 @@ fn a_failed_first_request_records_its_target_with_the_setting_and_without() {
             );
             continue;
         }
-        // With the setting the next Turn goes back to the first target without a question.
+        // With the setting the next Turn goes back to the first target without a question. Its
+        // line shows that the recipient is the second target: with none recorded, the Session,
+        // which began under this run, would take the consent with no line.
         let outgoing = chat.submit("again").unwrap();
         let (result, notices) = tool_round(&outgoing, outgoing.messages(), &Interrupt::default());
-        result.unwrap();
+        assert_eq!(result.unwrap().model, "one");
         assert_eq!(
             notices,
             ["Continuing on OpenAI account a: First in the Combo's order for this Turn."]
         );
+        assert_eq!(first.keys(), ["a", "a"]);
+        assert_eq!(second.keys(), ["b"]);
     }
 }
 
@@ -2937,7 +2942,14 @@ fn a_second_call_after_a_failed_first_request_stays_with_the_first_routes() {
             inner: Recording::new("openai", "OpenAI", &["one"], Some("one")).shared(),
             failing: vec![(2, overloaded.clone()), (3, overloaded.clone())],
         });
-        let second = Recording::new("anthropic", "Anthropic", &["two"], Some("two")).shared();
+        let second = answering(
+            "anthropic",
+            "Anthropic",
+            "two",
+            vec![],
+            vec![],
+            overloaded.clone(),
+        );
         let mut chat = Chat::new(
             vec![first.clone() as Arc<dyn Provider>, second.clone()],
             Box::new(Memory::default()),
@@ -2952,13 +2964,44 @@ fn a_second_call_after_a_failed_first_request_stays_with_the_first_routes() {
         let outgoing = chat.submit("second").unwrap();
         if carry {
             // With the setting the first request's routes are the whole attempt order: the
-            // overload moves the Turn on to the second target, with the change-over's line.
-            let (result, notices) =
-                tool_round(&outgoing, outgoing.messages(), &Interrupt::default());
-            assert_eq!(result.unwrap().model, "two");
-            assert_eq!(notices, ["Continuing on Anthropic account b: Overloaded."]);
+            // overload moves the Turn on to the second target, with the change-over's line, which
+            // is overloaded too. The second call stays with it and shows its line again, with its
+            // own reason, before it sends there; each line is paired with the number of requests
+            // the second target had received when it was shown.
+            let mut lines = Vec::new();
+            for _ in 0..2 {
+                let result = outgoing.continue_with(
+                    outgoing.messages(),
+                    &mut |part| {
+                        if let Delta::AccountRefused(line) = part {
+                            lines.push((line, second.keys().len()));
+                        }
+                    },
+                    &mut |_| {},
+                    &Interrupt::default(),
+                );
+                if lines.len() == 1 {
+                    assert!(matches!(result, Err(TurnError::Overloaded(_))));
+                } else {
+                    assert_eq!(result.unwrap().model, "two");
+                }
+            }
+            assert_eq!(
+                lines,
+                [
+                    (
+                        "Continuing on Anthropic account b: Overloaded.".to_owned(),
+                        0
+                    ),
+                    (
+                        "Continuing on Anthropic account b: The Turn's request is tried again."
+                            .to_owned(),
+                        1
+                    ),
+                ]
+            );
             assert_eq!(first.inner.keys(), ["a", "a"]);
-            assert_eq!(second.keys(), ["b"]);
+            assert_eq!(second.keys(), ["b", "b"]);
             continue;
         }
         for _ in 0..2 {
@@ -3332,6 +3375,182 @@ fn continue_turn_ends_a_first_request_after_content_an_interrupt_or_other_failur
         chat.retain_failed_turn(Vec::new());
         assert_eq!(chat.combo_model().unwrap().provider, "openai");
     }
+}
+
+#[test]
+fn continue_turn_moves_a_first_request_on_after_a_refused_account_with_the_next_targets_line() {
+    let targets = [
+        ("openai", "a", "one"),
+        ("anthropic", "b", "two"),
+        ("antigravity", "c", "three"),
+    ];
+    let first = Recording::new("openai", "OpenAI", &["one"], Some("one")).shared();
+    let second = answering("anthropic", "Anthropic", "two", vec![], vec![], refused());
+    let third = Recording::new("antigravity", "Antigravity", &["three"], Some("three")).shared();
+    let mut chat = round_robin(
+        &[first.clone(), second.clone(), third.clone()],
+        &targets,
+        true,
+    );
+    exchange(&mut chat, "first").unwrap();
+    // Turn 2 starts on the second target, whose account is refused: the next target's line.
+    let outgoing = chat.submit("second").unwrap();
+    let (result, notices) = tool_round(&outgoing, outgoing.messages(), &Interrupt::default());
+    assert_eq!(result.unwrap().model, "three");
+    assert_eq!(
+        notices,
+        [
+            FIRST_ON_B,
+            "Continuing on Antigravity account c: Sign-in revoked. Ask the owner."
+        ]
+    );
+    assert_eq!(first.keys(), ["a"]);
+    assert_eq!(second.keys(), ["b"]);
+    assert_eq!(third.keys(), ["c"]);
+}
+
+#[test]
+fn a_first_request_that_returns_to_the_recipient_shows_no_line_for_it() {
+    let targets = [("openai", "a", "one"), ("anthropic", "b", "two")];
+    let first = Recording::new("openai", "OpenAI", &["one"], Some("one")).shared();
+    let second = answering(
+        "anthropic",
+        "Anthropic",
+        "two",
+        vec![],
+        vec![],
+        answer_of(500, false, "Server error."),
+    );
+    let mut chat = round_robin(&[first.clone(), second.clone()], &targets, true);
+    exchange(&mut chat, "first").unwrap();
+    // Turn 2 starts on the second target, which fails; the Turn moves on to the first, the
+    // Session's recipient, which receives the history without a line.
+    let outgoing = chat.submit("second").unwrap();
+    let (result, notices) = tool_round(&outgoing, outgoing.messages(), &Interrupt::default());
+    assert_eq!(result.unwrap().model, "one");
+    assert_eq!(notices, [FIRST_ON_B]);
+    assert_eq!(first.keys(), ["a", "a"]);
+    assert_eq!(second.keys(), ["b"]);
+}
+
+#[test]
+fn after_reset_combo_a_restored_session_asks_until_this_run_recorded_its_recipient() {
+    let targets = [("openai", "a", "one"), ("anthropic", "b", "two")];
+    for carry in [false, true] {
+        let first = Recording::new("openai", "OpenAI", &["one"], Some("one")).shared();
+        let second = Recording::new("anthropic", "Anthropic", &["two"], Some("two")).shared();
+        let mut chat = round_robin(&[first.clone(), second.clone()], &targets, carry);
+        // A Session that began under the Combo, then another one opened while the Combo stays
+        // selected: a new run, which records no recipient for the restored history.
+        exchange(&mut chat, "first").unwrap();
+        chat.restore_history(vec![user("earlier"), assistant("Earlier.")], false);
+        chat.reset_combo();
+        assert_eq!(chat.combo_model(), None);
+        // The first request asks, with the setting as without it, and the accepted plan keeps
+        // the routes of the first account.
+        assert_eq!(
+            chat.submit("next").unwrap_err(),
+            Denied::OtherProvider {
+                recipient: "openai".into(),
+                active: String::new(),
+            }
+        );
+        assert_eq!(chat.pending_combo().unwrap(), "openai::one (a)");
+        assert_eq!(first.keys(), ["a"]);
+        chat.answer_combo(true);
+        let outgoing = chat.submit("next").unwrap();
+        let (result, notices) = tool_round(&outgoing, outgoing.messages(), &Interrupt::default());
+        chat.finish(&result.unwrap().text);
+        assert!(notices.is_empty());
+        assert_eq!(first.keys(), ["a", "a"]);
+        assert_eq!(chat.combo_model(), Some(model("openai", "one")));
+        // Round robin starts the next Turn on the second target. This run recorded the
+        // Session's recipient: with the setting, no question and the change-over's line.
+        if !carry {
+            assert_eq!(
+                chat.submit("last").unwrap_err(),
+                Denied::OtherProvider {
+                    recipient: "anthropic".into(),
+                    active: "openai".into(),
+                }
+            );
+            assert!(second.keys().is_empty());
+            continue;
+        }
+        let outgoing = chat.submit("last").unwrap();
+        let (result, notices) = tool_round(&outgoing, outgoing.messages(), &Interrupt::default());
+        assert_eq!(result.unwrap().model, "two");
+        assert_eq!(notices, [FIRST_ON_B]);
+        assert_eq!(first.keys(), ["a", "a"]);
+        assert_eq!(second.keys(), ["b"]);
+    }
+}
+
+#[test]
+fn a_session_that_began_under_the_combo_keeps_the_consent_after_a_failed_first_turn() {
+    let targets = [("openai", "a", "one"), ("anthropic", "b", "two")];
+    // Every target fails the empty Session's first Turn: it records the target it ended on
+    // (unchanged by ruling), the second, and the next Turn goes to the first with its line.
+    let first = answering(
+        "openai",
+        "OpenAI",
+        "one",
+        vec![],
+        vec![],
+        answer_of(500, false, "First failed."),
+    );
+    let second = answering(
+        "anthropic",
+        "Anthropic",
+        "two",
+        vec![],
+        vec![],
+        answer_of(500, false, "Second failed."),
+    );
+    let mut chat = carrying(
+        &[first.clone(), second.clone()],
+        Box::new(Memory::default()),
+        &targets,
+        true,
+    );
+    let outgoing = chat.submit("prompt").unwrap();
+    assert!(outgoing.run(&mut |_| {}, &Interrupt::default()).is_err());
+    chat.retain_failed_turn(Vec::new());
+    assert_eq!(first.keys(), ["a"]);
+    assert_eq!(second.keys(), ["b"]);
+    let outgoing = chat.submit("again").unwrap();
+    let (result, notices) = tool_round(&outgoing, outgoing.messages(), &Interrupt::default());
+    assert_eq!(result.unwrap().model, "one");
+    assert_eq!(
+        notices,
+        ["Continuing on OpenAI account a: First in the Combo's order for this Turn."]
+    );
+    // A first Turn interrupted before any target records no recipient: only the Session having
+    // begun under this run gives the consent, so the next Turn's first request asks nothing,
+    // and shows no line, as no recipient is recorded.
+    let first = Recording::new("openai", "OpenAI", &["one"], Some("one")).shared();
+    let second = Recording::new("anthropic", "Anthropic", &["two"], Some("two")).shared();
+    let mut chat = carrying(
+        &[first.clone(), second.clone()],
+        Box::new(Memory::default()),
+        &targets,
+        true,
+    );
+    let outgoing = chat.submit("prompt").unwrap();
+    let stop = Interrupt::default();
+    stop.set();
+    assert!(matches!(
+        outgoing.run(&mut |_| {}, &stop),
+        Err(TurnError::Interrupted)
+    ));
+    chat.retain_failed_turn(Vec::new());
+    assert_eq!(chat.combo_model(), None);
+    let outgoing = chat.submit("again").unwrap();
+    let (result, notices) = tool_round(&outgoing, outgoing.messages(), &Interrupt::default());
+    assert_eq!(result.unwrap().model, "one");
+    assert!(notices.is_empty());
+    assert_eq!(first.keys(), ["a"]);
+    assert!(second.keys().is_empty());
 }
 
 #[test]

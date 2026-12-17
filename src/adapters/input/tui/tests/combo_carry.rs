@@ -1,7 +1,7 @@
 //! A Combo that continues Turns, in the shell: both notice lines are masked with every key the
 //! Session knows, a change-over that failed leaves the recipient with the target that answered,
 //! and a Turn's first request goes to any of the Combo's targets without a question, with the
-//! change-over's line.
+//! change-over's line, in a resumed Session only once the Combo recorded its recipient.
 use super::*;
 
 use crate::application::combo::parse_combos;
@@ -181,6 +181,61 @@ fn after_a_failed_change_over_the_other_target_gets_the_history_at_the_next_turn
         assert_eq!(first.requests().len(), 3);
         assert_eq!(second.requests().len(), 1);
     }
+}
+
+#[test]
+fn a_resumed_session_asks_until_the_combo_recorded_its_recipient() {
+    let scratch = Scratch::new("combo-carry-resume");
+    let mut boot = Boot::default();
+    // The first target answers the earlier Session and the accepted Turn, then is limited.
+    let first = failing(
+        openai_one(),
+        vec![
+            vec![Content::Text("One.".into())],
+            vec![Content::Text("Two.".into())],
+        ],
+        status(429, false, "No quota.", Some("300")),
+    );
+    let second = anthropic_two().replying(&["Done."]).shared();
+    let mut shell = combo_shell(&mut boot, first.clone(), second.clone());
+    shell.prompt("Original.");
+    assert_eq!(first.requests().len(), 1);
+    shell
+        .conversation
+        .resume_session(Policy::default(), read_places(), Default::default());
+    let saved = Reopened {
+        history: vec![user("Chosen.")],
+        ..Default::default()
+    };
+    shell
+        .conversation
+        .open_journal(cleared_journal(&scratch), &saved);
+    // The resumed Session has no recipient the Combo recorded: the question, as without the
+    // setting.
+    shell.enter("Follow up.");
+    shell.wait(|shell| {
+        shell
+            .screen()
+            .iter()
+            .any(|row| row.contains("Send conversation history to openai"))
+    });
+    assert_eq!(first.requests().len(), 1);
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(first.requests().len(), 2);
+    assert_eq!(first.requests()[1].messages[0], user("Chosen."));
+    // The first target answered, so the next Turn moves on from its limit to the second
+    // target without a question and with the change-over's line.
+    shell.prompt("Next.");
+    assert!(!asks_for_anthropic(&shell));
+    assert!(
+        has_notice(&shell, "Continuing on Anthropic account b: No quota."),
+        "{:#?}",
+        shell.transcript
+    );
+    assert_eq!(first.requests().len(), 3);
+    assert_eq!(second.requests().len(), 1);
 }
 
 #[test]
