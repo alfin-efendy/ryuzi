@@ -50,5 +50,5 @@ The ticket cells stay `—` until ticket 25 of the docs-restructure-parity-audit
 | R44 | unmeasured | gap: no fixture records these records, and Ryuzi writes none | — |
 | R45 | measured | `fixtures/cli/parser-short-and-unknown.json` gap: the fixture records the parse of `-d <filter>` only; Ryuzi accepts the debug options and writes no debug log | — |
 | R46 | measured | `fixtures/print/debug-to-stderr.json; fixtures/print/debug-to-stderr-argument.json` gap: Ryuzi writes no debug lines on stderr | — |
-| R47 | unmeasured | gap: no fixture records `/debug`, and Ryuzi lists it without running it | — |
+| R47 | unmeasured | gap: no fixture records what `/debug` does (the discovery fixtures list it only as a bundled skill row with its description elided), and Ryuzi neither lists nor runs it | — |
 | R48 | delivered | `tests/print.rs::print_finishes_the_turn_when_stdout_is_closed` | — |

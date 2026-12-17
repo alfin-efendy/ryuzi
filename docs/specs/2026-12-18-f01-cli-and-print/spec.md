@@ -1,11 +1,11 @@
 ---
 title: "F01 CLI and print: process entry, print mode, input and output formats, stream records and debug output"
 spec_id: f01-cli-and-print
-status: draft
+status: approved
 size: standard
 created: 2026-12-18
-approved: ""
-approved_digest: ""
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:fbc23e748e4ee68e124c11427c1fdd37a9c892e2bce217c0241507e6f4bc3f0c"
 language: id
 published: []
 tickets: ""
@@ -43,9 +43,9 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R1** | `--help` and `-h` at piped EOF print the root help on stdout in the recorded 80-column layout, with empty stderr, exit 0 and no profile or workspace entries. | chunk-ht86dyvc.js: "new wi("-h, --help""; research/register.md, the `--help` row | in; Deviates: ADR 0003 |
 | **R2** | Help on a terminal is laid out for the terminal's width (80, 120 and below 80 columns), sets no mode, title or query, and leaves the console modes as they were. | chunk-ht86dyvc.js: "s.helpWidth??=e.isTTY?e.columns:void 0"; research/register.md, "F01 help on a terminal" | in; Deviates: ADR 0003 |
 | **R3** | `help [command]` prints the help of the named command. | chunk-ht86dyvc.js: "new ekt("help").argument("[command]")" | in |
-| **R4** | `--version`, `-v` and `-V` print one version line; with `--help` in either order the version line wins; an operand after `--version` is accepted, and the recorded operand positions stay non-successful. | chunk-ht86dyvc.js: ".version('${{ISSUES_EXPLAINER:"; research/register.md, the `--version` rows | in |
-| **R5** | `--version --verbose` (and `-v --verbose`, `-V --verbose`) prints the version line, then `Commit: ` and the build's 40-character commit; a build without git metadata prints the version line only. | chunk-ht86dyvc.js: ".version('${{ISSUES_EXPLAINER:"; research/register.md, the `--version --verbose` row | in |
-| **R6** | An unknown option reports `error: unknown option '<option>'` on stderr with the recorded near-miss suggestion over the long option names, exit 1 and empty stdout. | chunk-ht86dyvc.js: "Y('unknown option '${e}'${s}')" | in |
+| **R4** | `--version`, `-v` and `-V` print one version line; with `--help` in either order the version line wins; an operand after `--version` is accepted, and the recorded operand positions stay non-successful. | chunk-ht86dyvc.js: ""-v, --version","Output the version number""; research/register.md, the `--version` rows | in |
+| **R5** | `--version --verbose` (and `-v --verbose`, `-V --verbose`) prints the version line, then `Commit: ` and the build's 40-character commit; a build without git metadata prints the version line only. | chunk-4kzdaxvx.js: "DD_SOURCEMAP_GROUP:"win32"}.GIT_SHA?["; research/register.md, the `--version --verbose` row | in |
+| **R6** | An unknown option reports `error: unknown option '<option>'` on stderr with the recorded near-miss suggestion over the long option names, exit 1 and empty stdout. | chunk-ht86dyvc.js: "unknown option '${e}'${s}" | in |
 | **R7** | An option without its required value, or with a value outside its choices, reports the parser error on stderr, exit 1, and sends no request. | chunk-ht86dyvc.js: "option '${E.flags}' argument missing" | in |
 | **R8** | Combined short flags, attached values and unknown-option shapes (`-pc`, `-cp`, `-pd`, `--verbose=1`, `-vx`, `mcp --verison`) parse as the reference parses them. | chunk-ht86dyvc.js: ".option("-p, --print","Print response and exit (useful for pipes)."; research/register.md, the combined short flags rows | in |
 | **R9** | The parser accepts every option that help omits, reports the missing value of each that takes one, and writes the recorded check messages of the hidden options. | chunk-ht86dyvc.js: "new wi("--sdk-url <url>","Use remote WebSocket endpoint for SDK I/O streaming"; research/register.md, the options hidden from help row | in; Deviates: ADR 0022 |
@@ -113,7 +113,7 @@ The survey of 2026-12-17 traced 95 capabilities over F01 and F15 (notes in the r
 
 - The parser and the root queries are delivered and pinned by `tests/cli_root.rs`, `tests/cli_version.rs` and `tests/terminal_help.rs`. All 76 options hidden from help are listed in the parser with their check messages.
 - Print mode reads the prompt from the argument and stdin, writes text, json and stream-json, and reads stream-json user records (`tests/print.rs`, `tests/stream_json.rs`).
-- Ryuzi writes 11 of the 82 `system` record subtypes (`init`, `api_retry`, `thinking_tokens`, `informational`, `task_started`, `task_updated`, `task_notification`, `background_tasks_changed`, `permission_denied`, and the hook records) and 4 of the 5 result subtypes.
+- Ryuzi writes 12 of the 82 `system` record subtypes (`init`, `api_retry`, `thinking_tokens`, `informational`, `task_started`, `task_updated`, `task_notification`, `background_tasks_changed`, `permission_denied`, and the hook records) and 4 of the 5 result subtypes.
 - Ryuzi refuses `--include-partial-messages` and `--replay-user-messages`, shows `--json-schema` and `--forward-subagent-text` only in help, and writes no debug log. Any accepted option whose effect is not built ends in `ryuzi: unsupported invocation`, exit 1. This is interim behaviour, not a requirement.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
 
@@ -136,7 +136,7 @@ The survey of 2026-12-17 traced 95 capabilities over F01 and F15 (notes in the r
 ### Ownership in this family
 
 - F01's options are the root options whose whole effect is the invocation, its input, its output or its debug output: `--print`, `--output-format`, `--input-format`, `--verbose`, `--json-schema`, `--include-partial-messages`, `--replay-user-messages`, `--include-hook-events`, `--forward-subagent-text`, `--debug`, `--debug-file`, `--debug-to-stderr`, `--help` and `--version`.
-- The options of a subcommand belong to the family of that subcommand. F01 lists none of them.
+- The options of a subcommand belong to the family of that subcommand, written `<subcommand path> <flag>` (product-parity/D45). F01 lists none of them.
 - Every message subtype belongs to F01, because the stream-json record shapes are F01's subject and F01 comes first in family order. The control subtypes belong to F11.
 - The top-level record types other than the control protocol (`stream_event`, `tool_progress`, `rate_limit_event`, `keep_alive`, `prompt_suggestion`, `tool_use_summary`, `auth_status`, `transcript_mirror`, `update_environment_variables`) are `other` items of F01.
 
@@ -169,7 +169,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | # | Decision | Options | Recommended | Decided by |
 |---|---|---|---|---|
 | D1 | Every message subtype is an F01 item, because the stream-json record shapes are F01's subject and F01 is first in family order | F01 owns all; each subtype goes to the family of the behaviour that makes it | F01 owns all | agent's call |
-| D2 | F01 lists root options only; a subcommand's options belong to the subcommand's family | root only; every option by its flag | root only | agent's call |
+| D2 | F01 lists root options only, each by its bare flag; a subcommand's options belong to the subcommand's family, written `<subcommand path> <flag>` (product-parity/D45) | root only; every option by its flag | root only | agent's call |
 | D3 | The 87 message subtypes share 17 rows, grouped by the behaviour that makes them | grouped; one row each | grouped | agent's call |
 | D4 | The hosted and remote records (R39) and `keep_alive` (R42) are `deferred: server and web-app phase` under product-parity/D5 and product-parity/D19 | deferred; in | deferred | agent's call |
 | D5 | The help rows (R1, R2) carry `Deviates: ADR 0003`, so that the identity spans appear on the deviation list | mark them; leave `in` as identity is an intended difference | mark them | agent's call |
@@ -178,7 +178,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D8 | The env-var items of F01 are the names of the two env-var searches that name debug output, the temporary root, partial messages or structured output; the other names are left to the families of their subjects | this filter; every name read one by one | this filter | agent's call |
 | D9 | `--verbose` belongs to F01, because print mode's stream-json needs it and F01 is first in family order | F01; F02 | F01 | agent's call |
 | D10 | `/debug` belongs to F01, because its behaviour is debug output | F01; F03 | F01 | agent's call |
-| D11 | `/version` belongs to F01 and is withdrawn as not applicable, because the reference registers it disabled | withdrawn; in | withdrawn | agent's call |
+| D11 | `/version` belongs to F01 and is withdrawn as not applicable, because the reference registers it disabled (product-parity/D46) | withdrawn; in | withdrawn | agent's call |
 | D12 | The `verbose` setting key belongs to F02, because its description is the tool output shown on the screen; `--verbose` stays in F01 (D9) | F02; F01 | F02 | agent's call |
 
 ## Left to the builder

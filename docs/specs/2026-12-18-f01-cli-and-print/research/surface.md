@@ -17,7 +17,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `--print / -p` | option | chunk-ht86dyvc.js: ".option("-p, --print"" | R12 |
 | `--replay-user-messages` | option | chunk-ht86dyvc.js: ".option("--replay-user-messages"" | R25 |
 | `--verbose` | option | chunk-ht86dyvc.js: ".option("--verbose"" | R20 |
-| `--version / -v / -V` | option | chunk-ht86dyvc.js: ".version('${{ISSUES_EXPLAINER:" | R4 |
+| `--version / -v / -V` | option | chunk-ht86dyvc.js: ""-v, --version","Output the version number"" | R4 |
 | `help` | subcommand | chunk-ht86dyvc.js: "new ekt("help").argument("[command]")" | R3 |
 | `/debug` | slash-command | chunk-q28p4etq.js: "name:"debug",readsOtherSessions:!0,menuDescription:"Turn on debug logging" | R47 |
 | `/version` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"version",description:"Print the version this session is running" | R50 |
@@ -32,8 +32,10 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_DEBUG` | env-var | chunk-gw03y702.js: "CLAUDE_DEBUG:()=>l_" | R45 |
 | `CLAUDE_TMPDIR` | env-var | chunk-gw03y702.js: "CLAUDE_TMPDIR:()=>ri" | R17 |
 | `DEBUG` | env-var | chunk-gw03y702.js: "DEBUG:()=>P_" | R45 |
+| `DEBUG_SDK` | env-var | chunk-gw03y702.js: "DEBUG_SDK:()=>H_" | R45 |
 | `MAX_STRUCTURED_OUTPUT_RETRIES` | env-var | chunk-gw03y702.js: "MAX_STRUCTURED_OUTPUT_RETRIES:()=>BM" | R22 |
 | `TEMP` | env-var | chunk-gw03y702.js: "TEMP:()=>WA" | R17 |
+| `TMP` | env-var | chunk-gw03y702.js: "TMP:()=>KA" | R17 |
 | `TMPDIR` | env-var | chunk-gw03y702.js: "TMPDIR:()=>fA" | R17 |
 | `result/error_during_execution` | message-subtype | chunk-dy4f55dt.js: "type:"result",subtype:"error_during_execution"" | R21 |
 | `result/error_max_budget_usd` | message-subtype | chunk-nnhbb6n2.js: "variant:{subtype:"error_max_budget_usd"" | R21 |
@@ -150,7 +152,7 @@ Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modu
 - `slash-command`: 101 names. F01 takes `/debug` and `/version`.
 - `keybinding-action`: 178 strings. None is F01's (`permission:toggleDebug` is the permission prompt's, F08).
 - `setting-key`: 237 members. None is F01's (`verbose` is F02's, spec D12).
-- `env-var`: 1427 registry names and 390 `process.env` names. F01 takes the 14 names whose effect is debug output, the temporary root, partial messages or structured output (spec D8).
+- `env-var`: 1427 registry names and 390 `process.env` names. F01 takes the 16 names whose effect is debug output, the temporary root, partial messages or structured output (spec D8).
 - `hook-event`: 35 names. None is F01's.
 - `tool`: 52 files and 93 definitions. None is F01's. `tool-input-key` was not read for F01, because F01 owns no tool.
 - `message-subtype`: 83 type and subtype pairs and 5 result variants, 87 items. All 87 are F01's (spec D1).
@@ -159,6 +161,6 @@ Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modu
 
 Not reached:
 
-- The env-var names that the filter of spec D8 did not select were not read one by one. Names whose effect may be F01's but whose name does not show it (for example `CLAUDE_CODE_NONBLOCKING_STDOUT`, `CLAUDE_CODE_EXIT_AFTER_STOP_DELAY` or `CLAUDE_CODE_TEE_SDK_STDOUT`) are left to the verification sample and to the families that read them.
+- The env-var names that the filter of spec D8 did not select were not read one by one. Names whose effect may be F01's but whose name does not show it (for example `CLAUDE_CODE_NONBLOCKING_STDOUT`, `CLAUDE_CODE_EXIT_AFTER_STOP_DELAY` or `CLAUDE_CODE_TEE_SDK_STDOUT`) are left to the families that read them. The verification of 2026-12-18 read the names with `DEBUG`, `TMP`, `TEMP`, `STDOUT` or `PRINT` in them: it added `DEBUG_SDK` (it turns on debug mode as `DEBUG` does) and `TMP` (R17), and left `DEBUG_CLAUDE_AGENT_SDK` (the programmatic client, F11), `CLAUDE_CODE_DEBUG_REPAINTS` (screen drawing, F02), `CLAUDE_CODE_HOST_SHORT_TEMP_DIRS` (a host, F13), `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (background tasks after the last Turn, F12) and `SystemRoot` and `SYSTEMROOT` (the system folder, read for more than the temporary root) to their families.
 - The exit codes other than 0 and 1: the `process.exit(2)` and `process.exit(130)` call sites found are in subcommands and prompts of other families, and were not traced further.
 - The keys of each record subtype were not listed one by one; the stream-json fixtures under `fixtures/print/` record them where they are measured.
