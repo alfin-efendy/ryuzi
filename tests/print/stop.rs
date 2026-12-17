@@ -373,7 +373,7 @@ fn untrusted_sources_are_withheld() {
 fn disabled_hooks_and_an_ignored_matcher() {
     let dirs = FreshDirs::new();
     let mut settings = stop(json!([blocker(&dirs, "stop", 1)]));
-    // A tool event reports this matcher as no list of tool names and drops its handlers.
+    // On a tool event this matcher is a list of one name that no tool has.
     settings["hooks"]["Stop"][0]["matcher"] = json!("a b");
     settings["disableAllHooks"] = json!(true);
     user(&dirs, &settings);

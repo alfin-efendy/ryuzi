@@ -787,6 +787,117 @@ fn project_and_plugin_hooks_after_write_and_a_failed_bash() {
     assert_eq!(failures[0]["is_interrupt"], false);
 }
 
+// Measured on the comparator, not recorded: PostToolUse and PostToolUseFailure choose their
+// groups by the matcher rules of PreToolUse.
+#[test]
+fn matcher_lists_and_expressions_after_write_and_a_failed_bash() {
+    let dirs = FreshDirs::new();
+    let group = |matcher: &str, name: &str| {
+        let handler = script(&dirs, name, &format!("cat >> {name}\n"));
+        json!({"matcher":matcher,"hooks":[handler]})
+    };
+    let settings = json!({"permissions":{"allow":["Write","Bash"]},"hooks":{
+        "PostToolUse":[
+            group("^Wri", "expr"),
+            group("Write, Read", "list"),
+            group("[", "bad"),
+            group("write", "case")
+        ],
+        "PostToolUseFailure":[
+            group("B.sh", "fexpr"),
+            group("Read, Bash", "flist"),
+            group("^Read$", "fmiss")
+        ]
+    }});
+    let file = dirs.workspace.join("new.txt");
+    let replay = execute(
+        &dirs,
+        &settings,
+        &[
+            (
+                "Write",
+                "tu_write",
+                json!({"file_path":file,"content":"x\n"}),
+            ),
+            ("Bash", "tu_false", json!({"command":"false"})),
+        ],
+        &[],
+        "include",
+    );
+    assert_eq!(replay.stderr, "");
+    let read = |name: &str| lines(&fs::read_to_string(dirs.workspace.join(name)).unwrap());
+    for (names, event, id) in [
+        (["expr", "list"], "PostToolUse", "tu_write"),
+        (["fexpr", "flist"], "PostToolUseFailure", "tu_false"),
+    ] {
+        for name in names {
+            let inputs = read(name);
+            assert_eq!(inputs.len(), 1, "{name}");
+            assert_eq!(inputs[0]["hook_event_name"], event, "{name}");
+            assert_eq!(inputs[0]["tool_use_id"], id, "{name}");
+        }
+    }
+    for name in ["bad", "case", "fmiss"] {
+        assert!(!dirs.workspace.join(name).exists(), "{name}");
+    }
+}
+
+#[test]
+fn matcher_ryuzi_cannot_test_names_its_event() {
+    let dirs = FreshDirs::new();
+    let handler = script(&dirs, "skipped", "echo ran >> skipped");
+    let groups = json!([{"matcher":"(?=x)","hooks":[handler]}]);
+    let settings = json!({"hooks":{"PostToolUse":groups,"PostToolUseFailure":groups}});
+    let file = dirs.workspace.join("new.txt");
+    let replay = execute(
+        &dirs,
+        &settings,
+        &[(
+            "Write",
+            "tu_write",
+            json!({"file_path":file,"content":"x\n"}),
+        )],
+        &["--allowedTools", "Write"],
+        "include",
+    );
+    assert_eq!(
+        replay.stderr,
+        untested("PostToolUse", "(?=x)") + &untested("PostToolUseFailure", "(?=x)")
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "x\n");
+    assert!(!dirs.workspace.join("skipped").exists());
+}
+
+#[test]
+fn plugin_hook_with_an_expression_matcher_after_write() {
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    let root = dirs.workspace.join("plugin folder");
+    crate::common::plugin::write_plugin(&root, "valid");
+    let body = dirs.harness().join("plugin.sh");
+    fs::write(&body, "cat >> plugin\n").unwrap();
+    let handler = json!({"type":"command","command":exec_bash(),"args":[forward(&body)]});
+    let hooks = json!({"hooks":{"PostToolUse":[{"matcher":"Wri.e","hooks":[handler]}]}});
+    fs::write(root.join("hooks/hooks.json"), hooks.to_string()).unwrap();
+    let file = dirs.workspace.join("new.txt");
+    let replay = execute(
+        &dirs,
+        &json!({}),
+        &[(
+            "Write",
+            "tu_write",
+            json!({"file_path":file,"content":"x\n"}),
+        )],
+        &["--plugin-dir", "./plugin folder", "--allowedTools", "Write"],
+        "include",
+    );
+    assert_eq!(replay.stderr, "");
+    let inputs = lines(&fs::read_to_string(dirs.workspace.join("plugin")).unwrap());
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0]["hook_event_name"], "PostToolUse");
+    assert_eq!(inputs[0]["tool_use_id"], "tu_write");
+}
+
 #[test]
 fn untrusted_project_post_hooks_withheld() {
     let dirs = FreshDirs::new();

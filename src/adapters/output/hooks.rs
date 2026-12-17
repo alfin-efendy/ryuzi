@@ -31,9 +31,105 @@ struct PluginEnv {
     data: std::path::PathBuf,
 }
 
+/// The older names of tools and the name each stands for in a matcher.
+const OLDER_NAMES: [(&str, &str); 9] = [
+    ("Task", "Agent"),
+    ("KillShell", "TaskStop"),
+    ("KillBash", "TaskStop"),
+    ("ListPeers", "ListAgents"),
+    ("Brief", "SendUserMessage"),
+    ("ListMcpResources", "ListMcpResourcesTool"),
+    ("ReadMcpResource", "ReadMcpResourceTool"),
+    ("ReadMcpResourceDir", "ReadMcpResourceDirTool"),
+    ("ProposeGoal", "SetGoal"),
+];
+
+/// The matcher of a group under a tool event, read as the comparator reads it.
+#[derive(Clone)]
+enum Matcher {
+    Every,
+    Names(Vec<String>),
+    Pattern(regex::Regex),
+    Nothing,
+}
+
+impl Matcher {
+    /// `None` is an expression with look-around or a back-reference: the comparator tests
+    /// it, the regex library cannot.
+    fn parse(text: &str) -> Option<Self> {
+        use regex_syntax::ast::{parse::Parser, ErrorKind};
+        if matches!(text, "" | "*") {
+            return Some(Self::Every);
+        }
+        if text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'|' | b',' | b' ' | b'-'))
+        {
+            let names: Vec<_> = text
+                .split(['|', ','])
+                .map(|name| name.trim_matches(' '))
+                .filter(|name| !name.is_empty())
+                .map(|name| {
+                    let current = OLDER_NAMES.iter().find(|(older, _)| *older == name);
+                    current.map_or(name, |(_, current)| current).to_owned()
+                })
+                .collect();
+            return Some(if names.is_empty() {
+                Self::Nothing
+            } else {
+                Self::Names(names)
+            });
+        }
+        match Parser::new().parse(text) {
+            Err(error) => match error.kind() {
+                ErrorKind::UnsupportedLookAround | ErrorKind::UnsupportedBackreference => None,
+                _ => Some(Self::Nothing),
+            },
+            Ok(tree) if comparator_refuses(&tree) => Some(Self::Nothing),
+            Ok(_) => Some(regex::Regex::new(text).map_or(Self::Nothing, Self::Pattern)),
+        }
+    }
+
+    /// A list holds whole names; an expression is tested anywhere in the name and then in
+    /// each of the older names.
+    fn fits<'a>(&self, name: &str, mut older: impl Iterator<Item = &'a str>) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Names(names) => names.iter().any(|listed| listed == name),
+            Self::Pattern(pattern) => {
+                pattern.is_match(name) || older.any(|name| pattern.is_match(name))
+            }
+            Self::Nothing => false,
+        }
+    }
+}
+
+/// Whether an expression the regex library takes has syntax the comparator's engine refuses:
+/// a flag group without a colon, as in `(?i)bash`, or a group named with `(?P<name>`.
+fn comparator_refuses(tree: &regex_syntax::ast::Ast) -> bool {
+    use regex_syntax::ast::{Ast, GroupKind};
+    match tree {
+        Ast::Flags(_) => true,
+        Ast::Group(group) => {
+            let named_with_p = matches!(
+                group.kind,
+                GroupKind::CaptureName {
+                    starts_with_p: true,
+                    ..
+                }
+            );
+            named_with_p || comparator_refuses(&group.ast)
+        }
+        Ast::Repetition(repetition) => comparator_refuses(&repetition.ast),
+        Ast::Alternation(alternation) => alternation.asts.iter().any(comparator_refuses),
+        Ast::Concat(concat) => concat.asts.iter().any(comparator_refuses),
+        _ => false,
+    }
+}
+
 #[derive(Clone)]
 struct Handler {
-    matcher: String,
+    matcher: Matcher,
     command: String,
     args: Option<Vec<String>>,
     timeout: Duration,
@@ -168,26 +264,23 @@ impl Commands {
                 }
                 let matcher = match (event, group.get("matcher")) {
                     ("SessionStart", source) if !startup_matches(source) => continue,
-                    ("SessionStart" | "UserPromptSubmit" | "Stop", _) | (_, None) => "",
-                    (_, Some(Value::String(text))) => text,
+                    ("SessionStart" | "UserPromptSubmit" | "Stop", _) | (_, None) => Matcher::Every,
+                    (_, Some(Value::String(text))) => match Matcher::parse(text) {
+                        // The comparator says nothing about a group that fits no tool.
+                        Some(Matcher::Nothing) => continue,
+                        Some(matcher) => matcher,
+                        None => {
+                            self.invalid.push((event, text.clone()));
+                            continue;
+                        }
+                    },
                     (_, Some(other)) => {
                         self.invalid.push((event, other.to_string()));
                         continue;
                     }
                 };
-                if !matches!(matcher, "" | "*")
-                    && !matcher.split('|').all(|name| {
-                        !name.is_empty()
-                            && name
-                                .bytes()
-                                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-                    })
-                {
-                    self.invalid.push((event, matcher.to_owned()));
-                    continue;
-                }
                 for mut handler in commands {
-                    handler.matcher = matcher.to_owned();
+                    handler.matcher = matcher.clone();
                     handler.plugin = plugin.clone();
                     handlers.push(handler);
                 }
@@ -464,7 +557,7 @@ fn command_handlers(group: &Value) -> impl Iterator<Item = Handler> + '_ {
         .filter(|handler| handler["type"] == "command")
         .filter_map(|handler| {
             Some(Handler {
-                matcher: String::new(),
+                matcher: Matcher::Every,
                 command: handler["command"].as_str()?.to_owned(),
                 args: match handler.get("args") {
                     None => None,
@@ -486,8 +579,11 @@ fn command_handlers(group: &Value) -> impl Iterator<Item = Handler> + '_ {
 
 impl Handler {
     fn matches(&self, tool: &str) -> bool {
-        matches!(self.matcher.as_str(), "" | "*")
-            || self.matcher.split('|').any(|name| name == tool)
+        let older = OLDER_NAMES
+            .iter()
+            .filter(|(_, current)| *current == tool)
+            .map(|(older, _)| *older);
+        self.matcher.fits(tool, older)
     }
 
     fn command(
@@ -1462,6 +1558,169 @@ mod tests {
         );
         assert!(notes.is_empty());
         assert!(!scratch.0.join("ran").exists());
+    }
+
+    fn tool_group(event: &str, matcher: Option<Value>) -> Commands {
+        let mut group = json!({"hooks":[{"type":"command","command":"unused","args":[]}]});
+        if let Some(matcher) = matcher {
+            group["matcher"] = matcher;
+        }
+        Commands::from_settings(&json!({"hooks":{event:[group]}}))
+    }
+
+    fn fits(matcher: &str, tool: &str) -> bool {
+        let commands = tool_group("PreToolUse", Some(json!(matcher)));
+        commands.pre.iter().any(|h| h.matches(tool))
+    }
+
+    #[test]
+    fn tool_matcher_lists_and_expressions() {
+        // Measured on the comparator in one Turn that called Bash, Read, Glob and Agent; no
+        // recording holds an expression. Left out are `Bash\z` and `[[:alpha:]]+`, which the
+        // regex library reads otherwise than the comparator's engine.
+        const TOOLS: [&str; 4] = ["Bash", "Read", "Glob", "Agent"];
+        let unmatched = tool_group("PreToolUse", None);
+        assert!(TOOLS
+            .iter()
+            .all(|tool| unmatched.pre.iter().any(|h| h.matches(tool))));
+        let rows: [(&[&str], &[&str]); 8] = [
+            (&["", "*", ".*", r"\w+"], &TOOLS),
+            (
+                &[
+                    "Bash",
+                    "^Bash$",
+                    "Ba.",
+                    "B.sh",
+                    "ash$",
+                    " Bash ",
+                    "(?i:bash)",
+                    "Bash|Rea",
+                ],
+                &["Bash"],
+            ),
+            (
+                &["Bash, Read", "Bash|^Read$", "^(Bash|Read)$"],
+                &["Bash", "Read"],
+            ),
+            (&["Bash,Glob"], &["Bash", "Glob"]),
+            (&["Read|Glob", "Read|Gl.b"], &["Read", "Glob"]),
+            (&["Read|", "Rea[d]"], &["Read"]),
+            (&["Task", "^Task$", "Agent", "Tas."], &["Agent"]),
+            (
+                &[
+                    "bash",
+                    "Ba",
+                    "Bash Read",
+                    "|",
+                    ",",
+                    " ",
+                    "[",
+                    "(?i)bash",
+                    "(?P<n>Bash)",
+                    "mcp__.*",
+                    "Bash(echo one)",
+                    "Bash\n",
+                    "Ba{",
+                    "**",
+                    "(?<=B)ash",
+                    "^(?!Bash)",
+                    r"(B)ash\1?",
+                ],
+                &[],
+            ),
+        ];
+        let mut reported = Vec::new();
+        for (matchers, expected) in rows {
+            for matcher in matchers {
+                let commands = tool_group("PreToolUse", Some(json!(matcher)));
+                let fitted: Vec<_> = TOOLS
+                    .into_iter()
+                    .filter(|tool| commands.pre.iter().any(|h| h.matches(tool)))
+                    .collect();
+                assert_eq!(fitted, expected, "{matcher:?}");
+                reported.extend(commands.invalid);
+            }
+        }
+        // Only what the regex library cannot test is told; a text that is no valid expression
+        // is passed over in silence, as the comparator passes over it.
+        assert_eq!(
+            reported,
+            ["(?<=B)ash", "^(?!Bash)", r"(B)ash\1?"]
+                .map(|matcher| ("PreToolUse", matcher.to_owned()))
+        );
+    }
+
+    #[test]
+    fn tool_matcher_older_names() {
+        for (older, current) in [
+            ("Task", "Agent"),
+            ("KillShell", "TaskStop"),
+            ("KillBash", "TaskStop"),
+            ("ListPeers", "ListAgents"),
+            ("Brief", "SendUserMessage"),
+            ("ListMcpResources", "ListMcpResourcesTool"),
+            ("ReadMcpResource", "ReadMcpResourceTool"),
+            ("ReadMcpResourceDir", "ReadMcpResourceDirTool"),
+            ("ProposeGoal", "SetGoal"),
+        ] {
+            assert!(fits(older, current), "{older}");
+            assert!(!fits(older, older), "{older}");
+        }
+        assert!(fits("KillShell|Read", "TaskStop"));
+        assert!(fits("KillShell|Read", "Read"));
+        assert!(fits("^Kill(Shell|Bash)$", "TaskStop"));
+        // An expression is tested inside an older name too; a list holds whole names.
+        assert!(fits("Bash.*", "Bash"));
+        assert!(fits("Bash.*", "TaskStop"));
+        assert!(fits("Bash", "Bash"));
+        assert!(!fits("Bash", "TaskStop"));
+        assert!(!fits("^Task$", "Bash"));
+    }
+
+    #[test]
+    fn tool_matcher_names_of_a_server_tool() {
+        for matcher in ["mcp__.*", "mcp__srv__.*", "__tool$"] {
+            assert!(fits(matcher, "mcp__srv__tool"), "{matcher}");
+            assert!(!fits(matcher, "Bash"), "{matcher}");
+        }
+        assert!(!fits("mcp__srv", "mcp__srv__tool"));
+        assert!(fits("mcp__my-srv__tool", "mcp__my-srv__tool"));
+        assert!(!fits("mcp__my-srv__tool", "mcp__my-srv__tool2"));
+        assert!(!fits("mcp__my-srv__tool", "mcp__my-srv"));
+        assert!(fits("__tool$", "mcp__my-srv__tool"));
+    }
+
+    #[test]
+    fn tool_matcher_that_is_no_string() {
+        for event in ["PreToolUse", "PostToolUse", "PostToolUseFailure"] {
+            for matcher in [
+                json!(7),
+                json!(null),
+                json!(true),
+                json!(["Bash"]),
+                json!({}),
+            ] {
+                let commands = tool_group(event, Some(matcher.clone()));
+                assert!(commands.pre.is_empty(), "{event} {matcher}");
+                assert!(commands.post.is_empty(), "{event} {matcher}");
+                assert!(commands.failure.is_empty(), "{event} {matcher}");
+                assert_eq!(commands.invalid, [(event, matcher.to_string())]);
+            }
+        }
+    }
+
+    #[test]
+    fn tool_matcher_limits() {
+        // Past the regex library's size limit, and past its nesting limit.
+        let nested = format!("{}a{}", "(".repeat(300), ")".repeat(300));
+        for matcher in [r"(?:\w{1000}){1000}", nested.as_str()] {
+            let commands = tool_group("PreToolUse", Some(json!(matcher)));
+            assert!(!commands.pre.iter().any(|h| h.matches("Bash")));
+            assert!(commands.invalid.is_empty());
+        }
+        let names: Vec<_> = (0..2000).map(|i| format!("Tool{i}")).collect();
+        assert!(fits(&names.join("|"), "Tool1999"));
+        assert!(!fits(&names.join("|"), "Tool2000"));
     }
 
     #[test]

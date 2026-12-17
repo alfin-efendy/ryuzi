@@ -1503,11 +1503,33 @@ fn first_refusal_stops() {
     assert!(!dirs.workspace.join("next").exists());
 }
 
+pub(super) fn untested(event: &str, matcher: &str) -> String {
+    format!(
+        "A {event} hook was not run: Ryuzi cannot test its matcher \"{matcher}\" (it is not a \
+         string, or it uses look-around or a back-reference).\n"
+    )
+}
+
+// Measured on the comparator, not recorded: a list also splits at a comma, any other text is
+// an expression tested anywhere in the tool name, and nothing is said about a text that is no
+// valid expression.
 #[test]
-fn matcher_list_and_warning_once() {
+fn matcher_lists_and_expressions() {
     let dirs = FreshDirs::new();
     let mut groups = Vec::new();
-    for (i, matcher) in ["", "*", "Edit|Write", "^Bash$", "bash"].iter().enumerate() {
+    let matchers = [
+        "",
+        "*",
+        "Edit|Write",
+        "^Bash$",
+        "bash",
+        "Bash, Edit",
+        "Ba.",
+        "[",
+        "(?i)bash",
+        "Edi",
+    ];
+    for (i, matcher) in matchers.iter().enumerate() {
         let handler = script(&dirs, &format!("h{i}"), &format!("echo {i} >> order"));
         groups.push(json!({"matcher":matcher,"hooks":[handler]}));
     }
@@ -1520,14 +1542,50 @@ fn matcher_list_and_warning_once() {
         &[],
         "include",
     );
-    assert_eq!(replay.stderr,"A PreToolUse hook was not run: its matcher \"^Bash$\" is not a tool name or a list of tool names.\n");
+    assert_eq!(replay.stderr, "");
     assert_eq!(
         fs::read_to_string(dirs.workspace.join("order")).unwrap(),
-        "0\n1\nany\n0\n1\n2\nany\n"
+        "0\n1\n3\n5\n6\nany\n0\n1\n2\n5\nany\n"
     );
     let inputs = lines(&fs::read_to_string(dirs.workspace.join("inputs")).unwrap());
     assert_eq!(inputs[0]["prompt_id"], inputs[1]["prompt_id"]);
     assert_eq!(inputs[1]["tool_input"]["replace_all"], false);
+}
+
+// Ryuzi's own notice: the comparator runs these groups, the regex library cannot test them.
+#[test]
+fn matcher_ryuzi_cannot_test_is_told_once() {
+    let dirs = FreshDirs::new();
+    let skipped = script(&dirs, "skipped", "echo ran >> skipped");
+    let matchers = [
+        json!("(?<=B)ash"),
+        json!(7),
+        json!("^(?!Bash)"),
+        json!(r"(B)ash\1?"),
+    ];
+    let mut groups: Vec<_> = matchers
+        .iter()
+        .map(|matcher| json!({"matcher":matcher,"hooks":[skipped]}))
+        .collect();
+    groups.push(json!({"matcher":"Bash","hooks":[script(&dirs,"ran","echo ran >> ran")]}));
+    let replay = execute(
+        &dirs,
+        &json!({"hooks":{"PreToolUse":groups}}),
+        &[("Bash", ID, mkdir()), ("Bash", "second", mkdir())],
+        &[],
+        "include",
+    );
+    assert_eq!(
+        replay.stderr,
+        ["(?<=B)ash", "7", "^(?!Bash)", r"(B)ash\1?"]
+            .map(|matcher| untested("PreToolUse", matcher))
+            .concat()
+    );
+    assert_eq!(
+        fs::read_to_string(dirs.workspace.join("ran")).unwrap(),
+        "ran\nran\n"
+    );
+    assert!(!dirs.workspace.join("skipped").exists());
 }
 
 #[test]
@@ -2620,8 +2678,9 @@ fn agent(matcher: &str, action: &str) {
         "agent",
         json!({"description":"Make a marker","prompt":"Create the marker directory."}),
     );
+    let tool = if matcher == "Bash" { "Bash" } else { "Agent" };
     let mut calls = vec![delegate];
-    if matcher == "Bash" {
+    if tool == "Bash" {
         calls.push(("Bash", ID, mkdir()));
     }
     let replay = execute(
@@ -2632,14 +2691,14 @@ fn agent(matcher: &str, action: &str) {
         "include",
     );
     assert!(dirs.workspace.join("inputs").exists());
-    let index = if matcher == "Agent" { 1 } else { 2 };
+    let index = if tool == "Agent" { 1 } else { 2 };
     assert_eq!(replay.bodies.len(), index * 2);
     let result = &replay.bodies[index]["messages"][3]["content"][0];
     assert_eq!(result["is_error"], true);
     if action == "deny" {
         assert_eq!(
             result["content"],
-            format!("PreToolUse:{matcher} hook error: c10 JSON deny reason")
+            format!("PreToolUse:{tool} hook error: c10 JSON deny reason")
         );
     } else {
         assert_eq!(result["content"], baseline(&dirs));
@@ -2662,4 +2721,10 @@ fn child_update() {
 #[test]
 fn refuse_agent() {
     agent("Agent", "deny")
+}
+// The Agent tool's older name stands for it in a list and in an expression.
+#[test]
+fn refuse_agent_by_its_older_name() {
+    agent("Task", "deny");
+    agent("Tas.", "deny")
 }

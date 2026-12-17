@@ -1102,7 +1102,7 @@ fn hook_writer<'a>(
         let subtype = match progress {
             Progress::InvalidMatcher(event, matcher) => {
                 return cli::report(format_args!(
-                    "A {event} hook was not run: its matcher \"{matcher}\" is not a tool name or a list of tool names."
+                    "A {event} hook was not run: Ryuzi cannot test its matcher \"{matcher}\" (it is not a string, or it uses look-around or a back-reference)."
                 ));
             }
             Progress::NoShell => return cli::report("Hooks were not run: Git Bash was not found."),
