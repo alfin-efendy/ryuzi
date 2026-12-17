@@ -26,7 +26,7 @@ endif
 # adding one is enough for `make e2e` to run it.
 E2E_TESTS := $(foreach f,$(wildcard tests/e2e_*.rs),--test $(basename $(notdir $(f))))
 
-.PHONY: help build release run install uninstall test e2e fmt lint check clean docs-check docs-index
+.PHONY: help build release run install uninstall test e2e fmt lint check clean docs-check docs-index docs-compare-adrs
 
 ifeq ($(firstword $(MAKECMDGOALS)),run)
 RUN_ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
@@ -51,6 +51,7 @@ help:
 	@echo   clean     Remove the build output
 	@echo   docs-check Check ledgers, surface lists, paths, ADRs, old ids and index.md
 	@echo   docs-index Write index.md in the product-parity folder
+	@echo   docs-compare-adrs Compare each ADR with its text at BASE=COMMIT, one-time check of R12
 	@echo Variables:
 	@echo   ARGS      Arguments for run, test and e2e. Passed before run goals.
 	@echo             Use ARGS for quoting, spaces and special characters.
@@ -99,6 +100,11 @@ docs-check:
 
 docs-index:
 	$(CARGO) run --quiet --locked --manifest-path tools/docs-check/Cargo.toml -- index
+
+# One-time comparison of R12; not part of docs-check.
+docs-compare-adrs:
+	$(if $(BASE),,$(error BASE=<commit> is required))
+	$(CARGO) run --quiet --locked --manifest-path tools/docs-check/Cargo.toml -- compare-adrs --base $(BASE)
 endif
 
 run:

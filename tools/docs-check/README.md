@@ -5,6 +5,7 @@ Dev-only package behind `make docs-check` and `make docs-index`. It reads only t
 ```text
 docs-check check [--root DIR]   checks 2 to 7 of the product-parity spec; one failure per line
 docs-check index [--root DIR]   writes index.md in the product-parity folder
+docs-check compare-adrs --base COMMIT [--root DIR]   one-time R12 comparison of each ADR with its text at COMMIT (make docs-compare-adrs BASE=COMMIT)
 ```
 
 A failure line is `<repository path>:<line>: <check number>: <message>`. The command exits 0 when every check passes, 1 on failures (an unreadable spec is a check 2 failure) and 2 on a usage error or a failed write of `index.md`.

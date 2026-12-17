@@ -90,7 +90,7 @@ pub fn run(root: &Path, tree: &Tree) -> Vec<Failure> {
 }
 
 /// The old ids and old paths of a line, as `(start, end, description)`.
-fn matches(line: &str) -> Vec<(usize, usize, String)> {
+pub(crate) fn matches(line: &str) -> Vec<(usize, usize, String)> {
     let mut out = Vec::new();
     let b = line.as_bytes();
     let word = |c: char| c.is_alphanumeric() || c == '_';
