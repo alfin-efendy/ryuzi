@@ -29,7 +29,7 @@ R52 is unmeasured: nothing records the emoji typeahead, and Ryuzi has none. R53 
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

@@ -29,7 +29,7 @@ R18 is unmeasured: nothing records `/focus`; Ryuzi lists it and does nothing on 
 
 Consumes (exists at this ticket's base):
 - The result of ticket 03 of this set, at this ticket's base.
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

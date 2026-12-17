@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-Every keybinding action has the reference's default keys in its context, and a key pressed in a context runs at most one action, the focused context's first. Demo path: Press Meta+P in the Chat context and see the Model picker open, with nothing typed into the draft.
+The action table, the contexts and the first-match rule exist, with the reference's default keys for the actions of the Global, Chat, Composer and Autocomplete contexts, and a key pressed in a context runs at most one action, the focused context's first. Demo path: Press Meta+P in the Chat context and see the Model picker open, with nothing typed into the draft.
 
 ## Why
 
@@ -29,13 +29,13 @@ R57 is partial: Ryuzi parses a fixed set of keys with no action table, and most 
 
 Consumes (exists at this ticket's base):
 - The result of ticket 02 of this set, at this ticket's base.
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - What tickets 04, 05, 06, 07, 11, 12, 13, 25 build on, as this ticket's acceptance criteria state it.
 
 ## Acceptance criteria
 
-- [ ] AC1 R57: Every keybinding action has the reference's default keys in its context, and a key pressed in a context runs at most one action, the focused context's first. Verify: a test at the AS2 seam compares the recordings the ledger row names and the new ones, at 120x40 and 80x24.
-- [ ] AC2 The ledger row of R57 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC1 R57 (part): The action table, the contexts and the first-match rule exist, and every action of the Global, Chat, Composer and Autocomplete contexts in research/surface.md has the reference's default keys, with a key pressed in a context running at most one action, the focused context's first. Verify: a test at the AS2 seam compares the recordings the ledger row names and the new ones, at 120x40 and 80x24.
+- [ ] AC2 The ledger row of R57 in `ledger.md` has the state `partial` with the new test as proof, and its gap is reduced to the default keys of the other contexts (ticket 04). Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 

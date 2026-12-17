@@ -29,7 +29,7 @@ R32 is measured: Ryuzi sets a fixed title and clears it at exit, with no topic t
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

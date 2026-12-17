@@ -29,7 +29,7 @@ R41 is partial: `fixtures/terminal/composer-newlines-and-escape-120x40.json` and
 
 Consumes (exists at this ticket's base):
 - The result of ticket 03 of this set, at this ticket's base.
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

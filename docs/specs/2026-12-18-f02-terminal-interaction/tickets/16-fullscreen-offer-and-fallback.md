@@ -29,7 +29,7 @@ R8 is unmeasured: nothing records the fullscreen offer, and Ryuzi has none. R9 i
 
 Consumes (exists at this ticket's base):
 - The result of ticket 15 of this set, at this ticket's base.
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

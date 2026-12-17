@@ -29,7 +29,7 @@ All four rows are deferred to the server and web-app phase. Spec: f02-terminal-i
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

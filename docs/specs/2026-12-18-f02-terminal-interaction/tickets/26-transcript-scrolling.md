@@ -29,7 +29,7 @@ R20 is partial: row 0 above a permission prompt when a one-row entry's last row 
 
 Consumes (exists at this ticket's base):
 - The result of ticket 04 of this set, at this ticket's base.
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

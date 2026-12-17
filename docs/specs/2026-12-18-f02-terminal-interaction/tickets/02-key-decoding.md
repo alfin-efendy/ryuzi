@@ -29,7 +29,7 @@ R56 is partial: AltGr text and the kitty key encodings are not decoded as the re
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - What ticket 03 builds on, as this ticket's acceptance criteria state it.
 
 ## Acceptance criteria

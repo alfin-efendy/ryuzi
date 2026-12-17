@@ -29,7 +29,7 @@ R30 is partial: the footer badges, the Footer context's keys and the footer vari
 
 Consumes (exists at this ticket's base):
 - The result of ticket 04 of this set, at this ticket's base.
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

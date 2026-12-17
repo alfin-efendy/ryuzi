@@ -29,7 +29,7 @@ R6 is partial: the renderer variables are not read, and the classic cases of `fi
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - What ticket 16 builds on, as this ticket's acceptance criteria state it.
 
 ## Acceptance criteria

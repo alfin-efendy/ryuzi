@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:088bf72ad8f56e76be7c116d2e198c0dd9d940b7f0b66db99d798a607a715b7a"
+approved_digest: "sha256:05ccf97f96ed994ce724da810851a773b468cf609cd10c1c2afeea93c825eaff"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
 spec_digest: "sha256:df374ad9fdb10be9add4eea2ff910945a080dc15b5f93faa0a7675fa35cf0354"
 method: flow
@@ -167,7 +167,7 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 - 03 and 04 split R57: 03 builds the action table with the default keys of the Global, Chat, Composer and Autocomplete contexts, and 04 adds the other contexts. 05, 06, 07, 11, 12, 13 and 25 wait for 03, because each binds a key through the table. 24, 26 and 32 wait for 04, because the Transcript and Footer contexts hold their keys.
 - The tickets of the screen and the composer all change the one frame and the one key handler. They share no area, so they carry no edge, and a merge conflict is a few lines. Agent's call: the owner may chain them instead.
 - 03 states the effect of an action whose subject is another family's as a call to that family's code. Where that code does not exist yet, the action does nothing and the ledger row of R57 keeps the gap.
-- 4 waves; wave 1 holds 24 tickets, wave 2 holds 5 (03 heads the key chain after 02), wave 3 holds 8 and wave 4 holds 3 (24, 26, 32, which wait for 04). The owner caps how many run at once by how many changes they can review. Agent's call: start with 02, 08, 14, 15, 20 to 23, 28, 33 and 34, which need no new keys.
+- 4 waves; wave 1 holds 23 tickets to build (01 is done), wave 2 holds 5 (03 heads the key chain after 02), wave 3 holds 8 and wave 4 holds 3 (24, 26, 32, which wait for 04). The owner caps how many run at once by how many changes they can review. Agent's call: start with 02, 08, 14, 15, 20 to 23, 28, 33 and 34, which need no new keys.
 - 31 runs a delegated setup through a sub-agent, which F12 owns; it is built last of its group.
 - 40 stays draft: R36, R39, R68 and R69 are deferred to the server and web-app phase, and the hosts spec does not exist yet.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R70 and R71 are withdrawn and covered by no ticket.

@@ -29,7 +29,7 @@ R28 is unmeasured: nothing records the setup that `/statusline` starts; Ryuzi li
 
 Consumes (exists at this ticket's base):
 - The result of ticket 30 of this set, at this ticket's base.
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

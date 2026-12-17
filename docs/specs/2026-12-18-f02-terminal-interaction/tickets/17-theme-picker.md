@@ -29,7 +29,7 @@ R2 is measured: Ryuzi has no theme, lists `/theme` and does nothing on Enter, an
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - What tickets 18, 19 build on, as this ticket's acceptance criteria state it.
 
 ## Acceptance criteria

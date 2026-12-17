@@ -29,7 +29,7 @@ R34 is unmeasured: nothing records inline images, and Ryuzi draws none. R43 is u
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
@@ -51,7 +51,7 @@ Out of scope: The clipboard commands (F13).
 
 ## Hints (may be stale)
 
-The terminal identification of ticket 37 chooses the image support; until then the image variable forces it.
+This ticket works without ticket 37: the image variable forces inline images. Ticket 37 later identifies the terminal, which chooses the image support by default.
 
 ## Open questions
 

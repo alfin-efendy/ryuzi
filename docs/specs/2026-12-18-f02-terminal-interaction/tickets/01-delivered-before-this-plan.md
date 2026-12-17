@@ -29,7 +29,7 @@ Spec: f02-terminal-interaction R12, R44, R60, R62, SC1, SC2.
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria

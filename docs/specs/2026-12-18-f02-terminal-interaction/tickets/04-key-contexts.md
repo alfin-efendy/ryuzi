@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-Every keybinding action has the reference's default keys in its context, and a key pressed in a context runs at most one action, the focused context's first. Demo path: Press the default key of an action of the Transcript, Footer, Agents, Pane, Settings and Plugin contexts and see the action run.
+Every action of research/surface.md in the Transcript, Footer, Agents, Pane, Settings and Plugin contexts has the reference's default keys, and a key pressed in a context runs at most one action, the focused context's first. Demo path: Press the default key of an action of the Transcript, Footer, Agents, Pane, Settings and Plugin contexts and see the action run.
 
 ## Why
 
@@ -29,12 +29,12 @@ R57 is partial: Ryuzi parses a fixed set of keys with no action table, and most 
 
 Consumes (exists at this ticket's base):
 - The result of ticket 03 of this set, at this ticket's base.
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - What tickets 24, 26, 32 build on, as this ticket's acceptance criteria state it.
 
 ## Acceptance criteria
 
-- [ ] AC1 R57: Every keybinding action has the reference's default keys in its context, and a key pressed in a context runs at most one action, the focused context's first. Verify: a test at the AS2 seam compares the recordings the ledger row names and the new ones, at 120x40 and 80x24.
+- [ ] AC1 R57 (rest): Every action of research/surface.md in the Transcript, Footer, Agents, Pane, Settings and Plugin contexts has the reference's default keys in its context, and a key pressed there runs at most one action, the focused context's first. Verify: a test at the AS2 seam compares the recordings the ledger row names and the new ones, at 120x40 and 80x24.
 - [ ] AC2 The ledger row of R57 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam

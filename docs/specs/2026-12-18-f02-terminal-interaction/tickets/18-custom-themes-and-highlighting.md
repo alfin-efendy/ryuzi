@@ -29,7 +29,7 @@ R3 is unmeasured: nothing records custom themes, and Ryuzi has none. R4 is unmea
 
 Consumes (exists at this ticket's base):
 - The result of ticket 17 of this set, at this ticket's base.
-Produces (exact, because 43 builds on it):
+Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
