@@ -35,3 +35,4 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 
 - 2026-12-16, owner ruling: this slice is in the first release in a minimal form: one Windows executable fetched by hand. State changed from ready-for-human to ready-for-agent; its contract tracks and prerequisites stand as written.
 - 2026-12-16, built for the first release: `ryuzi install`, `ryuzi update` and `ryuzi upgrade` each say on stderr that this build has no installer or updater and that the executable is fetched and put in place by hand, exit 1.
+- 2026-12-17, “pass arguments through make run, add make install”. `make install` installs the release executable in Cargo's bin folder. `make run` passes arguments after `--` to Ryuzi, with `ARGS` first (static reading, not measured).
