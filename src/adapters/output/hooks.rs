@@ -1,4 +1,4 @@
-//! The settings' and inline plugins' command hooks: print mode's, and the tool hooks of the
+//! The settings' and inline plugins' command hooks of print mode and the
 //! interactive shell (ADRs 0046 and 0052).
 use std::env;
 use std::fs;
@@ -221,6 +221,8 @@ struct Handler {
 #[derive(Default)]
 pub struct Commands {
     startup: Vec<Handler>,
+    resume: Vec<Handler>,
+    clear: Vec<Handler>,
     prompt: Vec<Handler>,
     pre: Vec<Handler>,
     post: Vec<Handler>,
@@ -342,13 +344,15 @@ impl Commands {
     }
 
     fn append(&mut self, settings: &Value, plugin: Option<PluginEnv>) {
-        for (event, handlers) in [
-            ("SessionStart", &mut self.startup),
-            ("UserPromptSubmit", &mut self.prompt),
-            ("PreToolUse", &mut self.pre),
-            ("PostToolUse", &mut self.post),
-            ("PostToolUseFailure", &mut self.failure),
-            ("Stop", &mut self.stop),
+        for (event, source, handlers) in [
+            ("SessionStart", Some("startup"), &mut self.startup),
+            ("SessionStart", Some("resume"), &mut self.resume),
+            ("SessionStart", Some("clear"), &mut self.clear),
+            ("UserPromptSubmit", None, &mut self.prompt),
+            ("PreToolUse", None, &mut self.pre),
+            ("PostToolUse", None, &mut self.post),
+            ("PostToolUseFailure", None, &mut self.failure),
+            ("Stop", None, &mut self.stop),
         ] {
             for group in settings["hooks"][event].as_array().into_iter().flatten() {
                 // Inline shell hooks are registered only for SessionStart, and no inline
@@ -363,8 +367,10 @@ impl Commands {
                 if plugin.is_some() && commands.peek().is_none() {
                     continue;
                 }
+                if source.is_some_and(|name| !startup_matches(group.get("matcher"), name)) {
+                    continue;
+                }
                 let matcher = match (event, group.get("matcher")) {
-                    ("SessionStart", source) if !startup_matches(source) => continue,
                     ("SessionStart" | "UserPromptSubmit" | "Stop", _) | (_, None) => Matcher::Every,
                     (_, Some(Value::String(text))) => match Matcher::parse(text) {
                         // The comparator says nothing about a group that fits no tool.
@@ -443,6 +449,8 @@ impl Commands {
     fn handlers(&self, hook: Hook<'_>) -> &[Handler] {
         match hook {
             Hook::SessionStart => &self.startup,
+            Hook::SessionResume => &self.resume,
+            Hook::SessionClear => &self.clear,
             Hook::UserPromptSubmit { .. } => &self.prompt,
             Hook::PreToolUse { .. } => &self.pre,
             Hook::Stop { .. } => &self.stop,
@@ -452,6 +460,8 @@ impl Commands {
     fn resolve_shell(&mut self) {
         if [
             &self.startup,
+            &self.resume,
+            &self.clear,
             &self.prompt,
             &self.pre,
             &self.post,
@@ -645,14 +655,14 @@ fn post_note(call: &ToolUse, command: &str, output: &Output) -> Option<Message> 
     Some(Message::System(text))
 }
 
-fn startup_matches(matcher: Option<&Value>) -> bool {
+fn startup_matches(matcher: Option<&Value>, source: &str) -> bool {
     // session-start-matchers-print.json also records "start.*" matching startup.
     match matcher {
         None => true,
         Some(Value::String(pattern)) => {
             matches!(pattern.as_str(), "" | "*")
                 || regex::Regex::new(&format!(r"\A(?:{pattern})\z"))
-                    .is_ok_and(|re| re.is_match("startup"))
+                    .is_ok_and(|re| re.is_match(source))
         }
         _ => false,
     }
@@ -825,7 +835,7 @@ impl PromptHooks for Commands {
             report(Progress::InvalidMatcher(event, &matcher));
         }
         let mut responses = Responses::default();
-        let startup = matches!(input.hook, Hook::SessionStart);
+        let startup = input.hook.session_source().is_some();
         let (tool, child) = match input.hook {
             Hook::PreToolUse { call, child, .. } => (Some(call), child),
             _ => (None, false),
@@ -855,6 +865,8 @@ impl PromptHooks for Commands {
         {
             for handlers in [
                 &mut self.startup,
+                &mut self.resume,
+                &mut self.clear,
                 &mut self.prompt,
                 &mut self.pre,
                 &mut self.post,
@@ -876,9 +888,9 @@ impl PromptHooks for Commands {
             "cwd":input.cwd.to_string_lossy()
         });
         let env_dir = match input.hook {
-            Hook::SessionStart => {
+            Hook::SessionStart | Hook::SessionResume | Hook::SessionClear => {
                 stdin["hook_event_name"] = json!("SessionStart");
-                stdin["source"] = json!("startup");
+                stdin["source"] = json!(input.hook.session_source());
                 let dir = input.profile.join("session-env").join(input.session_id);
                 let _ = fs::create_dir_all(&dir);
                 Some(dir)

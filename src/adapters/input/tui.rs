@@ -56,6 +56,7 @@ use crate::adapters::output::{
     plugins, process, profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
+use crate::application::hooks::Hook;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
 use crate::application::tools::bash::{AfterMove, Timeouts};
@@ -818,7 +819,7 @@ fn session<P: Profile>(
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
-    // The tool hooks are read here, after the trust dialog's answer: the project's and the
+    // The hooks are read here, after the trust dialog's answer: the project's and the
     // local settings' hooks belong to a trusted Workspace only (ADR 0052).
     if let Some(data) = profile::data_dir() {
         let commands = hooks::Commands::for_shell(&workspace, true, &loaded);
@@ -839,7 +840,7 @@ fn session<P: Profile>(
             }
         }
     }
-    let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
+    let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
     transcript.extend(mcp_notices.into_iter().map(Entry::Notice));
     // The servers saved in the user scope and the local scope start with no dialog once the
     // Workspace is trusted (fixtures/protocols/ms-user-120x40.json, ms-local-120x40.json and
@@ -2108,6 +2109,8 @@ impl Shell<'_> {
         self.transcript = self
             .conversation
             .open_journal(opened.recorder, &opened.reopened);
+        self.conversation
+            .session_start(Hook::SessionResume, &mut self.transcript);
         if let Some((_, records)) = &mut self.conversation.mcp_startup {
             *records = opened.reopened.records;
         }
@@ -2149,6 +2152,8 @@ impl Shell<'_> {
                     line,
                     result: Vec::new(),
                 });
+                self.conversation
+                    .session_start(Hook::SessionClear, &mut self.transcript);
                 self.scroll = 0;
                 true
             }
@@ -2327,6 +2332,12 @@ impl Shell<'_> {
         let took =
             self.conversation
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending);
+        if let Some(mut draft) = self.conversation.blocked_draft.take() {
+            if !self.composer.draft().is_empty() {
+                draft = draft::Draft::join(&[draft, self.composer.draft().clone()]);
+            }
+            self.composer.restore(draft, None);
+        }
         if let Some(prompt) = self.conversation.restored_prompt.take() {
             self.composer.restore_prompt(&prompt);
             self.scroll = 0;

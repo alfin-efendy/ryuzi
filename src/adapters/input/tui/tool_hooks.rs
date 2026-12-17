@@ -1,5 +1,5 @@
-//! The tool hooks of the shell's Turns: print mode's PreToolUse, PostToolUse and
-//! PostToolUseFailure command hooks with the shell's Session in their input (ADR 0052;
+//! The hooks of the shell's Turns: print mode's command hooks with the shell's Session
+//! in their input (ADR 0052;
 //! fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json, launch hk-tty), and the
 //! reason row of a call a rule or a hook denied.
 
@@ -12,8 +12,11 @@ use super::menu;
 use crate::adapters::output::{history, journal};
 use crate::application::hooks::{self, Hook, Input, Progress, PromptHooks};
 use crate::application::retry::Interrupt;
+use crate::application::tools::{self, Actions, Answer, Cancel, Effects, RunningShell};
 use crate::domain::action::ToolUse;
 use crate::domain::permission::Mode;
+use crate::domain::session::Message;
+use crate::domain::turn::{Reply, TurnError};
 
 /// The hooks read at launch, shared with the thread that runs a Turn, and what their input
 /// names of the Session: the profile folder, the Workspace folder and the Session's ID.
@@ -32,6 +35,8 @@ pub struct ToolHooks {
 struct Told {
     known: Vec<String>,
     due: Vec<String>,
+    /// The first accepted prompt carries the SessionStart output.
+    context: Option<Message>,
 }
 
 impl ToolHooks {
@@ -93,10 +98,68 @@ pub(super) struct Turn {
 }
 
 impl Turn {
+    pub(super) fn session_start(&self, hook: Hook<'_>, notice: &mut dyn FnMut(String)) {
+        let context = self
+            .run(hook, &Interrupt::default(), notice)
+            .ok()
+            .and_then(|response| hooks::context_message(response, hook));
+        self.told.lock().unwrap_or_else(|p| p.into_inner()).context = context;
+    }
+
+    pub(super) fn submit(
+        &self,
+        prompt: &str,
+        mode: Mode,
+        interrupt: &Interrupt,
+        notice: &mut dyn FnMut(String),
+    ) -> Result<Vec<Message>, String> {
+        let hook = Hook::UserPromptSubmit {
+            prompt_id: &self.prompt_id,
+            mode,
+            prompt,
+        };
+        let response = self.run(hook, interrupt, notice).map_err(|block| {
+            let reason = block.stderr.trim();
+            if reason.is_empty() {
+                "UserPromptSubmit hook blocked the prompt.".into()
+            } else {
+                format!("UserPromptSubmit hook error: {reason}")
+            }
+        })?;
+        let mut session = self.told.lock().unwrap_or_else(|p| p.into_inner());
+        Ok(session
+            .context
+            .take()
+            .into_iter()
+            .chain(hooks::context_message(response, hook))
+            .collect())
+    }
+
+    fn stop(
+        &self,
+        mode: Mode,
+        active: bool,
+        reply: &str,
+        background: &[RunningShell],
+        interrupt: &Interrupt,
+        notice: &mut dyn FnMut(String),
+    ) -> Vec<String> {
+        let hook = Hook::Stop {
+            prompt_id: &self.prompt_id,
+            mode,
+            effort: &self.effort,
+            active,
+            reply,
+            background,
+        };
+        self.run(hook, interrupt, notice)
+            .map_or_else(|_| Vec::new(), |response| response.blocks)
+    }
+
     /// Runs the PreToolUse hooks of `call` and prepares the hooks for its end, until
     /// `interrupt` stops them. Nothing of a hook's progress is drawn; `notice` gets what keeps
     /// a configured hook from running, once per Session.
-    pub(super) fn before(
+    fn before(
         &self,
         call: &ToolUse,
         mode: Mode,
@@ -104,18 +167,28 @@ impl Turn {
         interrupt: &Interrupt,
         notice: &mut dyn FnMut(String),
     ) -> Option<hooks::ToolHooks> {
+        let hook = Hook::PreToolUse {
+            prompt_id: &self.prompt_id,
+            mode,
+            effort: &self.effort,
+            call,
+            child,
+        };
+        self.run(hook, interrupt, notice).ok()?.verdict
+    }
+
+    fn run(
+        &self,
+        hook: Hook<'_>,
+        interrupt: &Interrupt,
+        notice: &mut dyn FnMut(String),
+    ) -> Result<hooks::Responses, hooks::Blocked> {
         let input = Input {
             session_id: &self.session,
             transcript_path: &self.transcript,
             cwd: &self.cwd,
             profile: &self.profile,
-            hook: Hook::PreToolUse {
-                prompt_id: &self.prompt_id,
-                mode,
-                effort: &self.effort,
-                call,
-                child,
-            },
+            hook,
         };
         let told = || {
             self.told
@@ -134,7 +207,84 @@ impl Turn {
             .commands
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        commands.run(&input, interrupt, &mut report).ok()?.verdict
+        commands.run(&input, interrupt, &mut report)
+    }
+}
+
+/// Only a user Turn runs Stop. As in print mode, a block adds the reminder to
+/// the journal and continues with the same prompt ID and accumulated usage.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run_turn<E: Effects>(
+    actions: &mut Actions<E>,
+    messages: &mut Vec<Message>,
+    send: &mut dyn FnMut(tools::TurnRequest<'_>) -> Result<Reply, TurnError>,
+    ask: &mut dyn FnMut(&ToolUse, tools::Inquiry<'_>) -> Answer,
+    observe: &mut dyn FnMut(tools::Step<'_>, hooks::Meta),
+    cancel: &Cancel,
+    record: &mut tools::RecordMessage<'_>,
+    hooks: Option<&Turn>,
+    submitted: bool,
+    notice: &mut dyn FnMut(String),
+) -> Result<tools::Turn, TurnError> {
+    let prompted = messages.len();
+    let cap = super::super::stop_block_cap();
+    let mut blocked = hooks::StopBlocks::default();
+    let mut total: Option<Reply> = None;
+    let mut denials = Vec::new();
+    loop {
+        let mut turn = tools::run_with_hooks(
+            actions,
+            messages,
+            send,
+            ask,
+            observe,
+            cancel,
+            record,
+            &mut |call, mode, child| hooks?.before(call, mode, child, cancel.hooks(), notice),
+        )?;
+        let tool_round = turn.reply.requests > 1;
+        if let Some(previous) = total.take() {
+            turn.reply = previous.followed_by(turn.reply);
+        }
+        let blocks = match hooks {
+            Some(hooks) if submitted && !turn.stopped && !cancel.stopped() => {
+                actions.take_up_ends();
+                hooks.stop(
+                    actions.mode(),
+                    blocked.active(),
+                    &turn.reply.text,
+                    &actions.shells().cloned().collect::<Vec<_>>(),
+                    cancel.hooks(),
+                    notice,
+                )
+            }
+            _ => Vec::new(),
+        };
+        if !blocks.is_empty() {
+            for block in &blocks {
+                notice(hooks::stop_feedback(block));
+            }
+            let reminder = hooks::stop_reminder(&blocks);
+            record(&reminder, None).map_err(|why| {
+                TurnError::Failed(format!("the Session could not be recorded: {why}"))
+            })?;
+            turn.messages.push(reminder);
+            if let Some(warning) = blocked.blocked(tool_round, cap) {
+                notice(warning);
+            } else {
+                messages.extend(turn.messages);
+                denials.extend(turn.denials);
+                total = Some(turn.reply);
+                continue;
+            }
+        }
+        if blocked.active() {
+            messages.extend(turn.messages);
+            turn.messages = messages.split_off(prompted);
+            denials.append(&mut turn.denials);
+            turn.denials = denials;
+        }
+        return Ok(turn);
     }
 }
 

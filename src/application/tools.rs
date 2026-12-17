@@ -978,7 +978,14 @@ pub enum Step<'a> {
     Loaded(&'a str, &'a [String]),
     /// The interactive Turn is ready to send its results. Take submitted
     /// prompts only here, after all the calls have been decided.
-    TakePrompts(&'a mut Result<Vec<Content>, String>),
+    TakePrompts(&'a mut Result<Vec<WaitingPrompt>, String>),
+}
+
+/// A prompt joining the tool results and the hook notes that follow the batch.
+#[derive(Debug)]
+pub struct WaitingPrompt {
+    pub block: Content,
+    pub notes: Vec<Message>,
 }
 
 // fixtures/sessions/waiting-prompts-120x40.json. The journal keeps the same
@@ -2249,7 +2256,7 @@ impl<E: Effects> Actions<E> {
     /// notifications are kept, in order, for [`Actions::notification`] to deliver where it
     /// delivers any: the Turn's next request, or the notification Turn once the Turn has ended;
     /// outside the interactive shell they are also kept for [`Actions::ended_now`] to give.
-    fn take_up_ends(&mut self) {
+    pub(crate) fn take_up_ends(&mut self) {
         let mut taken = std::mem::take(&mut self.taken);
         let ended: Vec<Notification> = std::iter::from_fn(|| self.notification(None)).collect();
         if !self.judged().interactive {
@@ -4741,7 +4748,8 @@ pub enum RecordDetail<'a> {
     Exit(Option<String>, Mode),
 }
 
-type RecordMessage<'a> = dyn FnMut(&Message, Option<RecordDetail<'_>>) -> Result<(), String> + 'a;
+pub(crate) type RecordMessage<'a> =
+    dyn FnMut(&Message, Option<RecordDetail<'_>>) -> Result<(), String> + 'a;
 
 /// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
 /// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
@@ -5530,7 +5538,10 @@ pub fn run_with_hooks<E: Effects>(
             // The shell journals the batch while handing it to this request.
             let mut prompts = Ok(Vec::new());
             observe(Step::TakePrompts(&mut prompts), Meta::Ordinary);
-            results.extend(prompts.map_err(TurnError::Failed)?);
+            for prompt in prompts.map_err(TurnError::Failed)? {
+                results.push(prompt.block);
+                post_notes.extend(prompt.notes);
+            }
         }
         // The shell can take Escape before it takes the prompt handoff.
         stopped |= cancel.stopped();

@@ -139,6 +139,8 @@ pub fn decide(
 #[derive(Clone, Copy)]
 pub enum Hook<'a> {
     SessionStart,
+    SessionResume,
+    SessionClear,
     UserPromptSubmit {
         prompt_id: &'a str,
         mode: Mode,
@@ -165,6 +167,17 @@ pub enum Hook<'a> {
         /// The background shell commands still running.
         background: &'a [RunningShell],
     },
+}
+
+impl Hook<'_> {
+    pub fn session_source(self) -> Option<&'static str> {
+        match self {
+            Self::SessionStart => Some("startup"),
+            Self::SessionResume => Some("resume"),
+            Self::SessionClear => Some("clear"),
+            _ => None,
+        }
+    }
 }
 
 pub struct Input<'a> {
@@ -291,26 +304,47 @@ pub fn check(
     interrupt: &Interrupt,
     report: &mut dyn FnMut(Progress<'_>),
 ) -> Result<Option<Message>, Blocked> {
-    let paragraphs = hooks
-        .run(input, interrupt, report)?
+    let response = hooks.run(input, interrupt, report)?;
+    Ok(context_message(response, input.hook))
+}
+
+pub fn context_message(response: Responses, hook: Hook<'_>) -> Option<Message> {
+    let paragraphs = response
         .contexts
         .into_iter()
-        .map(|context| match context {
-            Context::Success(text) if matches!(input.hook, Hook::SessionStart) => {
-                format!("{STARTUP}{text}")
+        .map(|context| match (context, hook.session_source()) {
+            (Context::Success(text), Some(source)) => {
+                format!("SessionStart:{source} hook success: {text}")
             }
-            Context::Success(text) => format!("{SUCCESS}{text}"),
-            Context::Additional(text) if matches!(input.hook, Hook::SessionStart) => {
+            (Context::Success(text), None) => format!("{SUCCESS}{text}"),
+            (Context::Additional(text), Some(_)) => {
                 format!("{STARTUP_ADDITIONAL}{text}")
             }
-            Context::Additional(text) => format!("{ADDITIONAL}{text}"),
+            (Context::Additional(text), None) => format!("{ADDITIONAL}{text}"),
         })
         .collect::<Vec<_>>();
-    Ok((!paragraphs.is_empty()).then(|| Message::System(paragraphs.join("\n\n"))))
+    (!paragraphs.is_empty()).then(|| Message::System(paragraphs.join("\n\n")))
 }
 
 /// How many Stop runs in a row may block before the Turn ends anyway.
 pub const STOP_BLOCK_CAP: i64 = 8;
+
+/// A tool round between two Stop runs breaks the streak.
+#[derive(Default)]
+pub struct StopBlocks {
+    consecutive: i64,
+}
+
+impl StopBlocks {
+    pub fn active(&self) -> bool {
+        self.consecutive > 0
+    }
+
+    pub fn blocked(&mut self, tool_round: bool, cap: i64) -> Option<String> {
+        self.consecutive = if tool_round { 1 } else { self.consecutive + 1 };
+        (cap > 0 && self.consecutive > cap).then(|| stop_cap_warning(self.consecutive))
+    }
+}
 
 /// What opens the reminder of a hook's output, as the comparator words it (capture n21 hk-stop
 /// run-1, request 2).
@@ -377,7 +411,11 @@ pub fn in_environment(messages: &mut Vec<Message>, environment: &mut String) {
         return;
     };
     if let Some(Message::System(text)) = messages.get(first + 1) {
-        if text.starts_with(STARTUP) || text.starts_with(STARTUP_ADDITIONAL) {
+        if text.starts_with(STARTUP)
+            || text.starts_with("SessionStart:resume hook success: ")
+            || text.starts_with("SessionStart:clear hook success: ")
+            || text.starts_with(STARTUP_ADDITIONAL)
+        {
             environment.insert_str(0, &format!("{text}\n\n"));
             messages.remove(first + 1);
         }
