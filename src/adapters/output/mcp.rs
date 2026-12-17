@@ -175,13 +175,22 @@ fn stdio_config(name: &str, entry: &Value) -> Result<StdioConfig, String> {
             return Err(format!("unsupported field {key} on server {name}"));
         }
     }
+    stdio_members(name, entry)
+}
+
+/// `command`, `args` and `env` of a stdio declaration. A declaration without `args` has no
+/// arguments, as in the comparator's schema (`args:P(n()).default([])`, read from its code).
+fn stdio_members(name: &str, entry: &Value) -> Result<StdioConfig, String> {
     let command = entry["command"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| format!("{name}.command must be a nonempty string"))?
         .to_owned();
-    let args = serde_json::from_value(entry["args"].clone())
-        .map_err(|_| format!("{name}.args must be an array of strings"))?;
+    let args = match entry.get("args") {
+        None => Vec::new(),
+        Some(args) => serde_json::from_value(args.clone())
+            .map_err(|_| format!("{name}.args must be an array of strings"))?,
+    };
     let env = match entry.get("env") {
         None => BTreeMap::new(),
         Some(env) if env.is_object() => serde_json::from_value(env.clone())
@@ -189,6 +198,26 @@ fn stdio_config(name: &str, entry: &Value) -> Result<StdioConfig, String> {
         Some(_) => return Err(format!("{name}.env must be an object")),
     };
     Ok(StdioConfig { command, args, env })
+}
+
+/// Whether a saved entry of the user or the local scope is a declaration at all. The
+/// comparator's reader of a scope drops, before the choice by name, an entry its transport's
+/// schema refuses (`Skipped — invalid MCP server config for`, `Skipped — unknown MCP server
+/// type`; read from its code, not recorded): a value that is not an object, a stdio entry
+/// without a command, a type it does not know. An entry of another transport with its `url`
+/// is one, although the shell does not start it.
+fn declares(entry: &Value) -> bool {
+    match entry.get("type") {
+        None => stdio_members("", entry).is_ok(),
+        Some(Value::String(kind)) => match kind.as_str() {
+            "stdio" => stdio_members("", entry).is_ok(),
+            "http" | "sse" | "streamable-http" | "ws" => {
+                entry.get("url").is_some_and(Value::is_string)
+            }
+            _ => false,
+        },
+        Some(_) => false,
+    }
 }
 
 pub struct Client {
@@ -492,8 +521,8 @@ impl Startup {
     /// they stand, `project` the `.mcp.json` servers the launch may start. The choice between the
     /// user and the local declaration of a name is made before either is interpreted, so a local
     /// entry the shell cannot start still hides the user's (the comparator merges the
-    /// declarations as they are); an entry that is not a stdio server is left out without a word,
-    /// as `project_stdio_servers` leaves it out.
+    /// declarations as they are), unless it is no declaration at all (`declares`); an entry that
+    /// is not a stdio server is left out without a word, as `project_stdio_servers` leaves it out.
     pub fn servers(
         user: Map<String, Value>,
         project: Vec<(String, StdioConfig)>,
@@ -505,7 +534,8 @@ impl Startup {
                 let config = file_config::<StdioConfig>(&name, entry);
                 (name, config)
             };
-            entries.into_iter().map(read).collect()
+            let declared = entries.into_iter().filter(|(_, entry)| declares(entry));
+            declared.map(read).collect()
         };
         let approved = |(name, config)| (name, Some(config));
         let project = project.into_iter().map(approved).collect();
@@ -1895,6 +1925,40 @@ mod tests {
         let local = json!({"type": "http", "url": "http://127.0.0.1:9/mcp"});
         let local = Map::from_iter([("dup".to_owned(), local)]);
         assert!(Startup::servers(user, Vec::new(), local, Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn a_saved_entry_that_is_no_declaration_hides_no_server() {
+        for entry in [
+            json!({"type": "stdio", "args": []}),
+            json!({"command": 1, "args": []}),
+            json!({"type": "mystery", "command": "local", "args": []}),
+            json!({"type": "http"}),
+            json!("local"),
+        ] {
+            let user = Map::from_iter([("dup".to_owned(), declared("user"))]);
+            let local = Map::from_iter([("dup".to_owned(), entry.clone())]);
+            assert_eq!(
+                started(Startup::servers(user, Vec::new(), local, Vec::new())),
+                [("dup".to_owned(), "user", "user".to_owned())],
+                "{entry}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_declaration_without_args_has_no_arguments() {
+        let user = json!({"bare": {"command": "x"}, "typed": {"type": "stdio", "command": "x"}});
+        let Value::Object(user) = user else {
+            unreachable!()
+        };
+        let servers = Startup::servers(user, Vec::new(), Map::new(), Vec::new());
+        let args = |server: &StartupServer| (server.name.clone(), server.config.args.clone());
+        assert_eq!(
+            servers.iter().map(args).collect::<Vec<_>>(),
+            [("bare".to_owned(), vec![]), ("typed".to_owned(), vec![])]
+        );
+        assert!(stdio_config("x", &json!({"command": "x", "args": null})).is_err());
     }
 
     #[test]
