@@ -1599,7 +1599,9 @@ impl Rule {
             (Kind::Allow, _) => false,
             (_, owner) => {
                 matches!(owner, Some(McpServer::Unique(o) | McpServer::Ambiguous(o)) if o == named)
-                    || rest == named
+                    // Only a rule compared with another rule's text has no owner: there the
+                    // text may be the server's own name.
+                    || (owner.is_none() && rest == named)
                     || rest
                         .strip_prefix(named)
                         .is_some_and(|s| s.starts_with("__"))
@@ -7244,6 +7246,19 @@ mod tests {
         let mut policy = Policy::default();
         policy.add(Kind::Deny, rule("mcp__Bash"), Source::User);
         assert!(!policy.disables("Bash", None));
+        // A rule for the server `a__b` leaves the tool `b` of the server `a` alone.
+        let mut policy = Policy::default();
+        policy.add(Kind::Deny, rule("mcp__a__b__*"), Source::User);
+        assert!(!policy.disables("mcp__a__b", Some(McpServer::Unique("a"))));
+        assert_eq!(
+            mcp(
+                &[(Kind::Ask, "mcp__a__b__*"), (Kind::Allow, "mcp__a")],
+                Mode::Default,
+                "mcp__a__b",
+                "a"
+            ),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
     }
 
     #[test]
