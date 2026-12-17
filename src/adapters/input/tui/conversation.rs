@@ -5516,7 +5516,7 @@ impl Conversation {
                 vec![format!("Couldn't log out of {name}: {reason}")]
             }
         };
-        // A Claude subscription revoke that failed is named before the outcome.
+        // A subscription revoke that failed is named before the outcome.
         let mut lines = enrollment::revoke_notices();
         lines.extend(result);
         transcript.push(Entry::Submitted {

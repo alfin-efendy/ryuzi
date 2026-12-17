@@ -363,15 +363,6 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
                 .map(str::to_owned)
                 .collect(),
         )),
-        Some(["auth", "logout", "openai", "--account", label, "--revoke"]) => {
-            Ok(Invocation::Accounts(vec![
-                "logout".into(),
-                "openai".into(),
-                "--account".into(),
-                label.to_string(),
-                "--revoke".into(),
-            ]))
-        }
         Some(["auth", "logout", p, "--account", label]) => Ok(Invocation::Accounts(vec![
             "logout".into(),
             p.to_string(),

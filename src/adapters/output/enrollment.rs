@@ -472,6 +472,15 @@ impl Registration<'_> {
             _ => super::anthropic::PLAN_USER_AGENT.to_owned(),
         }
     }
+    /// Where the issuer takes a revoke, as each first-party client asks it;
+    /// none for a sign-in whose grants a logout only deletes locally.
+    fn revoke_path(&self) -> Option<String> {
+        match self.provider {
+            "anthropic" => Some(format!("{}/revoke", self.path)),
+            "openai" => Some("/oauth/revoke".to_owned()),
+            _ => None,
+        }
+    }
     fn request(
         &self,
         fields: &[(&str, &str)],
@@ -616,19 +625,25 @@ fn refresh_for(
     let interrupt = (cfg.provider == "openai").then_some(stop);
     cfg.exchange(&fields, Some(saved), interrupt)
 }
-/// Ends a saved account. A Claude subscription grant is revoked at the
-/// service first, with a short time-out; the local delete happens whatever
+/// Ends a saved account. A Claude or ChatGPT subscription grant is revoked at
+/// the service first, with a short time-out; the local delete happens whatever
 /// the answer. Gives back the warning to show when the revoke failed.
 pub fn logout<P: Protect>(
     store: &mut Protected<P>,
     provider: &str,
     label: &str,
 ) -> Result<Option<String>, String> {
-    let claude = registration("anthropic").ok();
-    logout_with(claude.as_ref(), store, provider, label)
+    logout_with(&revoking(), store, provider, label)
+}
+/// The registrations whose grants a logout revokes at their sign-in service.
+fn revoking() -> Vec<Registration<'static>> {
+    ["anthropic", "openai"]
+        .into_iter()
+        .filter_map(|provider| registration(provider).ok())
+        .collect()
 }
 fn logout_with<P: Protect>(
-    claude: Option<&Registration>,
+    revoking: &[Registration],
     store: &mut Protected<P>,
     provider: &str,
     label: &str,
@@ -636,25 +651,38 @@ fn logout_with<P: Protect>(
     let warning = store
         .named(provider, label)
         .ok()
-        .and_then(|credential| revoke_saved(claude, provider, &credential));
+        .and_then(|credential| revoke_saved(revoking, provider, &credential));
     store
         .change(provider, Change::Delete(label))
         .map_err(|error| error.0)?;
     Ok(warning)
 }
-/// Revokes `credential` at the service when it is a Claude subscription grant
-/// saved for `provider`; the warning to show when the revoke failed.
+/// Revokes `credential` at the service when it is a subscription grant saved
+/// for `provider` that one of `revoking` made; the warning to show when the
+/// revoke failed.
 fn revoke_saved(
-    claude: Option<&Registration>,
+    revoking: &[Registration],
     provider: &str,
     credential: &Credential,
 ) -> Option<String> {
-    let claude = claude.filter(|claude| claude.provider == provider)?;
-    let grant = credential
-        .authorization
-        .as_deref()
-        .filter(|grant| claude.check(grant).is_ok())?;
-    revoke_with(claude, grant)
+    let cfg = revoking.iter().find(|cfg| cfg.provider == provider)?;
+    let path = cfg.revoke_path()?;
+    let grant = credential.authorization.as_deref()?;
+    let (token, hint) = if cfg.provider == "openai" {
+        // The first-party client revokes the refresh token, and the access
+        // token when no refresh token is saved.
+        if grant["plan_provider"] != cfg.provider || grant["client_id"] != cfg.client {
+            return None;
+        }
+        match field(grant, "refresh_token") {
+            Ok(token) => (token, "refresh_token"),
+            Err(_) => (field(grant, "access_token").ok()?, "access_token"),
+        }
+    } else {
+        cfg.check(grant).ok()?;
+        (field(grant, "refresh_token").ok()?, "refresh_token")
+    };
+    revoke_with(cfg, &path, token, hint)
         .err()
         .map(|error| format!("{error} The account is removed from this computer."))
 }
@@ -667,21 +695,21 @@ pub fn revoke_notices() -> Vec<String> {
         .map(|mut notices| std::mem::take(&mut *notices))
         .unwrap_or_default()
 }
-/// The saved credentials the chat logs out of: removing a Claude subscription
-/// account revokes its grant first, as `logout` does.
+/// The saved credentials the chat logs out of: removing a Claude or ChatGPT
+/// subscription account revokes its grant first, as `logout` does.
 pub struct Revoking<P: Protect> {
     store: Protected<P>,
-    claude: Option<Registration<'static>>,
+    revoking: Vec<Registration<'static>>,
 }
 impl<P: Protect> Revoking<P> {
     pub fn new(store: Protected<P>) -> Self {
         Revoking {
             store,
-            claude: registration("anthropic").ok(),
+            revoking: revoking(),
         }
     }
     fn revoke(&self, provider: &str, credential: &Credential) {
-        if let Some(warning) = revoke_saved(self.claude.as_ref(), provider, credential) {
+        if let Some(warning) = revoke_saved(&self.revoking, provider, credential) {
             if let Ok(mut notices) = NOTICES.lock() {
                 notices.push(warning);
             }
@@ -729,29 +757,34 @@ impl<P: Protect> CredentialStore for Revoking<P> {
         self.store.remove_selected(provider, key)
     }
 }
-/// One revoke request for the grant's refresh token, given up after
+/// One revoke request for `token`, of the kind `hint` names, given up after
 /// `REVOKE_TIMEOUT`.
-fn revoke_with(cfg: &Registration, grant: &Value) -> Result<(), String> {
-    let body = json!({
-        "token": field(grant, "refresh_token")?,
-        "token_type_hint": "refresh_token",
-        "client_id": cfg.client,
-    })
-    .to_string();
+fn revoke_with(cfg: &Registration, path: &str, token: &str, hint: &str) -> Result<(), String> {
+    let mut body = json!({"token": token, "token_type_hint": hint});
+    // An access token goes without the client, as the first-party ChatGPT
+    // client sends it.
+    if hint == "refresh_token" {
+        body["client_id"] = json!(cfg.client);
+    }
+    let body = body.to_string();
     let issuer = cfg.issuer.to_owned();
-    let path = format!("{}/revoke", cfg.path);
+    let path = path.to_owned();
     let agent = cfg.user_agent();
+    let originator = cfg.provider == "openai";
     let stop = Interrupt::default();
     let worker = stop.clone();
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .spawn(move || {
             let status = Endpoint::parse(&issuer).and_then(|endpoint| {
-                let headers = [
+                let mut headers = vec![
                     ("Accept", "application/json"),
                     ("Content-Type", "application/json"),
                     ("User-Agent", agent.as_str()),
                 ];
+                if originator {
+                    headers.push(("originator", "codex_cli_rs"));
+                }
                 http::discovery(
                     &endpoint,
                     &path,
@@ -1140,8 +1173,15 @@ pub(super) mod tests {
         let codex = registration("openai").unwrap();
         assert_eq!(codex.client, CODEX_CLIENT);
         assert_eq!(codex.scopes, "openid profile email offline_access");
+        assert_eq!(codex.issuer, "https://auth.openai.com");
+        assert_eq!(codex.path, "/oauth/token");
         assert_eq!(codex.port, 1455);
         assert_eq!(codex.callback, "auth/callback");
+        assert_eq!(
+            claude.revoke_path().as_deref(),
+            Some("/v1/oauth/token/revoke")
+        );
+        assert_eq!(codex.revoke_path().as_deref(), Some("/oauth/revoke"));
         assert!(available("anthropic") && available("openai"));
         let antigravity = registration("antigravity").unwrap();
         assert_eq!(antigravity.client, ANTIGRAVITY_CLIENT);
@@ -1152,6 +1192,7 @@ pub(super) mod tests {
         );
         assert_eq!(antigravity.port, 0);
         assert_eq!(antigravity.callback, "");
+        assert_eq!(antigravity.revoke_path(), None);
         assert!(available("antigravity"));
     }
 
@@ -1691,7 +1732,7 @@ pub(super) mod tests {
             .change("anthropic", Change::Add("work", &credential, false))
             .unwrap();
         let (issuer, server) = token_server(vec![("500 Internal Server Error", "{}".into())]);
-        let warning = logout_with(Some(&claude_at(issuer)), &mut store, "anthropic", "work");
+        let warning = logout_with(&[claude_at(issuer)], &mut store, "anthropic", "work");
         assert!(warning.unwrap().unwrap().contains("HTTP 500"));
         let requests = served(server);
         assert_eq!(requests.len(), 1);
@@ -1701,6 +1742,7 @@ pub(super) mod tests {
             "{head}"
         );
         assert!(plan_agent(head), "{head}");
+        assert!(!has_header(head, "originator"), "{head}");
         assert_eq!(
             body,
             &json!({"token":"old-refresh","token_type_hint":"refresh_token","client_id":CLAUDE_CLIENT})
@@ -1708,96 +1750,432 @@ pub(super) mod tests {
         assert!(store.accounts("anthropic").unwrap().is_empty());
     }
 
+    fn codex_at(issuer: &str) -> Registration<'_> {
+        Registration {
+            issuer,
+            ..registration("openai").unwrap()
+        }
+    }
+
+    /// The registrations that revoke, both asking the loopback `issuer`.
+    fn revoking_at(issuer: &'static str) -> Vec<Registration<'static>> {
+        vec![claude_at(issuer), codex_at(issuer)]
+    }
+
+    fn codex_grant(refresh: &str) -> Value {
+        let mut grant = fake_codex();
+        grant["refresh_token"] = json!(refresh);
+        grant
+    }
+
+    fn save_account(store: &mut Protected<Scrambling>, provider: &str, label: &str, grant: Value) {
+        let credential = Credential::oauth(grant, None).unwrap();
+        store
+            .change(provider, Change::Add(label, &credential, false))
+            .unwrap();
+    }
+
+    fn has_header(head: &str, name: &str) -> bool {
+        head.to_ascii_lowercase()
+            .contains(&format!("\r\n{}:", name.to_ascii_lowercase()))
+    }
+
+    /// A revoke warning names neither token of the grant it was for.
+    fn assert_names_no_token(warning: &str) {
+        for token in ["fake-old-refresh", "fake-old-access"] {
+            assert!(!warning.contains(token), "{warning}");
+        }
+    }
+
+    const REMOVED: &str = "The account is removed from this computer.";
+
     #[test]
-    fn logout_sends_no_revoke_for_an_api_key_or_another_providers_grant() {
-        let (_scratch, path, mut store) = scratch_store("logout-no-revoke");
-        let grant = |provider: &str, client: &str, scope: &str, label: &str| {
-            Credential::oauth(
-                json!({"plan_provider":provider,"client_id":client,"scope":scope,"expires_at":1,
-                    "access_token":format!("{label}-access"),"refresh_token":format!("{label}-refresh")}),
-                None,
-            )
+    fn chatgpt_logout_revokes_the_refresh_token_then_deletes() {
+        let (_scratch, _, mut store) = scratch_store("chatgpt-logout-revoke");
+        save_account(&mut store, "openai", "work", fake_codex());
+        let (issuer, server) = token_server(vec![("200 OK", "{}".into())]);
+        let removed = logout_with(&[codex_at(issuer)], &mut store, "openai", "work");
+        assert_eq!(removed, Ok(None));
+        let requests = served(server);
+        assert_eq!(requests.len(), 1);
+        let (head, body) = &requests[0];
+        assert!(
+            head.starts_with("POST /oauth/revoke HTTP/1.1\r\n"),
+            "{head}"
+        );
+        for header in [
+            "Content-Type: application/json".to_owned(),
+            "originator: codex_cli_rs".to_owned(),
+            format!(
+                "User-Agent: {}",
+                crate::adapters::output::openai::codex_user_agent()
+            ),
+        ] {
+            assert!(head.contains(&format!("\r\n{header}\r\n")), "{head}");
+        }
+        assert!(!has_header(head, "Authorization"), "{head}");
+        assert!(!has_header(head, "Cookie"), "{head}");
+        assert_eq!(
+            body,
+            &json!({"token":"fake-old-refresh","token_type_hint":"refresh_token",
+                "client_id":"app_EMoamEEZ73f0CkXaXp7hrann"})
+        );
+        assert!(store.accounts("openai").unwrap().is_empty());
+    }
+
+    #[test]
+    fn chatgpt_logout_deletes_and_warns_with_the_status_alone_when_the_service_refuses() {
+        let (_scratch, _, mut store) = scratch_store("chatgpt-logout-refused");
+        for status in [
+            "500 Internal Server Error",
+            "400 Bad Request",
+            "401 Unauthorized",
+        ] {
+            save_account(&mut store, "openai", "work", fake_codex());
+            let echo = json!({"error":{"message":"fake-old-refresh"}}).to_string();
+            let (issuer, server) = token_server(vec![(status, echo)]);
+            let warning = logout_with(&[codex_at(issuer)], &mut store, "openai", "work")
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                warning,
+                format!(
+                    "The sign-in service did not revoke the sign-in (HTTP {}). {REMOVED}",
+                    &status[..3]
+                )
+            );
+            assert_names_no_token(&warning);
+            assert_eq!(served(server).len(), 1, "{status}");
+            assert!(store.accounts("openai").unwrap().is_empty(), "{status}");
+        }
+    }
+
+    #[test]
+    fn chatgpt_logout_deletes_and_warns_when_the_service_is_unreachable() {
+        let (_scratch, _, mut store) = scratch_store("chatgpt-logout-unreachable");
+        save_account(&mut store, "openai", "work", fake_codex());
+        let closed = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let issuer = format!("http://127.0.0.1:{}", closed.local_addr().unwrap().port());
+        drop(closed);
+        let warning = logout_with(&[codex_at(&issuer)], &mut store, "openai", "work")
             .unwrap()
+            .unwrap();
+        assert_eq!(
+            warning,
+            format!("Could not reach the subscription sign-in service. {REMOVED}")
+        );
+        assert_names_no_token(&warning);
+        assert!(store.accounts("openai").unwrap().is_empty());
+    }
+
+    #[test]
+    fn chatgpt_logout_gives_a_silent_service_the_revoke_time_out_then_deletes() {
+        let (_scratch, _, mut store) = scratch_store("chatgpt-logout-silent");
+        save_account(&mut store, "openai", "work", fake_codex());
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let issuer = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let (release, held) = mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0; 4096];
+            while !(request.windows(4).any(|bytes| bytes == b"\r\n\r\n") && request.ends_with(b"}"))
+            {
+                let read = socket.read(&mut chunk).unwrap();
+                assert_ne!(read, 0);
+                request.extend_from_slice(&chunk[..read]);
+            }
+            // The request is read and never answered.
+            let _ = held.recv();
+            listener.set_nonblocking(true).unwrap();
+            let further = listener.accept().map(|_| ()).map_err(|error| error.kind());
+            assert_eq!(further, Err(std::io::ErrorKind::WouldBlock));
+        });
+        let started = std::time::Instant::now();
+        let warning = logout_with(&[codex_at(&issuer)], &mut store, "openai", "work")
+            .unwrap()
+            .unwrap();
+        let waited = started.elapsed();
+        assert_eq!(
+            warning,
+            format!("The sign-in service did not answer the revoke in time. {REMOVED}")
+        );
+        assert_names_no_token(&warning);
+        assert!(waited >= REVOKE_TIMEOUT, "{waited:?}");
+        assert!(
+            waited < REVOKE_TIMEOUT + Duration::from_secs(30),
+            "{waited:?}"
+        );
+        assert!(store.accounts("openai").unwrap().is_empty());
+        drop(release);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn chatgpt_logout_revokes_the_access_token_when_no_refresh_token_is_saved() {
+        let (_scratch, _, mut store) = scratch_store("chatgpt-logout-access");
+        let without = json!({"plan_provider":"openai","client_id":CODEX_CLIENT,
+            "scope":CODEX_SCOPES,"expires_at":1,"access_token":"fake-only-access"});
+        let mut empty = without.clone();
+        empty["refresh_token"] = json!("");
+        let mut null = without.clone();
+        null["refresh_token"] = Value::Null;
+        for grant in [without, empty, null] {
+            save_account(&mut store, "openai", "work", grant.clone());
+            let (issuer, server) = token_server(vec![("200 OK", "{}".into())]);
+            let removed = logout_with(&[codex_at(issuer)], &mut store, "openai", "work");
+            assert_eq!(removed, Ok(None), "{grant}");
+            let requests = served(server);
+            assert_eq!(requests.len(), 1, "{grant}");
+            let (head, body) = &requests[0];
+            assert!(
+                head.starts_with("POST /oauth/revoke HTTP/1.1\r\n"),
+                "{head}"
+            );
+            assert_eq!(
+                body,
+                &json!({"token":"fake-only-access","token_type_hint":"access_token"})
+            );
+            assert!(store.accounts("openai").unwrap().is_empty(), "{grant}");
+        }
+    }
+
+    /// Saved accounts that no registration of this build revokes.
+    fn silent_accounts() -> Vec<(&'static str, Credential)> {
+        let grant = |data: Value| Credential::oauth(data, None).unwrap();
+        let mut another = fake_codex();
+        another["client_id"] = json!("another-client");
+        let mut plain = fake_codex();
+        plain.as_object_mut().unwrap().remove("plan_provider");
+        vec![
+            ("openai", Credential::api_key("synthetic-key")),
+            (
+                "openai",
+                grant(json!({"plan_provider":"openai","access_token":"synthetic"})),
+            ),
+            ("openai", grant(another)),
+            ("openai", grant(plain)),
+            ("anthropic", Credential::api_key("synthetic-key")),
+            (
+                "antigravity",
+                grant(
+                    json!({"plan_provider":"antigravity","client_id":ANTIGRAVITY_CLIENT,
+                    "scope":"https://www.googleapis.com/auth/cloud-platform","expires_at":1,
+                    "access_token":"quiet-access","refresh_token":"quiet-refresh"}),
+                ),
+            ),
+        ]
+    }
+
+    #[test]
+    fn logout_sends_no_revoke_for_an_account_this_builds_sign_in_did_not_make() {
+        let (_scratch, path, mut store) = scratch_store("logout-no-revoke");
+        let (issuer, server) = token_server(Vec::new());
+        let mut chat_store = Revoking {
+            store: Protected::at(Some(path), Scrambling),
+            revoking: revoking_at(issuer),
         };
-        for label in ["one", "two"] {
-            let accounts = [
-                (
-                    "anthropic",
-                    Credential::api_key(format!("synthetic-{label}")),
-                ),
-                ("openai", grant("openai", CODEX_CLIENT, CODEX_SCOPES, label)),
-                (
-                    "antigravity",
-                    grant(
-                        "antigravity",
-                        ANTIGRAVITY_CLIENT,
-                        "https://www.googleapis.com/auth/cloud-platform",
-                        label,
-                    ),
-                ),
-            ];
-            for (provider, credential) in &accounts {
+        for (case, (provider, credential)) in silent_accounts().iter().enumerate() {
+            for label in ["one", "two"] {
                 store
                     .change(provider, Change::Add(label, credential, false))
                     .unwrap();
             }
-        }
-        let (issuer, server) = token_server(Vec::new());
-        let mut chat_store = Revoking {
-            store: Protected::at(Some(path), Scrambling),
-            claude: Some(claude_at(issuer)),
-        };
-        for provider in ["anthropic", "openai", "antigravity"] {
             // The chat's logout removes the default account, "one".
-            assert_eq!(chat_store.remove(provider), Ok(true), "{provider}");
-            let removed = logout_with(Some(&claude_at(issuer)), &mut store, provider, "two");
-            assert_eq!(removed, Ok(None), "{provider}");
-            assert!(store.accounts(provider).unwrap().is_empty(), "{provider}");
+            assert_eq!(chat_store.remove(provider), Ok(true), "{case}");
+            let removed = logout_with(&revoking_at(issuer), &mut store, provider, "two");
+            assert_eq!(removed, Ok(None), "{case}");
+            assert!(store.accounts(provider).unwrap().is_empty(), "{case}");
         }
+        // A label that is not saved removes nothing, whatever else is saved.
+        save_account(&mut store, "openai", "kept", fake_codex());
+        let refused = logout_with(&revoking_at(issuer), &mut store, "openai", "missing");
+        assert_eq!(refused, Err("Unknown account: missing".into()));
+        let kept = store.accounts("openai").unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].label, "kept");
         assert!(served(server).is_empty());
-        assert!(revoke_notices().is_empty());
+    }
+
+    #[test]
+    fn chatgpt_logout_revokes_the_selected_account_and_leaves_its_siblings_usable() {
+        let (_scratch, path, mut store) = scratch_store("chatgpt-logout-siblings");
+        save_account(&mut store, "openai", "work", codex_grant("refresh-work"));
+        save_account(&mut store, "openai", "home", codex_grant("refresh-home"));
+        store
+            .change(
+                "openai",
+                Change::Add("key", &Credential::api_key("synthetic-key"), false),
+            )
+            .unwrap();
+        let siblings = || {
+            let file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            let rows = file["openai"]["accounts"].as_array().unwrap().clone();
+            rows.into_iter()
+                .filter(|row| row["label"] != "work")
+                .collect::<Vec<_>>()
+        };
+        let before = siblings();
+        assert_eq!(before.len(), 2);
+        let (issuer, server) = token_server(vec![("200 OK", "{}".into())]);
+        let removed = logout_with(&[codex_at(issuer)], &mut store, "openai", "work");
+        assert_eq!(removed, Ok(None));
+        let requests = served(server);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].1["token"], "refresh-work");
+        assert_eq!(siblings(), before);
+        let home = store.named("openai", "home").unwrap();
+        let grant = home.authorization.as_deref().unwrap();
+        assert_eq!(grant, &codex_grant("refresh-home"));
+        assert_eq!(validate("openai", grant), Ok(()));
+        let key = store.named("openai", "key").unwrap();
+        assert_eq!(key.secret(), "synthetic-key");
+        let labels: Vec<_> = store
+            .accounts("openai")
+            .unwrap()
+            .into_iter()
+            .map(|account| account.label)
+            .collect();
+        assert_eq!(labels, ["home", "key"]);
+    }
+
+    /// Removes the subscription accounts `a` to `d` of one Provider, each by
+    /// another logout path, and gives back the requests the service took.
+    fn logout_by_each_path(
+        scratch: &str,
+        (id, name): (&'static str, &'static str),
+        at: fn(&str) -> Registration<'_>,
+        grant: fn(&str) -> Value,
+    ) -> Vec<(String, Value)> {
+        use crate::adapters::output::recording::Recording;
+        use crate::application::chat::{BareLogout, Chat};
+        let (_scratch, path, mut store) = scratch_store(scratch);
+        for label in ["a", "b", "c", "d"] {
+            save_account(&mut store, id, label, grant(&format!("refresh-{label}")));
+        }
+        let (issuer, server) = token_server(vec![("200 OK", "{}".into()); 4]);
+        // `auth logout PROVIDER --account`, `/logout PROVIDER LABEL` and the
+        // remove action of `/connect` remove a named account.
+        let removed = logout_with(&[at(issuer)], &mut store, id, "d");
+        assert_eq!(removed, Ok(None));
+        let chat_store = Revoking {
+            store: Protected::at(Some(path), Scrambling),
+            revoking: vec![at(issuer)],
+        };
+        let provider = Recording::new(id, name, &["fixture"], Some("fixture"));
+        let mut chat = Chat::new(vec![provider.shared()], Box::new(chat_store));
+        // `auth logout PROVIDER` and `/logout PROVIDER`: the default account.
+        chat.logout(id).unwrap();
+        // The account this Session selected.
+        let selected = store.named(id, "b").unwrap();
+        chat.select_account(id, "b", selected).unwrap();
+        chat.logout(id).unwrap();
+        // Bare `auth logout` and `/logout`: the active Provider's default account.
+        store.change(id, Change::Use("c")).unwrap();
+        assert!(matches!(chat.logout_active(), Ok(BareLogout::LoggedOut(_))));
+        let requests = served(server);
+        assert!(store.accounts(id).unwrap().is_empty());
+        requests
     }
 
     #[test]
     fn each_logout_path_revokes_each_removed_claude_subscription_once() {
-        use crate::adapters::output::recording::Recording;
-        use crate::application::chat::{BareLogout, Chat};
-        let (_scratch, path, mut store) = scratch_store("logout-paths-revoke");
-        for label in ["a", "b", "c", "d"] {
-            let credential = Credential::oauth(claude_grant(&format!("refresh-{label}")), None);
-            store
-                .change("anthropic", Change::Add(label, &credential.unwrap(), false))
-                .unwrap();
-        }
-        let (issuer, server) = token_server(vec![("200 OK", "{}".into()); 4]);
-        // `auth logout anthropic --account`, `/logout anthropic LABEL` and the
-        // remove action of `/connect` remove a named account.
-        let removed = logout_with(Some(&claude_at(issuer)), &mut store, "anthropic", "d");
-        assert_eq!(removed, Ok(None));
-        let chat_store = Revoking {
-            store: Protected::at(Some(path), Scrambling),
-            claude: Some(claude_at(issuer)),
-        };
-        let provider = Recording::new("anthropic", "Anthropic", &["fixture"], Some("fixture"));
-        let mut chat = Chat::new(vec![provider.shared()], Box::new(chat_store));
-        // `auth logout anthropic` and `/logout anthropic`: the default account.
-        chat.logout("anthropic").unwrap();
-        // The account this Session selected.
-        let selected = store.named("anthropic", "b").unwrap();
-        chat.select_account("anthropic", "b", selected).unwrap();
-        chat.logout("anthropic").unwrap();
-        // Bare `auth logout` and `/logout`: the active Provider's default account.
-        store.change("anthropic", Change::Use("c")).unwrap();
-        assert!(matches!(chat.logout_active(), Ok(BareLogout::LoggedOut(_))));
-        let tokens: Vec<_> = served(server)
+        let requests = logout_by_each_path(
+            "logout-paths-revoke",
+            ("anthropic", "Anthropic"),
+            claude_at,
+            claude_grant,
+        );
+        let tokens: Vec<_> = requests
             .into_iter()
             .map(|(head, body)| {
                 assert!(head.starts_with("POST /v1/oauth/token/revoke HTTP/1.1\r\n"));
+                assert!(!has_header(&head, "originator"), "{head}");
                 body["token"].clone()
             })
             .collect();
         assert_eq!(tokens, ["refresh-d", "refresh-a", "refresh-b", "refresh-c"]);
-        assert!(store.accounts("anthropic").unwrap().is_empty());
+    }
+
+    #[test]
+    fn each_logout_path_revokes_each_removed_chatgpt_subscription_once() {
+        let requests = logout_by_each_path(
+            "chatgpt-logout-paths",
+            ("openai", "OpenAI"),
+            codex_at,
+            codex_grant,
+        );
+        let tokens: Vec<_> = requests
+            .into_iter()
+            .map(|(head, body)| {
+                assert!(head.starts_with("POST /oauth/revoke HTTP/1.1\r\n"));
+                body["token"].clone()
+            })
+            .collect();
+        assert_eq!(tokens, ["refresh-d", "refresh-a", "refresh-b", "refresh-c"]);
+    }
+
+    #[test]
+    fn a_failed_chatgpt_revoke_in_the_chat_is_one_notice_after_silent_logouts_gave_none() {
+        use crate::adapters::output::recording::Recording;
+        use crate::application::chat::Chat;
+        let (_scratch, path, mut store) = scratch_store("chatgpt-logout-notice");
+        let reply = ("503 Service Unavailable", "{}".to_owned());
+        let (issuer, server) = token_server(vec![reply]);
+        let mut chat_store = Revoking {
+            store: Protected::at(Some(path), Scrambling),
+            revoking: revoking_at(issuer),
+        };
+        for (case, (provider, credential)) in silent_accounts().iter().enumerate() {
+            store
+                .change(provider, Change::Add("quiet", credential, false))
+                .unwrap();
+            assert_eq!(chat_store.remove(provider), Ok(true), "{case}");
+        }
+        assert!(revoke_notices().is_empty());
+        save_account(&mut store, "openai", "work", fake_codex());
+        let provider = Recording::new("openai", "OpenAI", &["fixture"], Some("fixture"));
+        let mut chat = Chat::new(vec![provider.shared()], Box::new(chat_store));
+        chat.logout("openai").unwrap();
+        assert!(store.accounts("openai").unwrap().is_empty());
+        let notices = revoke_notices();
+        assert_eq!(
+            notices,
+            [format!(
+                "The sign-in service did not revoke the sign-in (HTTP 503). {REMOVED}"
+            )]
+        );
+        assert_names_no_token(&notices[0]);
+        assert!(revoke_notices().is_empty());
+        assert_eq!(served(server).len(), 1);
+    }
+
+    #[test]
+    fn chatgpt_logout_follows_no_redirect_with_the_token() {
+        let (_scratch, _, mut store) = scratch_store("chatgpt-logout-redirect");
+        save_account(&mut store, "openai", "work", fake_codex());
+        let elsewhere = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let status: &'static str = Box::leak(
+            format!(
+                "307 Temporary Redirect\r\nLocation: http://127.0.0.1:{}/oauth/revoke",
+                elsewhere.local_addr().unwrap().port()
+            )
+            .into_boxed_str(),
+        );
+        let (issuer, server) = token_server(vec![(status, "{}".into())]);
+        let warning = logout_with(&[codex_at(issuer)], &mut store, "openai", "work")
+            .unwrap()
+            .unwrap();
+        assert!(warning.ends_with(REMOVED), "{warning}");
+        assert_names_no_token(&warning);
+        assert_eq!(served(server).len(), 1);
+        elsewhere.set_nonblocking(true).unwrap();
+        let followed = elsewhere.accept().map(|_| ()).map_err(|error| error.kind());
+        assert_eq!(followed, Err(std::io::ErrorKind::WouldBlock));
+        assert!(store.accounts("openai").unwrap().is_empty());
     }
 
     #[test]
@@ -1805,7 +2183,7 @@ pub(super) mod tests {
         let (_scratch, path, store) = scratch_store("revoking-combo-limits");
         let wrapped = Revoking {
             store: Protected::at(Some(path), Scrambling),
-            claude: None,
+            revoking: Vec::new(),
         };
         let (Some(direct), Some(forwarded)) = (store.combo_limits(), wrapped.combo_limits()) else {
             panic!("the wrapped store keeps Combo limits");

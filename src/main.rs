@@ -676,7 +676,7 @@ pub(crate) fn access_chat() -> Chat {
         environment_key(OpenAi::PROVIDER, "OPENAI_API_KEY", openai.credential()),
     ];
     let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai, Arc::new(Antigravity::new())];
-    // Logging out of a Claude subscription account revokes it first.
+    // Logging out of a Claude or ChatGPT subscription account revokes it first.
     let store = enrollment::Revoking::new(Protected::open());
     let mut chat = Chat::new(providers, Box::new(store));
     for key in keys.into_iter().flatten() {
@@ -759,7 +759,7 @@ fn headless_chat(
     }
     // Combo keys are pinned by select_combo. Use the profile for quota and
     // deadlines without connecting unrelated default accounts. A logout from
-    // this store revokes a Claude subscription first, as every chat's does.
+    // this store revokes a subscription sign-in first, as every chat's does.
     let store: Box<dyn CredentialStore> = if requested == Some("combo") {
         Box::new(enrollment::Revoking::new(saved))
     } else {

@@ -225,20 +225,6 @@ pub fn run(args: &[String]) -> Result<String, String> {
             }
             return list(p);
         }
-        ("logout", ["--account", label, "--revoke"]) if *p == "openai" => {
-            let credential = store.named(p, label).map_err(|e| e.0)?;
-            if credential.is_plan() {
-                return Err(
-                    "This grant only supports local logout. No account was changed.".into(),
-                );
-            }
-            let _authorization = credential.authorization.as_deref().ok_or(
-                "Remote revocation requires a subscription sign-in. No account was changed.",
-            )?;
-            return Err(format!(
-                "Remote revocation is not available for this sign-in. No account was changed. Disconnect locally with: ryuzi auth logout {p} --account {label}"
-            ));
-        }
         ("login", opts) => {
             let mut label = None;
             let mut method = None;

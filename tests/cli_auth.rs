@@ -415,3 +415,20 @@ fn a_bare_logout_with_one_provider_connected_disconnects_it() {
     );
     assert_logged_out(&output, OPENAI_JSON);
 }
+
+/// A logout takes no `--revoke` option for any Provider: a subscription sign-in is revoked
+/// without one. The spelling is refused before anything is read, written or removed.
+#[test]
+fn auth_logout_has_no_revoke_option() {
+    for provider in ["openai", "anthropic"] {
+        let args = ["auth", "logout", provider, "--account", "work", "--revoke"];
+        let (output, _) = run(&args, &[]);
+        assert_eq!(text(&output.stdout), "", "{provider}");
+        assert_eq!(
+            text(&output.stderr),
+            "ryuzi: unsupported invocation\n",
+            "{provider}"
+        );
+        assert_eq!(output.status.code(), Some(1), "{provider}");
+    }
+}

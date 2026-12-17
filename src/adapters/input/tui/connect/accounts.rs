@@ -180,7 +180,7 @@ impl Panel {
                 Key::Enter if *remove => {
                     let label = self.saved[self.focus].label.clone();
                     self.mode = Mode::List;
-                    // A Claude subscription sign-in is revoked before the local delete.
+                    // A subscription sign-in is revoked before the local delete.
                     if let Ok(warning) = enrollment::logout(store, &self.provider, &label) {
                         let removed = self.saved.remove(self.focus);
                         let done = format!("Removed saved sign-in for {}.", removed.label);

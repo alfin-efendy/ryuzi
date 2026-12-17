@@ -209,13 +209,15 @@ fn account_precedence_and_combo_identity_survive_relaunch() {
         assert!(error.contains("does not accept API keys"), "{error}");
     }
     let print = ["-p", "hello", "--model", "openai::example"];
-    assert!(run(
+    // A logout takes no revoke option; the runs below still use `work`.
+    let refused = run(
         &["auth", "logout", "openai", "--account", "work", "--revoke"],
         "",
         "",
-        false
-    )
-    .contains("No account was changed"));
+        false,
+    );
+    assert!(refused.contains("unsupported invocation"), "{refused}");
+    assert!(!refused.contains("No account was changed"), "{refused}");
     run(&print, "", "", true);
     run(&print, "", env, true);
     run(
@@ -1278,9 +1280,14 @@ fn claude_no_browser_sign_in_uses_the_code_page_and_reads_code_and_state() {
     assert!(!profile.join("credentials.json").exists());
 }
 
-/// Seeds one saved Antigravity plan account into an isolated profile,
-/// protecting its grant with DPAPI under the store's own entropy binding.
-fn seed_antigravity_account(profile: &std::path::Path, label: &str, id: &str) {
+/// Seeds saved plan accounts of one Provider, each a label, an ID and a
+/// grant, into an isolated profile, protecting every grant with DPAPI under
+/// the store's own entropy binding. The first account is the default.
+fn seed_plan_accounts(
+    profile: &std::path::Path,
+    provider: &str,
+    accounts: &[(&str, &str, serde_json::Value)],
+) {
     use std::ptr;
     #[repr(C)]
     struct Blob {
@@ -1303,58 +1310,55 @@ fn seed_antigravity_account(profile: &std::path::Path, label: &str, id: &str) {
     extern "system" {
         fn LocalFree(memory: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
     }
-    let grant = serde_json::json!({
-        "client_id": "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
-        "plan_provider": "antigravity",
-        "scope": "https://www.googleapis.com/auth/cloud-platform",
-        "expires_at": u64::MAX,
-        "access_token": "synthetic-access-token",
-        "refresh_token": "synthetic-refresh-token",
-        "project_id": "seeded-project",
-        "email": "seeded@example.com",
-    });
-    let bytes = serde_json::to_vec(&grant).unwrap();
-    let binding = format!("ryuzi credential: antigravity:{id}:plan");
-    let input = Blob {
-        size: bytes.len() as u32,
-        data: bytes.as_ptr().cast_mut(),
-    };
-    let entropy = Blob {
-        size: binding.len() as u32,
-        data: binding.as_ptr().cast_mut(),
-    };
-    let mut output = Blob {
-        size: 0,
-        data: ptr::null_mut(),
-    };
-    let done = unsafe {
-        CryptProtectData(
-            &input,
-            ptr::null(),
-            &entropy,
-            ptr::null_mut(),
-            ptr::null(),
-            0x1,
-            &mut output,
-        )
-    };
-    assert_ne!(done, 0, "CryptProtectData failed");
-    let blob = unsafe { std::slice::from_raw_parts(output.data, output.size as usize) }.to_vec();
-    unsafe { LocalFree(output.data.cast()) };
-    let hex: String = blob.iter().map(|byte| format!("{byte:02x}")).collect();
-    std::fs::create_dir_all(profile).unwrap();
-    let file = serde_json::json!({
-        "antigravity": {
-            "accounts": [{
+    let rows: Vec<_> = accounts
+        .iter()
+        .enumerate()
+        .map(|(at, (label, id, grant))| {
+            let bytes = serde_json::to_vec(grant).unwrap();
+            let binding = format!("ryuzi credential: {provider}:{id}:plan");
+            let input = Blob {
+                size: bytes.len() as u32,
+                data: bytes.as_ptr().cast_mut(),
+            };
+            let entropy = Blob {
+                size: binding.len() as u32,
+                data: binding.as_ptr().cast_mut(),
+            };
+            let mut output = Blob {
+                size: 0,
+                data: ptr::null_mut(),
+            };
+            let done = unsafe {
+                CryptProtectData(
+                    &input,
+                    ptr::null(),
+                    &entropy,
+                    ptr::null_mut(),
+                    ptr::null(),
+                    0x1,
+                    &mut output,
+                )
+            };
+            assert_ne!(done, 0, "CryptProtectData failed");
+            let blob =
+                unsafe { std::slice::from_raw_parts(output.data, output.size as usize) }.to_vec();
+            unsafe { LocalFree(output.data.cast()) };
+            let hex: String = blob.iter().map(|byte| format!("{byte:02x}")).collect();
+            serde_json::json!({
                 "id": id,
                 "label": label,
                 "method": "plan",
                 "dpapi": hex,
-                "revision": "rev-seeded-1",
-            }],
-            "default": id,
-        }
-    });
+                "revision": format!("rev-seeded-{}", at + 1),
+            })
+        })
+        .collect();
+    std::fs::create_dir_all(profile).unwrap();
+    let mut file = serde_json::Map::new();
+    file.insert(
+        provider.to_owned(),
+        serde_json::json!({"default": accounts[0].1, "accounts": rows}),
+    );
     std::fs::write(
         profile.join("credentials.json"),
         serde_json::to_string(&file).unwrap(),
@@ -1368,7 +1372,21 @@ fn antigravity_setup_reuses_saved_accounts_and_combo_accepts_it() {
     use std::time::{Duration, Instant};
     let dirs = FreshDirs::new();
     let profile = dirs.dir("config");
-    seed_antigravity_account(profile, "existing", "11111111-2222-4333-8444-555555555555");
+    let grant = serde_json::json!({
+        "client_id": "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
+        "plan_provider": "antigravity",
+        "scope": "https://www.googleapis.com/auth/cloud-platform",
+        "expires_at": u64::MAX,
+        "access_token": "synthetic-access-token",
+        "refresh_token": "synthetic-refresh-token",
+        "project_id": "seeded-project",
+        "email": "seeded@example.com",
+    });
+    seed_plan_accounts(
+        profile,
+        "antigravity",
+        &[("existing", "11111111-2222-4333-8444-555555555555", grant)],
+    );
     let run = |args: &[&str], input: &str, success: bool| {
         let mut child = dirs
             .command(args)
@@ -1479,4 +1497,140 @@ fn antigravity_setup_reuses_saved_accounts_and_combo_accepts_it() {
         out.contains("antigravity:existing:gemini-3.1-flash-lite"),
         "{out}"
     );
+}
+
+/// Logging a ChatGPT subscription account out asks the sign-in service to
+/// revoke its grant before the account leaves this computer. The service is
+/// reached here through a loopback proxy that refuses every tunnel, so each
+/// revoke fails: a warning, and the account is removed all the same. Only the
+/// account being removed is asked about; an API-key account asks nothing and
+/// stays usable.
+#[test]
+fn chatgpt_logout_asks_the_sign_in_service_for_the_removed_account_only() {
+    use std::io::{BufRead, BufReader};
+    use std::sync::{Arc, Mutex};
+    const WARNING: &str = "Could not reach the subscription sign-in service. The account is removed from this computer.\n";
+    const TUNNEL: &str = "CONNECT auth.openai.com:443 HTTP/1.1";
+    let dirs = FreshDirs::new();
+    let profile = dirs.dir("config");
+    let grant = |name: &str| {
+        serde_json::json!({
+            "plan_provider": "openai",
+            "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
+            "scope": "openid profile email offline_access",
+            "expires_at": u64::MAX,
+            "access_token": format!("made-up-access-{name}"),
+            "refresh_token": format!("made-up-refresh-{name}"),
+        })
+    };
+    seed_plan_accounts(
+        profile,
+        "openai",
+        &[
+            (
+                "work",
+                "11111111-2222-4333-8444-555555555555",
+                grant("work"),
+            ),
+            (
+                "home",
+                "66666666-7777-4888-8999-000000000000",
+                grant("home"),
+            ),
+        ],
+    );
+    // The proxy keeps the first line of each connection and refuses it.
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let proxy = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let mut reader = BufReader::new(socket.unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            seen.lock().unwrap().push(first.trim_end().to_owned());
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|read| read > 2) {
+                line.clear();
+            }
+            let _ = reader.get_mut().write_all(
+                b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        }
+    });
+    let mock = MockProvider::start(dirs.harness(), "accepted");
+    let run = |args: &[&str], input: &str| {
+        let mut child = dirs
+            .command(args)
+            .env("RYUZI_CONFIG_DIR", profile)
+            .env("HTTPS_PROXY", &proxy)
+            .env("OPENAI_BASE_URL", mock.openai_base_url())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        for written in [&stdout, &stderr] {
+            assert!(!written.contains("made-up-"), "{args:?}: {written}");
+        }
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {stdout}{stderr}");
+        (stdout, stderr)
+    };
+    run(
+        &["auth", "login", "openai", "--account", "key"],
+        "dummy-provider-key\n",
+    );
+    run(&["auth", "use", "openai", "work"], "");
+    assert!(asked.lock().unwrap().is_empty());
+    // `auth logout openai` removes the default account, `work`.
+    let (stdout, stderr) = run(&["auth", "logout", "openai"], "");
+    assert_eq!(
+        stdout,
+        "Successfully logged out from your OpenAI account.\n"
+    );
+    assert_eq!(stderr, WARNING);
+    assert_eq!(*asked.lock().unwrap(), [TUNNEL]);
+    let (stdout, stderr) = run(&["auth", "logout", "openai", "--account", "home"], "");
+    assert_eq!(stderr, WARNING);
+    let listed: Vec<_> = stdout.lines().collect();
+    assert_eq!(listed.len(), 1, "{stdout}");
+    assert!(
+        listed[0].starts_with("  key  openai  api_key  "),
+        "{stdout}"
+    );
+    assert_eq!(*asked.lock().unwrap(), [TUNNEL, TUNNEL]);
+    // The API-key account still answers a prompt.
+    run(
+        &[
+            "-p",
+            "hello",
+            "--model",
+            "openai::example",
+            "--account",
+            "key",
+        ],
+        "",
+    );
+    let before = asked.lock().unwrap().len();
+    let (stdout, stderr) = run(&["auth", "logout", "openai", "--account", "key"], "");
+    assert_eq!(stdout, "openai: no saved accounts.\n");
+    assert_eq!(stderr, "");
+    assert_eq!(asked.lock().unwrap().len(), before);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0]["headers"]
+        .array()
+        .iter()
+        .any(|h| h[0].str().eq_ignore_ascii_case("authorization")
+            && h[1].str() == "Bearer dummy-provider-key"));
 }
