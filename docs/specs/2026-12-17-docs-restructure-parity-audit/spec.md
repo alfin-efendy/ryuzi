@@ -1,7 +1,7 @@
 ---
 title: "Rewrite the project documentation into specs, ledgers and tickets traced to the reference"
 spec_id: docs-restructure-parity-audit
-status: approved
+status: in-progress
 size: standard
 created: 2026-12-17
 approved: "2026-12-17 by alfin-efendy"
