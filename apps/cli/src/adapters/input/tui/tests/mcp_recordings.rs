@@ -110,7 +110,7 @@ fn check_rows(shell: &Shell, step: &Value) {
 #[test]
 fn mcp_panel_reconnect_and_disable_120x40() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json"
+        "../../../../../../../tests/fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json"
     ))
     .unwrap();
     let scratch = Scratch::new("panel-reconnect");
@@ -185,7 +185,7 @@ fn mcp_panel_reconnect_and_disable_120x40() {
 #[test]
 fn mcp_slow_call_escape_120x40() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/protocols/mcp-slow-call-escape-120x40.json"
+        "../../../../../../../tests/fixtures/protocols/mcp-slow-call-escape-120x40.json"
     ))
     .unwrap();
     let scratch = Scratch::new("mcp-slow");
@@ -306,11 +306,11 @@ fn mcp_slow_call_escape_120x40() {
 #[test]
 fn mcp_prompt_submit_and_resource_name_120x40() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/discovery/mcp-prompt-submit-and-resource-name-120x40.json"
+        "../../../../../../../tests/fixtures/discovery/mcp-prompt-submit-and-resource-name-120x40.json"
     ))
     .unwrap();
     let shared: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/discovery/mcp-prompts-and-resources-120x40.json"
+        "../../../../../../../tests/fixtures/discovery/mcp-prompts-and-resources-120x40.json"
     ))
     .unwrap();
     let approval = &fixture["launches"][0];
@@ -510,41 +510,41 @@ fn scope_replay(raw: &str) {
 #[test]
 fn ms_three_120x40() {
     scope_replay(include_str!(
-        "../../../../../fixtures/protocols/ms-three-120x40.json"
+        "../../../../../../../tests/fixtures/protocols/ms-three-120x40.json"
     ));
 }
 
 #[test]
 fn ms_user_120x40() {
     scope_replay(include_str!(
-        "../../../../../fixtures/protocols/ms-user-120x40.json"
+        "../../../../../../../tests/fixtures/protocols/ms-user-120x40.json"
     ));
 }
 
 #[test]
 fn ms_local_120x40() {
     scope_replay(include_str!(
-        "../../../../../fixtures/protocols/ms-local-120x40.json"
+        "../../../../../../../tests/fixtures/protocols/ms-local-120x40.json"
     ));
 }
 
 #[test]
 fn ms_same_name_120x40() {
     scope_replay(include_str!(
-        "../../../../../fixtures/protocols/ms-same-name-120x40.json"
+        "../../../../../../../tests/fixtures/protocols/ms-same-name-120x40.json"
     ));
 }
 
 #[test]
 fn ms_untrusted_user_yes_120x40() {
     scope_replay(include_str!(
-        "../../../../../fixtures/protocols/ms-untrusted-user-yes-120x40.json"
+        "../../../../../../../tests/fixtures/protocols/ms-untrusted-user-yes-120x40.json"
     ));
 }
 
 #[test]
 fn ms_untrusted_local_yes_120x40() {
     scope_replay(include_str!(
-        "../../../../../fixtures/protocols/ms-untrusted-local-yes-120x40.json"
+        "../../../../../../../tests/fixtures/protocols/ms-untrusted-local-yes-120x40.json"
     ));
 }

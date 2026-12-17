@@ -130,7 +130,7 @@ fn background_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRec
 
 fn background_run(index: usize) {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagent-background-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagent-background-120x40.json"
     ))
     .unwrap();
     let run = &fixture["launches"][index];
@@ -153,7 +153,7 @@ fn background_run(index: usize) {
     assert_eq!(spec.name, run["requests"][1]["toolsOffered"][0]);
     let schema: Value = serde_json::from_str(spec.schema).unwrap();
     let recorded: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagent-run-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagent-run-120x40.json"
     ))
     .unwrap();
     let expected = &recorded["expected"]["toolDefinitions"]["Agent"]["input_schema"];
@@ -196,7 +196,7 @@ fn held_agent(run: &Value, model: &str) -> (Recording, std::sync::mpsc::Sender<V
 
 fn navigation(index: usize) {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagent-navigation-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagent-navigation-120x40.json"
     ))
     .unwrap();
     let run = &fixture["launches"][index.min(1)];
@@ -267,7 +267,7 @@ fn navigation(index: usize) {
 #[test]
 fn subagent_tasks_run_1_task_stop() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagent-tasks-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagent-tasks-120x40.json"
     ))
     .unwrap();
     let run = &fixture["launches"][0];
@@ -319,7 +319,7 @@ fn subagent_navigation_run_3() {
 #[test]
 fn subagent_tasks_run_1() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagent-tasks-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagent-tasks-120x40.json"
     ))
     .unwrap();
     let run = &fixture["launches"][0];
@@ -401,7 +401,7 @@ fn subagent_background_run_2() {
 #[test]
 fn subagents_parallel_run_1() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagents-parallel-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagents-parallel-120x40.json"
     ))
     .unwrap();
     let run = &fixture["launches"][0];
@@ -499,7 +499,7 @@ fn subagents_parallel_run_1() {
 #[test]
 fn subagent_bash_prompt_background_run_1() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/authorization/subagent-bash-prompt-120x40.json"
+        "../../../../../../../tests/fixtures/authorization/subagent-bash-prompt-120x40.json"
     ))
     .unwrap();
     let queue = &fixture["queues"]["bash"];
@@ -546,7 +546,7 @@ fn subagent_bash_prompt_background_run_1() {
 #[test]
 fn subagent_escape_run_2() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagent-escape-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagent-escape-120x40.json"
     ))
     .unwrap();
     let run = &fixture["launches"][1];
@@ -598,7 +598,7 @@ fn subagent_escape_run_2() {
 #[test]
 fn subagent_detailed_transcript_run_1() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagent-detailed-transcript-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagent-detailed-transcript-120x40.json"
     ))
     .unwrap();
     let run = &fixture["launches"][0];
@@ -664,7 +664,7 @@ fn subagent_detailed_transcript_run_1() {
 #[test]
 fn subagent_run() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagent-run-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagent-run-120x40.json"
     ))
     .unwrap();
     for run in fixture["launches"].as_array().unwrap() {
@@ -716,7 +716,7 @@ fn subagent_run() {
 #[test]
 fn subagent_bash() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagent-bash-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagent-bash-120x40.json"
     ))
     .unwrap();
     let run = &fixture["launches"][0];
@@ -754,7 +754,7 @@ fn subagent_bash() {
 #[test]
 fn subagent_bash_prompt() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/authorization/subagent-bash-prompt-120x40.json"
+        "../../../../../../../tests/fixtures/authorization/subagent-bash-prompt-120x40.json"
     ))
     .unwrap();
     let queue = &fixture["queues"]["bash"];
@@ -795,7 +795,7 @@ fn subagent_bash_prompt() {
 #[test]
 fn subagent_write_modes() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/authorization/subagent-write-modes-120x40.json"
+        "../../../../../../../tests/fixtures/authorization/subagent-write-modes-120x40.json"
     ))
     .unwrap();
     let path = r"D:\p\ws\sub-note.txt";
@@ -856,7 +856,7 @@ fn subagent_write_modes() {
 #[test]
 fn subagent_escape() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagent-escape-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagent-escape-120x40.json"
     ))
     .unwrap();
     // Run 1 holds the main continuation after the agent has answered. Run 2
@@ -898,7 +898,7 @@ fn subagent_escape() {
 #[test]
 fn subagent_detailed_transcript() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/background/subagent-detailed-transcript-120x40.json"
+        "../../../../../../../tests/fixtures/background/subagent-detailed-transcript-120x40.json"
     ))
     .unwrap();
     let run = &fixture["launches"][0];

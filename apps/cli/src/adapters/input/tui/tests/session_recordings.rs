@@ -350,7 +350,7 @@ fn flags(argv: &Value) -> String {
 #[test]
 fn resume_hint_options() {
     let recording: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/sessions/resume-hint-options-120x40.json"
+        "../../../../../../../tests/fixtures/sessions/resume-hint-options-120x40.json"
     ))
     .unwrap();
     let scratch = Scratch::new("hint-options");
@@ -387,7 +387,7 @@ fn resume_hint_options() {
 #[test]
 fn resume_hint_reopen() {
     let recording: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/sessions/resume-hint-reopen-120x40.json"
+        "../../../../../../../tests/fixtures/sessions/resume-hint-reopen-120x40.json"
     ))
     .unwrap();
     let scratch = Scratch::new("hint-reopen");
@@ -597,7 +597,7 @@ fn reopen_mode<'a>(
 fn resume_permission_mode() {
     use Mode::{AcceptEdits, Default, DontAsk, Plan};
     let recording: Value = serde_json::from_str(include_str!(
-        "../../../../../fixtures/sessions/resume-permission-mode-120x40.json"
+        "../../../../../../../tests/fixtures/sessions/resume-permission-mode-120x40.json"
     ))
     .unwrap();
     for (index, start, setting, expected) in [

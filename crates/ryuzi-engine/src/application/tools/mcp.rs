@@ -3,7 +3,10 @@
 use super::{Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse};
 use crate::domain::action::Image;
 use crate::domain::permission::McpServer;
+#[cfg(not(any(test, feature = "testing")))]
 use base64::{engine::general_purpose::STANDARD, Engine};
+#[cfg(any(test, feature = "testing"))]
+pub use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 

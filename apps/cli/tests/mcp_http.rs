@@ -440,7 +440,7 @@ fn stateless() {
 #[test]
 fn mcp_sse_legacy_print() {
     let f: Value = serde_json::from_str(include_str!(
-        "../fixtures/protocols/mcp-sse-legacy-print.json"
+        "../../../tests/fixtures/protocols/mcp-sse-legacy-print.json"
     ))
     .unwrap();
     let run = launch(&f["peer"], true);
@@ -600,7 +600,7 @@ fn read_request(peer: &mut impl BufRead) -> (Vec<String>, String) {
 #[test]
 fn mcp_http_stateless_tool_print() {
     let f: Value = serde_json::from_str(include_str!(
-        "../fixtures/protocols/mcp-http-stateless-tool-print.json"
+        "../../../tests/fixtures/protocols/mcp-http-stateless-tool-print.json"
     ))
     .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -898,7 +898,7 @@ fn check_failed(
 #[test]
 fn mcp_http_refused_retries_print() {
     let f: Value = serde_json::from_str(include_str!(
-        "../fixtures/protocols/mcp-http-refused-retries-print.json"
+        "../../../tests/fixtures/protocols/mcp-http-refused-retries-print.json"
     ))
     .unwrap();
     let replay = |case: &Value| {
@@ -982,7 +982,7 @@ fn with_proxy<T>(response: &'static str, run: impl FnOnce(u16) -> T) -> (T, Vec<
 #[test]
 fn mcp_http_proxy_print() {
     let f: Value = serde_json::from_str(include_str!(
-        "../fixtures/protocols/mcp-http-proxy-print.json"
+        "../../../tests/fixtures/protocols/mcp-http-proxy-print.json"
     ))
     .unwrap();
     let cases = f["cases"].as_array().unwrap();
@@ -1211,7 +1211,7 @@ fn proxy_scripts(call: bool, late: bool) -> Vec<Value> {
 fn mcp_http_proxy_407_print() {
     let f = proxy_fixture(
         serde_json::from_str(include_str!(
-            "../fixtures/protocols/mcp-http-proxy-407-print.json"
+            "../../../tests/fixtures/protocols/mcp-http-proxy-407-print.json"
         ))
         .unwrap(),
     );
@@ -1280,7 +1280,7 @@ fn mcp_http_proxy_407_print() {
 fn mcp_https_connect_403_print() {
     let f = proxy_fixture(
         serde_json::from_str(include_str!(
-            "../fixtures/protocols/mcp-https-connect-403-print.json"
+            "../../../tests/fixtures/protocols/mcp-https-connect-403-print.json"
         ))
         .unwrap(),
     );

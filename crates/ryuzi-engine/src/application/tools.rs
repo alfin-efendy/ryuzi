@@ -2306,7 +2306,7 @@ impl<E: Effects> Actions<E> {
     /// notifications are kept, in order, for [`Actions::notification`] to deliver where it
     /// delivers any: the Turn's next request, or the notification Turn once the Turn has ended;
     /// outside the interactive shell they are also kept for [`Actions::ended_now`] to give.
-    pub(crate) fn take_up_ends(&mut self) {
+    pub fn take_up_ends(&mut self) {
         let mut taken = std::mem::take(&mut self.taken);
         let ended: Vec<Notification> = std::iter::from_fn(|| self.notification(None)).collect();
         if !self.judged().interactive {
@@ -4815,7 +4815,7 @@ pub enum RecordDetail<'a> {
     Exit(Option<String>, Mode),
 }
 
-pub(crate) type RecordMessage<'a> =
+pub type RecordMessage<'a> =
     dyn FnMut(&Message, Option<RecordDetail<'_>>) -> Result<(), String> + 'a;
 
 /// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops

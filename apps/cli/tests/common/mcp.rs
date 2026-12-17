@@ -601,7 +601,7 @@ fn invalid_json() {
 #[test]
 fn mcp_client_faults_print() {
     let f: Value = serde_json::from_str(include_str!(
-        "../../fixtures/protocols/mcp-client-faults-print.json"
+        "../../../../tests/fixtures/protocols/mcp-client-faults-print.json"
     ))
     .unwrap();
     for case in f["cases"].as_array().unwrap() {
@@ -726,7 +726,7 @@ fn mcp_serve_stdio() {
     use std::io::{BufRead, BufReader, Write};
 
     let f: Value = serde_json::from_str(include_str!(
-        "../../fixtures/protocols/mcp-serve-stdio.json"
+        "../../../../tests/fixtures/protocols/mcp-serve-stdio.json"
     ))
     .unwrap();
     let argv: Vec<String> = serde_json::from_value(f["argv"].clone()).unwrap();
@@ -1591,7 +1591,7 @@ fn probe_result(f: &Value, name: &str, result: Value) -> ToolRun {
 #[test]
 fn mcp_large_result_print() {
     let f: Value = serde_json::from_str(include_str!(
-        "../../fixtures/protocols/mcp-large-result-print.json"
+        "../../../../tests/fixtures/protocols/mcp-large-result-print.json"
     ))
     .unwrap();
     let mut text = String::new();
@@ -1641,9 +1641,9 @@ fn mcp_large_result_print() {
 
 #[test]
 fn mcp_image_result_print() {
-    use base64::{engine::general_purpose::STANDARD, Engine};
+    use ryuzi_engine::application::tools::mcp::{Engine, STANDARD};
     let f: Value = serde_json::from_str(include_str!(
-        "../../fixtures/protocols/mcp-image-result-print.json"
+        "../../../../tests/fixtures/protocols/mcp-image-result-print.json"
     ))
     .unwrap();
     let mut expected = f["expected"]["secondRequestToolResult"].clone();
@@ -1692,7 +1692,7 @@ fn system_text(request: &Value) -> &str {
 #[test]
 fn mcp_stdio_tools_prompts_and_resources_print() {
     let f: Value = serde_json::from_str(include_str!(
-        "../../fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json"
+        "../../../../tests/fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json"
     ))
     .unwrap();
     let transcript = &f["peerTranscript"]["lines"];
