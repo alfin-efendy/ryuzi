@@ -39,7 +39,7 @@ Produces (exact, because 43 builds on it):
 
 ## Test seam
 
-AS2 of the root spec in Windows Terminal, and AS6 for the harness on the account.
+AS2 of the root spec in Windows Terminal.
 
 ## Edge cases to pin
 
