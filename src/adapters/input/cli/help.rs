@@ -103,12 +103,20 @@ const OPTIONS: &[Row] = &[
     ("-w, --worktree [name]", "Create a git worktree for this session (optionally named)"),
 ];
 
+/// Ryuzi's own commands, absent from the comparator and listed alphabetically in COMMANDS.
+const OWN_COMBO: Row = ("combo", "List, set or delete Combos");
+const OWN_USAGE: Row = (
+    "usage",
+    "Show the quota of the signed-in subscription accounts",
+);
+
 const COMMANDS: &[Row] = &[
     ("accept-program [path]", "Let Ryuzi run a moved or newly installed program, such as git or bwrap. With no path, list what changed."),
     ("agents [options]", "Manage background agents"),
     ("attach <id|name>", "Open a background session in this terminal. <id> is the short id that `ryuzi --bg` prints and `ryuzi agents` lists. Part of the session name works too"),
     ("auth", "Manage authentication"),
     ("auto-mode", "Inspect or reset auto mode configuration"),
+    OWN_COMBO,
     ("doctor", "Check the health of your Ryuzi installation. Reads settings files in the current directory without a trust prompt."),
     ("gateway [options]", "Run the enterprise auth/telemetry gateway"),
     ("import [options] [source]", "Import config from another AI coding agent into Ryuzi"),
@@ -123,30 +131,16 @@ const COMMANDS: &[Row] = &[
     ("stop|kill <id>", "Stop a background session. Its conversation is kept: `ryuzi attach <id>` opens it again, `ryuzi --resume` works once it is stopped"),
     ("ultrareview [options] [target]", "Run a cloud-hosted multi-agent code review of the current branch (or a PR number / base branch) and print the findings"),
     ("update|upgrade", "Check for updates and install if available; package-manager installs update through the package manager"),
+    OWN_USAGE,
 ];
 
-/// Ryuzi's own commands, which the comparator lacks: a section of their own after the recorded
-/// sections, so no recorded row moves (ADR 0060). Its rows follow the recorded layout rule.
-const OWN_COMMANDS: (&str, &[Row]) = (
-    "Ryuzi commands:",
-    &[
-        ("combo", "List, set or delete Combos"),
-        (
-            "usage",
-            "Show the quota of the signed-in subscription accounts",
-        ),
-    ],
-);
-
-/// Renders root help `columns` wide: the usage line, the description, each recorded section's
-/// rows, then Ryuzi's own commands, ending in LF.
+/// Renders root help `columns` wide, ending in LF.
 pub(super) fn render(columns: usize) -> String {
     let sections = [
         ("Arguments:", ARGUMENTS),
         ("Options:", OPTIONS),
         ("Commands:", COMMANDS),
     ];
-    // The recorded rows alone set the term column, so the own section cannot move them.
     let term_width = sections
         .iter()
         .flat_map(|(_, rows)| rows.iter())
@@ -157,7 +151,7 @@ pub(super) fn render(columns: usize) -> String {
 
     let mut lines = vec![USAGE.to_owned(), String::new()];
     lines.extend(wrap(DESCRIPTION, columns));
-    for (title, rows) in sections.into_iter().chain([OWN_COMMANDS]) {
+    for (title, rows) in sections {
         lines.push(String::new());
         lines.push(title.to_owned());
         for (term, description) in rows {

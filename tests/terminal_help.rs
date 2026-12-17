@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-use common::help::{bottom_rows, with_own_section, with_ryuzi_identity};
+use common::help::expected_help;
 use common::json::{quote, Json};
 
 #[test]
@@ -37,8 +37,7 @@ fn short_help_on_an_80x24_pseudo_console() {
     help_at_80x24(&fixture, &short_help["argv"].strings());
 }
 
-/// The piped help lines, each split where the terminal wraps it: the comparator's rows, then
-/// Ryuzi's.
+/// The piped help lines including Ryuzi's commands, split where the terminal wraps them.
 fn help_at_80x24(fixture: &Json, argv: &[String]) {
     let expect = &fixture["steps"][0]["expect"];
     let columns = fixture["size"]["columns"].integer() as usize;
@@ -47,9 +46,9 @@ fn help_at_80x24(fixture: &Json, argv: &[String]) {
         rows(&help, columns).len() as i64,
         expect["transcript"]["rowCount"].integer()
     );
-    let transcript = rows(&with_own_section(&help, columns), columns);
+    let transcript = rows(&expected_help(&help, columns), columns);
 
-    run(fixture, argv).assert_matches(expect, &transcript, columns);
+    run(fixture, argv).assert_matches(expect, &transcript);
 }
 
 #[test]
@@ -93,9 +92,9 @@ fn narrow_help(name: &str) {
         rows(&lines, columns).len() as i64,
         expect["transcript"]["rowCount"].integer()
     );
-    let transcript = rows(&with_own_section(&lines, columns), columns);
+    let transcript = rows(&expected_help(&lines, columns), columns);
 
-    run(&fixture, &fixture["argv"].strings()).assert_matches(expect, &transcript, columns);
+    run(&fixture, &fixture["argv"].strings()).assert_matches(expect, &transcript);
 }
 
 /// The console modes after help (`fixtures/terminal/help-console-mode-80x24.json`, the direct
@@ -143,7 +142,7 @@ fn help_leaves_the_console_modes_unchanged_on_an_80x24_pseudo_console() {
     // Help's rows stand between the wrapper's own lines, as at 80x24 without it.
     let columns = fixture["size"]["columns"].integer() as usize;
     let help = common::fixture("cli/root-help.json")["expected"]["stdoutUtf8Lines"].strings();
-    let help_rows = rows(&with_ryuzi_identity(&help, columns), columns);
+    let help_rows = rows(&expected_help(&help, columns), columns);
     let help_rows = without_trailing_blanks(&help_rows);
     let transcript = capture.result["mainTranscript"].strings();
     assert!(
@@ -341,9 +340,9 @@ fn short_help_on_a_120x40_pseudo_console() {
 fn help_at_120x40(fixture: &Json, argv: &[String]) {
     let expect = &fixture["steps"][0]["expect"];
     let columns = fixture["size"]["columns"].integer() as usize;
-    let transcript = with_own_section(&expect["transcriptLines"].strings(), columns);
+    let transcript = expected_help(&expect["transcriptLines"].strings(), columns);
 
-    run(fixture, argv).assert_matches(expect, &transcript, columns);
+    run(fixture, argv).assert_matches(expect, &transcript);
 }
 
 /// What the harness recorded for one run.
@@ -428,9 +427,8 @@ fn run_program(
 }
 
 impl Capture {
-    /// Compares the run with the fixture's `expect` on a console `columns` wide, whose screen
-    /// rows are recorded for the recorded help; `bottom_rows` places them for Ryuzi's.
-    fn assert_matches(&self, expect: &Json, transcript: &[String], columns: usize) {
+    /// Compares the full transcript and the part still visible after help scrolls.
+    fn assert_matches(&self, expect: &Json, transcript: &[String]) {
         let result = &self.result;
         assert!(
             result["stepFailures"].array().is_empty(),
@@ -452,18 +450,13 @@ impl Capture {
 
         let screen = &self.after_exit["screen"];
         assert_eq!(screen["buffer"].str(), expect["buffer"].str());
-        let rows = expect.get("rows").or_else(|| expect.get("rowsAtBottom"));
-        let Some(Json::Object(rows)) = rows else {
-            panic!("no screen rows recorded")
-        };
-        let recorded: Vec<(usize, String)> = rows
-            .iter()
-            .map(|(row, text)| (row.parse().unwrap(), text.str().to_owned()))
-            .collect();
+        // The final LF leaves the cursor on a blank row below the last help line.
         let cursor_row = expect["cursor"]["row"].integer() as usize;
-        for (index, text) in bottom_rows(&recorded, cursor_row, columns) {
+        let visible = &expected[expected.len() - cursor_row..];
+        for (index, text) in visible.iter().enumerate() {
             assert_eq!(screen["rows"][index].str(), text, "screen row {index}");
         }
+        assert_eq!(screen["rows"][cursor_row].str(), "");
         for field in ["row", "col"] {
             let actual = screen["cursor"][field].integer();
             assert_eq!(actual, expect["cursor"][field].integer(), "cursor {field}");

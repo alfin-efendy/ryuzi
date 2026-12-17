@@ -13,16 +13,6 @@ use common::json::Json;
 /// Root help's width when stdout is not a terminal (`fixtures/cli/root-help.json` layout).
 const PIPED_COLUMNS: usize = 80;
 
-/// Ryuzi's own commands, which root help prints after the recorded text and one blank line,
-/// laid out `PIPED_COLUMNS` wide.
-const OWN_SECTION: &str = concat!(
-    "\n",
-    "Ryuzi commands:\n",
-    "  combo                                 List, set or delete Combos\n",
-    "  usage                                 Show the quota of the signed-in\n",
-    "                                        subscription accounts\n",
-);
-
 #[test]
 fn root_help_in_a_fresh_pipe() {
     let fixture = fixture("root-help.json");
@@ -884,15 +874,13 @@ fn version_line(fixture: &Json) -> String {
         .replace("{packageVersion}", env!("CARGO_PKG_VERSION"))
 }
 
-/// The stdout bytes Ryuzi prints for the help recorded as `stdoutUtf8Lines`: those lines with
-/// ADR 0003's wording in the identity rows, every line ending with LF, then `OWN_SECTION`.
+/// Piped root help with Ryuzi's wording and commands, every line ending with LF.
 fn ryuzi_help(fixture: &Json) -> String {
     let lines = fixture.find("stdoutUtf8Lines").strings();
-    let recorded: String = common::help::with_ryuzi_identity(&lines, PIPED_COLUMNS)
+    common::help::expected_help(&lines, PIPED_COLUMNS)
         .into_iter()
         .map(|line| line + "\n")
-        .collect();
-    recorded + OWN_SECTION
+        .collect()
 }
 
 /// A `stdoutUtf8Template` with this package's version and `commit`, which must be 40 lowercase
