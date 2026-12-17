@@ -414,7 +414,11 @@ fn run_combo(
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.success(), success, "{stderr}");
     assert_eq!(count, replies.len());
-    if success {
+    if success && history {
+        // No stream-json record holds a notice line.
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(!stdout.contains("Continuing on"), "{stdout}");
+    } else if success {
         assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "hello");
     } else if replies.last().is_some_and(|reply| reply.2 == 401) {
         assert_eq!(
@@ -501,7 +505,9 @@ fn combo_print_reports_revocation_and_remembers_only_confirmed_limits() {
 
 #[test]
 fn combo_print_history_stops_after_refusal_or_saved_limit() {
-    // A Combo that continues Turns still refuses a headless transfer at a Turn's first request.
+    // Without `continueTurn` a headless run refuses a transfer at a Turn's first request. With
+    // it (owner decision 2026-12-17) the Turn goes to the Combo's target, and stderr shows the
+    // change-over's line.
     for (strategy, status, headers, carry) in [
         ("priority", 401, "", false),
         ("round-robin", 429, "Retry-After: 300\r\n", false),
@@ -527,16 +533,30 @@ fn combo_print_history_stops_after_refusal_or_saved_limit() {
         ]);
         configure_combo(&dirs, &args, "");
         // Priority returns to first. Round robin advances past second when first is limited.
-        let stderr = run_combo(
-            &dirs,
-            &[
-                ("first", "alpha", status, headers),
-                ("second", "beta", 200, ""),
-            ],
-            false,
-            true,
+        let next = if strategy == "priority" {
+            ("first", "alpha", 200, "")
+        } else {
+            ("third", "gamma", 200, "")
+        };
+        let mut replies = vec![
+            ("first", "alpha", status, headers),
+            ("second", "beta", 200, ""),
+        ];
+        if carry {
+            replies.push(next);
+        }
+        let stderr = run_combo(&dirs, &replies, carry, true);
+        let line = format!(
+            "Continuing on OpenAI account {}: First in the Combo's order for this Turn.",
+            next.0
         );
-        assert!(stderr.contains("Not sent to openai"), "{stderr}");
+        if carry {
+            assert_eq!(stderr.lines().filter(|l| *l == line).count(), 1, "{stderr}");
+            assert!(!stderr.contains("Not sent to"), "{stderr}");
+        } else {
+            assert!(stderr.contains("Not sent to openai"), "{stderr}");
+            assert!(!stderr.contains("Continuing on"), "{stderr}");
+        }
         assert_eq!(
             dirs.dir("config").join("combo-limits.json").exists(),
             status == 429

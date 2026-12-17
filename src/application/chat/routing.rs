@@ -1,5 +1,6 @@
 //! A Turn has a bounded list of destinations. Pin the responder for tools; only a Combo with
-//! `continueTurn` moves a tool follow-up on to its next target.
+//! `continueTurn` moves a tool follow-up on to its next target, and sends a Turn's first request
+//! to any of its targets.
 use super::*;
 use crate::application::combo::{Combo, SelectionState, Strategy, TargetStatus};
 use std::collections::HashMap;
@@ -56,6 +57,10 @@ impl Destination {
     }
 }
 
+/// The reason of the change-over's line when a Turn's first request goes to another account than
+/// the Session's recipient because the Combo's order for the Turn starts there.
+const FIRST_IN_ORDER: &str = "First in the Combo's order for this Turn.";
+
 /// `message` masked with `mask`, its control characters replaced by spaces, cut at 512
 /// characters.
 fn reason(message: &str, mask: &CredentialMask) -> String {
@@ -86,11 +91,15 @@ pub(super) struct Attempts {
     next: Mutex<Option<SelectionState>>,
     /// The Turn's attempt order. The slots before `current` were attempted in this Turn.
     routes: Vec<(usize, Destination)>,
-    /// How many routes the Turn's first request may use: all in an empty Session, otherwise
-    /// those of the first route's account.
+    /// How many routes the Turn's first request may use: all in an empty Session or with
+    /// [`ComboRun::change_over_consented`], otherwise those of the first route's account.
     first_routes: usize,
     /// [`ComboRun::change_over_consented`] for this Turn.
     change_over: bool,
+    /// In a Session with history and with [`ComboRun::change_over_consented`], the account of
+    /// the Session's recipient, empty when none is recorded: a first request of this Turn that
+    /// goes to another account is a change-over. `None` otherwise.
+    recipient: Option<String>,
     /// The mask both notice lines take their reason through: [`ComboRun::mask`].
     mask: CredentialMask,
     /// The slot plus one of the target the last request went to while no request of this Turn
@@ -340,6 +349,8 @@ impl ComboRun {
         );
         let first = *selection.order.first().ok_or(Denied::NoModel)?;
         let previous = self.last.load(Ordering::Acquire);
+        // The standing consent covers the first request of a Turn in a Session with history.
+        let consented = !empty && self.change_over_consented();
         let mut next = runtime.state.clone();
         next.record_dispatch(&selection, first);
         let plan = Attempts {
@@ -352,9 +363,15 @@ impl ComboRun {
             first_routes: selection
                 .order
                 .iter()
-                .take_while(|&&i| empty || self.same_account(first, i))
+                .take_while(|&&i| empty || consented || self.same_account(first, i))
                 .count(),
             change_over: self.change_over_consented(),
+            recipient: consented.then(|| {
+                self.destinations
+                    .get(previous)
+                    .map(|d| d.account.clone())
+                    .unwrap_or_default()
+            }),
             mask: self.mask.clone(),
             current: AtomicUsize::new(0),
             answered: AtomicBool::new(false),
@@ -363,7 +380,7 @@ impl ComboRun {
             next: Mutex::new(Some(next)),
         };
         // The first request of a Turn sends the history to a new account only with consent.
-        if !empty && !self.same_account(previous, first) {
+        if !empty && !consented && !self.same_account(previous, first) {
             self.pending = Some(plan);
             return Err(Denied::OtherProvider {
                 recipient: self.combo.targets[first].provider.clone(),
@@ -378,11 +395,13 @@ impl ComboRun {
         Ok(plan)
     }
 
-    /// The consent a change-over inside a Turn needs. After a tool round, a request that fails
-    /// before any content may move the Turn to the next target of this Combo, which then
-    /// receives the conversation so far without a question, in the shell and in print mode, only
-    /// when the Combo carries its own `continueTurn` setting: the user's standing consent for its
-    /// own targets. Nothing else gives it; the first request of a Turn keeps the check above.
+    /// The consent a change-over needs. After a tool round, a request that fails before any
+    /// content may move the Turn to the next target of this Combo, and the first request of a
+    /// Turn in a Session with history may go to any of its targets and move on through the
+    /// Turn's attempt order; each such target then receives the conversation so far without a
+    /// question, in the shell and in print mode, only when the Combo the Session runs on carries
+    /// its own `continueTurn` setting: the user's standing consent for its own targets. Nothing
+    /// else gives it; without it the first request of a Turn keeps the check above.
     fn change_over_consented(&self) -> bool {
         self.combo.continue_turn
     }
@@ -421,6 +440,14 @@ impl Attempts {
         Some((&*destination.provider, &destination.key, &destination.model))
     }
 
+    /// A first request to `d` is a change-over under the standing consent: it sends the history
+    /// to another account than the Session's recipient.
+    fn changes_over(&self, d: &Destination) -> bool {
+        self.recipient
+            .as_ref()
+            .is_some_and(|recipient| *recipient != d.account)
+    }
+
     pub(super) fn first(&self) -> (Arc<dyn Provider>, Credential, String) {
         let d = &self.routes[0].1;
         (d.provider.clone(), d.key.clone(), d.model.clone())
@@ -436,10 +463,21 @@ impl Attempts {
         // Until a request of this Turn returned a reply, every request is a first request, a
         // second call after a failed one too, and stays inside `first_routes`.
         let answered = self.answered.load(Ordering::Acquire);
-        let mut slot = self.current.load(Ordering::Acquire).saturating_sub(1);
+        let current = self.current.load(Ordering::Acquire);
+        let mut slot = current.saturating_sub(1);
+        // A first request that starts on another account than the Session's recipient is a
+        // change-over too, and shows its line.
+        let mut starting = self
+            .routes
+            .first()
+            .filter(|(_, d)| current == 0 && self.changes_over(d))
+            .map(|(_, d)| d.continuing_notice(FIRST_IN_ORDER, &self.mask));
         while let Some((index, d)) = self.routes.get(slot) {
             if interrupt.is_set() {
                 return Err(TurnError::Interrupted);
+            }
+            if let Some(line) = starting.take() {
+                delta(line);
             }
             let mut request = request.clone();
             request.model.clone_from(&d.model);
@@ -496,18 +534,16 @@ impl Attempts {
                     && (a.account_refused || matches!(a.status, 429 | 500..=599))
                     && !content.get()
                     && !interrupt.is_set();
-                if moves_on && !answered && slot + 1 < self.first_routes {
-                    if a.account_refused {
-                        delta(d.refusal_notice(&a.message, &self.mask));
-                    }
-                    slot += 1;
-                    continue;
-                }
-                if moves_on && answered && self.change_over {
+                let first_request = !answered && slot + 1 < self.first_routes;
+                if moves_on && (first_request || (answered && self.change_over)) {
                     // The change-over follows the Turn's attempt order from the last target
-                    // that answered.
+                    // that answered, or for a first request from the target that failed.
                     if let Some((_, next)) = self.routes.get(slot + 1) {
-                        delta(next.continuing_notice(&a.message, &self.mask));
+                        if answered || self.changes_over(next) {
+                            delta(next.continuing_notice(&a.message, &self.mask));
+                        } else if a.account_refused {
+                            delta(d.refusal_notice(&a.message, &self.mask));
+                        }
                         slot += 1;
                         continue;
                     }
@@ -518,12 +554,14 @@ impl Attempts {
                 self.current.store(slot + 1, Ordering::Release);
                 self.last.store(*index, Ordering::Release);
             } else if !answered {
-                // A failed first request records the target it ended on, as before, with the
-                // setting or without: that target is one the first request may use. A failed
-                // tool follow-up records nothing, so that a change-over's target that did not
-                // answer is no recipient.
+                // A failed first request records the target it ended on, as before, without the
+                // standing consent: that target is one the first request may use. With it, as a
+                // failed tool follow-up, it records nothing, so that a change-over's target that
+                // did not answer is no recipient.
                 self.current.store(slot + 1, Ordering::Release);
-                self.last.store(*index, Ordering::Release);
+                if self.recipient.is_none() {
+                    self.last.store(*index, Ordering::Release);
+                }
             }
             return result;
         }

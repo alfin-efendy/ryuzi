@@ -1,6 +1,7 @@
 //! A Combo that continues Turns, in the shell: both notice lines are masked with every key the
-//! Session knows, and a change-over that failed leaves the recipient with the target that
-//! answered, so that another account receives the history only after a question.
+//! Session knows, a change-over that failed leaves the recipient with the target that answered,
+//! and a Turn's first request goes to any of the Combo's targets without a question, with the
+//! change-over's line.
 use super::*;
 
 use crate::application::combo::parse_combos;
@@ -13,9 +14,19 @@ const NOTES: &str = r"D:\p\ws\notes.txt";
 /// A shell over combo::team, `openai:a:one` then `anthropic:b:two` in priority order with
 /// `continueTurn`, each target with its API key; a Read in the workspace runs without a question.
 fn combo_shell(boot: &mut Boot, first: Arc<Recording>, second: Arc<Recording>) -> Shell<'_> {
+    team_shell(boot, first, second, true)
+}
+
+/// [`combo_shell`], with `continueTurn` only when `carry`.
+fn team_shell(
+    boot: &mut Boot,
+    first: Arc<Recording>,
+    second: Arc<Recording>,
+    carry: bool,
+) -> Shell<'_> {
     let mut chat = chat(&[first, second]);
     let settings = serde_json::json!({"combos":{"team":{
-    "strategy":"priority","continueTurn":true,"targets":[
+    "strategy":"priority","continueTurn":carry,"targets":[
         {"provider":"openai","account":"a","model":"one"},
         {"provider":"anthropic","account":"b","model":"two"}
     ]}}});
@@ -111,7 +122,7 @@ fn both_notice_lines_mask_the_keys_of_api_key_targets() {
 }
 
 #[test]
-fn after_a_failed_change_over_the_other_target_gets_the_history_only_after_a_question() {
+fn after_a_failed_change_over_the_other_target_gets_the_history_at_the_next_turn_with_its_line() {
     let failures = || {
         [
             TurnError::Unreachable(Connection::Refused),
@@ -119,8 +130,9 @@ fn after_a_failed_change_over_the_other_target_gets_the_history_only_after_a_que
             status(500, false, "Second failed.", None),
         ]
     };
-    // The limited first target is skipped: the next Turn starts at the second, which the shell
-    // asks about; /compact goes to the first, which answered.
+    // The limited first target is skipped: /compact goes to the first, which answered; the next
+    // Turn starts at the second, which the setting consents to: no question, the change-over's
+    // line (owner decision 2026-12-17).
     for failure in failures() {
         let mut boot = Boot::default();
         let first = failing(
@@ -136,13 +148,22 @@ fn after_a_failed_change_over_the_other_target_gets_the_history_only_after_a_que
             "Continuing on Anthropic account b: No quota."
         ));
         assert_eq!(second.requests().len(), 1);
-        shell.enter("next");
-        shell.wait(asks_for_anthropic);
-        shell.key(Key::Esc);
-        assert_eq!(second.requests().len(), 1);
         shell.prompt("/compact");
         assert_eq!(first.requests().len(), 3);
         assert_eq!(second.requests().len(), 1);
+        shell.prompt("next");
+        assert!(!asks_for_anthropic(&shell));
+        assert!(has_notice(
+            &shell,
+            "Continuing on Anthropic account b: First in the Combo's order for this Turn."
+        ));
+        let screen = shell.screen().join("\n");
+        assert!(
+            screen.contains("Continuing on Anthropic account b: First in the Combo's order"),
+            "{screen}"
+        );
+        assert_eq!(first.requests().len(), 3);
+        assert_eq!(second.requests().len(), 2);
     }
     // A 500 saves no limit: the next Turn goes back to the first target without a question.
     for failure in failures() {
@@ -159,5 +180,39 @@ fn after_a_failed_change_over_the_other_target_gets_the_history_only_after_a_que
         assert!(!asks_for_anthropic(&shell));
         assert_eq!(first.requests().len(), 3);
         assert_eq!(second.requests().len(), 1);
+    }
+}
+
+#[test]
+fn a_turns_first_request_goes_to_another_target_without_a_question_only_with_the_setting() {
+    let line = "Continuing on OpenAI account a: First in the Combo's order for this Turn.";
+    for carry in [false, true] {
+        let mut boot = Boot::default();
+        // The empty Session's first request moves on from the failing first target, so the
+        // history last went to the second; the next Turn starts at the first again.
+        let first = failing(openai_one(), vec![], status(500, false, "Busy.", None));
+        let second = anthropic_two().replying(&["Done."]).shared();
+        let mut shell = team_shell(&mut boot, first.clone(), second.clone(), carry);
+        shell.prompt("hello");
+        assert_eq!(first.requests().len(), 1);
+        assert_eq!(second.requests().len(), 1);
+        if carry {
+            shell.prompt("next");
+            assert!(has_notice(&shell, line), "{:#?}", shell.transcript);
+            assert_eq!(first.requests().len(), 2);
+            assert_eq!(second.requests().len(), 1);
+        } else {
+            // Without the setting, the shell asks as before.
+            shell.enter("next");
+            shell.wait(|shell| {
+                shell
+                    .screen()
+                    .iter()
+                    .any(|row| row.contains("Send conversation history to openai"))
+            });
+            shell.key(Key::Esc);
+            assert!(!has_notice(&shell, line));
+            assert_eq!(first.requests().len(), 1);
+        }
     }
 }
