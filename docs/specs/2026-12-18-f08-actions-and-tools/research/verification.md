@@ -4,7 +4,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 
 ## Method
 
-- Every reference evidence quote of `spec.md` and `research/surface.md` was searched as fixed text in the chunk it names: 56 quotes in `spec.md` and 264 in the surface list after the fixes, none missing.
+- Every reference evidence quote of `spec.md` and `research/surface.md` was searched as fixed text in the chunk it names: 56 quotes in `spec.md` and 264 in the surface list after the fixes, none missing (280 after the review round below).
 - Every proof of `ledger.md` was looked up: each `<file>.rs::<function>` as a `fn` in that file, and each fixture path as a file of `fixtures/`. All exist.
 - The gate of each tool the family keeps was traced: the tool's `isEnabled` in its chunk, followed through the chunks' imports to the variable, setting or feature flag it reads. A feature flag is read through the flag client in `chunk-48dbct1s.js`, whose `getEnvironmentOverrides()` returns `null` and whose `readConfigOverrides()` returns nothing in this build, so a flag that defaults off can be turned on only by the vendor's service.
 - The tool lists that the recordings hold were compared with the gates: the default print run offers `Agent Bash Edit Glob Grep ListAgents Read ReportFindings ScheduleWakeup Skill ToolSearch Workflow DeferredToolPlaceholder Write` up front (`fixtures/background/subagent-offer-print.json`), and the deferred-tool lists of 79 recorded requests name CronCreate, CronDelete, CronList, EnterPlanMode, EnterWorktree, ExitPlanMode, ExitWorktree, Monitor, NotebookEdit, SendMessage, TaskStop, TodoWrite, WebFetch and WebSearch, and in some runs the task tools.
@@ -84,6 +84,19 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 
 The rows are renumbered from R52: draft R59 is now R52, draft R62 R53, the Monitor prompt R54 and the withdrawn tools R55. `migration\f08.md` cites only R1 to R45, which did not change.
 
+### Review round of 2026-12-18
+
+The review of this check found two gaps and two smaller faults. Each was checked in the reference before it was fixed.
+
+13. **SendUserMessage's input keys were missing.** Its input schema in `chunk-706v46py.js` (`Hi`, which the `inputSchema` getter returns when `qR()` in `chunk-dtmdgz2w.js` holds; the other schema, `Vi`, holds only `message`) has `message`, `attachments` and `status`. Fixed: three rows under R52.
+14. **SendUserFile's quotes came from other schemas.** Its input schema is `F` in `chunk-epp9py4g.js` and has four keys: `files`, `caption`, `status` and `display`. The review's suggestion to keep only `files` and `display` does not hold, because `caption` and `status` are keys of `F`, not only of the output schema `J`. Fixed: the four rows stay, and the `files`, `caption` and `display` quotes now come from `F`.
+15. **Two variables of the D10 filter were in no family's list.** `CLAUDE_CODE_COWORK_SHELL_CHECK` lets the permission-mode decision in `chunk-apeq4vjx.js` answer "ask" for auto mode; `CLAUDE_CODE_DIFF_COPY_ROOT` names the folder of the `ccdiff-` copy that a diff is computed in (`chunk-hwq81jh1.js`). Both env-var searches were run again and every name the filter matches was read (82 names this list did not hold). Two more F08 names came out of that reading: `CLAUDE_CODE_BRIEF`, which turns brief mode on like `--brief` and so offers SendUserMessage (`chunk-8wnzpmd9.js`), and `DISABLE_BRIEF_MODE_STOP_HOOK`, which switches off brief mode's check that SendUserMessage delivered the reply before the Turn ends (`chunk-7pst6nva.js`). Fixed: four rows (R32, R44, R52, R52); R44 and R52 name their variables; the completeness statement names where each of the other 78 names went.
+16. **Input-key quotes from output schemas or calls.** Besides the five the review named, the quotes of `AskUserQuestion.questions`, `.answers`, `.annotations`, `.questions.options.description`, `.questions.options.preview`, `Edit.file_path`, `Edit.new_string`, `LSP.filePath`, the five NotebookEdit keys, `REPL.code` and `Write.content` showed an output schema or a call. Fixed: each quote is now a fragment of the tool's input schema. TodoWrite's item keys are in `shs` of `chunk-apeq4vjx.js`, which `chunk-706v46py.js` imports as `Con`; Read's `allow_large` is written `[fUe]`, and `chunk-0a6z623j.js` defines `fUe="allow_large"`.
+17. **AskUserQuestion's extended schema was not listed key by key.** When `CLAUDE_CODE_QUESTION_EXTENDED` (an F08 row) turns extended questions on, the input schema is `xe`, with a `title` key and questions that take `kind`, `description`, `placeholder`, `min`, `max`, `step`, `defaultValue` and `unit`. Fixed: nine rows under R20.
+18. **`dangerouslyDisableSandbox` sat under R1 and R10.** R46 owns the key's meaning, and R1 does not name it. Fixed: both rows go to R46.
+
+The surface list now holds 111 input keys of 22 tools and 88 variables.
+
 ## Boundary items
 
 Items this family leaves to another family, or shares with one, for the orchestrator's comparison of the fifteen surface lists:
@@ -98,6 +111,12 @@ Items this family leaves to another family, or shares with one, for the orchestr
 | `CLAUDE_CODE_GOAL_CHECKIN_MINUTES` | F05 | read by `/goal`; the F05 draft lists it |
 | `CLAUDE_CODE_ENABLE_TASKS` | F12 | switches the task tools; R21 names it as TodoWrite's gate without listing it |
 | `CLAUDE_CODE_ATTACHMENTS_BY_PATH` | F07 or F14 | changes how attachments are sent and turns SendUserFile on; R52 names it without listing it |
+| `CLAUDE_CODE_BRIEF_UPLOAD` | F07 or F14, with `CLAUDE_CODE_ATTACHMENTS_BY_PATH` | chooses how attachments are uploaded |
+| `CLAUDE_CODE_REPORT_FINDINGS`, `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP` | F12 | how a review sub-agent is launched; background shells |
+| `CLAUDE_CODE_TOOL_PICTURE_SERVERS`, `CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT`, `CLAUDE_CODE_TERMINAL_MCP_TOOLS`, `CLAUDE_CODE_EVAL_MOCKED_TOOLS` | F11 | tools of tool servers; no family lists them yet |
+| `OTEL_LOG_TOOL_CONTENT`, `OTEL_LOG_TOOL_DETAILS` | F04 | with the other `OTEL_*` names; not listed yet |
+| `CCR_CHECKPOINT_URL`, `SANDBOX_OFFICE_PDF_DIR`, `SANDBOX_OFFICE_PDF_SEND`, `CLAUDE_RUNNER_HOST_DISABLES_AUTO_MODE` | F14 | remote Sessions and runner hosts; the last one disables auto mode (R32) only when a runner host sets it |
+| `CLAUDE_CODE_COWORK_GUEST_WRITES_CONFIG`, `CONTAINER_SANDBOX_MOUNT_POINT` | F13, F15 | host and container detection; not listed yet |
 | `CLAUDE_CODE_QUESTION_PREVIEW_FORMAT` | F08 | the F02 draft also lists it; it sets the AskUserQuestion tool's preview format (R20) |
 | `fileCheckpointingEnabled`, `CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING`, `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING` | F08 | the F06 draft also lists them; F08's column names checkpoints, F06's names rewind (R45) |
 | `permission:toggleDebug` and every other keybinding action | F02 | the F02 draft lists them; F08 lists none (D4) |

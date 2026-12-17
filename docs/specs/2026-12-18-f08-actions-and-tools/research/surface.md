@@ -59,6 +59,9 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_BASH_EDIT_DIFF` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BASH_EDIT_DIFF:()=>fE,CLAUDE_CODE_BASH_OUTPUT_AU" | R6 |
 | `CLAUDE_CODE_BASH_OUTPUT_AUDIENCE_NOTE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BASH_OUTPUT_AUDIENCE_NOTE:()=>mn,CLAUDE_CODE_BAS" | R3 |
 | `CLAUDE_CODE_BASH_SANDBOX_SHOW_INDICATOR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BASH_SANDBOX_SHOW_INDICATOR:()=>pC,CLAUDE_CODE_B" | R46 |
+| `CLAUDE_CODE_BRIEF` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BRIEF:()=>fi,CLAUDE_CODE_BRIEF_UPLOAD:()=>Ki" | R52 |
+| `CLAUDE_CODE_COWORK_SHELL_CHECK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_COWORK_SHELL_CHECK:()=>Pr,CLAUDE_CODE_COZY_TEAPOT" | R32 |
+| `CLAUDE_CODE_DIFF_COPY_ROOT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DIFF_COPY_ROOT:()=>XR,CLAUDE_CODE_DISABLE_ATTRIBUTION" | R44 |
 | `CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT:()=>Te,CLAUDE_CODE_" | R7 |
 | `CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME:()=>oN,CLAUDE_CODE_" | R22 |
 | `CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING:()=>Pe,CLAUDE_CODE_DI" | R45 |
@@ -124,6 +127,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_WEBSEARCH_CITATIONS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WEBSEARCH_CITATIONS:()=>EO,CLAUDE_CODE_WEBSEARCH" | R19 |
 | `CLAUDE_CODE_WEBSEARCH_USE_CCR_PROXY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_WEBSEARCH_USE_CCR_PROXY:()=>tO,CLAUDE_CODE_WEB_F" | R19 |
 | `CLAUDE_ENV_FILE` | env-var | chunk-gw03y702.js: "CLAUDE_ENV_FILE:()=>FI,CLAUDE_FORCE_DISPLAY_SURVEY:()=>IN,CL" | R5 |
+| `DISABLE_BRIEF_MODE_STOP_HOOK` | env-var | chunk-gw03y702.js: "DISABLE_BRIEF_MODE_STOP_HOOK:()=>dO,DISABLE_BUG_COMMAND" | R52 |
 | `EMBEDDED_SEARCH_TOOLS` | env-var | chunk-gw03y702.js: "EMBEDDED_SEARCH_TOOLS:()=>xA,ENABLE_BETA_TRACING_DETAILED:()" | R15 |
 | `ENABLE_LSP_TOOL` | env-var | chunk-gw03y702.js: "ENABLE_LSP_TOOL:()=>eA,ENABLE_MCP_LARGE_OUTPUT_FILES:()=>sA," | R17 |
 | `ENABLE_TOOL_SEARCH` | env-var | chunk-gw03y702.js: "ENABLE_TOOL_SEARCH:()=>RA,FORCE_AUTOUPDATE_PLUGINS:()=>pA,FO" | R22 |
@@ -158,24 +162,33 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `WebSearch` | tool | chunk-706v46py.js: "searchHint:"search the web for current information"" | R19 |
 | `WrapUp` | tool | chunk-706v46py.js: "searchHint:"offer the user a next step when a turn ends"" | R55 |
 | `Write` | tool | chunk-apeq4vjx.js: "searchHint:"create or overwrite files",r" | R13 |
-| `AskUserQuestion.annotations` | tool-input-key | chunk-8a0csnnw.js: "annotations:ke(),afkTimeoutMs:T().int().positive().optional(" | R20 |
-| `AskUserQuestion.answers` | tool-input-key | chunk-8a0csnnw.js: "answers:Te(n(),n()).describe("The answers provided by the us" | R20 |
+| `AskUserQuestion.annotations` | tool-input-key | chunk-8a0csnnw.js: "annotations:Se(),metadata:u({source:n().optional()" | R20 |
+| `AskUserQuestion.answers` | tool-input-key | chunk-8a0csnnw.js: "ie=f(()=>({answers:Te(n(),Ae()).optional().describe("User answers collected by the permission component")" | R20 |
 | `AskUserQuestion.metadata` | tool-input-key | chunk-8a0csnnw.js: "metadata:u({source:n().optional().describe('Optional identif" | R20 |
-| `AskUserQuestion.questions` | tool-input-key | chunk-8a0csnnw.js: "questions:Mbt()?e.questions.map((t)=>({...t,kind:"kind"in t&" | R20 |
+| `AskUserQuestion.questions` | tool-input-key | chunk-8a0csnnw.js: "function re(e){return Le({questions:P(e).min(1).max(4)" | R20 |
+| `AskUserQuestion.questions.defaultValue` | tool-input-key | chunk-8a0csnnw.js: "defaultValue:T().optional().describe('"number" questions only: the value the control starts at" | R20 |
+| `AskUserQuestion.questions.description` | tool-input-key | chunk-8a0csnnw.js: "description:n().optional().describe("Optional single helper line shown under the question.")" | R20 |
 | `AskUserQuestion.questions.header` | tool-input-key | chunk-8a0csnnw.js: "header:j().shape.header,kind:B(ge).optional().describe('How" | R20 |
+| `AskUserQuestion.questions.kind` | tool-input-key | chunk-8a0csnnw.js: "kind:B(ge).optional().describe('How the user answers." | R20 |
+| `AskUserQuestion.questions.max` | tool-input-key | chunk-8a0csnnw.js: "max:T().optional().describe('"number" questions only (required there): highest value.')" | R20 |
+| `AskUserQuestion.questions.min` | tool-input-key | chunk-8a0csnnw.js: "min:T().optional().describe('"number" questions only (required there): lowest value.')" | R20 |
 | `AskUserQuestion.questions.multiSelect` | tool-input-key | chunk-8a0csnnw.js: "multiSelect:j().shape.multiSelect,placeholder:n().optional()" | R20 |
 | `AskUserQuestion.questions.options` | tool-input-key | chunk-8a0csnnw.js: "options:P(ee()).max(4).default(()=>[]).describe(" | R20 |
-| `AskUserQuestion.questions.options.description` | tool-input-key | chunk-8a0csnnw.js: "description:n().optional().describe("Optional single helper" | R20 |
+| `AskUserQuestion.questions.options.description` | tool-input-key | chunk-8a0csnnw.js: "description:n().describe("Explanation of what this option means" | R20 |
 | `AskUserQuestion.questions.options.label` | tool-input-key | chunk-8a0csnnw.js: "label:n().describe("The display text for this option that th" | R20 |
-| `AskUserQuestion.questions.options.preview` | tool-input-key | chunk-8a0csnnw.js: "preview:n().optional().describe("The preview content of the" | R20 |
+| `AskUserQuestion.questions.options.preview` | tool-input-key | chunk-8a0csnnw.js: "preview:n().optional().describe("Optional preview content rendered when this option is focused." | R20 |
+| `AskUserQuestion.questions.placeholder` | tool-input-key | chunk-8a0csnnw.js: "placeholder:n().optional().describe('"text" questions only: placeholder for the empty text box.')" | R20 |
 | `AskUserQuestion.questions.question` | tool-input-key | chunk-8a0csnnw.js: "question:j().shape.question,header:j().shape.header,kind:B(g" | R20 |
+| `AskUserQuestion.questions.step` | tool-input-key | chunk-8a0csnnw.js: "step:T().positive().optional().describe('"number" questions only: increment between values.')" | R20 |
+| `AskUserQuestion.questions.unit` | tool-input-key | chunk-8a0csnnw.js: "unit:n().optional().describe('"number" questions only: short unit shown next to the value" | R20 |
+| `AskUserQuestion.title` | tool-input-key | chunk-8a0csnnw.js: "xe=f(()=>Le({title:n().optional().describe('Optional single-line heading shown above the questions" | R20 |
 | `Bash.command` | tool-input-key | chunk-apeq4vjx.js: "command:n().refine(iH,G9i).describe("The command to execute"" | R1 |
-| `Bash.dangerouslyDisableSandbox` | tool-input-key | chunk-apeq4vjx.js: "dangerouslyDisableSandbox:M().optional().describe("Flag to i" | R1 |
+| `Bash.dangerouslyDisableSandbox` | tool-input-key | chunk-apeq4vjx.js: "dangerouslyDisableSandbox:M().optional().describe("Flag to i" | R46 |
 | `Bash.description` | tool-input-key | chunk-apeq4vjx.js: "description:n().optional().describe(ytn(" | R1 |
 | `Bash.run_in_background` | tool-input-key | chunk-apeq4vjx.js: "run_in_background:q0(M().optional()).describe(nJr()),dangero" | R1 |
 | `Bash.timeout` | tool-input-key | chunk-apeq4vjx.js: "timeout:p7(T().optional()).describe(" | R1 |
-| `Edit.file_path` | tool-input-key | chunk-apeq4vjx.js: "file_path:n().describe("The absolute path to the file to rea" | R12 |
-| `Edit.new_string` | tool-input-key | chunk-apeq4vjx.js: "new_string:Hzt(te.new_string)})}:hsi(U);return{replace_all:Q" | R12 |
+| `Edit.file_path` | tool-input-key | chunk-apeq4vjx.js: "AUe=f(()=>Le({file_path:n().describe("The absolute path to the file to modify")" | R12 |
+| `Edit.new_string` | tool-input-key | chunk-apeq4vjx.js: "new_string:n().describe("The text to replace it with (must be different from old_string)")" | R12 |
 | `Edit.old_string` | tool-input-key | chunk-apeq4vjx.js: "old_string:n().describe("The text to replace"),new_string:n(" | R12 |
 | `Edit.replace_all` | tool-input-key | chunk-apeq4vjx.js: "replace_all:q0(M()).default(!1).optional().describe("Replace" | R12 |
 | `ExitPlanMode.allowedPrompts` | tool-input-key | chunk-76wwrkmp.js: "allowedPrompts:P(de()).optional().describe("Deprecated: no l" | R26 |
@@ -199,27 +212,27 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Grep.pattern` | tool-input-key | chunk-apeq4vjx.js: "pattern:n().describe("The regular expression pattern to sear" | R15 |
 | `Grep.type` | tool-input-key | chunk-apeq4vjx.js: "type:n().optional().describe("File type to search (rg --type" | R15 |
 | `LSP.character` | tool-input-key | chunk-706v46py.js: "character:T().int().positive().describe("The character offse" | R17 |
-| `LSP.filePath` | tool-input-key | chunk-706v46py.js: "filePath:n().describe("The file path the operation was perfo" | R17 |
+| `LSP.filePath` | tool-input-key | chunk-706v46py.js: "filePath:n().describe("The absolute or relative path to the file")" | R17 |
 | `LSP.line` | tool-input-key | chunk-706v46py.js: "line:T().int().positive().describe("The line number (1-based" | R17 |
 | `LSP.operation` | tool-input-key | chunk-706v46py.js: "operation:B(["goToDefinition","findReferences","hover","docu" | R17 |
 | `LSP.query` | tool-input-key | chunk-706v46py.js: "query:n().optional().describe("The symbol name or partial na" | R17 |
-| `NotebookEdit.cell_id` | tool-input-key | chunk-gdz2eg6a.js: "cell_id:n().optional().describe("The ID of the cell that was" | R16 |
-| `NotebookEdit.cell_type` | tool-input-key | chunk-gdz2eg6a.js: "cell_type:B(["code","markdown"]).describe("The type of the c" | R16 |
-| `NotebookEdit.edit_mode` | tool-input-key | chunk-gdz2eg6a.js: "edit_mode:n().describe("The edit mode that was used"),error:" | R16 |
-| `NotebookEdit.new_source` | tool-input-key | chunk-gdz2eg6a.js: "new_source:String(r.new_source??""),edit_mode:String(r.edit_" | R16 |
-| `NotebookEdit.notebook_path` | tool-input-key | chunk-gdz2eg6a.js: "notebook_path:n().describe("The path to the notebook file")," | R16 |
+| `NotebookEdit.cell_id` | tool-input-key | chunk-gdz2eg6a.js: "cell_id:n().optional().describe("The ID of the cell to edit." | R16 |
+| `NotebookEdit.cell_type` | tool-input-key | chunk-gdz2eg6a.js: "cell_type:B(["code","markdown"]).optional().describe("The type of the cell (code or markdown)." | R16 |
+| `NotebookEdit.edit_mode` | tool-input-key | chunk-gdz2eg6a.js: "edit_mode:B(["replace","insert","delete"]).optional().describe(" | R16 |
+| `NotebookEdit.new_source` | tool-input-key | chunk-gdz2eg6a.js: "new_source:n().describe("The new source for the cell")" | R16 |
+| `NotebookEdit.notebook_path` | tool-input-key | chunk-gdz2eg6a.js: "Y=f(()=>Le({notebook_path:n().describe("The absolute path to the Jupyter notebook file to edit" | R16 |
 | `PauseGoal.reason` | tool-input-key | chunk-6maznmcm.js: "reason:n().min(1).max(Wci).describe(" | R55 |
 | `PowerShell.command` | tool-input-key | chunk-38kgbnz8.js: "command:n().refine(iH,Go).describe("The PowerShell command t" | R10 |
-| `PowerShell.dangerouslyDisableSandbox` | tool-input-key | chunk-38kgbnz8.js: "dangerouslyDisableSandbox:q0(M().optional()).describe("Set t" | R10 |
+| `PowerShell.dangerouslyDisableSandbox` | tool-input-key | chunk-38kgbnz8.js: "dangerouslyDisableSandbox:q0(M().optional()).describe("Set t" | R46 |
 | `PowerShell.description` | tool-input-key | chunk-38kgbnz8.js: "description:n().optional().describe(Xnd("Clear, concise desc" | R10 |
 | `PowerShell.run_in_background` | tool-input-key | chunk-38kgbnz8.js: "run_in_background:q0(M().optional()).describe(nJr()),dangero" | R10 |
 | `PowerShell.timeout` | tool-input-key | chunk-38kgbnz8.js: "timeout:p7(T().optional()).describe(" | R10 |
-| `Read.allow_large` | tool-input-key | chunk-apeq4vjx.js: "allow_large:!0},reads_own_output:GEe(s,ye.session)}),te)m2o(" | R11 |
+| `Read.allow_large` | tool-input-key | chunk-apeq4vjx.js: "[fUe]:q0(M().optional()).describe("Set to true to read a text file" | R11 |
 | `Read.file_path` | tool-input-key | chunk-apeq4vjx.js: "file_path:n().describe("The absolute path to the file to rea" | R11 |
 | `Read.limit` | tool-input-key | chunk-apeq4vjx.js: "limit:p7(T().int().positive().optional()).describe("The numb" | R11 |
 | `Read.offset` | tool-input-key | chunk-apeq4vjx.js: "offset:p7(T().int().nonnegative().optional()).describe("The" | R11 |
 | `Read.pages` | tool-input-key | chunk-apeq4vjx.js: "pages:iu((e)=>typeof e==="string"&&e.trim()===""?void 0:e,n(" | R11 |
-| `REPL.code` | tool-input-key | chunk-ar95wx5w.js: "code:n().describe("The code that was executed"),result:ce()." | R53 |
+| `REPL.code` | tool-input-key | chunk-ar95wx5w.js: "$r=f(()=>Le({code:n().describe("JavaScript code to execute." | R53 |
 | `REPL.description` | tool-input-key | chunk-ar95wx5w.js: "description:n().optional().describe('Clear, concise descript" | R53 |
 | `REPL.timeout` | tool-input-key | chunk-ar95wx5w.js: "timeout:T().optional().describe("Optional limit on the scrip" | R53 |
 | `ReportFindings.findings` | tool-input-key | chunk-mmm8b81t.js: "findings:P(cea()).max(32).describe("Verified findings, most-" | R51 |
@@ -233,29 +246,32 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `ReportFindings.findings.summary` | tool-input-key | chunk-mmm8b81t.js: "summary:n().describe("Statement of the defect"),short_summar" | R51 |
 | `ReportFindings.findings.verdict` | tool-input-key | chunk-mmm8b81t.js: "verdict:B(["CONFIRMED","PLAUSIBLE"]).optional().describe("Se" | R51 |
 | `ReportFindings.level` | tool-input-key | chunk-mmm8b81t.js: "level:B(["low","medium","high","xhigh","max"]).optional().de" | R51 |
-| `SendUserFile.caption` | tool-input-key | chunk-epp9py4g.js: "caption:n().optional(),display:B(["render","attach"]).option" | R52 |
-| `SendUserFile.display` | tool-input-key | chunk-epp9py4g.js: "display:B(["render","attach"]).optional(),attachments:P(oFr(" | R52 |
-| `SendUserFile.files` | tool-input-key | chunk-epp9py4g.js: "files:F().shape.files,display:B(["attach"]).optional().descr" | R52 |
+| `SendUserFile.caption` | tool-input-key | chunk-epp9py4g.js: "caption:n().optional().describe("Optional short caption for the file(s).")" | R52 |
+| `SendUserFile.display` | tool-input-key | chunk-epp9py4g.js: "display:B(["render","attach"]).optional().describe("How the client should present the file." | R52 |
+| `SendUserFile.files` | tool-input-key | chunk-epp9py4g.js: "var F=f(()=>Le({files:iu((t)=>typeof t==="string"?[t]:t,P(n()).min(1))" | R52 |
 | `SendUserFile.status` | tool-input-key | chunk-epp9py4g.js: "status:iu((t)=>t??"normal",B(["normal","proactive"])).descri" | R52 |
+| `SendUserMessage.attachments` | tool-input-key | chunk-706v46py.js: "attachments:P(ct([n(),Ui()])).optional().describe("Optional attachments for the user" | R52 |
+| `SendUserMessage.message` | tool-input-key | chunk-706v46py.js: "Hi=f(()=>Le({message:n().describe(gr)" | R52 |
+| `SendUserMessage.status` | tool-input-key | chunk-706v46py.js: "status:B(["normal","proactive"]).describe("Use 'proactive' when you're surfacing something the user" | R52 |
 | `SetGoal.ask_user` | tool-input-key | chunk-40n1g5xq.js: "ask_user:M().optional().describe("Whether to ask the user fo" | R55 |
 | `SetGoal.condition` | tool-input-key | chunk-40n1g5xq.js: "condition:n().describe("The condition shown to the user for" | R55 |
-| `TodoWrite.todos` | tool-input-key | chunk-706v46py.js: "todos:Con().describe("The updated todo list")})),ua=f(()=>u(" | R21 |
-| `TodoWrite.todos.activeForm` | tool-input-key | chunk-706v46py.js: "activeForm:n().optional().describe('Present continuous form" | R21 |
-| `TodoWrite.todos.content` | tool-input-key | chunk-706v46py.js: "content:jjs(N)}),Z={type:"web_search_20250305",name:"web_sea" | R21 |
-| `TodoWrite.todos.status` | tool-input-key | chunk-706v46py.js: "status:p(I.status),get_count_for_task:k.countBashTaskGet(o)," | R21 |
+| `TodoWrite.todos` | tool-input-key | chunk-706v46py.js: "var la=f(()=>Le({todos:Con().describe("The updated todo list")}))" | R21 |
+| `TodoWrite.todos.activeForm` | tool-input-key | chunk-apeq4vjx.js: "activeForm:n().min(1,"Active form cannot be empty")})),Con=f(()=>P(shs()))" | R21 |
+| `TodoWrite.todos.content` | tool-input-key | chunk-apeq4vjx.js: "shs=f(()=>u({content:n().min(1,"Content cannot be empty")" | R21 |
+| `TodoWrite.todos.status` | tool-input-key | chunk-apeq4vjx.js: "status:rhs(),activeForm:n().min(1,"Active form cannot be empty")" | R21 |
 | `ToolSearch.max_results` | tool-input-key | chunk-apeq4vjx.js: "max_results:T().default(5).optional().describe("Maximum numb" | R22 |
 | `ToolSearch.query` | tool-input-key | chunk-apeq4vjx.js: "query:n().describe('Query to find deferred tools. Use "selec" | R22 |
 | `WebFetch.offset` | tool-input-key | chunk-apeq4vjx.js: "offset:p7(T().int().nonnegative().optional()).describe("Char" | R18 |
 | `WebFetch.prompt` | tool-input-key | chunk-apeq4vjx.js: "prompt:n().describe("The prompt to run on the fetched conten" | R18 |
-| `WebFetch.url` | tool-input-key | chunk-apeq4vjx.js: "url:n().describe("The URL that was fetched"),citable:x(!0).o" | R18 |
+| `WebFetch.url` | tool-input-key | chunk-apeq4vjx.js: "var gno=f(()=>Le({url:n().refine((e)=>e.length<=w7e" | R18 |
 | `WebSearch.allowed_domains` | tool-input-key | chunk-706v46py.js: "allowed_domains:P(n()).optional().describe("Only include sea" | R19 |
 | `WebSearch.blocked_domains` | tool-input-key | chunk-706v46py.js: "blocked_domains:P(n()).optional().describe("Never include se" | R19 |
-| `WebSearch.query` | tool-input-key | chunk-706v46py.js: "query:n().describe("The search query that was executed"),res" | R19 |
+| `WebSearch.query` | tool-input-key | chunk-706v46py.js: "Cr=f(()=>Le({query:n().min(2).describe("The search query to use")" | R19 |
 | `WrapUp.actions` | tool-input-key | chunk-706v46py.js: "actions:P(ct([u({label:n().describe("A reply button's text." | R55 |
 | `WrapUp.ask` | tool-input-key | chunk-706v46py.js: "ask:n().optional().describe("The decision Claude asks of the" | R55 |
 | `WrapUp.blocked` | tool-input-key | chunk-706v46py.js: "blocked:M().describe("Whether Claude's work stops here until" | R55 |
 | `WrapUp.recap` | tool-input-key | chunk-706v46py.js: "recap:n().describe("Claude's short summary of the turn. Empt" | R55 |
-| `Write.content` | tool-input-key | chunk-apeq4vjx.js: "content:n().describe("The content that was written to the fi" | R13 |
+| `Write.content` | tool-input-key | chunk-apeq4vjx.js: "content:n().describe("The content to write to the file")" | R13 |
 | `Write.file_path` | tool-input-key | chunk-apeq4vjx.js: "file_path:n().describe("The absolute path to the file to wri" | R13 |
 | `Command did not complete within its` | other | chunk-apeq4vjx.js: "Command did not complete within its ${le}s timeout and was m" | R2 |
 | `Create file` | other | chunk-9mrg4cy5.js: "verwrite";else if(y===null)D="Create file",b="create";else D="Writ" | R36 |
@@ -278,18 +294,18 @@ Searched, on 2026-12-18 in `D:\Documents\repo\reference\claude-code-2.1.337\modu
 - `slash-command`: 101 names. F08 takes `/auto-mode-setup`, `/diff` and `/plan`, and `/sandbox`, whose descriptor puts `name` after other fields and was found by reading `chunk-apeq4vjx.js`. `/permissions` is F09's and `/rewind` F06's (spec D3, D5).
 - `keybinding-action`: 178 strings. None is F08's; they are F02's (spec D4).
 - `setting-key`: 237 members. F08 takes the 14 members whose description names a built-in tool, a permission mode or dialog, plan mode, checkpoints or the sandbox. `permissionModes` is a member of the auto mode group's descriptor, not a key of the settings file; it is listed under R32. `permissions` and its rule keys are F09's; `defaultShell` and `respondToBashCommands`, which concern the input box's `!` commands, are F02's; `taskOutputMaxChars` is F12's; `lspServers` is F10's (a plugin's language servers).
-- `env-var`: 1427 registry names and 390 `process.env` names. F08 takes 84 names: the names of spec D10, read one by one, less the names that went to other families with their tools (the `CLAUDE_CODE_ARTIFACT_*` names to F14, `CLAUDE_CODE_DISABLE_CRON` to F12, `CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS` to F11, `CLAUDE_CODE_GOAL_CHECKIN_MINUTES` to F05 with `/goal`), plus `CLAUDE_CODE_PEWTER_OWL_TOOL`, which turns SendUserMessage on. `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` are in neither search's output: they were found as text in `chunk-6bmrh44s.js` and are listed because R2 owns them. `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` was found by reading the REPL gate in `chunk-8wnzpmd9.js`.
+- `env-var`: 1427 registry names and 390 `process.env` names. F08 takes 88 names: the names of spec D10, read one by one, less the names that went to other families with their tools (the `CLAUDE_CODE_ARTIFACT_*` names to F14, `CLAUDE_CODE_DISABLE_CRON` to F12, `CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS` to F11, `CLAUDE_CODE_GOAL_CHECKIN_MINUTES` to F05 with `/goal`), plus `CLAUDE_CODE_PEWTER_OWL_TOOL`, which turns SendUserMessage on. The verification of 2026-12-18 ran both searches again and read every name that `rg -e 'SHELL|BASH|POWERSHELL|PERMISSION|PLAN|CHECKPOINT|SANDBOX|DIFF|TOOL|READ|WRITE|EDIT|GLOB|GREP|NOTEBOOK|WEB_?FETCH|WEB_?SEARCH|LSP|TODO|QUESTION|AUTO_MODE|BYPASS|MONITOR|REPL|CODE_MODE|BRIEF|RIPGREP' matches and this list did not hold: 82 names. It added four: `CLAUDE_CODE_COWORK_SHELL_CHECK` (R32), which lets the permission-mode decision answer "ask" for auto mode, `CLAUDE_CODE_DIFF_COPY_ROOT` (R44), the folder of the `ccdiff-` copy a diff is computed in, and `CLAUDE_CODE_BRIEF` and `DISABLE_BRIEF_MODE_STOP_HOOK` (R52), which turn brief mode on and switch off its check that SendUserMessage delivered the reply. Where the other 78 went is under "Not reached". `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` are in neither search's output: they were found as text in `chunk-6bmrh44s.js` and are listed because R2 owns them. `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` was found by reading the REPL gate in `chunk-8wnzpmd9.js`.
 - `hook-event`: 35 names. None is F08's; they are F10's.
 - `tool`: 52 files and 93 definitions. They name 91 distinct tools: SubagentHandback is defined twice, and the line in `chunk-mekvcn1j.js` is a key map, not a tool. F08 takes 26 of them (spec, "Ownership in this family"): the Agent tool, the task tools and the tools of background tasks, scheduling, worktrees, teams and workflows are F12's; the Skill tool is F10's; the tool-server resource and refresh tools are F11's; the tools of the vendor's hosted services, PushNotification and propose_skills are F14's (spec D1, D2, D6). Two tools were added by reading: ToolSearch, which the reference's public tool list in `chunk-p9y6rpay.js` names without a `searchHint`, and the DeferredToolPlaceholder in `chunk-mhtjeqr1.js`. 28 tool rows in all; five of them (EndConversation, WrapUp, SetGoal, GetGoal, PauseGoal) are withdrawn under R55.
-- `tool-input-key`: read from the input schema of each F08 tool definition in the chunk the `tool` search names, and cross-checked with the `toolDefinitions` that `fixtures/background/subagent-offer-print.json` records (Bash, Edit, Glob, Grep, Read, ReportFindings, ToolSearch and Write agree key for key). 99 keys of 21 tools.
+- `tool-input-key`: read from the input schema of each F08 tool definition, found through the definition's `inputSchema` getter (for AskUserQuestion both schemas: the plain one and the extended one that `CLAUDE_CODE_QUESTION_EXTENDED` turns on; for TodoWrite the item schema `shs` in `chunk-apeq4vjx.js`, which `chunk-706v46py.js` imports as `Con`), and cross-checked with the `toolDefinitions` that `fixtures/background/subagent-offer-print.json` records (Bash, Edit, Glob, Grep, Read, ReportFindings, ToolSearch and Write agree key for key). Each quote is a fragment of that input schema. 111 keys of 22 tools.
 - `message-subtype`: 83 and 5. None is F08's; they are F01's.
 - `control-subtype`: 111 and 177. None is F08's; they are F11's.
 - `other`: the prompt and dialog titles, the Monitor prompt's wording, the waiting texts, the Bash timeout message and the checkpoint folder name, read in the chunks named in their rows.
 
 Not reached:
 
-- The input schemas of SendUserMessage and DeferredToolPlaceholder were not read key by key. The reader found no input key for EnterPlanMode, GetGoal and EndConversation, and StructuredOutput's schema is the one `--json-schema` gives. The schema reader matched the schema object by its variable name, which minified chunks reuse; where it found another object, the keys were taken from the recorded `toolDefinitions` or from the survey's reading, and some quotes in this list show a key in an output schema of the same tool rather than its input schema.
+- The input schema of DeferredToolPlaceholder was not read key by key. The reader found no input key for EnterPlanMode, GetGoal and EndConversation, and StructuredOutput's schema is the one `--json-schema` gives. Read's `allow_large` key is written `[fUe]` in its schema; `chunk-0a6z623j.js` defines `fUe="allow_large"`.
 - `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE_RESTART` and `CLAUDE_CODE_ATTACHMENTS_BY_PATH`, which the gates of REPL and SendUserFile read, are not listed: the first marks a relaunch, and the second also changes how attachments are sent; see `research/verification.md`, "Boundary items".
-- The gate of each F08 tool was traced in the reference (`research/verification.md`). The env-var names outside the filter of spec D10 were not read one by one. Names read and left to other families: `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` (hooks, F10), `CLAUDE_BG_SESSION_PERMISSION_RULES` (F09), `CLAUDE_CHROME_PERMISSION_MODE` and the `CLAUDE_CODE_REMOTE_TOOLS_*` names (F14), `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING` and `CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES` (F05), the advisor tool switches (F04), `CLAUDE_CODE_ENABLE_TASKS`, `CLAUDE_CODE_DISABLE_MCP_TASKS`, `CLAUDE_CODE_COORDINATOR_EXTRA_TOOLS`, `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS` and the worktree names (F12), the `MCP_*` and `CLAUDE_CODE_MCP_*` names (F11), the host diff names `CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF` and `CLAUDE_CODE_HOST_READS_NO_BASH_EDIT_DIFF` (F13), the `SELF_HOSTED_RUNNER_*` names (F14), and `SHELL`, which is read for more than the Bash tool.
+- The gate of each F08 tool was traced in the reference (`research/verification.md`). The env-var names outside the filter of spec D10 and the regular expression above were not read one by one. Names read and left to other families: `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` (hooks, F10), `CLAUDE_BG_SESSION_PERMISSION_RULES` (F09), `CLAUDE_CHROME_PERMISSION_MODE` and the `CLAUDE_CODE_REMOTE_TOOLS_*` names (F14), `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING` and `CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES` (F05), the advisor tool switches (F04), `CLAUDE_CODE_ENABLE_TASKS`, `CLAUDE_CODE_DISABLE_MCP_TASKS`, `CLAUDE_CODE_COORDINATOR_EXTRA_TOOLS`, `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS` and the worktree names (F12), the `MCP_*` and `CLAUDE_CODE_MCP_*` names (F11), the host diff names `CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF` and `CLAUDE_CODE_HOST_READS_NO_BASH_EDIT_DIFF` (F13), the `SELF_HOSTED_RUNNER_*` names (F14), `SHELL`, which is read for more than the Bash tool, `CLAUDE_CODE_REPORT_FINDINGS` (how a review sub-agent is launched, F12), `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP` (background shells, F12), `CLAUDE_CODE_BRIEF_UPLOAD` (how attachments are uploaded, with `CLAUDE_CODE_ATTACHMENTS_BY_PATH`), `CLAUDE_CODE_TOOL_PICTURE_SERVERS`, `CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT`, `CLAUDE_CODE_TERMINAL_MCP_TOOLS` and `CLAUDE_CODE_EVAL_MOCKED_TOOLS` (tool-server tools, F11), `CLAUDE_CODE_TRANSCRIPT_SLIM_TOOL_RESULTS` (F06), `SLASH_COMMAND_TOOL_CHAR_BUDGET` (F03), `OTEL_LOG_TOOL_CONTENT` and `OTEL_LOG_TOOL_DETAILS` (with the other `OTEL_*` names, F04), `CCR_CHECKPOINT_URL`, `SANDBOX_OFFICE_PDF_DIR`, `SANDBOX_OFFICE_PDF_SEND`, `CLAUDE_RUNNER_HOST_DISABLES_AUTO_MODE` and `ULTRAPLAN_PROMPT_FILE` (remote and runner hosts, F14), `CLAUDE_CODE_COWORK_GUEST_WRITES_CONFIG` and `CONTAINER_SANDBOX_MOUNT_POINT` (host and container detection, F13 and F15), and the names whose match is a coincidence of letters, which belong to the families of their subjects: `CLAUDE_AX_REWRITE_HELD_ANNOUNCEMENT`, `CLAUDE_AX_SCREEN_READER`, `CLAUDE_AX_SCREEN_READER_FROM_EDITOR`, `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE`, `CLAUDE_CODE_DISABLE_TRANSCRIPT_READ_AHEAD`, `CLAUDE_CODE_EDITOR_CODELIVERY`, `CLAUDE_CODE_HIDE_REPLY_SERVER_NAME`, `CLAUDE_CODE_HOOKS_SAME_THREAD`, `CLAUDE_CODE_MAIN_REPLY_HOLD_MS`, `CLAUDE_CODE_MODEL_CAPABILITIES`, `CLAUDE_CODE_MODEL_CATALOG`, `CLAUDE_CODE_MODEL_CATALOG_URL`, `CLAUDE_CODE_MODEL_NOBODY_CHOSE`, `CLAUDE_CODE_PERFETTO_WRITE_INTERVAL_S`, `CLAUDE_CODE_PLAIN_DELTA_DIRECT_WRITE`, `CLAUDE_CODE_REPLY_GATE_POLICY`, `CLAUDE_CODE_SDK_READS_SESSION_STATE`, `CLAUDE_CODE_SDK_READS_STARTUP_MARKS`, `CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS`, `CLAUDE_CODE_THREAD_CPU_ONE_IN`, `CLAUDE_CODE_UNWATCHED_REPLY_HOLD_MS`, `CLAUDE_RUNNER_REPORT_READY_IDLE`, `EDITOR`, `GIT_CONFIG_GLOBAL`, `INK_SCREEN_READER`, `JAVA_TOOL_OPTIONS`, `NPM_CONFIG_GLOBALCONFIG`, `REPL_ID`, `REPL_SLUG`, `UV_THREADPOOL_SIZE`.
 - The option `--json` of `edit-sandbox-settings` is a `.requiredOption(`, which the option search does not return; it belongs to R49.
 - The result texts of every tool, the rule-lint warnings (F09) and the hosted tools' dialogs were not listed one by one.
