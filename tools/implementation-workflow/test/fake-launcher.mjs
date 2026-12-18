@@ -75,6 +75,7 @@ if (play.fail) {
   ].join('\n')
 } else {
   if (play.fix) commit('fix')
+  if (play.untracked) writeFileSync(wt + '/untracked' + nn, 'left behind')
   const head = git('rev-parse', 'HEAD')
   const file = task.match(/^Write (.+) replacing <head7>/m)[1].replace(/^"|"$/g, '').replace('<head7>', head.slice(0, 7))
   const opening = 'Verdict: ' + (play.changes ? 'changes needed (0 breaks, 1 gaps, 0 polish)' : 'approved (0 breaks, 0 gaps, 0 polish)') +

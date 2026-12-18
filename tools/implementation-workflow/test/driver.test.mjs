@@ -374,6 +374,16 @@ if (process.argv[1].endsWith('driver.mjs')) {
     assert.equal(summary.counts.verifiers, 1)
     assert.match(summary.unsaved[0].text, /^Verdict: approved/)
   })
+  test('a worktree git refuses to remove keeps its build folder and test root after a green merge', async t => {
+    const s = setup(t)
+    const r = await s.run({ '02-verifier': [{ untracked: true }] })
+    assert.deepEqual(r.merged, ['02'])
+    assert.match(r.issue('02').why, /^Merged\. Inspect retained files/)
+    assert.ok(existsSync(s.wt('02') + '/untracked02'))
+    assert.ok(existsSync(s.config.targets + '/' + s.id + '-02/warm'))
+    assert.ok(existsSync(s.config.testRoots + '/' + s.prefix + '-02'))
+    assert.ok(existsSync(s.runDir + '/worktree-02/report.md'))
+  })
   test('red merge gives repair and scoped verification to the verifier backend', async t => {
     const s = setup(t)
     const r = await s.run({ '02-implementer': [{ red: true }] })
