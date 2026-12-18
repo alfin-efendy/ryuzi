@@ -7,7 +7,7 @@
 - Deviates from reference: yes: the prose sent to the Provider is Ryuzi's own, auto mode is not offered, no hosted step of a mode is run, and interactive mode starts in default
 - Spec: f08/R29; f12/R39; product-parity/D21
 - Amends: 0041
-- Amended by: 0041
+- Amended by: 0041, 0079
 - Superseded by: none
 
 ## Context

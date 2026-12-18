@@ -19,36 +19,49 @@ pr: ""
 
 ## Outcome
 
-PreCompact and PostCompact run around a compaction, Notification runs when a notification is sent, and PermissionRequest and PermissionDenied run with the permission dialog and auto mode. Demo path: run `/compact` with a PreCompact hook and read the hook log.
+PreCompact and PostCompact run around a manual compaction, Notification runs when the shell sends a notification, and PermissionRequest runs when a permission dialog shows. Demo path: run `/compact` with a PreCompact hook and read the hook log.
 
 ## Why
 
-None of the five events is run, and PostCompact, PermissionRequest and PermissionDenied are not recorded. Spec: f10-extensions-and-hooks R13, R14.
+None of these four events is run, and no recording shows PostCompact, a Notification that fires or PermissionRequest. Spec: f10-extensions-and-hooks R13, R14.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+- Manual `/compact` in the shell, and the permission dialog of the shell with its choices (existing).
+- The notification that the shell sends when it needs the user (existing: the send site belongs to `f02-terminal-interaction/35`, a ticket of another spec, so this ticket hooks into it as it stands and does not change it).
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for PostCompact, PermissionRequest and PermissionDenied is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given a manual and an automatic compaction, then PreCompact and PostCompact run with the recorded stdin, as `tests/fixtures/extensions/precompact-hook-120x40.json` records for PreCompact. Verify: a test at AS2 compares that fixture and the new recordings.
-- [ ] AC3 Given a notification, then Notification runs unless `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` stops it for a permission prompt. Verify: a test at AS2 compares `tests/fixtures/extensions/session-end-and-notification-print.json` and the new recordings.
-- [ ] AC4 Given a permission dialog, then PermissionRequest runs; given an auto mode denial, then PermissionDenied runs. Verify: a test per event at AS2.
-- [ ] AC5 The ledger rows of R13, R14 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC1 The reference's behaviour for these cases is recorded as fixtures beside the existing ones, by the measuring rules of `AGENTS.md`: PostCompact after a manual `/compact`; PreCompact and PostCompact with a matcher that fits `manual` and one that does not; Notification when a permission dialog shows, with and without `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` set to `1`; and PermissionRequest with a hook that allows, one that denies and one that exits 2, and with no hook. The recording uses the comparator's variable name, and Ryuzi's tests set `RYUZI_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` (ADR 0004). The hooks start a shell, so the runs are made outside the harness's sandbox, as the existing hook fixtures state in their `conditions`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC2 Given a manual `/compact`, then PreCompact runs with the stdin of `tests/fixtures/extensions/precompact-hook-120x40.json` and PostCompact with the stdin of AC1's recording, in the order against the compaction request that the recordings show. Verify: a test at AS2 compares that fixture and the new recording.
+- [ ] AC3 Given a PreCompact or PostCompact group with a matcher, then it runs only for the trigger it fits, as AC1's recording shows. Verify: a test at AS2 compares the recording.
+- [ ] AC4 Given a notification that the shell sends, then Notification runs with the stdin of AC1's recording. Given `RYUZI_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` set as the recording shows, then it does not run for a permission prompt. Given the case `h2-end` of `tests/fixtures/extensions/session-end-and-notification-print.json`, then no Notification line appears in a print run. Verify: a test at AS2 compares the new recordings, and a test at AS1 compares that case.
+- [ ] AC5 Given a permission dialog, then PermissionRequest runs with the stdin of AC1's recording, and a hook that allows, denies or exits 2 acts as the recording shows. Verify: a test at AS2 per case compares the recording.
+- [ ] AC6 The ledger row of R13 in `ledger.md` has the state `partial` with the new tests as proof and a gap that names the automatic compaction (`f07-context-and-memory/24`). The row of R14 has the state `partial` with the new tests as proof and a gap that names PermissionDenied, which needs an auto mode that ADR 0025 leaves out. `index.md` is regenerated by `make docs-index`. Verify: `make docs-check` prints no failure for the family folder, and the change holds the new `index.md`.
 
 ## Test seam
 
 AS2 on conhost, with AS1 for the print cases, as the root spec defines them.
 
+A request is compared by its roles, its content-block kinds and its tool results. The system prompt, tool descriptions and the compaction prompt and summary text are Ryuzi's own wording (ADR 0025) and are not compared. The hook notice prefixes (ADR 0046) are compared as recorded, with identity spans substituted (ADR 0003).
+
+## Edge cases to pin
+
+- The recording of the manual `/compact` holds the `trigger` member and the custom instructions of `/compact <text>`.
+- A permission dialog that a hook answers is not shown, or is shown, as the recording says.
+
 ## Scope
 
 Owns: hooks/compaction-and-permission.
 Touches shared: none.
-Out of scope: The compaction itself (F07) and the permission prompts (F08).
+Out of scope: The compaction itself (F07); PreCompact and PostCompact around an automatic compaction, which wait for `f07-context-and-memory/24` and then follow the same code; PermissionDenied, which needs an auto mode (ADR 0025); the permission prompts themselves (F08); and where the shell sends its notifications (`f02-terminal-interaction/35`).
+
+## Hints (may be stale)
+
+The reference describes PermissionRequest as "When a permission dialog is displayed" and Notification as "When notifications are sent" (`chunk-j0xdkw92.js`); the recording decides the stdin members. The tests of the shell's hooks are in `apps/cli/src/adapters/input/tui/tests/shell_hooks.rs`.
 
 ## Open questions
 

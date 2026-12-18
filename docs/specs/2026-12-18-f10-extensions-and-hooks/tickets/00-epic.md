@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F10 Extensions and hooks into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:d33573b8afb26c9f74c1bf22e83b2234dc339bf25855bbb79bf27bb854852b3d"
+approved_digest: "sha256:e5421503bb39e458d04618e2a6b4929a4d49cda44c6986d734fb9c1dc4eb401e"
 spec: docs/specs/2026-12-18-f10-extensions-and-hooks/spec.md
-spec_digest: "sha256:c99e5a08395c2d42b25da61b08b742a5530d3d12af4a24998b6ac8c9de5f79a5"
+spec_digest: "sha256:a6924a67840b037471370448ecdfdd1f9860a07ffd8099fa525c636b73097ca8"
 method: flow
 tracker: local
 tracker_container: ""
@@ -47,7 +47,6 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | 1 | 04 Hook JSON output keys and the hook event reports are read | story | none | M | low | review |
 | 1 | 05 PreToolUse updatedInput and ask match their fixtures | story | none | M | medium | review |
 | 1 | 06 PostToolUse updated output and PostToolBatch run | story | none | M | low | review |
-| 1 | 07 UserPromptExpansion runs and prompt hook outputs match | story | none | S | low | review |
 | 1 | 08 SessionStart sources and SessionEnd run | story | none | M | medium | review |
 | 1 | 09 Stop failure and sub-agent hooks run | story | none | M | medium | review |
 | 1 | 10 Compaction, notification and permission hooks run | story | none | M | medium | review |
@@ -60,19 +59,14 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | 1 | 17 Skills and commands run their inline shell commands | story | none | M | medium | review |
 | 1 | 19 The Skill tool keeps its listing within the budget | story | none | S | low | review |
 | 1 | 20 Print runs a skill or a custom command from the prompt | story | none | M | low | review |
-| 1 | 21 Skill front matter keys match their fixtures | story | none | M | low | review |
-| 1 | 22 A skill with context fork runs in a sub-agent | story | none | M | medium | review |
 | 1 | 23 The skills panel and reload match their fixtures and skillOverrides | story | none | M | low | review |
 | 1 | 24 /skill-doctor shows unused skills | story | none | S | low | review |
 | 1 | 25 Bundled skills and managed skills load or are turned off | story | none | M | low | review |
 | 1 | 26 --plugin-dir reads zip files and folders and --plugin-url fetches one | story | none | M | medium | review |
 | 1 | 27 Plugin manifest members are read and compared | story | none | M | low | review |
 | 1 | 28 Plugins contribute agents, themes, monitors and other components | story | none | M | medium | review |
-| 1 | 29 Plugins read userConfig and fetch their binaries | story | none | M | medium | review |
 | 1 | 30 enabledPlugins and the install records match the reference | story | none | S | low | review |
 | 1 | 31 plugin marketplace add accepts its options and matches its fixtures | story | none | M | low | review |
-| 1 | 32 Marketplaces come from other sources and list, remove and update | story | none | M | medium | review |
-| 1 | 33 plugin install covers all scopes and options and its fixtures | story | none | M | medium | review |
 | 1 | 34 plugin uninstall, prune and restore-set-aside run | story | none | M | medium | review |
 | 1 | 35 plugin enable and plugin disable switch an installed plugin | story | none | S | low | review |
 | 1 | 36 plugin update updates an installed plugin | story | none | S | low | review |
@@ -80,13 +74,19 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | 1 | 38 plugin validate checks a plugin or marketplace folder | story | none | S | low | review |
 | 1 | 39 plugin init, tag and eval run | story | none | M | low | review |
 | 1 | 40 The plugin panel flows and /reload-plugins match their recordings | story | none | M | medium | review |
-| 1 | 41 Managed settings restrict plugins and marketplaces | story | none | M | medium | review |
 | 1 | 42 /output-style switches output styles and changes the system prompt | story | none | M | low | review |
 | 1 | 43 Agent files register agent types in the shell and from plugins | story | none | M | medium | review |
 | 1 | 44 Hosted and editor plugin and skill capabilities | story | none | M | low | review |
+| 2 | 07 UserPromptExpansion runs and prompt hook outputs match | story | 20 | S | low | review |
 | 2 | 18 PreSkillShellCommand runs before an inline shell command | story | 17 | S | low | review |
+| 2 | 21 Skill front matter keys match their fixtures | story | 17, 20 | M | low | review |
+| 2 | 22 A skill with context fork runs in a sub-agent | story | 20 | M | medium | review |
+| 2 | 32 Marketplaces come from other sources and list, remove and update | story | 34 | M | medium | review |
+| 2 | 41 Managed settings restrict plugins and marketplaces | story | 26 | M | medium | review |
+| 3 | 33 plugin install covers all scopes and options and its fixtures | story | 32 | M | medium | review |
+| 4 | 29 Plugins read userConfig and fetch their binaries | story | 33 | M | medium | review |
 
-2 waves; at most 43 tickets to build at the same time.
+4 waves; at most 36 tickets to build at the same time.
 
 ## Coverage
 

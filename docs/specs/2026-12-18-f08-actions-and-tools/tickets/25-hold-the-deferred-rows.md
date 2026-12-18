@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the phase of each row has begun, when it is built, then each row's behaviour equals its recording. Verify: waits for the specs of those phases, which restate this criterion.
+- [ ] AC1 Given the phase of each row has begun, when it is built, then each row's behaviour equals its recording. For R32 the phase's first step is a measurement of what the client sends to the hosted check, and an ADR that amends ADR 0025 and ADR 0041 (product-parity/D21), before any auto mode is offered. Verify: waits for the specs of those phases, which restate this criterion.
 
 ## Test seam
 
@@ -48,4 +48,4 @@ Out of scope: everything before those phases.
 
 ## Open questions
 
-- The specs of the phases named above.
+- The specs of the phases named above. The further platforms phase holds R9, because a control group exists on Linux only (product-parity/D16). The server and web-app phase holds R32 (D21), R43 (D5, ADR 0076) and R49 (D17, ADR 0076).
