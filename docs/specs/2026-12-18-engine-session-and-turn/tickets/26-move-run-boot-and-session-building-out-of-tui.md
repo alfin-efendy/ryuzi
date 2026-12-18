@@ -2,7 +2,7 @@
 id: engine-session-and-turn/26
 type: task
 title: "Move run and boot and Session building out of tui.rs"
-status: in-progress
+status: done
 blocked_by: []
 covers: [R7, SC1, SC4, R21]
 areas: [shell/launch]

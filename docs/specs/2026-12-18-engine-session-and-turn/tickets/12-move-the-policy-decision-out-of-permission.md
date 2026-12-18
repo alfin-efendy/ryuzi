@@ -2,7 +2,7 @@
 id: engine-session-and-turn/12
 type: task
 title: "Move the Policy decision out of permission.rs"
-status: in-progress
+status: done
 blocked_by: [11]
 covers: [R3, SC1, SC4, R21]
 areas: [engine/permission]
