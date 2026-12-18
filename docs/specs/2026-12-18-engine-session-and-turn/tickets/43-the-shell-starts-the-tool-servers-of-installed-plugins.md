@@ -51,7 +51,7 @@ A shell test at the highest seam that shows the behaviour: an in-crate shell tes
 ## Edge cases to pin
 
 - A plugin server starts with the Session's entrypoint, as the shell's other servers do (D43). It is not the print entrypoint that `main.rs` passes today.
-- Print mode keeps withholding, in an untrusted Workspace, what only the Workspace's own settings enable (ADR 0052, `Plugin::withheld`). The shell needs no such case: it ends when the trust question is declined and loads plugins as trusted (`apps/cli/src/adapters/input/tui.rs`).
+- Print mode keeps withholding, in an untrusted Workspace, what only the Workspace's own settings enable (ADR 0052, `Plugin::withheld`). The shell needs no such case: it ends when the trust question is declined and loads plugins as trusted (`apps/cli/src/adapters/input/tui/dialogs.rs`, `apps/cli/src/adapters/input/tui/building.rs`).
 - If the fixture shows that the comparator's shell does not start plugin tool servers, stop after AC1: keep the fixture, change no code, and report. The spec's owner then withdraws R14 with that reason.
 - If no evidence can be recorded, stop before any code change and report what blocked the measurement; R14 stays open.
 
