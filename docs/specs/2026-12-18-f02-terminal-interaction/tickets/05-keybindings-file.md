@@ -30,7 +30,7 @@ R58 is measured: Ryuzi reads no keybindings file and does nothing on `/keybindin
 Consumes (exists at this ticket's base):
 - The action table, its lookup, the chord rule with its 3-second timeout, and the way to attach an effect to an action (from 03).
 - All contexts of the reference's default keys, which the template lists, and the reserved keys with their reasons (from 04).
-- The Ctrl+G external editor, which starts the program named by `VISUAL` or `EDITOR` (existing, `apps/cli/src/adapters/input/tui/composer.rs`).
+- The Ctrl+G external editor, which starts the program named by `VISUAL` or `EDITOR` (existing, `apps/cli/src/adapters/input/tui/composer/editor_helpers.rs`).
 Produces (exact, because no other ticket builds on it):
 - The file `keybindings.json` in the profile directory, a JSON object with the keys `$schema`, `$docs` and `bindings`. `bindings` is an array of blocks `{"context": <name>, "bindings": {<key pattern>: <action name or null>}}`.
 - The template: the keys `$schema`, `$docs` and `bindings`, written with two-space indentation and a final newline. `bindings` holds the default blocks of every context of the table in the table's order, except FeedbackSurvey, PermissionPrompt and SessionTabs (chunk-e0p5w7mr.js `a`). The effort actions `chat:increaseEffort` and `chat:decreaseEffort` are left out of the Chat block when the effort feature is off.
