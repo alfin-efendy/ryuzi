@@ -2,7 +2,7 @@
 id: engine-session-and-turn/25
 type: task
 title: "Move encoding and record building out of journal.rs"
-status: ready-for-agent
+status: done
 blocked_by: [24]
 covers: [R6, SC1, SC4, R21, SC2, R22]
 areas: [engine/journal]

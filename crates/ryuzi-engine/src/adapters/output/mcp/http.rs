@@ -25,6 +25,8 @@ pub struct Config {
     url: String,
     headers: BTreeMap<String, String>,
     timeout: Duration,
+    #[cfg(test)]
+    first_change_pending: Arc<std::sync::OnceLock<bool>>,
 }
 
 fn expand(mut text: &str, var: impl Fn(&str) -> Option<String>) -> String {
@@ -130,6 +132,8 @@ impl Config {
             url: expanded,
             headers,
             timeout,
+            #[cfg(test)]
+            first_change_pending: Arc::default(),
         }))
     }
 }
@@ -975,7 +979,11 @@ impl Session {
         lister.id.clone_from(&self.id);
         lister.ids = self.ids.clone();
         lister.cancel = cancel.clone();
-        let mark = Arc::new(Mark::default());
+        let mark = Arc::new(Mark {
+            #[cfg(test)]
+            first_change_pending: self.config.first_change_pending.clone(),
+            ..Mark::default()
+        });
         mark.update(|state| state.listed = self.listed);
         let relisted = self.relisted.clone();
         let listing = mark.clone();
@@ -2157,12 +2165,16 @@ mod tests {
             server
         }
 
-        fn peer(&self) -> (Peer, Vec<Tool>) {
+        fn config(&self) -> Config {
             let entry = json!({"type":"http","url":self.url});
             let EntryConfig::Http(config) = Config::parse("peer", &entry).unwrap() else {
                 unreachable!()
             };
-            connect("peer".into(), config, &mut BTreeMap::new()).unwrap()
+            config
+        }
+
+        fn peer(&self) -> (Peer, Vec<Tool>) {
+            connect("peer".into(), self.config(), &mut BTreeMap::new()).unwrap()
         }
 
         /// Writes `count` notifications to every open stream at once.
@@ -2341,18 +2353,27 @@ mod tests {
     /// neither the next call nor the end.
     #[test]
     fn a_listing_after_a_change_takes_the_session_s_next_id() {
+        let greeting = Arc::new(std::sync::OnceLock::new());
+        let seen = greeting.clone();
         let server = Streams::start(
             true,
-            Box::new(|message, _| match message["method"].as_str() {
-                Some("tools/list") if message["id"] != 1 => Reply::Hold,
-                _ => standard(message, "s1", &["echo"]).unwrap(),
+            Box::new(move |message, _| {
+                if message["method"] == "tools/list" {
+                    if message["id"] != 1 {
+                        return Reply::Hold;
+                    }
+                    // The start-up list covers the greeting only if the reader has processed
+                    // it before the list returns.
+                    wait(|| seen.get().is_some());
+                }
+                standard(message, "s1", &["echo"]).unwrap()
             }),
         );
-        let (mut peer, tools) = server.peer();
+        let mut config = server.config();
+        config.first_change_pending = greeting.clone();
+        let (mut peer, tools) = connect("peer".into(), config, &mut BTreeMap::new()).unwrap();
         assert_eq!(tools.len(), 1);
-        // The greeting came with the stream's head: a listing it caused would be asked for by
-        // now, and, held, would leave no room for the listing of the later notification.
-        thread::sleep(Duration::from_millis(300));
+        assert_eq!(greeting.get(), Some(&false));
         assert_eq!(server.lists(), [json!(1)]);
         server.notify(1);
         wait(|| server.lists().len() == 2);

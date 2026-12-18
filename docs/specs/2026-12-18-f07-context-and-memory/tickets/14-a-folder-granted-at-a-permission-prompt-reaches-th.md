@@ -51,7 +51,7 @@ Out of scope: the prompt itself and the grant rules (F08, F09).
 
 ## Hints (may be stale)
 
-It waits for 13 because both tickets own the area `context/environment-update` and add tests for the update. The adapter already puts the marker on the last message and sends a system message as a plain string otherwise, so the new test may pass without a change of code. The existing tests are `crates/ryuzi-engine/src/application/tools.rs::choice_two_for_a_path_outside_grants_its_folder` and `crates/ryuzi-engine/src/application/tools.rs::granting_the_primary_folder_announces_it_once`.
+It waits for 13 because both tickets own the area `context/environment-update` and add tests for the update. The adapter already puts the marker on the last message and sends a system message as a plain string otherwise, so the new test may pass without a change of code. The existing tests are `crates/ryuzi-engine/src/application/tools/turn_loop.rs::choice_two_for_a_path_outside_grants_its_folder` and `crates/ryuzi-engine/src/application/tools.rs::granting_the_primary_folder_announces_it_once`.
 
 ## Open questions
 

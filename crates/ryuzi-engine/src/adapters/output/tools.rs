@@ -1682,6 +1682,15 @@ mod tests {
         assert_eq!(run.output, format!("p{}", "e".repeat(4000)));
     }
 
+    /// A stop may leave the writer to finish on another thread. Wait for its marker and
+    /// any end it might send before checking either.
+    #[cfg(windows)]
+    fn wait_for_writers(local: &Local) {
+        for writer in &local.finishing {
+            until(|| writer.is_finished().then_some(()));
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn task_stop_marker() {
@@ -1706,6 +1715,7 @@ mod tests {
         shell.command = "sleep 10";
         let stopped = local.start_task(&shell, "session").unwrap();
         assert!(local.stop_task(&stopped.id));
+        wait_for_writers(&local);
         // fixtures/background/shell-no-output-and-stop-120x40.json, pn-tasks expected.files
         assert_eq!(fs::read(stopped.file).unwrap(), b"\n[killed]\n");
     }
@@ -1735,7 +1745,7 @@ mod tests {
         let hook = Box::new(move |killed: bool| settled.send(killed).unwrap());
         let task = settled_task(&mut local, &scratch.0, "sleep 10", hook);
         assert!(local.stop_task(&task.id));
-        // The stop joined the thread, which found the end settled by the stop.
+        wait_for_writers(&local);
         assert_eq!(by.try_recv(), Ok(true));
         assert_eq!(fs::read(&task.file).unwrap(), b"\n[killed]\n");
         assert!(local.tasks.is_empty());
@@ -1870,6 +1880,7 @@ mod tests {
         });
         assert_eq!(events, ["S1"]);
         assert!(local.stop_task(&task.id));
+        wait_for_writers(&local);
         assert_eq!(fs::read(&task.file).unwrap(), b"S1\n\n[killed]\n");
         assert!(local.tasks.is_empty());
         assert_eq!(local.ended_task(None), None);

@@ -311,6 +311,9 @@ impl Relisted {
 /// it. Ryuzi's bound, not recorded.
 #[derive(Default)]
 struct Mark {
+    /// Whether the first notification left a listing pending, before the lister can take it.
+    #[cfg(test)]
+    first_change_pending: Arc<std::sync::OnceLock<bool>>,
     state: Mutex<MarkState>,
     wake: Condvar,
 }
@@ -334,7 +337,11 @@ impl Mark {
 
     /// The server said its tools changed.
     fn note(&self) {
-        self.update(|state| state.pending |= state.listed);
+        self.update(|state| {
+            state.pending |= state.listed;
+            #[cfg(test)]
+            let _ = self.first_change_pending.set(state.pending);
+        });
     }
 
     /// Waits until a listing is due and no call wants the pipe, and takes the mark. False once

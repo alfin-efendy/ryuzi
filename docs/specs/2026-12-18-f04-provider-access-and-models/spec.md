@@ -4,8 +4,8 @@ spec_id: f04-provider-access-and-models
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:831aef15106ae9f2bc10a50635316e841a9c9a5e92834cbfcf26f201e7e42d61"
+approved: "2026-12-18 by alfin-efendy (owner ruling 2026-12-18: live lane on OpenCode Free, ADR 0080)"
+approved_digest: "sha256:98c4c834784cfc67e1bb4c41d03e759eaa2ce75647ee1979b7418a2f8ed7b1b3"
 language: id
 published: []
 tickets: ""
@@ -125,7 +125,7 @@ The survey of 2026-12-17 traced 57 capabilities over F04, F05 and F06 (notes in 
 - `auth status`, `auth status --text` and `auth logout` are compared with their fixtures in `apps/cli/tests/cli_auth.rs`. Ryuzi reports each Provider and logs out the Provider in use (ADR 0035).
 - The Login panel, the environment-key question, `/logout` and `/status` are compared at AS2 in `apps/cli/tests/terminal_access.rs` and the panel tests under `apps/cli/src/adapters/input/tui/tests/`.
 - The `/model` picker and the Effort panel replay their recordings in `apps/cli/src/adapters/input/tui/tests/model_picker.rs` and `effort_panel.rs`. Print mode's `--model` and `--effort` are compared in `apps/cli/tests/print.rs`.
-- Saved credentials use DPAPI (`crates/ryuzi-engine/src/adapters/output/credentials.rs`). The history-transfer consent, the one resolver, Combos and the subscription quota are built and tested offline (`crates/ryuzi-engine/src/application/chat/tests.rs`, `crates/ryuzi-engine/src/domain/model.rs`, `apps/cli/tests/provider_accounts.rs`), and the three-prompt route was run live against a local server (`apps/cli/tests/terminal_live.rs`).
+- Saved credentials use DPAPI (`crates/ryuzi-engine/src/adapters/output/credentials.rs`). The history-transfer consent, the one resolver, Combos and the subscription quota are built and tested offline (`crates/ryuzi-engine/src/application/chat/tests.rs`, `crates/ryuzi-engine/src/domain/model.rs`, `apps/cli/tests/provider_accounts.rs`). The live three-prompt route switches between two OpenCode Free Models in one Session (`apps/cli/tests/terminal_live.rs`).
 - Ryuzi accepts `availableModels`, `maxEffortLevel`, `alwaysThinkingEnabled`, `forceLoginMethod` and the other F04 settings as known keys only, knows `--thinking`, `--max-thinking-tokens`, `--fast-mode` and `--enable-auth-status` only to refuse an invocation that uses them (`ryuzi: unsupported invocation`), and reads none of the cloud-platform variables.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
 
@@ -135,7 +135,7 @@ The survey of 2026-12-17 traced 57 capabilities over F04, F05 and F06 (notes in 
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53.
-- Live Provider proof uses a local Ollama server; a subscription Provider is checked only until login succeeds and one prompt gets a reply (ADR 0014, ADR 0017).
+- Live Provider proof uses OpenCode Free with a Model chosen from the free catalog at run time (ADR 0080). A subscription Provider is checked only until login succeeds and one prompt gets a reply (ADR 0014, ADR 0017).
 
 ## Approaches considered
 
@@ -172,7 +172,7 @@ The survey of 2026-12-17 traced 57 capabilities over F04, F05 and F06 (notes in 
 
 ## Testing decisions
 
-- The seams are those of the root spec. AS1 for `auth`, `setup-token` and print mode's `--model` and `--effort`. AS2 on conhost for the Login panel, the picker, the Effort panel, `/status` and `/usage` (ADR 0001). AS3 with recording Provider endpoints for the destination, the exact Model ID, consent and non-dispatch (R22, R49, R50). AS6 for the protected store under DPAPI (R15) and for the live three-prompt route against a local Ollama server (R50, ADR 0017).
+- The seams are those of the root spec. AS1 for `auth`, `setup-token` and print mode's `--model` and `--effort`. AS2 on conhost for the Login panel, the picker, the Effort panel, `/status` and `/usage` (ADR 0001). AS3 with recording Provider endpoints for the destination, the exact Model ID, consent and non-dispatch (R22, R49, R50). AS6 for the protected store under DPAPI (R15) and for the live Model switch on OpenCode Free (R47, ADR 0080).
 - A subscription sign-in is proven live only until login succeeds and one prompt gets a reply (ADR 0014).
 - This spec itself is checked by `spec.mjs check`, `make docs-check` and the verification sample.
 
@@ -220,4 +220,4 @@ None.
 - Root spec: [product-parity](../2026-12-17-product-parity/spec.md)
 - Ledger: [ledger.md](ledger.md); surface list: [research/surface.md](research/surface.md)
 - Register part: [research/register.md](research/register.md); interaction contract part: [research/interaction-contract.md](research/interaction-contract.md)
-- ADRs: [0004](../../adr/0004-own-profile-and-environment-namespace.md), [0010](../../adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md), [0013](../../adr/0013-command-records-are-not-turns.md), [0014](../../adr/0014-providers-and-subscription-login.md), [0017](../../adr/0017-live-proof-against-a-local-ollama-server.md), [0018](../../adr/0018-show-the-model-origin-with-the-active-model.md), [0020](../../adr/0020-require-a-configured-model-in-print-mode.md), [0035](../../adr/0035-log-out-of-the-active-provider-only.md), [0036](../../adr/0036-one-model-resolver-for-print-and-interactive-modes.md), [0038](../../adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md), [0060](../../adr/0060-show-subscription-quota-and-reset-credits-in-usage.md), [0061](../../adr/0061-open-provider-access-and-model-selection-from-two-commands.md), [0062](../../adr/0062-pass-over-a-refused-account-and-remember-a-confirmed-limit-in-a-combo.md), [0069](../../adr/0069-revoke-a-chatgpt-subscription-sign-in-at-logout-and-always-delete-locally.md)
+- ADRs: [0004](../../adr/0004-own-profile-and-environment-namespace.md), [0010](../../adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md), [0013](../../adr/0013-command-records-are-not-turns.md), [0014](../../adr/0014-providers-and-subscription-login.md), [0017](../../adr/0017-live-proof-against-a-local-ollama-server.md), [0018](../../adr/0018-show-the-model-origin-with-the-active-model.md), [0020](../../adr/0020-require-a-configured-model-in-print-mode.md), [0035](../../adr/0035-log-out-of-the-active-provider-only.md), [0036](../../adr/0036-one-model-resolver-for-print-and-interactive-modes.md), [0038](../../adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md), [0060](../../adr/0060-show-subscription-quota-and-reset-credits-in-usage.md), [0061](../../adr/0061-open-provider-access-and-model-selection-from-two-commands.md), [0062](../../adr/0062-pass-over-a-refused-account-and-remember-a-confirmed-limit-in-a-combo.md), [0069](../../adr/0069-revoke-a-chatgpt-subscription-sign-in-at-logout-and-always-delete-locally.md), [0080](../../adr/0080-run-live-proof-on-opencode-free.md)

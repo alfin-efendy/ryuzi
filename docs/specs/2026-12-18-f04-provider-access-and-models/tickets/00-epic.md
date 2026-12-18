@@ -3,10 +3,10 @@ id: f04-provider-access-and-models/00
 type: epic
 title: "Cut the open work of F04 Provider access and models into tickets"
 status: approved
-approved: "2026-12-18 by alfin-efendy (delegated to Codex)"
-approved_digest: "sha256:fa2472b17be37f45e68f1e6818c2a4ff8c5c594dbd217604604eebf01fb40fab"
+approved: "2026-12-18 by alfin-efendy (owner ruling 2026-12-18: live lane on OpenCode Free, ADR 0080)"
+approved_digest: "sha256:e6a9683722de7b6555186ca6818eb8e7d1a79e5a599af7db756fbf1d6cb08fab"
 spec: docs/specs/2026-12-18-f04-provider-access-and-models/spec.md
-spec_digest: "sha256:831aef15106ae9f2bc10a50635316e841a9c9a5e92834cbfcf26f201e7e42d61"
+spec_digest: "sha256:98c4c834784cfc67e1bb4c41d03e759eaa2ce75647ee1979b7418a2f8ed7b1b3"
 method: flow
 tracker: local
 tracker_container: ""
@@ -35,7 +35,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53.
-- Live Provider proof uses a local Ollama server; a subscription Provider is checked only until login succeeds and one prompt gets a reply (ADR 0014, ADR 0017).
+- Live Provider proof uses OpenCode Free with a Model chosen from the free catalog at run time (ADR 0080). A subscription Provider is checked only until login succeeds and one prompt gets a reply (ADR 0014, ADR 0017).
 
 ## Plan
 
