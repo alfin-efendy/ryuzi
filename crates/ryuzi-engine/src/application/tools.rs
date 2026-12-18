@@ -82,9 +82,9 @@ use search::{FileHits, Found};
 use search::{FileQuery, LineQuery, Paging, Printing, SearchResult};
 
 /// Expands a skill's command with its arguments.
-pub type ExpandSkill = fn(&Command, &str) -> Result<SkillPrompt, SkillError>;
+pub(super) type ExpandSkill = fn(&Command, &str) -> Result<SkillPrompt, SkillError>;
 /// Finds the skills of the folders between a file and the working directory.
-pub type FindSkills = fn(&Path, &Path) -> Vec<(PathBuf, Vec<Command>)>;
+pub(super) type FindSkills = fn(&Path, &Path) -> Vec<(PathBuf, Vec<Command>)>;
 
 /// The Actions of a Session: the judgement calls are judged against, the effects they may have,
 /// the files read or written so far, the change the last checked Write or Edit proposed, with
