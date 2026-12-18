@@ -10,7 +10,7 @@ use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::Terminal;
 
 use super::boot::Boot;
-use super::building::{shell_permissions, Housekeeping, ModeOpening};
+use super::building::Housekeeping;
 use super::composer::{Composer, Effect, Resume};
 use super::conversation::{self, Conversation, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
@@ -27,11 +27,13 @@ use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
 use crate::adapters::input::session::{self as sessions, Opened, Opener};
 use crate::adapters::output::{commands, history, process, profile, settings};
+use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
 use crate::domain::command::Catalog;
 use crate::domain::permission::{self, Mode, Source};
 use crate::domain::renderer::Renderer;
+use crate::domain::session::Entrypoint;
 
 /// The rows a shell that ends with a kept Session prints below what it left on screen: how to
 /// resume it, with Ryuzi's command (fixtures/terminal/exit-paths.json,
@@ -693,14 +695,14 @@ impl Shell<'_> {
         match source {
             Resume::Picker(_) | Resume::Argument { .. } => {
                 opened.recorder.mark_resumed();
-                let (policy, places, service) = shell_permissions(
-                    &self.workspace,
-                    &self.permissions,
-                    &self.approved,
-                    opened.reopened.saved_mode,
-                    ModeOpening::Picker,
-                );
-                self.conversation.resume_session(policy, places, service);
+                let grants = Grants {
+                    entrypoint: Entrypoint::Shell,
+                    workspace: &self.workspace,
+                    launch: &self.permissions,
+                    approved: &self.approved,
+                    trusted: true,
+                };
+                (self.conversation).resume_picked(&grants, opened.reopened.saved_mode);
             }
             Resume::Previous(_) => {
                 self.recall_waiting();

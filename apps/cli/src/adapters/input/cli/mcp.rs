@@ -145,7 +145,9 @@ mod serve {
 
     use crate::adapters::output::{assembly::Disk, settings, tools::Local};
     use crate::application::assembly;
+    use crate::application::session::{Opener, Reopen};
     use crate::application::tools::{Actions, TOOLS};
+    use crate::domain::session::Entrypoint;
     use crate::identity;
 
     // Only the names and order were captured. Use Ryuzi's own definitions where
@@ -242,11 +244,20 @@ mod serve {
         }
         let settings = settings::read_tool_settings(workspace, false);
         let var = |name: &str| std::env::var(name).ok();
-        let mut actions = assembly::actions(
+        // The server is no shell: no saved mode or bypass rule of the shell applies to it.
+        let launch = Default::default();
+        let grants = assembly::Grants {
+            entrypoint: Entrypoint::Print,
             workspace,
-            &Default::default(),
-            true,
+            launch: &launch,
+            approved: &[],
+            trusted: true,
+        };
+        let mut actions = assembly::actions(
+            &grants,
             &settings.sources,
+            None,
+            assembly::Opening::Launch(Opener::Print, &Reopen::New),
             true,
             Local::new(var, true),
             &Disk,
