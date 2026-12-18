@@ -2,7 +2,7 @@
 id: engine-session-and-turn/04
 type: task
 title: "Move the per-tool run out of tools.rs"
-status: ready-for-agent
+status: done
 blocked_by: [03]
 covers: [R1, SC1, SC4, R21]
 areas: [engine/tools]

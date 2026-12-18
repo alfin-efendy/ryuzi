@@ -1,0 +1,1322 @@
+//! Drive the tool rounds of a Turn, including hooks and result recording.
+
+use super::*;
+
+/// What a running Turn reports about its calls.
+#[derive(Debug)]
+pub enum Step<'a> {
+    /// The call with this ID is about to run.
+    Running(&'a str),
+    /// A TaskStop call ended this background command; the call's own Answered follows.
+    Stopped(&'a Background),
+    /// A Bash or Monitor call of the main conversation started this background command, or its
+    /// Agent call launched this sub-agent in the background; the call's own Answered follows.
+    Began(&'a Background),
+    /// A background command ended by itself, or a monitor was stopped at its timeout, and that
+    /// was taken up: the notification the Turn's next request, or else a Turn of its own,
+    /// delivers. A background sub-agent ended: its notification is the prompt of a Turn of its
+    /// own.
+    Ended(&'a Notification),
+    /// A call ran or was refused: its result, and how it is reported.
+    Answered(&'a ToolUse, &'a ToolResult, &'a Report),
+    /// The read that just ran attached these files, named relative to the working directory.
+    Loaded(&'a str, &'a [String]),
+    /// The interactive Turn is ready to send its results. Take submitted
+    /// prompts only here, after all the calls have been decided.
+    TakePrompts(&'a mut Result<Vec<WaitingPrompt>, String>),
+}
+
+/// A prompt joining the tool results and the hook notes that follow the batch.
+#[derive(Debug)]
+pub struct WaitingPrompt {
+    pub block: Content,
+    pub notes: Vec<Message>,
+}
+
+// fixtures/sessions/waiting-prompts-120x40.json. The journal keeps the same
+// UserBlocks as the request. Only the transcript removes the wrapper.
+const WAITING_PREFIX: &str = "The user sent a new message while you were working:\n";
+const WAITING_SUFFIX: &str = "\n\nThis is how Ryuzi surfaces messages the user sends mid-turn — \
+    within the running turn, often alongside the next tool result, rather than as a separate \
+    conversation turn. Address the message above as you continue this turn.";
+
+pub fn waiting_blocks(prompts: &[String]) -> Vec<Content> {
+    prompts
+        .iter()
+        .enumerate()
+        .map(|(i, prompt)| {
+            let end = if i + 1 == prompts.len() { "" } else { "\n" };
+            Content::Text(format!("{WAITING_PREFIX}{prompt}{WAITING_SUFFIX}{end}"))
+        })
+        .collect()
+}
+
+pub fn delivered_prompt(text: &str) -> Option<&str> {
+    let body = text.strip_prefix(WAITING_PREFIX)?;
+    body.strip_suffix('\n')
+        .unwrap_or(body)
+        .strip_suffix(WAITING_SUFFIX)
+}
+
+/// A Turn's outcome after its tool loop.
+#[derive(Debug, Clone)]
+pub struct Turn {
+    /// The last reply, with the usage and request count of every request of the Turn.
+    pub reply: Reply,
+    /// The messages the Turn added after its prompt: each reply's blocks and the results that
+    /// answered its tool uses.
+    pub messages: Vec<Message>,
+    /// The calls that were denied, in order.
+    pub denials: Vec<ToolUse>,
+    /// Whether a call was refused by the user or interrupted, which stopped the Turn; its last
+    /// message then holds the rejection.
+    pub stopped: bool,
+    pub plan_rejected: bool,
+}
+
+/// What takes up the background commands' ends while a request is out ([`Actions::ended_now`]).
+pub type EndsNow<'a> = dyn FnMut() -> Vec<Notification> + 'a;
+pub type SaveCompaction<'a> = dyn FnMut(String) -> Result<(), TurnError> + 'a;
+
+pub enum TurnRequest<'a> {
+    /// History to send, denials to retain if a limit stops this round, and what takes up the
+    /// background commands' ends while the request is out, followed by the full text
+    /// of newly persisted MCP results to count before the next print request.
+    Conversation(
+        &'a [Message],
+        &'a [ToolUse],
+        &'a mut EndsNow<'a>,
+        Vec<String>,
+        &'a [Message],
+        &'a mut SaveCompaction<'a>,
+    ),
+    WebFetch(&'a str),
+    /// A separate conversation pinned to this Turn's actual responder: a helper's, or a
+    /// sub-agent's with its turn, and whether that sub-agent runs apart from the Turn, launched
+    /// in the background, so that its usage is the run's and not the Turn's.
+    Isolated(
+        super::super::chat::Request,
+        Option<&'a super::super::chat::AgentTurn>,
+        bool,
+    ),
+}
+
+pub enum RecordDetail<'a> {
+    Tool(super::super::session::ToolRecord<'a>),
+    Report(&'a Report),
+    Directories,
+    PlanWrite(&'a Change, Option<PlanFileId>),
+    Review(crate::domain::journal::PlanReview),
+    Exit(Option<String>, Mode),
+}
+
+pub type RecordMessage<'a> =
+    dyn FnMut(&Message, Option<RecordDetail<'_>>) -> Result<(), String> + 'a;
+
+/// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
+/// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
+/// runs or refuses it, reports it to `observe`, and sends the results with the next request,
+/// followed by a system message naming any working directory an answer added, then, outside the
+/// interactive shell, one with the notice of each background command that ended meanwhile,
+/// which is then not notified again (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The
+/// sub-agents the main conversation launched in the background run once its Turn's last reply
+/// is recorded, before the Turn is given ([`agent::run_launched`]). The
+/// history keeps each call as the reply gives it ([`kept`]). A call that needs approval is put to
+/// `ask`. A call the user refuses, or one interrupted by `cancel`, gets the rejection, each later
+/// call of the same reply gets the cancellation without running, and the Turn stops there without
+/// another request. Words the user adds to a Yes follow the reply's results in the same message,
+/// and words added to a No are the reason the refused call is given; either way the Turn goes on.
+/// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
+/// stopped for another reason ends the Turn with [`MISSING`] for each, except for a complete
+/// interactive Write at the output limit in acceptEdits mode.
+///
+/// Each message the Turn adds goes to `record` as soon as it is complete (ADR 0010, part 4): a
+/// reply's blocks before any of its calls runs, which records each call's start, and each call's
+/// result as soon as it has one. A message that cannot be recorded ends the Turn there, before
+/// any further call or request.
+#[cfg(test)]
+pub fn run_turn<E: Effects>(
+    actions: &mut Actions<E>,
+    messages: &[Message],
+    send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
+    ask: &mut dyn FnMut(&ToolUse, Inquiry<'_>) -> Answer,
+    observe: &mut dyn FnMut(Step<'_>),
+    cancel: &Cancel,
+    record: &mut RecordMessage<'_>,
+) -> Result<Turn, TurnError> {
+    run_with_hooks(
+        actions,
+        messages,
+        send,
+        ask,
+        &mut |step, _| observe(step),
+        cancel,
+        record,
+        &mut |_, _, _| None,
+    )
+}
+
+pub(super) type Capture<'a> = Option<&'a mut Option<Completion<'static>>>;
+/// The hooks of a call, given its mode and whether a sub-agent made it.
+pub(super) type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode, bool) -> Option<hooks::ToolHooks> + 'a;
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_with_hooks<E: Effects>(
+    actions: &mut Actions<E>,
+    messages: &[Message],
+    send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
+    ask: &mut dyn FnMut(&ToolUse, Inquiry<'_>) -> Answer,
+    observe: &mut dyn FnMut(Step<'_>, Meta),
+    cancel: &Cancel,
+    record: &mut RecordMessage<'_>,
+    before: &mut BeforeTool<'_>,
+) -> Result<Turn, TurnError> {
+    use super::super::session::{Refused, SkillDecision, ToolRecord};
+    use crate::domain::journal::PlanDecision;
+    let mut record = |message: &Message, change: Option<RecordDetail<'_>>| {
+        record(message, change)
+            .map_err(|why| TurnError::Failed(format!("the Session could not be recorded: {why}")))
+    };
+    let result =
+        |result: &ToolResult| Message::UserBlocks(vec![Content::ToolResult(result.clone())]);
+    let plan_exit = |path: Option<PathBuf>, mode| {
+        let message = Message::System(plan::exited_plan_mode(path.as_deref()));
+        let detail = RecordDetail::Exit(path.map(|p| p.display().to_string()), mode);
+        (message, detail)
+    };
+    // A replacement is the current submission for reminder scans, but the
+    // original prompt still names the plan file.
+    let submitted = messages
+        .iter()
+        .rposition(|message| {
+            matches!(
+                message,
+                Message::User(_) | Message::ExpandedPrompt { .. } | Message::UserBlocks(_)
+            )
+        })
+        .unwrap_or(messages.len());
+    let prompt = messages
+        .iter()
+        .rev()
+        .find_map(|message| match message {
+            Message::User(line) | Message::ExpandedPrompt { line, .. } => Some(line.as_str()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let mut wire = Vec::new();
+    for message in messages {
+        if let Message::Summary(summary) = message {
+            crate::domain::journal::compact(&mut wire, summary.clone());
+        } else {
+            wire.push(message.clone());
+        }
+    }
+    let mut added = Vec::new();
+    let mut denials = Vec::new();
+    let mut count_results = Vec::new();
+    let mut total: Option<Reply> = None;
+    // The shell manages its own queue across Stop continuations. Otherwise we
+    // discard unfinished launches here and run new ones after the final reply.
+    let launches = {
+        let judged = actions.judged();
+        judged.agents == agent::Scope::Main && !judged.background_agents
+    };
+    if launches {
+        actions.agents.discard_launches();
+    }
+    loop {
+        // tVi scans before the submitted prompt, even when a files-only
+        // rewind put a disk-change note after it. After tools it sees both.
+        let history = if total.is_none() {
+            &messages[..submitted]
+        } else {
+            &wire[..]
+        };
+        let reminder = actions.plan_profile.as_deref().and_then(|profile| {
+            actions.prepare_plan(profile, prompt);
+            actions.judged().plan_instructions(history)
+        });
+        if let Some(text) = reminder {
+            let reminder = Message::System(text);
+            record(&reminder, None)?;
+            added.push(reminder.clone());
+            wire.push(reminder);
+        } else if actions.judged().plan.exit_pending && plan::reminders(history).count > 0 {
+            // nVi: a prior exit (including approval) closes this reminder.
+            let path = actions.plan_exit_path();
+            let judged = actions.judged();
+            let mode = judged.shell_mode();
+            if judged.plan.exit_pending && mode != Mode::Plan {
+                let (exit, detail) = plan_exit(path, mode);
+                record(&exit, Some(detail))?;
+                added.push(exit.clone());
+                wire.push(exit);
+            }
+        }
+        if !cancel.start(Worker::Reply) {
+            return Ok(Turn {
+                reply: total.ok_or(TurnError::Cut)?,
+                messages: added,
+                denials,
+                stopped: true,
+                plan_rejected: false,
+            });
+        }
+        let mut compacted = None;
+        let mut save_compaction = |summary: String| {
+            record(&Message::Summary(summary.clone()), None)?;
+            compacted = Some(summary);
+            Ok(())
+        };
+        let reply = send(TurnRequest::Conversation(
+            &wire,
+            &denials,
+            &mut || actions.ended_now(),
+            std::mem::take(&mut count_results),
+            &added,
+            &mut save_compaction,
+        ))?;
+        if let Some(summary) = compacted {
+            crate::domain::journal::compact(&mut wire, summary.clone());
+            added.push(Message::Summary(summary));
+        }
+        let model = reply.model.clone();
+        let mut calls: Vec<ToolUse> = reply
+            .content
+            .iter()
+            .filter_map(|block| match block {
+                Content::ToolUse(call) => Some(conform(call, &TOOLS)),
+                _ => None,
+            })
+            .collect();
+        // max-tokens-tool-120x40.json covers only the interactive acceptEdits
+        // case. Dispatch through the ordinary hooks, checks and permissions.
+        let tool_use = reply.stop_reason.as_deref() == Some("tool_use")
+            || (reply.complete_write_at_limit() && {
+                let judged = actions.judged();
+                judged.interactive
+                    && judged.shell_mode() == Mode::AcceptEdits
+                    && !matches!(judged.agents, agent::Scope::Child(_))
+            });
+        if tool_use && !calls.is_empty() {
+            cancel.start(Worker::Tools);
+        }
+        let blocks =
+            (!reply.content.is_empty()).then(|| Message::AssistantBlocks(reply.content.clone()));
+        let turn = match total.take() {
+            Some(total) => total.followed_by(reply),
+            None => reply,
+        };
+        if let Some(blocks) = &blocks {
+            record(blocks, None)?;
+        }
+        added.extend(blocks.clone());
+        if calls.is_empty() || !tool_use {
+            if !calls.is_empty() {
+                let missing = calls
+                    .iter()
+                    .map(|call| Content::ToolResult(ToolResult::not_run(&call.id, MISSING)))
+                    .collect();
+                let missing = Message::UserBlocks(missing);
+                record(&missing, None)?;
+                added.push(missing);
+            }
+            if launches {
+                agent::run_launched(
+                    actions,
+                    send,
+                    cancel,
+                    &mut denials,
+                    before,
+                    observe,
+                    ask,
+                    &mut |_, _| Ok(()),
+                );
+            }
+            return Ok(Turn {
+                reply: turn,
+                messages: added,
+                denials,
+                stopped: false,
+                plan_rejected: false,
+            });
+        }
+        total = Some(turn);
+        wire.extend(blocks);
+        let mut results = Vec::new();
+        let mut post_notes = Vec::new();
+        let mut skills = Vec::new();
+        let mut announcements = Vec::new();
+        let mut reminders = Vec::new();
+        let mut directories = Vec::new();
+        let mut exited_plan = None;
+        let mut said = Vec::new();
+        let mut stopped = false;
+        let mut rejected_write = false;
+        let mut plan_rejected = false;
+        #[cfg(any(test, feature = "testing"))]
+        cancel.pause_step(ToolStep::Ready);
+        for call in &mut calls {
+            if stopped {
+                let write = rejected_write && call.name == "Write";
+                let reason = if write { REJECTED } else { CANCELLED };
+                let cancelled = ToolResult::not_run(&call.id, reason);
+                let detail = write.then_some(RecordDetail::Tool(ToolRecord::RejectedWrite));
+                record(&result(&cancelled), detail)?;
+                if write {
+                    observe(
+                        Step::Answered(call, &cancelled, &Report::Rejected),
+                        Meta::Ordinary,
+                    );
+                }
+                results.push(Content::ToolResult(cancelled));
+                continue;
+            }
+            let mut review = None;
+            let mut tool_record = None;
+            let mut discovered = None;
+            let mut committing = None;
+            let (hook_revision, mode, child) = {
+                let judged = actions.judged();
+                let child = matches!(judged.agents, agent::Scope::Child(_));
+                (judged.mode_revision, judged.shell_mode(), child)
+            };
+            // A tool that cannot be called here runs no hook.
+            let offered = {
+                let judged = actions.judged().clone();
+                actions.callable(&call.name, &judged, &model)
+            };
+            let hooks::ToolHooks {
+                before: verdict,
+                after,
+                post_progress,
+            } = if cancel.stopped() || !offered {
+                None
+            } else {
+                before(call, mode, child)
+            }
+            .unwrap_or_default();
+            // A stopped guard never counts as a pass: its call does not run.
+            let hook_stopped = cancel.hooks.is_set();
+            // A hook allow can settle a call before dontAsk refuses it. Plan
+            // keeps the ordinary approval question (ha-dontask and ha-plan,
+            // measurement n98, evidence 70aa0bac).
+            let verdict = verdict.filter(|v| mode != Mode::Plan || !matches!(v, Verdict::Allow(_)));
+            let mut duration = Duration::ZERO;
+            let mut selection = None;
+            let mut meta = Meta::Ordinary;
+            // A call that ended before its check was read leaves no mark for the next one.
+            actions.dangerous_removal = false;
+            actions.safety_check = false;
+            // The hooks come before the decision: it is made on the rules as they are once the
+            // hooks have ended, which the user may have changed while one ran. A mode changed
+            // meanwhile is told by the revision read before them.
+            let mut initial = verdict.as_ref().map(|verdict| {
+                let judged = actions.judged().clone();
+                let (decision, details) = actions.check_hooked(call, verdict, judged, &model);
+                meta = details;
+                (decision, hook_revision)
+            });
+            let call = &*call;
+            let (answered, report) = loop {
+                if cancel.stopped() || hook_stopped {
+                    break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                }
+                // An answer grants this call even if the user has already cycled
+                // again. An automatic decision lasts only until dispatch.
+                let (decision, revision) = initial.take().unwrap_or_else(|| match &verdict {
+                    // A hook's ask outlasts a mode change: the call is judged with it again.
+                    Some(asked @ Verdict::Ask(_)) => {
+                        let judged = actions.judged().clone();
+                        let revision = judged.mode_revision;
+                        let (decision, details) =
+                            actions.check_hooked(&mut call.clone(), asked, judged, &model);
+                        meta = details;
+                        (decision, revision)
+                    }
+                    _ => {
+                        let revision = actions.judged().mode_revision;
+                        (actions.check_for(call, &model), revision)
+                    }
+                });
+                let skill_body = actions.skill_body.take();
+                let dangerous_removal = std::mem::take(&mut actions.dangerous_removal);
+                let safety_check = std::mem::take(&mut actions.safety_check);
+                if revision != actions.judged().mode_revision
+                    && !matches!(verdict, Some(Verdict::Block(_)))
+                {
+                    meta = Meta::Ordinary;
+                    continue;
+                }
+                let automatic = matches!(decision, Check::Run(_));
+                let bash_rule_prompt = call.name == "Bash"
+                    && matches!(
+                        &decision,
+                        Check::Ask(Question {
+                            ask: Ask::Command(_),
+                            offer: Offer::Rule(_),
+                            ..
+                        })
+                    );
+                if cancel.stopped() || (call.name == "ToolSearch" && cancel.is_cancelled()) {
+                    break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                }
+                let grant = match decision {
+                    Check::RefuseSkill { result, disabled } => {
+                        tool_record = Some(if disabled {
+                            ToolRecord::Disabled(call.text("skill").expect("validated skill name"))
+                        } else {
+                            ToolRecord::Unknown
+                        });
+                        break (result, Report::Refused);
+                    }
+                    Check::Run(grant) => grant,
+                    Check::Refuse(mut result, report) => {
+                        let name = &call.name;
+                        if !child
+                            && report == Report::Refused
+                            && name.starts_with("mcp__")
+                            && result.content == format!(
+                                "<tool_use_error>Error: No such tool available: {name}</tool_use_error>"
+                            )
+                        {
+                            if let Some(reason) = actions.mcp.as_mut().and_then(|client| {
+                                let server = client.refused_server(name)?;
+                                client.retry_unavailable(&server, cancel)
+                            }) {
+                                result.content = format!(
+                                    "<tool_use_error>Error: No such tool available: {name}. {reason}</tool_use_error>"
+                                );
+                            }
+                            if cancel.is_cancelled() {
+                                break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                            }
+                        }
+                        tool_record = match meta {
+                            _ if dangerous_removal => Some(ToolRecord::DangerousRemoval),
+                            _ if safety_check => Some(ToolRecord::Refused(Refused::SafetyCheck)),
+                            Meta::Blocked => Some(ToolRecord::Refused(Refused::HookBlocked)),
+                            Meta::Asked => Some(ToolRecord::Refused(Refused::HookAsked)),
+                            _ => None,
+                        };
+                        break (result, report);
+                    }
+                    Check::ModeDenied(result) => break (result, Report::Denied),
+                    Check::Collect(item) => {
+                        let answer = ask(call, Inquiry::Collect(&item));
+                        break question::result(&call.id, &item, answer);
+                    }
+                    Check::ApprovePlan(approval) => {
+                        let answer = ask(call, Inquiry::Plan(&approval));
+                        match answer {
+                            Answer::Recheck => continue,
+                            Answer::Unanswerable => {
+                                break (
+                                    ToolResult::not_run(
+                                        &call.id,
+                                        unanswered_text(&call.name, &Ask::Rule),
+                                    ),
+                                    Report::Denied,
+                                )
+                            }
+                            Answer::PlanApproved { mode, feedback } => {
+                                if let Some(words) = feedback {
+                                    said.push(Content::Text(words));
+                                }
+                                exited_plan = Some((approval.path.clone(), mode));
+                                let result = plan::approved_result(&call.id, &approval);
+                                review = Some(approval.approved(mode));
+                                break (
+                                    result,
+                                    Report::Ran {
+                                        grant: Grant::Rule(Source::Session),
+                                        shell: None,
+                                        change: None,
+                                    },
+                                );
+                            }
+                            Answer::NoWith(words) => {
+                                review =
+                                    Some(approval.review(PlanDecision::Feedback(words.clone())));
+                                break (
+                                    ToolResult::not_run(&call.id, format!("{DECLINED}{words}")),
+                                    Report::Declined,
+                                );
+                            }
+                            _ => {
+                                plan_rejected = true;
+                                review = Some(approval.review(PlanDecision::Stopped));
+                                break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                            }
+                        }
+                    }
+                    Check::Ask(question) => match ask(call, Inquiry::Permission(&question)) {
+                        Answer::Recheck => continue,
+                        Answer::PlanEntered if call.name == plan::ENTER.name => {
+                            // The answer is the effect. A later interrupt or mode change
+                            // cannot undo it, even before the worker receives the answer.
+                            break plan::entered(&call.id, Grant::Rule(Source::Session));
+                        }
+                        Answer::Yes | Answer::YesWith(_) | Answer::Granted(..)
+                            if call.name == plan::ENTER.name =>
+                        {
+                            break plan::unanswered(&call.id);
+                        }
+                        Answer::Unanswerable
+                            if matches!(
+                                question.ask,
+                                Ask::Skill {
+                                    declares_tools: true,
+                                    ..
+                                }
+                            ) =>
+                        {
+                            let name = call.text("skill").expect("validated skill name");
+                            tool_record = Some(ToolRecord::Denied);
+                            let text = denial_text("Skill", &Denial::Skill(name.into()));
+                            break (ToolResult::not_run(&call.id, text), Report::Denied);
+                        }
+                        Answer::Unanswerable => {
+                            let ask = match (&verdict, &question.ask) {
+                                (
+                                    Some(Verdict::Allow(_)),
+                                    Ask::ShellOutside { .. } | Ask::OutsidePipe(_),
+                                ) if matches!(meta, Meta::Unanswered) => &Ask::Rule,
+                                (_, ask) => ask,
+                            };
+                            // Only a path's approval without a hook's word is recorded; the
+                            // other unanswered questions keep their plain record.
+                            if matches!(verdict, None | Some(Verdict::Pass))
+                                && matches!(ask, Ask::ShellPath { .. } | Ask::ShellOutside { .. })
+                            {
+                                tool_record = Some(ToolRecord::Refused(Refused::Unanswered));
+                            }
+                            let text = match call.name == monitor::SPEC.name {
+                                true => actions.monitor_unanswered(ask),
+                                false => unanswered_text(&call.name, ask),
+                            };
+                            break (ToolResult::not_run(&call.id, text), Report::Denied);
+                        }
+                        Answer::Yes => Grant::Rule(Source::Session),
+                        Answer::YesWith(words) => {
+                            said.push(Content::Text(words));
+                            Grant::Rule(Source::Session)
+                        }
+                        Answer::Granted(grant, added) => {
+                            directories.extend(added);
+                            grant
+                        }
+                        // subagent-write-modes-120x40, plan, esc-clean: decline this
+                        // Write and let the agent report the denial to its caller.
+                        Answer::No
+                            if child
+                                && call.name == "Write"
+                                && actions.judged().shell_mode() == Mode::Plan =>
+                        {
+                            let text = "Permission for this tool use was denied.";
+                            break (ToolResult::not_run(&call.id, text), Report::Denied);
+                        }
+                        Answer::No if call.name == "Write" => {
+                            rejected_write = true;
+                            tool_record = Some(ToolRecord::RejectedWrite);
+                            break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                        }
+                        Answer::No
+                        | Answer::PlanEntered
+                        | Answer::Selected(_)
+                        | Answer::Chat(_)
+                        | Answer::PlanApproved { .. } => {
+                            break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
+                        }
+                        Answer::NoWith(said) => {
+                            break (
+                                ToolResult::not_run(&call.id, format!("{DECLINED}{said}")),
+                                Report::Declined,
+                            )
+                        }
+                    },
+                };
+                // A call starts under the mode in force at this last check.
+                // A change after it reaches the next call. Keep the plan
+                // snapshot for the write without holding the lock across I/O.
+                let (plan, mode) = {
+                    let judged = actions.judged();
+                    if automatic && judged.mode_revision != revision {
+                        meta = Meta::Ordinary;
+                        continue;
+                    }
+                    (judged.plan.clone(), judged.shell_mode())
+                };
+                if let Some(body) = skill_body {
+                    let name = call.text("skill").expect("validated skill name");
+                    // ADR 0055. Permission covers this load alone, never the declared tools.
+                    let decision = match (automatic, grant) {
+                        (false, Grant::Rule(Source::Local)) => SkillDecision::Saved,
+                        (false, _) => SkillDecision::Once,
+                        (true, Grant::Rule(source)) => SkillDecision::Rule(source),
+                        (true, _) => SkillDecision::Config,
+                    };
+                    skills.push((&call.id, Content::Text(body)));
+                    tool_record = Some(ToolRecord::Loaded(name, decision));
+                    break (
+                        ToolResult::ran(&call.id, format!("Launching skill: {name}"), None),
+                        Report::Ran {
+                            grant,
+                            shell: None,
+                            change: None,
+                        },
+                    );
+                }
+                let worker = if is_web_tool(&call.name) {
+                    Worker::Web
+                } else {
+                    Worker::Tools
+                };
+                if !cancel.start(worker) {
+                    break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                }
+                observe(Step::Running(&call.id), meta);
+                #[cfg(any(test, feature = "testing"))]
+                cancel.pause_step(ToolStep::Running);
+                if matches!(call.name.as_str(), "Write" | "Edit" | "NotebookEdit") {
+                    #[cfg(any(test, feature = "testing"))]
+                    cancel.pause_file(false);
+                    committing = Some(Ok(cancel.begin_result()?));
+                }
+                // Bash and web calls take the guard after I/O, before building
+                // their result. Replacement can close an in-flight call, but
+                // cannot separate a returned result from its append and Answered.
+                let mut protect_result = || committing = Some(cancel.begin_result());
+                let started = after.as_ref().map(|_| Instant::now());
+                let outcome = if call.name == "ToolSearch" && cancel.is_cancelled() {
+                    (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
+                } else if call.name == "ToolSearch" {
+                    let search = actions
+                        .judged()
+                        .search(call, actions.has_shell(), &model)
+                        .expect("ToolSearch input checked before approval");
+                    discovered = Some(search.names);
+                    (
+                        ToolResult::ran(&call.id, search.text, None),
+                        Report::Ran {
+                            grant,
+                            shell: None,
+                            change: None,
+                        },
+                    )
+                } else if tasks::is_task(&call.name) {
+                    actions.judged().run_task(call, grant, &mut tool_record)
+                } else if call.name == bash::STOP.name {
+                    let (result, report, stopped) = actions.run_stop(call, grant);
+                    // The stop is told as soon as it happened, before the result an interruption
+                    // can cut, so that the shell shows what the Actions hold; the call's own
+                    // Answered still follows it.
+                    if let Some(stopped) = &stopped {
+                        observe(Step::Stopped(stopped), meta);
+                    }
+                    (result, report)
+                } else if call.name == plan::ENTER.name {
+                    // Only a call already in plan mode can succeed without the shell.
+                    if automatic && mode == Mode::Plan && grant == Grant::Mode {
+                        plan::entered(&call.id, grant)
+                    } else {
+                        plan::unanswered(&call.id)
+                    }
+                } else if call.name == monitor::SPEC.name {
+                    let outcome = actions.run_monitor(call, grant);
+                    protect_result();
+                    outcome
+                } else if call.name == agent::SPEC.name {
+                    agent::run_with_questions(
+                        actions,
+                        call,
+                        grant,
+                        send,
+                        cancel,
+                        &mut denials,
+                        before,
+                        ask,
+                    )?
+                } else if call.name.starts_with("mcp__") {
+                    actions.run_mcp(
+                        call,
+                        grant,
+                        &model,
+                        &mut announcements,
+                        &mut count_results,
+                        cancel,
+                    )
+                } else if call.name == "WebSearch" {
+                    web_search::run(call, grant, cancel, |search, interrupt| {
+                        let reply = actions.effects.web_search(search, interrupt);
+                        protect_result();
+                        reply
+                    })
+                } else if call.name == "WebFetch" {
+                    actions.run_web_fetch(call, grant, cancel, protect_result, |prompt| {
+                        send(TurnRequest::WebFetch(prompt))
+                    })
+                } else {
+                    let capture = after.as_ref().filter(|_| !child).map(|_| &mut selection);
+                    actions.run_with_plan(call, grant, cancel, &plan, protect_result, capture)
+                };
+                if let (
+                    Report::Ran {
+                        grant: Grant::Rule(source),
+                        shell: Some(_),
+                        ..
+                    },
+                    crate::domain::action::Outcome::Ran(Some(false)),
+                ) = (&outcome.1, outcome.0.outcome)
+                {
+                    if bash_rule_prompt || *source == Source::CliArg && actions.judged().interactive
+                    {
+                        tool_record = Some(ToolRecord::Bash {
+                            source: *source,
+                            no_output_expected: bash::no_output_expected(
+                                call.text("command").unwrap_or_default(),
+                            ),
+                        });
+                    }
+                }
+                if let Some(started) = started {
+                    duration = started.elapsed();
+                }
+                #[cfg(any(test, feature = "testing"))]
+                cancel.pause_file(true);
+                break outcome;
+            };
+            // A start is told before the call's result, as print mode's stream-json writes it
+            // (fixtures/background/bg-start-1-print.json, taskRecords 3 and 4).
+            let began = (needs_shell(&call.name) || call.name == agent::SPEC.name)
+                .then(|| actions.began(&call.id))
+                .flatten();
+            if let Some(began) = &began {
+                observe(Step::Began(began), meta);
+            }
+            let committing = committing.unwrap_or_else(|| cancel.begin_result())?;
+            if call.name == "Bash" && matches!(report, Report::Ran { .. }) {
+                cancel.dispatch().returned_bash = Some(call.id.clone());
+            }
+            #[cfg(any(test, feature = "testing"))]
+            cancel.pause_step(ToolStep::Returned);
+            let (answered, report) = if let Some(names) = discovered {
+                actions.record_search((answered, report), names, cancel, |m, report| {
+                    record(m, Some(RecordDetail::Report(report)))
+                })?
+            } else {
+                let change = match &report {
+                    Report::Ran {
+                        grant: Grant::PlanFile,
+                        change,
+                        ..
+                    } if call.name == "Write" => change
+                        .as_ref()
+                        .map(|change| RecordDetail::PlanWrite(change, actions.judged().plan.owned)),
+                    _ => Some(RecordDetail::Report(&report)),
+                };
+                if call.name.starts_with("mcp__") {
+                    tool_record = match &report {
+                        Report::Mcp { grant, blocks, .. } => Some(ToolRecord::Mcp(
+                            Some(*grant),
+                            blocks.clone().map(Value::Array),
+                        )),
+                        Report::Denied => Some(ToolRecord::Mcp(None, None)),
+                        _ => None,
+                    };
+                }
+                if call.name == bash::STOP.name {
+                    let ran = matches!(report, Report::Ran { .. });
+                    tool_record = bash::stop_record(&answered.content, ran).map(ToolRecord::Stop);
+                }
+                // A start's object, as the recordings' journals keep it
+                // (fixtures/background/bg-start-1-print.json, expected.journal). A sub-agent's
+                // launch is recorded as an ordinary result.
+                if let Some(began) = began.as_ref().filter(|began| began.launched.is_none()) {
+                    tool_record = Some(ToolRecord::Background(start_record(call, began, &model)));
+                }
+                let changed_task = match &tool_record {
+                    Some(ToolRecord::Task { task, .. }) => Some(task.clone()),
+                    _ => None,
+                };
+                let detail = if let Some(metadata) = tool_record {
+                    Some(RecordDetail::Tool(metadata))
+                } else if let Some(review) = review {
+                    review.echo(wire.last_mut().unwrap(), &call.id);
+                    review.echo(added.last_mut().unwrap(), &call.id);
+                    Some(RecordDetail::Review(review))
+                } else {
+                    change
+                };
+                if call.name == "Bash" {
+                    cancel.dispatch().returned_bash = None;
+                }
+                record(&result(&answered), detail)?;
+                if let Some(task) = changed_task {
+                    actions.judged().task_list.apply(task);
+                }
+                (answered, report)
+            };
+            if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
+                denials.push(call.clone());
+            }
+            #[cfg(any(test, feature = "testing"))]
+            cancel.pause_step(ToolStep::Recorded);
+            if let (Some(after), Report::Ran { shell, change, .. }) = (after, &report) {
+                use crate::domain::action::Outcome::Ran;
+                let completion = match (shell, change, answered.outcome) {
+                    (Some(run), _, Ran(Some(false))) => Some(Completion::Bash(run)),
+                    (Some(run), _, Ran(Some(true)))
+                        if !child && !run.timed_out && run.code.is_some() =>
+                    {
+                        Some(Completion::Failure(&answered.content))
+                    }
+                    (_, Some(change), Ran(None)) if !child => Some(Completion::Change(change)),
+                    (_, _, Ran(None)) => selection,
+                    _ => None,
+                };
+                if let Some(completion) = completion {
+                    let progress = post_progress.unwrap_or_else(|| Box::new(|_, _| {}));
+                    post_notes.extend(after(call, completion, duration, progress));
+                }
+            }
+            // An end that came while the call ran, or that its check took up, is told before its
+            // result (fixtures/background/background-task-read-print.json, bs-read-ended;
+            // bk-stop-ended-print.json, stdout.taskRecordsRelativeToTaskStopUser).
+            for ended in actions.ended_now() {
+                observe(Step::Ended(&ended), Meta::Ordinary);
+            }
+            observe(Step::Answered(call, &answered, &report), meta);
+            drop(committing);
+            results.push(Content::ToolResult(answered));
+            // Keep Read attachments in discovery order after the whole batch.
+            if call.name == "Read" && matches!(report, Report::Ran { .. }) {
+                actions.discover_skills(call, &mut announcements);
+                let attached = actions.after_read(call);
+                if !attached.is_empty() {
+                    let shown: Vec<String> = attached
+                        .iter()
+                        .map(|(path, _)| actions.shown(path))
+                        .collect();
+                    let loaded: Vec<Content> = attached
+                        .iter()
+                        .map(|(path, text)| Content::Text(nested_reminder(path, text)))
+                        .collect();
+                    // A replacement can interrupt the interactive batch. Its
+                    // log needs these now to finish with synthetic results.
+                    if actions.judged().interactive {
+                        record(&Message::UserBlocks(loaded.clone()), None)?;
+                    }
+                    reminders.extend(loaded);
+                    observe(Step::Loaded(&call.id, &shown), meta);
+                }
+            }
+            stopped = report == Report::Rejected;
+            #[cfg(any(test, feature = "testing"))]
+            cancel.pause_step(ToolStep::Answered);
+        }
+        // A tool a list change added in a Turn whose Model had no tool search is announced after
+        // the calls of the first reply of a Model with tool search, which could not call it.
+        let pending = actions.judged().announce_added(&model);
+        announcements.extend(pending.map(Message::System));
+        // The journal keeps one linked record per load. On the wire all results precede text.
+        for (id, body) in skills {
+            record(
+                &Message::UserBlocks(vec![body.clone()]),
+                Some(RecordDetail::Tool(ToolRecord::Body(id))),
+            )?;
+            results.push(body);
+        }
+        if !reminders.is_empty() && !actions.judged().interactive {
+            record(&Message::UserBlocks(reminders.clone()), None)?;
+        }
+        results.extend(reminders);
+        // Words added to a Yes come after every result of the reply, since a request's text must
+        // follow all its tool_result blocks (the Messages API's tool-use rules; more than one call
+        // is not measured).
+        if !said.is_empty() {
+            record(&Message::UserBlocks(said.clone()), None)?;
+            results.extend(said);
+        }
+        if !stopped && !cancel.stopped() && actions.judged().interactive {
+            // The shell journals the batch while handing it to this request.
+            let mut prompts = Ok(Vec::new());
+            observe(Step::TakePrompts(&mut prompts), Meta::Ordinary);
+            for prompt in prompts.map_err(TurnError::Failed)? {
+                results.push(prompt.block);
+                post_notes.extend(prompt.notes);
+            }
+        }
+        // The shell can take Escape before it takes the prompt handoff.
+        stopped |= cancel.stopped();
+        let mut messages = vec![Message::UserBlocks(results)];
+        for note in post_notes {
+            record(&note, None)?;
+            messages.push(note);
+        }
+        // Like the initial listing, these go to the Provider without a journal or screen event.
+        messages.extend(announcements);
+        if let Some((plan_path, mode)) = exited_plan {
+            let (exited, detail) = plan_exit(plan_path, mode);
+            record(&exited, Some(detail))?;
+            messages.push(exited);
+        }
+        if !directories.is_empty() {
+            let update = Message::System(directories_added(&directories));
+            record(&update, Some(RecordDetail::Directories))?;
+            messages.push(update);
+        }
+        if !stopped {
+            for ended in actions.ended_now() {
+                observe(Step::Ended(&ended), Meta::Ordinary);
+            }
+            for ended in actions.ended_within_turn() {
+                let notice = Message::System(ended.notice);
+                record(&notice, None)?;
+                messages.push(notice);
+            }
+        }
+        added.extend(messages.iter().cloned());
+        if stopped {
+            return Ok(Turn {
+                reply: total.expect("a reply"),
+                messages: added,
+                denials,
+                stopped: true,
+                plan_rejected,
+            });
+        }
+        wire.extend(messages);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{call, hook_command, places, reply, run_turn, Memory};
+    use super::*;
+    use crate::application::session::{Refused, ToolRecord};
+
+    /// What the loop hands the journal with one Bash call's result: the recorded cause of its
+    /// refusal, or `None` for the plain record, and the question nobody could answer, if any.
+    fn journaled(
+        policy: Policy,
+        command: &str,
+        verdict: Option<Verdict>,
+    ) -> (Report, Option<Refused>, Option<Ask>) {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(policy, places(), &mut memory);
+        let mut replies = [
+            reply(vec![Content::ToolUse(hook_command(command))], "tool_use"),
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+        ]
+        .into_iter();
+        let mut verdict = verdict;
+        let (mut asked, mut answered, mut recorded) = (None, None, Vec::new());
+        run_with_hooks(
+            &mut actions,
+            &[],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, inquiry| {
+                if let Inquiry::Permission(question) = inquiry {
+                    asked = Some(question.ask.clone());
+                }
+                Answer::Unanswerable
+            },
+            &mut |step, _| {
+                if let Step::Answered(_, _, report) = step {
+                    answered = Some(report.clone());
+                }
+            },
+            &Cancel::default(),
+            &mut |message, detail| {
+                if let Message::UserBlocks(blocks) = message {
+                    if matches!(blocks.first(), Some(Content::ToolResult(_))) {
+                        recorded.push(match detail {
+                            Some(RecordDetail::Tool(ToolRecord::Refused(refused))) => Some(refused),
+                            Some(RecordDetail::Report(_)) => None,
+                            _ => panic!("another record for {command}"),
+                        });
+                    }
+                }
+                Ok(())
+            },
+            &mut |_, _, _| {
+                let before = Some(verdict.take()?);
+                Some(hooks::ToolHooks {
+                    before,
+                    ..Default::default()
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(recorded.len(), 1, "{command}");
+        (answered.unwrap(), recorded[0], asked)
+    }
+
+    /// The journal's decision members come from the cause the loop refused the call for, and
+    /// only for the refusals a recording shows (session::Refused). The others are handed to the
+    /// journal as before, as a plain report.
+    #[test]
+    fn refusals_the_journal_records() {
+        let path = |ask: &Option<Ask>| matches!(ask, Some(Ask::ShellPath { .. }));
+        // bash-no-hook-baseline-print.json hc-nohook-f, subagent-bash-permissions-print.json pm-base.
+        let refused_for = |refused| (Report::Denied, Some(refused));
+        let (report, refused, ask) = journaled(Policy::default(), "mkdir marker", None);
+        assert_eq!((report, refused), refused_for(Refused::Unanswered));
+        assert!(path(&ask), "{ask:?}");
+        // pretooluse-allow-reach-print.json ha-plan: plan mode sets the hook's allow aside.
+        let mut plan = Policy::default();
+        plan.mode = Mode::Plan;
+        let allow = Some(Verdict::Allow(None));
+        let (report, refused, ask) = journaled(plan, "mkdir marker", allow);
+        assert_eq!((report, refused), refused_for(Refused::Unanswered));
+        assert!(path(&ask), "{ask:?}");
+        // user-tool-hook-inputs-and-matchers-print.json hk-pre-block and hk-pre-json-deny.
+        let block = Some(Verdict::Block("PRE_BLOCK_GAMMA".into()));
+        let (report, refused, ask) = journaled(Policy::default(), "echo one", block);
+        assert_eq!((report, refused), refused_for(Refused::HookBlocked));
+        assert_eq!(ask, None);
+        // pretooluse-allow-reach-print.json ha-two-hooks-b.
+        let hook_ask = Some(Verdict::Ask("HA_ASK".into()));
+        let (report, refused, ask) = journaled(Policy::default(), "mkdir marker", hook_ask);
+        assert_eq!((report, refused), refused_for(Refused::HookAsked));
+        assert_eq!(ask, None);
+        // Kinds no recording shows keep the plain record: dontAsk, a deny rule, and a command
+        // no rule allows (hk-pre-allow's redirection, which Ryuzi asks about as a command).
+        let mut dont_ask = Policy::default();
+        dont_ask.mode = Mode::DontAsk;
+        let mut deny = Policy::default();
+        deny.add(
+            permission::Kind::Deny,
+            Rule::parse("Bash(mkdir *)").unwrap(),
+            Source::User,
+        );
+        for (policy, command, verdict) in [
+            (dont_ask, "mkdir marker", None),
+            (deny, "mkdir marker", None),
+            (
+                Policy::default(),
+                "echo one > pre_allow_marker.txt",
+                Some(Verdict::Pass),
+            ),
+        ] {
+            let (report, refused, ask) = journaled(policy, command, verdict);
+            assert_eq!((report, refused), (Report::Denied, None), "{command}");
+            assert!(!path(&ask), "{command}: {ask:?}");
+        }
+    }
+
+    /// A reply that holds a tool use but stopped for another reason ends the Turn, with the
+    /// missing-result text for each tool use, so that the next prompt's request stays valid.
+    #[test]
+    fn a_tool_use_in_a_reply_that_stopped_otherwise_gets_a_result() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let bash = call("t1", "Bash", r#"{"command": "mkdir marker"}"#);
+        let mut replies = vec![reply(vec![Content::ToolUse(bash.clone())], "max_tokens")];
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("Make it.".into())],
+            &mut |_| Ok(replies.pop().unwrap()),
+            &mut |_, _| panic!("nothing is asked"),
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        assert!(!turn.stopped);
+        assert_eq!(
+            turn.messages,
+            [
+                Message::AssistantBlocks(vec![Content::ToolUse(bash)]),
+                Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+                    "t1", MISSING
+                ))]),
+            ]
+        );
+        assert!(memory.commands.is_empty());
+    }
+
+    /// fixtures/authorization/bash-repeat-approval-120x40.json, the path case: choice 2 for a
+    /// command that changes a path in the workspace offers the folder that holds a path not made
+    /// yet, then the path itself once it is a folder; accepting it adds that folder to the
+    /// working directories, and the next request carries the environment update after the
+    /// result. A folder already added is not announced again.
+    #[test]
+    #[cfg(windows)]
+    fn choice_two_for_a_path_adds_a_working_directory_and_announces_it() {
+        let mut memory = Memory::default();
+        let marker = PathBuf::from(r"D:\p\ws\marker");
+        let mkdir = call("t1", "Bash", r#"{"command": "mkdir -p marker"}"#);
+        {
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let Check::Ask(question) = actions.check(&mkdir) else {
+                panic!("mkdir needs approval")
+            };
+            assert_eq!(question.offer, Offer::Directory(PathBuf::from(r"D:\p\ws")));
+        }
+        memory.folders.push(marker.clone());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let Check::Ask(question) = actions.check(&mkdir) else {
+            panic!("mkdir needs approval")
+        };
+        assert_eq!(question.offer, Offer::Directory(marker.clone()));
+        let mut replies = vec![
+            reply(vec![Content::Text("Second done.".into())], "end_turn"),
+            reply(vec![Content::ToolUse(mkdir.clone())], "tool_use"),
+        ];
+        let shared = actions.judgement();
+        let mut sent = Vec::new();
+        run_turn(
+            &mut actions,
+            &[Message::User("Again.".into())],
+            &mut |messages| {
+                sent.push(messages.to_vec());
+                Ok(replies.pop().unwrap())
+            },
+            &mut |_, q| {
+                let (grant, dir) = judged(&shared).accept(&q.offer);
+                Answer::Granted(grant, dir)
+            },
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        let update = r"# Environment update
+ - Additional working directories added:
+  - D:\p\ws\marker";
+        assert_eq!(sent[1].last(), Some(&Message::System(update.into())));
+        assert!(matches!(sent[1][sent[1].len() - 2], Message::UserBlocks(_)));
+        assert_eq!(actions.places().working.len(), 2);
+        assert_eq!(
+            actions.judged().accept(&Offer::Directory(marker)),
+            (Grant::Rule(Source::Session), None)
+        );
+
+        // A Git Bash path in an added folder is in a working directory too, so its choice 2
+        // offers the folder that holds it (differential evidence
+        // 2adb76b0-bfb7-4a88-8dd0-b9692f18c668, ad-session-w).
+        let mut memory = Memory::default();
+        let mut places = places();
+        places.add(PathBuf::from(r"D:\p\extraA"));
+        memory.folders.push(PathBuf::from(r"D:\p\extraA"));
+        let mut actions = Actions::new(Policy::default(), places, &mut memory);
+        let mkdir = call("t2", "Bash", r#"{"command": "mkdir /d/p/extraA/c09-sub"}"#);
+        let Check::Ask(question) = actions.check(&mkdir) else {
+            panic!("mkdir needs approval")
+        };
+        assert_eq!(
+            question.offer,
+            Offer::Directory(PathBuf::from(r"D:\p\extraA"))
+        );
+    }
+
+    /// Runs a Turn whose one reply holds `command` as a Bash call answered with choice 2, and
+    /// returns the request after the call's result.
+    fn granted(actions: &mut Actions<&mut Memory>, command: &str) -> Vec<Message> {
+        let shared = actions.judgement();
+        let bash = call(
+            "t1",
+            "Bash",
+            &serde_json::json!({ "command": command }).to_string(),
+        );
+        let mut replies = vec![
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+            reply(vec![Content::ToolUse(bash)], "tool_use"),
+        ];
+        let mut sent = Vec::new();
+        run_turn(
+            actions,
+            &[Message::User("Go.".into())],
+            &mut |messages| {
+                sent.push(messages.to_vec());
+                Ok(replies.pop().unwrap())
+            },
+            &mut |_, q| {
+                let (grant, dir) = judged(&shared).accept(&q.offer);
+                Answer::Granted(grant, dir)
+            },
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        sent.pop().unwrap()
+    }
+
+    /// fixtures/authorization/grant-outside-and-repeat-120x40.json: choice 2 for a target outside
+    /// the working directories offers its folder, its parent while it does not exist, and adds that
+    /// folder, announced in the next request (w10-e2-outside's first prompt). A folder inside one
+    /// added before is offered and announced in its turn (its second prompt); a folder already in
+    /// the list is not announced again (w10-e2-twice).
+    #[test]
+    #[cfg(windows)]
+    fn choice_two_for_a_path_outside_grants_its_folder() {
+        let update = |dir: &str| {
+            Message::System(format!(
+                "# Environment update\n - Additional working directories added:\n  - {dir}"
+            ))
+        };
+        let offer = |actions: &mut Actions<&mut Memory>, command: &str| {
+            let bash = call(
+                "t1",
+                "Bash",
+                &serde_json::json!({ "command": command }).to_string(),
+            );
+            match actions.check(&bash) {
+                Check::Ask(question) => question.offer,
+                check => panic!("{command} needs approval: {check:?}"),
+            }
+        };
+        // w10-e2-outside: x does not exist, then it does.
+        let mut memory = Memory::default();
+        memory.folders.push(PathBuf::from(r"D:\p"));
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        assert_eq!(
+            offer(&mut actions, "mkdir -p ../x"),
+            Offer::Directory(PathBuf::from(r"D:\p"))
+        );
+        assert_eq!(
+            granted(&mut actions, "mkdir -p ../x").last(),
+            Some(&update(r"D:\p"))
+        );
+        drop(actions);
+        memory.folders.push(PathBuf::from(r"D:\p\x"));
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.judged().places.add(PathBuf::from(r"D:\p"));
+        assert_eq!(
+            offer(&mut actions, "mkdir -p ../x"),
+            Offer::Directory(PathBuf::from(r"D:\p\x"))
+        );
+        assert_eq!(
+            granted(&mut actions, "mkdir -p ../x").last(),
+            Some(&update(r"D:\p\x"))
+        );
+        // w10-e2-twice: x exists before; the second grant of x sends no update.
+        let mut memory = Memory::default();
+        memory.folders.push(PathBuf::from(r"D:\p\x"));
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        assert_eq!(
+            offer(&mut actions, "mkdir -p ../x/y"),
+            Offer::Directory(PathBuf::from(r"D:\p\x"))
+        );
+        assert_eq!(
+            granted(&mut actions, "mkdir -p ../x/y").last(),
+            Some(&update(r"D:\p\x"))
+        );
+        assert_eq!(
+            offer(&mut actions, "mkdir -p ../x/z"),
+            Offer::Directory(PathBuf::from(r"D:\p\x"))
+        );
+        let sent = granted(&mut actions, "mkdir -p ../x/z");
+        assert!(
+            matches!(sent.last(), Some(Message::UserBlocks(_))),
+            "{sent:?}"
+        );
+        assert_eq!(
+            actions.places().working,
+            [PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\x")]
+        );
+    }
+}
