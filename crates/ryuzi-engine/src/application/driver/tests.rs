@@ -66,6 +66,9 @@ impl Effects for Ran {
     fn search(&mut self, _: &LineQuery) -> Result<SearchResult<FileHits>, String> {
         Err("no files here".into())
     }
+    fn agent_output(&mut self, id: &str, _: &Path, _: &str) -> Result<PathBuf, String> {
+        Ok(PathBuf::from(r"D:\p\tasks").join(format!("{id}.output")))
+    }
     fn fetch(
         &mut self,
         _: &web_fetch::Fetch<'_>,
@@ -216,6 +219,7 @@ fn turn(
     let outgoing = chat.submit(prompt).unwrap();
     let log = Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor)));
     Turn {
+        options: Options::default(),
         outgoing,
         prompt: Some(prompt.into()),
         recorded: Message::User(prompt.into()),
@@ -233,7 +237,18 @@ fn start(turn: Turn<Ran>) -> (Receiver<Event>, Receiver<Result<(), PromptFailure
     let (ready, recorded) = mpsc::channel();
     let interrupt = Interrupt::default();
     let cancel = Cancel::with_interrupt(interrupt.clone());
-    thread::spawn(move || run(turn, interrupt, cancel, &environment(), send, ready));
+    thread::spawn(move || {
+        let spending = Mutex::default();
+        run(
+            turn,
+            interrupt,
+            cancel,
+            &environment(),
+            send,
+            ready,
+            &spending,
+        )
+    });
     (events, recorded)
 }
 
@@ -585,6 +600,7 @@ fn an_interrupt_before_the_prompt_is_recorded_is_still_stopping_until_it_is() {
     let (release, gate) = mpsc::channel();
     let journal = Recorder::new(Box::new(Gated(Mutex::new(Some(gate)))));
     let turn = Turn::<Ran> {
+        options: Options::default(),
         log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
         outgoing,
         prompt: Some("hello".into()),
@@ -761,4 +777,505 @@ fn the_next_turn_starts_at_once_while_an_interrupted_turn_still_ends() {
     );
     assert!(records.iter().any(|record| matches!(record,
         Record::Message(Message::AssistantBlocks(blocks)) if blocks == &[text("two")])));
+}
+
+/// The user's prices of the main Model and the helper Model: 12 input tokens at $4/M and 5
+/// output tokens at $20/M cost $0.000148, as print mode's budget tests price a reply.
+fn prices(helper: bool) -> serde_json::Value {
+    let rates = serde_json::json!({"inputUsdPerMillion": 4, "outputUsdPerMillion": 20});
+    let mut prices = serde_json::json!({"anthropic::main-model": rates.clone()});
+    if helper {
+        prices["anthropic::helper-model"] = rates;
+    }
+    prices
+}
+
+/// A Provider whose replies are `turns`, each reporting 12 input and 5 output tokens.
+fn priced_provider(turns: Vec<Vec<Content>>) -> Arc<Recording> {
+    let mut recording = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    )
+    .turns(turns);
+    recording.input_tokens = 12;
+    recording.output_tokens = 5;
+    recording.shared()
+}
+
+fn usd(value: &str) -> Usd {
+    Usd::budget(value).unwrap()
+}
+
+/// The Actions print mode runs a Turn with: no answer capabilities, print mode's entrypoint.
+fn print_actions(ran: &Ran) -> SharedActions<Ran> {
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: Some(PathBuf::from(r"D:\p")),
+    };
+    let mut actions = Actions::new(Policy::default(), places, ran.clone())
+        .for_client(ClientCapabilities::none(), Entrypoint::Print);
+    actions.enable_agents(&Default::default(), Vec::new(), None);
+    Arc::new(Mutex::new(actions))
+}
+
+/// What a Turn read to its end gives: its events, its result, what it spent and its journal.
+type Limited = (
+    Vec<String>,
+    Result<Option<tools::Turn>, TurnError>,
+    Spent,
+    Kept,
+);
+
+/// Submits a Turn of `prompt` with `actions` and `options` through `handle` and reads it to its
+/// end, answering every question with yes.
+fn limited(
+    handle: &mut Handle<Ran>,
+    chat: &mut Chat,
+    prompt: &str,
+    actions: SharedActions<Ran>,
+    options: Options,
+) -> Limited {
+    let kept = Kept::default();
+    let mut turn = turn(chat, prompt, Some((actions, None)), &kept);
+    turn.options = options;
+    let submitted = handle.submit(turn);
+    let mut seen = Vec::new();
+    loop {
+        let event = submitted.events.recv_timeout(WAIT).expect("an event");
+        seen.push(name(&event));
+        match event {
+            Event::End { result, spent, .. } => return (seen, result, *spent, kept),
+            Event::TakePrompts(reply) => reply.send(Ok(Vec::new())).unwrap(),
+            Event::Ask(_, _, reply) | Event::Plan(_, reply) | Event::Collect(_, reply) => {
+                reply.send(Answer::Yes).unwrap();
+            }
+            _ => {}
+        }
+    }
+}
+
+fn budget(value: &str) -> Options {
+    Options {
+        budget: Some(usd(value)),
+        max_turns: None,
+    }
+}
+
+fn glob() -> Content {
+    call("glob", "Glob", serde_json::json!({"pattern": "*.txt"}))
+}
+
+fn foreground_agent() -> Content {
+    call(
+        "agent",
+        "Agent",
+        serde_json::json!({"description": "Check", "prompt": "Check the marker.",
+            "run_in_background": false, "subagent_type": "general-purpose"}),
+    )
+}
+
+fn web_fetch() -> Content {
+    call(
+        "fetch",
+        "WebFetch",
+        serde_json::json!({"url": "https://example.org/", "prompt": "Read it."}),
+    )
+}
+
+/// print_budget_reports_the_answering_models_cost_and_stops_at_equality: a reply that costs the
+/// whole budget ends the Turn with the budget's end, and the request carried the budget.
+#[test]
+fn a_reply_that_reaches_the_budget_ends_the_turn_with_the_budget() {
+    let provider = priced_provider(vec![vec![text("Hello.")]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let actions = print_actions(&Ran::default());
+    let (seen, result, spent, _) =
+        limited(&mut handle, &mut chat, "hello", actions, budget("0.000148"));
+    let turn = result.unwrap().expect("a Turn with Actions");
+    assert_eq!(spent.ending, Ending::Budget(usd("0.000148")), "{seen:?}");
+    assert_eq!(turn.reply.text, "Hello.");
+    assert_eq!(handle.total().to_string(), "0.000148");
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0]
+        .context
+        .reminders
+        .iter()
+        .any(|r| r.contains("USD budget: $0/$0.000148; $0.000148 remaining")));
+}
+
+/// A turn limit of 1 with a reply that holds a tool call: the call runs and its result is
+/// recorded, and the Turn ends before a second request with the turn limit's end.
+#[test]
+fn a_turn_limit_of_one_ends_the_turn_after_one_round() {
+    let provider = priced_provider(vec![vec![glob()], vec![text("Never sent.")]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    let options = Options {
+        budget: None,
+        max_turns: Some(1),
+    };
+    let (seen, result, spent, kept) = limited(
+        &mut handle,
+        &mut chat,
+        "list",
+        print_actions(&Ran::default()),
+        options,
+    );
+    let turn = result.unwrap().expect("a Turn with Actions");
+    assert_eq!(spent.ending, Ending::MaxTurns(1), "{seen:?}");
+    assert_eq!(provider.requests().len(), 1);
+    assert!(
+        matches!(turn.messages.as_slice(),
+            [Message::AssistantBlocks(_), Message::UserBlocks(results)]
+                if matches!(results.as_slice(), [Content::ToolResult(r)] if r.tool_use_id == "glob")),
+        "{:?}",
+        turn.messages
+    );
+    assert!(kept.0.lock().unwrap().iter().any(|record| matches!(record,
+        Record::Message(Message::UserBlocks(blocks))
+            if matches!(blocks.as_slice(), [Content::ToolResult(_), ..]))));
+}
+
+/// print_budget_charges_a_foreground_sub_agents_reply (tests/tool_loop/budget.rs): the
+/// sub-agent's reply is charged, and the Turn ends before another conversation request with
+/// the budget's end, $0.000296 spent.
+#[test]
+fn a_foreground_sub_agents_reply_is_charged_to_the_budget() {
+    let provider = priced_provider(vec![vec![foreground_agent()], vec![text("Fine.")]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let (seen, result, spent, _) = limited(
+        &mut handle,
+        &mut chat,
+        "check",
+        print_actions(&Ran::default()),
+        budget("0.0002"),
+    );
+    result.unwrap();
+    assert_eq!(spent.ending, Ending::Budget(usd("0.0002")), "{seen:?}");
+    assert_eq!(usd("0.0002").to_string(), "0.0002");
+    assert_eq!(provider.requests().len(), 2);
+    assert_eq!(handle.total().to_string(), "0.000296");
+    assert_eq!(spent.isolated.input_tokens, 12);
+}
+
+/// print_budget_charges_the_web_fetch_helpers_reply: the helper's reply is charged, the call
+/// answers, and the Turn ends before another conversation request with the budget's end.
+#[test]
+fn a_web_fetch_helpers_reply_is_charged_to_the_budget() {
+    let provider = priced_provider(vec![vec![web_fetch()], vec![text("Read.")]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(true));
+    let (seen, result, spent, _) = limited(
+        &mut handle,
+        &mut chat,
+        "fetch",
+        shell_actions(&Ran::default()),
+        budget("0.0002"),
+    );
+    result.unwrap();
+    assert_eq!(spent.ending, Ending::Budget(usd("0.0002")), "{seen:?}");
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].model, "helper-model");
+    assert_eq!(handle.total().to_string(), "0.000296");
+}
+
+/// print_budget_refuses_an_unpriced_web_fetch_helper: nothing goes to a helper Model without
+/// verified pricing; the call fails as a helper that could not answer, and the Turn goes on.
+#[test]
+fn an_unpriced_web_fetch_helper_is_refused_under_a_budget() {
+    let provider = priced_provider(vec![vec![web_fetch()], vec![text("Done.")]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let (seen, result, spent, _) = limited(
+        &mut handle,
+        &mut chat,
+        "fetch",
+        shell_actions(&Ran::default()),
+        budget("0.01"),
+    );
+    let turn = result.unwrap().expect("a Turn with Actions");
+    assert_eq!(spent.ending, Ending::Completed(0), "{seen:?}");
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(requests.iter().all(|request| request.model == "main-model"));
+    assert!(
+        format!("{:?}", turn.messages).contains("The helper Model could not summarize the page."),
+        "{:?}",
+        turn.messages
+    );
+    assert_eq!(handle.total().to_string(), "0.000296");
+}
+
+/// print_budget_refuses_an_automatic_follow_up_without_a_usage_checkpoint: a metered reply with
+/// no visible output is not followed up, and the Turn fails with the budget's refusal.
+#[test]
+fn a_metered_follow_up_without_usage_fails_the_turn() {
+    let mut recording = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    )
+    .turns(vec![vec![]]);
+    recording.follow_up = true;
+    let provider = recording.shared();
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let (_, result, _, _) = limited(
+        &mut handle,
+        &mut chat,
+        "hello",
+        print_actions(&Ran::default()),
+        budget("0.000001"),
+    );
+    assert!(
+        matches!(&result, Err(TurnError::Invalid(why))
+            if why == "Cannot enforce --max-budget-usd before an automatic follow-up without usage."),
+        "{:?}",
+        result.err()
+    );
+    assert_eq!(provider.requests().len(), 1);
+}
+
+/// print_budget_refuses_a_sub_agents_automatic_follow_up: a metered sub-agent reply with no
+/// visible output interrupts the Turn, which ends as an interrupted one does.
+#[test]
+fn a_metered_sub_agents_follow_up_interrupts_the_turn() {
+    let mut recording = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    )
+    .turns(vec![vec![foreground_agent()], vec![]]);
+    recording.follow_up = true;
+    let provider = recording.shared();
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let (_, result, _, _) = limited(
+        &mut handle,
+        &mut chat,
+        "check",
+        print_actions(&Ran::default()),
+        budget("0.01"),
+    );
+    assert!(
+        matches!(result, Err(TurnError::Interrupted)),
+        "{:?}",
+        result.err()
+    );
+    assert_eq!(provider.requests().len(), 2);
+}
+
+/// A sub-agent follow-up on the free Provider outside a Combo is not metered, so it is not
+/// refused.
+#[test]
+fn a_free_sub_agents_follow_up_is_not_refused() {
+    let mut recording = Recording::new(
+        "opencode-free",
+        "OpenCode Free",
+        &["main-model"],
+        Some("main-model"),
+    )
+    .turns(vec![vec![foreground_agent()], vec![], vec![text("Done.")]]);
+    recording.follow_up = true;
+    let provider = recording.shared();
+    let store = Memory::default().with("opencode-free", Credential::api_key("synthetic"));
+    let mut chat = Chat::new(vec![provider.clone() as Arc<dyn Provider>], Box::new(store));
+    chat.login("opencode-free").unwrap();
+    let mut handle = Handle::new(environment());
+    let (seen, result, spent, _) = limited(
+        &mut handle,
+        &mut chat,
+        "check",
+        print_actions(&Ran::default()),
+        budget("0.01"),
+    );
+    let turn = result.unwrap().expect("a Turn with Actions");
+    assert_eq!(spent.ending, Ending::Completed(0), "{seen:?}");
+    assert_eq!(turn.reply.text, "Done.");
+    assert_eq!(provider.requests().len(), 3);
+}
+
+/// a_background_sub_agent_is_told_with_the_comparators_records_in_their_order: a sub-agent the
+/// Turn launches in the background spends apart from the Turn: 24 input tokens in the Turn's
+/// usage, 12 apart.
+#[test]
+fn a_background_sub_agents_usage_comes_apart_from_the_turns() {
+    let launch = call(
+        "agent",
+        "Agent",
+        serde_json::json!({"description": "Say SUB_ALPHA", "prompt": "Say the word SUB_ALPHA."}),
+    );
+    let provider = priced_provider(vec![
+        vec![launch],
+        vec![text("MAIN_SAYS")],
+        vec![text("CHILD_SAYS")],
+    ]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    let (seen, result, spent, _) = limited(
+        &mut handle,
+        &mut chat,
+        "Run the sub-agent.",
+        print_actions(&Ran::default()),
+        Options::default(),
+    );
+    let turn = result.unwrap().expect("a Turn with Actions");
+    assert_eq!(turn.reply.text, "MAIN_SAYS", "{seen:?}");
+    assert_eq!(turn.reply.usage.input_tokens, 24);
+    assert_eq!(spent.apart.input_tokens, 12);
+    assert_eq!(spent.isolated.input_tokens, 0);
+    assert_eq!(provider.requests().len(), 3);
+}
+
+/// print_budget_stops_before_tool_results_and_updates_the_remaining_amount: the second request
+/// carries the budget with the first reply's cost, in place of the first request's.
+#[test]
+fn the_budget_reminder_of_a_tool_round_replaces_the_previous_one() {
+    let provider = priced_provider(vec![vec![glob()], vec![text("Listed.")]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let (seen, result, spent, _) = limited(
+        &mut handle,
+        &mut chat,
+        "List files.",
+        print_actions(&Ran::default()),
+        budget("0.00025"),
+    );
+    result.unwrap();
+    assert_eq!(spent.ending, Ending::Budget(usd("0.00025")), "{seen:?}");
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    let budgets = |index: usize| -> Vec<String> {
+        let reminders = &requests[index].context.reminders;
+        reminders
+            .iter()
+            .filter(|r| r.contains("USD budget"))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(budgets(0).len(), 1);
+    assert!(budgets(0)[0].contains("USD budget: $0/$0.00025; $0.00025 remaining"));
+    assert_eq!(budgets(1).len(), 1);
+    assert!(budgets(1)[0].contains("USD budget: $0.000148/$0.00025; $0.000102 remaining"));
+    assert_eq!(handle.total().to_string(), "0.000296");
+}
+
+/// print_budget_is_shared_across_queued_turns_and_prices_only_the_fallback_that_answered, its
+/// budget: the second Turn's check counts the first Turn's cost.
+#[test]
+fn the_budget_counts_the_earlier_turns_of_the_session() {
+    let provider = priced_provider(vec![vec![text("First.")], vec![text("Second.")]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let actions = print_actions(&Ran::default());
+    let (_, first, spent, _) = limited(
+        &mut handle,
+        &mut chat,
+        "first",
+        actions.clone(),
+        budget("0.00017"),
+    );
+    first.unwrap();
+    assert_eq!(spent.ending, Ending::Completed(0));
+    assert_eq!(handle.total().to_string(), "0.000148");
+    chat.fail();
+    let (_, second, spent, _) =
+        limited(&mut handle, &mut chat, "second", actions, budget("0.00017"));
+    second.unwrap();
+    assert_eq!(spent.ending, Ending::Budget(usd("0.00017")));
+    assert_eq!(handle.total().to_string(), "0.000296");
+}
+
+/// print_limits_reject_invalid_numbers_and_unpriced_budgets_before_dispatch: a budget refuses a
+/// Model without verified pricing before anything is sent, and accepts a priced one.
+#[test]
+fn the_pricing_check_refuses_an_unpriced_model_under_a_budget() {
+    use crate::application::combo::Target;
+    let model = |id: &str| crate::domain::model::ModelRef {
+        provider: "anthropic".into(),
+        id: id.into(),
+    };
+    let priced = prices(false);
+    let none = serde_json::Value::Null;
+    let limit = Some(usd("0.01"));
+    let refused = Err(pricing::UNPRICED);
+    assert_eq!(
+        pricing::UNPRICED,
+        "Cannot enforce --max-budget-usd without verified model pricing. No request was sent."
+    );
+    let main = model("main-model");
+    assert_eq!(
+        pricing::check(&none, limit, "env", &main, None, &[]),
+        refused
+    );
+    assert_eq!(
+        pricing::check(&priced, limit, "env", &main, None, &[]),
+        Ok(())
+    );
+    let backup = Some("backup");
+    assert_eq!(
+        pricing::check(&priced, limit, "env", &main, backup, &[]),
+        refused
+    );
+    assert_eq!(pricing::check(&none, None, "env", &main, None, &[]), Ok(()));
+    let target = |model: &str| Target {
+        provider: "anthropic".into(),
+        model: model.into(),
+        account: None,
+        weight: 1,
+    };
+    let targets = [target("main-model")];
+    assert_eq!(
+        pricing::check(&priced, limit, "combo", &main, None, &targets),
+        Ok(())
+    );
+    assert_eq!(
+        pricing::check(&priced, limit, "combo", &main, None, &[]),
+        refused
+    );
+}
+
+/// Without a budget the Session's total still adds every priced reply, and the cost of a usage
+/// is what print mode's records report for it.
+#[test]
+fn a_turn_without_a_budget_still_adds_to_the_sessions_total() {
+    let provider = priced_provider(vec![vec![text("Hello.")]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let (_, result, spent, _) = limited(
+        &mut handle,
+        &mut chat,
+        "hello",
+        print_actions(&Ran::default()),
+        Options::default(),
+    );
+    let turn = result.unwrap().expect("a Turn with Actions");
+    assert_eq!(spent.ending, Ending::Completed(0));
+    assert_eq!(handle.total().to_string(), "0.000148");
+    let cost = handle.cost("anthropic", "main-model", &turn.reply.usage);
+    assert_eq!(
+        cost.map(|cost| cost.to_string()).as_deref(),
+        Some("0.000148")
+    );
+    assert_eq!(
+        handle.cost("anthropic", "unpriced", &turn.reply.usage),
+        None
+    );
 }

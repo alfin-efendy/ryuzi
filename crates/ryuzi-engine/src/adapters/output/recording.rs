@@ -14,6 +14,9 @@ pub struct Recording {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub first_stop_reason: Option<String>,
+    /// A reply of the `turns` with no content reports the follow-up an adapter sends for a reply
+    /// with no visible output (ADR 0039).
+    pub follow_up: bool,
     id: &'static str,
     name: &'static str,
     catalog: Catalog,
@@ -50,6 +53,7 @@ impl Recording {
             input_tokens: 0,
             output_tokens: 0,
             first_stop_reason: None,
+            follow_up: false,
             id,
             name,
             catalog: Catalog {
@@ -160,7 +164,7 @@ impl Provider for Recording {
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
-        _event: &mut dyn FnMut(Event),
+        event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let sent = Instant::now();
@@ -215,8 +219,17 @@ impl Provider for Recording {
                     _ => {}
                 }
             }
+            if content.is_empty() && self.follow_up {
+                // The follow-up request goes out only while the Turn is not interrupted.
+                event(Event::FollowUp("Continue."));
+                if interrupt.is_set() {
+                    return Err(TurnError::Interrupted);
+                }
+            }
             let mut reply = answered(request, text, sent);
             reply.content = content.clone();
+            reply.usage.input_tokens = self.input_tokens;
+            reply.usage.output_tokens = self.output_tokens;
             if tool_use {
                 reply.stop_reason = Some("tool_use".to_owned());
             }

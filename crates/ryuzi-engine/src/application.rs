@@ -8,6 +8,7 @@ pub mod driver;
 pub mod hooks;
 pub mod model;
 pub mod policy;
+pub mod pricing;
 pub mod retry;
 pub mod session;
 pub mod tools;

@@ -117,7 +117,7 @@ pub struct TurnOptions {
     pub mcp_config: Option<String>,
     pub strict_mcp_config: bool,
     pub max_turns: Option<usize>,
-    pub max_budget: Option<print::Usd>,
+    pub max_budget: Option<crate::application::pricing::Usd>,
     pub combo_targets: Vec<crate::application::combo::Target>,
     pub fallback: Option<String>,
     pub effort: Option<String>,
@@ -725,7 +725,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 if value.chars().any(char::is_control) {
                     return Ok(Invocation::Unsupported);
                 }
-                let Some(limit) = print::Usd::budget(value) else {
+                let Some(limit) = crate::application::pricing::Usd::budget(value) else {
                     return Ok(refuse_option(format!(
                         "error: option '{OPTION}' argument '{value}' is invalid. --max-budget-usd must be a number greater than 0"
                     )));

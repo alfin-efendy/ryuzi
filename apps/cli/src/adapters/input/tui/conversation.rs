@@ -673,6 +673,7 @@ impl From<driver::Event> for Event {
                 launch,
                 result,
                 request_failed,
+                ..
             } => Event::End {
                 launch,
                 result,

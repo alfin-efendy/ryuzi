@@ -801,6 +801,7 @@ fn start(
 ) -> Running {
     let log = Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor)));
     let submitted = turns.submit(driver::Turn {
+        options: driver::Options::default(),
         outgoing,
         prompt: prompt.as_ref().map(Draft::request),
         recorded,
