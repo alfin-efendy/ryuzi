@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F07 context and memory into tickets"
 status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:694827cfe221d6f3a4c3e62c8bee9abef36362d8e56c99f9de7cbf79c3bc011f"
+approved_digest: "sha256:0e18dbc34c7ce937e95c87f13d70fb8c69a550750a2a63f84b39be40d8ab440a"
 spec: docs/specs/2026-12-18-f07-context-and-memory/spec.md
-spec_digest: "sha256:d76933204e838b85f32c0ec1f20da2c7bb4d311f484320ef65d205a27db8190b"
+spec_digest: "sha256:ed0a8cef14cf7a37c0239799fe5bb2002eecd38b922b81c6a028ab4b3d94ce9a"
 method: flow
 tracker: local
 tracker_container: ""
@@ -61,7 +61,6 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 1 | 23 /compact reports too little conversation and a failed summary as recorded | story | none | S | low | review |
 | 1 | 24 The conversation compacts itself when the context fills | story | none | M | medium | review |
 | 1 | 28 /init writes an instruction file after analysing the codebase | story | none | M | low | review |
-| 1 | 30 Auto memory reads and saves the project memory folder | story | none | M | low | review |
 | 1 | 32 Hold the deferred rows of context and memory | story | none | M | low | review |
 | 2 | 10 --system-prompt-snapshot reuses one system prompt for a conversation | story | 09 | M | medium | review |
 | 2 | 14 A folder granted at a permission prompt reaches the next request | story | 13 | S | low | review |
@@ -69,13 +68,14 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 2 | 25 /autocompact and --autocompact set how full the context gets | story | 24 | S | low | review |
 | 2 | 26 An idle or expired Session compacts before its next message | story | 24 | S | low | review |
 | 2 | 27 precomputeCompactionEnabled prepares the summary in the background | story | 24 | S | low | review |
-| 2 | 29 Enter on a Memory panel row opens the file in the editor | story | 22 | S | low | review |
-| 2 | 31 autoDreamEnabled consolidates saved memories in the background | story | 30 | M | low | review |
+| 2 | 29 Enter on a Memory panel row opens the file in the editor | story | 22 | M | low | review |
 | 3 | 11 --append-subagent-system-prompt appends text to every sub-agent's prompt | story | 10 | S | low | review |
 | 3 | 20 The prompt cache lifetime follows its settings, variables and account | story | 19 | S | low | review |
+| 3 | 30 Auto memory reads and saves the project memory folder | story | 29 | M | medium | review |
 | 4 | 12 includeGitInstructions switches the built-in git instructions | story | 11 | S | low | review |
+| 4 | 31 autoDreamEnabled consolidates saved memories in the background | story | 30 | M | medium | review |
 
-4 waves; at most 21 tickets to build at the same time.
+4 waves; at most 20 tickets to build at the same time.
 
 ## Coverage
 
@@ -112,7 +112,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | R29 | 19 |
 | R30 | 20 |
 | R31 | 21 |
-| R32 | 22 |
+| R32 | 22, 30 |
 | R33 | 29 |
 | R34 | 01 |
 | R35 | 01 |
@@ -135,16 +135,18 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 
 ## Risks and gates
 
-- The tickets whose first criterion records the reference (04 to 12, 16, 17, 20, 23 to 28) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- The tickets whose first criterion records the reference (04 to 12, 16, 17, 20, 23 to 31) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 09, 10, 11 and 12 all change the one system prompt builder, and 13 and 14 the one environment update builder. They share no interface, but each changes the same builder, so 10 waits for 09, 11 for 10 and 12 for 11, and 14 waits for 13, which builds the update that 14 marks.
 - 18, 19 and 20 share the cache marker code and form a chain, because each changes what the one before it placed.
 - 24 changes the Turn loop and 10 the stored Session; both are risk medium, as is 18. 25, 26 and 27 wait for 24, which builds the summary trigger they use.
-- 29, 30 and 31 stay draft: ADR 0055 omits editing, auto memory and consolidation until the owner changes it. 29 waits for the Memory panel of 22, and 31 for 30. 22 closes R32 with the omitted rows named as the ADR's deviation, and 30 adds them.
+- 29, 30 and 31 are ready: the owner's ruling of 2026-12-18 (ADR 0077) has editing, auto memory and consolidation built as the comparator builds them. 29 waits for the Memory panel of 22, 30 for 29, and 31 for 30, because each changes the panel's rows or its Enter handling. 22 leaves R32 `partial`, with the `Auto-memory` row and the `Open auto-memory folder` row as its gap and ticket 30 in its ticket cell. 30 adds the two rows and sets R32 `delivered`, naming itself in the ticket cell. The documentation link stays omitted through `Deviates: ADR 0055` on R32 in the spec (D14), not through a ledger gap.
+- 29 and 30 leave the Notepad fallback and the file manager unrun in tests, because a test opens no window; unit tests pin the commands Ryuzi builds.
+- 31 records the comparator with its vendor flag seeded as available (spec D15). If the seeded flag has no effect offline, 31 stops after its recording attempt and goes back to the orchestrator. 31 is risk medium because it starts a background request, and 30 because it changes the instruction loader and the system prompt builder, which 09 to 12 also change.
 - 32 stays draft: R41 and R45 are deferred to the server and web-app phase, and the hosts spec does not exist yet.
 - 06 needs the place where managed settings are read, which F09 owns; its hint says to use F09's loader, and the implementer reports how the file was found.
-- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. 04 to 07 are four tickets, because each key or option has its own recording. 02 leaves out the line that replaces the security link, which stays under ADR 0043.
+- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. 04 to 07 are four tickets, because each key or option has its own recording. 02 leaves out the line that replaces the security link, which stays under ADR 0043. 30 waits for 29 although they share no area, because both change the panel's Enter handling. 30 also covers R32, because it adds the two rows that R32's gap names.
 
 ## Out of scope
 
 - The tools that read and search files and their results (F08), the mention selector (F03), settings sources and managed policy (F09), and Session persistence, resume and rewind (F06).
-- Any change of ADR 0055; the owner decides it.
+- Any further change of ADR 0055 beyond ADR 0077; the owner decides it.

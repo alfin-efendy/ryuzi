@@ -29,13 +29,13 @@ The empty-workspace panel is compared by no test. Spec: f07-context-and-memory R
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
-- Nothing that another ticket builds on.
+Produces (exact, because 29 and 30 build on it):
+- The Memory panel lists a `User instructions` row and a `Project instructions` row even when neither file exists, as the recording shows.
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `tests/fixtures/context/memory-panel-empty-120x40.json`, when `/memory` opens in the recorded empty workspace, then the panel equals the recording except for the rows that ADR 0055 omits. Verify: a test at the shell seam compares the fixture.
-- [ ] AC2 The ledger row of R32 in `ledger.md` has the state `delivered` with the new test as proof and a gap that names only the auto-memory switch and the folder row, which ADR 0055 omits until 30 builds them. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC1 Given `tests/fixtures/context/memory-panel-empty-120x40.json`, when `/memory` opens in the recorded empty workspace, then the panel step of the fixture holds on screen with three lines removed: the `Auto-memory  on` row and the `Open auto-memory folder` row, which 30 adds (ADR 0077), and the documentation link, which ADR 0055 still omits (spec D14). The test takes the recorded rows 28 to 39 in order, removes those three lines, and expects the remaining nine rows at the bottom of the screen, rows 31 to 39. Verify: a test at the shell seam compares the fixture's first step; its second step, the `Opened` lines after Enter, belongs to 29.
+- [ ] AC2 The ledger row of R32 in `ledger.md` stays `partial`, adds the new test to its proof, names only the `Auto-memory` row and the `Open auto-memory folder` row as its gap, and names ticket 30, which builds them, in its ticket cell. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
