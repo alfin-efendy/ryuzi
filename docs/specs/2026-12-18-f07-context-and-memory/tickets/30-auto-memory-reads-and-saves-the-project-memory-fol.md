@@ -54,6 +54,9 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 - A defined falsy `RYUZI_DISABLE_AUTO_MEMORY` forces auto memory on, as the comparator's variable does.
 - Variable names follow ADR 0004: `CLAUDE_CODE_DISABLE_AUTO_MEMORY` becomes `RYUZI_DISABLE_AUTO_MEMORY`, and `CLAUDE_CODE_MEMORY_SUBAGENT_APPEND` and `CLAUDE_CODE_KEEP_AGENT_MEMORY` become `RYUZI_MEMORY_SUBAGENT_APPEND` and `RYUZI_KEEP_AGENT_MEMORY`. A variable that shows no effect in an offline recording is named in the fixture's coverage, and AC3 checks that its Ryuzi name has no effect either.
 
+- The reference gives the panel's folder rows only while auto memory is on, or in safe mode (chunk-11k9jjvb.js, `folders`), and it lists the Open team memory folder row only for team memory (R45, deferred). The recording of AC2 decides whether the `Open auto-memory folder` row is drawn with auto memory off, and Ryuzi follows it.
+- The reference reads `autoMemoryDirectory` from the policy, flag, local, project and user settings, in that order, and the local and project sources only for a trusted workspace (chunk-48dbct1s.js, `gA`). The recorded cases of AC1 say which sources the folder follows.
+
 ## Scope
 
 Owns: memory/auto.
@@ -62,7 +65,7 @@ Out of scope: auto-dream (31); account, organization and team memory, `CLAUDE_CO
 
 ## Hints (may be stale)
 
-The comparator's switch, folder and loader are in chunk-48dbct1s.js, chunk-jr8btpsj.js, chunk-apeq4vjx.js and chunk-w5hzhzjk.js. The folder row's label is in chunk-ee91mc9h.js, its handler in chunk-tbb2gk8r.js, and the file manager launch, `explorer` with the path, in chunk-hzjkm5a6.js (function `Adr`). The fixtures `workspace-isolation-print.json` and `system-prompt-options-print.json` under `tests/fixtures/context/` record where the folder is made. The system prompt builder is also changed by 09 to 12; rebase on whichever of them lands first.
+The comparator's switch, folder and loader are in chunk-48dbct1s.js, chunk-jr8btpsj.js, chunk-apeq4vjx.js and chunk-w5hzhzjk.js. The folder row's label is in chunk-ee91mc9h.js, its handler in chunk-tbb2gk8r.js, and the file manager launch, `explorer` with the path, in chunk-hzjkm5a6.js (function `Adr`). The fixtures `workspace-isolation-print.json` and `system-prompt-options-print.json` under `tests/fixtures/context/` record where the folder is made. The system prompt builder is also changed by 09 to 12; rebase on whichever of them lands first. Ryuzi's user settings writer is the `change` helper in `crates/ryuzi-engine/src/adapters/output/settings.rs`, used by `set_user_renderer`, and the journal's project key is `journal::project_key` in `crates/ryuzi-engine/src/adapters/output/journal.rs`. The switch and the folder key can reuse both.
 
 ## Open questions
 

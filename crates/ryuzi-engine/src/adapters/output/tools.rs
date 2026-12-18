@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use super::{search, temporary, web_fetch::Pages};
 use crate::application::retry::Interrupt;
-use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery};
+use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::web_search::{Hit, Search};
 use crate::application::tools::{
@@ -49,6 +49,7 @@ pub struct Local {
     bash: Option<PathBuf>,
     shell_home: Option<String>,
     pages: Pages,
+    search: search::Options,
     /// Whether a console interrupt (Ctrl+C) stops a running command, as in print mode.
     console_interrupts: bool,
     /// Ryuzi's folder in the temporary directory.
@@ -127,6 +128,7 @@ impl Local {
             after_settled: None,
             pages: Pages::new(var("SSL_CERT_FILE").map(PathBuf::from)),
             shell_home: var("HOME"),
+            search: search::Options::from_env(&var),
             bash: find_bash(var),
             console_interrupts,
             temporary: temporary::directory(),
@@ -1199,12 +1201,12 @@ impl Effects for Local {
         None
     }
 
-    fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String> {
-        search::find_files(query)
+    fn find_files(&mut self, query: &FileQuery) -> Result<SearchResult<Found>, String> {
+        search::find_files(query, self.search)
     }
 
-    fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String> {
-        search::search(query)
+    fn search(&mut self, query: &LineQuery) -> Result<SearchResult<FileHits>, String> {
+        search::search(query, self.search)
     }
 }
 

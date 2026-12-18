@@ -23,13 +23,14 @@ The hidden `edit-hook` and `edit-skill-overrides` subcommands apply one edit rea
 
 ## Why
 
-All four rows are deferred to the server and web-app phase (product-parity/D17, D19). Spec: f10-extensions-and-hooks R31, R44, R70, R71.
+All four rows are deferred to the server and web-app phase (product-parity/D17, D19, ADR 0076). Spec: f10-extensions-and-hooks R31, R44, R70, R71.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+- Nothing: the hosts spec of the server and web-app phase does not exist yet.
+
+Produces (exact):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
@@ -44,7 +45,7 @@ No test: a placeholder that holds the deferred rows until the hosts spec exists.
 
 Owns: hosts/plugins-and-skills.
 Touches shared: none.
-Out of scope: everything before the server and web-app phase.
+Out of scope: everything before the server and web-app phase. The web account's sync switches (`syncClaudeAiPlugins`, `syncClaudeAiSkills`) are F14's (spec D12).
 
 ## Open questions
 

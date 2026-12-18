@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F01 CLI and print into tickets"
 status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:5fc0d80043d7178c766ef2d96927643ed864063f52df3ddeb1ec83f71f490350"
+approved_digest: "sha256:f48d86a0d31a3b751193cc22e837a7972bf936126dffb8678659380954e3d66a"
 spec: docs/specs/2026-12-18-f01-cli-and-print/spec.md
-spec_digest: "sha256:10b873aca4fe686ffb144b8ee67cacc40919a035e7849aafbf0b2f8bc2a407e5"
+spec_digest: "sha256:d26b2cbec98929cd438938781da395a5999914600d808fb2e20e395e325e6b4d"
 method: flow
 tracker: local
 tracker_container: ""
@@ -46,7 +46,6 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | 1 | 03 The help command prints the help of a command | story | none | S | low | review |
 | 1 | 04 The version line keeps the commit of the build | story | none | M | low | review |
 | 1 | 05 Print input checks and the stdin limit match their fixtures | story | none | S | low | review |
-| 1 | 06 Print reads odd and held stdin as recorded | story | none | M | low | review |
 | 1 | 07 The temporary-root tests pass beside a Session lock file | task | none | XS | low | review |
 | 1 | 08 Result and stream-json input records match their fixtures | story | none | S | low | review |
 | 1 | 09 Print validates the final reply against --json-schema | story | none | M | medium | review |
@@ -55,7 +54,6 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | 1 | 12 Print forwards a sub-agent's text with --forward-subagent-text | story | none | S | low | review |
 | 1 | 13 Print writes the Stop hook summary and compares the tool heartbeat | story | none | S | low | review |
 | 1 | 14 Print writes api_error and rate_limit_event records | story | none | M | low | review |
-| 1 | 15 Print writes the status and notification records | story | none | S | low | review |
 | 1 | 16 Print writes the model change records | story | none | S | low | review |
 | 1 | 17 Print writes the remaining task records | story | none | M | medium | review |
 | 1 | 18 Print writes the permission decision records | story | none | S | low | review |
@@ -66,9 +64,11 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | 1 | 23 Print writes the prompt suggestion, summary and host records | story | none | M | low | review |
 | 1 | 24 Print writes debug logs and debug lines on stderr | story | none | M | low | review |
 | 1 | 26 Write the hosted and remote records | story | none | M | low | review |
+| 2 | 06 Print reads odd and held stdin as recorded | story | 05 | M | low | review |
+| 2 | 15 Print writes the status and notification records | story | 10 | S | low | review |
 | 2 | 25 The debug command turns on debug logging for the Session | story | 24 | S | low | review |
 
-2 waves; at most 25 tickets to build at the same time.
+2 waves; at most 23 tickets to build at the same time.
 
 ## Coverage
 
