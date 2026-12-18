@@ -416,7 +416,7 @@ mod tests {
     use std::time::Instant;
 
     use super::super::super::sse::read_events;
-    use super::super::Stream;
+    use super::super::stream::Stream;
     use super::*;
     use crate::application::chat::Delta;
     use crate::domain::turn::{Block, Event};
