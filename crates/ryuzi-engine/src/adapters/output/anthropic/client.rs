@@ -601,7 +601,7 @@ impl Provider for Anthropic {
         };
         crate::domain::turn::ModelLimits {
             context_window: Some(window),
-            max_output_tokens: Some(super::default_output_tokens(model)),
+            max_output_tokens: Some(super::request::default_output_tokens(model)),
         }
     }
 
