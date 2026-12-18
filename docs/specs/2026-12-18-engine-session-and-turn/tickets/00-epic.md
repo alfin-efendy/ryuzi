@@ -3,10 +3,10 @@ id: engine-session-and-turn/00
 type: epic
 title: "Engine Session and Turn: one engine opens a Session and drives a Turn for print mode and the shell"
 status: in-progress
-approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: D53, an interrupted Turn finishes off the owner thread, after the chain 38-42 needs-decision report)"
-approved_digest: "sha256:b1ac17d7ca39ff07e11ce79c64ea6bc82eed3a555b511d36b1f5f80a0704ac1c"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: D54-D56, ticket 42 split with 53, drift ticket 54, after the chain 39-42 needs-decision report)"
+approved_digest: "sha256:2b765da4d0b63c2e5615a4efefe121b33a6660111a705f0aac2f2d977973d4e0"
 spec: docs/specs/2026-12-18-engine-session-and-turn/spec.md
-spec_digest: "sha256:8c8496ecd989d5174843fed004276d6a484d77edbde16f85307d7c93c286b0bb"
+spec_digest: "sha256:3f4f8ece4815ac384bb14eb9e8c30e43159be09bc0c11c980fd4c7db9c27d07d"
 method: flow
 tracker: local
 tracker_container: ""
@@ -26,21 +26,21 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 
 ## Success criteria
 
-- SC1: every test that exists at local main `53dd4a4c` keeps its name and its assertions. Only the setups the spec allows change, and each ticket names them. Tickets 01 to 30, 32 to 42 and 49 prove it; 43 to 46, 48 and 50 to 52 name any test that pinned a drift.
-- SC2: the gate's five lanes pass at each landing. The last ticket of each chain proves it, when a candidate that holds it passes the gate: 05, 10, 14, 17, 21, 25, 28, 30, 37, 42, 43, 44, 45, 46, 52 and 48.
+- SC1: every test that exists at local main `53dd4a4c` keeps its name and its assertions. Only the setups the spec allows change, and each ticket names them. Tickets 01 to 30, 32 to 42, 49 and 53 prove it; 43 to 46, 48, 50 to 52 and 54 name any test that pinned a drift.
+- SC2: the gate's five lanes pass at each landing. The last ticket of each chain proves it, when a candidate that holds it passes the gate: 05, 10, 14, 17, 21, 25, 28, 30, 37, 42, 43, 44, 45, 46, 52, 48 and 54.
 - SC3: the search of the production code of `apps/cli/src` for the seven named functions finds none. Ticket 42 proves it; 33 to 36 remove six of the seven.
 - SC4: `make docs-check` passes at each landing. Every ticket that changes code proves it.
 
 ## Binding constraints
 
-- No behaviour change in steps 2, 3 and 4. Step 5 changes behaviour only as R14 to R20 say.
-- A drift fix (R14 to R20) starts from the comparator's behaviour in that mode. R17 cites a fixture that already records it. Every other drift fix records it first, in its own ticket, before any code changes:
+- No behaviour change in steps 2, 3 and 4. Step 5 changes behaviour only as R14 to R20 and R23 say.
+- A drift fix (R14 to R20 and R23) starts from the comparator's behaviour in that mode. R17 cites a fixture that already records it. Every other drift fix records it first, in its own ticket, before any code changes:
   1. The reference build 2.1.337 runs outside the repository, as the root spec places it.
   2. The shell is driven with `tools/conpty-capture`, which runs the comparator and a Ryuzi binary with the same scenario file. Print mode is run directly.
   3. The Provider is `tools/mock-provider` on a loopback address with a dummy key, so no account and no live Provider are used.
   4. The record is a project-owned fixture under `tests/fixtures/`, in the root spec's proof forms, with raw captures kept outside the repository and redacted as [ADR 0011](../../../adr/0011-tools-clearances-records-and-raw-captures.md) says.
 - The root spec's rule that the reference binary is never run applies to its extraction method for surface lists. It does not forbid this measurement, which the root spec's M0 characterization did the same way.
-- When the evidence shows the comparator behaves as the Ryuzi client already does, the requirement is withdrawn with that reason and nothing changes. When no evidence can be recorded, the ticket stops before any code change, reports what blocked the measurement, and the requirement stays open.
+- When the evidence shows the comparator behaves as the Ryuzi client already does, the requirement is withdrawn with that reason and nothing changes, except for R23. R23 compares both clients. A client that already matches keeps its behaviour, and the temporary Session input still goes away after both clients follow the recording. When no evidence can be recorded, the ticket stops before any code change, reports what blocked the measurement, and the requirement stays open.
 - No wire protocol of Ryuzi's own. A later desktop, web or server client uses the comparator's `stream-json` control messages (ADR 0063, [ADR 0001](../../../adr/0001-parity-contract.md)).
 - No asynchronous runtime in the Session or Turn API. No public function of the Session or the Turn driver is `async`. The HTTP adapter's internal current-thread runtime in `crates/ryuzi-engine/src/adapters/output/http.rs` stays where it is.
 - Two crates only: `apps/cli` and `crates/ryuzi-engine`. No new crate.
@@ -121,17 +121,19 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 | 14 | 39 One owner thread per Session runs the shell's Turns | task | 38 | M | high | review |
 | 15 | 40 The Turn driver enforces the budget and the turn limit | task | 39 | M | high | review |
 | 16 | 41 The Turn driver applies the fallback Model and sends print mode's events | task | 40 | M | high | review |
-| 17 | 42 Print mode drives its Turns through the Turn driver | task | 41 | M | high | review |
-| 18 | 43 The shell starts the tool servers of installed plugins | story | 42 | S | medium | review |
-| 18 | 45 The shell counts the tokens of saved tool-server results | story | 42 | S | medium | review |
-| 19 | 44 Print mode offers the agents of installed plugins | story | 43 | S | medium | review |
-| 19 | 46 Print mode records the permission mode with each prompt | story | 45 | S | medium | review |
-| 20 | 50 The shell honours the system prompt options | story | 44, 46, 47 | S | medium | review |
-| 21 | 51 The shell ignores --betas and honours --fallback-model | story | 50 | S | medium | review |
-| 22 | 52 The shell reads the instruction files of added folders | story | 51 | S | medium | review |
-| 23 | 48 The shell offers the sign-in tools of tool servers that need a sign-in | story | 52 | M | medium | review |
+| 17 | 53 The Turn driver gains what print mode's Turns need | task | 41 | M | high | review |
+| 18 | 42 Print mode drives its Turns through the Turn driver | task | 53 | M | high | review |
+| 19 | 43 The shell starts the tool servers of installed plugins | story | 42 | S | medium | review |
+| 19 | 45 The shell counts the tokens of saved tool-server results | story | 42 | S | medium | review |
+| 20 | 44 Print mode offers the agents of installed plugins | story | 43 | S | medium | review |
+| 20 | 46 Print mode records the permission mode with each prompt | story | 45 | S | medium | review |
+| 21 | 50 The shell honours the system prompt options | story | 44, 46, 47 | S | medium | review |
+| 21 | 54 A failed sub-agent request ends as the comparator's does, in both clients | story | 46 | S | medium | review |
+| 22 | 51 The shell ignores --betas and honours --fallback-model | story | 50 | S | medium | review |
+| 23 | 52 The shell reads the instruction files of added folders | story | 51 | S | medium | review |
+| 24 | 48 The shell offers the sign-in tools of tool servers that need a sign-in | story | 52 | M | medium | review |
 
-23 waves; at most 9 tickets to build at the same time.
+24 waves; at most 9 tickets to build at the same time.
 
 ## Coverage
 
@@ -147,8 +149,8 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 | R8 | 29, 30 |
 | R9 | 33, 34, 35, 36, 49 |
 | R10 | 32, 33, 35, 37 |
-| R11 | 38, 39 |
-| R12 | 40, 41, 42 |
+| R11 | 38, 39, 42, 53 |
+| R12 | 40, 41, 42, 53 |
 | R13 | 39, 42 |
 | R14 | 43 |
 | R15 | 44 |
@@ -156,33 +158,34 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 | R17 | 46 |
 | R18 | 47, 50, 51, 52 |
 | R20 | 31 (spike), 48 |
-| R21 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52 |
-| R22 | 05, 10, 14, 17, 21, 25, 28, 30, 37, 42, 43, 44, 45, 46, 48, 52 |
-| SC1 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52 |
-| SC2 | 05, 10, 14, 17, 21, 25, 28, 30, 37, 42, 43, 44, 45, 46, 48, 52 |
+| R21 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54 |
+| R22 | 05, 10, 14, 17, 21, 25, 28, 30, 37, 42, 43, 44, 45, 46, 48, 52, 54 |
+| R23 | 54 |
+| SC1 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54 |
+| SC2 | 05, 10, 14, 17, 21, 25, 28, 30, 37, 42, 43, 44, 45, 46, 48, 52, 54 |
 | SC3 | 33, 34, 35, 36, 42 |
-| SC4 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52 |
+| SC4 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54 |
 
 ## Risks and gates
 
 - Landings (R22, D46 to D49). Tickets merge into the run's integration branch, and the run keeps building there. The gate checks a candidate commit of that branch in its own lane, and a landing fast-forwards main to a candidate the gate passed. A landing may carry several finished tickets and several file splits. It never carries a state in which a test the spec keeps unchanged is red.
   - Each file split is one chain, and its last ticket ends it: 01 to 05 (R1), 06 to 10 (R2), 11 to 14 (R3), 15 to 17 (R4), 18 to 21 (R5), 22 to 25 (R6), 26 to 28 (R7), 29 and 30 (R8). A file split lands whole, alone or with other finished splits.
   - Step 3 is the chain 32 to 37 with 49, ended by 37. Each of its tickets keeps every test green, so a candidate may hold part of the step, and the step may land in more than one landing.
-  - Step 4 is the chain 38 to 42, ended by 42, and may land in more than one landing for the same reason.
-  - Each drift fix is one chain that lands whole: 43 (R14), 44 (R15), 45 (R16), 46 (R17), 47 with 50 to 52, ended by 52 (R18), and 48 (R20).
+  - Step 4 is the chain 38 to 42 with 53, ended by 42, and may land in more than one landing for the same reason.
+  - Each drift fix is one chain that lands whole: 43 (R14), 44 (R15), 45 (R16), 46 (R17), 47 with 50 to 52, ended by 52 (R18), 48 (R20), and 54 (R23).
   - The ticket that ends a chain does not wait for the gate. Its landing follows the gate queue, and the next tickets keep building on the integration branch.
 - The steps follow the spec's Rollout (D4, R22). So 32 waits for the last ticket of every split, step 4 waits for step 3 through 37, and every drift fix waits for 42. The measurements 31 and 47 change no code and can run from the first wave; each lands on main with its drift fix.
-- High risk, reviewed by a person: 32 to 42 and 49. A wrong assembly or Turn driver breaks print mode and the shell at once.
-- Medium risk: the splits of the engine files that both clients use (01 to 05, 11 to 17, 22 to 25), and the drift fixes 43 to 46, 48 and 50 to 52. Tickets 15 to 17 also run the Anthropic adapter's offline loopback tests and `cargo test` on it before and after, as `AGENTS.md` requires.
+- High risk, reviewed by a person: 32 to 42, 49 and 53. A wrong assembly or Turn driver breaks print mode and the shell at once.
+- Medium risk: the splits of the engine files that both clients use (01 to 05, 11 to 17, 22 to 25), and the drift fixes 43 to 46, 48, 50 to 52 and 54. Tickets 15 to 17 also run the Anthropic adapter's offline loopback tests and `cargo test` on it before and after, as `AGENTS.md` requires.
 - Spike 31 (Q1) was decided on 2026-12-18 by the orchestrator, under the owner's delegation of 2026-12-17, from its fixture (spec D50). 48 is restated against that fixture: the shell offers the two sign-in tools.
-- The drift tickets 43, 44 and 45, the measurement 47 and the spike 31 run the reference build 2.1.337 from its place outside the repository. A worktree reaches it by its path, and nothing of it is copied into the repository.
+- The drift tickets 43, 44, 45 and 54, the measurement 47 and the spike 31 run the reference build 2.1.337 from its place outside the repository. A worktree reaches it by its path, and nothing of it is copied into the repository.
 - Stop rules that end a ticket before any code change: 49 stops if the shell's Transfer dialog cannot run before the assembly builds the Chat; 35 stops if `shell_permissions` or `shell_policy` cannot stay without a change to the setup of their test callers; each drift ticket stops for a case the comparator does not show or that could not be measured. Each such stop is a question for the spec's owner.
 - Shared files are serialised by edges:
   - The tickets of one split change the same file in turn.
   - 32 and 37 change the split modules of `tools.rs`; 32 also moves the entrypoint type out of the journal adapter, after the journal split ends with 25.
-  - 33 and 34 change `apps/cli/src/main.rs` and `apps/cli/src/adapters/input/print.rs`, and 40 to 42 change `print.rs` again.
+  - 33 and 34 change `apps/cli/src/main.rs` and `apps/cli/src/adapters/input/print.rs`, and 40 to 42 change `print.rs` again. The driver work runs in the chain 38, 39, 40, 41, 53 and 42.
   - 35, 49, 36, 38 and 39 change the shell's modules from the splits of `tui.rs` and `conversation.rs`, and 35 and 49 the shell arm of `apps/cli/src/main.rs`.
-  - The drift fixes change the assembly's launch inputs (43, 44, 50, 51, 52, 48) or the driver's Session inputs (45, 46). So 43 and 44 run in turn, 45 and 46 run in turn, 50 waits for both pairs, and 50 to 52 run in turn because they change `apps/cli/src/adapters/input/cli.rs` and the assembly's module.
+  - The drift fixes change the assembly's launch inputs (43, 44, 50, 51, 52, 48) or the driver's Session inputs (45, 46, 54). So 43 and 44 run in turn, 45, 46 and 54 run in turn, 50 waits for 44 and 46, and 50 to 52 run in turn because they change `apps/cli/src/adapters/input/cli.rs` and the assembly's module.
   - 48 waits for 52 only because it changes the Session step and the assembly's module after the R18 stories; it needs no code of 52.
 - R21 applies inside every ticket: the documents that cite a moved or split file change in the same ticket. A path-only change to an approved spec or ticket set of another family is approved again in the same change.
 - Waves 1 to 4 hold up to 8 split tickets at once. They are independent files; how many run at once is the orchestrator's cap.
@@ -191,12 +194,12 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 - Agent's call: 33 puts the assembly's reach into settings, hooks, agent files and tool servers behind ports declared in `crates/ryuzi-engine/src/application/`. The spec places the Session API there, and ADR 0074 lets dependencies point only inward.
 - Agent's call: 32 moves the journal's `Entrypoint` into `crates/ryuzi-engine/src/domain/`, so that `Actions` can read it without an adapter import (ADR 0074). The journal keeps the names `cli` and `sdk-cli`.
 - Agent's call: the assembly returns its notices as values, and each client words them in `apps/cli` (33), so no terminal wording enters the engine and print mode's notice test and its ledger proof stay where they are.
-- Agent's call: the two inputs that the driver follows (counting saved tool-server results, the prompt's mode record) are launch inputs stored on the Session, set by print mode at 34 and by the shell at 35, read by the driver from 41, as the spec lists them among the launch inputs.
+- Agent's call: the two inputs that the driver follows from 41 (counting saved tool-server results, the prompt's mode record) are launch inputs stored on the Session, set by print mode at 34 and by the shell at 35, read by the driver from 41, as the spec lists them among the launch inputs.
 - Agent's call: the shell's saved-mode and bypass rules move into one engine function, which the assembly calls at launch; the `/resume` picker reaches it through one Session call, because the picker changes the Session's shared Actions (35).
 - Agent's call: the SessionStart hooks run through one Session call, produced in 38 with the shell's Turn, and print mode calls it in 42.
 - Agent's call: the shell's assembly is cut in two, 35 (policy, tools, hooks, agents and the picker) and 49 (Chat, Provider access and recorder), as print mode's is cut in 33 and 34. 49 has the next free number and comes before 36.
 - Agent's call: R18 is cut into the measurement 47 and three stories, 50 (system prompt options), 51 (`--betas` and `--fallback-model`) and 52 (instruction files of added folders), each with its own criteria and its own stop rule. They land together as the one change of R18. After 47, 50 follows ADR 0081 for the identity block and 51 leaves `--betas` ignored in the shell (spec D51).
-- Agent's call: 42 stays one ticket. Moving print mode onto the handle and deleting its own loop cannot land apart, because the unused loop would fail `cargo clippy -- -D warnings`; 42 stops before review if the added code alone is more than one sitting.
+- D56 splits 42. Ticket 53 adds the driver interfaces, with a unit test at the handle for each. Ticket 42 moves print mode onto the handle and deletes its own loop in the same change, because the unused loop would fail `cargo clippy -- -D warnings`. Ticket 54 measures the failed sub-agent request drift and removes D55's input after both clients follow the comparator.
 - Agent's call: the drift fixes are stories and the structural tickets are tasks. No walking skeleton applies to a refactor that keeps behaviour.
 
 ## Out of scope

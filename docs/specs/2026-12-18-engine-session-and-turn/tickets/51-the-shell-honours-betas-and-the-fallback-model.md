@@ -5,7 +5,7 @@ title: "The shell ignores --betas and honours --fallback-model"
 status: ready-for-agent
 blocked_by: [50]
 covers: [R18, SC1, SC4, R21]
-areas: [engine/session-assembly, engine/turn-driver, shell/launch, cli/arguments]
+areas: [engine/session-assembly, engine/turn-driver/fallback, shell/launch, cli/arguments]
 size: S
 risk: medium
 human_gate: review
@@ -56,7 +56,7 @@ Shell tests replaying 47's fixtures where a fixture exists, tests against a reco
 
 ## Scope
 
-Owns: engine/session-assembly, engine/turn-driver, shell/launch, cli/arguments.
+Owns: engine/session-assembly, engine/turn-driver/fallback, shell/launch, cli/arguments.
 Touches shared: `apps/cli/src/adapters/input/cli.rs`.
 Out of scope: a beta header for `--betas` in the shell; the system prompt options (50); the instruction files of `--add-dir` folders (52); a notice row or a journal record for the switch; `--max-budget-usd` and `--max-turns` (D19).
 

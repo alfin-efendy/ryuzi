@@ -30,7 +30,7 @@ The first part of the fifth drift of the spec's table: print mode honours these 
 Consumes (exists at this ticket's base):
 - The R18 fixtures under `tests/fixtures/context/` (from 47)
 - The assembly offers the agents of installed plugins for both clients; the launch input for plugin agents no longer exists (from 44)
-- The driver records the Session's permission mode with every prompt, for both clients; the driver has no Session input left that differs between the clients (from 46)
+- The driver records the Session's permission mode with every prompt, for both clients. The prompt-mode input no longer exists (from 46)
 - The system prompt options among the assembly's launch inputs, which print mode passes today (from 33).
 Produces (exact, because 51 builds on it):
 - The interactive invocation carries the four system prompt options from parsing, as `PrintOptions` does, and the shell passes them to the assembly as print mode does.

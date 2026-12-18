@@ -5,7 +5,7 @@ title: "The shell offers the sign-in tools of tool servers that need a sign-in"
 status: ready-for-agent
 blocked_by: [52]
 covers: [R20, SC1, SC2, SC4, R21, R22]
-areas: [engine/session-assembly, engine/chat-context, shell/turn]
+areas: [engine/session-assembly, engine/chat-context, shell/turn/tool-server-discovery]
 size: M
 risk: medium
 human_gate: review
@@ -23,7 +23,7 @@ In the shell, a tool server that needs a sign-in offers two sign-in tools, `mcp_
 
 ## Why
 
-The last drift of the spec's table: the shell takes its snapshot of these servers before they start, so the Model is never told. Spec: engine-session-and-turn R20, SC1, SC2, SC4, R21, R22; D35, D50.
+The tool-server sign-in drift of the spec's table: the shell takes its snapshot of these servers before they start, so the Model is never told. Spec: engine-session-and-turn R20, SC1, SC2, SC4, R21, R22; D35, D50.
 
 ## Interfaces
 
@@ -56,7 +56,7 @@ A shell test against a recording Provider, replaying the fixture's `fast-start`,
 
 ## Scope
 
-Owns: engine/session-assembly, engine/chat-context, shell/turn.
+Owns: engine/session-assembly, engine/chat-context, shell/turn/tool-server-discovery.
 Touches shared: `crates/ryuzi-engine/src/application/chat.rs` (the snapshot that `Chat::offer` takes); the Session step of 36 and the assembly's module, which the drift stories 43, 44 and 50 to 52 change before it. That shared module is the reason for the edge to 52, the last of them; 48 needs no code of 52.
 Out of scope: print mode's text; a sign-in step inside a Turn (D24); the `/mcp` panel's sign-in.
 

@@ -4,8 +4,8 @@ spec_id: engine-session-and-turn
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: D53, an interrupted Turn finishes off the owner thread, after the chain 38-42 needs-decision report)"
-approved_digest: "sha256:8c8496ecd989d5174843fed004276d6a484d77edbde16f85307d7c93c286b0bb"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: D54-D56, ticket 42 split with 53, drift ticket 54, after the chain 39-42 needs-decision report)"
+approved_digest: "sha256:3f4f8ece4815ac384bb14eb9e8c30e43159be09bc0c11c980fd4c7db9c27d07d"
 language: id
 published: []
 tickets: "docs/specs/2026-12-18-engine-session-and-turn/tickets/"
@@ -30,7 +30,7 @@ Who it serves:
 
 Success:
 
-- **SC1** At each landing, every test that exists at local main `53dd4a4c` passes with its name and its assertions unchanged. In step 2 only `use` lines and module paths change. In steps 3 and 4 a test may also change its setup where it builds a piece those steps replace. Those pieces are an `Actions` made with `.interactive()`, an `Arc<Mutex<Actions>>` handed to `Conversation::with_actions`, and a reach into the Turn thread such as `Conversation::hold_steps`. The setup then builds the same piece through the engine's Session API or the client capabilities. The ticket names every test whose setup it changes. A drift fix (R14 to R20) may also change the expectation of a test that pinned the drift. Its ticket then names that test and the comparator evidence.
+- **SC1** At each landing, every test that exists at local main `53dd4a4c` passes with its name and its assertions unchanged. In step 2 only `use` lines and module paths change. In steps 3 and 4 a test may also change its setup where it builds a piece those steps replace. Those pieces are an `Actions` made with `.interactive()`, an `Arc<Mutex<Actions>>` handed to `Conversation::with_actions`, and a reach into the Turn thread such as `Conversation::hold_steps`. The setup then builds the same piece through the engine's Session API or the client capabilities. The ticket names every test whose setup it changes. A drift fix (R14 to R20 and R23) may also change the expectation of a test that pinned the drift. Its ticket then names that test and the comparator evidence.
 - **SC2** At each landing, the gate's five lanes pass (fmt, clippy, unit, integration, terminal; the commands are under Constraints).
 - **SC3** After step 4, print mode and the shell reach Session assembly and the Turn driver through one engine API. A search of the production code of `apps/cli/src` finds no call to `run_with_hooks`, `Actions::new`, `Policy::new`, `Places::of_launch`, `enable_agents`, `mcp::Client::start` or `mcp::Startup::begin`. Production code here leaves out files named `tests.rs`, folders named `tests`, and `#[cfg(test)]` items.
 - **SC4** At each landing, `make docs-check` passes.
@@ -66,11 +66,11 @@ Step 3: bring Session assembly into the engine.
 
 Step 4: move the Turn driver into the engine.
 
-- **R11** The shell's Turn thread moves into the engine. Each Session has one owner thread. The engine starts every Turn of that Session on it. A Turn the client interrupts finishes on a thread of its own, so the next Turn starts at once, as the shell's does today (D53). Within a Turn the driver runs the UserPromptSubmit hooks and records the prompt. It then sends the request, runs the tool rounds, asks permission, runs the tool hooks and the Stop hooks, and ends the Turn. Calls block. The events go to the client on one channel. Each question carries its own reply channel for the client's answer, as the shell's questions do today. The steps before and after a Turn are placed as under Design, "Turn driver" says.
+- **R11** The shell's Turn thread moves into the engine. Each Session has one owner thread. The engine starts every Turn of that Session on it. A Turn the client interrupts finishes on a thread of its own, so the next Turn starts at once, as the shell's does today (D53). Within a Turn the driver runs the shell's UserPromptSubmit hooks and records either client's prompt. Print mode runs its UserPromptSubmit hooks through a Session call before the Turn (D54). The driver then sends the request, runs the tool rounds, asks permission, runs the tool hooks and the Stop hooks, and ends the Turn. Calls block. The events go to the client on one channel. Each question carries its own reply channel for the client's answer, as the shell's questions do today. The steps before and after a Turn are placed as under Design, "Turn driver" says.
 - **R12** Print mode drives its Turns through the same Turn driver. The Stop-hook loop, the routing of sub-agent and WebFetch requests, the budget, the turn limit and the fallback Model each exist once, in the engine.
 - **R13** Interrupting a Turn keeps working in both clients. The shell's stop (`stop_turn`) and print mode's console interrupt both reach the engine's interrupt handle. The handle closes the tool results, signals the request and cancels tool work, as `stop_turn` does today. It returns what `stop_turn` returns today, as under Design, "Turn driver" says. `apps/cli/tests/print_interrupt.rs` and `apps/cli/tests/terminal_turn_keys.rs` pass unchanged.
 
-Step 5: remove each drift that the scouting of local main found, one change per drift. Each fix gives a client the behaviour the comparator has in that mode. The ticket records the comparator evidence before the change (see Constraints).
+Step 5: remove each drift that the scouting of local main and the Turn driver work found, one change per drift. Each fix gives a client the behaviour the comparator has in that mode. The ticket records the comparator evidence before the change (see Constraints).
 
 - **R14** The shell starts the tool servers that installed plugins declare, as print mode does.
 - **R15** Print mode offers the agents that installed plugins declare, as the shell does.
@@ -89,6 +89,8 @@ Step 5: remove each drift that the scouting of local main found, one change per 
   - The system blocks and the tools array stay the same in every main request of a Session.
   - `authenticate` starts the server's sign-in and answers with the address to open. `complete_authentication` takes the callback address and finishes the sign-in, after which the server's own tools become available.
   - The tool names and input schemas are protocol and are kept ([ADR 0037](../../adr/0037-keep-protocol-keys-and-substitute-product-values.md)). Their descriptions, the texts they return and the announcing texts are prose sent to the Model and are Ryuzi's own wording ([ADR 0079](../../adr/0079-word-the-prose-sent-to-the-provider-for-each-provider.md)). The fixture records their meaning and order, not text to copy.
+
+- **R23** A failed sub-agent request other than an interrupt ends as the comparator's does in each client (D55). Record the comparator, the shell and print mode before changing behaviour. Make both clients follow the recorded outcomes, then remove the Session input that preserves their different outcomes in step 4.
 
 Across all steps:
 
@@ -120,7 +122,7 @@ The flag `Actions::interactive()` is set only by the shell. In the engine it dec
 
 The two clients also start tool servers differently. Print mode calls the blocking `mcp::Client::start` in `apps/cli/src/main.rs` before its prompt, and writes the withheld-server notices to its error output. The shell asks its project-server trust question first. It then calls `mcp::Startup::begin` after the screen is open and polls the result in `Conversation::poll`. On the UI thread it hands the started client to the shared Actions (`set_mcp`, `restore_tools`) and draws the notices as transcript rows.
 
-The behaviour differences found at local main `53dd4a4c`:
+The behaviour differences found at local main `53dd4a4c` and during the Turn driver work:
 
 | Drift | Print mode | Shell | Handled by |
 |---|---|---|---|
@@ -131,6 +133,7 @@ The behaviour differences found at local main `53dd4a4c`:
 | Launch options for system prompt, betas, fallback, and the instruction files of `--add-dir` folders | honoured | defaults; `--add-dir` folders reach the permission Places and the environment message only | R18: the shell honours the system prompt options (identity block per ADR 0081), the fallback and the instruction files, and ignores `--betas` as the comparator's shell does (`--max-budget-usd` and `--max-turns` stay print-only, D19) |
 | PostToolUse hook progress | built | not built | R19, withdrawn: carried as an event in step 4 |
 | Tool servers that need a sign-in | told to the Model after the servers start | snapshot taken before the servers start, never told | R20: the shell offers the two sign-in tools as deferred tools, as the comparator's shell does |
+| Failed sub-agent request other than an interrupt (found during step 4) | fails the Agent call, and the Turn goes on | fails the Turn | R23, kept as a Session input until measured and fixed (D55) |
 | Reopening a Session on another Provider | refused | Transfer dialog | Out of scope |
 | Discarding saved outputs on exit (`Local::new(.., true)` against `false`) | can discard | cannot | Out of scope |
 | Tool-server start | blocking, before the prompt | in the background, after the trust question | kept: an assembly input (D34) |
@@ -142,20 +145,20 @@ The table is not exhaustive for the assembly. The two assemblies also differ in 
 - the entrypoint handed to the tool servers;
 - where notices go.
 
-Step 3 keeps each as an assembly input or a value derived from the entrypoint (D9, D43).
+Step 3 keeps each as an assembly input or a value derived from the entrypoint (D9, D43). Step 4 adds the Session input for failed sub-agent requests (D55).
 
 ADR 0063 names two drifts that the code no longer has. The shell's `run_turn` passes PreToolUse hooks to `run_with_hooks` and runs Stop hooks. The shell also sends a sub-agent's isolated request. This spec relies on the drifts measured above, not on the ADR's list.
 
 ## Constraints
 
-- No behaviour change in steps 2, 3 and 4. Step 5 changes behaviour only as R14 to R20 say.
-- A drift fix (R14 to R20) starts from the comparator's behaviour in that mode. R17 cites a fixture that already records it. Every other drift fix records it first, in its own ticket, before any code changes:
+- No behaviour change in steps 2, 3 and 4. Step 5 changes behaviour only as R14 to R20 and R23 say.
+- A drift fix (R14 to R20 and R23) starts from the comparator's behaviour in that mode. R17 cites a fixture that already records it. Every other drift fix records it first, in its own ticket, before any code changes:
   1. The reference build 2.1.337 runs outside the repository, as the root spec places it.
   2. The shell is driven with `tools/conpty-capture`, which runs the comparator and a Ryuzi binary with the same scenario file. Print mode is run directly.
   3. The Provider is `tools/mock-provider` on a loopback address with a dummy key, so no account and no live Provider are used.
   4. The record is a project-owned fixture under `tests/fixtures/`, in the root spec's proof forms, with raw captures kept outside the repository and redacted as [ADR 0011](../../adr/0011-tools-clearances-records-and-raw-captures.md) says.
 - The root spec's rule that the reference binary is never run applies to its extraction method for surface lists. It does not forbid this measurement, which the root spec's M0 characterization did the same way.
-- When the evidence shows the comparator behaves as the Ryuzi client already does, the requirement is withdrawn with that reason and nothing changes. When no evidence can be recorded, the ticket stops before any code change, reports what blocked the measurement, and the requirement stays open.
+- When the evidence shows the comparator behaves as the Ryuzi client already does, the requirement is withdrawn with that reason and nothing changes, except for R23. R23 compares both clients. A client that already matches keeps its behaviour, and the temporary Session input still goes away after both clients follow the recording. When no evidence can be recorded, the ticket stops before any code change, reports what blocked the measurement, and the requirement stays open.
 - No wire protocol of Ryuzi's own. A later desktop, web or server client uses the comparator's `stream-json` control messages (ADR 0063, [ADR 0001](../../adr/0001-parity-contract.md)).
 - No asynchronous runtime in the Session or Turn API. No public function of the Session or the Turn driver is `async`. The HTTP adapter's internal current-thread runtime in `crates/ryuzi-engine/src/adapters/output/http.rs` stays where it is.
 - Two crates only: `apps/cli` and `crates/ryuzi-engine`. No new crate.
@@ -230,7 +233,8 @@ The engine gains one Session API in `crates/ryuzi-engine/src/application/`. Name
   - Provider access: the credential store and the chosen Model or Combo;
   - the journal the client has already opened, or none;
   - the system prompt options;
-  - the inputs that differ between the two clients today: plugin tool servers, plugin agents, saved-output discard, MCP result counting and the prompt's mode record. They keep step 3 free of behaviour change, and step 5 removes them where R14 to R17 say.
+  - the inputs that differ between the two clients today: plugin tool servers, plugin agents, saved-output discard, MCP result counting and the prompt's mode record. They keep step 3 free of behaviour change. Step 5 removes them where R14 to R17 say.
+  - from step 4, how a failed sub-agent request ends: as the sub-agent's failure in print mode, or as the Turn's error in the shell (D55). R23 removes this input after the comparator's behaviour is recorded in both modes.
 
   The client keeps what comes before the assembly. Print mode opens the journal in `print::Launch::new` for `-c` and `--resume`, and the shell opens it through `session::try_open_in` with `Opener::Shell`. A reopen on another Provider is settled there: print mode refuses it and the shell asks through the Transfer dialog. The shell also asks its trust and project-server questions before the assembly. The checks that print mode runs before it builds anything (the system prompt files, `--mcp-config`) stay first in print mode. An error of the assembly itself comes back as a message and an exit code, which the client reports as it does today.
 
@@ -238,10 +242,10 @@ The engine gains one Session API in `crates/ryuzi-engine/src/application/`. Name
 - **What the client and the owner thread share.** The opened Session keeps the sharing the shell has today, so step 4 changes no locking behaviour:
   - The Actions stay behind one lock, shared between the client's thread and the owner thread. The owner thread holds it for a whole Turn, as the shell's Turn thread does. Through the Session the client reaches the same locked Actions for every call the shell makes outside a Turn, among them `set_mcp`, `restore_tools`, `set_shell_mode`, `set_task_tools`, `judgement`, `places`, `servers`, `plan_for_replay` and `notification_batch`. Where the shell uses `try_lock` today, it still does.
   - `Chat` stays on the client's thread, owned by the Session handle. The Model picker, effort, catalogs, `login_all` and `/connect` use it there. Submitting a prompt pins the destination there and hands the owner thread the `Outgoing` of that Turn.
-  - The journal recorder stays behind its own lock. Whichever thread records takes the lock for that one record, as today. During a Turn that is the owner thread.
+  - The client and driver share the journal as a `Recorder` behind its own lock. Whichever thread records takes the lock for that one record, as today. During a Turn that is the owner thread.
 - **Turn driver.** Opening a Session starts its owner thread and gives the client a handle. Through the handle the client submits a prompt, reads events from one channel, answers each question on the reply channel it carries, and interrupts the running Turn.
-  - Before a Turn, on the client's thread: submitting pins the destination with `Chat`. A denial comes back at once, so the shell can open its Transfer dialog. The SessionStart hooks run where each client runs them today, through a Session call.
-  - Within a Turn, on the owner thread: the UserPromptSubmit hooks, the prompt record, the requests, the tool rounds, the tool hooks, the Stop hooks and the end. A prompt that a hook blocks or that cannot be recorded ends the Turn with an event, as the shell's `PromptFailure` does today.
+  - Before a Turn, on the client's thread: submitting pins the destination with `Chat`. A denial comes back at once, so the shell can open its Transfer dialog. The SessionStart hooks run where each client runs them today, through a Session call. Print mode runs UserPromptSubmit through another Session call, before automatic compaction and the dispatch check (D54). Its hook records and block result stay as today. The Session can charge a request made by the client itself, such as that compaction. Print mode then submits a Turn with a flag saying its prompt hooks already ran.
+  - Within a Turn, on the owner thread: the UserPromptSubmit hooks for a prompt whose hooks have yet to run, the prompt record, the requests, the tool rounds, the tool hooks, the Stop hooks and the end. The driver skips UserPromptSubmit when the Turn's flag says the hooks already ran. A prompt that a shell hook blocks or that cannot be recorded ends the Turn with an event, as the shell's `PromptFailure` does today.
   - After a Turn: the client decides when the end of a background command becomes a notification Turn, print mode after each Turn (`notification_turns`) and the shell when idle (`notify`). It submits that Turn through the handle. The driver runs it with tool hooks and without UserPromptSubmit or Stop hooks, as the shell does today.
 - **Events.** The events are the union of the shell's `Event` and what print mode needs. From the shell:
   - text and stream deltas, which also carry retries;
@@ -254,7 +258,7 @@ The engine gains one Session API in `crates/ryuzi-engine/src/application/`. Name
   - an unrecorded prompt;
   - the end of a Turn, with its result, its `Outgoing` and whether the request failed.
 
-  For print mode, also the fallback notice, the Stop-hook block, and the hook events print mode writes in `stream-json`. These include the PostToolUse and PostToolUseFailure progress. Usage per round and the stop reason come with the Turn's result, as today.
+  For print mode, also the fallback notice, the Stop-hook block, the background task ends and starts, and the hook events print mode writes in `stream-json`. These include the PostToolUse and PostToolUseFailure progress. Usage per round, the stop reason and the final Model after a Combo or a fallback come with the Turn's result. A debug request hook in the Environment reports each dispatch before the request, so print mode can write its `[API REQUEST] dispatching to` line (D56).
 
   Print mode reads the events on its main thread and turns them into its output formats and records. The shell reads them in its poll and draws them.
 - **Interrupt.** The handle's interrupt does what `stop_turn` does today: it closes the tool results, takes the Turn's saved messages and worker log, signals the request and cancels tool work. If the prompt's record is not yet confirmed, it reports that the Turn is still stopping, and the client asks again on its next poll. If recording failed, it reports the failure. Otherwise it returns the saved messages, which the client records as the interruption.
@@ -281,6 +285,7 @@ A later client declares the entrypoint of the comparator mode it reproduces. A d
 - An interrupt while a request streams signals the request, as print mode's console interrupt does today.
 - An interrupted Turn finishes its remaining work on a thread of its own, with its late writes fenced as today. The next prompt starts at once on the owner thread and does not wait for the interrupted Turn to end (D53).
 - A client that drops its handle ends the owner thread after the running Turn stops. No Turn runs without a client.
+- A failed sub-agent request other than an interrupt fails the Agent call in print mode, and the Turn goes on. In the shell it ends the Turn with the error. The driver follows the Session input until R23 removes it (D55).
 - A second prompt submitted during a Turn is queued and taken by the Turn as the shell does today. Print mode keeps its own prompt order.
 - A failed journal opening (a missing journal for `--resume`, an unknown Session ID) stays the client's error path, with the same message and exit code as today.
 - A failed Session assembly (an unreadable settings file, a tool server configuration the engine rejects) returns a message and an exit code. Each client reports them as it does today.
@@ -289,9 +294,9 @@ A later client declares the entrypoint of the comparator mode it reproduces. A d
 
 ## Testing decisions
 
-- Steps 2, 3 and 4: the proof is the existing suites with their names and assertions unchanged (SC1). In steps 3 and 4 a test's setup may change where it builds a replaced piece, and the ticket lists each such test. No new test is required. A ticket may add a test that pins behaviour before it moves code, at the engine's Session API.
+- Steps 2, 3 and 4: the proof is the existing suites with their names and assertions unchanged (SC1). In steps 3 and 4 a test's setup may change where it builds a replaced piece, and the ticket lists each such test. No new test is required unless the ticket calls for one. A ticket may add a test that pins behaviour before it moves code, at the engine's Session API. Ticket 53 adds a unit test at the handle for each of the driver interfaces it produces (D56).
 - SC3 is checked by a search of the production code of `apps/cli/src` for the functions it names, leaving out test files, test folders and `#[cfg(test)]` items.
-- Step 5: each drift fix adds one test at the highest seam that shows the behaviour. That is an integration test in `apps/cli/tests/` for print mode and a shell test (in-crate or pseudo-console) for the shell, replaying the comparator fixture recorded first. R17's test checks the prompt record of a print run against the key order of `tests/fixtures/sessions/print-torn-record-variants.json`. R20's test replays `tests/fixtures/protocols/mcp-http-auth-discovery-120x40.json`.
+- Step 5: each drift fix adds one test at the highest seam that shows the behaviour. That is an integration test in `apps/cli/tests/` for print mode and a shell test (in-crate or pseudo-console) for the shell, replaying the comparator fixture recorded first. R17's test checks the prompt record of a print run against the key order of `tests/fixtures/sessions/print-torn-record-variants.json`. R20's test replays `tests/fixtures/protocols/mcp-http-auth-discovery-120x40.json`. R23 records both modes and adds a test in each client.
 - Not tested: the cost of one thread per Session with many Sessions open (ADR 0063 leaves it to a later server).
 
 ## Rollout
@@ -302,7 +307,7 @@ The steps land in this order, with the gate green (R22). Each can be backed out 
 2. Split the largest files (R1 to R8). The eight splits are independent and land in any order, one or several to a landing.
 3. Bring Session assembly into the engine (R9, R10). This step may land in more than one landing, because each of its tickets keeps every test green (expand, migrate, contract).
 4. Move the Turn driver into the engine (R11 to R13). This step may land in more than one landing, for the same reason.
-5. Remove the drift (R14 to R18 and R20), one change per drift, in any order.
+5. Remove the drift (R14 to R18, R20 and R23), one change per drift. The fixes that change the driver's Session inputs run in turn: 45, 46 and 54.
 
 R21 applies to every change. No feature flag is used: the steps change no behaviour, and the drift fixes are small enough to revert alone.
 
@@ -318,7 +323,7 @@ R21 applies to every change. No feature flag is used: the steps change no behavi
 | D6 | Split the eight largest production files; leave the test-only files (`tests.rs` files) whole | eight production files; all large files; only files the later steps touch | eight production files | agent's call |
 | D7 | The seams of each file are those in the table "Split seams" | those seams; builder's choice | those seams | agent's call |
 | D8 | Inline tests move with the code they test, names unchanged, ledger rows moved in the same change | move with code; stay in the old file | move with code | agent's call |
-| D9 | Step 3 keeps today's client differences as explicit assembly inputs, and step 5 removes them | explicit inputs; unify while moving | explicit inputs | agent's call |
+| D9 | Step 3 keeps today's client differences as explicit assembly inputs, and step 5 removes them. D55 adds a Session input in step 4 | explicit inputs; unify while moving | explicit inputs | agent's call |
 | D10 | The uses of `interactive` that are not about an answer follow the Session's entrypoint | entrypoint; a fifth capability; the permission capability | entrypoint | agent's call |
 | D11 | Both clients use the channel API; print mode reads events on its main thread | channels for both; a blocking call for print | channels for both | agent's call |
 | D12 | The Stop-hook loop, sub-agent and WebFetch routing, budget, turn limit, fallback and pricing move with the driver; output formats and `Records` stay in `apps/cli` | move with driver; stay in print mode | move with driver | agent's call |
@@ -347,7 +352,7 @@ R21 applies to every change. No feature flag is used: the steps change no behavi
 | D35 | The Model learns of servers that need a sign-in from the first request after the startup completes; the first prompt does not wait (R20) | first request after startup; wait for startup | first request after startup | agent's call |
 | D36 | A drift measurement runs the reference build under `tools/conpty-capture` with `tools/mock-provider` and records a fixture; with no evidence, the ticket stops and the requirement stays open | this procedure; live Provider runs | this procedure | agent's call |
 | D37 | The events are the union of the shell's `Event` and print mode's needs; the interrupt returns what `stop_turn` returns | union; a new event set | union | agent's call |
-| D38 | Destination pinning stays at submit on the client's thread; UserPromptSubmit hooks and the prompt record move into the driver; SessionStart stays where each client runs it; the client decides when a notification Turn runs | as listed; everything into the driver | as listed | agent's call |
+| D38 | Destination pinning stays at submit on the client's thread; the shell's UserPromptSubmit hooks and both clients' prompt records move into the driver (amended for print mode by D54); SessionStart stays where each client runs it; the client decides when a notification Turn runs | as listed; everything into the driver | as listed | agent's call |
 | D39 | Every use of `interactive` that is not about an answer follows the entrypoint; a later client declares the entrypoint of the comparator mode it reproduces; no ADR amendment | entrypoint; amend ADR 0063 | entrypoint | agent's call |
 | D40 | `mod sign_in` and the Windows mode's tests become test module files of their own; `run_turn` and `hold_steps` go with the code they drive | as listed; leave them in the old file | as listed | agent's call |
 | D41 | Existing submodules stay, a seam an existing submodule holds joins it, and overlapping research ranges count as one seam | reuse; a second file per seam | reuse | agent's call |
@@ -363,6 +368,9 @@ R21 applies to every change. No feature flag is used: the steps change no behavi
 | D51 | The shell honours the system prompt options and `--fallback-model` and ignores `--betas`, as the comparator's shell does; the identity block switches on an append option in print mode only (ADR 0081, amending ADR 0044); this replaces D18's `--betas` part (R18) | follow the shell's recording; keep D18 as written | follow the shell's recording | the orchestrator, under the owner's delegation, 2026-12-18, from the fixtures of ticket 47 |
 | D52 | The shell's Chat is built by an engine step before the launch dialogs, because the launch picker of a bare `--resume` needs a signed-in Chat before the journal it picks exists; the client applies approved keys, runs `login_all` and the picker on it, as today; the assembly then takes that Chat and makes the selection `launched` makes today, after the keys and the sign-in; the client binds the journal recorder after the Transfer dialog, as `open_launch` does today (R9, ticket 49) | an engine Chat step before the dialogs; the assembly applies keys and signs in; the shell keeps building its Chat | an engine Chat step before the dialogs | the orchestrator, under the owner's delegation, 2026-12-19, from the needs-decision report of the chain 35-37 implementer |
 | D53 | The owner thread starts every Turn of its Session; a Turn the client interrupts (replaced, withdrawn, Esc during a retry wait) finishes on a thread of its own, so the next Turn starts at once, because the shell today records and sends the next prompt while the old Turn ends, and 13 of the shell's tests pin that; ADR 0063's owner thread per Session holds | one strict thread, the next Turn waits; an interrupted Turn finishes off the owner thread; the prompt recorded on the client's thread | an interrupted Turn finishes off the owner thread | the orchestrator, under the owner's delegation, 2026-12-19, from the needs-decision report of the chain 38-42 implementer (ticket 39) |
+| D54 | Print mode runs UserPromptSubmit through a Session call on its own thread before automatic compaction and the dispatch check, then submits a Turn with a flag saying the hooks already ran. The driver skips them for that Turn. The shell keeps D38's placement. Print mode keeps its order and records (D5) | Session call and Turn flag; adopt D38's order for print mode; move compaction and dispatch check into the driver | Session call and Turn flag | the orchestrator, under the owner's delegation, 2026-12-19, from the needs-decision report of the chain 39-42 implementer |
+| D55 | The Session input beside D9's two driver inputs decides how a failed sub-agent request other than an interrupt ends. Print mode fails the sub-agent and continues the Turn. The shell fails the Turn. Ticket 54 records the comparator in both modes, makes both clients follow it and removes the input (R23) | explicit input until drift fix; map as print mode does for both; pass the error through for both | explicit input until drift fix | the orchestrator, under the owner's delegation, 2026-12-19, from the needs-decision report of the chain 39-42 implementer |
+| D56 | Split 42: 53 adds the driver interfaces print mode needs, each with a unit test at the handle. 42 moves print mode onto the handle and deletes its loop. 54 is the drift fix for D55 and follows 46 | split 42; keep 42 whole | split 42 | the orchestrator, under the owner's delegation, 2026-12-19, from the needs-decision report of the chain 39-42 implementer |
 
 ## Left to the builder
 

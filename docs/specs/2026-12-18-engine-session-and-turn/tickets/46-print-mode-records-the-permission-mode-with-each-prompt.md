@@ -32,8 +32,8 @@ The fourth drift of the spec's table. The comparator's evidence is already recor
 Consumes (exists at this ticket's base):
 - The driver counts saved tool-server results for both clients; the counting input no longer exists (from 45)
 - Two Session inputs the driver follows: whether saved tool-server results are counted, and whether the prompt record carries the permission mode (from 41)
-Produces (exact, because 50 builds on it):
-- The driver records the Session's permission mode with every prompt, for both clients; the driver has no Session input left that differs between the clients.
+Produces (exact, because 50 and 54 build on it):
+- The driver records the Session's permission mode with every prompt, for both clients. The prompt-mode input no longer exists.
 
 ## Acceptance criteria
 
@@ -52,7 +52,7 @@ An integration test of print mode's journal in `apps/cli/tests/sessions.rs`. A t
 ## Scope
 
 Owns: engine/turn-driver, print/turn.
-Touches shared: none.
+Touches shared: the driver's Session inputs, which 54 changes next.
 Out of scope: the order of the members of a record (Ryuzi's own, above); the value of `permissionMode` on records other than the prompt record; the shell's records, which already carry it.
 
 ## Hints (may be stale)
