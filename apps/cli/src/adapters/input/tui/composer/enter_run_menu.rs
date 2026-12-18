@@ -130,11 +130,13 @@ impl Composer {
             return Some(effects);
         }
         let effect = match (command.name.as_str(), args) {
-            _ if command.file.is_some() => Effect::SubmitCommand(Invocation {
-                command: command.clone(),
-                args: args.to_owned(),
-                line: line.clone(),
-            }),
+            _ if command.file.is_some() || command.name == "debug" => {
+                Effect::SubmitCommand(Invocation {
+                    command: command.clone(),
+                    args: args.to_owned(),
+                    line: line.clone(),
+                })
+            }
             ("memory", _) => Effect::Memory,
             ("help", "") => Effect::Help(menu::help_commands(&self.catalog), self.classic),
             ("usage", "") => Effect::Usage,

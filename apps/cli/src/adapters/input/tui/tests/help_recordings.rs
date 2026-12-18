@@ -274,13 +274,16 @@ fn help_tabs_left_wrap_120x40() {
             &mut shell,
             data["steps"][0]["input"]["text"].as_str().unwrap(),
         );
-        assert_eq!(shell.rows(31, 35), [
-            "  ❯ /help              Show help and available commands",
-            "    /theme             Change the theme",
-            "    /rewind            Restore earlier code, conversation, or both",
-            "    /tasks             View and manage this session's background work",
-            "    /fork              Copy this conversation into a new background session and keep working here",
-        ]);
+        assert_eq!(
+            shell.rows(31, 35),
+            [
+                "  ❯ /help              Show help and available commands",
+                "    /theme             Change the theme",
+                "    /rewind            Restore earlier code, conversation, or both",
+                "    /tasks             View and manage this session's background work",
+                "    /debug             Turn on debug logging and investigate problems",
+            ]
+        );
         assert_eq!(shell.key(Key::Enter), [Effect::History("/help".into())]);
         for (i, before) in cases.iter().enumerate().take(n + 1) {
             if i > 0 {

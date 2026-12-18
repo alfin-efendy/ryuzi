@@ -82,7 +82,7 @@ fn check(
     );
 }
 
-// Without the bundled skills the description column is 23 and more entries fit.
+// Without the bundled skills but /debug the description column is 23 and more entries fit.
 fn builtins(entries: &[(&str, &str)], selected: usize) -> Vec<String> {
     entries
         .iter()
@@ -112,6 +112,7 @@ const HE: &[(&str, &str)] = &[
     ("/theme", "Change the theme"),
     ("/rewind", "Restore earlier code, conversation, or both"),
     ("/tasks", "View and manage this session's background work"),
+    ("/debug", "Turn on debug logging and investigate problems"),
     (
         "/fork",
         "Copy this conversation into a new background session",
@@ -174,10 +175,10 @@ fn menu_keys_80x24() {
             };
             let list = match i {
                 0 | 1 | 3 | 4 | 7 | 9 | 20 | 21 => {
-                    builtins(&HE[..4], usize::from(i == 1 || i == 4))
+                    builtins(&HE[..5], usize::from(i == 1 || i == 4))
                 }
-                8 | 10 => builtins(&HE[6..], 2),
-                11 => builtins(&HE[3..8], 3),
+                8 | 10 => builtins(&HE[7..], 2),
+                11 => builtins(&HE[4..9], 3),
                 12..=15 => builtins(OPEN, 0),
                 16 | 17 => builtins(OPEN, 1),
                 22 if press == 0 => builtins(
@@ -247,10 +248,12 @@ fn entries(launch: &Value, width: usize) -> Vec<Vec<String>> {
     let mut all = Vec::new();
     for entry in launch["entries"].as_array().unwrap() {
         let label = entry["label"].as_str().unwrap();
-        if entry["rows"][0]
-            .as_str()
-            .unwrap()
-            .contains("{bundledSkillDescription")
+        // Of the bundled skills Ryuzi ships /debug only (fixtures/terminal/debug-command-120x40.json).
+        if label != "/debug"
+            && entry["rows"][0]
+                .as_str()
+                .unwrap()
+                .contains("{bundledSkillDescription")
         {
             continue;
         }
@@ -277,6 +280,7 @@ fn entries(launch: &Value, width: usize) -> Vec<Vec<String>> {
             "/powerup" => "Learn Ryuzi features in short lessons",
             "/radio" => "Listen to the hosted lo-fi radio",
             "/stickers" => "Check Ryuzi sticker availability",
+            "/debug" => "Turn on debug logging and investigate problems",
             "/init" => "Initialize a new AGENTS.md file with codebase documentation",
             "/insights" => "Generate a report analyzing your Ryuzi sessions",
             "/team-onboarding" => "Help teammates ramp on Ryuzi with a guide from your usage",
@@ -390,7 +394,8 @@ fn walk(raw: &str, size: (usize, usize)) {
                         matches.push("…");
                     }
                     if input["text"] == "/he" {
-                        matches.extend(["/theme", "/rewind", "/tasks", "/fork"]);
+                        // /debug before /fork, as menu-keys-80x24.json records '/he'.
+                        matches.extend(["/theme", "/rewind", "/tasks", "/debug"]);
                     }
                     let filtered: Vec<_> = matches
                         .iter()
@@ -449,10 +454,10 @@ fn narrow_commands(step: &Value) -> Vec<Vec<String>> {
             .values()
             .find_map(|v| v.as_str()?.strip_prefix("  ❯ "))
             .unwrap();
-        if line.contains("{bundledSkillDescription") {
+        let label = line.split_whitespace().next().unwrap();
+        if line.contains("{bundledSkillDescription") && label != "/debug" {
             continue;
         }
-        let label = line.split_whitespace().next().unwrap();
         if label == "/context" {
             blocks.push(reflow(
                 "/connect",
