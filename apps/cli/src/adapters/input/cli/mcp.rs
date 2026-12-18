@@ -143,7 +143,8 @@ mod serve {
 
     use serde_json::{json, Value};
 
-    use crate::adapters::output::{settings, tools::Local};
+    use crate::adapters::output::{assembly::Disk, settings, tools::Local};
+    use crate::application::assembly;
     use crate::application::tools::{Actions, TOOLS};
     use crate::identity;
 
@@ -240,12 +241,16 @@ mod serve {
             return Err("ryuzi: unsupported invocation".into());
         }
         let settings = settings::read_tool_settings(workspace, false);
-        let mut actions = crate::print_actions(
+        let var = |name: &str| std::env::var(name).ok();
+        let mut actions = assembly::actions(
             workspace,
             &Default::default(),
             true,
             &settings.sources,
-            false,
+            true,
+            Local::new(var, true),
+            &Disk,
+            &var,
         );
         let mut out = io::stdout().lock();
         let mut input = io::stdin().lock();

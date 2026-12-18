@@ -365,6 +365,8 @@ pub trait Effects {
     ) -> web_fetch::Fetched {
         web_fetch::Fetched::Error("WebFetch is unavailable.".into())
     }
+    /// Removes the outputs the Session saved when the process exits, as print mode asks.
+    fn discard_outputs_on_exit(&mut self) {}
 }
 
 /// The files a tool's read attaches after its result, behind a port: a child folder's instruction

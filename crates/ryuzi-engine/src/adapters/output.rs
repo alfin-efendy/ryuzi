@@ -7,6 +7,7 @@
 pub mod agents;
 pub mod anthropic;
 pub mod antigravity;
+pub mod assembly;
 pub mod catalog;
 pub mod commands;
 pub mod credentials;
