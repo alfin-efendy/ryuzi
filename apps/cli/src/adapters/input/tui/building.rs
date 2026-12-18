@@ -8,13 +8,13 @@ use std::sync::{Arc, Mutex};
 use super::composer::{Composer, Paths};
 use super::conversation::{self, Conversation, Pin, Save, SaveRule, SharedActions};
 use super::dialogs::{ask, fix_prompt, Answer, Dialog};
+use super::shell::Shell;
 use super::skills::Skills;
 use super::terminal::Console;
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{
     memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched, Models,
-    Shell,
 };
 use crate::adapters::input::session::{self as sessions, Opener};
 use crate::adapters::input::{cli, selection};
