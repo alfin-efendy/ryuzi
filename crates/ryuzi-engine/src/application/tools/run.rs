@@ -152,7 +152,7 @@ impl<E: Effects> Actions<E> {
                 };
                 let session = self.session.as_ref().map(|(id, _)| id.clone());
                 let session = session.as_deref().unwrap_or_default();
-                let shell = ShellCommand {
+                let mut shell = ShellCommand {
                     command,
                     cwd: &cwd,
                     timeout: self.timeouts.of(call.input.get("timeout")),
@@ -161,6 +161,9 @@ impl<E: Effects> Actions<E> {
                 };
                 let started = Instant::now();
                 if call.input.get("run_in_background") == Some(&Value::Bool(true)) {
+                    if shell.interactive.is_none() {
+                        shell.timeout = bash::background_timeout(call.input.get("timeout"));
+                    }
                     let task = self.effects.start_task(&shell, session);
                     protect_result();
                     return self.started(call, command, grant, task, Start::Asked, started);

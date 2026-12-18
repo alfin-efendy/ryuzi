@@ -334,12 +334,32 @@ pub fn started(id: &str, file: &Path, interactive: bool) -> String {
     )
 }
 
+/// A shell exit code is always in 0..=255. A deadline is a stop that still
+/// sends a notification, unlike a TaskStop call.
+pub const BACKGROUND_TIMEOUT: i32 = -1;
+
+/// What the notification of a command stopped at its background limit says after its summary:
+/// whether to start it again, and to report the stop. Ryuzi's own words (ADR 0025) for the
+/// comparator's note (its timeout-stream-json recording, the third request).
+pub const DEADLINE_NOTE: &str = "If the work still needs this command, run it in the background \
+                                 again with a longer timeout; if it already had the longest \
+                                 timeout allowed, do not run it again. Either way, say that it \
+                                 was stopped.";
+
+/// Print mode's background limit is independent of the foreground timeout.
+/// The recorded Bash offer gives a ten minute default and a two hour maximum.
+pub fn background_timeout(requested: Option<&Value>) -> Duration {
+    let ms = requested.and_then(Value::as_f64).filter(|n| *n >= 0.0);
+    Duration::from_millis(ms.unwrap_or(600_000.0).min(7_200_000.0) as u64)
+}
+
 /// How a background command described as `description` ended, as its notification's summary and
 /// the shell's row say it: completed with exit code 0, or failed with another
 /// (fixtures/authorization/bash-failures-print.json and bash-failures-120x40.json; evidence
 /// c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0, for a failure).
 pub fn summary(description: &str, code: i32) -> String {
     match code {
+        BACKGROUND_TIMEOUT => format!("Background command \"{description}\" was stopped after reaching its background time limit"),
         0 => format!("Background command \"{description}\" completed (exit code 0)"),
         code => format!("Background command \"{description}\" failed with exit code {code}"),
     }
@@ -400,6 +420,7 @@ pub fn event_notice(task: &str, summary: &str, event: &str) -> String {
 /// notification's status names it: completed with 0, failed with another.
 pub fn status(code: i32) -> &'static str {
     match code {
+        BACKGROUND_TIMEOUT => "killed",
         0 => "completed",
         _ => "failed",
     }

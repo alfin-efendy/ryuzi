@@ -180,6 +180,54 @@ fn mcp_refused_trust_never_starts_peer() {
 
 #[test]
 #[ignore = "pseudo-console lane"]
+fn mcp_declined_transfer_never_starts_peer() {
+    let probe = Probe::new();
+    let ws = workspace(&probe, &[]);
+    probe.seed_profile(&[&ws]);
+    let id = "24c7b236-8089-4561-91f2-1221705d0283";
+    let first = MockProvider::start(&probe.dir("first"), "First reply.");
+    let mut steps = vec![
+        wait_for("ready", &composer()),
+        text("prompt", "First prompt."),
+        keys("submit", &["Enter"]),
+        wait_for("done", "First reply."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--session-id", id],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", first.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0);
+
+    // A different endpoint requires consent before restoring the history.
+    let other = MockProvider::start_with(&probe.dir("other"), &[]);
+    let mut args = ARGS.to_vec();
+    args.extend(["--resume", id]);
+    let cap = probe.launch_with(
+        &args,
+        &ws,
+        (120, 40),
+        &[
+            wait_for("transfer", "Send conversation history to anthropic?"),
+            keys("decline", &["Enter"]),
+            wait_exit("exit"),
+        ],
+        &[("ANTHROPIC_BASE_URL", other.base_url())],
+    );
+    assert!(cap.waited("transfer"));
+    assert_eq!(cap.exit_code(), 0);
+    assert!(other.finish().is_empty());
+    assert!(!ws.join("peer.jsonl").exists());
+}
+
+#[test]
+#[ignore = "pseudo-console lane"]
 fn mcp_stalled_lists_share_deadline() {
     let probe = Probe::new();
     let ws = workspace(&probe, &["--stall-list"]);

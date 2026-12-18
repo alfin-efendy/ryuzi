@@ -23,7 +23,7 @@ Opening a Session starts its owner thread and gives the client a handle. Through
 
 ## Why
 
-The migrate step of R11 and the shell's side of R13. Spec: engine-session-and-turn R11, R13, SC1, SC4, R21; Design, "Turn driver" and "Interrupt"; D3, D11, D37, D38.
+The migrate step of R11 and the shell's side of R13. Spec: engine-session-and-turn R11, R13, SC1, SC4, R21; Design, "Turn driver" and "Interrupt"; D3, D11, D37, D38, D53.
 
 ## Interfaces
 
@@ -43,7 +43,7 @@ Produces (exact, because 40, 41 and 42 build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a shell Session, when two prompts are submitted one after the other, then both Turns run on the Session's one owner thread. Verify: a new unit test at the handle that compares the thread of both Turns.
+- [ ] AC1 Given a shell Session, when two prompts are submitted one after the other, then both Turns start on the Session's one owner thread. Verify: a new unit test at the handle that compares the thread of both Turns.
 - [ ] AC2 Given a Turn that waits for a permission answer, when the client interrupts, then the wait ends, the tool work is cancelled, and the interrupt returns the saved messages. Verify: a new unit test at the handle.
 - [ ] AC3 Given an interrupt before the prompt's record is confirmed, then the interrupt answers that the Turn is still stopping, and a later call after the record returns the saved messages. Verify: a new unit test at the handle.
 - [ ] AC4 Given a client that drops its handle during a Turn, then the owner thread ends after that Turn stops, and no further Turn runs. Verify: a new unit test at the handle.
@@ -51,6 +51,7 @@ Produces (exact, because 40, 41 and 42 build on it):
 - [ ] AC6 Given an interrupted Turn that is still running, when the client asks whether it has ended, then the handle says no, and after the Turn stops it says yes. `can_resume` reads that answer instead of the finished state of a thread. Verify: a new unit test at the handle.
 - [ ] AC7 Given a handle with no Actions, when a prompt is submitted, then the request carries no tools, the reply is recorded and the end event arrives. Verify: a new unit test at the handle.
 - [ ] AC8 Given a Turn running while the client's thread waits on the event channel, when another thread calls the interrupt token, then the request is signalled, tool work is cancelled and the Turn ends. Verify: a new unit test at the handle that moves the token to another thread.
+- [ ] AC9 Given a Turn that the client interrupted and that is still ending, when the next prompt is submitted, then the next Turn starts at once without waiting for it, and the interrupted Turn's late writes are fenced as today (D53). Verify: a new unit test at the handle; the shell's tests `waiting_replacement_keeps_results_and_fences_late_writes` and `esc_during_a_retry_wait_withdraws_the_turn_and_gives_back_the_prompt` pass unchanged.
 
 ## Test seam
 
@@ -59,6 +60,7 @@ The handle as a unit. The shell's in-crate tests guard the behaviour, names and 
 ## Edge cases to pin
 
 - A second prompt submitted during a Turn is queued and taken by the Turn, as the shell does today.
+- An interrupted Turn finishes on a thread of its own; the next Turn does not wait for it (D53).
 - The shell's `notify` still decides when a background end becomes a notification Turn; it submits that Turn through the handle.
 
 ## Scope
