@@ -84,6 +84,11 @@ if (play.fail) {
   if (!play.inline) writeFileSync(file, verdict)
   message = opening + '\nChanged: ' + (play.fix ? 'yes' : 'no') + '\nFile: ' + (play.inline ? 'none\n' + verdict : file)
 }
+// How a model may dress its reply: backticks, a fenced JSON block, words before it, Windows line ends and trailing blanks.
+if (message && play.ticks) message = message.replace(/^(Head|File): (\S+)/gm, '$1: `$2`')
+if (message && play.fence) message = 'Here is my decision.\n\n```json\n' + message + '\n```'
+if (message && play.preamble) message = play.preamble + '\n\n' + message
+if (message && play.crlf) message = message.split('\n').map(line => line + '  ').join('\r\n')
 appendFileSync(history, JSON.stringify({ ...call, end: Date.now() }) + '\n')
 if (message) writeFileSync(output + '.md', message)
 writeFileSync(output + '.raw.txt', 'fake')

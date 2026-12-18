@@ -341,6 +341,14 @@ if (process.argv[1].endsWith('driver.mjs')) {
     assert.ok(!existsSync(s.wt('02') + '/TASK.md'))
     assert.deepEqual(r.merged, [])
   })
+  test('replies with words before them, CRLF, trailing blanks, backticks or a fenced JSON block are read', async t => {
+    const s = setup(t)
+    const dressed = { preamble: 'All done. My reply:', crlf: true, ticks: true }
+    const r = await s.run({ '02-implementer': [{ ...ask, ...dressed }, dressed], '02-decider': [{ ...rule, fence: true }], '02-verifier': [dressed] })
+    assert.deepEqual(r.calls.map(c => c.role), ['implementer', 'decider', 'implementer', 'verifier'])
+    assert.equal(s.rulings('02').length, 1)
+    assert.deepEqual(r.merged, ['02'])
+  })
   test('non-JSON decider reply escalates without a ruling', async t => {
     const s = setup(t)
     const r = await s.run({ '02-implementer': [ask], '02-decider': [{ raw: 'rule it' }] })

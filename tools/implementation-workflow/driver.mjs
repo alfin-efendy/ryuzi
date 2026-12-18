@@ -571,27 +571,39 @@ function launcher(role, pass, t, tag) {
   return args
 }
 
+// A model may put words before its reply, end lines with CRLF or blanks, put a
+// commit id or a path in backticks, or fence its JSON. The reply's own lines
+// are read where they begin; what they say is checked as strictly as before.
+const unticked = value => value.replace(/^`([^`]*)`/, '$1')
 function parseReply(role, nn, message) {
-  if (role === 'decider') return JSON.parse(message)
-  const lines = message.split(/\r?\n/)
-  const ticketHead = line => line?.match(new RegExp('^Ticket: ' + nn + ' at ([a-f0-9]+)\\b'))?.[1]
+  if (role === 'decider') {
+    try { return JSON.parse(message) } catch { /* The object inside a fence or after words. */ }
+    const start = message.indexOf('{')
+    if (start < 0) throw new Error('Invalid decider reply: no JSON object')
+    return JSON.parse(message.slice(start, message.lastIndexOf('}') + 1))
+  }
+  const all = message.split(/\r?\n/).map(line => line.trimEnd())
+  const opening = role === 'implementer' ? /^Outcome: (ready-for-review|needs-decision|cannot-build)$/
+    : /^Verdict: (approved|changes needed) \((\d+) breaks, (\d+) gaps, (\d+) polish\)$/
+  const lines = all.slice(Math.max(0, all.findIndex(line => opening.test(line))))
+  const ticketHead = line => line?.match(new RegExp('^Ticket: ' + nn + ' at `?([a-f0-9]+)\\b'))?.[1]
   if (role === 'implementer') {
-    const outcome = lines[0].match(/^Outcome: (ready-for-review|needs-decision|cannot-build)$/)?.[1]
-    const head = ticketHead(lines[1]) || lines[1]?.match(/^Head:\s*([a-f0-9]+)\b/)?.[1]
+    const outcome = lines[0].match(opening)?.[1]
+    const head = ticketHead(lines[1]) || lines[1]?.match(/^Head:\s*`?([a-f0-9]+)\b/)?.[1]
     if (!outcome || !/^(Head|Ticket):/.test(lines[1]) || !/^Checks:/.test(lines[2]) ||
         !/^Report:/.test(lines[3]) || !/^Concerns:/.test(lines[4]) || (outcome === 'ready-for-review' && !fullSha(head))) {
       throw new Error('Invalid implementer reply')
     }
     const report = lines.findIndex((line, i) => i >= 5 && /^# Report/.test(line))
-    return { outcome, head, checks: lines[2].slice(7).trim(), report: lines[3].slice(7).trim(),
+    return { outcome, head, checks: lines[2].slice(7).trim(), report: unticked(lines[3].slice(7).trim()),
       concerns: lines[4].slice(9).trim(), report_text: report < 0 ? '' : lines.slice(report).join('\n') }
   }
-  const verdict = lines[0].match(/^Verdict: (approved|changes needed) \((\d+) breaks, (\d+) gaps, (\d+) polish\)$/)
+  const verdict = lines[0].match(opening)
   const head = ticketHead(lines[1])
   if (!verdict || !fullSha(head) || !/^Changed: (yes|no)$/.test(lines[2]) || !/^File: .+/.test(lines[3])) {
     throw new Error('Invalid verifier reply')
   }
-  const file = lines[3].slice(6).trim()
+  const file = unticked(lines[3].slice(6).trim())
   return { verdict: verdict[1], head, breaks: Number(verdict[2]), gaps: Number(verdict[3]), polish: Number(verdict[4]),
     changed: lines[2] === 'Changed: yes', file: file === 'none' ? '' : file, text: lines.slice(4).join('\n') }
 }
