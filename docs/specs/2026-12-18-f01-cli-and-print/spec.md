@@ -5,7 +5,7 @@ status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:10b873aca4fe686ffb144b8ee67cacc40919a035e7849aafbf0b2f8bc2a407e5"
+approved_digest: "sha256:d26b2cbec98929cd438938781da395a5999914600d808fb2e20e395e325e6b4d"
 language: id
 published: []
 tickets: ""
@@ -78,10 +78,10 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R36** | The Turn lifecycle writes `system/turn_starting`, `turn_began_before_init`, `turn_duration`, `turn_preempted`, `turn_handoff_available`, `post_turn_summary`, `ready_idle`, `away_summary` and `worker_shutting_down` records. | chunk-apeq4vjx.js: "type:"system",subtype:"turn_duration"" | in |
 | **R37** | Session state changes write `system/session_state_changed`, `session_title_changed`, `session_metadata`, `session_writes_lost`, `local_command`, `commands_changed`, `shell_cwd`, `start_folder`, `vcs_state_changed`, `checkpoint_done`, `rewind_stand_in`, `placed` and `dev_intent` records. | chunk-2nx44caz.js: "type:"system",subtype:"session_state_changed"" | in |
 | **R38** | Extensions and peers write `system/elicitation_complete`, `control_request_progress`, `plugin_install`, `scheduled_task_fire`, `peer_message_hold`, `tool_host_result` and the plugin UI records `ui_*`. | chunk-jweyq8hm.js: "toast:(De,lt,Wt)=>Me({type:"system",subtype:"ui_toast"" | in |
-| **R39** | Hosted and remote capabilities write `system/bridge_state`, `bridge_status`, `cloud_session_delta`, `cloud_session_status`, `mirror_error`, `code_change_published`, `feedback_draft_queued` and `voice_call_talk` records; they wait for Ryuzi's own hosts (product-parity/D5, product-parity/D19). | chunk-37jzrm2a.js: "type:"system",subtype:"voice_call_talk"" | deferred: server and web-app phase |
+| **R39** | Hosted and remote capabilities write `system/bridge_state`, `bridge_status`, `cloud_session_delta`, `cloud_session_status`, `mirror_error`, `code_change_published`, `feedback_draft_queued` and `voice_call_talk` records; they wait for Ryuzi's own hosts (product-parity/D5, product-parity/D19, ADR 0076). | chunk-37jzrm2a.js: "type:"system",subtype:"voice_call_talk"" | deferred: server and web-app phase |
 | **R40** | A tool's heartbeat writes a `tool_progress` record with its tool use id and tool name. | chunk-8r26603b.js: "yield{type:"tool_progress",tool_use_id:e.toolUseID" | in |
 | **R41** | A rate limit writes a `rate_limit_event` record with its rate limit information. | chunk-zm3v3y1y.js: "return{type:"rate_limit_event",rate_limit_info:r" | in |
-| **R42** | The remote I/O transport writes `keep_alive` records; it serves a remote host (product-parity/D5). | chunk-2nx44caz.js: "this.write({type:"keep_alive"})" | deferred: server and web-app phase |
+| **R42** | The remote I/O transport writes `keep_alive` records; it serves a remote host (product-parity/D5, ADR 0076). | chunk-2nx44caz.js: "this.write({type:"keep_alive"})" | deferred: server and web-app phase |
 | **R43** | A Turn writes `prompt_suggestion` and `tool_use_summary` records when their features are on. | chunk-jweyq8hm.js: "{type:"prompt_suggestion",suggestion:_.suggestion"; chunk-apeq4vjx.js: "return{type:"tool_use_summary",summary:e" | in |
 | **R44** | A programmatic host receives `auth_status`, `transcript_mirror` and `update_environment_variables` records when it asks for them. | chunk-jweyq8hm.js: "{type:"auth_status",isAuthenticating:ne.isAuthenticating"; chunk-jweyq8hm.js: "o.write({type:"transcript_mirror",filePath:Q,entries:ne})" | in |
 | **R45** | `-d`/`--debug [filter]`, `--debug-file <path>` and the debug environment variables write debug logs, filtered by category, without changing stdout. | chunk-ht86dyvc.js: ".option("-d, --debug [filter]","Enable debug mode with optional category filtering" | in |

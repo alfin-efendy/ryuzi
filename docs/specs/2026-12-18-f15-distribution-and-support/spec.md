@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:2e2ff84ae7259a353e4f1245d8ba3bb178e8f87e502052d561b78f147690abe1"
+approved_digest: "sha256:de311d1cbc1eaec02704375695417663fa64a6a71a2a60120b816010a3537d69"
 language: id
 published: []
 tickets: ""
@@ -52,7 +52,7 @@ Most of this family's reference surface is out of the first release by the owner
 | **R7** | The report's installation facts and checks: the install path, the invoked binary, the configured install method, the package manager, the auto-update state and channel, the last update attempt, several installations found, and the installation warnings that `DISABLE_INSTALLATION_CHECKS` turns off; they report on an installer and an updater that the first release does not have (product-parity/D13, product-parity/D14). | chunk-4kzdaxvx.js: "Config install method: ${p(a.configInstallMethod)}"; chunk-25gsfr1p.js: "if(Ie(process.env.DISABLE_INSTALLATION_CHECKS))return[]" | deferred: after the first release |
 | **R8** | The report's connectivity check: a request to the sign-in host and the API host, with the HTTP status and the time of each answer; the small diagnosis form of the first release sends no request (product-parity/D11). | chunk-4kzdaxvx.js: "answered HTTP ${n.status} in ${n.elapsedMs} ms" | deferred: after the first release |
 | **R9** | The report's lines on remote managed settings, fetched and cached, which Ryuzi never requests. | chunk-4kzdaxvx.js: "Managed settings (remote): ${p(NCo(h))}" | Withdrawn (2026-12-18: not-copied: vendor-hosted, ADR 0016) |
-| **R10** | The report's lines on the organization's policy, the API provider the organization chose, and Remote Control; they wait for Ryuzi's own server (product-parity/D5, product-parity/D10). | chunk-4kzdaxvx.js: "Organization policy: ${p(Vps(Kps()))}"; chunk-4kzdaxvx.js: "API provider: ${VSt(m)} (chosen by your organization)" | deferred: server and web-app phase |
+| **R10** | The report's lines on the organization's policy, the API provider the organization chose, and Remote Control; they wait for Ryuzi's own server (product-parity/D5, product-parity/D10, ADR 0076). | chunk-4kzdaxvx.js: "Organization policy: ${p(Vps(Kps()))}"; chunk-4kzdaxvx.js: "API provider: ${VSt(m)} (chosen by your organization)" | deferred: server and web-app phase |
 | **R11** | `/doctor` (alias `/checkup`) asks the Model to health-check the setup and fix its issues, `doctor` ends with a line pointing to it, and `DISABLE_DOCTOR_COMMAND` removes both; the first release has the small diagnosis form only (product-parity/D11). | chunk-q28p4etq.js: "Health-check your setup and fix issues: installation, unused extensions"; chunk-4kzdaxvx.js: "For a full setup checkup that can also fix issues, run /doctor" | deferred: after the first release |
 | **R12** | `/heapdump` writes a dump of the process's memory to the Desktop folder; it is outside the small diagnosis form (product-parity/D11). | chunk-apeq4vjx.js: "type:"local",name:"heapdump",description:"Dump the JS heap to the Desktop;" | deferred: after the first release |
 | **R13** | The first-release install is one Windows executable fetched by hand: from a clean shell with a fresh profile it answers help, version and `doctor`, without an installer and without another assistant's installation or profile. | chunk-sk23fbq3.js: "s.command("install [target]").description("Install the Claude Code native build."; product-parity/D13 | in; Deviates: ADR 0001 |

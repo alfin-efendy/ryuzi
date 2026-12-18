@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The WebFetch tool follows the WebFetch variables and the WebSearch tool follows the web search variables, within the deviations of ADR 0042 and ADR 0057. Demo path: set each variable in a print run against a local page and compare each result with its recording.
+The WebFetch tool follows the WebFetch variables and the WebSearch tool follows the web search variables, within the deviations of ADR 0042, ADR 0053 and ADR 0057. Demo path: set each variable in a print run against a local page and compare each result with its recording.
 
 ## Why
 
@@ -36,7 +36,7 @@ Produces:
 
 - [ ] AC1 The reference's WebFetch variables and web search variables are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given each WebFetch variable, when a call runs against a local page, then the result equals the recording as far as ADR 0042 allows. Verify: a test at the print seam compares the fixtures.
-- [ ] AC3 Given each web search variable, when a call runs, then the request and the result equal the recording as far as ADR 0057 allows. Verify: a test at the print seam compares the fixtures.
+- [ ] AC3 Given each web search variable, when a call runs, then the request and the result equal the recording as far as ADR 0053 and ADR 0057 allow. Verify: a test at the print seam compares the fixtures.
 - [ ] AC4 The ledger rows of R18, R19 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
