@@ -1,0 +1,548 @@
+//! Background shell commands and their Session notifications.
+
+use super::*;
+
+/// How long a wait for a background command's end goes before it looks again whether to stop.
+const WAIT_STEP: Duration = Duration::from_millis(50);
+
+/// What the call that started the background command `began` gives besides its result text, in
+/// the journal and in print mode's stream: a Bash call the command's object, a Monitor call the
+/// monitor's. An Agent call that launched a sub-agent gives, in the stream alone, the launch's
+/// object, with the ID `model` of the Model the Turn's requests go to.
+pub fn start_record(call: &ToolUse, began: &Background, model: &str) -> Value {
+    let task = &began.task;
+    if let Some(launched) = &began.launched {
+        return agent::launch_record(task, &began.shell.description, model, &launched.prompt);
+    }
+    match monitor::input(&call.input) {
+        Ok(input) if call.name == monitor::SPEC.name => monitor::record(&task.id, input.timeout_ms),
+        _ => bash::background_record(&task.id, &task.file, &began.shell.command),
+    }
+}
+
+/// A background command's end: its notice, the prompt it sends when no Turn runs, the summary
+/// that names the command and how it ended, its exit code, the command with the background
+/// commands still running after it, and whether a sub-agent started it. A monitor's event and
+/// its stop by Ryuzi are told the same way, and `told` says which this is. So is the end of a
+/// sub-agent launched in the background, with 1 as the code of one that failed: `ended` names
+/// it as such ([`Background::launched`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notification {
+    pub told: Told,
+    pub notice: String,
+    pub prompt: String,
+    pub summary: String,
+    pub code: i32,
+    pub ended: Background,
+    pub agent: bool,
+}
+
+/// What a [`Notification`] tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    /// A background command ended by itself.
+    Ended,
+    /// A monitor that still runs sent an event.
+    Event,
+    /// Ryuzi stopped a monitor, at its timeout or for too much output: the notice of that is
+    /// its last event.
+    Expired,
+}
+
+/// A background command the Actions started: its task, the call that started it and that call's
+/// description, whether a sub-agent started it, and the watch of a monitor.
+#[derive(Debug, Clone)]
+pub(super) struct Started {
+    pub(super) task: Task,
+    pub(super) call: String,
+    pub(super) shell: RunningShell,
+    pub(super) agent: bool,
+    pub(super) watch: Option<monitor::Shared>,
+}
+
+/// How a command came to run in the background: a Bash call asked for it, the user moved a
+/// running command there, or a Monitor call started it with this timeout in milliseconds and
+/// this watch.
+pub(super) enum Start {
+    Asked,
+    Moved,
+    Monitor(f64, monitor::Shared),
+}
+
+/// A background command that started, that a TaskStop call ended or that ended by itself: its
+/// task, the call that started it, what it runs, and the background tasks still running after
+/// the change ([`Actions::running_tasks`]). A sub-agent launched in the background is told the
+/// same way, with what a command does not have in `launched`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Background {
+    pub task: Task,
+    pub call: String,
+    pub shell: RunningShell,
+    pub running: Vec<RunningShell>,
+    pub launched: Option<agent::Launched>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningShell {
+    pub id: String,
+    pub description: String,
+    pub command: String,
+    pub started: Instant,
+}
+
+impl<E: Effects> Actions<E> {
+    /// Runs commands with `timeouts`.
+    pub fn with_timeouts(mut self, timeouts: Timeouts) -> Actions<E> {
+        self.timeouts = timeouts;
+        self
+    }
+
+    /// Words a background command's result for the interactive shell, and leaves the end of one
+    /// during a Turn to the shell ([`Actions::notification`]) instead of the Turn.
+    pub fn interactive(self) -> Actions<E> {
+        self.judged().interactive = true;
+        self
+    }
+
+    /// Runs calls for Session `id`, saving a command's long output in `results`.
+    pub fn set_session(&mut self, id: &str, results: PathBuf) {
+        self.session = Some((id.to_owned(), results));
+    }
+
+    /// Ends the Session's part of the Actions. A notification still queued
+    /// ([`Actions::take_up_ends`]) belongs to the Session left, whose output files go here: it
+    /// is dropped, never delivered into the next one.
+    pub fn leave_session(&mut self) {
+        self.agents.active.clear();
+        self.taken.clear();
+        self.untold.clear();
+        if let Some((id, _)) = self.session.take() {
+            self.effects.remove_task_output(&id);
+        }
+    }
+
+    /// Whether a background command the Actions started is still running, or ended with its
+    /// notification still to deliver ([`Actions::take_up_ends`]).
+    pub fn running(&self) -> bool {
+        !self.tasks.is_empty() || !self.taken.is_empty() || !self.agents.active.is_empty()
+    }
+
+    pub fn shell_count(&self) -> usize {
+        self.tasks.len()
+    }
+
+    pub fn shells(&self) -> impl DoubleEndedIterator<Item = &RunningShell> {
+        self.tasks.iter().map(|task| &task.shell)
+    }
+
+    /// The background tasks that run, in the order they started: the commands, and the
+    /// sub-agents launched in the background that have not run yet.
+    pub(super) fn running_tasks(&self) -> Vec<RunningShell> {
+        let agents = self.agents.queued.iter().map(agent::Queued::shell);
+        let mut running: Vec<RunningShell> = self.shells().cloned().chain(agents).collect();
+        running.sort_by_key(|task| task.started);
+        running
+    }
+
+    /// Whether a sub-agent launched in the background ended and the Turn its notification
+    /// starts is still to run.
+    pub fn awaits_agent_turn(&self) -> bool {
+        (self.taken.iter()).any(|notification| notification.ended.launched.is_some())
+    }
+
+    /// Read the same file supplied in the Bash result. Bound the preview even
+    /// when a command produces one very long line or keeps writing during a read.
+    pub fn shell_output(&mut self, id: &str, lines: usize) -> Option<Vec<String>> {
+        use std::io::Read;
+        const PREVIEW: u64 = 64 * 1024;
+        let task = self.tasks.iter().find(|task| task.task.id == id)?;
+        let (size, mut file) = self.effects.open_read(&task.task.file).ok()?;
+        let skip = size.saturating_sub(PREVIEW);
+        if skip > 0 {
+            io::copy(&mut file.by_ref().take(skip), &mut io::sink()).ok()?;
+        }
+        let bytes = read::load(file.take(size - skip), size - skip, PREVIEW).ok()?;
+        let mut tail: Vec<_> = String::from_utf8_lossy(&bytes)
+            .lines()
+            .rev()
+            .take(lines)
+            .map(str::to_owned)
+            .collect();
+        tail.reverse();
+        Some(tail)
+    }
+
+    pub fn stop_shell(&mut self, id: &str) -> bool {
+        let Some(at) = self.tasks.iter().position(|task| task.task.id == id) else {
+            return false;
+        };
+        if !self.effects.stop_task(id) {
+            return false;
+        }
+        // The writer's eventual exit event no longer starts a notification Turn.
+        self.tasks.remove(at);
+        true
+    }
+
+    /// The background command `id` names that a TaskStop call may reach: one the main
+    /// conversation of this Session started and still holds, looked up by the ID its Bash result
+    /// gave. A sub-agent's command is not reached, and a sub-agent's call reaches none.
+    pub(super) fn stoppable(&self, id: &str) -> Option<&Started> {
+        if matches!(self.judged().agents, agent::Scope::Child(_)) {
+            return None;
+        }
+        self.tasks
+            .iter()
+            .find(|started| started.task.id == id && !started.agent)
+    }
+
+    /// Runs the TaskStop `call`, allowed under `grant`: ends the command it names through the
+    /// shell's own stop ([`Actions::stop_shell`]), so that its end sends no notification. A
+    /// command that is not [`Actions::stoppable`], or that ended before the stop reached it, is
+    /// left as it is and the call gets the error that no task has its ID.
+    pub(super) fn run_stop(
+        &mut self,
+        call: &ToolUse,
+        grant: Grant,
+    ) -> (ToolResult, Report, Option<Background>) {
+        let id = bash::stop_target(&call.input).unwrap_or_default();
+        let not_found = || {
+            let text = format!("<tool_use_error>{}</tool_use_error>", bash::no_task(id));
+            (ToolResult::not_run(&call.id, text), Report::Refused, None)
+        };
+        if let Some(mut task) = self.agents.stop(id) {
+            task.running = self.running_tasks();
+            let report = Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            };
+            let text = serde_json::json!({
+                "message": format!("Successfully stopped task: {id} ({})", task.shell.description),
+                "task_id": id,
+                "task_type": "local_agent",
+            })
+            .to_string();
+            return (ToolResult::ran(&call.id, text, None), report, Some(task));
+        }
+        let Some(started) = self.stoppable(id).cloned() else {
+            return not_found();
+        };
+        if !self.stop_shell(id) {
+            return not_found();
+        }
+        let text = bash::stopped(id, &started.shell.command);
+        let stopped = Background {
+            task: started.task,
+            call: started.call,
+            shell: started.shell,
+            running: self.running_tasks(),
+            launched: None,
+        };
+        let report = Report::Ran {
+            grant,
+            shell: None,
+            change: None,
+        };
+        (ToolResult::ran(&call.id, text, None), report, Some(stopped))
+    }
+
+    /// Agent completions already waiting together form a single shell Turn.
+    /// Do not cross a command notification or wait for an unfinished agent.
+    pub fn notification_batch(&mut self) -> Vec<Notification> {
+        let Some(first) = self.notification(None) else {
+            return Vec::new();
+        };
+        let mut batch = vec![first];
+        if batch[0].ended.launched.is_some() {
+            while let Some(next) = self.taken.pop_front_if(|n| n.ended.launched.is_some()) {
+                batch.push(next);
+            }
+        }
+        batch
+    }
+
+    /// The notification of a background command that ended: the prompt its end sends, and its
+    /// summary. With `stop`, waits for one while any runs, until `stop` says the wait is over, as
+    /// print mode's Ctrl+C does: then none is returned, and the commands still running end with
+    /// the Actions. The ends taken up already ([`Actions::take_up_ends`]) come first.
+    pub fn notification(&mut self, stop: Option<&dyn Fn() -> bool>) -> Option<Notification> {
+        let stopped = || stop.is_some_and(|stop| stop());
+        loop {
+            if stopped() {
+                return None;
+            }
+            if let Some(taken) = self.taken.pop_front() {
+                return Some(taken);
+            }
+            if self.watch(Instant::now()) {
+                continue;
+            }
+            let wait = stop.filter(|_| self.running()).map(|_| WAIT_STEP);
+            let Some((id, code)) = self.effects.ended_task(wait) else {
+                match wait {
+                    Some(_) => continue,
+                    None => return None,
+                }
+            };
+            let Some(at) = self.tasks.iter().position(|started| started.task.id == id) else {
+                continue;
+            };
+            // The interrupt reaches the console's background commands too, which may end
+            // before the wait sees it.
+            if stopped() {
+                self.tasks.remove(at);
+                return None;
+            }
+            // A monitor's end comes after the events that were still due, and carries the lines
+            // that waited when its command ended; its notice holds its summary as an event's
+            // holds its description (fixtures/background/bg-monitor-print.json).
+            let (summary, shown, event) = match self.tasks[at].watch.take() {
+                Some(watch) => {
+                    let end = monitor::locked(&watch).end(Instant::now());
+                    for event in &end.events {
+                        let event = self.event(at, event, Told::Event, None);
+                        self.taken.push_back(event);
+                    }
+                    let description = &self.tasks[at].shell.description;
+                    let summary = monitor::end_summary(description, code, end.wrote);
+                    let body = end.body.map(|body| monitor::escape(&body));
+                    let shown = monitor::escape(&summary);
+                    (summary, shown, body)
+                }
+                None => {
+                    let summary = bash::summary(&self.tasks[at].shell.description, code);
+                    (summary.clone(), summary, None)
+                }
+            };
+            let started = self.tasks.remove(at);
+            let event: Vec<String> = (event.iter())
+                .map(|event| format!("<event>{event}</event>"))
+                .collect();
+            let notice = bash::notice(
+                bash::NOTICE,
+                &started.task.id,
+                &started.call,
+                &started.task.file,
+                bash::status(code),
+                &shown,
+                &event,
+            );
+            let prompt = bash::notification(&notice);
+            let ended = Background {
+                task: started.task,
+                call: started.call,
+                shell: started.shell,
+                running: self.running_tasks(),
+                launched: None,
+            };
+            self.taken.push_back(Notification {
+                told: Told::Ended,
+                notice,
+                prompt,
+                summary,
+                code,
+                ended,
+                agent: started.agent,
+            });
+            return self.taken.pop_front();
+        }
+    }
+
+    /// Looks at the monitors at `now`: queues the events due by then for
+    /// [`Actions::notification`] to give, and stops a monitor whose timeout is reached, or that
+    /// left events out for too long, through the shell's own stop, as a TaskStop call does: the
+    /// lines that wait and the notice of the stop are its last events, and its end sends nothing
+    /// more. The shell that keeps a monitor's command stops it at that moment by itself, also
+    /// while a request is out or a call runs; the stop here then only takes that up. A monitor
+    /// whose command ended before the stop reached it is left to that end. Whether anything was
+    /// queued.
+    fn watch(&mut self, now: Instant) -> bool {
+        let queued = self.taken.len();
+        let mut at = 0;
+        while at < self.tasks.len() {
+            let Some(watch) = self.tasks[at].watch.clone() else {
+                at += 1;
+                continue;
+            };
+            let id = self.tasks[at].task.id.clone();
+            let file = self.tasks[at].task.file.clone();
+            // The watch is not held while the shell stops the command: the threads that copy
+            // what the command wrote tell the watch, and the stop waits for them.
+            let stop = monitor::locked(&watch).look(now);
+            if stop && self.effects.stop_task(&id) {
+                monitor::locked(&watch).stopped(&file);
+            }
+            let (events, last) = monitor::locked(&watch).told();
+            for event in &events {
+                let event = self.event(at, event, Told::Event, None);
+                self.taken.push_back(event);
+            }
+            match last {
+                Some(text) => {
+                    let mut stopped = self.event(at, &text, Told::Expired, Some(&file));
+                    self.tasks.remove(at);
+                    stopped.ended.running = self.running_tasks();
+                    self.taken.push_back(stopped);
+                }
+                None => at += 1,
+            }
+        }
+        self.taken.len() > queued
+    }
+
+    /// The notification of the event `text` of the monitor at `at` among the background
+    /// commands, which is held as running: the event's notice, with the path `exact` as it is
+    /// written, and the description as the summary a stop's records give.
+    fn event(&self, at: usize, text: &str, told: Told, exact: Option<&Path>) -> Notification {
+        let started = &self.tasks[at];
+        let summary = monitor::event_summary(&started.shell.description);
+        let event = monitor::body(text, exact);
+        let notice = bash::event_notice(&started.task.id, &summary, &event);
+        Notification {
+            told,
+            prompt: bash::notification(&notice),
+            notice,
+            summary: started.shell.description.clone(),
+            code: 0,
+            ended: Background {
+                task: started.task.clone(),
+                call: started.call.clone(),
+                shell: started.shell.clone(),
+                running: self.running_tasks(),
+                launched: None,
+            },
+            agent: started.agent,
+        }
+    }
+
+    /// Whether the Turn that runs on these Actions is the main conversation's outside the
+    /// interactive shell: the one that takes up background commands' ends as they come.
+    fn takes_up_ends(&self) -> bool {
+        let judged = self.judged();
+        !judged.interactive && !matches!(judged.agents, agent::Scope::Child(_))
+    }
+
+    /// The notifications of the background commands whose ends were taken up while a Turn runs
+    /// ([`Actions::ended_now`] just before), in the order they ended, whose notices the Turn's
+    /// next request carries (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The interactive
+    /// shell gets none: it notifies once the Turn has ended (interactive.json,
+    /// narrowed.interactiveNotificationTurn). The end of a sub-agent launched in the background
+    /// is never among them: it stays for the wait after the Turn, where it is the prompt of a
+    /// Turn of its own, also while another notification's Turn runs.
+    pub(super) fn ended_within_turn(&mut self) -> Vec<Notification> {
+        if !self.takes_up_ends() {
+            return Vec::new();
+        }
+        let (kept, within): (Vec<_>, Vec<_>) =
+            (self.taken.drain(..)).partition(|notification| notification.ended.launched.is_some());
+        self.taken.extend(kept);
+        within
+    }
+
+    /// Takes up the ends of the background commands that ended by now, as the Turn does between
+    /// its steps ([`Actions::take_up_ends`]), and gives the notifications of every end taken up
+    /// since the last call, wherever it was taken up (TaskStop's lookup takes some up too), each
+    /// once; they are still delivered where any is. The interactive shell and a sub-agent's Turn
+    /// take up none here, and a sub-agent's Turn leaves what was taken up to the main one.
+    pub fn ended_now(&mut self) -> Vec<Notification> {
+        if !self.takes_up_ends() {
+            return Vec::new();
+        }
+        self.take_up_ends();
+        std::mem::take(&mut self.untold)
+    }
+
+    /// The background command the main conversation's Bash call `call` started, or the
+    /// sub-agent its Agent call `call` launched in the background, as print mode reports a
+    /// start; none for another call, or one a sub-agent made.
+    pub(super) fn began(&self, call: &str) -> Option<Background> {
+        if !self.takes_up_ends() {
+            return None;
+        }
+        if let Some(launched) = self.agents.began(call, self.running_tasks()) {
+            return Some(launched);
+        }
+        let started = self.tasks.iter().find(|started| started.call == call)?;
+        (!started.agent).then(|| Background {
+            task: started.task.clone(),
+            call: started.call.clone(),
+            shell: started.shell.clone(),
+            running: self.running_tasks(),
+            launched: None,
+        })
+    }
+
+    /// Takes up the ends of the background commands that already ended, as the Turn does between
+    /// its steps ([`Actions::ended_now`]), so that none is held as running any more. Their
+    /// notifications are kept, in order, for [`Actions::notification`] to deliver where it
+    /// delivers any: the Turn's next request, or the notification Turn once the Turn has ended;
+    /// outside the interactive shell they are also kept for [`Actions::ended_now`] to give.
+    pub fn take_up_ends(&mut self) {
+        let mut taken = std::mem::take(&mut self.taken);
+        let ended: Vec<Notification> = std::iter::from_fn(|| self.notification(None)).collect();
+        if !self.judged().interactive {
+            // A monitor's event ends nothing: it is delivered, and no end is told for it.
+            let ends = ended.iter().filter(|ended| ended.told != Told::Event);
+            self.untold.extend(ends.cloned());
+        }
+        taken.extend(ended);
+        self.taken = taken;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{
+        exited, monitor, notifications, places, start_monitor, wrote, Memory,
+    };
+    use super::*;
+
+    /// A monitor's start registers its command as a background command with the call's
+    /// description; each line it wrote is an event, in order, while it is held as running, and
+    /// its end comes last (fixtures/background/bg-monitor-print.json, expected.notifications).
+    #[test]
+    fn a_monitors_lines_are_events_in_order_and_its_end_comes_last() {
+        let command = "for i in 1 2 3; do echo MON_$i; sleep 1; done";
+        let watch = monitor("m1", command);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let task = start_monitor(&mut actions, &watch, 5_000, 10_000.0);
+        assert_eq!(task, "b1");
+        let began = actions.began("m1").unwrap();
+        assert_eq!(began.shell.description, "m");
+        assert_eq!(began.shell.command, command);
+        assert_eq!(
+            start_record(&watch, &began, "").to_string(),
+            r#"{"taskId":"b1","timeoutMs":10000,"persistent":false}"#
+        );
+        assert_eq!(notifications(&mut actions), [], "nothing written yet");
+        assert!(actions.running());
+
+        let lines = [(0, "MON_1\n"), (1_000, "MON_2\n"), (2_000, "MON_3\n")];
+        wrote(&mut actions, "b1", &lines, Some(3_000));
+        exited(&mut actions, "b1", 0);
+        let told = notifications(&mut actions);
+        let [events @ .., last] = told.as_slice() else {
+            panic!("{told:?}");
+        };
+        assert_eq!(events.len(), 3);
+        for (event, line) in events.iter().zip(["MON_1", "MON_2", "MON_3"]) {
+            let notice = bash::event_notice("b1", "Monitor event: \"m\"", line);
+            assert_eq!(event.told, Told::Event);
+            assert_eq!(event.notice, notice);
+            assert_eq!(event.prompt, bash::notification(&notice));
+            assert_eq!(event.ended.running.len(), 1, "still held as running");
+        }
+        let file = Path::new(r"D:\t\b1.output");
+        let summary = "Monitor \"m\" stream ended";
+        assert_eq!(last.told, Told::Ended);
+        assert_eq!(
+            last.notice,
+            bash::notice(bash::NOTICE, "b1", "m1", file, "completed", summary, &[])
+        );
+        assert_eq!((last.summary.as_str(), last.code), (summary, 0));
+        assert!(last.ended.running.is_empty());
+        assert!(!actions.running());
+    }
+}

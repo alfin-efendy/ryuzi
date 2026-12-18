@@ -2,7 +2,7 @@
 id: engine-session-and-turn/14
 type: task
 title: "Move hook paths and globs out of permission.rs"
-status: ready-for-agent
+status: done
 blocked_by: [13]
 covers: [R3, SC1, SC4, R21, SC2, R22]
 areas: [engine/permission]
