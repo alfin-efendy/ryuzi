@@ -2,7 +2,8 @@
   "case": "system-prompt-options-shell",
   "family": "F07",
   "status": "characterized",
-  "evidenceId": "e1a7e7d4-b27e-494b-b607-e1c47b720001",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "recording": "the comparator harness's case file engine_47_options.py, label engine-47, cases baseline, system-prompt, system-prompt-file, append-system-prompt, append-system-prompt-file, missing-system-prompt-file and missing-append-system-prompt-file, one run each; each run printed the pin above before it ran",
   "platform": "Windows",
   "host": "ConPTY 120x40",
   "conditions": [
@@ -24,7 +25,7 @@
       "note": "An auxiliary request precedes the main Model's request in every successful case. Its system field is unaffected by the launch options.",
       "blocks": [
         { "type": "text", "text": "{billingHeader}", "length": 70, "cache_control": null },
-        { "type": "text", "text": "{identityDefault}", "length": 57, "cache_control": null },
+        { "type": "text", "text": "{identityShell}", "length": 57, "cache_control": null },
         { "type": "text", "text": "{auxiliaryPrompt}", "length": 3059, "cache_control": null }
       ]
     },
@@ -34,7 +35,7 @@
       "status": 200,
       "blocks": [
         { "type": "text", "text": "{billingHeader}", "length": 70, "cache_control": null },
-        { "type": "text", "text": "{identityDefault}", "length": 57, "cache_control": { "type": "ephemeral" } },
+        { "type": "text", "text": "{identityShell}", "length": 57, "cache_control": { "type": "ephemeral" } },
         { "type": "text", "text": "case-specific system[2] below", "cache_control": { "type": "ephemeral" } }
       ],
       "messageRoles": ["user", "system"],
@@ -43,6 +44,7 @@
     },
     "normalizations": [
       "null cache_control means absent; bundled prose is represented by placeholders and lengths only.",
+      "{identityShell} and {bundledPromptShell} are the shell's own bundled texts, not print mode's {identityDefault} and {bundledPrompt} of system-prompt-options-print.json: in the print control of betas-shell.json, run in the same harness, the identity is 62 characters and the main prompt 7171, and neither equals the shell's after normalizing the run path and case name.",
       "Raw main prompt lengths vary with the fresh run path and project key. After normalizing the run path and case name in the project key and removing the observed append suffix, the bundled prompt of both append cases equals the baseline.",
       "The identity text in all five successful system-prompt cases is byte-identical (57 characters)."
     ]
@@ -51,7 +53,7 @@
     {
       "name": "no option (baseline)",
       "argv": [],
-      "system[2]": { "text": "{bundledPrompt}", "length": 7392 },
+      "system[2]": { "text": "{bundledPromptShell}", "length": 7392 },
       "providerRequests": 2, "exitCode": 0,
       "note": "Baseline."
     },
@@ -72,16 +74,16 @@
     {
       "name": "--append-system-prompt",
       "argv": ["--append-system-prompt", "R18 probe appended system prompt text."],
-      "system[2]": { "text": "{bundledPrompt}\n\nR18 probe appended system prompt text.", "length": 7456, "bundledPromptLength": 7416, "join": "\n\n", "optionText": "R18 probe appended system prompt text.", "suffixLength": 0 },
+      "system[2]": { "text": "{bundledPromptShell}\n\nR18 probe appended system prompt text.", "length": 7456, "bundledPromptShellLength": 7416, "join": "\n\n", "optionText": "R18 probe appended system prompt text.", "suffixLength": 0 },
       "providerRequests": 2, "exitCode": 0,
-      "note": "Honoured; appends after a blank line. Identity remains {identityDefault}."
+      "note": "Honoured; appends after a blank line. Identity remains {identityShell}."
     },
     {
       "name": "--append-system-prompt-file",
       "argv": ["--append-system-prompt-file", "../prompts/asp.txt"],
-      "system[2]": { "text": "{bundledPrompt}\n\nR18 probe appended system prompt file text.\n", "length": 7472, "bundledPromptLength": 7426, "join": "\n\n", "optionText": "R18 probe appended system prompt file text.\n", "suffixLength": 0 },
+      "system[2]": { "text": "{bundledPromptShell}\n\nR18 probe appended system prompt file text.\n", "length": 7472, "bundledPromptShellLength": 7426, "join": "\n\n", "optionText": "R18 probe appended system prompt file text.\n", "suffixLength": 0 },
       "providerRequests": 2, "exitCode": 0,
-      "note": "Honoured; appends after a blank line, keeping the final LF. Identity remains {identityDefault}."
+      "note": "Honoured; appends after a blank line, keeping the final LF. Identity remains {identityShell}."
     },
     {
       "name": "missing --system-prompt-file",

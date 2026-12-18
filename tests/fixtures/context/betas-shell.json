@@ -2,7 +2,8 @@
   "case": "betas-shell",
   "family": "F04",
   "status": "characterized",
-  "evidenceId": "e1a7e7d4-b27e-494b-b607-e1c47b720002",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "recording": "the comparator harness's case file engine_47_options.py, label engine-47, cases baseline, betas-allowed, betas, betas-known, betas-print-control and betas-allowed-print-control, one run each; each run printed the pin above before it ran",
   "platform": "Windows",
   "host": "ConPTY 120x40",
   "conditions": [
@@ -34,7 +35,7 @@
     {
       "name": "--betas exploratory unsupported values",
       "argvCases": [["--betas", "r18-probe-2026-12-18"], ["--betas", "files-api-2025-04-14", "r18-probe-2026-12-18"]],
-      "note": "Each shell run had the same two beta headers as baseline and displayed its mock reply. The print control warned that these values are not allowed and listed context-1m-2025-08-07 as the only supported beta. Therefore the supported beta was measured separately."
+      "note": "Each shell run had the same two beta headers as baseline and displayed its mock reply, with no warning on the screen or in the terminal output. The print control warned that these values are not allowed and listed context-1m-2025-08-07 as the only supported beta. Therefore the supported beta was measured separately."
     },
     {
       "name": "print control with supported beta",

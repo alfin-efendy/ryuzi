@@ -2,7 +2,8 @@
   "case": "fallback-model-shell",
   "family": "F05",
   "status": "characterized",
-  "evidenceId": "e1a7e7d4-b27e-494b-b607-e1c47b720003",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "recording": "the comparator harness's case file engine_47_options.py, label engine-47, case fallback-model, one run; the run printed the pin above before it ran",
   "platform": "Windows",
   "host": "ConPTY 120x40",
   "conditions": [
