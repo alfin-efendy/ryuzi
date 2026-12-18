@@ -490,6 +490,13 @@ if (process.argv.includes('drive') && process.argv.includes('merge')) {
     assert.deepEqual(r.merged, [])
     assert.ok(existsSync(s.wt('02') + '/lost02'))
   })
+  test('rejects a forbidden setting that is not two lists before opening', async t => {
+    const s = setup(t)
+    for (const forbidden of [null, [], { git: 'D:/main' }, { other: [] }]) {
+      await assert.rejects(s.run({}, { forbidden }), /Expected forbidden\.git and forbidden\.read as lists of paths/)
+    }
+    assert.doesNotMatch(s.ledger(), /workflow-opened/)
+  })
   test('rejects the same backend on both passes before opening', async t => {
     const s = setup(t)
     await assert.rejects(s.run({}, { passes: { low: { verifier: { backend: 'ryuzi' } } } }), /different backends/)

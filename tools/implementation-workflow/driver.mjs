@@ -36,7 +36,7 @@ if (![A.writers ?? 8, A.cap ?? 8, ...['implementer', 'verifier', 'decider'].map(
 }
 // What a writer's brief names as off limits: checkouts it never writes or runs git in, and private folders it never reads.
 const FORBIDDEN = { git: A.forbidden?.git ?? [], read: A.forbidden?.read ?? [] }
-if ((A.forbidden !== undefined && (typeof A.forbidden !== 'object' || !Object.keys(A.forbidden).every(key => key in FORBIDDEN))) ||
+if ((A.forbidden !== undefined && (A.forbidden === null || typeof A.forbidden !== 'object' || Array.isArray(A.forbidden) || !Object.keys(A.forbidden).every(key => key in FORBIDDEN))) ||
     !Object.values(FORBIDDEN).every(list => Array.isArray(list) && list.every(item => text(item) && !/[\r\n]/.test(item)))) {
   throw new Error('Expected forbidden.git and forbidden.read as lists of paths')
 }
