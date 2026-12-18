@@ -1386,6 +1386,50 @@ fn the_pricing_check_refuses_an_unpriced_model_under_a_budget() {
     );
 }
 
+#[test]
+fn a_turn_without_actions_still_enforces_its_budget() {
+    let provider = priced_provider(vec![vec![text("Hello.")]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let mut turn = turn(&mut chat, "hello", None, &Kept::default());
+    turn.options = budget("0.0001");
+    let submitted = handle.submit(turn);
+    loop {
+        if let Event::End { result, spent, .. } = submitted.events.recv_timeout(WAIT).unwrap() {
+            assert!(result.unwrap().is_none());
+            assert_eq!(spent.ending, Ending::Budget(usd("0.0001")));
+            break;
+        }
+    }
+    assert_eq!(handle.total().to_string(), "0.000148");
+    assert!(provider.requests()[0]
+        .context
+        .reminders
+        .iter()
+        .any(|r| r.contains("USD budget: $0/$0.0001; $0.0001 remaining")));
+}
+
+#[test]
+fn a_turn_without_actions_refuses_an_unmetered_follow_up() {
+    let mut recording = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    )
+    .turns(vec![vec![]]);
+    recording.follow_up = true;
+    let mut chat = signed_in(&recording.shared());
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let mut turn = turn(&mut chat, "hello", None, &Kept::default());
+    turn.options = budget("0.01");
+    let submitted = handle.submit(turn);
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert!(matches!(result, Err(TurnError::Invalid(why)) if why == pricing::UNMETERED_FOLLOW_UP));
+}
+
 /// Without a budget the Session's total still adds every priced reply, and the cost of a usage
 /// is what print mode's records report for it.
 #[test]

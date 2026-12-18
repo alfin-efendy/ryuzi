@@ -763,7 +763,6 @@ fn run<E: Effects>(
     let ended = interrupt;
     let stop = cancel;
     let submitted = turn.submitted().map(str::to_owned);
-    let spending = &session.spending;
     let inputs = session.inputs();
     let Turn {
         options,
@@ -776,6 +775,13 @@ fn run<E: Effects>(
         log: worker_log,
         ..
     } = turn;
+    // An interrupted Turn may finish while its replacement has a different budget.
+    // Share the total, but apply this Turn's limit on every access.
+    let spending = || {
+        let mut spending = spend(&session.spending);
+        spending.limit = options.budget;
+        spending
+    };
     let send = events;
     if let Some((_, Some(hooks))) = &mut actions {
         hooks.events = Some(send.clone());
@@ -874,16 +880,53 @@ fn run<E: Effects>(
         request_failed = !matches!(error, TurnError::Invalid(_) | TurnError::Interrupted);
     };
     let mut launch = None;
-    spend(spending).limit = options.budget;
+    let metered = options.budget.is_some()
+        && (outgoing.is_combo() || outgoing.recipient() != "opencode-free");
+    let mut conversation = |outgoing: &mut Outgoing, wire: &[Message], fallback| {
+        // Adapters announce an empty reply's follow-up before they expose the first
+        // request's usage. A metered Turn stops there, with or without Actions.
+        let mut unmetered = false;
+        let reply = dispatch(
+            outgoing,
+            wire,
+            fallback,
+            &mut delta,
+            &mut |part| {
+                if metered && matches!(part, Part::FollowUp(_)) {
+                    unmetered = true;
+                    ended.set();
+                } else {
+                    let _ = send.send(Event::Part(part));
+                }
+            },
+            &mut |model| {
+                let _ = send.send(Event::Fallback(model.to_owned()));
+            },
+            &ended,
+        )
+        .inspect_err(&mut sent_error);
+        if unmetered {
+            return Err(TurnError::Invalid(pricing::UNMETERED_FOLLOW_UP.into()));
+        }
+        reply
+    };
     let mut spent = Spent::default();
     // The Turn's start and end go to the client's debug log.
     let turn = (environment.turn_start)();
     let outcome = match actions {
-        None => outgoing
-            .run(&mut delta, &ended)
-            .inspect_err(&mut sent_error)
-            .and_then(|reply| {
-                let _ = spend(spending).charge(outgoing.answering(), &reply.model, &reply.usage);
+        None => {
+            if let Some(reminder) = spending().reminder() {
+                Arc::make_mut(&mut outgoing.request.context)
+                    .reminders
+                    .push(reminder);
+            }
+            let wire = outgoing.messages().to_vec();
+            conversation(&mut outgoing, &wire, None).and_then(|reply| {
+                if let Some(limit) =
+                    spending().charge(outgoing.answering(), &reply.model, &reply.usage)?
+                {
+                    spent.ending = Ending::Budget(limit);
+                }
                 if !reply.content.is_empty() {
                     record(
                         &Message::AssistantBlocks(reply.content.clone()),
@@ -896,7 +939,8 @@ fn run<E: Effects>(
                     })?;
                 }
                 Ok(None)
-            }),
+            })
+        }
         Some((actions, hooks)) => {
             let mut actions = actions
                 .lock()
@@ -932,9 +976,6 @@ fn run<E: Effects>(
                 &mut actions,
                 &mut messages,
                 &mut |request| {
-                    // A Combo is metered always, any other recipient but the free one too.
-                    let metered = options.budget.is_some()
-                        && (outgoing.is_combo() || outgoing.recipient() != "opencode-free");
                     match request {
                         TurnRequest::Conversation(
                             wire,
@@ -975,7 +1016,7 @@ fn run<E: Effects>(
                                     "Error: Reached max turns ({count})"
                                 )));
                             }
-                            if let Some(reminder) = spend(spending).reminder() {
+                            if let Some(reminder) = spending().reminder() {
                                 let context = Arc::make_mut(&mut outgoing.request.context);
                                 context.reminders.truncate(reminders);
                                 context.reminders.push(reminder);
@@ -994,7 +1035,7 @@ fn run<E: Effects>(
                                     summary_path.as_deref(),
                                     &ended,
                                 ) {
-                                    let exhausted = spend(spending).charge(
+                                    let exhausted = spending().charge(
                                         outgoing.recipient(),
                                         &reply.model,
                                         &reply.usage,
@@ -1024,42 +1065,20 @@ fn run<E: Effects>(
                                 }
                             }
                             sent_main = true;
-                            // Adapters announce an empty reply's follow-up before they expose
-                            // the first request's usage: a metered Turn stops there.
-                            let mut unmetered = false;
-                            let reply = dispatch(
+                            let reply = conversation(
                                 &mut outgoing,
                                 compacted_wire.as_deref().unwrap_or(wire),
                                 fallback.take(),
-                                &mut delta,
-                                &mut |part| {
-                                    if metered && matches!(part, Part::FollowUp(_)) {
-                                        unmetered = true;
-                                        ended.set();
-                                    } else {
-                                        let _ = send.send(Event::Part(part));
-                                    }
-                                },
-                                &mut |model| {
-                                    let _ = send.send(Event::Fallback(model.to_owned()));
-                                },
-                                &ended,
                             )
-                            .inspect_err(&mut sent_error)
                             .inspect(|reply| {
                                 let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
                                 if !log.closed && reply.stop_reason.as_deref() == Some("tool_use") {
                                     log.completed.push(ReplyUsage::from(reply));
                                 }
                             });
-                            if unmetered {
-                                return Err(TurnError::Invalid(
-                                    pricing::UNMETERED_FOLLOW_UP.into(),
-                                ));
-                            }
                             let reply = reply?;
                             rounds.set(rounds.get() + 1);
-                            let charged = spend(spending).charge(
+                            let charged = spending().charge(
                                 outgoing.answering(),
                                 &reply.model,
                                 &reply.usage,
@@ -1132,11 +1151,8 @@ fn run<E: Effects>(
                                     reply.content.clone(),
                                 ));
                             }
-                            let charged = spend(spending).charge(
-                                outgoing.answering(),
-                                &reply.model,
-                                &reply.usage,
-                            );
+                            let charged =
+                                spending().charge(outgoing.answering(), &reply.model, &reply.usage);
                             let error = match charged {
                                 Ok(None) => return Ok(reply),
                                 Ok(Some(limit)) => exceeded(limit),
@@ -1153,7 +1169,7 @@ fn run<E: Effects>(
                                 return Err(TurnError::Invalid(error.to_owned()));
                             }
                             let unpriced = {
-                                let spending = spend(spending);
+                                let spending = spending();
                                 spending.limit.is_some()
                                     && spending
                                         .cost(helper.recipient(), &helper.model, &Usage::default())
@@ -1163,11 +1179,8 @@ fn run<E: Effects>(
                                 return Err(TurnError::Invalid(pricing::UNPRICED_HELPER.into()));
                             }
                             let reply = helper.send(&ended)?;
-                            let charged = spend(spending).charge(
-                                helper.recipient(),
-                                &reply.model,
-                                &reply.usage,
-                            );
+                            let charged =
+                                spending().charge(helper.recipient(), &reply.model, &reply.usage);
                             match charged {
                                 Ok(Some(limit)) => helper_error = Some(exceeded(limit)),
                                 Ok(None) => {}
