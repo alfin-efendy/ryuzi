@@ -23,13 +23,13 @@ The hosted capabilities of the family (remotely owned Sessions, hosted review, t
 
 ## Why
 
-Every row is `deferred: server and web-app phase`. Spec: f14-hosted-capabilities R1 to R31, R40, R41.
+Every row is `deferred: server and web-app phase`, for the reasons [ADR 0076](../../../adr/0076-wait-for-ryuzis-own-hosts-for-capabilities-that-need-a-host-or-the-vendors-services.md) records. Spec: f14-hosted-capabilities R1 to R31, R40, R41.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
@@ -44,7 +44,11 @@ No test: a placeholder that holds the deferred rows until the hosts spec exists.
 
 Owns: hosted/deferred.
 Touches shared: none.
-Out of scope: everything before the server and web-app phase, and a simulated hosted service.
+Out of scope: everything before the server and web-app phase, a simulated hosted service, and the not-available refusals of the hosted commands and options, which belong to F03 and f01/R9 ([ADR 0038](../../../adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md), [ADR 0022](../../../adr/0022-substitute-hosted-service-spans-in-hidden-option-messages.md)).
+
+## Hints (may be stale)
+
+When this story is rewritten, the rows that name tools (R7, R11, R12, R17 to R24, R26, R29, R41) keep the comparator's tool names, input keys and short results, and their descriptions are Ryuzi's own wording ([ADR 0025](../../../adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md)). The variables of these rows take their `RYUZI_` names by [ADR 0004](../../../adr/0004-own-profile-and-environment-namespace.md).
 
 ## Open questions
 

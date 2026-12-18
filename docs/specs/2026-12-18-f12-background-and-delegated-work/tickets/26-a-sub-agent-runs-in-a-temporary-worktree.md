@@ -3,7 +3,7 @@ id: f12-background-and-delegated-work/26
 type: story
 title: "A sub-agent runs in a temporary worktree"
 status: ready-for-agent
-blocked_by: [01, 22]
+blocked_by: [01, 22, 25]
 covers: [R61, R78]
 areas: [agent-worktree]
 size: M
@@ -19,42 +19,46 @@ pr: ""
 
 ## Outcome
 
-R61 of the family spec holds in Ryuzi, as the ledger row describes the gap today. Demo path: call Agent with isolation worktree and read the kept or removed worktree.
+R61, R78 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: in print mode in a temporary git repository, call Agent with `isolation` `worktree` and read the kept or removed worktree. Then run `/batch <instruction>` and read the request that carries the plan.
 
 ## Why
 
-The open work of R61. Spec: f12-background-and-delegated-work R61, R78.
+The open work of R61, R78. Spec: f12-background-and-delegated-work R61, R78. The prompt that `/batch` expands to is a bundled prompt, which Ryuzi words itself (ADR 0025, ADR 0079). Its facts and the command's name and arguments are the comparator's.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code, tests and fixtures that the ledger rows of R61 name (existing).
+- The code, tests and fixtures that the ledger rows of R61, R78 name (existing).
+- The Agent tool's background launch with the notification Turn (ledger row R3, delivered, ADR 0072).
 - `ledger rows R1 of the family are delivered` (from 01)
 - `ledger rows R56, R59 of the family are delivered` (from 22)
+- `an accepted ADR in docs/adr/ that records the folder where Ryuzi creates a worktree, the rule that names its branch and the reason text of its git lock` (from 22)
+- `ledger rows R58 of the family are delivered` (from 25)
 Produces (exact, because later tickets and the ledger build on it):
-- `ledger rows R61 of the family are delivered`
+- `ledger rows R61, R78 of the family are delivered`
 
 ## Acceptance criteria
 
-- [ ] AC1 R61 holds in Ryuzi: An Agent call with `isolation: "worktree"` runs the sub-agent in a temporary git worktree, kept when it changed something. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
-- [ ] AC2 The ledger rows of R61 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
-- [ ] AC3 R78: `/batch` researches and plans a large change, then runs it in parallel background agents that each open a pull request. Verify: a test at the family's acceptance seam compares a new recording of the reference, and the ledger row of R78 names that test as its proof.
+- [ ] AC1 Given a git repository and an Agent call with `isolation` `worktree`, then the sub-agent runs with a new worktree as its working directory, at the folder and on the branch that the ADR of ticket 22 names. When the sub-agent changed a file, its result carries `worktreePath` and `worktreeBranch` and the worktree and the branch stay. When it changed nothing, the worktree and the branch are deleted when it ends. The `worktree` settings of ticket 22 apply (`baseRef`, `symlinkDirectories`, `sparsePaths`). Given `cwd` together with `isolation` `worktree`, then the call is refused as the recording shows, because the schema says the two are mutually exclusive. Verify: an AS3 test with the mock Provider in a temporary repository, which compares the requests, the tool results and the stream records and checks the repository's folders and branches, against a new recording of the reference that this ticket adds under `tests/fixtures/background/`.
+- [ ] AC2 Given a sub-agent run in a worktree by `isolation` `worktree`, when it calls EnterWorktree without `path`, then the call is refused with the recorded text, and with a `path` that names an existing worktree of the repository the switch affects that sub-agent only and not its parent. Verify: an AS3 test with the mock Provider against the same new recording.
+- [ ] AC3 R78: given print mode with the prompt `/batch` and no instruction, then the request carries the usage text `Provide an instruction describing the batch change you want to make.` followed by the three example lines the recording shows. Given `/batch migrate from react to vue` in a git repository, then the request carries Ryuzi's own expansion, which carries these facts: research and plan first, then a split into independent units (5 to 30), one background Agent call with `isolation` `worktree` for each unit, and a pull request opened by each unit's agent. Given the same prompt in a folder that is no git repository and no worktree hook, then the request carries the short refusal that says worktrees cannot be created here. `/batch` is offered only to the user and not to the Model's Skill tool. The test compares the usage text and the refusal's first sentence word for word and the expansion by the facts above, and lists each fact beside the test (ADR 0025, ADR 0079). Verify: an AS3 test with the mock Provider against a new recording of the reference that this ticket adds, taken in print mode with the three cases, in a repository the driver made. The recording does not run `gh`: the harness reaches loopback only.
+- [ ] AC4 The ledger rows of R61 and R78 in `ledger.md` read `delivered` with the tests of AC1 to AC3 as their proof and `—` as their ticket, or `partial` with a `gap:` that names what no recording shows (root spec, ledger states and D37). The row of R58 also names the test of AC2 in its proof. `make docs-index` was run and the changed `index.md` is committed. Verify: read the two rows, then `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 
-The family spec's Testing decisions: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records.
+The family spec's Testing decisions: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, and checks the repository the calls changed.
 
 ## Scope
 
-Owns: agent-worktree, and the state and proof of the ledger rows of R61.
-Touches shared: none.
-Out of scope: isolation remote (deferred).
+Owns: agent-worktree, and the state and proof of the ledger rows of R61, R78.
+Touches shared: the slash-command table (one entry for `batch`) and the expansion of a bundled prompt command in print mode, the Agent tool's `isolation` handling from 01.
+Out of scope: `isolation` `remote` (it runs the sub-agent in the vendor's cloud and belongs to the server and web-app phase, spec note under R61), the hook events of worktrees (F10), and the opening of real pull requests.
 
 ## Hints (may be stale)
 
 - Fixtures of these rows: none yet; the ticket records the reference first.
+- The `/batch` definition is in chunk-q28p4etq.js (`name:"batch"`, with `userInvocable` true and `disableModelInvocation` true). The Agent tool's `isolation` and `cwd` keys are in chunk-g998fret.js.
 - The items of these rows are listed in `research/surface.md` of the family folder.
-- Where Ryuzi puts worktrees and how its background service names processes, pipes and profile files is left to the builder: record the choice in an ADR (spec, "Left to the builder").
 
 ## Open questions
 

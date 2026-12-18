@@ -1,7 +1,7 @@
 ---
 title: "Engine Session and Turn: one engine opens a Session and drives a Turn for print mode and the shell"
 spec_id: engine-session-and-turn
-status: approved
+status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"

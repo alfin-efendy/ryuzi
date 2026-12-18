@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F14 Hosted capabilities into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:c2004ba7936b31ef229ba9afe15b9399d01ef0f3595e85e715fcc1d360c7e2e6"
+approved_digest: "sha256:7002c97938dd9b85325cfc8ebb0bc0353f4fab49349a8d32de4c0e7ddc5417af"
 spec: docs/specs/2026-12-18-f14-hosted-capabilities/spec.md
-spec_digest: "sha256:7d46d4a6cb4787f19872b35c1fa457ed98914a3ccf1cc7171103c429fe962330"
+spec_digest: "sha256:912d90bedc59ec8aa81216b7aafb2187dc85694170af3ff4c5a3c7a0938bdd00"
 method: flow
 tracker: local
 tracker_container: ""

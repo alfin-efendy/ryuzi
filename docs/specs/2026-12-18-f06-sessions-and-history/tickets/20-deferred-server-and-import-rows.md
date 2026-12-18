@@ -25,11 +25,13 @@ The three deferred rows (`desktopSessionCleanupPeriodDays`, the remote worker's 
 
 R27 and R33 are deferred to the server and web-app phase (product-parity D17, D5), and R37 until after the first release (D15). Spec: f06-sessions-and-history R27, R33, R37.
 
+The ticket stays `draft` and builds nothing before those phases. When a row is built, the reference's variables take Ryuzi's names under ADR 0004: `CLAUDE_IMPORT_CONVERSATIONS` becomes `RYUZI_IMPORT_CONVERSATIONS`, and the `CLAUDE_CODE_<X>` variables of R33 become `RYUZI_<X>`. The words of any prompt it sends are Ryuzi's own (ADR 0025, ADR 0079).
+
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+- Nothing: this ticket builds no behaviour before its phases.
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
