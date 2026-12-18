@@ -170,6 +170,21 @@ pub fn run_with_hooks<E: Effects>(
 ) -> Result<Turn, TurnError> {
     use super::super::session::{Refused, SkillDecision, ToolRecord};
     use crate::domain::journal::PlanDecision;
+    let capabilities = actions.judged().capabilities;
+    let ask = &mut |call: &ToolUse, inquiry: Inquiry<'_>| {
+        // EnterPlanMode uses the permission dialog to ask for plan approval.
+        let declared = match inquiry {
+            Inquiry::Collect(_) => capabilities.user_question,
+            Inquiry::Plan(_) => capabilities.plan_approval,
+            Inquiry::Permission(_) if call.name == plan::ENTER.name => capabilities.plan_approval,
+            Inquiry::Permission(_) => capabilities.permission_question,
+        };
+        if declared {
+            ask(call, inquiry)
+        } else {
+            Answer::Unanswerable
+        }
+    };
     let mut record = |message: &Message, change: Option<RecordDetail<'_>>| {
         record(message, change)
             .map_err(|why| TurnError::Failed(format!("the Session could not be recorded: {why}")))
@@ -972,7 +987,7 @@ pub fn run_with_hooks<E: Effects>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{call, hook_command, places, reply, run_turn, Memory};
+    use super::super::tests::{answering, call, hook_command, places, reply, run_turn, Memory};
     use super::*;
     use crate::application::session::{Refused, ToolRecord};
 
@@ -984,7 +999,12 @@ mod tests {
         verdict: Option<Verdict>,
     ) -> (Report, Option<Refused>, Option<Ask>) {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(policy, places(), &mut memory);
+        let mut actions = if matches!(verdict, Some(Verdict::Ask(_))) {
+            // A hook's ask must be refused before the client is consulted.
+            Actions::new(policy, places(), &mut memory)
+        } else {
+            answering(policy, &mut memory)
+        };
         let mut replies = [
             reply(vec![Content::ToolUse(hook_command(command))], "tool_use"),
             reply(vec![Content::Text("Done".into())], "end_turn"),
@@ -1136,7 +1156,7 @@ mod tests {
             assert_eq!(question.offer, Offer::Directory(PathBuf::from(r"D:\p\ws")));
         }
         memory.folders.push(marker.clone());
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = answering(Policy::default(), &mut memory);
         let Check::Ask(question) = actions.check(&mkdir) else {
             panic!("mkdir needs approval")
         };
@@ -1252,7 +1272,7 @@ mod tests {
         // w10-e2-outside: x does not exist, then it does.
         let mut memory = Memory::default();
         memory.folders.push(PathBuf::from(r"D:\p"));
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = answering(Policy::default(), &mut memory);
         assert_eq!(
             offer(&mut actions, "mkdir -p ../x"),
             Offer::Directory(PathBuf::from(r"D:\p"))
@@ -1263,7 +1283,7 @@ mod tests {
         );
         drop(actions);
         memory.folders.push(PathBuf::from(r"D:\p\x"));
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = answering(Policy::default(), &mut memory);
         actions.judged().places.add(PathBuf::from(r"D:\p"));
         assert_eq!(
             offer(&mut actions, "mkdir -p ../x"),
@@ -1276,7 +1296,7 @@ mod tests {
         // w10-e2-twice: x exists before; the second grant of x sends no update.
         let mut memory = Memory::default();
         memory.folders.push(PathBuf::from(r"D:\p\x"));
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = answering(Policy::default(), &mut memory);
         assert_eq!(
             offer(&mut actions, "mkdir -p ../x/y"),
             Offer::Directory(PathBuf::from(r"D:\p\x"))

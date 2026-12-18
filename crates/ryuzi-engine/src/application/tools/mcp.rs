@@ -229,6 +229,11 @@ impl<E: Effects> Actions<E> {
     }
 
     pub fn set_mcp(&mut self, client: impl Mcp + 'static) {
+        self.set_boxed_mcp(Box::new(client));
+    }
+
+    /// As [`Actions::set_mcp`], with the started servers behind a port.
+    pub(in crate::application) fn set_boxed_mcp(&mut self, client: Box<dyn Mcp>) {
         // ToolSpec borrows static strings. A launch has a single,
         // fixed inventory. Intern its definitions once, never per request.
         let specs = definitions(client.servers(), None);
@@ -254,7 +259,7 @@ impl<E: Effects> Actions<E> {
             judged.mcp_tools = specs;
             judged.mcp_instructions = instructions.join("\n\n");
         }
-        self.mcp = Some(Box::new(client));
+        self.mcp = Some(client);
     }
 
     /// Interns the tools a list change added, and returns the announcement of those `model`, the

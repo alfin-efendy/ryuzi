@@ -16,6 +16,7 @@ use std::fmt::Write;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
+use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -25,11 +26,12 @@ use super::debug::{self, Level};
 use super::failure;
 use super::selection;
 use super::session::{self, Opened, Opener};
+use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
-use crate::application::assembly::Notice;
+use crate::application::assembly::{self, Notice};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
-use crate::application::hooks::{self, Blocked, Hook, Input, PromptHooks};
+use crate::application::hooks::{self, Blocked, Hook, Input};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{Recorder, ToolRecord};
 use crate::application::tools::Notification;
@@ -98,14 +100,14 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<String>, S
 /// What print mode answers with: the chat whose Session holds the configured Model, that Model's
 /// ID as requests name it with the registry ID of the Provider they go to, the housekeeping to do
 /// once, before the run's first request, and what interrupts the running Turn.
-pub struct Configured<P> {
-    pub hooks: Box<dyn PromptHooks>,
+pub struct Configured<P, E: Effects> {
     pub tool_context: Option<ToolContext>,
     pub key_source: &'static str,
     pub recipient: Option<String>,
     pub max_turns: Option<usize>,
     pub fallback: Option<String>,
-    pub chat: Chat,
+    /// The Session the engine assembled: its Chat, Actions, hooks, context and journal.
+    pub session: assembly::Session<E>,
     pub model: ModelRef,
     pub prepare: Option<P>,
     pub interrupt: Interrupt,
@@ -123,9 +125,9 @@ pub struct ToolContext {
     mask: crate::application::chat::CredentialMask,
 }
 
-impl<P: FnOnce()> Configured<P> {
+impl<P: FnOnce(), E: Effects> Configured<P, E> {
     /// Only a user submission starts a new prompt for the hooks.
-    fn user_prompt<E: Effects>(
+    fn user_prompt(
         &mut self,
         session: &mut Opened,
         actions: &Actions<E>,
@@ -156,8 +158,13 @@ impl<P: FnOnce()> Configured<P> {
                 };
                 let mut report =
                     records::hook(output, options.include_hook_events, &session.id, hook);
-                hooks::check(self.hooks.as_mut(), &input, &self.interrupt, &mut report)
-                    .map_err(|reason| blocked(reason, prompt, output, &session.id, started))
+                hooks::check(
+                    self.session.hooks.as_mut(),
+                    &input,
+                    &self.interrupt,
+                    &mut report,
+                )
+                .map_err(|reason| blocked(reason, prompt, output, &session.id, started))
             };
             // Even --continue opens a fresh Session when there is none to reopen.
             if first && session.reopened.id.is_none() {
@@ -182,14 +189,14 @@ impl<P: FnOnce()> Configured<P> {
                     .unwrap_or_else(|| "medium".into()),
                 output,
                 include: options.include_hook_events,
-                mask: self.chat.credential_mask().clone(),
+                mask: self.session.chat.credential_mask().clone(),
             });
         }
         if self.interrupt.is_set() {
             return Err(cli::answer(EXECUTION_ERROR));
         }
         for message in &notes {
-            self.chat.note_prompt_context(message.clone());
+            self.session.chat.note_prompt_context(message.clone());
         }
         let outgoing = self
             .submit(prompt, attached.to_vec())
@@ -210,7 +217,7 @@ impl<P: FnOnce()> Configured<P> {
             attached,
             ..Mentioned::default()
         };
-        self.chat.submit_with(prompt, &mentioned)
+        self.session.chat.submit_with(prompt, &mentioned)
     }
 
     /// Both output paths use the same tool loop. A round ends with a reply, regardless of
@@ -221,7 +228,7 @@ impl<P: FnOnce()> Configured<P> {
     /// that leaves no tool call to run, and a block sends one more request with their reminder.
     /// Each call is one Turn, whose start and end go to the debug log.
     #[allow(clippy::too_many_arguments)]
-    fn send<E: Effects>(
+    fn send(
         &mut self,
         outgoing: Outgoing,
         spending: &mut Spending,
@@ -241,7 +248,7 @@ impl<P: FnOnce()> Configured<P> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn send_turn<E: Effects>(
+    fn send_turn(
         &mut self,
         mut outgoing: Outgoing,
         spending: &mut Spending,
@@ -327,7 +334,7 @@ impl<P: FnOnce()> Configured<P> {
                                 }
                             };
                             *spent = std::mem::take(spent) + reply.usage.clone();
-                            let responder = self.chat.combo_model();
+                            let responder = self.session.chat.combo_model();
                             let provider = responder
                                 .as_ref()
                                 .map_or(self.model.provider.as_str(), |m| &m.provider);
@@ -435,7 +442,7 @@ impl<P: FnOnce()> Configured<P> {
                     }
                     let reply = reply?;
                     rounds += 1;
-                    let responder = self.chat.combo_model();
+                    let responder = self.session.chat.combo_model();
                     let provider = responder
                         .as_ref()
                         .map_or(self.model.provider.as_str(), |m| &m.provider);
@@ -497,8 +504,7 @@ impl<P: FnOnce()> Configured<P> {
                         hook,
                     };
                     let mut report = records::hook(ctx.output, ctx.include, &ctx.session, hook);
-                    let mut hooks = self
-                        .hooks
+                    let mut hooks = (self.session.hooks)
                         .run(&input, &self.interrupt, &mut report)
                         .ok()?
                         .verdict?;
@@ -547,8 +553,7 @@ impl<P: FnOnce()> Configured<P> {
                         hook,
                     };
                     let mut report = records::hook(ctx.output, ctx.include, &ctx.session, hook);
-                    let blocks = self
-                        .hooks
+                    let blocks = (self.session.hooks)
                         .run(&input, &self.interrupt, &mut report)
                         .map_or_else(|_| Vec::new(), |responses| responses.blocks);
                     for block in &blocks {
@@ -582,7 +587,7 @@ impl<P: FnOnce()> Configured<P> {
             }
             total = Some(reply);
         };
-        if let Some(model) = self.chat.combo_model() {
+        if let Some(model) = self.session.chat.combo_model() {
             self.model = model;
         } else {
             self.model.id = outgoing.request.model;
@@ -590,7 +595,7 @@ impl<P: FnOnce()> Configured<P> {
         let stats = actions.agents.stats.clone();
         match outcome {
             Ok((mut reply, end)) => {
-                self.chat.finish_with(messages.split_off(prompted));
+                self.session.chat.finish_with(messages.split_off(prompted));
                 reply.usage = isolated_usage + reply.usage;
                 // A budget that ran out in a sub-agent launched in the background ends the run
                 // as one that ran out in the Turn does.
@@ -610,20 +615,20 @@ impl<P: FnOnce()> Configured<P> {
             }
             Err(error) => {
                 let Some((mut reply, mut added, denials, end)) = reached else {
-                    self.chat.fail();
+                    self.session.chat.fail();
                     return Err(error);
                 };
                 if matches!(end, End::Budget(_)) && !reply.content.is_empty() {
                     let blocks = Message::AssistantBlocks(reply.content.clone());
                     if let Err(why) = recorder.message(&blocks) {
-                        self.chat.fail();
+                        self.session.chat.fail();
                         return Err(TurnError::Failed(format!(
                             "the Session could not be recorded: {why}"
                         )));
                     }
                     added.push(blocks);
                 }
-                self.chat.finish_with(added);
+                self.session.chat.finish_with(added);
                 reply.usage = isolated_usage + reply.usage;
                 denied.extend(denials);
                 Ok(Printed {
@@ -726,20 +731,28 @@ fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
 /// after the usual consent checks. Fresh launches still open after configuration.
 pub struct Launch {
     pub options: PrintOptions,
+    /// A missing resume ID stops input reading, but is reported after server startup.
+    missing_resume: Option<String>,
     prompts: Option<Result<Vec<String>, records::Unread>>,
     session: Option<Result<Opened, String>>,
+    /// Whether the journal `-c` or `--resume` opened went to the Session's assembly.
+    given: bool,
 }
 
 impl Launch {
     pub fn new(options: PrintOptions, workspace: &std::path::Path) -> Result<Self, ExitCode> {
         if let Err(refusal) = session::check_print_ids(&options.reopen, workspace) {
+            if let session::Refusal::NoSuchId(id) = refusal {
+                return Ok(Self {
+                    options,
+                    missing_resume: Some(id),
+                    prompts: None,
+                    session: None,
+                    given: false,
+                });
+            }
             temporary::create_directory();
             let message = session::refused(&refusal);
-            if let (OutputFormat::StreamJson, session::Refusal::NoSuchId(id)) =
-                (options.output, refusal)
-            {
-                records::missing_resume(&id, &message);
-            }
             return Err(cli::refuse(&message, 1));
         }
         let reopening = matches!(
@@ -762,9 +775,39 @@ impl Launch {
         });
         Ok(Self {
             options,
+            missing_resume: None,
             prompts,
             session,
+            given: false,
         })
+    }
+
+    /// Report a missing resume before attempting Provider access.
+    pub fn check_resume(&self) -> Result<(), String> {
+        let Some(id) = &self.missing_resume else {
+            return Ok(());
+        };
+        temporary::create_directory();
+        let message = session::refused(&session::Refusal::NoSuchId(id.clone()));
+        if matches!(self.options.output, OutputFormat::StreamJson) {
+            records::missing_resume(id, &message);
+        }
+        Err(message)
+    }
+
+    /// The journal `-c` or `--resume` opened, for the Session's assembly to hold; a refusal
+    /// stays for the run to report.
+    pub fn take_journal(&mut self) -> Option<Opened> {
+        match self.session.take() {
+            Some(Ok(session)) => {
+                self.given = true;
+                Some(session)
+            }
+            other => {
+                self.session = other;
+                None
+            }
+        }
     }
 
     pub fn route(&self) -> Option<&str> {
@@ -795,9 +838,7 @@ impl Launch {
 pub fn run<P: FnOnce(), E: Effects>(
     launch: Launch,
     notices: &[String],
-    configured: Result<Configured<P>, Unconfigured>,
-    actions: &mut Actions<E>,
-    context: Context,
+    configured: Result<Configured<P, E>, Unconfigured>,
     plugins: &Inventory,
     attach: &Attach<'_>,
 ) -> ExitCode {
@@ -805,6 +846,8 @@ pub fn run<P: FnOnce(), E: Effects>(
         options,
         prompts,
         session,
+        given,
+        missing_resume: _,
     } = launch;
     let started = Instant::now();
     let prompts = match prompts.unwrap_or_else(|| read_prompts(&options)) {
@@ -837,11 +880,19 @@ pub fn run<P: FnOnce(), E: Effects>(
         temporary::create_directory();
         return cli::answer(&format!("{ADD_DIR_UNAVAILABLE}\n"));
     }
-    let mut session = match session
-        .unwrap_or_else(|| open(&options.reopen, options.persist, configured.as_ref().ok()))
-    {
-        Ok(session) => session,
-        Err(refusal) => {
+    // The journal `-c` or `--resume` reopened is the Session's since its assembly; a new
+    // Session's journal opens now, with the recipient its Chat gives.
+    let fresh = match session {
+        Some(Ok(session)) => Some(session),
+        None if given => None,
+        None => match open(&options.reopen, options.persist, configured.as_ref().ok()) {
+            Ok(session) => Some(session),
+            Err(refusal) => {
+                temporary::create_directory();
+                return cli::refuse(&refusal, 1);
+            }
+        },
+        Some(Err(refusal)) => {
             temporary::create_directory();
             return cli::refuse(&refusal, 1);
         }
@@ -849,48 +900,70 @@ pub fn run<P: FnOnce(), E: Effects>(
     let Some(mut run) = set_up(configured, notices) else {
         return ExitCode::FAILURE;
     };
-    run.chat.set_session_id(&session.id);
-    debug::session(&session.id);
-    let reopened = &session.reopened;
-    actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
-    actions.set_plan_profile(profile::data_dir());
-    actions.reopen_tools(reopened);
-    if let Err(refusal) = run.chat.reopen_headless(reopened) {
-        cli::report(format_args!("Error: {}", selection::refused(&refusal)));
-        return ExitCode::FAILURE;
-    }
-    // Provider identity alone does not bind a restored history to its original account and endpoint.
-    if !reopened.history.is_empty()
-        && run.chat.active().is_some()
-        && !crate::adapters::output::journal::matches_recipient(
-            reopened,
-            run.recipient.as_deref(),
-            false,
-        )
     {
-        return cli::refuse(&format!("Error: Sending this conversation to {} requires confirmation. Start a new Session. Nothing was sent.",run.model.provider),1);
+        let held = run.session.journal.clone();
+        let held = (held.as_ref()).map(|held| held.lock().unwrap_or_else(PoisonError::into_inner));
+        let session = match (&fresh, &held) {
+            (Some(session), _) => session,
+            (None, Some(held)) => &**held,
+            (None, None) => unreachable!("print mode's Session has a journal"),
+        };
+        run.session.chat.set_session_id(&session.id);
+        debug::session(&session.id);
+        let reopened = &session.reopened;
+        {
+            let mut actions = (run.session.actions.lock()).unwrap_or_else(PoisonError::into_inner);
+            actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
+            actions.set_plan_profile(profile::data_dir());
+            actions.reopen_tools(reopened);
+        }
+        if let Err(refusal) = run.session.chat.reopen_headless(reopened) {
+            cli::report(format_args!("Error: {}", selection::refused(&refusal)));
+            return ExitCode::FAILURE;
+        }
+        // Provider identity alone does not bind a restored history to its original account and endpoint.
+        if !reopened.history.is_empty()
+            && run.session.chat.active().is_some()
+            && !crate::adapters::output::journal::matches_recipient(
+                reopened,
+                run.recipient.as_deref(),
+                false,
+            )
+        {
+            return cli::refuse(&format!("Error: Sending this conversation to {} requires confirmation. Start a new Session. Nothing was sent.",run.model.provider),1);
+        }
     }
-    session.recorder.protect(run.chat.credential_mask());
-    if options.persist {
-        let recipient = writable_recipient(&run);
-        session.recorder.bind_recipient(recipient.as_deref());
-    }
+    // Record and text input use the same Session for Bash output and background tasks.
+    let recipient = options.persist.then(|| writable_recipient(&run)).flatten();
+    let journal = run
+        .session
+        .bind_recorder(fresh, options.persist, recipient.as_deref(), &Disk)
+        .expect("print mode's Session has a journal");
+    let mut session = journal.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(name) = &options.name {
         session.recorder.name(name);
     }
-    actions.keep_tool_results_in(session.recorder.tool_results());
-    // Record and text input use the same Session for Bash output and background tasks.
-    if let (Some(data), Some(workspace)) = (profile::data_dir(), actions.places().root()) {
-        let results = journal::tool_results(&data, workspace, &session.id);
-        actions.set_session(&session.id, results);
-    }
+    let shared = run.session.actions.clone();
+    let mut held = shared.lock().unwrap_or_else(PoisonError::into_inner);
+    let actions = &mut *held;
+    let context = run.session.context.clone();
     if options.records {
         return answer_records(
-            prompts, session, run, actions, &context, plugins, started, spending, attach, &options,
+            prompts,
+            &mut session,
+            run,
+            actions,
+            &context,
+            plugins,
+            started,
+            spending,
+            attach,
+            &options,
         );
     }
     let mentioned = attach(prompt);
-    run.chat
+    run.session
+        .chat
         .set_context(context.with_notices(&mentioned.notices));
     let outgoing = match run.user_prompt(
         &mut session,
@@ -925,7 +998,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         // records as the first Turn does, after the end's own records
         // (fixtures/background/bg-start-1-print.json, stdoutSequence and resultRecords[1]).
         let outcome = notification_turns(
-            (&mut run, &mut *actions, &mut session),
+            (&mut run, &mut *actions, &mut *session),
             options.output,
             outcome,
             |outcome| matches!(outcome, Ok(End::Completed(_))),
@@ -985,7 +1058,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     let mut index = 0;
     let mut told = Told::Ended;
     let outcome = notification_turns(
-        (&mut run, &mut *actions, &mut session),
+        (&mut run, &mut *actions, &mut *session),
         options.output,
         outcome,
         |outcome| matches!(outcome, Ok(turn) if matches!(turn.end, End::Completed(_))),
@@ -1081,7 +1154,7 @@ pub fn run<P: FnOnce(), E: Effects>(
 /// journal records the Turn as it runs, and a retry's wait is noticed on a console that
 /// `notices` tells. No Stop hook runs after it.
 fn print_turn<P: FnOnce(), E: Effects>(
-    run: &mut Configured<P>,
+    run: &mut Configured<P, E>,
     actions: &mut Actions<E>,
     outgoing: Outgoing,
     spending: &mut Spending,
@@ -1107,7 +1180,7 @@ fn print_turn<P: FnOnce(), E: Effects>(
 }
 
 /// What a notification Turn runs with: the configured Model, the Actions and the Session.
-type Running<'a, P, E> = (&'a mut Configured<P>, &'a mut Actions<E>, &'a mut Opened);
+type Running<'a, P, E> = (&'a mut Configured<P, E>, &'a mut Actions<E>, &'a mut Opened);
 
 /// Runs a notification Turn with what it runs with, its checked request, the end that started it
 /// and the last Turn's outcome, and gives its own.
@@ -1335,8 +1408,8 @@ fn failure_usage() -> String {
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects>(
     prompts: Vec<String>,
-    mut session: Opened,
-    mut run: Configured<P>,
+    session: &mut Opened,
+    mut run: Configured<P, E>,
     actions: &mut Actions<E>,
     context: &Context,
     plugins: &Inventory,
@@ -1356,11 +1429,12 @@ fn answer_records<P: FnOnce(), E: Effects>(
         let started = if index == 0 { started } else { Instant::now() };
         let mentioned = attach(&prompt);
         if index == 0 {
-            run.chat
+            run.session
+                .chat
                 .set_context(context.clone().with_notices(&mentioned.notices));
         }
         let outgoing = match run.user_prompt(
-            &mut session,
+            session,
             actions,
             &prompt,
             &mentioned.attached,
@@ -1381,7 +1455,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
             None,
         );
         let outcome = notification_turns(
-            (&mut run, &mut *actions, &mut session),
+            (&mut run, &mut *actions, &mut *session),
             options.output,
             outcome,
             |outcome| matches!(outcome, Ok(End::Completed(_))),
@@ -1410,10 +1484,10 @@ fn answer_records<P: FnOnce(), E: Effects>(
 }
 
 /// Opens the Session `reopen` names in the current directory, or the line that refuses it.
-fn open<P>(
+fn open<P, E: Effects>(
     reopen: &Reopen,
     persist: bool,
-    configured: Option<&Configured<P>>,
+    configured: Option<&Configured<P, E>>,
 ) -> Result<Opened, String> {
     let cwd = env::current_dir().unwrap_or_default();
     let recipient = configured.and_then(|run| run.recipient.clone());
@@ -1421,10 +1495,10 @@ fn open<P>(
 }
 
 /// Create the profile binding only after a persistent launch has opened its Session.
-fn writable_recipient<P>(run: &Configured<P>) -> Option<String> {
+fn writable_recipient<P, E: Effects>(run: &Configured<P, E>) -> Option<String> {
     run.recipient.clone().or_else(|| {
         session::recipient(
-            &run.chat,
+            &run.session.chat,
             &run.model.provider,
             |name| env::var(name).ok(),
             true,
@@ -1496,10 +1570,10 @@ fn blocked(
 
 /// The configured Model, after setting up the temporary directory and writing `notices`; `None`
 /// after reporting why there is none.
-fn set_up<P>(
-    configured: Result<Configured<P>, Unconfigured>,
+fn set_up<P, E: Effects>(
+    configured: Result<Configured<P, E>, Unconfigured>,
     notices: &[String],
-) -> Option<Configured<P>> {
+) -> Option<Configured<P, E>> {
     let configured = match configured {
         Ok(configured) => configured,
         Err(Unconfigured::NoModel) => {
@@ -1616,6 +1690,10 @@ pub fn notices(notices: Vec<Notice>, key: &str, state_file: &str) -> Vec<String>
             Notice::WithheldPlugins(plugins) => {
                 lines.extend(withheld_plugin_notices(&plugins, key, state_file));
             }
+            Notice::WithheldProjectServers { count } => {
+                lines.push(withheld_project_servers(count, key, state_file));
+            }
+            Notice::ToolServer(line) => lines.push(line),
         }
     }
     lines

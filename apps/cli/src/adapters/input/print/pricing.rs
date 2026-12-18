@@ -4,6 +4,7 @@ use std::{fmt, fs};
 
 use super::{cli::TurnOptions, Configured, TurnError, Usage};
 use crate::adapters::output::settings;
+use crate::application::tools::Effects;
 use serde_json::Value;
 
 /// A millionth of a microdollar per unit lets a rate with six decimal places
@@ -56,9 +57,9 @@ pub(super) struct Spending {
 }
 
 impl Spending {
-    pub fn load<P>(
+    pub fn load<P, E: Effects>(
         options: &TurnOptions,
-        run: Option<&Configured<P>>,
+        run: Option<&Configured<P, E>>,
     ) -> Result<Self, &'static str> {
         let prices = settings::user_settings_file()
             .and_then(|file| fs::read(file).ok())

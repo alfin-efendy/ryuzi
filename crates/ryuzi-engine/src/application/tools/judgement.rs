@@ -94,12 +94,14 @@ pub fn judged(shared: &SharedJudgement) -> MutexGuard<'_, Judgement> {
 
 impl Judgement {
     /// The answers the Session's client declared it can give.
-    pub fn capabilities(&self) -> ClientCapabilities {
+    #[cfg(test)]
+    pub(super) fn capabilities(&self) -> ClientCapabilities {
         self.capabilities
     }
 
     /// Who opened the Session.
-    pub fn entrypoint(&self) -> Entrypoint {
+    #[cfg(test)]
+    pub(in crate::application) fn entrypoint(&self) -> Entrypoint {
         self.entrypoint
     }
 
@@ -662,6 +664,18 @@ impl<E: Effects> Actions<E> {
 
     pub fn keep_tool_results_in(&mut self, folder: Option<PathBuf>) {
         self.tool_results = folder;
+    }
+
+    /// The folder the Actions keep their tool results in.
+    #[cfg(test)]
+    pub(in crate::application) fn kept_tool_results(&self) -> Option<&Path> {
+        self.tool_results.as_deref()
+    }
+
+    /// The Session the Actions run calls for, and the folder its long outputs are saved in.
+    #[cfg(test)]
+    pub(in crate::application) fn session_results(&self) -> Option<(&str, &Path)> {
+        (self.session.as_ref()).map(|(id, folder)| (id.as_str(), folder.as_path()))
     }
 
     #[cfg(test)]
