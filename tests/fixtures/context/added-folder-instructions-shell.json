@@ -1,0 +1,63 @@
+{
+  "case": "added-folder-instructions-shell",
+  "family": "F07",
+  "status": "characterized",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "recording": "the comparator harness's case file engine_47_options.py, label engine-47, case added-folder, runs run-1 and run-2 (see coverage); each run printed the pin above before it ran",
+  "platform": "Windows",
+  "host": "ConPTY 120x40",
+  "conditions": [
+    "The interactive baseline conditions of system-prompt-options-shell.json, with CLAUDE_CODE_DISABLE_CLAUDE_MDS unset.",
+    "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1, workspace <run>\\ws, added directory <run>\\added. The workspace is fresh and trusted; the added folder is fresh and not trusted, so the shell asks about it before the composer."
+  ],
+  "layout": {
+    "<run>\\added\\CLAUDE.md": "R18 probe added folder instruction.\n"
+  },
+  "cases": [
+    {
+      "name": "--add-dir with instruction-files variable set",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default", "--add-dir", "../added"],
+      "trustScreen": {
+        "rows": { "2": " Adding a new directory:", "4": " <run>\\added", "13": " ❯ No, start without it", "14": "   Yes, add it", "16": " Enter to confirm · Esc to exit" },
+        "rowsAfterDown": { "2": " Adding a new directory:", "4": " <run>\\added", "13": "   No, start without it", "14": " ❯ Yes, add it", "16": " Enter to confirm · Esc to exit" },
+        "rowsNotListed": "row 1 is a horizontal rule across the 120 columns; rows 6 to 9 hold bundled prose about trusting the folder, which names the comparator, and row 11 a bundled link title, none of them recorded; every other row is blank",
+        "note": "Rows as captured, trailing spaces removed. The screen showed the D:\\ spelling of the path."
+      },
+      "steps": ["Wait for Yes, add it", "Down", "Enter", "Wait for composer", "Submit Reply with one line.", "Wait for R18-FIRST-DONE", "Ctrl+C twice"],
+      "firstRequest": {
+        "seq": 1, "model": "claude-haiku-5-5", "path": "/v1/messages?beta=true", "status": 200,
+        "kind": "auxiliary",
+        "addedInstructionTextPresent": false
+      },
+      "firstMainRequest": {
+        "seq": 2, "model": "claude-opus-5-5", "path": "/v1/messages?beta=true", "status": 200,
+        "messageRoles": ["user", "system"],
+        "messages": [
+          {
+            "role": "user",
+            "blocks": [
+              { "type": "text", "length": 421, "cache_control": null, "text": "{instructionsReminder}", "instructionSources": [ { "path": "<run>\\added\\CLAUDE.md", "label": "project", "content": "R18 probe added folder instruction.\n" } ] },
+              { "type": "text", "length": 580, "cache_control": null, "text": "{attributionReminder}" },
+              { "type": "text", "length": 20, "cache_control": null, "text": "Reply with one line." }
+            ]
+          },
+          {
+            "role": "system",
+            "blocks": [
+              { "type": "text", "length": 10493, "cache_control": { "type": "ephemeral" }, "text": "{environmentMessage}", "observedLinesInOrder": [" - Primary working directory: <run>\\ws", " - Additional working directories:", "  - <run>\\added"] }
+            ]
+          }
+        ],
+        "system": [
+          { "type": "text", "text": "{billingHeader}", "length": 70, "cache_control": null },
+          { "type": "text", "text": "{identityShell}", "length": 57, "cache_control": { "type": "ephemeral" } },
+          { "type": "text", "text": "{bundledPromptShell}", "length": 7400, "cache_control": { "type": "ephemeral" } }
+        ]
+      },
+      "providerRequests": 2, "replyRow": "● R18-FIRST-DONE", "exitCode": 0,
+      "note": "Honoured after approval of the added directory. Its instruction is sent in the first text block of the first main user message, before the attribution reminder and the submitted prompt. Added directory is also named in the environment message."
+    }
+  ],
+  "normalizations": ["<run> substitutes the absolute Windows path; lengths are measured before normalization. null cache_control means absent. Bundled prose is omitted except the environment path lines.", "{instructionsReminder} has the form instruction-files-print.json gives it: the opening tag, a bundled preamble line, a blank line, 'Contents of {path} ({sourceLabel}):', a blank line, the file's text with its final LF kept, then the closing tag. The source label is recorded by kind only, as there. {identityShell} and {bundledPromptShell} are the shell's texts as system-prompt-options-shell.json defines them."],
+  "coverage": "First run waited for the composer without answering the trust prompt, made no provider requests and was terminated by the harness after the required wait timed out. The second fresh run answered Yes, add it via Down and Enter, then completed the Turn and exited naturally, with no step failures. Both runs had no leftover processes or non-loopback connections."
+}

@@ -1,0 +1,108 @@
+{
+  "case": "system-prompt-options-shell",
+  "family": "F07",
+  "status": "characterized",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "recording": "the comparator harness's case file engine_47_options.py, label engine-47, cases baseline, system-prompt, system-prompt-file, append-system-prompt, append-system-prompt-file, missing-system-prompt-file and missing-append-system-prompt-file, one run each; each run printed the pin above before it ran",
+  "platform": "Windows",
+  "host": "ConPTY 120x40",
+  "conditions": [
+    "Comparator 2.1.337, harness pin verified; fresh trusted workspace and isolated profile per case; dummy API key; loopback recording mock.",
+    "tools/conpty-capture and the stock harness's pymock.py stand-in following tools/mock-provider's interface and log format; --model claude-opus-5-5 --permission-mode default; CLAUDE_CODE_DISABLE_CLAUDE_MDS=1.",
+    "Working directory <run>\\ws; submit 'Reply with one line.' and wait for 'R18-FIRST-DONE'; exit with Ctrl+C twice."
+  ],
+  "layout": {
+    "<run>\\prompts\\sp.txt": "R18 probe system prompt file text.\n",
+    "<run>\\prompts\\asp.txt": "R18 probe appended system prompt file text.\n"
+  },
+  "systemField": {
+    "lengthUnit": "Unicode characters, before path normalization",
+    "requestPath": "/v1/messages?beta=true",
+    "firstRequest": {
+      "seq": 1,
+      "model": "claude-haiku-5-5",
+      "status": 200,
+      "note": "An auxiliary request precedes the main Model's request in every successful case. Its system field is unaffected by the launch options.",
+      "blocks": [
+        { "type": "text", "text": "{billingHeader}", "length": 70, "cache_control": null },
+        { "type": "text", "text": "{identityShell}", "length": 57, "cache_control": null },
+        { "type": "text", "text": "{auxiliaryPrompt}", "length": 3059, "cache_control": null }
+      ]
+    },
+    "firstMainRequest": {
+      "seq": 2,
+      "model": "claude-opus-5-5",
+      "status": 200,
+      "blocks": [
+        { "type": "text", "text": "{billingHeader}", "length": 70, "cache_control": null },
+        { "type": "text", "text": "{identityShell}", "length": 57, "cache_control": { "type": "ephemeral" } },
+        { "type": "text", "text": "case-specific system[2] below", "cache_control": { "type": "ephemeral" } }
+      ],
+      "messageRoles": ["user", "system"],
+      "userBlocks": ["{attributionReminder}", "Reply with one line."],
+      "systemMessage": "{environmentMessage}, cache_control ephemeral"
+    },
+    "normalizations": [
+      "null cache_control means absent; bundled prose is represented by placeholders and lengths only.",
+      "{identityShell} and {bundledPromptShell} are the shell's own bundled texts, not print mode's {identityDefault} and {bundledPrompt} of system-prompt-options-print.json: in the print control of betas-shell.json, run in the same harness, the identity is 62 characters and the main prompt 7171, and neither equals the shell's after normalizing the run path and case name.",
+      "Raw main prompt lengths vary with the fresh run path and project key. After normalizing the run path and case name in the project key and removing the observed append suffix, the bundled prompt of both append cases equals the baseline.",
+      "The identity text in all five successful system-prompt cases is byte-identical (57 characters)."
+    ]
+  },
+  "cases": [
+    {
+      "name": "no option (baseline)",
+      "argv": [],
+      "system[2]": { "text": "{bundledPromptShell}", "length": 7392 },
+      "providerRequests": 2, "exitCode": 0,
+      "note": "Baseline."
+    },
+    {
+      "name": "--system-prompt",
+      "argv": ["--system-prompt", "R18 probe system prompt text."],
+      "system[2]": { "text": "R18 probe system prompt text.", "length": 29, "prefixLength": 0, "suffixLength": 0 },
+      "providerRequests": 2, "exitCode": 0,
+      "note": "Honoured; replaces the entire third block."
+    },
+    {
+      "name": "--system-prompt-file",
+      "argv": ["--system-prompt-file", "../prompts/sp.txt"],
+      "system[2]": { "text": "R18 probe system prompt file text.\n", "length": 35, "prefixLength": 0, "suffixLength": 0 },
+      "providerRequests": 2, "exitCode": 0,
+      "note": "Honoured; replaces the entire third block, keeping the final LF."
+    },
+    {
+      "name": "--append-system-prompt",
+      "argv": ["--append-system-prompt", "R18 probe appended system prompt text."],
+      "system[2]": { "text": "{bundledPromptShell}\n\nR18 probe appended system prompt text.", "length": 7456, "bundledPromptShellLength": 7416, "join": "\n\n", "optionText": "R18 probe appended system prompt text.", "suffixLength": 0 },
+      "providerRequests": 2, "exitCode": 0,
+      "note": "Honoured; appends after a blank line. Identity remains {identityShell}."
+    },
+    {
+      "name": "--append-system-prompt-file",
+      "argv": ["--append-system-prompt-file", "../prompts/asp.txt"],
+      "system[2]": { "text": "{bundledPromptShell}\n\nR18 probe appended system prompt file text.\n", "length": 7472, "bundledPromptShellLength": 7426, "join": "\n\n", "optionText": "R18 probe appended system prompt file text.\n", "suffixLength": 0 },
+      "providerRequests": 2, "exitCode": 0,
+      "note": "Honoured; appends after a blank line, keeping the final LF. Identity remains {identityShell}."
+    },
+    {
+      "name": "missing --system-prompt-file",
+      "argv": ["--system-prompt-file", "../prompts/missing.txt"],
+      "providerRequests": 0, "exitCode": 1, "shellStarts": false,
+      "screen": "Error: System prompt file not found: <run>\\prompts\\missing.txt",
+      "note": "Honoured; exits before the composer. The relative path is resolved to an absolute Windows path. Screen rows joined at the column wrap."
+    },
+    {
+      "name": "missing --append-system-prompt-file",
+      "argv": ["--append-system-prompt-file", "../prompts/missing.txt"],
+      "providerRequests": 0, "exitCode": 1, "shellStarts": false,
+      "screen": "Error: Append system prompt file not found: <run>\\prompts\\missing.txt",
+      "note": "Honoured; exits before the composer. The relative path is resolved to an absolute Windows path. Screen rows joined at the column wrap."
+    }
+  ],
+  "expected": {
+    "allSuccessfulCases": { "shellStarts": true, "replyRow": "● R18-FIRST-DONE" },
+    "identity": "The three-block structure and cache placement of the main request agree with print mode, but the shell's identity is 57 characters in both default and append cases, unlike print mode's 62 and 94. Story 50 must stop for the identity switch pending an ADR 0044 amendment."
+  },
+  "coverage": "One fresh interactive run per named case; all seven exited naturally, with no failed harness steps, no leftover processes and no non-loopback connections. Raw captures stay outside the repository. Only probe-supplied prose is retained verbatim."
+}
