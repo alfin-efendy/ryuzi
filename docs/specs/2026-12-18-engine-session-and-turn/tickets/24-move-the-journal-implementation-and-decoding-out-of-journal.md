@@ -2,7 +2,7 @@
 id: engine-session-and-turn/24
 type: task
 title: "Move the Journal implementation and decoding out of journal.rs"
-status: ready-for-agent
+status: done
 blocked_by: [23]
 covers: [R6, SC1, SC4, R21]
 areas: [engine/journal]

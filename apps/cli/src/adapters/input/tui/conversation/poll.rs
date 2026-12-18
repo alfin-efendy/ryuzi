@@ -11,7 +11,7 @@ impl Conversation {
         &mut self,
         now: Instant,
         transcript: &mut Vec<Entry>,
-        queue: &mut super::super::Queue,
+        queue: &mut super::super::shell::Queue,
         input_pending: bool,
     ) -> bool {
         if let Some((client, notices)) = self
@@ -234,7 +234,7 @@ impl Conversation {
                         let _ = reply.send(Ok(Vec::new()));
                         continue;
                     }
-                    let mut prompts = super::super::waiting_prompts(queue);
+                    let mut prompts = super::super::shell::waiting_prompts(queue);
                     if let Some(limit) = &mut running.before_command {
                         prompts.truncate(std::mem::take(limit));
                     }

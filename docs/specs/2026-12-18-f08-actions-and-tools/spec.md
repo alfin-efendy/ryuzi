@@ -1,11 +1,11 @@
 ---
 title: "F08 Actions and tools: the built-in tools and their inputs, permission prompts and modes, diffs and checkpoints, and the sandbox"
 spec_id: f08-actions-and-tools
-status: approved
+status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:42e1f433cedf4c4d615b1ea28016b82be91b9d906bc55546cba92d7665610ae7"
+approved: "2026-12-18 by alfin-efendy (path-only change under D45)"
+approved_digest: "sha256:aab18f807def77534c56c7cba0054400831cd325b4cb28b79a1e97157a2c1b74"
 language: id
 published: []
 tickets: ""
@@ -119,7 +119,7 @@ Notes on the rows:
 
 The survey of 2026-12-17 traced 60 capabilities for F08 (notes in the run's research folder of the main checkout, `ref-f08.md` and its detail file). For F08:
 
-- Ryuzi offers Bash, Read, Edit, Write, Glob, Grep, NotebookEdit, WebFetch, WebSearch, AskUserQuestion, EnterPlanMode, ExitPlanMode and ToolSearch, with the reference's input keys, except Bash's `dangerouslyDisableSandbox` and Read's `pages` (`crates/ryuzi-engine/src/application/tools.rs`).
+- Ryuzi offers Bash, Read, Edit, Write, Glob, Grep, NotebookEdit, WebFetch, WebSearch, AskUserQuestion, EnterPlanMode, ExitPlanMode and ToolSearch, with the reference's input keys, except Bash's `dangerouslyDisableSandbox` and Read's `pages` (`crates/ryuzi-engine/src/application/tools/specs.rs`).
 - The modes `default`, `acceptEdits`, `plan`, `dontAsk` and `bypassPermissions` are built, without auto mode (ADR 0025, ADR 0041). The Bash, file, notebook and web prompts are built and compared at 120x40 (`apps/cli/tests/terminal_shell.rs`, `apps/cli/tests/terminal_plan.rs`).
 - Ryuzi has no PowerShell, LSP, TodoWrite, StructuredOutput, ReportFindings, SendUserMessage, SendUserFile or REPL tool, no Monitor prompt, no `/diff`, no sandbox, and reads none of the output-limit, checkpoint or tool search variables.
 - The verbatim register part of this family is [research/register.md](research/register.md).

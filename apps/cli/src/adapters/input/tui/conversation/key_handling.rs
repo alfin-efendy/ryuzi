@@ -8,7 +8,7 @@ impl Conversation {
         key: Key,
         size: (usize, usize),
         transcript: &mut Vec<Entry>,
-        queue: &mut super::super::Queue,
+        queue: &mut super::super::shell::Queue,
         composer: &mut super::super::Composer,
     ) -> bool {
         // The worker can still be publishing a permission request. Stop it

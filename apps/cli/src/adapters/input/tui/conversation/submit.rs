@@ -555,7 +555,7 @@ impl Conversation {
 
     pub fn send_now(
         &mut self,
-        queue: &mut super::super::Queue,
+        queue: &mut super::super::shell::Queue,
         interrupted: bool,
         now: Instant,
         transcript: &mut Vec<Entry>,
@@ -573,7 +573,7 @@ impl Conversation {
         if !self.finish_interruption(running, saved, false, transcript) {
             return;
         }
-        let prompts = super::super::waiting_prompts(queue);
+        let prompts = super::super::shell::waiting_prompts(queue);
         self.submit_message(
             Submission {
                 draft: Draft::join(&prompts),
@@ -597,7 +597,7 @@ impl Conversation {
     /// submission still draws immediately, even on a slow disk.
     pub fn accept_waiting(
         &mut self,
-        queue: &mut super::super::Queue,
+        queue: &mut super::super::shell::Queue,
         count: usize,
         interrupted: bool,
         transcript: &mut Vec<Entry>,
@@ -709,7 +709,7 @@ impl Conversation {
         &mut self,
         now: Instant,
         transcript: &mut Vec<Entry>,
-        queue: &mut super::super::Queue,
+        queue: &mut super::super::shell::Queue,
         composer: &mut super::super::Composer,
     ) -> Option<bool> {
         match self.running.as_ref()?.stopping? {

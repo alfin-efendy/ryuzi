@@ -5,7 +5,7 @@
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value};
 
@@ -59,7 +59,7 @@ pub struct FileHits {
     pub lines: Vec<Line>,
 }
 
-/// A listing of files, as the comparator's `rg --files --glob {pattern} --no-ignore --hidden`
+/// A listing of files, as the comparator's `rg --files --glob {pattern}`
 /// runs it: the files under `target` that `pattern` matches, relative to `base`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileQuery {
@@ -75,6 +75,58 @@ pub struct Found {
     pub modified: Option<SystemTime>,
 }
 
+/// The items read before the search ended. A deadline may leave an incomplete result.
+#[derive(Debug)]
+pub struct SearchResult<T> {
+    pub items: Vec<T>,
+    pub timed_out: Option<Duration>,
+    /// Whether the walk finished, so that every match is counted. A walk can finish and a later
+    /// stage, Glob's modification times, still reach the limit.
+    pub walked_all: bool,
+}
+
+impl<T> SearchResult<T> {
+    pub fn complete(items: Vec<T>) -> Self {
+        Self {
+            items,
+            timed_out: None,
+            walked_all: true,
+        }
+    }
+}
+
+/// The comparator's walk order of a path (chunk-19h2agpx.js `TK`): in upper case, a separator
+/// before every other character, compared in UTF-16 units as its strings are.
+pub fn walk_key(path: &Path) -> Vec<u16> {
+    path.to_string_lossy()
+        .to_uppercase()
+        .encode_utf16()
+        .map(
+            |unit| match unit == u16::from(b'\\') || unit == u16::from(b'/') {
+                true => 0,
+                false => unit,
+            },
+        )
+        .collect()
+}
+
+const INCOMPLETE: &str = "The search stopped before it finished, most likely at its time limit, so these results are incomplete: more matches may exist. Search a more specific path or pattern.";
+
+/// A search that reached its limit before returning any results is an error.
+pub(super) fn timeout_error(limit: Duration) -> String {
+    let seconds = limit.as_secs_f64();
+    let unit = if seconds == 1.0 { "second" } else { "seconds" };
+    format!("Ripgrep search timed out after {seconds} {unit}. The search may have matched files but did not complete in time. Try searching a more specific path or pattern.")
+}
+
+/// A timed-out search with results includes a notice before the normal result text.
+pub(super) fn with_timeout_notice(text: String, timed_out: bool) -> String {
+    if timed_out {
+        format!("{INCOMPLETE}\n\n{text}")
+    } else {
+        text
+    }
+}
 /// The head of a search that the search program refused before it searched: its own message
 /// follows on the next line (static reading of the comparator's bundle, chunk-2xs677f6.js; the
 /// invalid-pattern case of grep-tool-results-print.json).
@@ -385,24 +437,24 @@ fn count_text(hits: &[FileHits], paging: Paging, cwd: &Path) -> String {
 /// most [`GLOB_LIMIT`] of them, then the notice that counts the rest.
 #[cfg(test)]
 fn glob_text(found: Vec<Found>, cwd: &Path) -> String {
-    glob_listing(found, cwd, None)
+    glob_listing(found, cwd, None, true)
 }
 
+/// Glob's result text. `walked_all` says whether the count is complete: a walk that stopped at
+/// the limit says only that there are more matches than it found.
 pub(super) fn glob_listing(
     mut found: Vec<Found>,
     cwd: &Path,
     names: Option<&mut Vec<String>>,
+    walked_all: bool,
 ) -> String {
     if found.is_empty() {
         return "No files found".to_owned();
     }
-    // Files modified at the same time are in path order
-    // (fixtures/context/glob-tool-results-more-print.json, equal modification times).
-    found.sort_by(|one, other| {
-        one.modified
-            .cmp(&other.modified)
-            .then_with(|| one.path.cmp(&other.path))
-    });
+    // Files modified at the same time are in walk order
+    // (fixtures/context/glob-tool-results-more-print.json, equal modification times), and files
+    // the modification-time stage did not reach come last.
+    found.sort_by_cached_key(|file| (file.modified.is_none(), file.modified, walk_key(&file.path)));
     let total = found.len();
     let mut lines: Vec<String> = found
         .iter()
@@ -413,11 +465,16 @@ pub(super) fn glob_listing(
         names.clone_from(&lines);
     }
     if total > GLOB_LIMIT {
-        lines.push(format!(
-            "(Showing {GLOB_LIMIT} of {total} matching files; {} more are not listed. Narrow \
-             the pattern or path to see the rest.)",
-            total - GLOB_LIMIT
-        ));
+        let notice = if !walked_all {
+            format!("(Showing the first {GLOB_LIMIT} files; there are more than {total} matches. Narrow the pattern or path to see the rest.)")
+        } else {
+            format!(
+                "(Showing {GLOB_LIMIT} of {total} matching files; {} more are not listed. Narrow \
+                 the pattern or path to see the rest.)",
+                total - GLOB_LIMIT
+            )
+        };
+        lines.push(notice);
     }
     lines.join("\n")
 }
@@ -685,6 +742,40 @@ mod tests {
         assert_eq!(lines[99], "f100");
         assert_eq!(
             lines[100],
+            "(Showing 100 of 150 matching files; 50 more are not listed. Narrow the pattern or \
+             path to see the rest.)"
+        );
+    }
+
+    /// The order of the comparator's modification-time stage (chunk-19h2agpx.js `TK`, `Jvd`):
+    /// files without a time last, files of one time in its walk order (upper case, a separator
+    /// first). A walk that finished counts every match even when the stage ran out of time
+    /// (search-timeout-print.json, the matching Glob).
+    #[test]
+    fn glob_orders_as_the_modification_time_stage_does() {
+        let cwd = cwd();
+        let found = |name: &str, seconds: Option<u64>| Found {
+            path: cwd.join(name),
+            modified: seconds.map(|seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)),
+        };
+        let listed = vec![
+            found("late.txt", None),
+            found("_x.txt", Some(1)),
+            found("B.txt", Some(1)),
+            found("a.txt", Some(1)),
+            found("old.txt", Some(0)),
+            found("early.txt", None),
+        ];
+        assert_eq!(
+            glob_text(listed, &cwd),
+            "old.txt\na.txt\nB.txt\n_x.txt\nearly.txt\nlate.txt"
+        );
+        let many: Vec<Found> = (1..=150)
+            .map(|n| found(&format!("f{n:03}"), None))
+            .collect();
+        let text = glob_listing(many, &cwd, None, true);
+        assert_eq!(
+            text.lines().last().unwrap(),
             "(Showing 100 of 150 matching files; 50 more are not listed. Narrow the pattern or \
              path to see the rest.)"
         );

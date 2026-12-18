@@ -57,7 +57,7 @@ All 39 requirement rows of the draft, the current state and the decision rows D3
 | R37 | ADR 0038: `/radio` is named; `/stickers` is a command of the same kind | matches |
 | R38 | product-parity/D1; `chunk-gw03y702.js`: `DISABLE_ERROR_REPORTING`, the `ANT_OTEL_*` names | matches |
 | R39 | `chunk-apeq4vjx.js`: the three `isEnabled` gates; `chunk-48dbct1s.js`: the flag client | mismatch 3 |
-| Current state | `apps/cli/src/adapters/input/cli/hidden.rs`: `Error: {option} is not available in Ryuzi.`; `crates/ryuzi-engine/src/domain/command.rs`: the 27 unlisted names and `HOSTED` (`feedback`, `mobile`, `radio`); `apps/cli/src/adapters/input/tui/composer.rs`: `/{name} is not available in Ryuzi.`; `crates/ryuzi-engine/src/adapters/output/git/local/probe.rs`: removes `OTEL_` and `ANT_OTEL_` | matches |
+| Current state | `apps/cli/src/adapters/input/cli/hidden.rs`: `Error: {option} is not available in Ryuzi.`; `crates/ryuzi-engine/src/domain/command.rs`: the 27 unlisted names and `HOSTED` (`feedback`, `mobile`, `radio`); `apps/cli/src/adapters/input/tui/composer/enter_run_menu.rs`: `/{name} is not available in Ryuzi.`; `crates/ryuzi-engine/src/adapters/output/git/local/probe.rs`: removes `OTEL_` and `ANT_OTEL_` | matches |
 | D3, D5 | ADR 0038; product-parity/D46 | mismatch 2, mismatch 3 |
 
 ## Mismatches and fixes

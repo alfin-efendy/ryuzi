@@ -63,7 +63,7 @@ Out of scope: the `Auto-memory` switch and the `Open auto-memory folder` row (30
 
 ## Hints (may be stale)
 
-The comparator's row handler is function `Cn` in chunk-tbb2gk8r.js, and its launcher starts the editor with `shell:true`. Its editor choice, `resolve()`, and its launcher are in chunk-fb4eb9r9.js. Ryuzi's editor choice is `composer::editor_command` in `apps/cli/src/adapters/input/tui/composer.rs`, and its launcher, with the metacharacter refusal and `code -w`, is in `apps/cli/src/adapters/input/tui/editor.rs`. The editor stand-in to reuse is the one of `apps/cli/tests/terminal_composer.rs::composer_ctrl_g_edits_the_draft`. The existing panel tests are in `apps/cli/tests/terminal_compaction.rs`.
+The comparator's row handler is function `Cn` in chunk-tbb2gk8r.js, and its launcher starts the editor with `shell:true`. Its editor choice, `resolve()`, and its launcher are in chunk-fb4eb9r9.js. Ryuzi's editor choice is `composer::editor_command` in `apps/cli/src/adapters/input/tui/composer/editor_helpers.rs`, and its launcher, with the metacharacter refusal and `code -w`, is in `apps/cli/src/adapters/input/tui/editor.rs`. The editor stand-in to reuse is the one of `apps/cli/tests/terminal_composer.rs::composer_ctrl_g_edits_the_draft`. The existing panel tests are in `apps/cli/tests/terminal_compaction.rs`.
 
 ## Open questions
 
