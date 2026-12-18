@@ -572,6 +572,38 @@ impl Provider for Anthropic {
         Ok(Catalog::default())
     }
 
+    fn compaction_limits(
+        &self,
+        model: &str,
+        _key: &Credential,
+        max_context: Option<u64>,
+    ) -> crate::domain::turn::ModelLimits {
+        let id = model.to_ascii_lowercase().replace('.', "-");
+        // The comparator's MAX_CONTEXT_TOKENS supplies the window for an
+        // unrecognized Model. Its known Models keep their own context size.
+        let window = if id.ends_with("[2m]") {
+            2_000_000
+        } else if id.ends_with("[1m]")
+            || ["opus", "sonnet", "haiku", "fable", "mythos"]
+                .iter()
+                .any(|family| id.starts_with(&format!("claude-{family}-5")))
+        {
+            1_000_000
+        } else if id.starts_with("claude-3-")
+            || ["opus", "sonnet", "haiku"]
+                .iter()
+                .any(|family| id.starts_with(&format!("claude-{family}-4")))
+        {
+            200_000
+        } else {
+            max_context.unwrap_or(1_000_000)
+        };
+        crate::domain::turn::ModelLimits {
+            context_window: Some(window),
+            max_output_tokens: Some(super::default_output_tokens(model)),
+        }
+    }
+
     fn count_tokens(
         &self,
         model: &str,

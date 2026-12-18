@@ -448,9 +448,13 @@ pub fn push_message(history: &mut Vec<Message>, message: Message) {
     }
 }
 
-/// A manual summary replaces the earlier context, never the transcript. Keep the final
-/// answer verbatim, but never retain an unpaired tool use across the boundary.
+/// A summary replaces the earlier context, never the transcript. A compaction
+/// between tool rounds retains the complete latest exchange.
 pub fn compact(history: &mut Vec<Message>, summary: String) {
+    if let Some(start) = paired_tool_tail(history) {
+        history.splice(..start, [Message::Summary(summary)]);
+        return;
+    }
     let last = history.pop().filter(|message| match message {
         Message::Assistant(_) => true,
         Message::AssistantBlocks(blocks) => !blocks
@@ -461,6 +465,24 @@ pub fn compact(history: &mut Vec<Message>, summary: String) {
     history.clear();
     history.push(Message::Summary(summary));
     history.extend(last);
+}
+
+/// The assistant call and its complete results, with any subsequent system notes.
+pub fn paired_tool_tail(history: &[Message]) -> Option<usize> {
+    let start = history.iter().rposition(|message| {
+        matches!(message, Message::Assistant(_) | Message::AssistantBlocks(_))
+    })?;
+    let Message::AssistantBlocks(blocks) = &history[start] else {
+        return None;
+    };
+    (blocks
+        .iter()
+        .any(|block| matches!(block, Content::ToolUse(_)))
+        && history[start + 1..]
+            .iter()
+            .all(|message| matches!(message, Message::UserBlocks(_) | Message::System(_)))
+        && unanswered(&history[start..]).is_empty())
+    .then_some(start)
 }
 
 /// Calls are decided before the next reply starts. Only the last reply

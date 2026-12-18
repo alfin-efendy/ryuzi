@@ -109,6 +109,7 @@ pub struct Configured<P> {
     pub model: ModelRef,
     pub prepare: Option<P>,
     pub interrupt: Interrupt,
+    pub preparation_usage: Usage,
 }
 
 pub struct ToolContext {
@@ -125,12 +126,14 @@ pub struct ToolContext {
 
 impl<P: FnOnce()> Configured<P> {
     /// Only a user submission starts a new prompt for the hooks.
+    #[allow(clippy::too_many_arguments)]
     fn user_prompt<E: Effects>(
         &mut self,
         session: &mut Opened,
         actions: &Actions<E>,
         prompt: &str,
         attached: &[Attachment],
+        spending: &mut Spending,
         options: &PrintOptions,
         started: Instant,
     ) -> Result<Outgoing, ExitCode> {
@@ -187,6 +190,39 @@ impl<P: FnOnce()> Configured<P> {
         }
         if self.interrupt.is_set() {
             return Err(cli::answer(EXECUTION_ERROR));
+        }
+        let settings = crate::adapters::output::settings::auto_compact(places.root());
+        if let Some(summary) =
+            self.chat
+                .automatic_compaction(&settings, &Message::User(prompt.to_owned()), attached)
+        {
+            let path = session.recorder.transcript_path();
+            if let Ok(reply) = summary.run(&mut |_| {}, &self.interrupt) {
+                let exhausted = spending
+                    .charge(summary.recipient(), &reply.model, &reply.usage)
+                    .map_err(|error| cli::refuse(&failure::reason(&error), 1))?;
+                self.preparation_usage = reply.usage.clone();
+                if let Some(limit) = exhausted {
+                    return Err(cli::refuse(
+                        &format!("Error: Exceeded USD budget ({limit})"),
+                        1,
+                    ));
+                }
+                if let Some(text) = crate::domain::context::summary_message(
+                    &reply.text,
+                    path.as_deref(),
+                    &summary.request.messages,
+                ) {
+                    session
+                        .recorder
+                        .message(&Message::Summary(text.clone()))
+                        .map_err(record_failure)?;
+                    self.chat.compact(text);
+                }
+            }
+            if self.interrupt.is_set() {
+                return Err(cli::answer(EXECUTION_ERROR));
+            }
         }
         for message in &notes {
             self.chat.note_prompt_context(message.clone());
@@ -254,6 +290,9 @@ impl<P: FnOnce()> Configured<P> {
     ) -> Result<Printed, TurnError> {
         let mut messages = std::mem::take(&mut outgoing.request.messages);
         let prompted = messages.len();
+        let compact_settings =
+            crate::adapters::output::settings::auto_compact(actions.places().root());
+        let transcript_path = recorder.transcript_path();
         let mut fallback = self.fallback.as_deref();
         let mut rounds = 0;
         let mut skill_bodies = 0;
@@ -262,7 +301,7 @@ impl<P: FnOnce()> Configured<P> {
         let bounded = self.max_turns.is_some() || spending.limit.is_some();
         let reminders = outgoing.request.context.reminders.len();
         let mut helper_error: Option<String> = None;
-        let mut isolated_usage = Usage::default();
+        let mut isolated_usage = std::mem::take(&mut self.preparation_usage);
         let mut apart_usage = Usage::default();
         // A Stop hook that blocks keeps the Turn going: the loop runs again over the history,
         // the Turn's messages and the hooks' reminder
@@ -279,12 +318,19 @@ impl<P: FnOnce()> Configured<P> {
                 &mut |request| {
                     let metered = spending.limit.is_some()
                         && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
-                    let (wire, denials, ends) = match request {
-                        TurnRequest::Conversation(wire, denials, ends, counts) => {
+                    let (wire, denials, ends, added, save_compaction) = match request {
+                        TurnRequest::Conversation(
+                            wire,
+                            denials,
+                            ends,
+                            counts,
+                            added,
+                            save_compaction,
+                        ) => {
                             for text in counts {
                                 outgoing.count_mcp_result(text, &self.interrupt);
                             }
-                            (wire, denials, ends)
+                            (wire, denials, ends, added, save_compaction)
                         }
                         TurnRequest::Isolated(request, agent, apart) => {
                             // A sub-agent launched in the background spends for the run, not for
@@ -374,7 +420,11 @@ impl<P: FnOnce()> Configured<P> {
                             reply.content.clear();
                             (
                                 reply,
-                                wire[prompted..].to_vec(),
+                                messages[prompted..]
+                                    .iter()
+                                    .chain(added)
+                                    .cloned()
+                                    .collect::<Vec<_>>(),
                                 denials.to_vec(),
                                 End::Budget(spending.limit.expect("budget failure")),
                             )
@@ -387,7 +437,7 @@ impl<P: FnOnce()> Configured<P> {
                         reached = partial.take().map(|reply| {
                             (
                                 reply,
-                                wire[prompted..].to_vec(),
+                                messages[prompted..].iter().chain(added).cloned().collect(),
                                 denials.to_vec(),
                                 End::MaxTurns(rounds),
                             )
@@ -401,6 +451,46 @@ impl<P: FnOnce()> Configured<P> {
                         context.reminders.truncate(reminders);
                         context.reminders.push(reminder);
                     }
+                    let mut compacted_wire = None;
+                    let mut boundary = None;
+                    if rounds > 0 {
+                        if let Some((summary, reply)) = outgoing.round_compaction(
+                            &compact_settings,
+                            wire,
+                            transcript_path.as_deref(),
+                            &self.interrupt,
+                        ) {
+                            let exhausted = spending.charge(
+                                outgoing.recipient(),
+                                &reply.model,
+                                &reply.usage,
+                            )?;
+                            isolated_usage = std::mem::take(&mut isolated_usage) + reply.usage;
+                            if let Some(limit) = exhausted {
+                                reached = partial.take().map(|mut previous| {
+                                    previous.content.clear();
+                                    (
+                                        previous,
+                                        messages[prompted..].iter().chain(added).cloned().collect(),
+                                        denials.to_vec(),
+                                        End::Budget(limit),
+                                    )
+                                });
+                                return Err(TurnError::Invalid(format!(
+                                    "Error: Exceeded USD budget ({limit})"
+                                )));
+                            }
+                            if let Some(summary) = summary {
+                                save_compaction(summary.clone())?;
+                                outgoing.reset_after_compaction();
+                                let mut next = wire.to_vec();
+                                crate::domain::journal::compact(&mut next, summary.clone());
+                                compacted_wire = Some(next);
+                                boundary = Some(Message::Summary(summary));
+                            }
+                        }
+                    }
+                    let wire = compacted_wire.as_deref().unwrap_or(wire);
                     // Native adapters announce an empty reply's follow-up before exposing
                     // the first request's usage. Stop there if we cannot price that request.
                     let mut unmetered = false;
@@ -449,7 +539,12 @@ impl<P: FnOnce()> Configured<P> {
                         let message = format!("Error: Exceeded USD budget ({limit})");
                         reached = Some((
                             reply,
-                            wire[prompted..].to_vec(),
+                            messages[prompted..]
+                                .iter()
+                                .chain(added)
+                                .cloned()
+                                .chain(boundary)
+                                .collect(),
                             denials.to_vec(),
                             End::Budget(limit),
                         ));
@@ -906,6 +1001,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         &actions,
         prompt,
         &mentioned.attached,
+        &mut spending,
         &options,
         started,
     ) {
@@ -1373,6 +1469,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
             &actions,
             &prompt,
             &mentioned.attached,
+            &mut spending,
             options,
             started,
         ) {

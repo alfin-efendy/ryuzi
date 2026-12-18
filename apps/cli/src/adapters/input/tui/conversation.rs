@@ -207,6 +207,14 @@ struct Operation {
     status: String,
     interrupt: Interrupt,
     result: Receiver<Result<OperationResult, String>>,
+    automatic: Option<Box<AutomaticSubmission>>,
+}
+
+struct AutomaticSubmission {
+    submission: Submission,
+    invocation: Option<Invocation>,
+    mentioned: Mentioned,
+    now: Instant,
 }
 
 enum OperationResult {
@@ -2279,6 +2287,7 @@ fn a_disconnected_count_worker_leaves_a_local_notice_and_no_turn() {
         status: String::new(),
         interrupt: Interrupt::default(),
         result,
+        automatic: None,
     });
     conversation.poll_operation(&mut Vec::new());
     drop(conversation);
@@ -2551,6 +2560,7 @@ impl Conversation {
             status,
             interrupt,
             result,
+            automatic: None,
         });
     }
 
@@ -2586,6 +2596,38 @@ impl Conversation {
             Err(TryRecvError::Disconnected) => Err("Operation stopped.".into()),
             Ok(response) => response,
         };
+        if op.automatic.is_some() {
+            let pending = self.operation.take().unwrap().automatic.unwrap();
+            if let Ok(OperationResult::Compacted(summary)) = response {
+                let saved = self.journal.as_ref().map_or(Ok(()), |journal| {
+                    let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
+                    recorder.protect(self.credential_mask());
+                    recorder.message(&Message::Summary(summary.clone()))
+                });
+                match saved {
+                    Ok(()) => {
+                        self.chat.compact(summary.clone());
+                        self.compact_reads();
+                        for point in &mut self.points {
+                            point.history = None;
+                        }
+                        self.omitted.clear();
+                        transcript.push(Entry::Summary(summary));
+                    }
+                    Err(why) => {
+                        transcript.push(Entry::Notice(format!("Could not save the summary: {why}")))
+                    }
+                }
+            }
+            self.submit_prepared(
+                pending.submission,
+                pending.invocation,
+                pending.mentioned,
+                pending.now,
+                transcript,
+            );
+            return;
+        }
         let result = match response {
             Ok(OperationResult::Summarized(boundary)) => {
                 self.operation = None;
@@ -5068,6 +5110,45 @@ impl Conversation {
             (Message::User(text), Some(attach)) => attach(text),
             _ => Mentioned::default(),
         };
+        let workspace = std::env::current_dir().ok();
+        let settings = crate::adapters::output::settings::auto_compact(workspace.as_deref());
+        if let Some(outgoing) =
+            self.chat
+                .automatic_compaction(&settings, &submission.request, &mentioned.attached)
+        {
+            let path = self.journal.as_ref().and_then(transcript_path);
+            self.start_operation(line, "Compacting conversation…".into(), move |stop| {
+                let reply = outgoing
+                    .run(&mut |_| {}, &stop)
+                    .map_err(|error| failure::reason(&error).into_owned())?;
+                crate::domain::context::summary_message(
+                    &reply.text,
+                    path.as_deref(),
+                    &outgoing.request.messages,
+                )
+                .map(OperationResult::Compacted)
+                .ok_or_else(|| "No usable summary returned. The conversation is unchanged.".into())
+            });
+            self.operation.as_mut().unwrap().automatic = Some(Box::new(AutomaticSubmission {
+                submission,
+                invocation,
+                mentioned,
+                now,
+            }));
+            return;
+        }
+        self.submit_prepared(submission, invocation, mentioned, now, transcript);
+    }
+
+    fn submit_prepared(
+        &mut self,
+        submission: Submission,
+        invocation: Option<Invocation>,
+        mentioned: Mentioned,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
+        let line = submission.draft.echo();
         let actions = self
             .actions
             .as_ref()
@@ -5658,6 +5739,9 @@ impl Conversation {
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
             self.track_interrupted(op.worker);
+            if let Some(pending) = op.automatic {
+                return Some((pending.submission.draft, pending.invocation));
+            }
             let message = self.operation_failure(&op.line, "Operation cancelled.");
             transcript.push(Entry::Submitted {
                 line: op.line,
@@ -8179,6 +8263,10 @@ fn start(
         let mut delta = |delta| {
             let _ = parts.send(Event::Delta(delta));
         };
+        let compact_settings = crate::adapters::output::settings::auto_compact(
+            std::env::current_dir().ok().as_deref(),
+        );
+        let summary_path = journal.as_ref().and_then(transcript_path);
         let mut record = |message: &Message, detail: Option<tools::RecordDetail<'_>>| {
             let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
             // Keep the marker adjacent to its results in both histories.
@@ -8242,19 +8330,46 @@ fn start(
                 };
                 let mut messages = outgoing.messages().to_vec();
                 let (asks, steps) = (send.clone(), send.clone());
+                let mut sent_main = false;
                 let turn = tool_hooks::run_turn(
                     &mut actions,
                     &mut messages,
                     &mut |request| match request {
-                        TurnRequest::Conversation(wire, ..) => outgoing
-                            .continue_with(wire, &mut delta, &mut |_| {}, &ended)
-                            .inspect_err(&mut sent_error)
-                            .inspect(|reply| {
-                                let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
-                                if !log.closed && reply.stop_reason.as_deref() == Some("tool_use") {
-                                    log.completed.push(ReplyUsage::from(reply));
+                        TurnRequest::Conversation(wire, _, _, _, _, save_compaction) => {
+                            let mut compacted_wire = None;
+                            if sent_main {
+                                if let Some((Some(summary), _)) = outgoing.round_compaction(
+                                    &compact_settings,
+                                    wire,
+                                    summary_path.as_deref(),
+                                    &ended,
+                                ) {
+                                    save_compaction(summary.clone())?;
+                                    outgoing.reset_after_compaction();
+                                    let mut next = wire.to_vec();
+                                    journal::compact(&mut next, summary);
+                                    compacted_wire = Some(next);
                                 }
-                            }),
+                            }
+                            sent_main = true;
+                            outgoing
+                                .continue_with(
+                                    compacted_wire.as_deref().unwrap_or(wire),
+                                    &mut delta,
+                                    &mut |_| {},
+                                    &ended,
+                                )
+                                .inspect_err(&mut sent_error)
+                                .inspect(|reply| {
+                                    let mut log =
+                                        worker_log.lock().unwrap_or_else(|p| p.into_inner());
+                                    if !log.closed
+                                        && reply.stop_reason.as_deref() == Some("tool_use")
+                                    {
+                                        log.completed.push(ReplyUsage::from(reply));
+                                    }
+                                })
+                        }
                         TurnRequest::Isolated(request, agent, apart) => outgoing
                             .isolated(request, agent, &mut |_| {}, &ended)
                             .inspect(|reply| {

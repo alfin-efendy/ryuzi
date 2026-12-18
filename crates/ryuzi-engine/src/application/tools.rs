@@ -3951,6 +3951,7 @@ pub struct Turn {
 
 /// What takes up the background commands' ends while a request is out ([`Actions::ended_now`]).
 pub type EndsNow<'a> = dyn FnMut() -> Vec<Notification> + 'a;
+pub type SaveCompaction<'a> = dyn FnMut(String) -> Result<(), TurnError> + 'a;
 
 pub enum TurnRequest<'a> {
     /// History to send, denials to retain if a limit stops this round, and what takes up the
@@ -3961,6 +3962,8 @@ pub enum TurnRequest<'a> {
         &'a [ToolUse],
         &'a mut EndsNow<'a>,
         Vec<String>,
+        &'a [Message],
+        &'a mut SaveCompaction<'a>,
     ),
     WebFetch(&'a str),
     /// A separate conversation pinned to this Turn's actual responder: a helper's, or a
@@ -4075,7 +4078,14 @@ pub fn run_with_hooks<E: Effects>(
             _ => None,
         })
         .unwrap_or_default();
-    let mut wire = messages.to_vec();
+    let mut wire = Vec::new();
+    for message in messages {
+        if let Message::Summary(summary) = message {
+            crate::domain::journal::compact(&mut wire, summary.clone());
+        } else {
+            wire.push(message.clone());
+        }
+    }
     let mut added = Vec::new();
     let mut denials = Vec::new();
     let mut count_results = Vec::new();
@@ -4127,12 +4137,24 @@ pub fn run_with_hooks<E: Effects>(
                 plan_rejected: false,
             });
         }
+        let mut compacted = None;
+        let mut save_compaction = |summary: String| {
+            record(&Message::Summary(summary.clone()), None)?;
+            compacted = Some(summary);
+            Ok(())
+        };
         let reply = send(TurnRequest::Conversation(
             &wire,
             &denials,
             &mut || actions.ended_now(),
             std::mem::take(&mut count_results),
+            &added,
+            &mut save_compaction,
         ))?;
+        if let Some(summary) = compacted {
+            crate::domain::journal::compact(&mut wire, summary.clone());
+            added.push(Message::Summary(summary));
+        }
         let model = reply.model.clone();
         let mut calls: Vec<ToolUse> = reply
             .content

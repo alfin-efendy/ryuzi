@@ -454,7 +454,11 @@ impl Session {
             push_prompt(&mut self.history, prompt);
             self.history.append(&mut self.carried);
             for message in messages {
-                super::journal::push_message(&mut self.history, message);
+                if let Message::Summary(summary) = message {
+                    self.compact(summary);
+                } else {
+                    super::journal::push_message(&mut self.history, message);
+                }
             }
             self.revision += 1;
         }
