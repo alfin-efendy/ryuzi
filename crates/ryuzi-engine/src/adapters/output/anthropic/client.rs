@@ -18,11 +18,11 @@ use super::plan_headers::{
     answered, plan_levels, plan_reset, plan_seconds, unix_now, ANSWER_HEADERS, PLAN_LIMIT_HEADERS,
 };
 use super::request::{request_body, tool_definitions, wire_messages, Outbound};
-use super::thinking::{plan_thinking_for, remember_thinking, thinking_for, Thinking};
-use super::{
-    failed, order_body, plan_account_uuid, plan_device_id, plan_session_id, request_id,
-    subscription_body, unstreamed, SearchResults, Stream,
+use super::stream::{failed, request_id, unstreamed, SearchResults, Stream};
+use super::subscription::{
+    order_body, plan_account_uuid, plan_device_id, plan_session_id, subscription_body,
 };
+use super::thinking::{plan_thinking_for, remember_thinking, thinking_for, Thinking};
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::application::retry::{self, Interrupt, Streaming};
 use crate::application::tools::{web_search::Search, ToolSpec};
@@ -757,7 +757,8 @@ fn line_break(value: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{plan_hash_view, request::outbound, xxh64, CCH_SEED, PLAN_USER_AGENT};
+    use super::super::subscription::{plan_hash_view, xxh64, CCH_SEED};
+    use super::super::{request::outbound, PLAN_USER_AGENT};
     use super::*;
 
     #[test]
