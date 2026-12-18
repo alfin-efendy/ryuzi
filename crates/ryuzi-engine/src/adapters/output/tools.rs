@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -61,7 +61,8 @@ pub struct Local {
     temporary: Option<PathBuf>,
     /// The background commands still running.
     tasks: Vec<Running>,
-    finishing: Vec<JoinHandle<()>>,
+    /// The threads of stopped commands that may still drain, each with its output.
+    finishing: Vec<(JoinHandle<()>, Sink)>,
     /// Where each background command's thread reports its ID and exit code once it ends, and
     /// where they are read.
     ends: Sender<Ended>,
@@ -84,6 +85,11 @@ type MoveWriter = Box<dyn FnOnce(&Task, fs::File) -> Box<dyn Write + Send> + Sen
 #[cfg(test)]
 type AfterSettled = Box<dyn FnOnce(bool) + Send>;
 
+/// The output a background command's thread writes to. Whatever stops waiting for that thread
+/// before its files are removed closes the output first ([`close`]), so the thread writes nothing
+/// once they are gone (ADR 0019).
+type Sink = Arc<Mutex<Option<Box<dyn Write + Send>>>>;
+
 /// A background command's ID and exit code, once it ended.
 type Ended = (String, i32);
 
@@ -98,6 +104,7 @@ struct Running {
     settled: Arc<AtomicBool>,
     kept: Arc<AtomicBool>,
     thread: JoinHandle<()>,
+    sink: Sink,
 }
 
 impl Local {
@@ -187,7 +194,7 @@ impl Local {
         task: &Task,
         job: Arc<job::Job>,
         mut child: Child,
-        mut out: W,
+        out: W,
         chunks: Receiver<Vec<u8>>,
         timeout: Option<Duration>,
     ) {
@@ -199,11 +206,17 @@ impl Local {
         #[cfg(test)]
         let after_settled = self.after_settled.take();
         let started = Instant::now();
+        let sink: Sink = Arc::new(Mutex::new(Some(Box::new(out))));
+        let held = sink.clone();
         let thread = thread::spawn(move || {
+            let write_out = |bytes: &[u8]| match locked(&held).as_mut() {
+                Some(out) => out.write_all(bytes),
+                None => Ok(()),
+            };
             // Keep draining even after a write error so the child's next write still succeeds.
             let mut failed = false;
             let mut write = |bytes: Vec<u8>| {
-                failed = failed || out.write_all(&bytes).is_err();
+                failed = failed || write_out(&bytes).is_err();
             };
             let code = loop {
                 match child.try_wait() {
@@ -230,12 +243,11 @@ impl Local {
             }
             waiting.end();
             drain_output(chunks, write);
-            if killed || code == bash::BACKGROUND_TIMEOUT {
-                let _ = out.write_all(b"\n[killed]\n");
-            } else {
-                let _ = write!(out, "\n[exited with code {code}]\n");
-            }
-            drop(out);
+            let _ = match killed || code == bash::BACKGROUND_TIMEOUT {
+                true => write_out(b"\n[killed]\n"),
+                false => write_out(format!("\n[exited with code {code}]\n").as_bytes()),
+            };
+            close(&held);
             if !killed {
                 let _ = ended.send((id, code));
             }
@@ -246,6 +258,7 @@ impl Local {
             settled,
             kept: Arc::default(),
             thread,
+            sink,
         });
     }
 
@@ -255,14 +268,23 @@ impl Local {
         // Give a normal stop time to flush its marker without blocking the input thread.
         let until = Instant::now() + Duration::from_millis(40);
         if !finished_by(&task.thread, until) {
-            self.finishing.retain(|worker| !worker.is_finished());
-            self.finishing.push(task.thread);
+            self.finishing.retain(|(worker, _)| !worker.is_finished());
+            self.finishing.push((task.thread, task.sink));
         }
     }
 
     pub fn discard_outputs_on_exit(&mut self) {
         self.transient = super::profile::data_dir().map(Transient::new);
     }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Closes the output of a thread that may still write to it.
+fn close(sink: &Sink) {
+    drop(locked(sink).take());
 }
 
 fn finished_by(worker: &JoinHandle<()>, until: Instant) -> bool {
@@ -275,7 +297,8 @@ fn finished_by(worker: &JoinHandle<()>, until: Instant) -> bool {
     true
 }
 
-/// Allow all writers one shared drain interval before removing the files (ADR 0019).
+/// Allow all writers one shared drain interval, then close what any still holds before removing
+/// the files (ADR 0019).
 impl Drop for Local {
     fn drop(&mut self) {
         for task in &self.tasks {
@@ -284,11 +307,15 @@ impl Drop for Local {
         }
         let until = Instant::now() + OUTPUT_DRAIN_GRACE + POLL;
         for task in self.tasks.drain(..) {
-            finished_by(&task.thread, until);
+            if !finished_by(&task.thread, until) {
+                close(&task.sink);
+            }
             background::forget_job(task.job.handle());
         }
-        for worker in self.finishing.drain(..) {
-            finished_by(&worker, until);
+        for (worker, sink) in self.finishing.drain(..) {
+            if !finished_by(&worker, until) {
+                close(&sink);
+            }
         }
         self.output.remove(None);
     }
@@ -1096,6 +1123,10 @@ impl Effects for Local {
             self.tasks.is_empty(),
             "cannot leave a Session with running commands"
         );
+        // A stopped command's thread may still drain: its output closes before its file goes.
+        for (_, sink) in &self.finishing {
+            close(sink);
+        }
         self.output.remove(Some(session));
     }
 
@@ -1671,6 +1702,105 @@ mod tests {
         background_with_open_pipe("monitor-open-pipe", true);
     }
 
+    /// A moved command's output that says when it is closed.
+    #[cfg(windows)]
+    struct Flagged(fs::File, Arc<AtomicBool>);
+
+    #[cfg(windows)]
+    impl Write for Flagged {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.write(bytes)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.0.flush()
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for Flagged {
+        fn drop(&mut self) {
+            self.1.store(true, Ordering::Release);
+        }
+    }
+
+    /// Moves `printf ready; sleep 10` to the background in Session `session`, a writer outside
+    /// its job holding its pipe and its thread held 50 ms once its end is settled, as on a
+    /// loaded machine. Gives the task, whether its output is closed, and the outside writer.
+    #[cfg(windows)]
+    fn moved_with_held_pipe(local: &mut Local, cwd: &Path) -> (Task, Arc<AtomicBool>, PipeWriter) {
+        let (retain, writer) = mpsc::channel();
+        local.retain_pipe = Some(retain);
+        let closed = Arc::new(AtomicBool::new(false));
+        let flag = closed.clone();
+        local.move_writer = Some(Box::new(move |_, file| Box::new(Flagged(file, flag))));
+        local.after_settled = Some(Box::new(|_| thread::sleep(Duration::from_millis(50))));
+        let cancel = Cancel::default();
+        let request = cancel.clone();
+        local.after_output = Some((
+            "ready".len(),
+            Box::new(move |_| request.background("call", bash::AfterMove::Continue)),
+        ));
+        let shell = ShellCommand {
+            command: "printf ready; sleep 10",
+            cwd,
+            timeout: Duration::from_secs(10),
+            interactive: Some(("call", "session")),
+        };
+        let run = local.bash(&shell, &cancel).unwrap();
+        let held = writer.recv_timeout(shell.timeout).unwrap();
+        (run.moved.expect("moved to the background"), closed, held)
+    }
+
+    /// Drop gives the background threads one shared interval, then closes the output any of
+    /// them still holds before it removes the files: a thread still draining a pipe that a
+    /// writer outside the job keeps open writes nothing once the files are gone (ADR 0019).
+    #[cfg(windows)]
+    #[test]
+    fn drop_closes_the_output_a_draining_thread_still_holds() {
+        let scratch = Scratch::new("drop-draining");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let (task, closed, held) = moved_with_held_pipe(&mut local, &scratch.0);
+        drop(local);
+        assert!(closed.load(Ordering::Acquire), "the thread kept its output");
+        assert!(!task.file.exists());
+        drop(held);
+    }
+
+    /// Leaving a Session closes the output a stopped command's thread still holds before the
+    /// Session's files are removed, as Drop does.
+    #[cfg(windows)]
+    #[test]
+    fn leaving_closes_the_output_a_draining_thread_still_holds() {
+        let scratch = Scratch::new("leave-draining");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let (task, closed, held) = moved_with_held_pipe(&mut local, &scratch.0);
+        assert!(local.stop_task(&task.id));
+        local.remove_task_output("session");
+        assert!(closed.load(Ordering::Acquire), "the thread kept its output");
+        assert!(!task.file.exists());
+        drop(held);
+    }
+
+    /// Print mode's background limit stops the command and sends its end, and the file ends
+    /// with the stop's mark (the comparator's timeout-stream-json recording: the output file
+    /// is `\n[killed]\n`).
+    #[cfg(windows)]
+    #[test]
+    fn a_background_limit_stops_the_command_and_sends_its_end() {
+        let scratch = Scratch::new("task-limit");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let shell = ShellCommand {
+            command: "sleep 10",
+            cwd: &scratch.0,
+            timeout: Duration::from_millis(500),
+            interactive: None,
+        };
+        let task = local.start_task(&shell, "session").unwrap();
+        let ended = local.ended_task(Some(Duration::from_secs(5)));
+        assert_eq!(ended, Some((task.id, bash::BACKGROUND_TIMEOUT)));
+        assert_eq!(fs::read(task.file).unwrap(), b"\n[killed]\n");
+    }
+
     #[cfg(windows)]
     #[test]
     fn background_drop_with_open_pipe() {
@@ -1766,7 +1896,7 @@ mod tests {
     /// any end it might send before checking either.
     #[cfg(windows)]
     fn wait_for_writers(local: &Local) {
-        for writer in &local.finishing {
+        for (writer, _) in &local.finishing {
             until(|| writer.is_finished().then_some(()));
         }
     }
@@ -1846,7 +1976,7 @@ mod tests {
         let task = settled_task(&mut local, &scratch.0, "sleep 10", hook);
         assert!(local.stop_task(&task.id));
         release.send(()).unwrap();
-        local.finishing.pop().unwrap().join().unwrap();
+        local.finishing.pop().unwrap().0.join().unwrap();
         assert_eq!(fs::read(task.file).unwrap(), b"\n[killed]\n");
     }
 
@@ -1886,7 +2016,7 @@ mod tests {
     #[cfg(windows)]
     fn watch(timeout: Duration) -> monitor::Shared {
         let watch = monitor::Watch::new(Instant::now(), timeout.as_secs_f64() * 1_000.0);
-        Arc::new(std::sync::Mutex::new(watch))
+        Arc::new(Mutex::new(watch))
     }
 
     /// Waits until `seen` gives something, for 20 s at most.

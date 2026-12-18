@@ -350,9 +350,12 @@ impl<E: Effects> Actions<E> {
                 }
             };
             let started = self.tasks.remove(at);
-            let event: Vec<String> = (event.iter())
+            let mut event: Vec<String> = (event.iter())
                 .map(|event| format!("<event>{event}</event>"))
                 .collect();
+            if code == bash::BACKGROUND_TIMEOUT {
+                event.push(format!("<note>{}</note>", bash::DEADLINE_NOTE));
+            }
             let notice = bash::notice(
                 bash::NOTICE,
                 &started.task.id,

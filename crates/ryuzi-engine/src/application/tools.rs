@@ -5165,6 +5165,40 @@ mod tests {
         }
     }
 
+    /// A background command stopped at print mode's background limit is told as killed, with a
+    /// note after its summary on whether to start it again and to report the stop (the
+    /// comparator's timeout-stream-json recording, the third request; the note in Ryuzi's own
+    /// words, ADR 0025).
+    #[test]
+    fn a_background_deadline_is_told_with_a_note() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        start_background(&mut actions, 1);
+        exited(&mut actions, "b1", bash::BACKGROUND_TIMEOUT);
+        let told = notifications(&mut actions);
+        let [ended] = told.as_slice() else {
+            panic!("{told:?}");
+        };
+        let summary =
+            "Background command \"Task 1\" was stopped after reaching its background time limit";
+        let note = "<note>If the work still needs this command, run it in the background again \
+                    with a longer timeout; if it already had the longest timeout allowed, do not \
+                    run it again. Either way, say that it was stopped.</note>";
+        assert_eq!(
+            ended.notice,
+            bash::notice(
+                bash::NOTICE,
+                "b1",
+                "start1",
+                Path::new(r"D:\t\b1.output"),
+                "killed",
+                summary,
+                &[note.to_owned()],
+            )
+        );
+        assert_eq!((ended.summary.as_str(), ended.code), (summary, -1));
+    }
+
     fn task_stop(input: &str) -> ToolUse {
         call("stop", "TaskStop", input)
     }

@@ -338,6 +338,14 @@ pub fn started(id: &str, file: &Path, interactive: bool) -> String {
 /// sends a notification, unlike a TaskStop call.
 pub const BACKGROUND_TIMEOUT: i32 = -1;
 
+/// What the notification of a command stopped at its background limit says after its summary:
+/// whether to start it again, and to report the stop. Ryuzi's own words (ADR 0025) for the
+/// comparator's note (its timeout-stream-json recording, the third request).
+pub const DEADLINE_NOTE: &str = "If the work still needs this command, run it in the background \
+                                 again with a longer timeout; if it already had the longest \
+                                 timeout allowed, do not run it again. Either way, say that it \
+                                 was stopped.";
+
 /// Print mode's background limit is independent of the foreground timeout.
 /// The recorded Bash offer gives a ten minute default and a two hour maximum.
 pub fn background_timeout(requested: Option<&Value>) -> Duration {

@@ -1309,6 +1309,42 @@ fn background_ceiling(value: Option<&str>) -> Duration {
     Duration::from_millis(value.and_then(|v| v.trim().parse().ok()).unwrap_or(600_000))
 }
 
+/// A monitor as the ceiling's warning lists it (chunk-jweyq8hm.js `Nv`): `monitor` and its
+/// description in quotes, without colour sequences or control characters, its white space as
+/// single spaces, cut to 60 UTF-16 units without splitting a character; `monitor` alone when
+/// nothing of the description is left (chunk-wpg1dt0m.js `Uj`).
+fn listed(description: &str) -> String {
+    let mut plain = String::new();
+    let mut chars = description.chars().peekable();
+    while let Some(c) = chars.next() {
+        let csi = c == '\u{9b}' || (c == '\u{1b}' && chars.next_if_eq(&'[').is_some());
+        if csi {
+            // Parameters and intermediates up to the sequence's final byte.
+            while chars.next().is_some_and(|c| !('@'..='~').contains(&c)) {}
+        } else if !c.is_control() || c.is_whitespace() {
+            plain.push(c);
+        }
+    }
+    let mut shown = String::new();
+    let mut units = 0;
+    for c in plain
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+    {
+        units += c.len_utf16();
+        if units > 60 {
+            break;
+        }
+        shown.push(c);
+    }
+    match shown.is_empty() {
+        true => "monitor".into(),
+        false => format!("monitor \"{shown}\""),
+    }
+}
+
 /// Print mode's wait after a Turn whose `outcome` the check `completed` passes, for every output
 /// format: while a background command still runs, its end's notification is the prompt of the
 /// next Turn, recorded as a prompt and run by `turn` with the end and the last outcome, until none
@@ -1339,7 +1375,7 @@ fn notification_turns<P: FnOnce(), E: Effects, T>(
                 if !stopped.is_empty() {
                     let tasks = stopped
                         .iter()
-                        .map(|task| format!("monitor \"{}\"", task.shell.description))
+                        .map(|task| listed(&task.shell.description))
                         .collect::<Vec<_>>()
                         .join(", ");
                     let time = monitor::shown(ceiling.as_millis() as f64);
@@ -2380,6 +2416,23 @@ fn uuid_v4() -> String {
 mod tests {
     use super::*;
     use crate::domain::turn::{Answer, Connection};
+
+    /// The ceiling's warning names each monitor on one line, cut to 60 UTF-16 units, and by its
+    /// kind alone without a description (chunk-jweyq8hm.js `Nv`, chunk-wpg1dt0m.js `Uj`).
+    #[test]
+    fn the_ceiling_warning_lists_a_monitor_on_one_short_line() {
+        assert_eq!(listed("watch"), r#"monitor "watch""#);
+        let long = "a".repeat(70);
+        assert_eq!(listed(&long), format!("monitor \"{}\"", "a".repeat(60)));
+        assert_eq!(
+            listed("two\n  lines\t here "),
+            r#"monitor "two lines here""#
+        );
+        assert_eq!(listed("\u{1b}[31mred\u{1b}[0m\u{7}"), r#"monitor "red""#);
+        let pair = format!("{}\u{1f600}", "a".repeat(59));
+        assert_eq!(listed(&pair), format!("monitor \"{}\"", "a".repeat(59)));
+        assert_eq!(listed(" \n "), "monitor");
+    }
 
     /// A wait of `delay_ms` before retry `attempt` of 10, after `error`.
     fn retrying(attempt: u32, delay_ms: u64, error: TurnError) -> Retrying {
