@@ -4270,6 +4270,7 @@ impl<E: Effects> Actions<E> {
             Ok(SearchResult {
                 items: mut found,
                 timed_out,
+                walked_all,
             }) => {
                 if let Some(limit) = timed_out.filter(|_| found.is_empty()) {
                     return failed(search::timeout_error(limit));
@@ -4281,7 +4282,7 @@ impl<E: Effects> Actions<E> {
                     found,
                     &cwd,
                     capture.as_ref().map(|_| &mut names),
-                    timed_out.is_some(),
+                    walked_all,
                 );
                 let text = search::with_timeout_notice(text, timed_out.is_some());
                 if let Some(slot) = capture {
@@ -4371,6 +4372,7 @@ impl<E: Effects> Actions<E> {
             Ok(SearchResult {
                 items: mut hits,
                 timed_out,
+                ..
             }) => {
                 if let Some(limit) = timed_out.filter(|_| hits.is_empty()) {
                     return failed(search::timeout_error(limit));

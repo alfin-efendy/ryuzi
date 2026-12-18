@@ -5,18 +5,21 @@
 //! and `regex` matches with ripgrep's syntax. A search ripgrep would refuse fails with ripgrep's
 //! own message.
 
+use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use ignore::overrides::{Override, OverrideBuilder};
 use ignore::types::TypesBuilder;
-use ignore::{DirEntry, WalkBuilder};
+use ignore::{DirEntry, WalkBuilder, WalkState};
 use regex::bytes::{Regex, RegexBuilder};
 
 use crate::application::tools::search::{
-    FileHits, FileQuery, Found, Line, LineQuery, Mode, SearchResult, VCS_FOLDERS,
+    walk_key, FileHits, FileQuery, Found, Line, LineQuery, Mode, SearchResult, VCS_FOLDERS,
 };
 
 /// The traversal flags and deadline configured for the local search tools. The defaults include
@@ -173,34 +176,142 @@ where
     }
 }
 
-/// The files matching the query's pattern, using the configured hidden and ignore rules.
-/// The walker checks its deadline between entries, including nonmatching entries.
+/// The files matching the query's pattern, using the configured hidden and ignore rules, in the
+/// comparator's two stages on Windows (chunk-apeq4vjx.js `lfs`): a walk that lists the files,
+/// as ripgrep's `--files` walks in parallel, then the modification-time stage. The walker checks
+/// its deadline between entries, including nonmatching entries. The comparator sorts inside
+/// ripgrep on other systems; Ryuzi runs the same two stages everywhere.
 pub(super) fn find_files(
     query: &FileQuery,
     options: Options,
 ) -> Result<SearchResult<Found>, String> {
+    let start = Instant::now();
+    let target = query.target.clone();
     let query = query.clone();
-    let (items, stopped) = collect_before(options.timeout, move |deadline| {
+    let (paths, stopped) = collect_before(options.timeout, move |deadline| {
         let overrides = overrides(&query.base, &[], std::slice::from_ref(&query.pattern))?;
         let walk = WalkBuilder::new(&query.target)
             .standard_filters(!options.no_ignore)
             .hidden(!options.hidden)
             .follow_links(false)
             .overrides(overrides)
-            .build();
-        Ok(walk
-            .take_while(move |_| Instant::now() < deadline)
-            .filter_map(Result::ok)
-            .filter(is_file)
-            .map(|entry| Found {
-                modified: entry.metadata().ok().and_then(|data| data.modified().ok()),
-                path: entry.into_path(),
-            }))
+            .build_parallel();
+        let (send, receive) = mpsc::sync_channel(64);
+        std::thread::Builder::new()
+            .name("file-walk".into())
+            .spawn(move || {
+                walk.run(|| {
+                    let send = send.clone();
+                    Box::new(move |entry| {
+                        if Instant::now() >= deadline {
+                            return WalkState::Quit;
+                        }
+                        match entry {
+                            Ok(entry) if is_file(&entry) => match send.send(entry.into_path()) {
+                                Ok(()) => WalkState::Continue,
+                                Err(_) => WalkState::Quit,
+                            },
+                            _ => WalkState::Continue,
+                        }
+                    })
+                });
+            })
+            .map_err(rg)?;
+        Ok(receive.into_iter())
     })?;
+    // The stage has what is left of the limit, and at least a quarter of it.
+    let deadline = (start + options.timeout).max(Instant::now() + options.timeout / 4);
+    let (items, ran_out) = modification_times(paths, &target, deadline);
     Ok(SearchResult {
         items,
-        timed_out: stopped.then_some(options.timeout),
+        timed_out: (stopped || ran_out).then_some(options.timeout),
+        walked_all: !stopped,
     })
+}
+
+/// The files a stage of the modification-time sort takes at once (chunk-19h2agpx.js `RK`).
+const SORT_CHUNK: usize = 1024;
+
+/// The comparator's modification-time stage on Windows (chunk-19h2agpx.js `Jvd`, `PK`, `CK`):
+/// the files in walk order, a chunk at a time, each read by one of several workers. A file gets
+/// its time when every folder between `target` and it is a folder and not a link. True when the
+/// deadline came before every file was read; the files read keep their times.
+fn modification_times(paths: Vec<PathBuf>, target: &Path, deadline: Instant) -> (Vec<Found>, bool) {
+    let mut found: Vec<Found> = paths
+        .into_iter()
+        .map(|path| Found {
+            path,
+            modified: None,
+        })
+        .collect();
+    if found.len() < 2 {
+        return (found, false);
+    }
+    found.sort_by_cached_key(|file| walk_key(&file.path));
+    // The comparator's worker count (chunk-19h2agpx.js `TZr`): a quarter of the processors left
+    // free, at least one.
+    let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    let workers = (processors - processors.div_ceil(4)).max(1);
+    for chunk in found.chunks_mut(SORT_CHUNK) {
+        if Instant::now() >= deadline {
+            return (found, true);
+        }
+        let (next, read) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let folders = Mutex::new(HashMap::new());
+        let times = Mutex::new(Vec::new());
+        let paths: Vec<&Path> = chunk.iter().map(|file| file.path.as_path()).collect();
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(path) = paths.get(index) else {
+                        return;
+                    };
+                    if Instant::now() >= deadline {
+                        return;
+                    }
+                    let within = path
+                        .parent()
+                        .is_some_and(|folder| real_folder(folder, target, &folders));
+                    if Instant::now() >= deadline {
+                        return;
+                    }
+                    if let Some(modified) = within
+                        .then(|| fs::symlink_metadata(path).and_then(|data| data.modified()))
+                        .and_then(Result::ok)
+                    {
+                        times.lock().unwrap().push((index, modified));
+                    }
+                    read.fetch_add(1, Ordering::Relaxed);
+                });
+            }
+        });
+        for (index, modified) in times.into_inner().unwrap() {
+            chunk[index].modified = Some(modified);
+        }
+        if read.into_inner() < chunk.len() {
+            return (found, true);
+        }
+    }
+    (found, false)
+}
+
+/// Whether `folder` is a folder and not a link, as is every folder between `target` and it
+/// (chunk-19h2agpx.js `PA`); each folder is read once a chunk.
+fn real_folder(folder: &Path, target: &Path, seen: &Mutex<HashMap<PathBuf, bool>>) -> bool {
+    if folder.as_os_str().len() <= target.as_os_str().len() {
+        return true;
+    }
+    if let Some(known) = seen.lock().unwrap().get(folder) {
+        return *known;
+    }
+    let real = folder
+        .parent()
+        .is_some_and(|parent| real_folder(parent, target, seen))
+        && fs::symlink_metadata(folder)
+            .is_ok_and(|data| data.is_dir() && !data.file_type().is_symlink());
+    seen.lock().unwrap().insert(folder.to_path_buf(), real);
+    real
 }
 
 /// Search contents with the same deadline as Glob, including hidden files, applying
@@ -241,6 +352,7 @@ pub(super) fn search(
     Ok(SearchResult {
         items,
         timed_out: stopped.then_some(options.timeout),
+        walked_all: !stopped,
     })
 }
 fn is_file(entry: &DirEntry) -> bool {
@@ -510,6 +622,35 @@ mod tests {
         assert!(timed_out);
         assert_eq!(items, [1]);
         assert!(start.elapsed() < Duration::from_millis(700));
+    }
+
+    /// The modification-time stage reads each file's time in walk order before its deadline;
+    /// at the deadline it leaves the rest without one and says it ran out (chunk-19h2agpx.js
+    /// `PK`). One file needs no sort.
+    #[test]
+    fn the_modification_time_stage_stops_at_its_deadline() {
+        let scratch = Scratch::new("search-sort-stage");
+        let paths: Vec<PathBuf> = ["b.txt", r"d\A.txt", "c.txt"]
+            .iter()
+            .map(|name| {
+                let file = scratch.0.join(name);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(&file, "x").unwrap();
+                file
+            })
+            .collect();
+        let later = Instant::now() + Duration::from_secs(60);
+        let (found, ran_out) = modification_times(paths.clone(), &scratch.0, later);
+        assert!(!ran_out);
+        let names: Vec<&Path> = found.iter().map(|file| file.path.as_path()).collect();
+        assert_eq!(names, [&paths[0], &paths[2], &paths[1]]);
+        assert!(found.iter().all(|file| file.modified.is_some()));
+        let (found, ran_out) = modification_times(paths.clone(), &scratch.0, Instant::now());
+        assert!(ran_out);
+        assert!(found.iter().all(|file| file.modified.is_none()));
+        let (found, ran_out) = modification_times(paths[..1].to_vec(), &scratch.0, later);
+        assert!(!ran_out);
+        assert_eq!(found[0].modified, None);
     }
 
     /// The variables read as the comparator reads them: a switch trimmed and in any case

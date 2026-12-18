@@ -10862,28 +10862,20 @@ fn print_glob_stops_at_the_recorded_timeout() {
     assert_eq!(run.code(), Some(0));
     assert_eq!(run.requests.len(), 2);
     let result = run.sent_tool_results(1).remove(0);
-    let notice = case["toolResults"].array()[1]["content"]
-        .str()
-        .split_once("\n\n")
-        .unwrap()
-        .0;
+    let recorded = case["toolResults"].array()[1]["content"].str();
+    let (notice, _) = recorded.split_once("\n\n").unwrap();
+    let (_, truncation) = recorded.rsplit_once('\n').unwrap();
     assert!(result.get("is_error").is_none());
     let text = result["content"].str();
     let partial = text
         .strip_prefix(&format!("{notice}\n\n"))
         .expect("recorded incomplete-results notice");
+    // The comparator's walk finished within the limit and its modification-time stage did not,
+    // so the count is complete: the recorded truncation line, byte for byte.
+    let (listing, last) = partial.rsplit_once('\n').unwrap();
+    assert_eq!(last, truncation);
     let mut paths = Vec::new();
-    for line in partial.lines() {
-        if let Some(count) = line
-            .strip_prefix("(Showing the first 100 files; there are more than ")
-            .and_then(|rest| {
-                rest.strip_suffix(" matches. Narrow the pattern or path to see the rest.)")
-            })
-        {
-            assert!((101..=case["files"].integer()).contains(&count.parse::<i64>().unwrap()));
-            assert_eq!(paths.len(), 100);
-            continue;
-        }
+    for line in listing.lines() {
         let (folder, file) = line
             .strip_prefix("many\\d")
             .unwrap()
@@ -10893,7 +10885,7 @@ fn print_glob_stops_at_the_recorded_timeout() {
         assert!(file.strip_suffix(".txt").unwrap().parse::<usize>().unwrap() < 8);
         paths.push(line);
     }
-    assert!((1..=100).contains(&paths.len()));
+    assert_eq!(paths.len(), 100);
     let count = paths.len();
     paths.sort_unstable();
     paths.dedup();
