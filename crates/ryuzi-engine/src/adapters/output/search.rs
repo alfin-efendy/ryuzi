@@ -34,15 +34,20 @@ impl Options {
             var(name)
                 .filter(|value| !value.is_empty())
                 .is_none_or(|value| {
-                    matches!(value.to_lowercase().as_str(), "1" | "true" | "yes" | "on")
+                    matches!(
+                        value.trim().to_lowercase().as_str(),
+                        "1" | "true" | "yes" | "on"
+                    )
                 })
         };
         // Both tools use the same deadline. The maximum is the comparator's
         // millisecond timer limit (chunk-xgbgzcqq.js).
         let timeout = var("RYUZI_GLOB_TIMEOUT_SECONDS")
-            .and_then(|value| value.trim().parse::<u64>().ok())
-            .filter(|seconds| *seconds > 0)
-            .map(|seconds| Duration::from_millis(seconds.saturating_mul(1000).min(i32::MAX as u64)))
+            .and_then(|value| integer(&value))
+            .filter(|seconds| *seconds >= 1)
+            .map(|seconds| {
+                Duration::from_millis((seconds as u64).saturating_mul(1000).min(i32::MAX as u64))
+            })
             .unwrap_or_else(|| {
                 let wsl = cfg!(target_os = "linux")
                     && (var("WSL_DISTRO_NAME").is_some() || var("WSL_INTEROP").is_some());
@@ -54,6 +59,52 @@ impl Options {
             no_ignore: enabled("RYUZI_GLOB_NO_IGNORE"),
         }
     }
+}
+
+/// The separators the comparator allows between groups of three digits.
+const GROUP_SEPARATORS: [char; 5] = ['_', ',', '\u{a0}', '\u{202f}', ' '];
+
+/// An integer variable's value as the comparator reads it (chunk-71qygjwr.js `k_`): trimmed, an
+/// exponent form that names a whole number, digits in groups of three joined by one repeated
+/// separator, or else the integer at the start as parseInt reads it.
+fn integer(text: &str) -> Option<i64> {
+    let text = text.trim();
+    if text.chars().count() <= 32 {
+        let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+        if let Some((mantissa, power)) = unsigned.split_once(['e', 'E']) {
+            let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+            let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+            let power = power.strip_prefix(['+', '-']).unwrap_or(power);
+            if digits(whole)
+                && digits(fraction)
+                && !(whole.is_empty() && fraction.is_empty())
+                && !power.is_empty()
+                && digits(power)
+            {
+                const SAFE: f64 = 9_007_199_254_740_991.0;
+                return text
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|value| value.is_finite() && value.fract() == 0.0)
+                    .map(|value| value.clamp(-SAFE, SAFE) as i64);
+            }
+        }
+        if let Some(separator) = unsigned.chars().find(|c| !c.is_ascii_digit()) {
+            let mut groups = unsigned.split(separator);
+            let first = groups.next().unwrap_or_default();
+            let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+            let rest: Vec<&str> = groups.collect();
+            if GROUP_SEPARATORS.contains(&separator)
+                && (1..=3).contains(&first.len())
+                && digits(first)
+                && !rest.is_empty()
+                && rest.iter().all(|group| group.len() == 3 && digits(group))
+            {
+                return crate::domain::retry::parse_int(&text.replace(separator, ""));
+            }
+        }
+    }
+    crate::domain::retry::parse_int(text)
 }
 /// The size of the buffers ripgrep reads a file in: a NUL byte stops the search of a file it
 /// walked to at the start of the buffer that holds it.
@@ -459,6 +510,51 @@ mod tests {
         assert!(timed_out);
         assert_eq!(items, [1]);
         assert!(start.elapsed() < Duration::from_millis(700));
+    }
+
+    /// The variables read as the comparator reads them: a switch trimmed and in any case
+    /// (chunk-az1p3t6g.js `Ie`), the time limit as its integer variables are read, at least one
+    /// second (chunk-9684av70.js `U.int({min:1})`, chunk-71qygjwr.js `k_`).
+    #[test]
+    fn the_search_variables_are_read_as_the_comparator_reads_them() {
+        let options = |pairs: &[(&str, &str)]| {
+            Options::from_env(|name| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).to_owned())
+            })
+        };
+        let switches = options(&[
+            ("RYUZI_GLOB_HIDDEN", " TRUE "),
+            ("RYUZI_GLOB_NO_IGNORE", " off"),
+        ]);
+        assert!(switches.hidden);
+        assert!(!switches.no_ignore);
+        let switches = options(&[("RYUZI_GLOB_HIDDEN", "no"), ("RYUZI_GLOB_NO_IGNORE", "")]);
+        assert!(!switches.hidden);
+        assert!(switches.no_ignore);
+        for (value, seconds) in [
+            ("1", 1),
+            (" 7 ", 7),
+            ("+2", 2),
+            ("1.5", 1),
+            ("30s", 30),
+            ("1e1", 10),
+            ("1,000", 1000),
+            ("1_000_000", 1_000_000),
+            ("1,00", 1),
+            ("0", 20),
+            ("-3", 20),
+            ("x", 20),
+            ("1.5e0", 20),
+            ("1,000_000", 1),
+        ] {
+            let timeout = options(&[("RYUZI_GLOB_TIMEOUT_SECONDS", value)]).timeout;
+            assert_eq!(timeout, Duration::from_secs(seconds), "{value:?}");
+        }
+        let longest = options(&[("RYUZI_GLOB_TIMEOUT_SECONDS", "1e20")]).timeout;
+        assert_eq!(longest, Duration::from_millis(i32::MAX as u64));
     }
 
     fn search(query: &LineQuery) -> Result<Vec<FileHits>, String> {
