@@ -1,6 +1,13 @@
 //! Bash path operands and verbs from chunk-apeq4vjx.js (p0, LBr).
 //! These describe files to check. They never grant permission to run a command.
 
+use super::{
+    hidden, hook_option_value, inside, joined_lines, lex, mark_home, normalize, operands,
+    same_path, shell_path, shell_words, split_command, tokens, word_space, word_text, wrappers,
+    written_absolute, Ask, Places, Read, HOME_MARK,
+};
+use std::path::{Component, Path, PathBuf};
+
 pub(crate) fn action(name: &str) -> Option<&'static str> {
     Some(match name {
         "cd" => "change directories to",
@@ -587,8 +594,342 @@ fn find(args: &[String]) -> Vec<String> {
     roots
 }
 
+/// Commands that create, change or remove files: in acceptEdits they run when every path they
+/// name lies in a working directory, and otherwise the approval names the path
+/// (fixtures/authorization/bash-default-deny-print.json for `mkdir`; the others, and paths outside,
+/// observed in probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910). The comparator's list
+/// also holds `sed`, which this build asks about.
+pub(super) const FILE_COMMANDS: [&str; 6] = ["mkdir", "touch", "rm", "rmdir", "mv", "cp"];
+
+pub(super) fn redirection_path(read: &[(char, Read)], word: &str, places: &Places) -> PathBuf {
+    if read.first() == Some(&('~', Read::Bare)) {
+        return places.directory(word);
+    }
+    let first = read.iter().find(|(_, kind)| *kind != Read::Mark);
+    if matches!(first, Some(('$', Read::Bare | Read::Double))) {
+        for name in ["$HOME", "${HOME}"] {
+            if let Some(rest) = word.strip_prefix(name) {
+                if rest.is_empty() || rest.starts_with('/') {
+                    return places.directory(&format!("~{rest}"));
+                }
+            }
+        }
+    }
+    shell_path(word, places)
+}
+
+/// Patterns and a parent after a directory name require approval even under a rule
+/// for the part's text (measured on 2026-12-14, ticket 34).
+pub(super) fn path_needs_approval(read: &[(char, Read)]) -> bool {
+    let mut words = read.split(word_space).filter(|word| !word.is_empty());
+    let Some(first) = words.next() else {
+        return false;
+    };
+    if !FILE_COMMANDS.contains(&word_text(first).as_str()) {
+        return false;
+    }
+    words.any(|word| {
+        let path = word_text(word);
+        if path.starts_with('-') {
+            return false;
+        }
+        if word
+            .iter()
+            .any(|(c, kind)| *kind == Read::Bare && matches!(c, '*' | '?' | '['))
+        {
+            return true;
+        }
+        let mut named = false;
+        for segment in path.split(['/', '\\']) {
+            match segment {
+                ".." if named => return true,
+                "" | "." | ".." => {}
+                _ => named = true,
+            }
+        }
+        false
+    })
+}
+
+/// Whether a command part that hides nothing only waits or prints its own words: `sleep N`, or
+/// `echo`. It needs no rule, as the comparator runs 'sleep 8; echo c08-late' in print mode without
+/// one (fixtures/authorization/bash-process-control-print.json, the clamped timeout). Other
+/// commands the comparator reads as read-only are not measured.
+pub(super) fn read_free(part: &str) -> bool {
+    let mut words = part.split_whitespace();
+    match words.next() {
+        Some("echo") => true,
+        Some("sleep") => {
+            let number = |word: &str| {
+                word.starts_with(|c: char| c.is_ascii_digit())
+                    && word.chars().all(|c| c.is_ascii_digit() || c == '.')
+                    && word.matches('.').count() <= 1
+            };
+            words.next().is_some_and(number) && words.next().is_none()
+        }
+        _ => false,
+    }
+}
+
+/// The unquoted expansion whose Workspace grant depends on the child's HOME.
+pub fn echoes_home(command: &str) -> bool {
+    tokens(command) == ["echo", "$HOME"]
+}
+
+/// Two plain workspace children, one directory and one text output. The application
+/// checks for links and other non-regular entries without following them.
+pub fn mkdir_output(command: &str) -> Option<(&str, &str)> {
+    let words = tokens(command);
+    let ["mkdir", dir, ">", file] = words.as_slice() else {
+        return None;
+    };
+    for name in [*dir, file.strip_suffix(".txt")?] {
+        if !name.starts_with(|c: char| c.is_ascii_alphabetic())
+            || !name.bytes().all(|b| b.is_ascii_alphanumeric())
+            || matches!(
+                name.to_ascii_lowercase()
+                    .trim_end_matches(|c: char| c.is_ascii_digit()),
+                "con" | "prn" | "aux" | "nul" | "com" | "lpt"
+            )
+        {
+            return None;
+        }
+    }
+    Some((dir, file))
+}
+
+/// The name of a `cp` or `mv` that has an option, any argument that starts with `-`: an option
+/// such as `--target-directory=…` names a path the path check does not read, so the comparator
+/// asks about every such command (static reading, chunk-apeq4vjx.js: "with flags requires manual
+/// approval to ensure path safety"; comparator runs of 2026-12-14).
+pub(super) fn flagged(part: &str) -> Option<String> {
+    let words = shell_words(part);
+    let (name, arguments) = words.split_first()?;
+    let option = arguments.iter().any(|argument| argument.starts_with('-'));
+    (matches!(name.as_str(), "cp" | "mv") && option).then(|| name.clone())
+}
+
+/// The working directory, or the ancestor of it, that `command` removes as a whole, if it does.
+/// Such a removal is refused before it runs, in every mode and whatever an allow rule or a
+/// PreToolUse hook's allow says (fixtures/authorization/default-mode-workspace-removal-print.json,
+/// fixtures/extensions/pretooluse-allow-workspace-removal-print.json: `rm -rf .`, `rm -rf ..` and
+/// `rm -rf ../ws`). Only those spellings are recorded, so the rule stays narrow: one simple
+/// command named `rm`, recursive and forced, with no option but `-r`, `-R`, `-f`, `-v` and their
+/// long forms, and a literal operand that names the project root or one of its ancestors once it
+/// is made absolute against the project root and normalised, as the outside check does. A
+/// command the shell would expand, redirect or chain, any other option and any other command
+/// keep their ordinary answer.
+pub(super) fn dangerous_removal(command: &str, places: &Places) -> Option<PathBuf> {
+    let root = places.root()?;
+    // The word splitter takes every Unicode space for a separator and the shell does not, so a
+    // command with one keeps its ordinary answer.
+    let unread = |c: char| {
+        "$`*?[{~<>#;&|()".contains(c)
+            || c.is_control() && c != '\t'
+            || c.is_whitespace() && !matches!(c, ' ' | '\t')
+    };
+    if command.contains(unread) || !lex(command).1 {
+        return None;
+    }
+    let words = shell_words(command);
+    let (name, args) = words.split_first()?;
+    if name != "rm" {
+        return None;
+    }
+    let (mut recursive, mut force, mut options) = (false, false, true);
+    let mut operands = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "--" if options => options = false,
+            "--recursive" if options => recursive = true,
+            "--force" if options => force = true,
+            "--verbose" if options => {}
+            long if options && long.starts_with("--") => return None,
+            short if options && short.len() > 1 && short.starts_with('-') => {
+                for letter in short[1..].chars() {
+                    match letter {
+                        'r' | 'R' => recursive = true,
+                        'f' => force = true,
+                        'v' => {}
+                        _ => return None,
+                    }
+                }
+            }
+            operand => operands.push(operand),
+        }
+    }
+    if !(recursive && force) {
+        return None;
+    }
+    // An empty word and a network path name no folder of the project root's.
+    operands.into_iter().find_map(|word| {
+        // A drive letter with no separator after it (`D:..`) is relative to that drive's own
+        // current folder, which is not known here.
+        let bytes = word.as_bytes();
+        let drive_relative = bytes.len() >= 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && !matches!(bytes.get(2), Some(b'/' | b'\\'));
+        if word.is_empty() || word.starts_with("//") || word.starts_with(r"\\") || drive_relative {
+            return None;
+        }
+        let path = if word.starts_with('/') && cfg!(windows) {
+            shell_path(word, places)
+        } else {
+            normalize(&root.join(word))
+        };
+        inside(root, &path).then_some(path)
+    })
+}
+
+pub(super) fn outside_question(
+    name: &str,
+    paths: &[(PathBuf, String)],
+    places: &Places,
+) -> Option<Ask> {
+    let (path, shown) = paths.iter().find(|(path, _)| {
+        path.to_str().is_some_and(|s| s.starts_with('/')) || places.holding(path).is_none()
+    })?;
+    Some(Ask::ShellOutside {
+        command: name.to_owned(),
+        path: path.clone(),
+        shown: shown.clone(),
+        working: places.working.clone(),
+    })
+}
+
+/// The name of a file command and the paths it names, when `part` is one, names at least one
+/// path and hides none of them (see [`hidden`]): each as judged (see [`shell_path`]) and as an
+/// approval shows it, as written when it is absolute and otherwise resolved (probe evidence
+/// e55720c8-0424-42ce-83e0-e30a2cce3910, q16; fixtures/settings/add-dir-120x40-and-print.json,
+/// print-default-mode). An option, with a value or without, is passed over. A word that starts
+/// with the home directory (see [`mark_home`]) names the path under it and is shown as that
+/// directory and the rest as written (comparator runs of 2026-12-14, ticket 34's second comment
+/// of that date). An `rm` or `rmdir` of the home directory itself is left as a part that hides
+/// what it does: the comparator refuses it with a text of its own.
+pub(super) fn file_command(
+    part: &str,
+    read: &[(char, Read)],
+    places: &Places,
+) -> Option<(String, Vec<(PathBuf, String)>)> {
+    let home = places.home.as_deref();
+    let marked = home.and_then(|_| mark_home(part));
+    let home = home.filter(|_| marked.is_some());
+    let part = marked.as_deref().unwrap_or(part);
+    if hidden(part) {
+        return None;
+    }
+    let words = shell_words(part);
+    let (name, arguments) = words.split_first()?;
+    if !FILE_COMMANDS.contains(&name.as_str()) {
+        return None;
+    }
+    let removes = matches!(name.as_str(), "rm" | "rmdir");
+    let mut paths = Vec::new();
+    // The first argument follows the command name. Keep the preceding word's quoting
+    // so a literal '>' does not turn a path argument into a redirection target.
+    let mut preceding = read.split(word_space).filter(|word| !word.is_empty());
+    for argument in arguments {
+        let previous = preceding.next().and_then(|word| word.last());
+        if argument.starts_with('-') {
+            continue;
+        }
+        let under_home = home.and_then(|home| Some((home, argument.strip_prefix(HOME_MARK)?)));
+        let Some((home, rest)) = under_home else {
+            // Keep the written reading's old resolution of a separate null target.
+            // Only a path argument gets the new check for an absolute path without a drive.
+            let null_target =
+                argument == "/dev/null" && matches!(previous, Some(('<' | '>', Read::Bare)));
+            let path = if null_target {
+                places.resolve(Path::new(argument))
+            } else {
+                shell_path(argument, places)
+            };
+            let shown = match written_absolute(argument) {
+                true => argument.clone(),
+                false => path.display().to_string(),
+            };
+            paths.push((path, shown));
+            continue;
+        };
+        // `"$HOME"x` names another folder, beside the home directory.
+        if !rest.is_empty() && !rest.starts_with('/') {
+            return None;
+        }
+        // `~/D:/x` and `~/'\x'` name folders under the home directory in the shell, while joined
+        // as a path the rest would replace the home directory, or all of it but its drive. Such
+        // a word stays one that hides what it names.
+        let below = Path::new(rest.trim_start_matches('/'));
+        if below.has_root() || matches!(below.components().next(), Some(Component::Prefix(_))) {
+            return None;
+        }
+        let path = normalize(&home.join(below));
+        if removes && same_path(&path, home) {
+            return None;
+        }
+        paths.push((path, format!("{}{rest}", home.display())));
+    }
+    (!paths.is_empty()).then(|| (name.clone(), paths))
+}
+
+// A wildcard must also stop at paths the ordinary operand reader skips:
+// attached file options and paths of unlisted commands such as chmod.
+pub(super) fn unchecked_operand(
+    command: &str,
+    places: &Places,
+    resolve: &impl Fn(&Path, bool) -> Option<PathBuf>,
+) -> Option<Ask> {
+    for part in split_command(&joined_lines(command)) {
+        let Some(cmd) = wrappers::unwrapped(&shell_words(&part), false) else {
+            continue;
+        };
+        let mut options = true;
+        for arg in &cmd.args {
+            if options && arg == "--" {
+                options = false;
+                continue;
+            }
+            let word = if options && arg.starts_with('-') {
+                hook_option_value(arg).or_else(|| arg.get(2..).filter(|_| !arg.starts_with("--")))
+            } else if operands::action(&cmd.name).is_none() {
+                Some(arg.as_str())
+            } else {
+                None
+            };
+            let Some(word) = word.filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            if !word.contains(['/', '\\', ':'])
+                && word != ".."
+                && !matches!(cmd.name.as_str(), "chmod" | "touch")
+            {
+                continue;
+            }
+            let path = if word.starts_with("~/") {
+                places.directory(word)
+            } else {
+                shell_path(word, places)
+            };
+            let Some(root) = places.holding(&path) else {
+                return outside_question(&cmd.name, &[(path, word.to_owned())], places);
+            };
+            if places.hook_target(&path, false).is_err()
+                || !resolve(root, true)
+                    .zip(resolve(&path, false))
+                    .is_some_and(|(root, target)| {
+                        target.starts_with(root) && places.hook_target(&target, false).is_ok()
+                    })
+            {
+                return Some(Ask::Command(part));
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::tests::removal_places;
     use super::*;
 
     #[test]
@@ -617,5 +958,121 @@ mod tests {
                 "{command}"
             );
         }
+    }
+
+    #[test]
+    fn dangerous_removal_spellings() {
+        let ws = PathBuf::from(r"D:\p\outer\ws");
+        let outer = PathBuf::from(r"D:\p\outer");
+        let drive = PathBuf::from(r"D:\");
+        for (command, path) in [
+            ("rm -rf .", &ws),
+            ("rm -rf ./", &ws),
+            ("rm -rf ../ws", &ws),
+            ("rm -rf ../ws/", &ws),
+            ("rm -rf ../WS", &PathBuf::from(r"D:\p\outer\WS")),
+            ("rm -rf ..", &outer),
+            ("rm -rf ../", &outer),
+            ("rm -rf sub/../..", &outer),
+            ("rm -fr .", &ws),
+            ("rm -Rf .", &ws),
+            ("rm -r -f .", &ws),
+            ("rm -f -r ..", &outer),
+            ("rm -rfv .", &ws),
+            ("rm --recursive --force .", &ws),
+            ("rm -r --force ..", &outer),
+            ("rm -rf -- .", &ws),
+            ("rm . -rf", &ws),
+            ("rm -rf keep.txt ..", &outer),
+            ("rm -rf \".\"", &ws),
+            ("rm -rf '../ws'", &ws),
+            ("\\rm -rf .", &ws),
+            ("rm\t-rf\t.", &ws),
+            ("rm -rf D:/p/outer/ws", &ws),
+            ("rm -rf 'D:\\p\\outer\\ws'", &ws),
+            ("rm -rf /d/p/outer", &outer),
+            ("rm -rf D:/p", &PathBuf::from(r"D:\p")),
+            ("rm -rf /d", &drive),
+            ("rm -rf ../../../../..", &drive),
+        ] {
+            assert_eq!(
+                dangerous_removal(command, &removal_places()).as_ref(),
+                Some(path),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn dangerous_removal_near_cases() {
+        for command in [
+            // Not a recursive forced removal.
+            "rm .",
+            "rm -r .",
+            "rm -f ..",
+            "rm -ri .",
+            "rm -rf --interactive=never .",
+            "rm -rf --no-preserve-root ..",
+            "rmdir ..",
+            "rmdir ../ws",
+            "mv . ../moved",
+            "cp -r . ../copy",
+            // A child, a sibling, and paths that merely contain the folder's name.
+            "rm -rf sub",
+            "rm -rf ./sub/deep",
+            "rm -rf ../ws_sibling",
+            "rm -rf ../ws2",
+            "rm -rf ../w",
+            "rm -rf D:/p/outer/ws_old",
+            "rm -rf D:/p/other/ws",
+            "rm -rf D:/p/outer/ws/sub",
+            "rm -rf -- -x/../../victim",
+            // Another command name, a wrapper, a chain, a pipe, a comment or a redirection.
+            "RM -rf .",
+            "/bin/rm -rf .",
+            "command rm -rf .",
+            "env rm -rf .",
+            "sudo rm -rf .",
+            "X=1 rm -rf .",
+            "cd .. && rm -rf ws",
+            "rm -rf . && echo done",
+            "echo . | xargs rm -rf",
+            "rm -rf .; echo done",
+            "rm -rf . # clean",
+            "rm -rf . > log",
+            "(rm -rf .)",
+            "sh -c 'rm -rf .'",
+            // A variable, a substitution, a glob, braces, the home folder or an open quote.
+            "rm -rf $PWD",
+            "rm -rf \"$(pwd)\"",
+            "rm -rf `pwd`",
+            "rm -rf *",
+            "rm -rf ../w?",
+            "rm -rf {.,..}",
+            "rm -rf ~",
+            "rm -rf 'open",
+            "rm -rf .\r./victim",
+            "rm -rf \\\n..",
+            // A space the shell does not split at, and a path relative to a drive's own folder.
+            "rm -rf .\u{a0}tmp",
+            "rm -rf .\u{2003}..",
+            "rm -rf D:..",
+            "rm -rf D:",
+            "rm -rf D:ws",
+            // Not a folder of the working directory's drive, or no folder at all.
+            "rm -rf /",
+            "rm -rf //server/share",
+            "rm -rf ''",
+            // PowerShell and cmd spellings.
+            "Remove-Item -Recurse -Force .",
+            "rd /s /q .",
+        ] {
+            assert_eq!(
+                dangerous_removal(command, &removal_places()),
+                None,
+                "{command}"
+            );
+        }
+        assert_eq!(dangerous_removal("rm -rf .", &Places::default()), None);
     }
 }

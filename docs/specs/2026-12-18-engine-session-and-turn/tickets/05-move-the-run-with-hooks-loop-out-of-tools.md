@@ -2,7 +2,7 @@
 id: engine-session-and-turn/05
 type: task
 title: "Move the run_with_hooks loop out of tools.rs"
-status: ready-for-agent
+status: done
 blocked_by: [04]
 covers: [R1, SC1, SC4, R21, SC2, R22]
 areas: [engine/tools]

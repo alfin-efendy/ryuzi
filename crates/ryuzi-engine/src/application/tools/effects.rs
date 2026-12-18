@@ -1,0 +1,709 @@
+//! The ports of Actions: Effects reaches the shell, the files and the web, and Attachments the
+//! files a read attaches. Beside them, what an Action carries through a Turn: the control of a
+//! running Action, a call's decision and report, and the question that puts a call to the user,
+//! with the user's answer.
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::super::retry;
+use super::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
+use super::{bash, monitor, plan, question, web_fetch, web_search, EditText, PlanEntry};
+use crate::domain::action::{ToolResult, ToolUse};
+use crate::domain::journal::PlanFileId;
+use crate::domain::notebook::CellChange;
+use crate::domain::permission::{Ask, Grant, Mode, Rule, Source};
+use crate::domain::turn::TurnError;
+
+/// Controls a running Action. Only an interactive foreground Bash call can be moved.
+#[derive(Clone, Default)]
+pub struct Cancel {
+    #[cfg(any(test, feature = "testing"))]
+    pub steps: Option<std::sync::mpsc::Sender<(ToolStep, std::sync::mpsc::Sender<()>)>>,
+    cancelled: Arc<AtomicBool>,
+    dispatch: Arc<Mutex<Dispatch>>,
+    pub(super) interrupt: retry::Interrupt,
+    /// Ends the Turn's running hook once the Turn is being stopped.
+    pub(super) hooks: retry::Interrupt,
+    foreground: Arc<Mutex<Option<bash::Foreground>>>,
+    /// A replacement cannot split a local mutation from its result, or
+    /// a committed result from its notification.
+    results_closed: Arc<Mutex<bool>>,
+    #[cfg(any(test, feature = "testing"))]
+    pub file_pause: Arc<Mutex<Option<FilePause>>>,
+    #[cfg(any(test, feature = "testing"))]
+    pub release_on_contention: Option<std::sync::mpsc::Sender<()>>,
+}
+
+/// The mutex orders Escape with dispatch. Only a new Turn gets a fresh stop flag.
+#[derive(Default)]
+pub(super) struct Dispatch {
+    stopping: bool,
+    worker: Worker,
+    pub(super) returned_bash: Option<String>,
+}
+
+/// Routes cancellation to the worker or the shell's streaming-reply path.
+#[derive(Default, PartialEq)]
+pub(super) enum Worker {
+    #[default]
+    Reply,
+    Tools,
+    Web,
+    Finished,
+}
+
+#[cfg(any(test, feature = "testing"))]
+pub struct FilePause {
+    pub inside: bool,
+    pub entered: std::sync::mpsc::Sender<()>,
+    pub resume: std::sync::mpsc::Receiver<()>,
+}
+
+impl Cancel {
+    pub(super) fn dispatch(&self) -> MutexGuard<'_, Dispatch> {
+        self.dispatch.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.dispatch().stopping
+    }
+
+    pub(super) fn start(&self, worker: Worker) -> bool {
+        let mut dispatch = self.dispatch();
+        if dispatch.stopping {
+            return false;
+        }
+        dispatch.worker = worker;
+        true
+    }
+
+    pub fn finished(&self) {
+        self.dispatch().worker = Worker::Finished;
+    }
+
+    /// A second Escape cannot replace a Turn that is already stopping.
+    /// Return false when the shell needs to withdraw or replace it.
+    pub fn escape(&self, keep_reply: bool, replace: bool) -> bool {
+        let mut dispatch = self.dispatch();
+        if dispatch.stopping || dispatch.worker == Worker::Finished {
+            return true;
+        }
+        if dispatch.worker == Worker::Reply && keep_reply && !replace {
+            return true;
+        }
+        dispatch.stopping = true;
+        if dispatch.worker == Worker::Reply {
+            return false;
+        }
+        self.cancel();
+        self.hooks.set();
+        if dispatch.worker == Worker::Web {
+            drop(dispatch);
+            self.interrupt.set();
+        }
+        !replace
+    }
+
+    /// What interrupts the Turn's tool hooks: set when Escape stops the Turn's calls and when
+    /// its results are closed.
+    pub fn hooks(&self) -> &retry::Interrupt {
+        &self.hooks
+    }
+
+    pub fn can_move(&self, id: &str) -> bool {
+        self.foreground()
+            .as_ref()
+            .is_some_and(|shell| shell.call == id)
+            || self.dispatch().returned_bash.as_deref() == Some(id)
+    }
+
+    pub fn close_results(&self) {
+        // A hook that runs under the result guard ends first, so that the guard is given up.
+        self.hooks.set();
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(release) = &self.release_on_contention {
+            if self.results_closed.try_lock().is_err() {
+                release.send(()).unwrap();
+            }
+        }
+        *self
+            .results_closed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = true;
+    }
+
+    pub(super) fn begin_result(&self) -> Result<MutexGuard<'_, bool>, TurnError> {
+        let closed = self
+            .results_closed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if *closed {
+            return Err(TurnError::Failed("Turn replaced".into()));
+        }
+        Ok(closed)
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(super) fn pause_file(&self, inside: bool) {
+        let pause = self
+            .file_pause
+            .lock()
+            .unwrap()
+            .take_if(|p| p.inside == inside);
+        if let Some(pause) = pause {
+            pause.entered.send(()).unwrap();
+            pause
+                .resume
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+        }
+    }
+
+    pub fn with_interrupt(interrupt: retry::Interrupt) -> Self {
+        Self {
+            interrupt,
+            ..Self::default()
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst) || self.interrupt.is_set()
+    }
+
+    pub fn foreground(&self) -> MutexGuard<'_, Option<bash::Foreground>> {
+        self.foreground
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn background(&self, id: &str, after: bash::AfterMove) {
+        self.try_background(id, after);
+    }
+
+    /// An exit can win the race with the trailing Escape. If the batch
+    /// has already advanced, the caller must route that key normally.
+    pub fn try_background(&self, id: &str, after: bash::AfterMove) -> bool {
+        let mut foreground = self.foreground();
+        if let Some(shell) = foreground.as_mut().filter(|shell| shell.call == id) {
+            if shell.requested != Some(bash::AfterMove::Interrupt) {
+                shell.requested = Some(after);
+                if after == bash::AfterMove::Interrupt {
+                    self.dispatch().stopping = true;
+                }
+            }
+            return true;
+        }
+        if after == bash::AfterMove::Interrupt {
+            drop(foreground);
+            let mut current = self.dispatch();
+            if current.returned_bash.as_deref() == Some(id) {
+                current.stopping = true;
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// A shell command to run: its text, the folder it runs in, and how long it may run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShellCommand<'a> {
+    pub command: &'a str,
+    pub cwd: &'a Path,
+    pub timeout: Duration,
+    /// Call and Session IDs for an interactive command the user can move.
+    pub interactive: Option<(&'a str, &'a str)>,
+}
+
+/// A command moved to the background, or a finished command's output as one stream
+/// in the order written (evidence c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0), its exit
+/// code, and whether it was stopped, by an interrupt or at its timeout.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShellRun {
+    pub moved: Option<Task>,
+    pub output: String,
+    pub code: Option<i32>,
+    pub interrupted: bool,
+    pub timed_out: bool,
+}
+
+/// A command started in the background: its ID and the file its output goes to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Task {
+    pub id: String,
+    pub file: PathBuf,
+}
+
+/// The effects of Actions, behind a port: the shell and the files.
+pub trait Effects {
+    /// Whether the shell the Bash tool runs is available.
+    fn has_shell(&self) -> bool;
+    /// The explicit HOME the shell will start with, if known.
+    fn shell_home(&self) -> Option<&str> {
+        None
+    }
+    /// Runs `command` until it ends, times out or is cancelled, ending its process tree.
+    /// A manual move instead returns the task that now owns the live process tree.
+    fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String>;
+    /// Starts `command` in the background for Session `session`, in a process tree of its own
+    /// that its timeout does not end: its task, whose file gets what it prints and, when it ends,
+    /// its exit code.
+    fn start_task(&mut self, _command: &ShellCommand<'_>, _session: &str) -> Result<Task, String> {
+        Err("Background commands are not available".to_owned())
+    }
+    /// Starts `command` as [`Effects::start_task`] does, to be watched: its standard output goes
+    /// to its task's file and, as it is read, to `watch`, and its standard error goes to the file
+    /// alone, each line after `[stderr] `. From then on the command is kept by `watch`: it is
+    /// stopped, as [`Effects::stop_task`] stops it, as soon as the watch says so
+    /// ([`monitor::Watch::look`]), whatever the Actions are busy with, and a later
+    /// [`Effects::stop_task`] for it reports that stop.
+    fn start_monitor(
+        &mut self,
+        _command: &ShellCommand<'_>,
+        _session: &str,
+        _watch: &monitor::Shared,
+    ) -> Result<Task, String> {
+        Err("Background commands are not available".to_owned())
+    }
+    /// Creates the empty file a background sub-agent names as its output, `{id}.output` in the
+    /// folder that holds the output of the background commands Session `session` starts in
+    /// `cwd`: its path.
+    fn agent_output(&mut self, _id: &str, _cwd: &Path, _session: &str) -> Result<PathBuf, String> {
+        Err("There is no folder for a background task's output".to_owned())
+    }
+    /// A background command that ended since the last call, with its exit code; with `wait`,
+    /// waits that long for one while any runs.
+    fn ended_task(&mut self, _wait: Option<Duration>) -> Option<(String, i32)> {
+        None
+    }
+    fn stop_task(&mut self, _id: &str) -> bool {
+        false
+    }
+    /// Release a departing Session's background output once all its Tasks have ended.
+    fn remove_task_output(&mut self, _session: &str) {}
+    /// Saves a command's whole `output` in `folder` under a new name: the file's path.
+    fn save_output(&mut self, _folder: &Path, _output: &str) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn save_mcp_png(&mut self, _folder: &Path, _server: &str, _data: &[u8]) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn save_mcp_json(&mut self, _folder: &Path, _id: &str, _data: &[u8]) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// The bytes of the file at `path`.
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>>;
+    /// The size and reader for the same open file, for a bounded Read.
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)>;
+    /// Writes `content` to `path`, making its folder if it is missing.
+    fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()>;
+    /// Create exclusively or replace the expected file. Return the writer's identity.
+    fn write_plan(
+        &mut self,
+        _path: &Path,
+        _content: &[u8],
+        _replace: Option<PlanFileId>,
+    ) -> io::Result<PlanFileId> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// Inspect a plan path without following redirects. None means unsafe or unknown.
+    fn plan_entry(&self, _path: &Path) -> Option<PlanEntry> {
+        None
+    }
+    fn read_plan(&mut self, path: &Path, owner: PlanFileId) -> Option<Vec<u8>> {
+        match self.plan_entry(path)? {
+            PlanEntry::File { id, .. } if id == owner => self.read(path).ok(),
+            _ => None,
+        }
+    }
+    /// Whether something exists at `path`.
+    fn exists(&self, path: &Path) -> bool;
+    /// Check the output entry itself, without following even a dangling link.
+    fn missing_or_regular_file(&self, _path: &Path) -> bool {
+        false
+    }
+    /// Whether `path` is an existing directory.
+    fn is_dir(&self, path: &Path) -> bool;
+    /// The place an existing `path` leads to through links and junctions, when it differs.
+    fn resolved(&self, path: &Path) -> Option<PathBuf>;
+    /// Resolve an operand, including its existing ancestors. A working
+    /// directory must exist. None means the path cannot be judged safely.
+    fn bash_path(&self, _path: &Path, _directory: bool) -> Option<PathBuf> {
+        None
+    }
+    /// The files a Glob listing finds, or the search program's message when it refuses.
+    fn find_files(&mut self, query: &FileQuery) -> Result<SearchResult<Found>, String>;
+    /// What a Grep search finds, or the search program's message when it refuses.
+    fn search(&mut self, query: &LineQuery) -> Result<SearchResult<FileHits>, String>;
+    /// A checked query released by the WebSearch permission decision.
+    fn web_search(
+        &mut self,
+        _search: &web_search::Search<'_>,
+        _interrupt: &retry::Interrupt,
+    ) -> Result<Vec<web_search::Hit>, String> {
+        Err("WebSearch is unavailable.".into())
+    }
+    /// A page requested by an allowed WebFetch Action.
+    fn fetch(
+        &mut self,
+        _fetch: &web_fetch::Fetch<'_>,
+        _results: Option<&Path>,
+        _cancel: &Cancel,
+    ) -> web_fetch::Fetched {
+        web_fetch::Fetched::Error("WebFetch is unavailable.".into())
+    }
+}
+
+/// The files a tool's read attaches after its result, behind a port: a child folder's instruction
+/// file and the rules whose paths cover the file read (ADR 0026; fixtures/context/
+/// ancestor-local-user-print.json and imports-and-rules-print.json).
+pub trait Attachments {
+    /// Forget files attached by Reads in the previous Session.
+    fn clear_session(&mut self);
+    /// The files a read of `path` attaches that were not attached before, each with its text.
+    fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)>;
+}
+
+/// What happened to a call, as records report it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Report {
+    /// The tool ran under this grant; a Bash call with its run, a Write or an Edit with the
+    /// change it made.
+    Ran {
+        grant: Grant,
+        shell: Option<ShellRun>,
+        change: Option<Change>,
+    },
+    /// Service requests for the transcript, separate from Provider usage.
+    Searched { grant: Grant, requests: u64 },
+    Mcp {
+        grant: Grant,
+        blocks: Option<Vec<Value>>,
+        plain_error: bool,
+    },
+    /// WebFetch received a page and reported its response metadata.
+    Fetched {
+        grant: Grant,
+        receipt: web_fetch::Receipt,
+    },
+    /// The call was denied: it is listed among the run's permission denials.
+    Denied,
+    /// A redirection denial also names the source of the file rule in the shell.
+    RedirectionDenied(Source),
+    /// The call was refused before any permission check: an unknown or disabled tool, or input
+    /// the tool cannot take.
+    Refused,
+    /// The user refused the call, or interrupted it.
+    Rejected,
+    /// The user refused the call and said what to do instead; the Turn goes on.
+    Declined,
+}
+
+/// The decision for a call before any effect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Check {
+    /// Only a disabled skill has a known command to include in the transcript.
+    RefuseSkill {
+        result: ToolResult,
+        disabled: bool,
+    },
+    /// It may run under this grant.
+    Run(Grant),
+    /// It is refused without asking: its result and how it is reported.
+    Refuse(ToolResult, Report),
+    /// Plan or dontAsk refused the call independently of deny rules.
+    ModeDenied(ToolResult),
+    /// It needs approval.
+    Ask(Question),
+    Collect(Vec<question::Item>),
+    ApprovePlan(plan::Approval),
+}
+
+pub enum Inquiry<'a> {
+    Permission(&'a Question),
+    Collect(&'a [question::Item]),
+    Plan(&'a plan::Approval),
+}
+
+/// What a call that needs approval is put to the user with: why it needs approval, what the
+/// prompt's second choice offers, and the change a Write or an Edit would make, which its prompt
+/// previews.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub mode_revision: u64,
+    pub ask: Ask,
+    pub offer: Offer,
+    pub change: Option<Change>,
+}
+
+/// A file change a Write, Edit or NotebookEdit proposes: its file, the bytes before it (none when
+/// the file does not exist) and after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub path: PathBuf,
+    pub before: Option<Vec<u8>>,
+    pub after: Vec<u8>,
+    /// The cell to preview instead of the notebook's entire JSON document.
+    pub cell: Option<Box<CellChange>>,
+}
+
+impl Change {
+    /// Redraw a successful call from its saved input and checkpoint, including
+    /// the last turn with no following snapshot (rewind-edges-120x40.json, clear).
+    pub fn recorded(call: &ToolUse, path: PathBuf, before: Option<Vec<u8>>) -> Option<Self> {
+        let after = match call.name.as_str() {
+            "Write" => call.text("content")?.as_bytes().to_vec(),
+            "Edit" => {
+                let old = call.text("old_string")?;
+                let new = call.text("new_string")?;
+                let bytes = before.as_deref().unwrap_or_default();
+                let text = EditText::of(bytes);
+                if old.is_empty() {
+                    if !String::from_utf8_lossy(bytes).trim().is_empty() {
+                        return None;
+                    }
+                    text.saved(new.as_bytes().to_vec())
+                } else {
+                    let all = call.input.get("replace_all").and_then(Value::as_bool) == Some(true);
+                    let count = text.occurrences(old);
+                    if count == 0 || (count > 1 && !all) {
+                        return None;
+                    }
+                    text.replaced(old, new)
+                }
+            }
+            _ => return None,
+        };
+        (before.as_ref() != Some(&after)).then_some(Self {
+            path,
+            before,
+            after,
+            cell: None,
+        })
+    }
+}
+
+/// What a prompt's second choice does besides running the call
+/// (fixtures/authorization/bash-repeat-approval-120x40.json,
+/// prompt-digits-and-mode-cycle-120x40.json).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Offer {
+    /// Allows this rule from now on, saved in the workspace's local settings: for a command
+    /// without a path target, its first word with a wildcard (`Bash(ping *)`), or its first two
+    /// plain words (`Bash({w1} {w2} *)`, fixtures/authorization/prompt-choice-wrap-120x40-80x24.json).
+    Rule(Rule),
+    /// Adds this directory to the Session's working directories, which the next request
+    /// announces: for a command that changes a path in a working directory, the path when it is
+    /// an existing directory, and otherwise the folder that holds it.
+    Directory(PathBuf),
+    /// Switches the Session to acceptEdits: for a file change, and for a read an ask rule matches
+    /// (fixtures/settings/webfetch-read-ask-prompt-120x40.json, read-user-ask-accept-edits).
+    AcceptEdits,
+    /// The same switch offered at a workspace file prompt after launching in plan mode.
+    AcceptEditsFromPlan,
+    /// Switches the Session to acceptEdits and adds this folder to its working directories: for
+    /// a file change outside them, the folder that holds the file
+    /// (fixtures/authorization/edit-write-remaining-120x40.json, its outside Write).
+    AcceptEditsIn(PathBuf),
+    /// Adds this folder to the Session's working directories: for a file change outside them
+    /// in acceptEdits, the folder that holds the file
+    /// (fixtures/settings/add-dir-120x40-and-print.json, writeOutsideAddedDir).
+    SessionFolder(PathBuf),
+    /// Lets the Session read anything in this folder, saving nothing: for a read outside the
+    /// working directories (fixtures/authorization/read-outside-prompt-120x40.json,
+    /// webfetch-read-ask-prompt-120x40.json, read-outside-session).
+    ReadFolder(PathBuf),
+    /// Nothing: the prompt has no second choice.
+    Nothing,
+}
+
+/// A reply to one pending call. A selection cannot grant permission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Selected(Vec<(String, Vec<String>)>),
+    Chat(Vec<(String, Vec<String>)>),
+    /// The shell completed this EnterPlanMode call when the person chose Yes.
+    PlanEntered,
+    /// The plan dialog approved the plan and switched the Session's mode on the shell side.
+    PlanApproved {
+        mode: Mode,
+        feedback: Option<String>,
+    },
+    /// Nobody can be asked, as in print mode: the call is denied with the reason's text.
+    Unanswerable,
+    /// Run it.
+    Yes,
+    /// Run it, and send these words of the user's after its result (Tab to amend on Yes).
+    YesWith(String),
+    /// The shell already applied the offer in input order.
+    Granted(Grant, Option<PathBuf>),
+    /// The mode changed before this question was shown.
+    Recheck,
+    /// Do not run it: the Turn stops, as after an interrupt.
+    No,
+    /// Do not run it, and give the Model these words of the user's as the reason; the Turn goes
+    /// on (Tab to amend on No).
+    NoWith(String),
+}
+
+impl Effects for Box<dyn Effects + Send> {
+    fn has_shell(&self) -> bool {
+        (**self).has_shell()
+    }
+
+    fn shell_home(&self) -> Option<&str> {
+        (**self).shell_home()
+    }
+
+    fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
+        (**self).bash(command, cancel)
+    }
+
+    fn start_task(&mut self, command: &ShellCommand<'_>, session: &str) -> Result<Task, String> {
+        (**self).start_task(command, session)
+    }
+
+    fn start_monitor(
+        &mut self,
+        command: &ShellCommand<'_>,
+        session: &str,
+        watch: &monitor::Shared,
+    ) -> Result<Task, String> {
+        (**self).start_monitor(command, session, watch)
+    }
+
+    fn agent_output(&mut self, id: &str, cwd: &Path, session: &str) -> Result<PathBuf, String> {
+        (**self).agent_output(id, cwd, session)
+    }
+
+    fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {
+        (**self).ended_task(wait)
+    }
+
+    fn stop_task(&mut self, id: &str) -> bool {
+        (**self).stop_task(id)
+    }
+
+    fn remove_task_output(&mut self, session: &str) {
+        (**self).remove_task_output(session);
+    }
+
+    fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
+        (**self).save_output(folder, output)
+    }
+    fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
+        (**self).save_mcp_png(folder, server, data)
+    }
+    fn save_mcp_json(&mut self, folder: &Path, id: &str, data: &[u8]) -> io::Result<PathBuf> {
+        (**self).save_mcp_json(folder, id, data)
+    }
+
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        (**self).read(path)
+    }
+
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
+        (**self).open_read(path)
+    }
+
+    fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        (**self).write(path, content)
+    }
+
+    fn write_plan(
+        &mut self,
+        path: &Path,
+        content: &[u8],
+        replace: Option<PlanFileId>,
+    ) -> io::Result<PlanFileId> {
+        (**self).write_plan(path, content, replace)
+    }
+
+    fn plan_entry(&self, path: &Path) -> Option<PlanEntry> {
+        (**self).plan_entry(path)
+    }
+
+    fn read_plan(&mut self, path: &Path, owner: PlanFileId) -> Option<Vec<u8>> {
+        (**self).read_plan(path, owner)
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        (**self).exists(path)
+    }
+
+    fn missing_or_regular_file(&self, path: &Path) -> bool {
+        (**self).missing_or_regular_file(path)
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        (**self).is_dir(path)
+    }
+
+    fn resolved(&self, path: &Path) -> Option<PathBuf> {
+        (**self).resolved(path)
+    }
+
+    fn bash_path(&self, path: &Path, directory: bool) -> Option<PathBuf> {
+        (**self).bash_path(path, directory)
+    }
+
+    fn find_files(&mut self, query: &FileQuery) -> Result<SearchResult<Found>, String> {
+        (**self).find_files(query)
+    }
+
+    fn search(&mut self, query: &LineQuery) -> Result<SearchResult<FileHits>, String> {
+        (**self).search(query)
+    }
+
+    fn web_search(
+        &mut self,
+        search: &web_search::Search<'_>,
+        interrupt: &retry::Interrupt,
+    ) -> Result<Vec<web_search::Hit>, String> {
+        (**self).web_search(search, interrupt)
+    }
+
+    fn fetch(
+        &mut self,
+        fetch: &web_fetch::Fetch<'_>,
+        results: Option<&Path>,
+        cancel: &Cancel,
+    ) -> web_fetch::Fetched {
+        (**self).fetch(fetch, results, cancel)
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+#[derive(Debug, PartialEq)]
+pub enum ToolStep {
+    Ready,
+    Bash,
+    Returned,
+    Question,
+    Handoff,
+    End,
+    Running,
+    Recorded,
+    Answered,
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl Cancel {
+    pub fn pause_step(&self, step: ToolStep) {
+        if let Some(steps) = &self.steps {
+            let (resume, held) = std::sync::mpsc::channel();
+            if steps.send((step, resume)).is_ok() {
+                held.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+        }
+    }
+}

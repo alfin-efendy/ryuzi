@@ -57,11 +57,17 @@ impl Effects for Offline {
         None
     }
 
-    fn find_files(&mut self, _: &search::FileQuery) -> Result<Vec<search::Found>, String> {
+    fn find_files(
+        &mut self,
+        _: &search::FileQuery,
+    ) -> Result<search::SearchResult<search::Found>, String> {
         unreachable!()
     }
 
-    fn search(&mut self, _: &search::LineQuery) -> Result<Vec<search::FileHits>, String> {
+    fn search(
+        &mut self,
+        _: &search::LineQuery,
+    ) -> Result<search::SearchResult<search::FileHits>, String> {
         unreachable!()
     }
 }

@@ -54,7 +54,7 @@ Out of scope: the line that the dialog shows in place of the reference's securit
 
 ## Hints (may be stale)
 
-The existing tests are in `apps/cli/tests/terminal_context.rs`. A file symbolic link is made on Windows as in `apps/cli/tests/tool_loop.rs` with `std::os::windows::fs::symlink_file`. The recording held the profile file with `CreateFileW`, `GENERIC_READ` and `FILE_SHARE_READ`, from the moment the dialog was ready until the first launch ended. The code that keeps the answer is `instructions::record_imports_answer`, and the shell loop that asks is in `apps/cli/src/adapters/input/tui.rs`; today an answer that cannot be kept leaves the imports out of that launch, where the recording sends them.
+The existing tests are in `apps/cli/tests/terminal_context.rs`. A file symbolic link is made on Windows as in `apps/cli/tests/tool_loop.rs` with `std::os::windows::fs::symlink_file`. The recording held the profile file with `CreateFileW`, `GENERIC_READ` and `FILE_SHARE_READ`, from the moment the dialog was ready until the first launch ended. The code that keeps the answer is `instructions::record_imports_answer`, and the shell loop that asks is in `apps/cli/src/adapters/input/tui/dialogs.rs`; today an answer that cannot be kept leaves the imports out of that launch, where the recording sends them.
 
 ## Open questions
 

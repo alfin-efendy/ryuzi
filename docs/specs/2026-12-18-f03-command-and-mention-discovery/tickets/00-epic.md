@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F03 Command and mention discovery into tickets"
 status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:f6453c48727e5e2a7bf78720ee5ef9864bf475b37dd8c448dcfdbddeda0bffda"
+approved_digest: "sha256:c006ba51f6f4b2a2c89d76f2bb1ce24e275aeba17a46a7439237b5bc3b2b3a8a"
 spec: docs/specs/2026-12-18-f03-command-and-mention-discovery/spec.md
 spec_digest: "sha256:c06a191b416510f2315d7305cdc3f5359c85f4bb10d9eaf578005b966a002a61"
 method: flow

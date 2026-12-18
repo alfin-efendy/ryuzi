@@ -54,7 +54,7 @@ Out of scope: the list's rows (09), tool server resources (14).
 
 ## Hints (may be stale)
 
-The key handling is `apps/cli/src/adapters/input/tui/mentions.rs` and `composer.rs`. The 80x24 replay is `mention_keys_80x24` in `apps/cli/src/adapters/input/tui/tests/mention_recordings.rs`. The root guard is `assert_form` in `apps/cli/tests/terminal_discovery.rs`. The test that depends on the root is `the_mention_list_for_a_folder_a_line_range_and_a_spaced_path`.
+The key handling is `apps/cli/src/adapters/input/tui/mentions.rs` and `apps/cli/src/adapters/input/tui/composer/completion.rs`. The 80x24 replay is `mention_keys_80x24` in `apps/cli/src/adapters/input/tui/tests/mention_recordings.rs`. The root guard is `assert_form` in `apps/cli/tests/terminal_discovery.rs`. The test that depends on the root is `the_mention_list_for_a_folder_a_line_range_and_a_spaced_path`.
 
 ## Open questions
 

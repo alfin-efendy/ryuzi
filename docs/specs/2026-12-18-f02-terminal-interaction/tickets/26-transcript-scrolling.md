@@ -29,7 +29,7 @@ R20 is partial: row 0 above a permission prompt when a one-row entry's last row 
 
 Consumes (exists at this ticket's base):
 - The Transcript context's default keys for the actions `scroll:lineUp`, `scroll:lineDown`, `scroll:halfPageUp`, `scroll:halfPageDown`, `scroll:fullPageUp`, `scroll:fullPageDown`, `scroll:top` and `scroll:bottom` (from 04)
-- The wheel input that counts notches (`native_wheel_counts_notches_and_ignores_movement` in `apps/cli/src/adapters/input/tui/terminal.rs`) and the three rows per notch (existing)
+- The wheel input that counts notches (`native_wheel_counts_notches_and_ignores_movement` in `apps/cli/src/adapters/input/tui/terminal/reader.rs`) and the three rows per notch (existing)
 Produces (exact, because 27 builds on it):
 - The Scroll context of the action table, with `pageup` bound to `scroll:pageUp`, `pagedown` to `scroll:pageDown`, `wheelup` to `scroll:lineUp`, `wheeldown` to `scroll:lineDown`, `ctrl+home` to `scroll:top` and `ctrl+end` to `scroll:bottom`
 

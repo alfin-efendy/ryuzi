@@ -26,7 +26,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 | R12 | `apps/cli/tests/print/stop.rs::h2_subagent_stop` compares the Stop run of `subagent-stop-and-stop-print.json` only | matches |
 | R13 | `apps/cli/src/` and `crates/ryuzi-engine/src/`: no PreCompact or PostCompact run; `precompact-hook-120x40.json` used by no test | matches |
 | R14 | `apps/cli/src/` and `crates/ryuzi-engine/src/`: no Notification, PermissionRequest or PermissionDenied run | matches |
-| R26 | `apps/cli/src/adapters/input/tui.rs`: the shell reads hooks for `/hooks` only | matches |
+| R26 | `apps/cli/src/adapters/input/tui/shell.rs`: the shell reads hooks for `/hooks` only | matches |
 | R27 | `crates/ryuzi-engine/src/adapters/output/hooks.rs`: `disableAllHooks` read; `apps/cli/src/` and `crates/ryuzi-engine/src/`: no status line command | matches |
 | R28 | `apps/cli/src/adapters/input/tui/tests/hooks.rs`: `project` loads `project-hooks-and-command-detail-120x40.json`, the navigation test loads `hooks-panel-120x40.json` | matches |
 | R33 | `apps/cli/tests/tool_loop.rs`: `recorded` replays `skill-tool-print.json`; `crates/ryuzi-engine/src/adapters/output/settings.rs`: the two listing keys only in the list of known keys | matches |
