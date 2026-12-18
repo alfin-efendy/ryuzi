@@ -82,6 +82,9 @@ impl Folders for Files {
     fn is_dir(&self, _: &Path) -> bool {
         true
     }
+    fn tool_results(&self, workspace: &Path, session: &str) -> Option<PathBuf> {
+        Some(workspace.join("results").join(session))
+    }
 }
 
 impl HookFiles for Files {
@@ -124,12 +127,13 @@ impl InstructionFiles for Files {
 }
 
 impl Files {
-    fn ports(&self) -> Ports<'_> {
+    fn ports<'a>(&'a self, servers: &'a mut Servers) -> Ports<'a> {
         Ports {
             folders: self,
             hooks: self,
             agents: self,
             instructions: self,
+            tool_servers: servers,
         }
     }
 }
@@ -156,6 +160,16 @@ fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
         discard_outputs: true,
         skills: None,
         environment: &no_environment,
+        tool_servers: ServerInputs {
+            start: Start::Blocking,
+            plugins: true,
+            strict: false,
+            disabled: Vec::new(),
+        },
+        provider_access: access(Vec::new()),
+        journal: None,
+        count_saved_results: true,
+        record_prompt_mode: false,
     }
 }
 
@@ -189,7 +203,7 @@ fn print_modes_session_offers_no_question_tool_and_refuses_an_asking_bash_call()
         print_inputs(true, &plugins),
         ClientCapabilities::none(),
         Bare,
-        &files.ports(),
+        &mut files.ports(&mut Servers::default()),
     )
     .unwrap();
     let mut actions = session.actions.lock().unwrap();
@@ -250,7 +264,7 @@ fn an_untrusted_workspaces_withheld_hooks_come_back_as_notices_with_file_and_cou
         print_inputs(false, &plugins),
         ClientCapabilities::none(),
         Bare,
-        &files.ports(),
+        &mut files.ports(&mut Servers::default()),
     )
     .unwrap();
     assert_eq!(
@@ -312,7 +326,13 @@ fn the_notices_come_in_print_modes_order() {
         allow_rules: 2,
         additional_directories: 1,
     };
-    let (_, notices) = open(inputs, ClientCapabilities::none(), Bare, &files.ports()).unwrap();
+    let (_, notices) = open(
+        inputs,
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut Servers::default()),
+    )
+    .unwrap();
     assert_eq!(
         notices,
         [
@@ -345,7 +365,13 @@ fn a_trusted_workspace_gives_no_notice() {
         allow_rules: 2,
         additional_directories: 1,
     };
-    let (_, notices) = open(inputs, ClientCapabilities::none(), Bare, &files.ports()).unwrap();
+    let (_, notices) = open(
+        inputs,
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut Servers::default()),
+    )
+    .unwrap();
     assert_eq!(notices, []);
 }
 
@@ -362,7 +388,13 @@ fn a_tracked_local_files_grants_are_named_when_untrusted() {
     let mut inputs = print_inputs(false, &plugins);
     inputs.sources = vec![(Source::Local, local.clone())];
     inputs.permissions.local_tracked = true;
-    let (_, notices) = open(inputs, ClientCapabilities::none(), Bare, &files.ports()).unwrap();
+    let (_, notices) = open(
+        inputs,
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut Servers::default()),
+    )
+    .unwrap();
     assert_eq!(
         notices,
         [Notice::Untrusted {
@@ -384,11 +416,335 @@ fn the_entrypoint_chooses_the_context_label_and_the_hooks() {
         let plugins = Inventory::default();
         let mut inputs = print_inputs(true, &plugins);
         inputs.entrypoint = entrypoint;
-        let (session, _) = open(inputs, ClientCapabilities::all(), Bare, &files.ports()).unwrap();
+        let (session, _) = open(
+            inputs,
+            ClientCapabilities::all(),
+            Bare,
+            &mut files.ports(&mut Servers::default()),
+        )
+        .unwrap();
         assert_eq!(*files.labels.borrow(), [(label.to_owned(), true)]);
         assert_eq!(*files.hooks_read.borrow(), [(entrypoint, true)]);
         let actions = session.actions.lock().unwrap();
         assert_eq!(judged(&actions.judgement()).entrypoint(), entrypoint);
         assert!(names(&actions).contains(&"Agent"), "{entrypoint:?}");
     }
+}
+
+/// Tool servers in memory: what the declaration reads, and each start, with the project
+/// servers it was given.
+#[derive(Default)]
+struct Servers {
+    project: Option<Result<Vec<String>, String>>,
+    plugin_notices: Vec<String>,
+    start_notices: Vec<String>,
+    declared: Vec<bool>,
+    starts: Vec<Vec<String>>,
+}
+
+struct Started;
+
+impl Mcp for Started {
+    fn servers(&self) -> &[crate::application::tools::mcp::Server] {
+        &[]
+    }
+    fn call(
+        &mut self,
+        _: &str,
+        _: &str,
+        _: &ToolUse,
+    ) -> Result<crate::application::tools::mcp::CallResult, String> {
+        Err("nothing runs here".into())
+    }
+}
+
+impl ToolServers for Servers {
+    fn declare(&mut self, _: &Path, plugins: bool) -> Declared {
+        self.declared.push(plugins);
+        Declared {
+            notices: self.plugin_notices.clone(),
+            project: self.project.clone().unwrap_or(Ok(Vec::new())),
+        }
+    }
+
+    fn start(
+        &mut self,
+        project: &[String],
+        _: Entrypoint,
+        _: &Path,
+    ) -> Option<(Box<dyn Mcp>, Vec<String>)> {
+        self.starts.push(project.to_vec());
+        Some((Box::new(Started), self.start_notices.clone()))
+    }
+}
+
+/// A Provider that only names itself.
+struct Named(&'static str);
+
+impl Provider for Named {
+    fn id(&self) -> &str {
+        self.0
+    }
+    fn name(&self) -> &str {
+        self.0
+    }
+    fn connect(&self, _: &Credential) -> Result<crate::application::chat::Catalog, String> {
+        Err("no sign-in here".into())
+    }
+    fn stream(
+        &self,
+        _: &crate::application::chat::Request,
+        _: &Credential,
+        _: &mut dyn FnMut(crate::application::chat::Delta),
+        _: &mut dyn FnMut(crate::domain::turn::Event),
+        _: &Interrupt,
+    ) -> Result<Reply, crate::domain::turn::TurnError> {
+        unreachable!("nothing is sent")
+    }
+}
+
+fn access(providers: Vec<Arc<dyn Provider>>) -> ProviderAccess {
+    ProviderAccess {
+        providers,
+        store: Box::new(crate::adapters::output::credentials::Memory::default()),
+        environment: Vec::new(),
+        anthropic_fetch_model: None,
+        combo: true,
+    }
+}
+
+/// An untrusted Workspace's project servers are withheld with a notice that counts them, after
+/// the notices about the plugins' servers and before those of the start; a trusted one's start,
+/// less those the settings disable.
+#[test]
+fn an_untrusted_workspaces_project_servers_are_withheld_with_their_count() {
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let mut servers = Servers {
+        project: Some(Ok(vec!["one".into(), "two".into()])),
+        plugin_notices: vec!["a plugin's server".into()],
+        start_notices: vec!["a server failed".into()],
+        ..Servers::default()
+    };
+    let (_, notices) = open(
+        print_inputs(false, &plugins),
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut servers),
+    )
+    .unwrap();
+    assert_eq!(
+        notices,
+        [
+            Notice::ToolServer("a plugin's server".into()),
+            Notice::WithheldProjectServers { count: 2 },
+            Notice::ToolServer("a server failed".into()),
+        ]
+    );
+    assert_eq!(servers.declared, [true]);
+    assert_eq!(servers.starts, [Vec::<String>::new()]);
+
+    let mut servers = Servers {
+        project: Some(Ok(vec!["one".into(), "two".into()])),
+        start_notices: vec!["a server failed".into()],
+        ..Servers::default()
+    };
+    let mut inputs = print_inputs(true, &plugins);
+    inputs.tool_servers.disabled = vec!["one".into()];
+    let (_, notices) = open(
+        inputs,
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut servers),
+    )
+    .unwrap();
+    assert_eq!(notices, [Notice::ToolServer("a server failed".into())]);
+    assert_eq!(servers.starts, [vec!["two".to_owned()]]);
+}
+
+/// `--strict-mcp-config` reads no declaration, and a background start starts nothing.
+#[test]
+fn strict_servers_declare_nothing_and_a_background_start_starts_nothing() {
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let mut servers = Servers::default();
+    let mut inputs = print_inputs(true, &plugins);
+    inputs.tool_servers.strict = true;
+    open(
+        inputs,
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut servers),
+    )
+    .unwrap();
+    assert!(servers.declared.is_empty());
+    assert_eq!(servers.starts.len(), 1);
+
+    let mut servers = Servers::default();
+    let mut inputs = print_inputs(true, &plugins);
+    inputs.tool_servers.start = Start::Background;
+    let (_, notices) = open(
+        inputs,
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut servers),
+    )
+    .unwrap();
+    assert!(servers.declared.is_empty() && servers.starts.is_empty());
+    assert_eq!(notices, []);
+}
+
+#[test]
+fn print_modes_session_counts_saved_results_and_leaves_the_mode_out_of_its_prompts() {
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let (session, _) = open(
+        print_inputs(true, &plugins),
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut Servers::default()),
+    )
+    .unwrap();
+    assert!(session.count_saved_results);
+    assert!(!session.record_prompt_mode);
+}
+
+/// What a journal was given: its records and the recipient it was bound to.
+#[derive(Default)]
+struct Log {
+    records: Vec<String>,
+    recipient: Option<Option<String>>,
+}
+
+struct Recording(Arc<Mutex<Log>>);
+
+impl crate::application::session::Journal for Recording {
+    fn append(&mut self, record: &crate::domain::journal::Record) -> Result<(), String> {
+        self.0.lock().unwrap().records.push(format!("{record:?}"));
+        Ok(())
+    }
+    fn bind_recipient(&mut self, recipient: Option<&str>) {
+        self.0.lock().unwrap().recipient = Some(recipient.map(str::to_owned));
+    }
+    fn tool_results(&self) -> Option<PathBuf> {
+        Some(PathBuf::from(r"D:\journal\tool-results"))
+    }
+}
+
+fn recorded(log: &Arc<Mutex<Log>>) -> Opened {
+    Opened {
+        id: "s1".into(),
+        reopened: Default::default(),
+        recorder: crate::application::session::Recorder::new(Box::new(Recording(log.clone()))),
+    }
+}
+
+/// A Session opened with no journal binds the one the client opened after it held the Chat:
+/// the recorder masks the Chat's credentials and binds the recipient, and the Actions keep their
+/// tool results in the Session's folders. Without `persist` no recipient is bound.
+#[test]
+fn binding_the_recorder_masks_the_chats_credentials_and_binds_the_recipient() {
+    const SECRET: &str = "sk-ant-secret-0123456789";
+    for persist in [true, false] {
+        let files = Files::default();
+        let plugins = Inventory::default();
+        let mut inputs = print_inputs(true, &plugins);
+        inputs.provider_access.environment = vec![(
+            "anthropic",
+            "ANTHROPIC_API_KEY",
+            Credential::api_key(SECRET),
+        )];
+        let (mut session, _) = open(
+            inputs,
+            ClientCapabilities::none(),
+            Bare,
+            &mut files.ports(&mut Servers::default()),
+        )
+        .unwrap();
+        assert!(session.journal.is_none());
+        let log = Arc::new(Mutex::new(Log::default()));
+        let journal = session
+            .bind_recorder(Some(recorded(&log)), persist, Some("recipient-1"), &files)
+            .unwrap();
+        let model = crate::domain::model::ModelRef {
+            provider: "anthropic".into(),
+            id: "m".into(),
+        };
+        let prompt = format!("My key is {SECRET}.");
+        journal
+            .lock()
+            .unwrap()
+            .recorder
+            .prompt(&prompt, &model)
+            .unwrap();
+        let log = log.lock().unwrap();
+        assert_eq!(log.records.len(), 1);
+        assert!(!log.records[0].contains(SECRET), "{}", log.records[0]);
+        let bound = persist.then(|| Some("recipient-1".to_owned()));
+        assert_eq!(log.recipient, bound, "persist: {persist}");
+        drop(log);
+        assert!(Arc::ptr_eq(&journal, session.journal.as_ref().unwrap()));
+        let actions = session.actions.lock().unwrap();
+        assert_eq!(
+            actions.kept_tool_results(),
+            Some(Path::new(r"D:\journal\tool-results"))
+        );
+        assert_eq!(
+            actions.session_results(),
+            Some((
+                "s1",
+                Path::new(WORKSPACE).join("results").join("s1").as_path()
+            ))
+        );
+    }
+}
+
+/// The journal `-c` or `--resume` reopened is held from the opening, and the step binds it.
+#[test]
+fn binding_the_recorder_takes_the_journal_the_session_holds() {
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let log = Arc::new(Mutex::new(Log::default()));
+    let mut inputs = print_inputs(true, &plugins);
+    inputs.journal = Some(recorded(&log));
+    let (mut session, _) = open(
+        inputs,
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut Servers::default()),
+    )
+    .unwrap();
+    let held = session.journal.clone().unwrap();
+    let bound = session
+        .bind_recorder(None, true, Some("r"), &files)
+        .unwrap();
+    assert!(Arc::ptr_eq(&held, &bound));
+    assert_eq!(log.lock().unwrap().recipient, Some(Some("r".to_owned())));
+}
+
+/// A recorded route that is no longer available gets the Chat of other Provider access, and no
+/// tool server starts again.
+#[test]
+fn replacing_the_chat_starts_no_tool_server_again() {
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let mut servers = Servers::default();
+    let mut inputs = print_inputs(true, &plugins);
+    inputs.provider_access = access(vec![Arc::new(Named("first"))]);
+    let (mut session, _) = open(
+        inputs,
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut servers),
+    )
+    .unwrap();
+    let ids = |session: &Session<Bare>| {
+        (session.chat.providers().into_iter())
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&session), ["first"]);
+    session.replace_chat(access(vec![Arc::new(Named("second"))]));
+    assert_eq!(ids(&session), ["second"]);
+    assert_eq!(servers.starts.len(), 1);
 }

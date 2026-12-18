@@ -1,15 +1,20 @@
 //! Session assembly (ADR 0063): one function opens a Session for any client from its launch
 //! inputs and the answers it declared it can give. It builds the Places and the Policy, the
-//! Actions, the hooks, the agents and the instruction context, and returns the notices a client
-//! shows about what it withheld, as values the client words. Settings, hooks, agent files and
-//! instruction files are reached through the ports below, which the engine's adapters implement.
+//! Actions, the hooks, the tool servers, the agents, the instruction context and the Chat, and
+//! returns the notices a client shows about what it withheld, as values the client words.
+//! Settings, hooks, tool servers, agent files and instruction files are reached through the ports
+//! below, which the engine's adapters implement. Two Session steps follow the opening: binding the
+//! journal recorder, and replacing the Chat for a recorded route that is no longer available.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use super::chat::{Chat, Credential, CredentialStore, Provider};
 use super::client::ClientCapabilities;
 use super::hooks::PromptHooks;
+use super::session::Opened;
 use super::tools::bash::Timeouts;
+use super::tools::mcp::Mcp;
 use super::tools::{web_search, Actions, Attachments, Effects, ExpandSkill, FindSkills};
 use crate::domain::agent::{self, Agent};
 use crate::domain::command::Catalog;
@@ -19,10 +24,37 @@ use crate::domain::plugin::{Inventory, Plugin};
 use crate::domain::session::Entrypoint;
 use crate::domain::workspace::{PrintValues, ProjectValues};
 
-/// Where a launch's folders are: the home directory, and whether a path is a folder.
+/// Where a launch's folders are: the home directory, whether a path is a folder, and the folder
+/// a Session's long tool results go to.
 pub trait Folders {
     fn home(&self) -> Option<PathBuf>;
     fn is_dir(&self, path: &Path) -> bool;
+    /// The folder the long tool results of Session `session` in `workspace` are saved in.
+    fn tool_results(&self, workspace: &Path, session: &str) -> Option<PathBuf>;
+}
+
+/// The tool servers a launch declares, and their start.
+pub trait ToolServers {
+    /// Reads what the settings scopes declare and, with `plugins`, what installed plugins
+    /// declare, with the notices about the plugins' servers.
+    fn declare(&mut self, workspace: &Path, plugins: bool) -> Declared;
+    /// Starts, before it returns, the servers declared and those given on the command line, of
+    /// the project's only those `project` names. None when there is no server to start;
+    /// otherwise the started servers and the notices of their start.
+    fn start(
+        &mut self,
+        project: &[String],
+        entrypoint: Entrypoint,
+        workspace: &Path,
+    ) -> Option<(Box<dyn Mcp>, Vec<String>)>;
+}
+
+/// What [`ToolServers::declare`] read.
+pub struct Declared {
+    /// The notices about the servers of installed plugins.
+    pub notices: Vec<String>,
+    /// The names of the project's servers, in their file's order, or why they cannot be read.
+    pub project: Result<Vec<String>, String>,
 }
 
 /// The hooks of a Workspace's settings files and of its plugins.
@@ -58,12 +90,62 @@ pub trait InstructionFiles {
     ) -> (Context, Option<Box<dyn Attachments + Send>>);
 }
 
-/// The ports the assembly reaches the files of a launch through.
+/// The ports the assembly reaches the files and the tool servers of a launch through.
 pub struct Ports<'a> {
     pub folders: &'a dyn Folders,
     pub hooks: &'a dyn HookFiles,
     pub agents: &'a dyn AgentFiles,
     pub instructions: &'a dyn InstructionFiles,
+    pub tool_servers: &'a mut dyn ToolServers,
+}
+
+/// How a Session's tool servers start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// Before the assembly returns, as print mode starts them.
+    Blocking,
+    /// Later, by the client, as the shell starts them once its screen is open: the assembly
+    /// starts none.
+    Background,
+}
+
+/// The tool servers a launch asks for.
+pub struct ServerInputs {
+    pub start: Start,
+    /// Whether the servers of installed plugins start.
+    pub plugins: bool,
+    /// `--strict-mcp-config`: only the servers given on the command line start.
+    pub strict: bool,
+    /// The names of the project's servers the settings disable.
+    pub disabled: Vec<String>,
+}
+
+/// Access to the Providers, as the client builds it: the Provider objects, the credential
+/// store, the keys the environment gives, the Model Anthropic fetches with, and whether the
+/// route is a Combo, whose credentials its selection pins.
+pub struct ProviderAccess {
+    pub providers: Vec<Arc<dyn Provider>>,
+    pub store: Box<dyn CredentialStore>,
+    /// Each key with its Provider and the variable that holds it.
+    pub environment: Vec<(&'static str, &'static str, Credential)>,
+    pub anthropic_fetch_model: Option<String>,
+    pub combo: bool,
+}
+
+impl ProviderAccess {
+    /// The Chat over this access: each environment key used without asking, and every Provider
+    /// signed in unless the route is a Combo.
+    fn chat(self) -> Chat {
+        let mut chat = Chat::new(self.providers, self.store)
+            .with_anthropic_fetch_model(self.anthropic_fetch_model);
+        for (provider, variable, key) in self.environment {
+            chat.use_environment(provider, variable, key);
+        }
+        if !self.combo {
+            let _ = chat.login_all();
+        }
+        chat
+    }
 }
 
 /// The skills a Session offers, and how a skill is expanded and found.
@@ -102,6 +184,15 @@ pub struct Inputs<'a> {
     pub skills: Option<Skills>,
     /// The process environment.
     pub environment: &'a dyn Fn(&str) -> Option<String>,
+    pub tool_servers: ServerInputs,
+    pub provider_access: ProviderAccess,
+    /// The journal the client has already opened, as print mode opens it for `-c` and
+    /// `--resume`.
+    pub journal: Option<Opened>,
+    /// Whether the tokens of saved tool-server results are counted.
+    pub count_saved_results: bool,
+    /// Whether a prompt's record carries the permission mode.
+    pub record_prompt_mode: bool,
 }
 
 /// What a Session assembly withheld, for the client to word.
@@ -118,6 +209,10 @@ pub enum Notice {
     WithheldHooks { file: &'static str, count: usize },
     /// The plugins whose hooks and servers an untrusted Workspace withholds.
     WithheldPlugins(Vec<Plugin>),
+    /// The project's servers, `count` of them, that an untrusted Workspace withholds.
+    WithheldProjectServers { count: usize },
+    /// What the tool servers' adapter says of a server it could not read or start, in its words.
+    ToolServer(String),
 }
 
 /// Why a Session could not be opened: the message a client reports and its exit code.
@@ -127,12 +222,58 @@ pub struct Failure {
     pub code: u8,
 }
 
-/// An opened Session: its Actions behind one lock, with the Policy, the Places, the agents and
-/// the instruction context set on them, the context, and the hooks it runs.
+/// An opened Session: its Actions behind one lock, with the Policy, the Places, the tool
+/// servers, the agents and the instruction context set on them, the context, the hooks it runs,
+/// its Chat, and its journal behind a lock of its own once one is given or bound.
 pub struct Session<E: Effects> {
     pub actions: Arc<Mutex<Actions<E>>>,
     pub context: Context,
     pub hooks: Box<dyn PromptHooks>,
+    pub chat: Chat,
+    pub journal: Option<Arc<Mutex<Opened>>>,
+    /// Whether the Turn driver counts the tokens of saved tool-server results.
+    pub count_saved_results: bool,
+    /// Whether the Turn driver records the permission mode with each prompt.
+    pub record_prompt_mode: bool,
+}
+
+impl<E: Effects> Session<E> {
+    /// Binds the journal recorder: to `journal`, the one the client opened, or else to the one
+    /// the Session already holds. The recorder masks the Chat's credentials, binds `recipient`
+    /// when the launch `persist`s, and the Actions keep their tool results in the Session's
+    /// folders. None when there is no journal.
+    pub fn bind_recorder(
+        &mut self,
+        journal: Option<Opened>,
+        persist: bool,
+        recipient: Option<&str>,
+        folders: &dyn Folders,
+    ) -> Option<Arc<Mutex<Opened>>> {
+        if let Some(journal) = journal {
+            self.journal = Some(Arc::new(Mutex::new(journal)));
+        }
+        let shared = self.journal.clone()?;
+        let mut journal = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        journal.recorder.protect(self.chat.credential_mask());
+        if persist {
+            journal.recorder.bind_recipient(recipient);
+        }
+        let mut actions = self.actions.lock().unwrap_or_else(PoisonError::into_inner);
+        actions.keep_tool_results_in(journal.recorder.tool_results());
+        let root = actions.places().root().map(Path::to_path_buf);
+        if let Some(results) = root.and_then(|root| folders.tool_results(&root, &journal.id)) {
+            actions.set_session(&journal.id, results);
+        }
+        drop(actions);
+        drop(journal);
+        Some(shared)
+    }
+
+    /// Replaces the Session's Chat with one over `access`, for a recorded route that is no
+    /// longer available. No tool server starts again.
+    pub fn replace_chat(&mut self, access: ProviderAccess) {
+        self.chat = access.chat();
+    }
 }
 
 /// Opens a Session for a client that declared `capabilities`, with `effects`, from `inputs`,
@@ -141,7 +282,7 @@ pub fn open<E: Effects>(
     inputs: Inputs<'_>,
     capabilities: ClientCapabilities,
     effects: E,
-    ports: &Ports<'_>,
+    ports: &mut Ports<'_>,
 ) -> Result<(Session<E>, Vec<Notice>), Failure> {
     let Inputs {
         entrypoint,
@@ -159,6 +300,11 @@ pub fn open<E: Effects>(
         discard_outputs,
         skills,
         environment,
+        tool_servers,
+        provider_access,
+        journal,
+        count_saved_results,
+        record_prompt_mode,
     } = inputs;
     let mut notices = Vec::new();
     let ignored_local = sources
@@ -202,6 +348,33 @@ pub fn open<E: Effects>(
     )
     .with_web_search(web_search)
     .for_client(capabilities, entrypoint);
+    if tool_servers.start == Start::Blocking {
+        let declared = match tool_servers.strict {
+            true => None,
+            false => Some(ports.tool_servers.declare(&workspace, tool_servers.plugins)),
+        };
+        let mut project = Vec::new();
+        if let Some(declared) = declared {
+            notices.extend(declared.notices.into_iter().map(Notice::ToolServer));
+            match declared.project {
+                Ok(mut names) if trusted => {
+                    names.retain(|name| !tool_servers.disabled.contains(name));
+                    project = names;
+                }
+                Ok(names) if !names.is_empty() => {
+                    notices.push(Notice::WithheldProjectServers { count: names.len() });
+                }
+                Ok(_) => {}
+                Err(message) => notices.push(Notice::ToolServer(message)),
+            }
+        }
+        if let Some((client, started)) =
+            (ports.tool_servers).start(&project, entrypoint, &workspace)
+        {
+            notices.extend(started.into_iter().map(Notice::ToolServer));
+            actions.set_boxed_mcp(client);
+        }
+    }
     if let Some(skills) = skills {
         actions = actions.with_skills(skills.catalog, skills.expand, skills.find);
     }
@@ -231,6 +404,10 @@ pub fn open<E: Effects>(
         actions: Arc::new(Mutex::new(actions)),
         context,
         hooks,
+        chat: provider_access.chat(),
+        journal: journal.map(|journal| Arc::new(Mutex::new(journal))),
+        count_saved_results,
+        record_prompt_mode,
     };
     Ok((session, notices))
 }

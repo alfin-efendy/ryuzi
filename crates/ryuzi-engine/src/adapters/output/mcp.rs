@@ -98,9 +98,10 @@ impl Entry for Config {
 
 // The process unit tests pass their StdioConfig values directly to Client::start.
 #[cfg(test)]
-type Dynamic = StdioConfig;
+pub type Dynamic = StdioConfig;
+/// A server given on the command line, as [`Client::start`] takes it.
 #[cfg(not(test))]
-type Dynamic = Config;
+pub type Dynamic = Config;
 
 #[derive(Clone)]
 pub struct ServerInfo {

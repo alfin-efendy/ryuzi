@@ -19,8 +19,8 @@ use adapters::output::plugins::{Added, Installed};
 use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
-    commands, enrollment, files, git, git_ignore, instructions, mcp, peers, plugins, process,
-    repository, settings, temporary,
+    commands, enrollment, files, git, git_ignore, instructions, mcp, plugins, process, repository,
+    settings, temporary,
 };
 use application::assembly;
 use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
@@ -247,6 +247,42 @@ fn main() -> ExitCode {
                     find: commands::beside,
                 }
             });
+            // A launch that reopens a Session opens its journal first: the route it recorded
+            // picks the Provider.
+            let mut launch = match print::Launch::new(options, &workspace) {
+                Ok(launch) => launch,
+                Err(code) => return code,
+            };
+            let mut picked = sources.pick_for(launch.route());
+            let journal = launch.take_journal();
+            let options = &mut launch.options;
+            let mut antigravity = Antigravity::new();
+            antigravity.effort = effort.clone();
+            let antigravity = Arc::new(antigravity);
+            let requested_of = |picked: &Option<(String, Origin)>| {
+                picked.as_ref().map(|(selector, _)| {
+                    let provider = selector
+                        .split_once("::")
+                        .map_or(Anthropic::PROVIDER, |(provider, _)| provider);
+                    provider.to_owned()
+                })
+            };
+            // Headless access is loaded for the requested Provider.
+            let mut requested = requested_of(&picked);
+            let account = options.account.clone();
+            let access = |requested: Option<&str>| {
+                headless_access(
+                    anthropic.clone(),
+                    openai.clone(),
+                    antigravity.clone(),
+                    requested,
+                    account.as_deref(),
+                )
+            };
+            let provider_access = match access(requested.as_deref()) {
+                Ok(access) => access,
+                Err(message) => return cli::refuse(&message, 1),
+            };
             // Both adapters receive the Session context and the permitted tools.
             let inputs = assembly::Inputs {
                 entrypoint: Entrypoint::Print,
@@ -264,100 +300,46 @@ fn main() -> ExitCode {
                 discard_outputs: !options.persist,
                 skills,
                 environment: &|name| env::var(name).ok(),
+                tool_servers: assembly::ServerInputs {
+                    start: assembly::Start::Blocking,
+                    plugins: true,
+                    strict: options.limits.strict_mcp_config,
+                    disabled: disabled_mcp_servers.into_iter().collect(),
+                },
+                provider_access,
+                journal,
+                count_saved_results: true,
+                record_prompt_mode: false,
             };
             let effects = Local::new(|name| env::var(name).ok(), true);
-            let (session, opened) = match assembly::open(
+            let mut tool_servers = assembly_files::Servers::new(servers, &plugins);
+            let (mut assembled, opened) = match assembly::open(
                 inputs,
                 ClientCapabilities::none(),
                 effects,
-                &assembly_files::Disk.ports(),
+                &mut assembly_files::Disk.ports(&mut tool_servers),
             ) {
                 Ok(opened) => opened,
                 Err(failure) => return cli::refuse(&failure.message, failure.code),
             };
-            let mut notices = print::notices(
+            let notices = print::notices(
                 opened,
                 &profile::project_key(&key),
                 &state_file().display().to_string(),
             );
-            let mut actions = session.actions.lock().unwrap_or_else(PoisonError::into_inner);
-            let mut project = serde_json::Map::new();
-            let mut saved = peers::Saved::default();
-            let mut plugin_servers = Vec::new();
-            if !options.limits.strict_mcp_config {
-                plugin_servers = plugins::mcp_servers(&plugins, &mut notices);
-                // The servers the user saved outside the Workspace's files start in an untrusted
-                // Workspace too (ADR 0052), and the settings that name `.mcp.json` servers do
-                // not concern them.
-                saved = peers::saved(&workspace);
-                match mcp::project_servers(&workspace) {
-                    Ok(mut entries) if trusted => {
-                        entries.retain(|name, _| !disabled_mcp_servers.contains(name));
-                        project = entries;
-                    }
-                    Ok(entries) if !entries.is_empty() => {
-                        notices.push(print::withheld_project_servers(
-                            entries.len(),
-                            &profile::project_key(&key),
-                            &state_file().display().to_string(),
-                        ));
-                    }
-                    Ok(_) => {}
-                    Err(message) => notices.push(message),
-                }
-            }
-            let scopes = mcp::Scopes {
-                user: saved.user,
-                project,
-                local: saved.local,
-            };
-            if !scopes.is_empty() || !servers.is_empty() || !plugin_servers.is_empty() {
-                let entrypoint = Entrypoint::Print.name();
-                actions.set_mcp(mcp::Client::start(
-                    scopes,
-                    servers,
-                    plugin_servers,
-                    &workspace,
-                    entrypoint,
-                    &mut notices,
-                ));
-            }
             debug::log(Level::Debug, "[STARTUP] Settings, plugins and context loaded");
-            let mut launch = match print::Launch::new(options, &workspace) {
-                Ok(launch) => launch,
-                Err(code) => return code,
-            };
-            let mut picked = sources.pick_for(launch.route());
-            let options = &mut launch.options;
-            let mut antigravity = Antigravity::new();
-            antigravity.effort = effort.clone();
-            let antigravity = Arc::new(antigravity);
-            // Headless access is loaded for the requested Provider. If the recorded
-            // route is stale, configure the ordinary launch default instead.
-            let (mut chat, requested) = loop {
-                let requested = picked.as_ref().map(|(selector, _)| {
-                    selector
-                        .split_once("::")
-                        .map_or(Anthropic::PROVIDER, |(provider, _)| provider)
-                });
-                let chat = match headless_chat(
-                    anthropic.clone(),
-                    openai.clone(),
-                    antigravity.clone(),
-                    requested,
-                    options.account.as_deref(),
-                ) {
-                    Ok(chat) => chat,
-                    Err(message) => return cli::refuse(&message, 1),
-                };
-                if let Some((route, Origin::Session)) = &picked {
-                    if !chat.recorded_available(route) {
-                        picked = sources.pick();
-                        continue;
+            // If the recorded route is stale, configure the ordinary launch default instead.
+            if let Some((route, Origin::Session)) = &picked {
+                if !assembled.chat.recorded_available(route) {
+                    picked = sources.pick();
+                    requested = requested_of(&picked);
+                    match access(requested.as_deref()) {
+                        Ok(access) => assembled.replace_chat(access),
+                        Err(message) => return cli::refuse(&message, 1),
                     }
                 }
-                break (chat, requested);
-            };
+            }
+            let requested = requested.as_deref();
             let key_source = match requested {
                 Some("combo") => "combo",
                 Some(OpenCode::ID) => "none",
@@ -382,7 +364,11 @@ fn main() -> ExitCode {
                     1,
                 );
             }
-            chat.offer(&*actions);
+            (assembled.chat).offer(&assembled.actions.lock().unwrap_or_else(PoisonError::into_inner));
+            // The Session goes to the run with its configuration; without one, it ends with the
+            // run all the same.
+            let mut assembled = Some(assembled);
+            let chat = &mut assembled.as_mut().expect("the assembled Session").chat;
             let picked = match picked {
                 Some((selector, origin)) if selector.starts_with("combo::") => {
                     if options.account.is_some() {
@@ -453,20 +439,21 @@ fn main() -> ExitCode {
                                     }
                                     process::interrupt_on_console_events(console);
                                 };
+                                let recipient = session::recipient(chat, &provider, var, false);
+                                let fallback = match print::fallback(
+                                    chat,
+                                    options.limits.fallback.as_deref(),
+                                ) {
+                                    Ok(model) => model,
+                                    Err(message) => return cli::refuse(&message, 1),
+                                };
                                 Ok(print::Configured {
-                                    hooks: session.hooks,
                                     tool_context: None,
-                                    recipient: session::recipient(&chat, &provider, var, false),
+                                    recipient,
                                     key_source,
                                     max_turns: options.limits.max_turns.filter(|&n| n > 0),
-                                    fallback: match print::fallback(
-                                        &chat,
-                                        options.limits.fallback.as_deref(),
-                                    ) {
-                                        Ok(model) => model,
-                                        Err(message) => return cli::refuse(&message, 1),
-                                    },
-                                    chat,
+                                    fallback,
+                                    session: assembled.take().expect("the assembled Session"),
                                     model: ModelRef { provider, id },
                                     prepare: Some(prepare),
                                     interrupt,
@@ -478,15 +465,8 @@ fn main() -> ExitCode {
             };
             let seen = files::Seen::default();
             let attach = |prompt: &str| seen.attachments(prompt, &workspace);
-            let code = print::run(
-                launch,
-                &notices,
-                configured,
-                &mut *actions,
-                session.context,
-                &plugins,
-                &attach,
-            );
+            let code = print::run(launch, &notices, configured, &plugins, &attach);
+            drop(assembled);
             debug::log(Level::Debug, "Print mode finished");
             code
         }
@@ -729,14 +709,16 @@ fn configured_model() -> Option<String> {
     sources.pick().map(|(selected, _)| selected)
 }
 
-/// Resolve the selected account once, keeping credentials stable across a print Turn.
-fn headless_chat(
+/// Resolve the selected account once, keeping credentials stable across a print Turn: the
+/// Provider objects, the credential store and the environment keys print mode's Session gets its
+/// Chat from.
+fn headless_access(
     anthropic: Arc<Anthropic>,
     openai: Arc<OpenAi>,
     antigravity: Arc<Antigravity>,
     requested: Option<&str>,
     account: Option<&str>,
-) -> Result<Chat, String> {
+) -> Result<assembly::ProviderAccess, String> {
     let saved = Protected::open();
     let environment = [
         (
@@ -795,15 +777,13 @@ fn headless_chat(
     } else {
         Box::new(store)
     };
-    let mut chat = Chat::new(providers, store)
-        .with_anthropic_fetch_model(Anthropic::fetch_model(|name| env::var(name).ok()));
-    for (provider, variable, key) in environment {
-        chat.use_environment(provider, variable, key);
-    }
-    if requested != Some("combo") {
-        let _ = chat.login_all();
-    }
-    Ok(chat)
+    Ok(assembly::ProviderAccess {
+        providers,
+        store,
+        environment,
+        anthropic_fetch_model: Anthropic::fetch_model(|name| env::var(name).ok()),
+        combo: requested == Some("combo"),
+    })
 }
 
 /// Whether a trust record trusts the current directory, as a launch decides it.

@@ -664,6 +664,18 @@ impl<E: Effects> Actions<E> {
         self.tool_results = folder;
     }
 
+    /// The folder the Actions keep their tool results in.
+    #[cfg(test)]
+    pub(crate) fn kept_tool_results(&self) -> Option<&Path> {
+        self.tool_results.as_deref()
+    }
+
+    /// The Session the Actions run calls for, and the folder its long outputs are saved in.
+    #[cfg(test)]
+    pub(crate) fn session_results(&self) -> Option<(&str, &Path)> {
+        (self.session.as_ref()).map(|(id, folder)| (id.as_str(), folder.as_path()))
+    }
+
     #[cfg(test)]
     pub fn grant_directory(&mut self, directory: PathBuf) -> bool {
         judged(&self.judgement).places.add(directory)

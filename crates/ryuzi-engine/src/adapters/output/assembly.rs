@@ -1,28 +1,36 @@
 //! The files a Session assembly reads, on disk: the home directory and the folders of a launch,
-//! the hooks of the settings files and plugins, the agent files and the instruction files.
+//! the hooks of the settings files and plugins, the agent files and the instruction files; and
+//! the tool servers it starts.
 
 use std::path::{Path, PathBuf};
 
-use super::{agents, hooks, instructions, profile};
-use crate::application::assembly::{AgentFiles, Folders, HookFiles, InstructionFiles, Ports};
+use serde_json::{Map, Value};
+
+use super::mcp::{self, Dynamic};
+use super::{agents, hooks, instructions, journal, peers, plugins, profile};
+use crate::application::assembly::{
+    AgentFiles, Declared, Folders, HookFiles, InstructionFiles, Ports, ToolServers,
+};
 use crate::application::hooks::PromptHooks;
+use crate::application::tools::mcp::Mcp;
 use crate::application::tools::Attachments;
 use crate::domain::agent::Agent;
 use crate::domain::context::{Context, SystemOptions};
-use crate::domain::plugin::Inventory;
+use crate::domain::plugin::{Inventory, Plugin};
 use crate::domain::session::Entrypoint;
 
 /// The machine's files.
 pub struct Disk;
 
 impl Disk {
-    /// The ports of an assembly that reads the machine's files.
-    pub fn ports(&self) -> Ports<'_> {
+    /// The ports of an assembly that reads the machine's files and starts `tool_servers`.
+    pub fn ports<'a>(&'a self, tool_servers: &'a mut dyn ToolServers) -> Ports<'a> {
         Ports {
             folders: self,
             hooks: self,
             agents: self,
             instructions: self,
+            tool_servers,
         }
     }
 }
@@ -34,6 +42,81 @@ impl Folders for Disk {
 
     fn is_dir(&self, path: &Path) -> bool {
         path.is_dir()
+    }
+
+    fn tool_results(&self, workspace: &Path, session: &str) -> Option<PathBuf> {
+        let data = profile::data_dir()?;
+        Some(journal::tool_results(&data, workspace, session))
+    }
+}
+
+/// The tool servers of a launch: those `--mcp-config` gives, those the user's, the project's and
+/// the local scopes declare, and those of the installed `plugins`.
+pub struct Servers<'a> {
+    given: Vec<(String, Dynamic)>,
+    plugins: &'a Inventory,
+    declared: Vec<(&'a Plugin, Map<String, Value>)>,
+    saved: peers::Saved,
+    project: Map<String, Value>,
+}
+
+impl<'a> Servers<'a> {
+    pub fn new(given: Vec<(String, Dynamic)>, plugins: &'a Inventory) -> Servers<'a> {
+        Servers {
+            given,
+            plugins,
+            declared: Vec::new(),
+            saved: peers::Saved::default(),
+            project: Map::new(),
+        }
+    }
+}
+
+impl ToolServers for Servers<'_> {
+    fn declare(&mut self, workspace: &Path, plugins: bool) -> Declared {
+        let mut notices = Vec::new();
+        if plugins {
+            self.declared = plugins::mcp_servers(self.plugins, &mut notices);
+        }
+        // The servers the user saved outside the Workspace's files start in an untrusted
+        // Workspace too (ADR 0052), and the settings that name `.mcp.json` servers do not
+        // concern them.
+        self.saved = peers::saved(workspace);
+        let project = mcp::project_servers(workspace).map(|entries| {
+            let names = entries.keys().cloned().collect();
+            self.project = entries;
+            names
+        });
+        Declared { notices, project }
+    }
+
+    fn start(
+        &mut self,
+        project: &[String],
+        entrypoint: Entrypoint,
+        workspace: &Path,
+    ) -> Option<(Box<dyn Mcp>, Vec<String>)> {
+        let mut entries = std::mem::take(&mut self.project);
+        entries.retain(|name, _| project.contains(name));
+        let saved = std::mem::take(&mut self.saved);
+        let scopes = mcp::Scopes {
+            user: saved.user,
+            project: entries,
+            local: saved.local,
+        };
+        if scopes.is_empty() && self.given.is_empty() && self.declared.is_empty() {
+            return None;
+        }
+        let mut notices = Vec::new();
+        let client = mcp::Client::start(
+            scopes,
+            std::mem::take(&mut self.given),
+            std::mem::take(&mut self.declared),
+            workspace,
+            entrypoint.name(),
+            &mut notices,
+        );
+        Some((Box::new(client), notices))
     }
 }
 

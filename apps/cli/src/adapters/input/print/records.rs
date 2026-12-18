@@ -201,7 +201,7 @@ impl Records {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn turn<P: FnOnce(), E: Effects>(
         &mut self,
-        run: &mut Configured<P>,
+        run: &mut Configured<P, E>,
         outgoing: Outgoing,
         spending: &mut Spending,
         actions: &mut Actions<E>,
