@@ -147,12 +147,9 @@ impl Journal for Writer {
     }
 
     fn append_message(&mut self, record: &Record, detail: MessageDetail) -> Result<(), String> {
-        if matches!(detail, MessageDetail::Plain) {
-            return self.append(record);
-        }
-        let checkpoint = matches!(detail, MessageDetail::AutomaticCompaction);
-        self.write(record, checkpoint, None, None, Some(detail))
-            .map_err(|e| e.to_string())
+        let summary = matches!(record, Record::Message(Message::Summary(_)));
+        self.write(record, summary, None, None, Some(detail))
+            .map_err(|error| failure(&self.journal, error))
     }
 
     fn append(&mut self, record: &Record) -> Result<(), String> {
@@ -169,10 +166,15 @@ impl Journal for Writer {
             None,
             None,
         )
-        .map_err(|error| match error.to_string() {
-            reason if reason == NOT_OWNER => reason,
-            reason => format!("{}: {reason}", self.journal.display()),
-        })
+        .map_err(|error| failure(&self.journal, error))
+    }
+}
+
+/// Why a message could not be appended, naming the journal unless another process owns it.
+fn failure(journal: &Path, error: std::io::Error) -> String {
+    match error.to_string() {
+        reason if reason == NOT_OWNER => reason,
+        reason => format!("{}: {reason}", journal.display()),
     }
 }
 
@@ -200,6 +202,28 @@ mod tests {
     use crate::adapters::output::profile::tests::Scratch;
     use crate::domain::action::{Content, ToolUse};
     use serde_json::{json, Map, Value};
+
+    /// A reply's usage or an automatic boundary changes the record, not how a failed write reads.
+    #[test]
+    fn a_failed_message_write_names_the_journal_whatever_its_detail() {
+        let scratch = Scratch::new("detail-failure");
+        let journal = scratch.0.join("taken.jsonl");
+        fs::write(&journal, "").unwrap();
+        let reply = Record::Message(Message::AssistantBlocks(vec![Content::Text(
+            "Reply.".into(),
+        )]));
+        for detail in [
+            MessageDetail::Plain,
+            MessageDetail::Reply(Default::default()),
+            MessageDetail::AutomaticCompaction,
+        ] {
+            let mut writer = Writer::create(journal.clone(), &scratch.0, Entrypoint::Print);
+            assert_eq!(
+                writer.append_message(&reply, detail),
+                Err(format!("{}: Session already exists", journal.display()))
+            );
+        }
+    }
 
     /// rewind-files-120x40.json and rewind-both-120x40.json, next prompt's snapshot.
     #[test]
