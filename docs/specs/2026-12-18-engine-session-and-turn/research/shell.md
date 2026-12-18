@@ -16,7 +16,7 @@ Paths are under `apps/cli/src/` unless a crate is named; the engine is `crates/r
 
 ## 3. How questions reach the screen
 
-`run_with_hooks` takes an `ask` callback returning `Answer` (`tools.rs:818`) for three kinds, `Inquiry::Permission/Collect/Plan` (`tools.rs:635`).
+`run_with_hooks` takes an `ask` callback returning `Answer` (`crates/ryuzi-engine/src/application/tools/effects.rs`:531) for three kinds, `Inquiry::Permission/Collect/Plan` (`crates/ryuzi-engine/src/application/tools/effects.rs`:431).
 - Print passes `|_, _| Answer::Unanswerable` (`print.rs:439`): denial text, no screen.
 - The shell's callback sends `Event::Ask/Collect/Plan` and blocks on `answer.recv()` (`conversation.rs:9311-9330`); the UI opens `Panel::Permission/Collect/Plan` (`6932-6985`).
 - Sub-agents: `agent.rs:700-705` asks only `if interactive`.

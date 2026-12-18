@@ -2,7 +2,7 @@
 id: engine-session-and-turn/22
 type: task
 title: "Move paths, the Projects store and the owner lock out of journal.rs"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R6, SC1, SC4, R21]
 areas: [engine/journal]

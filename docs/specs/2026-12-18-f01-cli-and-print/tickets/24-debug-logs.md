@@ -2,7 +2,7 @@
 id: f01-cli-and-print/24
 type: story
 title: "Print writes debug logs and debug lines on stderr"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R45, R46]
 areas: [debug/log]

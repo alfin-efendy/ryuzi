@@ -2,7 +2,7 @@
 id: engine-session-and-turn/15
 type: task
 title: "Move the client and exchange and the plan headers out of anthropic.rs"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R4, SC1, SC4, R21]
 areas: [engine/anthropic]
