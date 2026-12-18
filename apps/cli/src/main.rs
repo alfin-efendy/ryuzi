@@ -255,6 +255,7 @@ fn main() -> ExitCode {
             };
             let mut picked = sources.pick_for(launch.route());
             let journal = launch.take_journal();
+            let saved_mode = (journal.as_ref()).and_then(|journal| journal.reopened.saved_mode);
             let options = &launch.options;
             let mut antigravity = Antigravity::new();
             antigravity.effort = effort.clone();
@@ -291,11 +292,14 @@ fn main() -> ExitCode {
                 entrypoint: Entrypoint::Print,
                 workspace: workspace.clone(),
                 added,
+                approved: Vec::new(),
                 sources: tool_sources,
                 trusted,
                 project_values,
                 web_search,
                 permissions: options.permissions.clone(),
+                reopen: &options.reopen,
+                saved_mode,
                 system,
                 plugins: &plugins,
                 plugin_agents: false,

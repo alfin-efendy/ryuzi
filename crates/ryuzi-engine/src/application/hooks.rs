@@ -298,6 +298,18 @@ pub trait PromptHooks {
     ) -> Result<Responses, Blocked>;
 }
 
+/// The hooks a Session assembly read, behind the box it hands them over in.
+impl<H: PromptHooks + ?Sized> PromptHooks for Box<H> {
+    fn run(
+        &mut self,
+        input: &Input<'_>,
+        interrupt: &Interrupt,
+        report: &mut dyn FnMut(Progress<'_>),
+    ) -> Result<Responses, Blocked> {
+        (**self).run(input, interrupt, report)
+    }
+}
+
 pub fn check(
     hooks: &mut dyn PromptHooks,
     input: &Input<'_>,

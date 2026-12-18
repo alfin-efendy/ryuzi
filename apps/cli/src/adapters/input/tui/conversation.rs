@@ -42,11 +42,13 @@ use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, debug, failure, selection};
+use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::catalog::{codex_account, Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
 use crate::adapters::output::settings::ModelEdit;
 use crate::adapters::output::{enrollment, mcp, plan, process};
+use crate::application::assembly::{Grants, SessionActions};
 use crate::application::chat::{
     replacement, BareLogout, Chat, Credential, Delta, LoginError, LogoutError, Outgoing, Source,
     USER_INTERRUPT,
@@ -61,7 +63,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::{Attachment, Mentioned};
-use crate::domain::journal::{self, ModeOrigin, Record, Reopened, RewindSummary};
+use crate::domain::journal::{self, ModeOrigin, Record, Reopened, RewindSummary, SavedMode};
 use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
@@ -1719,7 +1721,18 @@ impl Conversation {
         self.install_recorder(recorder);
     }
 
-    /// A picker selection starts with the same grants as a launch of that Session.
+    /// A picker selection starts with the same grants as a launch of that Session: the Session
+    /// call builds them for `grants` by the picker's rules and `saved`, the selected journal's
+    /// saved mode, from the settings as they are now.
+    pub fn resume_picked(&mut self, grants: &Grants<'_>, saved: Option<SavedMode>) {
+        if let Some((actions, _)) = &self.actions {
+            actions.resume_picked(grants, saved, &Disk, &Disk);
+        }
+        self.resumed();
+    }
+
+    /// As [`Conversation::resume_picked`], with the grants given as they are.
+    #[cfg(test)]
     pub fn resume_session(
         &mut self,
         policy: permission::Policy,
@@ -1732,6 +1745,11 @@ impl Conversation {
             actions.restore_permissions(policy, places, service);
             actions.set_shell_mode(mode);
         }
+        self.resumed();
+    }
+
+    /// What a picker selection resets once its grants are set.
+    fn resumed(&mut self) {
         self.reset_session();
         self.chat.reset_combo();
         self.chat.refresh_tool_reminders();

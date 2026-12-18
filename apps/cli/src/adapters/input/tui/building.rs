@@ -1,5 +1,5 @@
-//! Session building: the shell's Actions and permissions, the launch dialogs before the
-//! composer opens, and the conversation, hooks and tool servers of the Session.
+//! Session building: the launch dialogs before the composer opens, the shell's launch inputs to
+//! the engine's Session assembly, and the conversation, hooks and tool servers of the Session.
 
 use std::io;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
@@ -18,16 +18,18 @@ use super::{
 };
 use crate::adapters::input::session::{self as sessions, Opener};
 use crate::adapters::input::{cli, selection};
+use crate::adapters::output::assembly::{self as assembly_files, Disk};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, hooks, instructions, mcp, peers, plugins,
-    profile, settings, tools,
+    agents, commands, credentials, files, git_ignore, instructions, mcp, peers, plugins, profile,
+    settings, tools,
 };
+use crate::application::assembly::{self, Grants, PermissionSettings};
 use crate::application::chat::Chat;
+use crate::application::client::ClientCapabilities;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
-use crate::application::tools::bash::Timeouts;
 use crate::application::tools::web_search::Service;
-use crate::application::tools::{Actions, Effects};
+use crate::application::tools::Effects;
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
 use crate::domain::context::SystemOptions;
@@ -35,13 +37,16 @@ use crate::domain::journal::SavedMode;
 use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Mode, Places, Policy, Rule, Source};
 use crate::domain::renderer::Renderer;
-use crate::domain::workspace::Decision;
+use crate::domain::session::Entrypoint;
+use crate::domain::workspace::{Decision, ProjectValues};
 
-/// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
-/// the open (trusted) Workspace, judged against it, the folders the settings files and the
-/// accepted `--add-dir` folders add, and the home directory, with Git Bash and the local files.
-/// The shell uses print mode's precedence for `--permission-mode` and the settings'
-/// `defaultMode` (fixtures/settings/permission-default-mode-and-bypass-120x40.json).
+/// The shell's Policy and Places in `workspace`, with the web search the settings name: the rules
+/// of the user, project and local settings files of the open (trusted) Workspace, judged against
+/// it, the folders the settings files and the accepted `--add-dir` folders add, and the home
+/// directory. The shell uses print mode's precedence for `--permission-mode` and the settings'
+/// `defaultMode` (fixtures/settings/permission-default-mode-and-bypass-120x40.json). The engine
+/// builds them, by the shell's rules for a saved mode (`assembly::permissions`).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn shell_permissions(
     workspace: &Path,
     launch: &permission::Launch,
@@ -49,113 +54,66 @@ pub(super) fn shell_permissions(
     saved: Option<SavedMode>,
     opening: ModeOpening<'_>,
 ) -> (Policy, Places, Service) {
-    let (settings, _) =
-        settings::tool_settings(workspace, settings::user_settings_file().as_deref());
+    let (settings, web_search) = Disk.read(workspace);
     let sources: Vec<_> = settings
-        .sources
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
-    let mut places = Places::of_launch(
-        workspace.to_path_buf(),
-        profile::home_dir(),
-        launch,
+    let (policy, places) = assembly::permissions(
+        &shell_grants(workspace, launch, approved),
         &sources,
-        true,
-        Path::is_dir,
+        saved,
+        opening,
+        &Disk,
     );
-    // The launch already checked these paths before asking about them.
-    for folder in approved {
-        places.add(folder.clone());
-    }
-    let policy = shell_policy(launch, &sources, saved, opening);
-    (policy, places, settings.web_search)
+    (policy, places, web_search)
 }
 
+/// What the shell's Policy and Places are built from besides the settings: a trusted Workspace.
+fn shell_grants<'a>(
+    workspace: &'a Path,
+    launch: &'a permission::Launch,
+    approved: &'a [PathBuf],
+) -> Grants<'a> {
+    Grants {
+        entrypoint: Entrypoint::Shell,
+        workspace,
+        launch,
+        approved,
+        trusted: true,
+    }
+}
+
+/// The shell's Policy, by the engine's rules for a saved mode and the bypass mode
+/// (`assembly::policy`).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn shell_policy(
     launch: &permission::Launch,
     sources: &[(Source, &permission::SourceSettings)],
     saved: Option<SavedMode>,
     opening: ModeOpening<'_>,
 ) -> Policy {
-    let mut policy = Policy::new(launch, sources, true);
-    policy.mode = resumed_mode(policy.mode, saved, launch, opening);
-    // A picker re-reads settings. It cannot grant consent or override a new disable.
-    policy.bypass_available = launch.bypass_confirmed
-        && (launch.skip || launch.allow_skip || policy.mode == Mode::BypassPermissions)
-        && !launch.bypass_disabled(sources);
-    if policy.mode == Mode::BypassPermissions && !policy.bypass_available {
-        policy.mode = Mode::Default;
-    }
-    policy
+    assembly::policy(Entrypoint::Shell, launch, sources, true, saved, opening)
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum ModeOpening<'a> {
-    Launch(Opener, &'a cli::Reopen),
-    Picker,
-}
+/// How the shell opens a Session, as the engine's rules take it.
+pub(super) use crate::application::assembly::Opening as ModeOpening;
 
+/// The mode a shell Session starts in, by the engine's rules (`assembly::resumed_mode`).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn resumed_mode(
     start: Mode,
     saved: Option<SavedMode>,
     launch: &permission::Launch,
     opening: ModeOpening<'_>,
 ) -> Mode {
-    use cli::Reopen::{Continue, Fork, Resume};
-    use Mode::{AcceptEdits, BypassPermissions, Default, DontAsk, Plan};
-    use ModeOpening::{Launch, Picker};
-    if launch.skip || start == BypassPermissions {
-        return start;
-    }
-    // MEASURED-5 and MEASURED-6. Only a direct resume also overrides dontAsk.
-    if saved == Some(SavedMode::QuestionSwitch) {
-        return match opening {
-            _ if launch.mode.is_some() => start,
-            Launch(Opener::Shell, Resume(id))
-                if sessions::is_uuid(id) && matches!(start, Default | DontAsk) =>
-            {
-                AcceptEdits
-            }
-            Launch(Opener::Shell, Continue) if start == Default => AcceptEdits,
-            Launch(Opener::Shell, Fork { source, id: None }) if start == Default => {
-                match source.as_ref() {
-                    Resume(id) if sessions::is_uuid(id) => AcceptEdits,
-                    Continue => AcceptEdits,
-                    _ => start,
-                }
-            }
-            _ => start,
-        };
-    }
-    let Some(SavedMode::PromptOrKey(mode @ (Plan | AcceptEdits))) = saved else {
-        return start;
-    };
-    // MEASURED-1 through MEASURED-4. The in-shell picker can override an option.
-    match opening {
-        Picker if mode == Plan => Plan,
-        _ if launch.mode.is_some() => start,
-        Launch(Opener::Shell, Resume(id)) if sessions::is_uuid(id) => {
-            if start == DontAsk && mode == Plan {
-                start
-            } else {
-                mode
-            }
-        }
-        Launch(Opener::Shell, Continue) if start != DontAsk => mode,
-        Launch(Opener::Shell, Fork { source, id: None }) if mode == AcceptEdits => {
-            match source.as_ref() {
-                Resume(id) if sessions::is_uuid(id) && matches!(start, Default | Plan) => {
-                    AcceptEdits
-                }
-                Continue if start == Default => AcceptEdits,
-                _ => start,
-            }
-        }
-        _ => start,
-    }
+    assembly::resumed_mode(start, saved, launch, opening)
 }
 
+/// The shell's Actions, as its Session assembly builds them: with Git Bash and the local files,
+/// the web search the settings name, the skills, and all four client capabilities with the shell
+/// entrypoint.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn shell_actions(
     workspace: &Path,
     launch: &permission::Launch,
@@ -164,20 +122,20 @@ pub(super) fn shell_actions(
     saved: Option<SavedMode>,
     skills: Option<&Skills>,
 ) -> SharedActions {
-    let (policy, places, web_search) = shell_permissions(
-        workspace,
-        launch,
-        approved,
+    let (settings, web_search) = Disk.read(workspace);
+    let environment = |name: &str| std::env::var(name).ok();
+    let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(environment, false));
+    let mut actions = assembly::actions(
+        &shell_grants(workspace, launch, approved),
+        &settings,
         saved,
         ModeOpening::Launch(Opener::Shell, reopen),
-    );
-    let effects: Box<dyn Effects + Send> =
-        Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
-    let timeouts = Timeouts::from_env(|name| std::env::var(name).ok());
-    let mut actions = Actions::new(policy, places, effects)
-        .with_tool_search(|name| std::env::var(name).ok())
-        .with_web_search(web_search)
-        .with_timeouts(timeouts);
+        false,
+        effects,
+        &Disk,
+        &environment,
+    )
+    .with_web_search(web_search);
     if let Some(skills) = skills {
         actions = actions.with_skills(
             skills.catalog.clone(),
@@ -185,7 +143,8 @@ pub(super) fn shell_actions(
             commands::beside,
         );
     }
-    Arc::new(Mutex::new(actions.interactive()))
+    let actions = actions.for_client(ClientCapabilities::all(), Entrypoint::Shell);
+    Arc::new(Mutex::new(actions))
 }
 
 /// Only the user's own file records consent. Even a disabled --allow launch asks,
@@ -573,44 +532,64 @@ pub(super) fn session<P: Profile>(
         edit.save(&file)
             .map_err(|error| unsaved(&error, Some(&file), home.as_deref()))
     });
-    // The instruction files and the rest of the context are read once the Workspace is open and
-    // trusted, and go with every prompt's request (ADR 0026, ADR 0044). The environment names the
+    // The engine assembles the Session once the Workspace is open and trusted: its Policy and
+    // Places, Actions, hooks and agents, and the instruction files and the rest of the context,
+    // which go with every prompt's request (ADR 0026, ADR 0044). The environment names the
     // working directories the Actions judge against: the settings' and the accepted `--add-dir`
-    // folders (read-outside-prompt-120x40.json, cases[1]).
+    // folders (read-outside-prompt-120x40.json, cases[1]). The hooks of the project's and the
+    // local settings belong to a trusted Workspace only (ADR 0052). The settings are read as
+    // they are now. Its tool servers start later, once the screen is open; it holds no Chat.
     // Drop the shell's Actions first for an orderly EOF. A detached Turn may still
     // hold the client on an error return or while blocked in a server call.
     let _shutdown;
-    let actions = shell_actions(
-        &workspace,
-        &permissions,
-        &added,
-        &launch.reopen,
-        opened.reopened.saved_mode,
-        skills.as_ref(),
-    );
-    let (additional, offers_bash) = actions
-        .lock()
-        .map(|shared| {
-            let offers_bash = shared.offered().iter().any(|tool| tool.name == "Bash");
-            (shared.places().additional().to_vec(), offers_bash)
-        })
-        .unwrap_or_default();
-    let (context, attachments, sources) = instructions::session(
-        "interactive",
-        &workspace,
-        &SystemOptions::default(),
-        &[],
-        &additional,
-        offers_bash,
-    );
+    let (sources, web_search) = Disk.read(&workspace);
+    let environment = |name: &str| std::env::var(name).ok();
+    let inputs = assembly::Inputs {
+        entrypoint: Entrypoint::Shell,
+        workspace: workspace.clone(),
+        added: Vec::new(),
+        approved: added.clone(),
+        sources,
+        trusted: true,
+        project_values: ProjectValues::default(),
+        web_search,
+        permissions: permissions.clone(),
+        reopen: &launch.reopen,
+        saved_mode: opened.reopened.saved_mode,
+        system: SystemOptions::default(),
+        plugins: &loaded,
+        plugin_agents: true,
+        agent_turns: None,
+        discard_outputs: false,
+        skills: skills.as_ref().map(|skills| assembly::Skills {
+            catalog: skills.catalog.clone(),
+            expand: commands::expand_skill,
+            find: commands::beside,
+        }),
+        environment: &environment,
+        tool_servers: assembly::ServerInputs {
+            start: assembly::Start::Background,
+            plugins: false,
+            strict: launch.strict_mcp_config,
+            disabled: Vec::new(),
+        },
+        provider_access: assembly::NoAccess,
+        journal: None,
+        count_saved_results: false,
+        record_prompt_mode: true,
+    };
+    let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(environment, false));
+    let mut tool_servers = assembly_files::Servers::new(Vec::new(), &loaded);
+    // A trusted Workspace withholds nothing, and no tool server starts here: no notice.
+    let (assembled, _) = assembly::open(
+        inputs,
+        ClientCapabilities::all(),
+        effects,
+        &mut Disk.ports(&mut tool_servers),
+    )
+    .map_err(|failure| io::Error::other(failure.message))?;
     chat.set_session_id(&opened.id);
-    if let Ok(mut shared) = actions.lock() {
-        shared.enable_agents(&context, agents.clone(), None);
-        if let Some(attachments) = attachments {
-            shared.attach_with(Box::new(attachments));
-        }
-    }
-    chat.set_context(context);
+    chat.set_context(assembled.context);
     let mentioned = workspace.clone();
     let mut conversation = conversation(
         chat,
@@ -619,25 +598,22 @@ pub(super) fn session<P: Profile>(
         opened.reopened.route.as_deref(),
         save,
     )
-    .with_actions(actions, rule_saver(&workspace))
+    .with_actions(assembled.actions, rule_saver(&workspace))
     .with_attach(Box::new(move |prompt| {
         files::attachments(prompt, &mentioned)
     }))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
-    // The hooks are read here, after the trust dialog's answer: the project's and the
-    // local settings' hooks belong to a trusted Workspace only (ADR 0052).
     if let Some(data) = profile::data_dir() {
-        let commands = hooks::Commands::for_shell(&workspace, true, &loaded);
         conversation.hooks = Some(ToolHooks::new(
-            commands,
+            assembled.hooks,
             data,
             workspace.clone(),
             &opened.id,
         ));
     }
-    conversation.memory = memory::Memory::new(&workspace, sources);
+    conversation.memory = memory::Memory::new(&workspace, assembled.instructions);
     if let Some(provider) = conversation.transfer_target(&opened.reopened) {
         match ask(console, &Dialog::Transfer(provider))? {
             Answer::Proceed => {}

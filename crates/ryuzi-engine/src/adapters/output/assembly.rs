@@ -1,21 +1,23 @@
 //! The files a Session assembly reads, on disk: the home directory and the folders of a launch,
-//! the hooks of the settings files and plugins, the agent files and the instruction files; and
-//! the tool servers it starts.
+//! the hooks of the settings files and plugins, the agent files, the instruction files and the
+//! permission settings; and the tool servers it starts.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
 use super::mcp::{self, Dynamic};
-use super::{agents, hooks, instructions, journal, peers, plugins, profile};
+use super::{agents, hooks, instructions, journal, peers, plugins, profile, settings};
 use crate::application::assembly::{
-    AgentFiles, Declared, Folders, HookFiles, InstructionFiles, Ports, ToolServers,
+    AgentFiles, Declared, Folders, HookFiles, InstructionFiles, PermissionSettings, Ports,
+    ToolServers,
 };
 use crate::application::hooks::PromptHooks;
 use crate::application::tools::mcp::Mcp;
-use crate::application::tools::Attachments;
+use crate::application::tools::{web_search, Attachments};
 use crate::domain::agent::Agent;
-use crate::domain::context::{Context, SystemOptions};
+use crate::domain::context::{Context, Instruction, SystemOptions};
+use crate::domain::permission::{Source, SourceSettings};
 use crate::domain::plugin::{Inventory, Plugin};
 use crate::domain::session::Entrypoint;
 
@@ -127,7 +129,7 @@ impl HookFiles for Disk {
         workspace: &Path,
         trusted: bool,
         plugins: &Inventory,
-    ) -> (Box<dyn PromptHooks>, Vec<(&'static str, usize)>) {
+    ) -> (Box<dyn PromptHooks + Send>, Vec<(&'static str, usize)>) {
         match entrypoint {
             Entrypoint::Print => {
                 let (commands, withheld) = hooks::Commands::for_print(workspace, trusted, plugins);
@@ -160,10 +162,24 @@ impl InstructionFiles for Disk {
         added: &[PathBuf],
         additional: &[PathBuf],
         offers_bash: bool,
-    ) -> (Context, Option<Box<dyn Attachments + Send>>) {
-        let (context, attachments, _) =
+    ) -> (
+        Context,
+        Option<Box<dyn Attachments + Send>>,
+        Vec<Instruction>,
+    ) {
+        let (context, attachments, sources) =
             instructions::session(label, workspace, system, added, additional, offers_bash);
         let attachments = attachments.map(|read| Box::new(read) as Box<dyn Attachments + Send>);
-        (context, attachments)
+        (context, attachments, sources)
+    }
+}
+
+impl PermissionSettings for Disk {
+    /// The shell's reading: the user's file outside the Workspace, which alone records bypass
+    /// consent, and the Workspace's project and local files.
+    fn read(&self, workspace: &Path) -> (Vec<(Source, SourceSettings)>, web_search::Service) {
+        let user = settings::user_settings_file();
+        let (settings, _) = settings::tool_settings(workspace, user.as_deref());
+        (settings.sources, settings.web_search)
     }
 }
