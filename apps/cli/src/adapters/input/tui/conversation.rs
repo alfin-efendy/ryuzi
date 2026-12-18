@@ -41,7 +41,7 @@ use super::status::{self, Tab};
 use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry};
 use super::wrap;
-use crate::adapters::input::{accounts, combos, failure, selection};
+use crate::adapters::input::{accounts, combos, debug, failure, selection};
 use crate::adapters::output::catalog::{codex_account, Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
@@ -175,6 +175,7 @@ pub struct Conversation {
     pub(super) previous: Option<String>,
     pub(super) resume: Option<String>,
     approved_command: Option<Invocation>,
+    pub(super) debug_log: Option<debug::command::SessionLog>,
     /// The notice under the header naming the file the Session's Model came from, while that
     /// Model is the Session's: its ID and the notice.
     origin: Option<(String, String)>,
@@ -1500,6 +1501,7 @@ impl Conversation {
             previous: None,
             resume: None,
             approved_command: None,
+            debug_log: None,
             origin: None,
             launch_error: None,
             pin,
@@ -1588,6 +1590,7 @@ impl Conversation {
     }
 
     pub(super) fn set_session_id(&mut self, id: &str) {
+        self.debug_log = None;
         self.chat.set_session_id(id);
         if let Some(hooks) = &mut self.hooks {
             hooks.set_session(id);

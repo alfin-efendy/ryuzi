@@ -215,14 +215,19 @@ pub fn expand(command: &Command, args: &str) -> Option<(String, String)> {
         return None;
     }
     let body = expanded_body(file, front.body, args)?;
-    let name = &command.name;
+    Some((tags(&command.name, args), body))
+}
+
+/// The command tags that come before a command's prompt: its name, and its arguments when it has
+/// any.
+pub fn tags(name: &str, args: &str) -> String {
     let mut metadata = format!(
         "<command-message>{name}</command-message>\n<command-name>/{name}</command-name>\n"
     );
     if !args.is_empty() {
         metadata.push_str(&format!("<command-args>{args}</command-args>\n"));
     }
-    Some((metadata, body))
+    metadata
 }
 
 /// Check the same file snapshot that supplies the body, even if it changed after discovery.

@@ -80,6 +80,9 @@ impl Conversation {
             .actions
             .as_ref()
             .map(|(actions, _)| (actions.clone(), self.turn_hooks()));
+        let debug_command = invocation
+            .as_ref()
+            .is_some_and(|i| i.command.file.is_none());
         let submitted = self
             .chat
             .submit_message(submission.request.clone(), &mentioned);
@@ -131,6 +134,11 @@ impl Conversation {
             (Err(denied), _) => vec![selection::denied(&denied)],
         };
         transcript.push(Entry::Submitted { line, result });
+        if debug_command {
+            if let Some(log) = &self.debug_log {
+                transcript.push(Entry::Notice(log.notice()));
+            }
+        }
     }
 
     /// The running Turn's prompt could not be recorded, so it was not sent: the Session drops
@@ -844,6 +852,8 @@ fn start(
             request_failed = !matches!(error, TurnError::Invalid(_) | TurnError::Interrupted);
         };
         let mut launch = None;
+        // The Turn's start and end go to the debug log once /debug turned it on.
+        let turn = debug::turn_start();
         let outcome = match actions {
             None => outgoing
                 .run(&mut delta, &ended)
@@ -992,6 +1002,7 @@ fn start(
                 turn
             }
         };
+        debug::turn_end(turn);
         stop.finished();
         drop(journal);
         let _ = send.send(Event::End {
