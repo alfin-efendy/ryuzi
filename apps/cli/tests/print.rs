@@ -52,6 +52,11 @@ fn print_stdin_text_against_the_mock_provider() {
     run.assert_streams(expected);
     assert_eq!(run.stdout(), expected["stdoutUtf8"].str());
     run.assert_request(&fixture);
+    let body = Json::parse(run.requests[0]["bodyUtf8"].str());
+    assert_eq!(
+        body["max_tokens"].integer(),
+        expected["request"]["max_tokens"].integer()
+    );
     run.assert_entries(expected);
 }
 

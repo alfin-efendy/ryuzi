@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:aab35603a68a3dab1a7dd56d134102fbac71d8f2a8f7f1ca78839bd9377178cd"
+approved_digest: "sha256:25a1ca9d8d9f4d61214efd0ee3bd6caa07f69cf9e83ae984692ff588c22a3880"
 language: id
 published: []
 tickets: ""
@@ -75,10 +75,10 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R33** | `terminalProgressBarEnabled` writes OSC 9;4 progress sequences during long operations. | chunk-w5hzhzjk.js: "describe("Emit OSC 9;4 progress sequences during long operations" | in |
 | **R34** | Images are drawn inline in terminals that support them, and the image variable forces it. | chunk-cj49k6cx.js: "forced:r.CLAUDE_CODE_FORCE_TERMINAL_IMAGES" | in |
 | **R35** | A desktop notification or a bell is sent through the channel `preferredNotifChannel` names (iTerm2, iTerm2 with bell, kitty, ghostty, the terminal bell or none). | chunk-apeq4vjx.js: "case"iterm2_with_bell":case"kitty":case"ghostty":case"terminal_bell"" | in |
-| **R36** | Push notifications to the mobile app when input is needed or when the agent asks to, which wait for Ryuzi's own mobile host (product-parity/D19). | chunk-w5hzhzjk.js: "describe("Push to mobile when a permission prompt or question is waiting" | deferred: server and web-app phase |
+| **R36** | Push notifications to the mobile app when input is needed or when the agent asks to, which wait for Ryuzi's own mobile host (product-parity/D19, ADR 0076). | chunk-w5hzhzjk.js: "describe("Push to mobile when a permission prompt or question is waiting" | deferred: server and web-app phase |
 | **R37** | `companyAnnouncements` shows one of its announcements at startup. | chunk-w5hzhzjk.js: "describe("Company announcements to display at startup" | in |
 | **R38** | `breakReminder` and `quietHours` show their nudges after sustained use and inside the quiet-hours window. | chunk-w5hzhzjk.js: "describe("Show a friendly nudge after sustained continuous use" | in |
-| **R39** | The session quality survey and its rating keys, whose answers go to the vendor's feedback service (product-parity/D5). | chunk-w5hzhzjk.js: "that the session quality survey appears when eligible" | deferred: server and web-app phase |
+| **R39** | The session quality survey and its rating keys, whose answers go to the vendor's feedback service (product-parity/D5, ADR 0076). | chunk-w5hzhzjk.js: "that the session quality survey appears when eligible" | deferred: server and web-app phase |
 | **R40** | The screen-reader mode (the `--ax-screen-reader` root option) and the accessibility variables draw screen-reader output (flat text, no decorative borders or animations, the native cursor) and time its announcements. | chunk-ht86dyvc.js: "Render screen-reader friendly output (flat text, no decorative borders or animations" | in |
 | **R41** | The composer edits a multiline draft: Enter submits, Ctrl+J, backslash and Enter, and Alt+Enter insert a newline, and the readline keys move and delete by character, word and line. | chunk-z0vtgbmd.js: ""ctrl+j":"chat:newline""; research/register.md, the composer editing rows | in |
 | **R42** | A long paste becomes a numbered `[Pasted text #N +M lines]` placeholder past the threshold, with its hint, its expansion on a second paste and its edges, and a shorter paste is inserted whole. | chunk-19h2agpx.js: "D.match.startsWith("[Pasted text #")"; research/register.md, the paste rows | in |
@@ -107,8 +107,8 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R65** | The question dialog of the AskUserQuestion tool pages through its questions, takes single and multiple choices and free text, and ends with a review step. | chunk-7efwbsvy.js: "Review your answers" | in |
 | **R66** | The screen diagnostic variables log frame timing, flash repaints, record the terminal and exit after the first frame. | chunk-gw03y702.js: "CLAUDE_CODE_FRAME_TIMING_LOG:()=>" | in |
 | **R67** | In the composer, `!` at the start of the draft enters shell mode, with its own history and Tab completion, Esc restoring a running command as a draft, and Ctrl+B sending it to the background. | chunk-7efwbsvy.js: "Tt.startsWith("!"))z.setMode("bash")"; research/register.md, the shell mode rows | in |
-| **R68** | The push-to-talk key of voice input, which waits for Ryuzi's own hosts (product-parity/D19). | chunk-7efwbsvy.js: "Br=If("voice:pushToTalk"" | deferred: server and web-app phase |
-| **R69** | Ctrl+] opens a cloud artifact, which waits for Ryuzi's own hosts (product-parity/D19). | chunk-z0vtgbmd.js: "{"ctrl+]":"app:openArtifact"}" | deferred: server and web-app phase |
+| **R68** | The push-to-talk key of voice input, which waits for Ryuzi's own hosts (product-parity/D19, ADR 0076). | chunk-7efwbsvy.js: "Br=If("voice:pushToTalk"" | deferred: server and web-app phase |
+| **R69** | Ctrl+] opens a cloud artifact, which waits for Ryuzi's own hosts (product-parity/D19, ADR 0076). | chunk-z0vtgbmd.js: "{"ctrl+]":"app:openArtifact"}" | deferred: server and web-app phase |
 | **R70** | `/wellbeing`, which this build registers with `isEnabled:()=>!1`, so that no user or script can reach it. | chunk-apeq4vjx.js: "name:"wellbeing",aliases:["breaks","break-reminder","downtime"]" | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 | **R71** | The deprecated `keybindingFlavor` setting, which has no effect. | chunk-w5hzhzjk.js: "Deprecated: no longer has any effect." | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 | **R72** | Internal switches of the renderer, the composer and the idle notice that change no behaviour a user or a script can observe: the away countdown and timeout, the early-key, layout and lone-key guards, in-place and plain deltas, forced synchronized output, the launch composer, menu lanes, the hover rest, keybinding fixes and the file-progress mascot (`clawdFileProgressEnabled`). | chunk-w5hzhzjk.js: ",clawdFileProgressEnabled:()=>M().optional().describe("@internal Whether to show Clawd, Claude Code's mascot, " | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |

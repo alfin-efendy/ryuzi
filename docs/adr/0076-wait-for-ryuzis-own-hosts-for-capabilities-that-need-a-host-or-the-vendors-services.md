@@ -4,7 +4,7 @@
 - Date: 2026-12-18
 - Decided by: under owner delegation
 - Kind: deliberate difference (agent's call)
-- Deviates from reference: yes: capabilities that depend on the vendor's hosted services are not copied
+- Deviates from reference: yes: capabilities that depend on a host or on the vendor's hosted services wait for Ryuzi's own hosts and are never built against the vendor's services
 - Spec: product-parity/D5
 - Amends: none
 - Amended by: none

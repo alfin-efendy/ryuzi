@@ -40,10 +40,6 @@ use crate::domain::turn::{
     reminder, Answer, Block, Connection, Event, Limit, Part, Reply, Timeline, TurnError, Usage,
 };
 
-/// The most output tokens a request allows until a Provider catalog supplies a Model's own limit
-/// (M2). It is the value the comparator sends for a Model outside its catalog.
-const MAX_OUTPUT_TOKENS: u64 = 32000;
-
 /// How the comparator's message for an `ANTHROPIC_CUSTOM_HEADERS` value it cannot send begins.
 const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
@@ -1087,6 +1083,28 @@ fn tool_definitions(tools: &[ToolSpec]) -> Vec<Value> {
         .collect()
 }
 
+/// The comparator's defaults (2.1.337, `Av` and the baked catalog). The Provider's
+/// own limit overrides this in `exchange`. Normalize only for the lookup.
+fn default_output_tokens(model: &str) -> u64 {
+    let id = model.to_ascii_lowercase().replace('.', "-");
+    let id = id.trim_end_matches("[1m]").trim_end_matches("[2m]");
+    let id = match id.rsplit_once(['-', '@']) {
+        Some((base, date)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => base,
+        _ => id,
+    };
+    let id = id.trim_end_matches("-latest").trim_end_matches("-fast");
+    match id.strip_suffix("-0").unwrap_or(id) {
+        "claude-3-opus" | "claude-3-haiku" => 4096,
+        "claude-3-sonnet" | "claude-3-5-haiku" | "claude-3-5-sonnet" => 8192,
+        "claude-opus-4-6" | "claude-opus-4-7" | "claude-opus-4-8" | "claude-opus-5"
+        | "claude-sonnet-5" | "claude-fable-5" | "claude-fable-5-1" | "claude-mythos-5"
+        | "claude-mythos-5-1" => 64000,
+        "claude-opus-5-5" | "claude-sonnet-5-5" | "claude-haiku-5-5" | "claude-fable-5-2"
+        | "claude-mythos-5-2" => 128000,
+        _ => 32000,
+    }
+}
+
 /// The request: the Model ID unchanged, the messages, the system field, the tools offered with
 /// their input schemas when there are any, thinking off and a streamed reply, or with
 /// `Streaming::Off` the same request with `stream` false. A text message is its one text block,
@@ -1108,6 +1126,7 @@ fn tool_definitions(tools: &[ToolSpec]) -> Vec<Value> {
 /// Without an environment message, which takes the marker after the first prompt, a request of
 /// one message carries none on its blocks.
 fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Streaming) -> String {
+    let max_tokens = default_output_tokens(request.model);
     if let Some(search) = request.search {
         let mut tool = json!({"type":"web_search_20250305","name":"web_search","max_uses":8});
         match &search.domains {
@@ -1119,7 +1138,7 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
             "model":request.model,
             "system":"Use web search to answer the query. Cite the pages you rely on.",
             "messages":[{"role":"user","content":[{"type":"text","text":format!("Perform a web search for the query: {}",search.query)}]}],
-            "tools":[tool],"tool_choice":{"type":"auto"},"max_tokens":MAX_OUTPUT_TOKENS,"stream":streaming==Streaming::On
+            "tools":[tool],"tool_choice":{"type":"auto"},"max_tokens":max_tokens,"stream":streaming==Streaming::On
         }).to_string();
     }
     let context = request.context;
@@ -1148,7 +1167,7 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
         }
     };
     format!(
-        r#"{{"model":{},"messages":{}{system}{tools},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":{}}}"#,
+        r#"{{"model":{},"messages":{}{system}{tools},"max_tokens":{max_tokens},"thinking":{{"type":"disabled"}},"stream":{}}}"#,
         Value::from(request.model),
         Value::from(messages),
         streaming == Streaming::On
@@ -3258,7 +3277,7 @@ mod tests {
         assert_eq!(body["model"], "claude-opus-5-5");
         assert_eq!(body["messages"][0]["role"], "user");
         assert_eq!(body["messages"][0]["content"][0]["text"], "Say \"hi\".\n");
-        assert_eq!(body["max_tokens"], MAX_OUTPUT_TOKENS);
+        assert_eq!(body["max_tokens"], 128000);
         assert_eq!(body["thinking"]["type"], "disabled");
         assert_eq!(body["stream"], true);
     }
@@ -4990,9 +5009,12 @@ mod tests {
         })));
     }
 
-    /// One subscription turn on a Haiku Model against a loopback server, with an account UUID given
-    /// so no bootstrap look-up is made; the request as it arrived.
-    fn haiku_plan_request(tools: &[ToolSpec]) -> super::super::catalog::tests::WireRequest {
+    /// Capture one loopback request. Supplying the account UUID avoids a subscription bootstrap.
+    fn capture_request(
+        mut client: Anthropic,
+        model: &str,
+        tools: &[ToolSpec],
+    ) -> super::super::catalog::tests::WireRequest {
         let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
             "200 OK",
             "text/event-stream",
@@ -5000,11 +5022,10 @@ mod tests {
              data: {\"type\":\"message_stop\"}\n\n"
                 .into(),
         )]);
-        let mut client = Anthropic::new(|_| None).subscription();
         client.bootstrap_account_uuid = Some("00000000-0000-4000-8000-000000000001".into());
         client.endpoint = Ok(endpoint);
         let messages = [Message::User("hi".into())];
-        let mut request = outbound("claude-haiku-4-5", &messages);
+        let mut request = outbound(model, &messages);
         request.tools = tools;
         client
             .send(
@@ -5016,6 +5037,82 @@ mod tests {
             )
             .unwrap();
         worker.join().unwrap().pop().unwrap()
+    }
+
+    mod output_limit {
+        use super::*;
+        use crate::adapters::output::catalog::Levels;
+
+        fn check(client: Anthropic, model: &str, expected: u64) {
+            let plan = client.subscription();
+            let sent = [client, plan].map(|client| {
+                let body = capture_request(client, model, &[]).body;
+                assert_eq!(body["model"], model);
+                body["max_tokens"].as_u64().unwrap()
+            });
+            assert_eq!(sent, [expected; 2], "{model} with a key and a subscription");
+        }
+
+        macro_rules! limit {
+            ($name:ident, $model:literal, $expected:literal) => {
+                #[test]
+                fn $name() {
+                    check(Anthropic::new(|_| None), $model, $expected);
+                }
+            };
+        }
+
+        limit!(opus_3, "claude-3-opus", 4096);
+        limit!(haiku_3, "claude-3-haiku", 4096);
+        limit!(sonnet_3, "claude-3-sonnet", 8192);
+        limit!(haiku_3_5, "claude-3-5-haiku", 8192);
+        limit!(sonnet_3_5, "claude-3-5-sonnet", 8192);
+        limit!(sonnet_3_7, "claude-3-7-sonnet-20250219", 32000);
+        limit!(haiku_4_5, "claude-haiku-4-5", 32000);
+        limit!(sonnet_4_0, "claude-sonnet-4-0", 32000);
+        limit!(sonnet_4_5, "claude-sonnet-4-5", 32000);
+        limit!(sonnet_4_6, "claude-sonnet-4-6", 32000);
+        limit!(opus_4_0, "claude-opus-4-0", 32000);
+        limit!(opus_4_1, "claude-opus-4-1", 32000);
+        limit!(opus_4_5, "claude-opus-4-5", 32000);
+        limit!(opus_4_6, "claude-opus-4-6", 64000);
+        limit!(opus_4_7, "claude-opus-4-7", 64000);
+        limit!(opus_4_8, "claude-opus-4-8", 64000);
+        limit!(opus_5, "claude-opus-5", 64000);
+        limit!(sonnet_5, "claude-sonnet-5", 64000);
+        limit!(fable_5, "claude-fable-5", 64000);
+        limit!(fable_5_1, "claude-fable-5-1", 64000);
+        limit!(mythos_5, "claude-mythos-5", 64000);
+        limit!(mythos_5_1, "claude-mythos-5-1", 64000);
+        limit!(opus_5_5, "claude-opus-5-5", 128000);
+        limit!(sonnet_5_5, "claude-sonnet-5-5", 128000);
+        limit!(haiku_5_5, "claude-haiku-5-5", 128000);
+        limit!(fable_5_2, "claude-fable-5-2", 128000);
+        limit!(mythos_5_2, "claude-mythos-5-2", 128000);
+        limit!(dated, "claude-3-5-haiku-20241022", 8192);
+        limit!(long_context, "claude-opus-5-5[1m]", 128000);
+        limit!(unknown, "custom-model", 32000);
+        limit!(unknown_version, "claude-opus-5-6", 32000);
+
+        #[test]
+        fn catalog_takes_precedence() {
+            let client = Anthropic::new(|_| None);
+            let model = "claude-opus-5-5";
+            let mut levels = Levels::default();
+            levels.max_output_tokens = Some(8123);
+            client
+                .effort
+                .refresh("anthropic", [(model.to_owned(), levels)].into());
+            check(client, model, 8123);
+        }
+    }
+
+    fn haiku_plan_request(tools: &[ToolSpec]) -> super::super::catalog::tests::WireRequest {
+        capture_request(
+            Anthropic::new(|_| None).subscription(),
+            "claude-haiku-4-5",
+            tools,
+        )
     }
 
     #[test]

@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The footer notice of the mode cycle and the prompts for a saved Bash rule, an amended edit, a notebook edit and the web choices match their recordings. Demo path: cycle the modes and open each prompt and compare each grid with its recording.
+The footer notice of the mode cycle and the prompts for a saved Bash rule, an amended edit, a notebook edit and the web choices match their recordings, the WebSearch choices within the deviation of ADR 0053. Demo path: cycle the modes and open each prompt and compare each grid with its recording.
 
 ## Why
 
@@ -37,7 +37,7 @@ Produces:
 - [ ] AC1 Given `tests/fixtures/authorization/auto-notice-window-120x40.json`, when its keys are sent, then the footer and the notices equal the recording. Verify: a test at the shell seam compares the fixture.
 - [ ] AC2 Given `tests/fixtures/authorization/edit-saved-bash-rule-120x40.json`, when its keys are sent, then the prompt, the saved rule and the run equal the recording. Verify: a test at the shell seam compares the fixture.
 - [ ] AC3 Given `tests/fixtures/authorization/edit-prompt-amend-shift-tab-120x40.json` and `tests/fixtures/authorization/notebook-permission-shifttab-120x40.json`, when their keys are sent, then the prompts and the amended choices equal the recordings. Verify: a test at the shell seam compares the fixtures.
-- [ ] AC4 Given `tests/fixtures/authorization/web-prompt-choices-120x40.json`, when its keys are sent, then the prompt and the saved choice equal the recording and no request is sent before approval. Verify: a test at the shell seam compares the fixture.
+- [ ] AC4 Given `tests/fixtures/authorization/web-prompt-choices-120x40.json`, when its keys are sent, then the prompt and the saved choice equal the recording and no request is sent before approval, within the deviation of ADR 0053. Verify: a test at the shell seam compares the fixture.
 - [ ] AC5 The ledger rows of R31, R35, R36, R37 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
