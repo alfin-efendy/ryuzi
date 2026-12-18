@@ -48,7 +48,7 @@ Shell tests replaying 47's fixtures where a fixture exists, tests against a reco
 
 ## Edge cases to pin
 
-- The shell draws no new row for the fallback and writes no `model_fallback` record. Print mode's text mode says nothing of the switch (ADR 0034, f05 R36), and the record is F01's (`f01-cli-and-print` R34). If 47's fixture shows that the comparator's shell draws a notice, its note says so, and this ticket does not draw it.
+- The shell draws no new row for the fallback and writes no `model_fallback` record. Print mode's text mode says nothing of the switch (ADR 0034, f05 R36), and the record is F01's (`f01-cli-and-print` R34). 47's fixture shows that the comparator's shell draws a switch notice row above the reply (`tests/fixtures/context/fallback-model-shell.json`, `screen`). This ticket does not draw it; that row is a follow-up of its own.
 - The fallback request goes only to the Provider the Turn's destination was pinned to at submit (root spec, history dispatch rule). If the user has since chosen a Model of another Provider with `/model`, no fallback request is sent, and the Turn ends with the overload error it would have without the option.
 - `--betas` is ignored in the shell, as 47 recorded (R18, D51). No code adds a beta header, a warning or a refusal for it in the shell.
 - If 47 could not record a case, stop before any code change for that case and report; that part of R18 stays open. AC4 and AC5 have no such case, because print mode's behaviour decides them, and AC3 follows R18.

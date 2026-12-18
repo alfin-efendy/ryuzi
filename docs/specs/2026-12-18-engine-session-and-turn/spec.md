@@ -5,7 +5,7 @@ status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to the orchestrator; decisions from tickets 31 and 47)"
-approved_digest: "sha256:9ded8a57948e6c7ac8a1e418041074e5b9345c9808fa060c8574c5ebe49601e7"
+approved_digest: "sha256:ba6ef47d556bdffb91d810f77030b22b2eb8ddbdbf7141e17ba241b67f0c8766"
 language: id
 published: []
 tickets: "docs/specs/2026-12-18-engine-session-and-turn/tickets/"
@@ -379,7 +379,7 @@ R21 applies to every change. No feature flag is used: the steps change no behavi
 - `--max-budget-usd` in the shell. The comparator's help says it "only works with --print" (`tests/fixtures/cli/root-help.json`).
 - The turn limit (`--max-turns`) in the shell, for the main Turn and for sub-agents. The comparator's help has no row for it, so F01 measures it first (D19).
 - Drawing hook progress in the shell. It belongs to F10 once measured (R19 withdrawn).
-- A sign-in step inside a Turn. `/connect` stays a shell command.
+- A Provider sign-in step inside a Turn. `/connect` stays a shell command. The sign-in tools of a tool server (R20) are tools the Model calls and are in scope.
 
 ## Open questions
 
