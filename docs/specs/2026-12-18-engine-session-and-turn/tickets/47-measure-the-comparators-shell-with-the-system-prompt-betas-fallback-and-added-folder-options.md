@@ -2,7 +2,7 @@
 id: engine-session-and-turn/47
 type: task
 title: "Measure what the comparator's shell does with the system prompt, betas, fallback and added-folder options"
-status: in-progress
+status: done
 blocked_by: []
 covers: [R18]
 areas: [fixtures/context]
