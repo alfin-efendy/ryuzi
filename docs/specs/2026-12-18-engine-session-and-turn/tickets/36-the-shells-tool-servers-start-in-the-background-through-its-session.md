@@ -2,7 +2,7 @@
 id: engine-session-and-turn/36
 type: task
 title: "The shell's tool servers start in the background through its Session"
-status: ready-for-agent
+status: done
 blocked_by: [49]
 covers: [R9, SC1, SC3, SC4, R21]
 areas: [engine/session-assembly, shell/conversation]

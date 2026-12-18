@@ -2,7 +2,7 @@
 id: engine-session-and-turn/49
 type: task
 title: "The engine builds the shell's Chat and selects its Model"
-status: ready-for-agent
+status: done
 blocked_by: [35]
 covers: [R9, SC1, SC4, R21]
 areas: [engine/session-assembly, shell/launch]

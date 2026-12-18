@@ -2,7 +2,7 @@
 id: engine-session-and-turn/37
 type: task
 title: "Remove the interactive flag"
-status: ready-for-agent
+status: done
 blocked_by: [36]
 covers: [R10, SC1, SC2, SC4, R21, R22]
 areas: [engine/tools, engine/client-capabilities, shell/tests]
