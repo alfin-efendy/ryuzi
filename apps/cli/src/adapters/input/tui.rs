@@ -51,14 +51,15 @@ use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::cli;
+use super::debug::command as debug_command;
 use super::session::{self as sessions, Opened, Opener};
-use crate::adapters::output::{history, process, profile, settings, temporary};
+use crate::adapters::output::{commands, history, process, profile, settings, temporary};
 use crate::application::chat::Chat;
 use crate::application::hooks::Hook;
 use crate::application::model::ModelSources;
 use crate::application::tools::bash::AfterMove;
 use crate::domain::command::Catalog;
-use crate::domain::permission::{self, Mode};
+use crate::domain::permission::{self, Mode, Source};
 use crate::domain::renderer::Renderer;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 use boot::Boot;
@@ -69,7 +70,7 @@ use conversation::{Conversation, PromptFrame};
 use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
-use skills::{Refusal as CommandRefusal, Skills, Update};
+use skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 pub use terminal::name_console;
 use terminal::{Console, Event};
 use view::{DraftView, Entry, Frame};
@@ -959,6 +960,9 @@ impl Shell<'_> {
                     .conversation
                     .show_skills(skill_panel::Panel::new(entries)),
                 Effect::Rewind => self.conversation.show_rewind(),
+                Effect::SubmitCommand(invocation) if invocation.command.file.is_none() => {
+                    self.debug(invocation, now);
+                }
                 Effect::SubmitCommand(invocation) => {
                     if let Some(skills) = &mut self.skills {
                         skills.check(invocation, false);
@@ -1225,6 +1229,32 @@ impl Shell<'_> {
         self.conversation.command(&line, &result);
         self.transcript.push(Entry::Submitted { line, result });
         self.scroll = 0;
+    }
+
+    /// The bundled /debug prompt uses this Session's log, including on subsequent invocations.
+    fn debug(&mut self, invocation: Invocation, now: Instant) {
+        let just_enabled = self.conversation.debug_log.is_none();
+        if just_enabled {
+            self.conversation.debug_log = debug_command::SessionLog::start(&self.session);
+        }
+        let Some(log) = &self.conversation.debug_log else {
+            self.transcript.extend(
+                self.composer
+                    .unknown_command(invocation.typed(), &invocation.args),
+            );
+            return;
+        };
+        let body = debug_command::text(&debug_command::Prompt {
+            just_enabled,
+            log: &log.path,
+            issue: &invocation.args,
+            settings: [Source::User, Source::Project, Source::Local]
+                .map(|source| settings::source_file(&self.workspace, source)),
+        });
+        let metadata = commands::tags(&invocation.command.name, &invocation.args);
+        self.begin_submission();
+        self.conversation
+            .submit_command(invocation, metadata, body, now, &mut self.transcript);
     }
 
     fn begin_submission(&mut self) {

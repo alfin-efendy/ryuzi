@@ -16,6 +16,8 @@ use regex::Regex;
 
 use crate::adapters::output::{history, process, profile};
 
+pub mod command;
+
 /// What the command line asked of the debug log.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Options {

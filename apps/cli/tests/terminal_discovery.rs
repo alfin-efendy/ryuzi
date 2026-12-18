@@ -4,9 +4,9 @@
 //! dismissal and negative paths, user and project commands, the @ list outside and inside git,
 //! and both renderers.
 //!
-//! Ryuzi ships none of the comparator's bundled skills, whose rows the fixtures say show only
-//! sorting and rendering, and has no agents yet (M6): its lists are the fixtures' without those
-//! rows, and its description column follows the fixtures' rule from its own commands (23 cells,
+//! Ryuzi ships only /debug among the bundled skills (terminal/debug-command-120x40.json).
+//! Its lists omit the other bundled rows, and its description column follows the fixtures'
+//! rule from its own commands (23 cells,
 //! from /auto-mode-setup and /team-onboarding). Rows that depend on an Active Model are blank
 //! (ADR 0018). A submitted file or folder mention is checked against the mock Provider: its row
 //! under the prompt and what the request attaches; the other submissions are not.
@@ -89,7 +89,7 @@ fn composer_rows(size: (usize, usize), draft: &str) -> Vec<(usize, String)> {
 }
 
 /// Ryuzi's built-in rows as the menu lists them, with their descriptions.
-const BUILT_INS: [(&str, &str); 63] = [
+const BUILT_INS: [(&str, &str); 64] = [
     ("/add-dir", "Add a working directory"),
     ("/auto-mode-setup", "Teach auto mode about your environment"),
     (
@@ -192,6 +192,7 @@ const BUILT_INS: [(&str, &str); 63] = [
     ),
     ("/usage", "Show session cost, plan usage, and activity stats"),
     ("/workflows", "Browse running and completed workflows"),
+    ("/debug", "Turn on debug logging and investigate problems"),
     (
         "/init",
         "Initialize a new AGENTS.md file with codebase documentation",
@@ -309,7 +310,7 @@ fn the_command_menu_in_the_fullscreen_renderer() {
     assert_rows(capture.screen("open"), &open, "120x40 open");
     assert_drawn_cursor(capture.screen("open"), 37, 3, "120x40 open");
     let last = [
-        "/workflows",
+        "/debug",
         "/init",
         "/insights",
         "/statusline",
@@ -541,16 +542,15 @@ fn help_then_a_prompt() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn filtering_tab_and_aliases() {
-    // fixtures/discovery/filter-and-help.json, aliases.json and argument-commands.json, without
-    // the bundled skill rows.
+    // fixtures/discovery/filter-and-help.json, aliases.json and argument-commands.json.
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
     let steps = [
         composer(),
         text("he", "/he"),
-        keys("down6", &["Down"; 6]),
-        keys("down7", &["Down"]),
+        keys("last", &["Down"; HE.len() - 1]),
+        keys("wrap", &["Down"]),
         keys("emptied", &["Backspace"; 3]),
         text("he again", "/he"),
         keys("tab", &["Tab"]),
@@ -565,22 +565,13 @@ fn filtering_tab_and_aliases() {
         wait_exit("exited"),
     ];
     let capture = probe.launch(&workspace, (120, 40), &steps);
-    let matches = [
-        "/help",
-        "/theme",
-        "/rewind",
-        "/tasks",
-        "/fork",
-        "/subtask",
-        "/team-onboarding",
-    ];
-    let mut he = from(31, &entries(&matches[..5], Some(0), COLUMN));
+    let mut he = from(31, &entries(&HE[..5], Some(0), COLUMN));
     he.extend(composer_rows((120, 40), "/he"));
     assert_rows(capture.screen("he"), &he, "/he");
     assert_drawn_cursor(capture.screen("he"), 37, 5, "/he");
-    let down6 = from(31, &entries(&matches[2..], Some(4), COLUMN));
-    assert_rows(capture.screen("down6"), &down6, "/he down 6");
-    assert_rows(capture.screen("down7"), &he, "/he wraps to /help");
+    let last = from(31, &entries(&HE[HE.len() - 5..], Some(4), COLUMN));
+    assert_rows(capture.screen("last"), &last, "/he last");
+    assert_rows(capture.screen("wrap"), &he, "/he wraps to /help");
     let mut emptied = blank(31..=35);
     emptied.extend(composer_rows((120, 40), ""));
     assert_rows(capture.screen("emptied"), &emptied, "backspace closes");
@@ -2101,11 +2092,12 @@ fn the_menu_and_mention_list_in_the_classic_renderer() {
     let capture = probe.launch(&workspace, (120, 40), &steps);
     let mut open = vec![(5, rule(120)), (6, "❯\u{a0}/".to_string()), (7, rule(120))];
     open.extend(from(8, &entries(&classic[..19], Some(0), COLUMN)));
-    open.push((27, "    ↓ 43 more".into()));
+    let hidden = classic.len() - 19;
+    open.push((27, format!("    ↓ {hidden} more")));
     assert_rows(capture.screen("open"), &open, "classic open");
     assert_drawn_cursor(capture.screen("open"), 6, 3, "classic open");
-    let mut up = from(8, &entries(&classic[43..], Some(18), COLUMN));
-    up.push((27, "    ↑ 43 more".into()));
+    let mut up = from(8, &entries(&classic[hidden..], Some(18), COLUMN));
+    up.push((27, format!("    ↑ {hidden} more")));
     assert_rows(capture.screen("up"), &up, "classic up");
     assert_rows(capture.screen("down"), &open, "classic down");
     // Esc restores the draft footer (authorization/turn-keys-120x40.json, k-early-1).
@@ -2158,7 +2150,7 @@ fn the_menu_and_mention_list_in_the_classic_renderer() {
             (8 + index, entry(index == 0, name, &shown, COLUMN))
         })
         .collect();
-    open.push((19, "    ↓ 51 more".into()));
+    open.push((19, format!("    ↓ {} more", classic.len() - 11)));
     assert_rows(capture.screen("open"), &open, "classic 80x24 open");
     probe.assert_no_provider_request();
 }
@@ -2344,12 +2336,13 @@ fn keys_workspace(workspace: &Path) {
     }
 }
 
-/// Ryuzi's '/he' list, without the bundled skills.
-const HE: [&str; 7] = [
+/// Ryuzi's '/he' list, including the bundled /debug skill.
+const HE: [&str; 8] = [
     "/help",
     "/theme",
     "/rewind",
     "/tasks",
+    "/debug",
     "/fork",
     "/subtask",
     "/team-onboarding",
@@ -2434,10 +2427,10 @@ fn menu_keys(size: (usize, usize)) {
         9,
     );
     check("again", &he(Some(0)), 5);
-    check("up", &he(Some(6)), 5);
+    check("up", &he(Some(7)), 5);
     check("up down", &he(Some(0)), 5);
-    check("up again", &he(Some(6)), 5);
-    check("up twice", &he(Some(5)), 5);
+    check("up again", &he(Some(7)), 5);
+    check("up twice", &he(Some(6)), 5);
     let all = built_in(&every_built_in());
     let unfiltered = |selected| window(&blocks(&all, selected, COLUMN, width), selected, bottom);
     check("slash", &with_draft(unfiltered(Some(0)), "/"), 3);
@@ -2685,6 +2678,7 @@ fn contributed_commands(size: (usize, usize), column: usize) {
     let help = [
         user_help,
         ("/help", described("/help")),
+        ("/debug", described("/debug")),
         ("/team-onboarding", described("/team-onboarding")),
     ];
     check("hel", &help, Some(0), "/hel");

@@ -861,11 +861,13 @@ impl Composer {
             return Some(effects);
         }
         let effect = match (command.name.as_str(), args) {
-            _ if command.file.is_some() => Effect::SubmitCommand(Invocation {
-                command: command.clone(),
-                args: args.to_owned(),
-                line: line.clone(),
-            }),
+            _ if command.file.is_some() || command.name == "debug" => {
+                Effect::SubmitCommand(Invocation {
+                    command: command.clone(),
+                    args: args.to_owned(),
+                    line: line.clone(),
+                })
+            }
             ("memory", _) => Effect::Memory,
             ("help", "") => Effect::Help(menu::help_commands(&self.catalog), self.classic),
             ("usage", "") => Effect::Usage,
@@ -2340,6 +2342,10 @@ mod tests {
             .collect();
         let config = names.iter().position(|name| *name == "/config").unwrap();
         names.insert(config + 1, "/connect");
+        // The bundled /debug skill, the one Ryuzi ships, sorts first among the prompt commands
+        // (fixtures/terminal/debug-command-120x40.json).
+        let init = names.iter().position(|name| *name == "/init").unwrap();
+        names.insert(init, "/debug");
         assert!(items
             .iter()
             .map(|item| item.label.as_str())

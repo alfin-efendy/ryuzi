@@ -111,7 +111,7 @@ pub enum Effect {
         line: String,
         filename: String,
     },
-    /// Submits a Markdown contribution after checking its source is still available.
+    /// Submits a bundled prompt or a Markdown contribution after checking its source.
     SubmitCommand(Invocation),
     ReloadSkills(String),
     /// `/login <provider>`, typed as `line`.

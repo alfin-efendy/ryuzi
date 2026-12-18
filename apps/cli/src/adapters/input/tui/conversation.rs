@@ -34,7 +34,7 @@ use super::status::{self, Tab};
 use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry};
 use super::wrap;
-use crate::adapters::input::{accounts, combos, failure, selection};
+use crate::adapters::input::{accounts, combos, debug, failure, selection};
 use crate::adapters::output::catalog::{codex_account, Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
@@ -157,6 +157,7 @@ pub struct Conversation {
     pub(super) previous: Option<String>,
     pub(super) resume: Option<String>,
     approved_command: Option<Invocation>,
+    pub(super) debug_log: Option<debug::command::SessionLog>,
     /// The notice under the header naming the file the Session's Model came from, while that
     /// Model is the Session's: its ID and the notice.
     origin: Option<(String, String)>,
@@ -2865,6 +2866,7 @@ impl Conversation {
             previous: None,
             resume: None,
             approved_command: None,
+            debug_log: None,
             origin: None,
             launch_error: None,
             pin,
@@ -2953,6 +2955,7 @@ impl Conversation {
     }
 
     pub(super) fn set_session_id(&mut self, id: &str) {
+        self.debug_log = None;
         self.chat.set_session_id(id);
         if let Some(hooks) = &mut self.hooks {
             hooks.set_session(id);
@@ -3928,11 +3931,20 @@ impl Conversation {
                     }) = self.panel.take()
                     {
                         if accept {
-                            if let Some(invocation) = invocation {
-                                self.approved_command = Some(invocation);
+                            // A file must be checked again. A bundled prompt can be sent as approved.
+                            if invocation
+                                .as_ref()
+                                .is_some_and(|i| i.command.file.is_some())
+                            {
+                                self.approved_command = invocation;
                             } else {
                                 self.chat.answer_combo(true);
-                                self.submit_message(*submission, None, Instant::now(), transcript);
+                                self.submit_message(
+                                    *submission,
+                                    invocation,
+                                    Instant::now(),
+                                    transcript,
+                                );
                                 if let Some((count, interrupted)) = waiting {
                                     self.accept_waiting(queue, count, interrupted, transcript);
                                 }
@@ -5060,6 +5072,9 @@ impl Conversation {
             .actions
             .as_ref()
             .map(|(actions, _)| (actions.clone(), self.turn_hooks()));
+        let debug_command = invocation
+            .as_ref()
+            .is_some_and(|i| i.command.file.is_none());
         let submitted = self
             .chat
             .submit_message(submission.request.clone(), &mentioned);
@@ -5111,6 +5126,11 @@ impl Conversation {
             (Err(denied), _) => vec![selection::denied(&denied)],
         };
         transcript.push(Entry::Submitted { line, result });
+        if debug_command {
+            if let Some(log) = &self.debug_log {
+                transcript.push(Entry::Notice(log.notice()));
+            }
+        }
     }
 
     /// The running Turn's prompt could not be recorded, so it was not sent: the Session drops
@@ -8192,6 +8212,8 @@ fn start(
             request_failed = !matches!(error, TurnError::Invalid(_) | TurnError::Interrupted);
         };
         let mut launch = None;
+        // The Turn's start and end go to the debug log once /debug turned it on.
+        let turn = debug::turn_start();
         let outcome = match actions {
             None => outgoing
                 .run(&mut delta, &ended)
@@ -8340,6 +8362,7 @@ fn start(
                 turn
             }
         };
+        debug::turn_end(turn);
         stop.finished();
         drop(journal);
         let _ = send.send(Event::End {
