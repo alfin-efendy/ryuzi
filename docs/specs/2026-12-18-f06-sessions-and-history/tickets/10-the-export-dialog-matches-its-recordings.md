@@ -29,7 +29,7 @@ Enter on an empty file name, the wrapped command row and what the clipboard choi
 
 Consumes (exists at this ticket's base):
 - `tests/fixtures/sessions/export-dialog-empty-filename-120x40.json`, `tests/fixtures/sessions/export-wrap-and-wire-120x40.json` and `tests/fixtures/sessions/export-dialog-and-paths-120x40.json`, recorded on the reference build 2.1.337 (existing).
-- The dialog in `apps/cli/src/adapters/input/tui/export.rs` and its callers in `apps/cli/src/adapters/input/tui.rs` (`export_to`, `export_clipboard`), which already take their text from `export_content` (existing).
+- The dialog in `apps/cli/src/adapters/input/tui/export.rs` and its callers in `apps/cli/src/adapters/input/tui/shell.rs` (`export_to`, `export_clipboard`), which already take their text from `export_content` (existing).
 - The tests of `/export` in `apps/cli/tests/terminal_sessions.rs` (existing).
 
 Produces:

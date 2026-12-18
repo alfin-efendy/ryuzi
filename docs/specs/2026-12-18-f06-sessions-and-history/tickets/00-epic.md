@@ -3,8 +3,8 @@ id: f06-sessions-and-history/00
 type: epic
 title: "Cut the open work of F06 Sessions and history into tickets"
 status: in-progress
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:2329bb6f1161a97a4f6219f08bc0a7a961ef20fd35f5249aeef9b4f20ae436d3"
+approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval under R21)"
+approved_digest: "sha256:48f769b215aa50fbea18b59fcfa299e5624eeb98e9b67ccdf199b0ad0a6a48e2"
 spec: docs/specs/2026-12-18-f06-sessions-and-history/spec.md
 spec_digest: "sha256:921764b3e62fb5ce5a6e232e1a3c978b8c43dda34ce50024189212a8e04b15d4"
 method: flow
