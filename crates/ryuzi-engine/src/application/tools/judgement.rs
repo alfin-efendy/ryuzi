@@ -1,0 +1,973 @@
+//! Session judgement, tool inventory, and the state retained from file reads.
+
+use super::*;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+/// The text of the system message that announces working directories added to the Session, as
+/// the comparator's next request carries it after the tool_result
+/// (fixtures/authorization/bash-repeat-approval-120x40.json, the path case).
+pub fn directories_added(dirs: &[PathBuf]) -> String {
+    let mut text = "# Environment update\n - Additional working directories added:".to_owned();
+    for dir in dirs {
+        text.push_str(&format!("\n  - {}", dir.display()));
+    }
+    text
+}
+
+/// The folder a `/add-dir` path names, and what stops it being added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Folder {
+    Missing(PathBuf),
+    /// A file, not a folder.
+    File(PathBuf),
+    /// A working directory already: the project root (`root`) or one added to it.
+    Working {
+        path: PathBuf,
+        root: bool,
+    },
+    /// A folder inside the working directory `working`: the project root (`root`) or one added
+    /// to it.
+    Within {
+        path: PathBuf,
+        working: PathBuf,
+        root: bool,
+    },
+    /// A folder that can be added.
+    New(PathBuf),
+}
+
+/// What a Session's calls are judged against: its policy and the places its paths resolve in.
+/// The shell shows and changes it while a Turn runs (the /permissions panel and /add-dir), so the
+/// Actions share it behind its own lock, which they hold only while they judge a call or resolve
+/// a path, never while a Turn waits for a reply, an answer or an effect.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Judgement {
+    pub(super) agents: agent::Scope,
+    /// The agent whose tools the shell is currently judging.
+    pub active_agent: Option<String>,
+    pub background_agents: bool,
+    /// The list of agent types a request carries while it offers the Agent tool.
+    pub(super) agent_list: String,
+    /// The tools the agent file of this sub-agent declares, in declared order: it has no other
+    /// (fixtures/background/subagent-custom-print.json, request 2).
+    pub(super) agent_tools: Option<Vec<&'static str>>,
+    pub(super) agent_exclusions: Vec<&'static str>,
+    task_tools: tasks::TaskTools,
+    /// The Model at launch, for model-less inventory paths; requests use their own Model.
+    launch_model: Option<String>,
+    pub(super) task_list: tasks::List,
+    pub(super) mcp_tools: Vec<mcp::Definition>,
+    /// The server tools a list change added: ToolSearch finds them, while the deferred-tool list
+    /// of every request and the tools offered without tool search stay as at start-up
+    /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1]).
+    pub(super) mcp_added: std::collections::BTreeSet<&'static str>,
+    /// The added server tools not announced yet, as when their Turn's Model had no tool search:
+    /// none is callable until a Turn on a Model with tool search announces it.
+    mcp_unannounced: std::collections::BTreeSet<&'static str>,
+    pub(crate) mcp_instructions: String,
+    pub(super) skills: Option<(Arc<Catalog>, String)>,
+    pub mode_revision: u64,
+    pub(super) interactive: bool,
+    pub policy: Policy,
+    pub places: Places,
+    /// How many additional working directories still precede the primary directory's grant.
+    root_granted: Option<usize>,
+    pub(super) web_search: web_search::Service,
+    pub(super) plan: plan::Plan,
+    pub(crate) discovery: tool_search::Discovery,
+    /// Whether the shell the Bash tool runs is missing: a tool that needs it is then offered
+    /// nowhere, ToolSearch's list of deferred tools included.
+    shell_missing: bool,
+}
+
+/// A Session's [`Judgement`], shared by its Actions and the shell.
+pub type SharedJudgement = Arc<Mutex<Judgement>>;
+
+/// The judgement behind `shared`, locked. Each change to it is a single call, so a thread that
+/// panicked while it held the lock left it whole.
+pub fn judged(shared: &SharedJudgement) -> MutexGuard<'_, Judgement> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Judgement {
+    pub fn plan_path(&self) -> Option<&Path> {
+        self.plan.file()
+    }
+
+    pub fn shell_mode(&self) -> Mode {
+        if self.plan.active {
+            Mode::Plan
+        } else {
+            self.policy.mode
+        }
+    }
+
+    /// A mode change outside plan approval needs an exit on the next request.
+    pub fn cycle_by_key(&mut self, mode: Mode) {
+        if self.plan.active {
+            self.plan.exit_pending = true;
+        }
+        self.cycle_to(mode);
+    }
+
+    pub fn cycle_to(&mut self, mode: Mode) {
+        self.mode_revision += 1;
+        // The launch policy still holds Plan on first entry. Subsequent entries
+        // come from the composer, even if the Session initially launched in plan.
+        if mode == Mode::Plan && !self.plan.active {
+            self.plan.cycled = self.policy.mode != Mode::Plan;
+            self.plan.exit_pending = false;
+        }
+        self.plan.active = mode == Mode::Plan;
+        self.policy.mode = if self.plan.active {
+            Mode::Default
+        } else {
+            mode
+        };
+    }
+
+    /// Does what an answer's offer says: saves its rule as a local one, adds its directory to the
+    /// working directories, or switches to acceptEdits. Returns the grant the call then runs
+    /// under, and the directory when it was new to the Session's added directories: the primary
+    /// working directory the first time it is granted, without adding it twice
+    /// (fixtures/authorization/grant-update-request-120x40.json, ADR 0048).
+    pub fn accept(&mut self, offer: &Offer) -> (Grant, Option<PathBuf>) {
+        match offer {
+            Offer::Rule(rule) => {
+                self.policy.allow(rule.clone(), Source::Local);
+                (Grant::Rule(Source::Local), None)
+            }
+            Offer::Directory(dir) | Offer::SessionFolder(dir) => {
+                let primary = self
+                    .places
+                    .root()
+                    .is_some_and(|root| permission::same_path(root, dir));
+                let added = match primary {
+                    true => {
+                        let new = self.root_granted.is_none();
+                        let additional = self.places.additional().len();
+                        self.root_granted.get_or_insert(additional);
+                        new
+                    }
+                    false => self.places.add(dir.clone()),
+                };
+                (Grant::Rule(Source::Session), added.then(|| dir.clone()))
+            }
+            Offer::AcceptEdits | Offer::AcceptEditsFromPlan => {
+                // Unmeasured order. Follow the measured mode-key and resumed-launch exits.
+                self.cycle_by_key(Mode::AcceptEdits);
+                (Grant::Mode, None)
+            }
+            Offer::AcceptEditsIn(dir) => {
+                self.cycle_by_key(Mode::AcceptEdits);
+                (
+                    Grant::Mode,
+                    self.places.add(dir.clone()).then(|| dir.clone()),
+                )
+            }
+            Offer::ReadFolder(dir) => {
+                self.policy
+                    .allow(permission::read_folder_rule(dir), Source::Session);
+                (Grant::Rule(Source::Session), None)
+            }
+            Offer::Nothing => (Grant::Rule(Source::Session), None),
+        }
+    }
+
+    /// Removes an additional directory, keeping the remaining grants in their original order.
+    pub(crate) fn remove_directory(&mut self, folder: &Path) -> bool {
+        let Some(removed) = self.places.remove(folder) else {
+            return false;
+        };
+        if let Some(at) = self.root_granted.filter(|&at| removed < at) {
+            self.root_granted = Some(at - 1);
+        }
+        true
+    }
+
+    pub(super) fn disabled(&self, name: &str) -> bool {
+        self.disabled_for(name, "", None)
+    }
+
+    pub(crate) fn mcp_server(&self, name: &str) -> Option<McpServer<'static>> {
+        if !name.starts_with("mcp__") {
+            return None;
+        }
+        self.mcp_tools
+            .iter()
+            .find(|tool| tool.spec.name == name)
+            .map(|tool| tool.server)
+    }
+
+    pub(super) fn enabled_mcp<'a>(&'a self, model: &'a str) -> impl Iterator<Item = ToolSpec> + 'a {
+        self.mcp_tools
+            .iter()
+            .filter(move |tool| !self.disabled_for(tool.spec.name, model, Some(tool.server)))
+            .map(|tool| tool.spec)
+    }
+
+    pub(super) fn withheld_by_agent(&self, name: &str) -> bool {
+        (self.agent_tools.as_ref()).is_some_and(|tools| !tools.contains(&name))
+            || self.agent_exclusions.contains(&name)
+    }
+
+    pub(super) fn disabled_for(
+        &self,
+        name: &str,
+        model: &str,
+        server: Option<McpServer<'_>>,
+    ) -> bool {
+        let model = match model.is_empty() {
+            true => self.launch_model.as_deref().unwrap_or(""),
+            false => model,
+        };
+        self.withheld_by_agent(name)
+            || (name == agent::SPEC.name && self.agents != agent::Scope::Main)
+            || (tasks::is_task(name) && !tasks::enabled_for(self.task_tools, model))
+            || ((name == question::SPEC.name
+                || name == plan::SPEC.name
+                || name == plan::ENTER.name)
+                && !self.interactive)
+            || (name == "Skill" && self.skills.is_none())
+            || (name == "WebSearch" && self.web_search == web_search::Service::Off)
+            // Monitor is print mode's main conversation's alone, and a deny rule for the whole
+            // Bash tool takes it away too (chunk-x81e5t9f.js, `bmt=[_s`), as a missing shell
+            // does: it is deferred, so that the search for deferred tools must not find it.
+            || (name == monitor::SPEC.name
+                && (self.interactive
+                    || matches!(self.agents, agent::Scope::Child(_))
+                    || self.shell_missing
+                    || self.policy.disables("Bash", None)))
+            || self.policy.disables(name, server)
+    }
+
+    pub fn set_skills(&mut self, mut catalog: Catalog) -> &Catalog {
+        let listing = catalog.skill_listing();
+        if let Some((previous, _)) = &self.skills {
+            catalog.add_discovered(previous.discovered().to_vec());
+        }
+        &self.skills.insert((Arc::new(catalog), listing)).0
+    }
+
+    pub(crate) fn append_listings(&self, environment: &mut String, announcement: Option<&str>) {
+        let agents = (self.places.root().is_some() && !self.disabled(agent::SPEC.name))
+            .then_some(self.agent_list.as_str());
+        for text in [self.skill_listing(), agents, announcement]
+            .into_iter()
+            .flatten()
+        {
+            environment.push_str("\n\n");
+            environment.push_str(text);
+        }
+    }
+
+    fn skill_listing(&self) -> Option<&str> {
+        self.skills
+            .as_ref()
+            .map(|(_, listing)| listing.as_str())
+            .filter(|text| !text.is_empty() && !self.disabled("Skill"))
+    }
+
+    /// The built-in tools an init record lists, independent of a request's Model: every enabled
+    /// built-in, deferred ones in full, and ToolSearch when discovery is available.
+    pub fn listed(&self, shell: bool) -> Vec<ToolSpec> {
+        if self.places.root().is_none() {
+            return Vec::new();
+        }
+        let searching = !self.pool().is_empty();
+        let mut tools = TOOLS
+            .into_iter()
+            .filter(|tool| tool.name != "ToolSearch" || searching)
+            .filter(|tool| !self.disabled(tool.name))
+            .filter(|tool| !needs_shell(tool.name) || shell)
+            .collect::<Vec<_>>();
+        tools.sort_by_key(|tool| tool.name);
+        tools
+    }
+
+    /// Current definitions without a request's Model. Discovery keeps unloaded schemas out of the
+    /// list while the existing permission checks still govern every call. With tool search
+    /// off, server tools follow the built-in tools in server configuration order
+    /// (measurement n99, evidence 1d956e57).
+    pub fn offered(&self, shell: bool) -> Vec<ToolSpec> {
+        self.offered_for(shell, "")
+    }
+
+    /// The definitions a request to `model` offers. A Model without tool search gets the same
+    /// list as with tool search switched off: no ToolSearch, nothing deferred, and server tools
+    /// after the built-in tools in server configuration order.
+    pub fn offered_for(&self, shell: bool, model: &str) -> Vec<ToolSpec> {
+        if self.places.root().is_none() {
+            return Vec::new();
+        }
+        let searching = self.searching(model);
+        let mut tools = TOOLS
+            .into_iter()
+            .filter(|tool| tool.name != "ToolSearch" || searching)
+            .filter(|tool| {
+                !searching || !deferred(tool.name) || self.discovery.loaded.contains(tool.name)
+            })
+            .filter(|tool| !self.disabled_for(tool.name, model, None))
+            .filter(|tool| !needs_shell(tool.name) || shell)
+            .collect::<Vec<_>>();
+        if self.background_agents {
+            if let Some(agent) = tools.iter_mut().find(|tool| tool.name == agent::SPEC.name) {
+                *agent = agent::SHELL;
+            }
+        }
+        tools.sort_by_key(|tool| tool.name);
+        if searching {
+            tools.extend(
+                self.enabled_mcp(model)
+                    .filter(|t| self.discovery.loaded.contains(t.name)),
+            );
+            tools.sort_by_key(|tool| tool.name);
+        } else {
+            // A tool a list change added is not offered without tool search: unrecorded, this
+            // keeps the definitions the Model has.
+            tools.extend(
+                self.enabled_mcp(model)
+                    .filter(|tool| !self.mcp_added.contains(tool.name)),
+            );
+        }
+        if let Some(declared) = &self.agent_tools {
+            tools.sort_by_key(|tool| declared.iter().position(|name| *name == tool.name));
+        }
+        tools
+    }
+
+    /// Adds the server tools a list change brought, and returns the announcement of those
+    /// ToolSearch finds for `model`, the Model of the running Turn: an added system-role message
+    /// naming only the new tools
+    /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
+    /// cases[1].expect.providerRequests). A tool it does not announce is announced later
+    /// ([`Judgement::announce_added`]).
+    pub(super) fn add_mcp_tools(
+        &mut self,
+        specs: Vec<mcp::Definition>,
+        model: &str,
+    ) -> Option<String> {
+        self.mcp_added
+            .extend(specs.iter().map(|tool| tool.spec.name));
+        self.mcp_unannounced
+            .extend(specs.iter().map(|tool| tool.spec.name));
+        self.mcp_tools.extend(specs);
+        self.announce_added(model)
+    }
+
+    /// The announcement, in the recorded form, of the added server tools not announced yet that
+    /// ToolSearch finds for `model`, the Model of the running Turn; from then they are callable.
+    /// None when the Model has no tool search or finds none of them: no empty announcement.
+    pub(super) fn announce_added(&mut self, model: &str) -> Option<String> {
+        if self.mcp_unannounced.is_empty() || !self.searching(model) {
+            return None;
+        }
+        let found = self
+            .pool_for(model)
+            .into_iter()
+            .map(|tool| tool.name)
+            .filter(|name| self.mcp_unannounced.contains(name))
+            .collect::<Vec<_>>();
+        if found.is_empty() {
+            return None;
+        }
+        for name in &found {
+            self.mcp_unannounced.remove(name);
+        }
+        Some(format!(
+            "{}{}",
+            tool_search::NOW_AVAILABLE,
+            found.join("\n")
+        ))
+    }
+}
+
+/// What `/add-dir` makes of `entry` in `places`: the folder it names, from the project root, or
+/// `~` or `~/` from the home directory, and whether it can be added. `~\` stays relative, and a
+/// bare tilde names home (both measured on 2026-12-14, ticket 41). `exists` and `is_dir` tell
+/// what is on disk (fixtures/settings/add-dir-120x40-and-print.json, errors; a folder already
+/// added, or inside a working directory, by static reading of the comparator's bundle,
+/// chunk-3q0hzbrw.js).
+pub fn folder(
+    places: &Places,
+    entry: &str,
+    exists: impl Fn(&Path) -> bool,
+    is_dir: impl Fn(&Path) -> bool,
+) -> Folder {
+    let path = places.directory(entry);
+    let root = |dir: &Path| places.root() == Some(dir);
+    if let Some(working) = places
+        .working
+        .iter()
+        .find(|dir| permission::same_path(dir, &path))
+    {
+        return Folder::Working {
+            root: root(working),
+            path,
+        };
+    }
+    if !exists(&path) {
+        return Folder::Missing(path);
+    }
+    if !is_dir(&path) {
+        return Folder::File(path);
+    }
+    match places.holding(&path) {
+        Some(working) => Folder::Within {
+            root: root(working),
+            working: working.to_path_buf(),
+            path,
+        },
+        None => Folder::New(path),
+    }
+}
+
+/// What the Session last saw of each file it read or changed. A Read replaces the earlier
+/// state, and so does a Write or an Edit that was made (static reading of the comparator's
+/// bundle, chunk-951pchen.js and chunk-apeq4vjx.js).
+#[derive(Clone, Default)]
+pub(super) struct Reads(Vec<(PathBuf, ReadFile)>);
+
+/// The state kept for one file: a hash of all its bytes as they were then, also after a Read
+/// of a range of lines, so that a change outside the range is noticed; and whether the Model's
+/// context holds the whole file as it was then. No hash for a file only marked as read.
+#[derive(Clone, Default)]
+pub(super) struct ReadFile {
+    hash: Option<u64>,
+    pub(super) in_context: bool,
+}
+
+impl Reads {
+    /// The state kept for `path`, ignoring case as Windows does.
+    pub(super) fn get(&self, path: &Path) -> Option<&ReadFile> {
+        self.0
+            .iter()
+            .find(|(known, _)| permission::same_path(known, path))
+            .map(|(_, file)| file)
+    }
+
+    /// The state kept for `path`, an empty one when there was none.
+    pub(super) fn push(&mut self, path: impl AsRef<Path>) -> &mut ReadFile {
+        let path = path.as_ref();
+        let known = |(known, _): &(PathBuf, ReadFile)| permission::same_path(known, path);
+        let at = match self.0.iter().position(known) {
+            Some(at) => at,
+            None => {
+                self.0.push((path.to_path_buf(), ReadFile::default()));
+                self.0.len() - 1
+            }
+        };
+        &mut self.0[at].1
+    }
+
+    /// Keeps `bytes` as what the Session last saw of the file at `path`.
+    pub(super) fn remember(&mut self, path: &Path, bytes: &[u8], in_context: bool) {
+        *self.push(path) = ReadFile {
+            hash: Some(content_hash(bytes)),
+            in_context,
+        };
+    }
+
+    /// Whether the file at `path`, which holds `bytes` now, differs from what the Session last
+    /// saw of it. The comparator looks at the modification time first and at the content only
+    /// after a whole Read (static reading, chunk-apeq4vjx.js); Ryuzi compares the content alone.
+    pub(super) fn changed(&self, path: &Path, bytes: &[u8]) -> bool {
+        self.get(path)
+            .and_then(|file| file.hash)
+            .is_some_and(|hash| hash != content_hash(bytes))
+    }
+}
+
+/// A hash of a file's bytes, kept in place of the bytes to tell whether they changed.
+fn content_hash(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+impl<E: Effects> Actions<E> {
+    pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
+        let shell_missing = !effects.has_shell();
+        Actions {
+            agents: agent::Runner::default(),
+            #[cfg(any(test, feature = "testing"))]
+            steps: None,
+            judgement: Arc::new(Mutex::new(Judgement {
+                agents: agent::Scope::Disabled,
+                active_agent: None,
+                background_agents: false,
+                agent_list: String::new(),
+                agent_tools: None,
+                agent_exclusions: Vec::new(),
+                task_tools: Default::default(),
+                launch_model: None,
+                task_list: Default::default(),
+                mcp_tools: Vec::new(),
+                mcp_added: Default::default(),
+                mcp_unannounced: Default::default(),
+                mcp_instructions: String::new(),
+                skills: None,
+                interactive: false,
+                policy,
+                places,
+                root_granted: None,
+                mode_revision: 0,
+                web_search: web_search::Service::default(),
+                plan: Default::default(),
+                discovery: Default::default(),
+                shell_missing,
+            })),
+            effects,
+            mcp: None,
+            expand_skill: None,
+            find_skills: None,
+            skill_body: None,
+            dangerous_removal: false,
+            safety_check: false,
+            asks_as_bash: false,
+            read: Reads::default(),
+            proposed: None,
+            attachments: None,
+            tool_results: None,
+            timeouts: Timeouts::default(),
+            plan_profile: None,
+            session: None,
+            tasks: Vec::new(),
+            taken: Default::default(),
+            untold: Vec::new(),
+        }
+    }
+
+    pub fn with_skills(mut self, catalog: Catalog, expand: ExpandSkill, find: FindSkills) -> Self {
+        self.judged().set_skills(catalog);
+        self.expand_skill = Some(expand);
+        self.find_skills = Some(find);
+        self
+    }
+
+    pub fn with_tool_search(self, var: impl Fn(&str) -> Option<String>) -> Self {
+        self.judged().discovery.disabled = var("ENABLE_TOOL_SEARCH").as_deref() == Some("false");
+        self
+    }
+
+    pub fn set_task_tools(&self, model: Option<&str>, var: impl Fn(&str) -> Option<String>) {
+        let mut judged = self.judged();
+        judged.task_tools = tasks::switches(var);
+        judged.launch_model = model.filter(|model| !model.is_empty()).map(str::to_owned);
+    }
+
+    /// A non-planning launch closes any planning instructions still in history.
+    pub fn reopen_tools(&self, reopened: &crate::domain::journal::Reopened) {
+        self.restore_tools(&reopened.records);
+        let mut judged = self.judged();
+        judged.task_list = tasks::List::from_saved(reopened.tasks.clone());
+        judged.plan.exit_pending =
+            judged.shell_mode() != Mode::Plan && plan::reminders(&reopened.history).count > 0;
+    }
+
+    pub fn restore_tools(&self, records: &[crate::domain::journal::Record]) {
+        use crate::domain::journal::Record;
+        if let Some(profile) = &self.plan_profile {
+            self.restore_plan(profile, records);
+        }
+        let no_response = Message::AssistantBlocks(Vec::new());
+        let messages = records.iter().filter_map(|record| match record {
+            Record::Message(message) | Record::Prompt { message, .. } => Some((message, &[][..])),
+            Record::InvalidResultFlags { message, indices } => Some((message, indices.as_slice())),
+            Record::NoResponse => Some((&no_response, &[][..])),
+            _ => None,
+        });
+        let mut judged = self.judged();
+        let pool = judged.pool();
+        judged.discovery.restore(messages, &pool);
+    }
+
+    pub fn restore_messages<'a>(&self, messages: impl Iterator<Item = &'a Message>) {
+        let mut judged = self.judged();
+        let pool = judged.pool();
+        judged
+            .discovery
+            .restore(messages.map(|m| (m, &[][..])), &pool);
+    }
+
+    pub fn with_web_search(self, service: web_search::Service) -> Self {
+        self.judged().web_search = service;
+        self
+    }
+
+    /// The folders the running Session saves its tools' long outputs in, which Read, Grep and
+    /// Glob may read without the outside question: the commands' and the fetches' folders, each
+    /// only when it is `{sessionId}/tool-results` for the Session's own identifier. A sub-agent
+    /// runs on its parent's Actions, so its rounds save in and read this same folder. An
+    /// identifier holding a separator or naming `.` or `..` has none.
+    pub(super) fn own_results(&self) -> Vec<PathBuf> {
+        let Some((id, folder)) = &self.session else {
+            return Vec::new();
+        };
+        if id.is_empty() || id == "." || id == ".." || id.contains(['/', '\\']) {
+            return Vec::new();
+        }
+        let own = |dir: &&PathBuf| {
+            dir.file_name() == Some("tool-results".as_ref())
+                && dir.parent().and_then(Path::file_name) == Some(id.as_ref())
+        };
+        let mut folders: Vec<PathBuf> = [Some(folder), self.tool_results.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter(own)
+            .cloned()
+            .collect();
+        folders.dedup();
+        folders
+    }
+
+    /// The policy and places calls are judged against, shared with whoever shows or changes them
+    /// while a Turn runs.
+    pub fn judgement(&self) -> SharedJudgement {
+        self.judgement.clone()
+    }
+
+    pub(super) fn judged(&self) -> MutexGuard<'_, Judgement> {
+        let mut child = judged(&self.judgement);
+        if let Some(live) = &self.agents.live {
+            // Keep discovery and file restrictions local. Refresh the session
+            // state on every check, including a recheck after a hook or prompt.
+            let session = judged(live);
+            child.policy.clone_from(&session.policy);
+            child.places.clone_from(&session.places);
+            child.mode_revision = session.mode_revision;
+            child.root_granted = session.root_granted;
+            child.plan.clone_from(&session.plan);
+        }
+        child
+    }
+
+    /// Attaches what `attachments` finds after each read that runs.
+    pub fn attach_with(&mut self, attachments: Box<dyn Attachments + Send>) {
+        self.attachments = Some(attachments);
+    }
+
+    pub fn keep_tool_results_in(&mut self, folder: Option<PathBuf>) {
+        self.tool_results = folder;
+    }
+
+    #[cfg(test)]
+    pub fn grant_directory(&mut self, directory: PathBuf) -> bool {
+        judged(&self.judgement).places.add(directory)
+    }
+
+    /// Replace grants in place so the policy editor and tool inventory see the
+    /// same launch settings as the next Turn.
+    pub fn restore_permissions(
+        &mut self,
+        policy: Policy,
+        places: Places,
+        service: web_search::Service,
+    ) {
+        self.proposed = None;
+        let mut judged = self.judged();
+        judged.policy = policy;
+        judged.places = places;
+        judged.web_search = service;
+        judged.root_granted = None;
+        judged.plan = Default::default();
+    }
+
+    /// Compaction removes the Model's view while preserving the evidence
+    /// used by the read and change checks (clearForCompaction).
+    pub fn compact_reads(&mut self) {
+        for (_, file) in &mut self.read.0 {
+            file.in_context = false;
+        }
+    }
+
+    /// Drops the read state that belonged to the previous Session. Its grants stay, as the
+    /// comparator keeps them through /clear: the mode, the Session's allow rules and every
+    /// working directory added at launch, by a prompt's choice or by /add-dir (measured on the
+    /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
+    pub fn clear_session(&mut self) {
+        // Unmeasured: /clear starts a new Session with no loaded definitions.
+        self.judged().discovery.clear();
+        self.judged().task_list = Default::default();
+        self.judged().plan.clear();
+        if let Some((catalog, _)) = &mut self.judged().skills {
+            Arc::make_mut(catalog).clear_discovered();
+        }
+        self.read = Reads::default();
+        if let Some(attachments) = &mut self.attachments {
+            attachments.clear_session();
+        }
+    }
+
+    /// The additional working directories the environment message of a new Session names:
+    /// those of the places and, once an answer granted the primary one, that one too, where the
+    /// grant put it. The comparator lists it there after /clear (the same measurement).
+    pub fn advertised(&self) -> Vec<PathBuf> {
+        let judged = self.judged();
+        let mut additional = judged.places.additional().to_vec();
+        if let (Some(at), Some(root)) = (judged.root_granted, judged.places.root()) {
+            additional.insert(at.min(additional.len()), root.to_path_buf());
+        }
+        additional
+    }
+
+    /// The files the read `call` that ran attaches, each with its text.
+    pub(super) fn after_read(&mut self, call: &ToolUse) -> Vec<(PathBuf, String)> {
+        let Some(path) = call.text("file_path") else {
+            return Vec::new();
+        };
+        let path = self.judged().places.resolve(Path::new(path));
+        match &mut self.attachments {
+            Some(attachments) => attachments.after_read(&path),
+            None => Vec::new(),
+        }
+    }
+
+    pub(super) fn discover_skills(&self, call: &ToolUse, announcements: &mut Vec<Message>) {
+        let (Some(find), Some(path)) = (self.find_skills, call.text("file_path")) else {
+            return;
+        };
+        let places = self.places();
+        let Some(root) = places.root() else {
+            return;
+        };
+        if self.judged().disabled("Skill") {
+            return;
+        }
+        for (folder, skills) in find(root, &places.resolve(Path::new(path))) {
+            let mut judged = self.judged();
+            let (catalog, _) = judged.skills.as_mut().expect("Skill offered");
+            let added = Arc::make_mut(catalog).add_discovered(skills);
+            let folder = folder.display().to_string();
+            let slash = folder.replace(std::path::MAIN_SEPARATOR, "/");
+            let mut lines = String::new();
+            for skill in added {
+                if skill.file.as_ref().is_some_and(|f| f.model_invocable) {
+                    lines.push_str(&format!(
+                        "\n- {}: {} ({slash}/)",
+                        skill.name, skill.description
+                    ));
+                }
+            }
+            if !lines.is_empty() {
+                announcements.push(Message::System(format!(
+                    "Skills were found in {folder} after a file beside it was read. They can be \
+                     loaded with the Skill tool like the ones listed before.\n{lines}"
+                )));
+            }
+        }
+    }
+
+    /// `path` as the transcript names it: relative to the working directory when it is inside
+    /// it.
+    pub(super) fn shown(&self, path: &Path) -> String {
+        let judged = self.judged();
+        judged
+            .places
+            .root()
+            .and_then(|root| path.strip_prefix(root).ok())
+            .unwrap_or(path)
+            .display()
+            .to_string()
+    }
+
+    /// Whether `path` was read, or written, in this Session, ignoring case as Windows does.
+    pub(super) fn was_read(&self, path: &Path) -> bool {
+        self.read.get(path).is_some()
+    }
+
+    /// Whether a Write or an Edit of the existing file at `path` must be refused with
+    /// [`NOT_READ`]. Write always requires a prior Read for an existing notebook. Otherwise,
+    /// where Read needs no permission prompt, the file can be changed unread
+    /// (fixtures/authorization/write-over-and-edit-failures-print.json,
+    /// unread.txt in acceptEdits; edit-write-remaining-print.json, the unread Edit); where it may
+    /// not, the change is refused (add-dir-120x40-and-print.json, an Edit outside the working
+    /// directories in acceptEdits). Static reading of the comparator's bundle, chunk-apeq4vjx.js,
+    /// gives the rule for both tools; evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc measured it
+    /// outside any fixture for a Write and an Edit outside the working directories in the default
+    /// mode, acceptEdits and bypassPermissions, and under a Read ask rule in acceptEdits.
+    pub(super) fn unread_refused(&self, tool: &str, path: &Path) -> bool {
+        if self.was_read(path) {
+            return false;
+        }
+        // Write cannot skip Read for a notebook, even with Read permission. Seeing its
+        // cells counts here even though Edit lacks the full JSON in context.
+        if tool == "Write"
+            && Path::new(path.to_string_lossy().trim_end_matches(['.', ' ']))
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("ipynb"))
+        {
+            return true;
+        }
+        !self.can_read(path)
+    }
+
+    pub(super) fn can_read(&self, path: &Path) -> bool {
+        // Release the lock before resolving paths through the effects.
+        let judged = self.judged().clone();
+        matches!(self.file_read(&judged, path, &[]), Decision::Allow(_))
+    }
+
+    /// The bytes of the file at `path`, none when there is no file there or it cannot be read.
+    pub(super) fn bytes(&mut self, path: &Path) -> Option<Vec<u8>> {
+        match self.effects.exists(path) {
+            true => self.effects.read(path).ok(),
+            false => None,
+        }
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.judged().shell_mode()
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_mode(&mut self, mode: Mode) {
+        self.judged().policy.mode = mode;
+    }
+
+    /// ADR 0041: ordinary interactive calls in plan mode use default permission checks.
+    pub fn set_shell_mode(&mut self, mode: Mode) {
+        self.judged().cycle_to(mode);
+    }
+
+    /// The places calls are judged against now.
+    pub fn places(&self) -> Places {
+        self.judged().places.clone()
+    }
+
+    /// Whether the effects have a shell to run Bash in.
+    pub fn has_shell(&self) -> bool {
+        self.effects.has_shell()
+    }
+
+    /// The definitions offered for this Session now.
+    pub fn offered(&self) -> Vec<ToolSpec> {
+        let shell = self.effects.has_shell();
+        self.judged().offered(shell)
+    }
+
+    /// The active catalog, including skills discovered since launch.
+    pub fn skill_catalog(&self) -> Option<Arc<Catalog>> {
+        self.judged()
+            .skills
+            .as_ref()
+            .map(|(catalog, _)| catalog.clone())
+    }
+
+    /// The built-in tools an init record lists, independent of any request's Model.
+    pub fn listed(&self) -> Vec<ToolSpec> {
+        let shell = self.effects.has_shell();
+        self.judged().listed(shell)
+    }
+
+    pub fn available(&self, name: &str) -> bool {
+        let judged = self.judged();
+        self.available_in(name, &judged, "")
+    }
+
+    pub(super) fn callable(&self, name: &str, judged: &Judgement, model: &str) -> bool {
+        !judged.agents.omits(name) && self.available_in(name, judged, model)
+    }
+
+    pub(super) fn available_in(&self, name: &str, judged: &Judgement, model: &str) -> bool {
+        let server = judged.mcp_server(name);
+        judged.places.root().is_some()
+            && (server.is_some() || TOOLS.iter().any(|tool| tool.name == name))
+            && !judged.disabled_for(name, model, server)
+            // A server tool a list change added is given to the Model only through tool search
+            // ([`Judgement::offered_for`]): without it, it is as unknown as any other name. Until
+            // it has been announced, it is unknown with tool search too.
+            && (!judged.mcp_added.contains(name)
+                || (judged.searching(model) && !judged.mcp_unannounced.contains(name)))
+            && (name != "ToolSearch" || !judged.pool_for(model).is_empty())
+            && (!needs_shell(name) || self.effects.has_shell())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{places, Memory};
+    use super::*;
+
+    /// The primary working directory an answer granted is named among the additional ones of
+    /// the next Session's environment message, where the grant put it, and a grant of it after
+    /// the clear announces nothing: the comparator's first request after /clear lists it under
+    /// ' - Additional working directories:', and its next grant sends no update (the same
+    /// measurement).
+    #[test]
+    #[cfg(windows)]
+    fn a_granted_primary_directory_is_named_after_a_clear() {
+        let root = PathBuf::from(r"D:\p\ws");
+        let [first, last] = ["first", "last"].map(|name| Path::new(r"D:\q").join(name));
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        assert_eq!(actions.advertised(), Vec::<PathBuf>::new());
+        actions.judged().accept(&Offer::Directory(first.clone()));
+        assert_eq!(
+            actions.judged().accept(&Offer::Directory(root.clone())),
+            (Grant::Rule(Source::Session), Some(root.clone()))
+        );
+        actions.judged().accept(&Offer::Directory(last.clone()));
+        actions.clear_session();
+        assert_eq!(actions.advertised(), [first, root.clone(), last]);
+        assert_eq!(
+            actions.judged().accept(&Offer::Directory(root)),
+            (Grant::Rule(Source::Session), None)
+        );
+    }
+
+    /// The granted primary directory stays where its grant put it among the additional ones
+    /// when the /permissions panel removes a folder granted before it, one granted after it, or
+    /// every one of them. The comparator keeps all granted folders in one map in the order of
+    /// their grants (chunk-ck34z4n7.js, `additionalWorkingDirectories:new Map`); what it lists
+    /// after such a removal was read there, not measured.
+    #[test]
+    fn a_granted_primary_directory_keeps_its_place_when_folders_are_removed() {
+        use crate::application::policy::{Editor, Files, NotSaved};
+        use crate::domain::permission::Kind;
+
+        struct NoFiles;
+        impl Files for NoFiles {
+            fn add_rule(&mut self, _: Source, _: Kind, _: &Rule) -> Result<(), NotSaved> {
+                unreachable!()
+            }
+            fn delete_rule(&mut self, _: Source, _: Kind, _: &Rule) -> Result<(), NotSaved> {
+                unreachable!()
+            }
+            fn remember_directory(&mut self, _: &Path) -> Result<(), NotSaved> {
+                unreachable!()
+            }
+            fn exists(&self, _: &Path) -> bool {
+                unreachable!()
+            }
+            fn is_dir(&self, _: &Path) -> bool {
+                unreachable!()
+            }
+        }
+
+        let base = places();
+        let root = base.root().unwrap().to_path_buf();
+        let [first, last, extra] = ["first", "last", "extra"].map(PathBuf::from);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), base, &mut memory);
+        let mut editor = Editor::new(actions.judgement(), Box::new(NoFiles));
+        for dir in [&first, &root, &last, &extra] {
+            actions.judged().accept(&Offer::Directory(dir.clone()));
+        }
+
+        assert!(editor.remove_directory(&extra));
+        actions.clear_session();
+        assert_eq!(
+            actions.advertised(),
+            [first.clone(), root.clone(), last.clone()]
+        );
+        assert!(editor.remove_directory(&first));
+        actions.clear_session();
+        assert_eq!(actions.advertised(), [root.clone(), last.clone()]);
+        assert!(editor.remove_directory(&last));
+        actions.clear_session();
+        assert_eq!(actions.advertised(), std::slice::from_ref(&root));
+        actions.judged().accept(&Offer::Directory(first.clone()));
+        assert_eq!(actions.advertised(), [root, first]);
+    }
+}

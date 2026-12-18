@@ -24,11 +24,11 @@ Paths are under `apps/cli/src/` unless a crate is named; the engine is `crates/r
 
 ## 4. What `interactive` controls
 
-Set only by `Actions::interactive()` (`tools.rs:1904`), called at `tui.rs:389`. In the engine it:
-- offers AskUserQuestion, EnterPlanMode and ExitPlanMode, and hides Monitor (`tools.rs:1290-1302`, `3073-3076`);
+Set only by `Actions::interactive()` (`crates/ryuzi-engine/src/application/tools/shell_control.rs`:102), called at `tui.rs:389`. In the engine it:
+- offers AskUserQuestion, EnterPlanMode and ExitPlanMode, and hides Monitor (`crates/ryuzi-engine/src/application/tools/judgement.rs`:299-330, `3073-3076`);
 - turns Verdict::Ask into a real question (`3018-3026`, `hooks.rs:82`);
 - words background starts differently (`bash.rs:319`);
-- stops taking up background ends within the Turn (`tools.rs:2248, 2312`);
+- stops taking up background ends within the Turn (`tools/shell_control.rs:421, 481`);
 - lets the Turn pull queued prompts (`5627`);
 - swaps the sub-agent inventory (`agent.rs:640-641`).
 
