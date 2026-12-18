@@ -25,7 +25,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 | R9 | `apps/cli/src/adapters/input/tui/view.rs`: the environment-key question | matches |
 | R10 | `apps/cli/src/` and `crates/ryuzi-engine/src/`: `apiKeyHelper` only in help and the known-key list; `ANTHROPIC_AUTH_TOKEN` only in environment lists of git probes and the workspace | matches |
 | R13 | `apps/cli/src/` and `crates/ryuzi-engine/src/`: no `ANTHROPIC_UNIX_SOCKET` | matches |
-| R14 | `apps/cli/src/adapters/input/tui/view.rs`, `conversation.rs`: the refusal line | matches |
+| R14 | `apps/cli/src/adapters/input/selection.rs`, `apps/cli/src/adapters/input/tui/conversation/submit.rs`: the refusal line | matches |
 | R16 | `crates/ryuzi-engine/src/adapters/output/settings.rs`: the three keys known only; no `DISABLE_LOGIN_COMMAND` | matches |
 | R17 | `apps/cli/src/` and `crates/ryuzi-engine/src/`: no cloud-platform variable read; `docs/adr`, the old plans folder under `docs/` | matches (D3 rewritten, mismatch 5) |
 | R18 | `chunk-apeq4vjx.js`: `get isHidden(){return!r.CLAUDE_CODE_USE_BEDROCK}` | matches |
