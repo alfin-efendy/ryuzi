@@ -7,11 +7,15 @@
 //! submit on the client's thread. The Turn's worker log ([`TurnLog`]) is shared with the client,
 //! which reads it while the Turn runs and when it stops one. The Session's hooks
 //! ([`SessionHooks`]) run its SessionStart hooks on the client's thread, through one Session call
-//! ([`SessionHooks::session_start`]).
+//! ([`SessionHooks::session_start`]). Opening a Session's driver ([`Handle::new`]) starts its owner
+//! thread, which starts every Turn of the Session, one after another; the client submits Turns,
+//! reads their events and interrupts the running Turn through the [`Handle`]. An interrupted
+//! Turn finishes on a thread of its own, and the next Turn starts at once (D53).
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use super::chat::{AutoCompact, Delta, Outgoing};
@@ -726,7 +730,14 @@ pub fn run<E: Effects>(
                         Ok(()) => {
                             #[cfg(any(test, feature = "testing"))]
                             stop.pause_step(tools::ToolStep::Question);
-                            answer.recv().unwrap_or(Answer::No)
+                            // An interrupt ends the wait, as no answer.
+                            loop {
+                                match answer.recv_timeout(ANSWER_POLL) {
+                                    Ok(answer) => break answer,
+                                    Err(RecvTimeoutError::Timeout) if !stop.is_cancelled() => {}
+                                    Err(_) => break Answer::No,
+                                }
+                            }
                         }
                         Err(_) => Answer::No,
                     }
@@ -808,6 +819,9 @@ pub fn run<E: Effects>(
     });
 }
 
+/// How often a Turn waiting for an answer looks whether it was interrupted.
+const ANSWER_POLL: Duration = Duration::from_millis(50);
+
 /// The Turn's tool rounds and its Stop hooks. Only a user Turn runs Stop. As in print mode, a
 /// block adds the reminder to the journal and continues with the same prompt ID and accumulated
 /// usage, until `cap` consecutive blocks.
@@ -886,6 +900,336 @@ fn tool_rounds<E: Effects>(
         }
         return Ok(turn);
     }
+}
+
+/// A Session's Turn driver: the owner thread that starts every Turn of the Session, one after
+/// another, and what the client reaches of the Turn that runs. The client submits a Turn with its
+/// pinned `Outgoing` and reads that Turn's events from the channel [`Handle::submit`] gives;
+/// each question carries its own reply channel. The client interrupts the running Turn through
+/// the handle or through an [`InterruptToken`] taken from it. A Turn the client interrupts
+/// finishes on a thread of its own: the owner thread's role passes to a new thread, which starts
+/// the next Turn at once (D53). Dropping the handle ends the owner thread once the running Turn
+/// stops; no Turn queued behind it runs.
+pub struct Handle<E: Effects + Send + 'static> {
+    turns: Option<Sender<Queued<E>>>,
+    owner: Arc<Owner<E>>,
+    shared: Arc<Mutex<Shared>>,
+}
+
+/// What every owner thread of a Session shares: the queue of submitted Turns, which only the
+/// owner thread of the moment reads, what the Turns reach outside the engine, and whether the
+/// client dropped its handle.
+struct Owner<E: Effects> {
+    queue: Mutex<Receiver<Queued<E>>>,
+    environment: Environment,
+    closed: AtomicBool,
+}
+
+/// Where a submitted Turn is: waiting in the queue, started on the owner thread, interrupted by
+/// the client, or ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Queued,
+    Running,
+    Interrupted,
+    Ended,
+}
+
+/// A Turn waiting for the owner thread, with what it stops by and where it reports.
+struct Queued<E: Effects> {
+    turn: Turn<E>,
+    interrupt: Interrupt,
+    cancel: Cancel,
+    events: Sender<Event>,
+    ready: Sender<Result<(), PromptFailure>>,
+    phase: Arc<Mutex<Phase>>,
+    ended: Arc<AtomicBool>,
+}
+
+impl<E: Effects> Queued<E> {
+    /// Runs the Turn on the calling thread until it ends.
+    fn run(self, environment: &Environment) {
+        let Queued {
+            turn,
+            interrupt,
+            cancel,
+            events,
+            ready,
+            ended,
+            ..
+        } = self;
+        run(turn, interrupt, cancel, environment, events, ready);
+        ended.store(true, Ordering::SeqCst);
+    }
+}
+
+/// The owner thread of the moment: it takes each submitted Turn in order and runs it, until the
+/// client drops its handle or interrupts the Turn it runs. Then the interrupted Turn finishes
+/// here, and the thread the interrupt started takes the next Turn.
+fn own<E: Effects + Send + 'static>(owner: Arc<Owner<E>>) {
+    loop {
+        let queued = {
+            let queue = owner.queue.lock().unwrap_or_else(|p| p.into_inner());
+            match queue.recv() {
+                Ok(queued) => queued,
+                Err(_) => return,
+            }
+        };
+        if owner.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        let phase = queued.phase.clone();
+        {
+            let mut phase = lock(&phase);
+            if *phase == Phase::Interrupted {
+                // Withdrawn before it started: it finishes apart, as any interrupted Turn.
+                drop(phase);
+                let environment = owner.environment;
+                std::thread::spawn(move || queued.run(&environment));
+                continue;
+            }
+            *phase = Phase::Running;
+        }
+        queued.run(&owner.environment);
+        let mut phase = lock(&phase);
+        let interrupted = *phase == Phase::Interrupted;
+        *phase = Phase::Ended;
+        if interrupted {
+            return;
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// What the client's thread, the interrupt tokens and the owner thread share: the Turn the
+/// client submitted last, until it is interrupted, and whether each interrupted Turn has ended.
+#[derive(Default)]
+struct Shared {
+    current: Option<Current>,
+    interrupted: Vec<Arc<AtomicBool>>,
+}
+
+/// The Turn the client submitted last: what stops it, its worker log, the confirmation of its
+/// prompt's record while it is awaited, whether it was signalled, where it is, whether it has
+/// ended, and how a new owner thread takes the Session's next Turns once it is interrupted.
+struct Current {
+    interrupt: Interrupt,
+    cancel: Cancel,
+    log: Arc<Mutex<TurnLog>>,
+    first: Option<Receiver<Result<(), PromptFailure>>>,
+    signalled: bool,
+    phase: Arc<Mutex<Phase>>,
+    ended: Arc<AtomicBool>,
+    take_over: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// A submitted Turn as the client sees it: its events, in order, and what stops it, which the
+/// client may hand to its tool rows.
+pub struct Submitted {
+    pub events: Receiver<Event>,
+    pub interrupt: Interrupt,
+    pub cancel: Cancel,
+}
+
+/// What an interrupt gives back.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Interrupted {
+    /// No Turn was running.
+    Idle,
+    /// The prompt's record is not confirmed yet: the Turn is still stopping, and the client asks
+    /// again.
+    Stopping,
+    /// The prompt was blocked or could not be recorded.
+    Failed(PromptFailure),
+    /// The Turn stopped: the messages it saved, which the client records as the interruption.
+    Saved(Vec<Message>),
+}
+
+impl<E: Effects + Send + 'static> Handle<E> {
+    /// Starts the owner thread of a Session, whose Turns reach outside the engine through
+    /// `environment`.
+    pub fn new(environment: Environment) -> Self {
+        let (turns, queue) = mpsc::channel::<Queued<E>>();
+        let owner = Arc::new(Owner {
+            queue: Mutex::new(queue),
+            environment,
+            closed: AtomicBool::new(false),
+        });
+        let first = owner.clone();
+        std::thread::spawn(move || own(first));
+        Self {
+            turns: Some(turns),
+            owner,
+            shared: Arc::default(),
+        }
+    }
+
+    /// Submits `turn`, which the owner thread starts once the Turn before it has ended or was
+    /// interrupted: its events come on the channel this gives.
+    pub fn submit(&mut self, turn: Turn<E>) -> Submitted {
+        let (events, received) = mpsc::channel();
+        let (ready, first) = mpsc::channel();
+        let interrupt = Interrupt::default();
+        let cancel = Cancel::with_interrupt(interrupt.clone());
+        let phase = Arc::new(Mutex::new(Phase::Queued));
+        let ended = Arc::new(AtomicBool::new(false));
+        let owner = self.owner.clone();
+        let current = Current {
+            interrupt: interrupt.clone(),
+            cancel: cancel.clone(),
+            log: turn.log.clone(),
+            first: turn.confirms_record().then_some(first),
+            signalled: false,
+            phase: phase.clone(),
+            ended: ended.clone(),
+            take_over: Arc::new(move || {
+                let owner = owner.clone();
+                std::thread::spawn(move || own(owner));
+            }),
+        };
+        self.lock().current = Some(current);
+        let queued = Queued {
+            turn,
+            interrupt: interrupt.clone(),
+            cancel: cancel.clone(),
+            events,
+            ready,
+            phase,
+            ended,
+        };
+        if let Some(turns) = &self.turns {
+            let _ = turns.send(queued);
+        }
+        Submitted {
+            events: received,
+            interrupt,
+            cancel,
+        }
+    }
+
+    /// The worker log of the Turn submitted last, while it is not interrupted.
+    pub fn log(&self) -> Option<Arc<Mutex<TurnLog>>> {
+        self.lock().current.as_ref().map(|turn| turn.log.clone())
+    }
+
+    /// Waits until the prompt of the Turn submitted last is recorded, or says why it was not.
+    pub fn recorded(&mut self) -> Result<(), PromptFailure> {
+        let first = self
+            .lock()
+            .current
+            .as_mut()
+            .and_then(|turn| turn.first.take());
+        match first {
+            Some(first) => first
+                .recv()
+                .map_err(|_| PromptFailure::Journal("Turn ended before recording".into()))?,
+            None => Ok(()),
+        }
+    }
+
+    /// Interrupts the Turn submitted last ([`InterruptToken::interrupt`]).
+    pub fn interrupt(&self) -> Interrupted {
+        interrupt(&self.shared)
+    }
+
+    /// A token with the effect of [`Handle::interrupt`], for another thread.
+    pub fn interrupt_token(&self) -> InterruptToken {
+        InterruptToken(self.shared.clone())
+    }
+
+    /// Whether every Turn the client interrupted has ended.
+    pub fn interrupted_ended(&self) -> bool {
+        let mut shared = self.lock();
+        shared
+            .interrupted
+            .retain(|ended| !ended.load(Ordering::SeqCst));
+        shared.interrupted.is_empty()
+    }
+
+    /// Lets the interrupt release the Turn submitted last when a paused result holds its results
+    /// open, as a test's file pause asks.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn release_on_contention(&self, release: Sender<()>) {
+        if let Some(turn) = self.lock().current.as_mut() {
+            turn.cancel.release_on_contention = Some(release);
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Shared> {
+        lock(&self.shared)
+    }
+}
+
+impl<E: Effects + Send + 'static> Drop for Handle<E> {
+    fn drop(&mut self) {
+        self.owner.closed.store(true, Ordering::SeqCst);
+        self.turns = None;
+    }
+}
+
+/// Interrupts a Session's running Turn from any thread, as [`Handle::interrupt`] does.
+#[derive(Clone)]
+pub struct InterruptToken(Arc<Mutex<Shared>>);
+
+impl InterruptToken {
+    /// Closes the Turn's tool results and its worker log, signals its request and cancels its
+    /// tool work, once; the Turn then finishes on a thread of its own, and the Session's next
+    /// Turn starts at once. While the prompt's record is not confirmed the Turn is still
+    /// stopping; otherwise it gives the recording failure, or the messages the Turn saved, and
+    /// the Turn is no longer the one submitted last.
+    pub fn interrupt(&self) -> Interrupted {
+        interrupt(&self.0)
+    }
+}
+
+fn interrupt(shared: &Mutex<Shared>) -> Interrupted {
+    let mut shared = lock(shared);
+    let Some(turn) = shared.current.as_mut() else {
+        return Interrupted::Idle;
+    };
+    turn.cancel.close_results();
+    let saved = {
+        let mut log = lock(&turn.log);
+        log.closed = true;
+        journal::history(&log.records)
+    };
+    if !turn.signalled {
+        turn.signalled = true;
+        turn.interrupt.set();
+        turn.cancel.cancel();
+        let mut phase = lock(&turn.phase);
+        match *phase {
+            Phase::Queued => *phase = Phase::Interrupted,
+            Phase::Running => {
+                // The owner thread finishes this Turn; a new one takes the next.
+                *phase = Phase::Interrupted;
+                (turn.take_over)();
+            }
+            Phase::Interrupted | Phase::Ended => {}
+        }
+    }
+    let result = match turn.first.as_ref().map(Receiver::try_recv) {
+        Some(Err(TryRecvError::Empty)) => return Interrupted::Stopping,
+        Some(Err(TryRecvError::Disconnected)) => {
+            Err(PromptFailure::Journal("Turn ended before recording".into()))
+        }
+        Some(Ok(result)) => result,
+        None => Ok(()),
+    };
+    if let Err(why) = result {
+        // The prompt was not recorded: the Turn ended there.
+        shared.current = None;
+        return Interrupted::Failed(why);
+    }
+    let turn = shared.current.take().expect("the Turn submitted last");
+    shared
+        .interrupted
+        .retain(|ended| !ended.load(Ordering::SeqCst));
+    shared.interrupted.push(turn.ended);
+    Interrupted::Saved(saved)
 }
 
 #[cfg(test)]

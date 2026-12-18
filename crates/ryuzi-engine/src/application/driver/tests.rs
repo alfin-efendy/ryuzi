@@ -16,9 +16,10 @@ use crate::domain::session::Entrypoint;
 
 const WAIT: Duration = Duration::from_secs(10);
 
-/// Effects that run every command and fetch one page, and keep the commands they ran.
+/// Effects that run every command and fetch one page, and keep the commands they ran. A command
+/// waits, without looking at its Cancel, until the test opens the gate when one is set.
 #[derive(Clone, Default)]
-struct Ran(Arc<Mutex<Vec<String>>>);
+struct Ran(Arc<Mutex<Vec<String>>>, Arc<Mutex<Option<Receiver<()>>>>);
 
 impl Effects for Ran {
     fn has_shell(&self) -> bool {
@@ -26,6 +27,10 @@ impl Effects for Ran {
     }
     fn bash(&mut self, command: &ShellCommand<'_>, _: &Cancel) -> Result<ShellRun, String> {
         self.0.lock().unwrap().push(command.command.to_owned());
+        let gate = self.1.lock().unwrap().take();
+        if let Some(gate) = gate {
+            let _ = gate.recv();
+        }
         Ok(ShellRun {
             moved: None,
             output: "installed".into(),
@@ -479,4 +484,281 @@ fn a_turn_with_no_actions_sends_no_tools_and_records_the_reply() {
                 if blocks == &[text("Hello there.")])),
         "{records:?}"
     );
+}
+
+/// A journal whose first record waits until the test releases it.
+struct Gated(Mutex<Option<Receiver<()>>>);
+
+impl super::super::session::Journal for Gated {
+    fn append(&mut self, _: &Record) -> Result<(), String> {
+        if let Some(gate) = self.0.lock().unwrap().take() {
+            let _ = gate.recv();
+        }
+        Ok(())
+    }
+}
+
+/// Waits until `done` holds, for at most [`WAIT`].
+fn eventually(mut done: impl FnMut() -> bool) {
+    let until = std::time::Instant::now() + WAIT;
+    while !done() {
+        assert!(std::time::Instant::now() < until, "never happened");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The threads Turns ran on, for the one test that reads them.
+static OWNERS: Mutex<Vec<thread::ThreadId>> = Mutex::new(Vec::new());
+
+#[test]
+fn two_prompts_run_on_the_sessions_one_owner_thread() {
+    let provider = provider(vec![vec![text("one")], vec![text("two")]]);
+    let mut chat = signed_in(&provider);
+    let kept = Kept::default();
+    let mut handle = Handle::new(Environment {
+        turn_start: || {
+            OWNERS.lock().unwrap().push(thread::current().id());
+            1
+        },
+        ..environment()
+    });
+    for prompt in ["first", "second"] {
+        let submitted = handle.submit(turn(&mut chat, prompt, None, &kept));
+        until_end(&submitted.events, &mut |_| None).1.unwrap();
+        chat.fail();
+    }
+    let owners = OWNERS.lock().unwrap().clone();
+    assert_eq!(owners.len(), 2);
+    assert_eq!(owners[0], owners[1]);
+    assert_ne!(owners[0], thread::current().id());
+}
+
+#[test]
+fn an_interrupt_ends_the_wait_for_a_permission_answer_and_gives_the_saved_messages() {
+    let provider = provider(vec![vec![call(
+        "install",
+        "Bash",
+        serde_json::json!({"command": "npm install", "description": "Install"}),
+    )]]);
+    let mut chat = signed_in(&provider);
+    let ran = Ran::default();
+    let kept = Kept::default();
+    let mut handle = Handle::new(environment());
+    let turn = turn(
+        &mut chat,
+        "install it",
+        Some((shell_actions(&ran), None)),
+        &kept,
+    );
+    let submitted = handle.submit(turn);
+    // The question's reply channel stays open: nobody answers.
+    let _reply = loop {
+        if let Event::Ask(_, _, reply) = submitted.events.recv_timeout(WAIT).unwrap() {
+            break reply;
+        }
+    };
+    let Interrupted::Saved(saved) = handle.interrupt() else {
+        panic!("the saved messages")
+    };
+    assert!(
+        matches!(saved.as_slice(), [Message::AssistantBlocks(blocks)]
+            if matches!(blocks.as_slice(), [Content::ToolUse(call)] if call.id == "install")),
+        "{saved:?}"
+    );
+    assert!(submitted.cancel.is_cancelled());
+    // The Turn ends without running the call: what it would record after the interrupt is
+    // refused, as the closed log says.
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert!(
+        matches!(&result, Err(TurnError::Failed(why)) if why == "Turn replaced"),
+        "{:?}",
+        result.err()
+    );
+    assert!(ran.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_interrupt_before_the_prompt_is_recorded_is_still_stopping_until_it_is() {
+    let provider = provider(vec![vec![text("never")]]);
+    let mut chat = signed_in(&provider);
+    let outgoing = chat.submit("hello").unwrap();
+    let (release, gate) = mpsc::channel();
+    let journal = Recorder::new(Box::new(Gated(Mutex::new(Some(gate)))));
+    let turn = Turn::<Ran> {
+        log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
+        outgoing,
+        prompt: Some("hello".into()),
+        recorded: Message::User("hello".into()),
+        mode: Mode::Default,
+        attached: Vec::new(),
+        actions: None,
+        journal: Some(Arc::new(Mutex::new(journal))),
+    };
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    assert_eq!(handle.interrupt(), Interrupted::Stopping);
+    assert_eq!(handle.interrupt(), Interrupted::Stopping);
+    release.send(()).unwrap();
+    let mut answer = Interrupted::Stopping;
+    eventually(|| {
+        answer = handle.interrupt();
+        answer != Interrupted::Stopping
+    });
+    assert_eq!(answer, Interrupted::Saved(Vec::new()));
+    // The Turn was interrupted before it sent anything.
+    assert!(submitted.events.recv_timeout(WAIT).is_err());
+    assert!(provider.requests().is_empty());
+}
+
+#[test]
+fn a_dropped_handle_ends_its_owner_thread_after_the_running_turn() {
+    let mut held = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    );
+    let first = held.hold_prompt("first");
+    let provider = held.shared();
+    let mut chat = signed_in(&provider);
+    let kept = Kept::default();
+    let mut handle = Handle::new(environment());
+    let running = handle.submit(turn(&mut chat, "first", None, &kept));
+    eventually(|| provider.requests().len() == 1);
+    chat.fail();
+    let queued = handle.submit(turn(&mut chat, "second", None, &kept));
+    drop(handle);
+    first.send(vec![text("one")]).unwrap();
+    until_end(&running.events, &mut |_| None).1.unwrap();
+    // The owner thread ended: the queued Turn was dropped without an event.
+    assert!(matches!(
+        queued.events.recv_timeout(WAIT),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    ));
+    assert_eq!(provider.requests().len(), 1);
+}
+
+#[test]
+fn the_handle_tells_when_an_interrupted_turn_has_ended() {
+    let (gated, release) = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    )
+    .gated(&["slow"]);
+    let provider = gated.shared();
+    let mut chat = signed_in(&provider);
+    let kept = Kept::default();
+    let mut handle = Handle::new(environment());
+    assert!(handle.interrupted_ended());
+    let submitted = handle.submit(turn(&mut chat, "hello", None, &kept));
+    eventually(|| provider.requests().len() == 1);
+    assert!(matches!(handle.interrupt(), Interrupted::Saved(_)));
+    // The request ignores the interrupt until its gate opens.
+    assert!(!handle.interrupted_ended());
+    // The gate opens for every step of the reply.
+    drop(release);
+    let _ = until_end(&submitted.events, &mut |_| None);
+    eventually(|| handle.interrupted_ended());
+}
+
+#[test]
+fn a_handle_with_no_actions_sends_no_tools_and_records_the_reply() {
+    let provider = provider(vec![vec![text("Hello there.")]]);
+    let mut chat = signed_in(&provider);
+    let kept = Kept::default();
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn(&mut chat, "hello", None, &kept));
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert!(matches!(result, Ok(None)));
+    assert_eq!(handle.recorded(), Ok(()));
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].tools.is_empty());
+    assert!(kept.0.lock().unwrap().iter().any(|record| matches!(record,
+        Record::Message(Message::AssistantBlocks(blocks)) if blocks == &[text("Hello there.")])));
+}
+
+#[test]
+fn an_interrupt_token_stops_the_turn_from_another_thread() {
+    let mut held = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    );
+    let _never = held.hold_prompt("hello");
+    let provider = held.shared();
+    let mut chat = signed_in(&provider);
+    let kept = Kept::default();
+    let mut handle = Handle::new(environment());
+    let token = handle.interrupt_token();
+    let submitted = handle.submit(turn(&mut chat, "hello", None, &kept));
+    eventually(|| provider.requests().len() == 1);
+    let other = thread::spawn(move || {
+        let _ = token.interrupt();
+    });
+    // The client's thread waits on the event channel meanwhile.
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    other.join().unwrap();
+    assert!(
+        matches!(result, Err(TurnError::Interrupted)),
+        "{:?}",
+        result.err()
+    );
+    assert!(submitted.interrupt.is_set());
+    assert!(submitted.cancel.is_cancelled());
+}
+
+#[test]
+fn the_next_turn_starts_at_once_while_an_interrupted_turn_still_ends() {
+    let provider = provider(vec![
+        vec![call(
+            "install",
+            "Bash",
+            serde_json::json!({"command": "npm install", "description": "Install"}),
+        )],
+        vec![text("two")],
+    ]);
+    let mut chat = signed_in(&provider);
+    let ran = Ran::default();
+    let (release, gate) = mpsc::channel();
+    *ran.1.lock().unwrap() = Some(gate);
+    let kept = Kept::default();
+    let mut handle = Handle::new(environment());
+    let first = handle.submit(turn(
+        &mut chat,
+        "install it",
+        Some((shell_actions(&ran), None)),
+        &kept,
+    ));
+    loop {
+        if let Event::Ask(_, _, reply) = first.events.recv_timeout(WAIT).unwrap() {
+            reply.send(Answer::Yes).unwrap();
+            break;
+        }
+    }
+    // The command runs and ignores the interrupt until the gate opens.
+    eventually(|| !ran.0.lock().unwrap().is_empty());
+    assert!(matches!(handle.interrupt(), Interrupted::Saved(_)));
+    chat.fail();
+    let second = handle.submit(turn(&mut chat, "second", None, &kept));
+    let (_, result) = until_end(&second.events, &mut |_| None);
+    assert!(matches!(result, Ok(None)), "{:?}", result.err());
+    assert!(!handle.interrupted_ended());
+    release.send(()).unwrap();
+    let (_, result) = until_end(&first.events, &mut |_| None);
+    assert!(result.is_err());
+    eventually(|| handle.interrupted_ended());
+    // The interrupted Turn's late result was fenced: the journal never took it.
+    let records = kept.0.lock().unwrap();
+    assert!(
+        !records.iter().any(|record| matches!(record,
+            Record::Message(Message::UserBlocks(blocks))
+                if blocks.iter().any(|b| matches!(b, Content::ToolResult(_))))),
+        "{records:?}"
+    );
+    assert!(records.iter().any(|record| matches!(record,
+        Record::Message(Message::AssistantBlocks(blocks)) if blocks == &[text("two")])));
 }

@@ -146,10 +146,12 @@ impl Conversation {
                 self.prompts += 1;
                 let attached = mentioned.attached.clone();
                 self.snapshot_shells();
+                let mode = self.mode();
                 let mut running = start(
+                    &mut self.turns,
                     outgoing,
                     Some(submission.draft),
-                    (submission.recorded, self.mode()),
+                    (submission.recorded, mode),
                     attached,
                     actions,
                     journal,
@@ -279,10 +281,12 @@ impl Conversation {
             index: self.prompts,
         });
         self.prompts += 1;
+        let mode = self.mode();
         self.running = Some(start(
+            &mut self.turns,
             outgoing,
             None,
-            (recorded, self.mode()),
+            (recorded, mode),
             Vec::new(),
             actions,
             journal,
@@ -354,39 +358,29 @@ impl Conversation {
         row
     }
 
-    /// Stop worker appends before signalling cancellation. The initial
-    /// prompt has a separate acknowledgement and precedes any new records.
+    /// Stops the running Turn through the Session's handle, which stops worker appends before
+    /// signalling cancellation. The initial prompt has a separate acknowledgement and precedes
+    /// any new records.
     fn stop_turn(
         &mut self,
         stop: Stop,
         transcript: &mut [Entry],
     ) -> Option<(Running, Vec<Message>)> {
         let running = self.running.as_mut()?;
-        running.cancel.close_results();
-        let saved = running.close_log();
-        if running.stopping.is_none() {
-            running.interrupt.set();
-            running.cancel.cancel();
-        }
-        let result = match running.first.as_ref().map(Receiver::try_recv) {
-            Some(Err(TryRecvError::Empty)) => {
+        let saved = match self.turns.interrupt() {
+            Interrupted::Stopping => {
                 running.stopping.get_or_insert(stop);
                 return None;
             }
-            Some(Err(TryRecvError::Disconnected)) => {
-                Err(PromptFailure::Journal("Turn ended before recording".into()))
+            Interrupted::Failed(why) => {
+                self.unrecorded(&why, transcript);
+                self.queue_paused = true;
+                return None;
             }
-            Some(Ok(result)) => result,
-            None => Ok(()),
+            Interrupted::Saved(saved) => saved,
+            Interrupted::Idle => Vec::new(),
         };
-        if let Err(why) = result {
-            self.unrecorded(&why, transcript);
-            self.queue_paused = true;
-            return None;
-        }
-        let mut running = self.running.take().unwrap();
-        self.track_interrupted(running.worker.take().unwrap());
-        Some((running, saved))
+        Some((self.running.take().unwrap(), saved))
     }
 
     pub(super) fn record_interruption(
@@ -661,7 +655,7 @@ impl Conversation {
             self.queue_paused = true;
             return;
         };
-        if let Err(why) = running.recorded() {
+        if let Err(why) = self.turns.recorded() {
             self.unrecorded(&why, transcript);
             match why {
                 PromptFailure::Blocked(_) => {
@@ -787,14 +781,16 @@ impl Conversation {
     }
 }
 
-/// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls: the
-/// engine's Turn driver runs the Turn there ([`driver::run`]). The thread first records the
-/// prompt in `journal`, after the files its mentions `attached`, and sends nothing when it
-/// cannot, or when the Turn was withdrawn meanwhile. With the shell's `actions`, the thread runs
-/// the Turn's tool loop: it asks the shell about each call that needs approval and waits for the
+/// Submits a `prompt`'s request through the Session's handle, `turns`, whose owner thread runs
+/// it in the engine's Turn driver ([`driver::run`]); the shell polls its events. The Turn first
+/// records the prompt in `journal`, after the files its mentions `attached`, and sends nothing
+/// when it cannot, or when the Turn was withdrawn meanwhile. With the shell's `actions`, the Turn
+/// runs its tool loop: it asks the shell about each call that needs approval and waits for the
 /// answer, and reports each call as it runs and ends, with the Turn's tool hooks around each call
 /// when it has any. The Turn's messages go to `journal` as they come (ADR 0010, part 4).
+#[allow(clippy::too_many_arguments)]
 fn start(
+    turns: &mut driver::Handle<Box<dyn Effects + Send>>,
     outgoing: Outgoing,
     prompt: Option<Draft>,
     (recorded, mode): (Message, Mode),
@@ -803,12 +799,8 @@ fn start(
     journal: Option<SharedRecorder>,
     now: Instant,
 ) -> Running {
-    let (send, events) = mpsc::channel();
-    let interrupt = Interrupt::default();
-    let cancel = Cancel::with_interrupt(interrupt.clone());
-    let (ready, first) = mpsc::channel();
     let log = Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor)));
-    let turn = driver::Turn {
+    let submitted = turns.submit(driver::Turn {
         outgoing,
         prompt: prompt.as_ref().map(Draft::request),
         recorded,
@@ -817,23 +809,18 @@ fn start(
         actions,
         journal,
         log: log.clone(),
-    };
-    let recording = turn.confirms_record();
-    let (ended, stop) = (interrupt.clone(), cancel.clone());
-    let worker = thread::spawn(move || driver::run(turn, ended, stop, &TURNS, send, ready));
+    });
     Running {
-        worker: Some(worker),
         stopping: None,
-        first: recording.then_some(first),
         delivered: false,
         before_command: None,
         log,
-        events,
-        interrupt,
+        events: submitted.events,
+        interrupt: submitted.interrupt,
         prompt,
         invocation: None,
         wait: None,
-        cancel,
+        cancel: submitted.cancel,
         call: None,
         handoff: None,
         pending: Vec::new(),
@@ -853,7 +840,7 @@ fn start(
 /// What the Turn driver reaches of the shell's adapters: the automatic compaction settings of
 /// the Workspace, the cap on Stop hook blocks, and the debug log, which writes each Turn's start
 /// and end once /debug turned it on.
-const TURNS: driver::Environment = driver::Environment {
+pub(super) const TURNS: driver::Environment = driver::Environment {
     auto_compact: crate::adapters::output::settings::auto_compact,
     stop_block_cap: super::super::super::stop_block_cap,
     turn_start: debug::turn_start,
@@ -904,6 +891,7 @@ impl Conversation {
     }
 
     pub(in super::super) fn pause_file(&mut self, release: Sender<()>, pause: tools::FilePause) {
+        self.turns.release_on_contention(release.clone());
         let cancel = &mut self.running.as_mut().unwrap().cancel;
         cancel.release_on_contention = Some(release);
         *cancel.file_pause.lock().unwrap() = Some(pause);

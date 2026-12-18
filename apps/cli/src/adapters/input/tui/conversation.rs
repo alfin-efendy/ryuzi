@@ -54,7 +54,7 @@ use crate::application::chat::{
     USER_INTERRUPT,
 };
 use crate::application::driver::{
-    self, Handoff, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
+    self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
 };
 use crate::application::hooks::Hook;
 use crate::application::policy::{Editor, Files, NotSaved};
@@ -161,6 +161,8 @@ pub struct Conversation {
     /// A refused batch stays editable until Up takes it back.
     pub(super) queue_paused: bool,
     running: Option<Running>,
+    /// The Turn driver of the Session: its owner thread runs every Turn.
+    turns: driver::Handle<Box<dyn Effects + Send>>,
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
@@ -1576,6 +1578,7 @@ impl Conversation {
             queue_paused: false,
             running: None,
             interrupted: Vec::new(),
+            turns: driver::Handle::new(submit::TURNS),
             panel: None,
             points: Vec::new(),
             omitted: Vec::new(),
@@ -1638,8 +1641,8 @@ impl Conversation {
         drop(judged);
         // The prompt is written asynchronously. A key just after Enter must
         // follow it in the journal even if the worker has not started yet.
-        if let Some(running) = &mut self.running {
-            let _ = running.recorded();
+        if self.running.is_some() {
+            let _ = self.turns.recorded();
         }
         self.record_mode(mode, ModeOrigin::Key);
     }
@@ -2019,6 +2022,7 @@ impl Conversation {
         !self.busy()
             && !self.modal()
             && self.interrupted.iter().all(thread::JoinHandle::is_finished)
+            && self.turns.interrupted_ended()
             && self.notification_pending() == Some(false)
     }
 
