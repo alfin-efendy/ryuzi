@@ -51,7 +51,7 @@ Out of scope: the prompt itself and the grant rules (F08, F09).
 
 ## Hints (may be stale)
 
-The existing tests are `crates/ryuzi-engine/src/application/tools.rs::choice_two_for_a_path_outside_grants_its_folder` and `crates/ryuzi-engine/src/application/tools.rs::granting_the_primary_folder_announces_it_once`.
+The existing tests are `crates/ryuzi-engine/src/application/tools/turn_loop.rs::choice_two_for_a_path_outside_grants_its_folder` and `crates/ryuzi-engine/src/application/tools.rs::granting_the_primary_folder_announces_it_once`.
 
 ## Open questions
 
