@@ -1,5 +1,5 @@
 //! S6 on the inbox Windows console host, through the keyless OpenCode Free Provider
-//! (ADR 0081). Run with `cargo test --test terminal_live -- --ignored`.
+//! (ADR 0080). Run with `cargo test --test terminal_live -- --ignored`.
 
 #![cfg(windows)]
 

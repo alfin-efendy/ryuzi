@@ -4,7 +4,7 @@
 //! native OpenAI adapter, configured from `OPENAI_API_KEY` and `OPENAI_BASE_URL` (ADR 0004) and
 //! run against the Chat Completions route of `tools/mock-provider`. The Model is named
 //! `openai::<id>` and its ID is sent unchanged (ADR 0001). The cases also cover bounded retries
-//! at the same destination (ADR 0009, ADR 0040) and the live lane through OpenCode Free (ADR 0081).
+//! at the same destination (ADR 0009, ADR 0040) and the live lane through OpenCode Free (ADR 0080).
 
 mod common;
 
@@ -476,7 +476,7 @@ fn a_dropped_openai_stream_ends_the_run_once() {
     }
 }
 
-/// Prefer Chat Completions, falling back to the first available format (ADR 0081).
+/// Prefer Chat Completions, falling back to the first available format (ADR 0080).
 #[test]
 #[ignore = "live lane: needs network access to OpenCode Free"]
 fn print_stdin_text_against_opencode_free_chat_completions() {

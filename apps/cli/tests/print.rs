@@ -2522,7 +2522,7 @@ fn print_reports_a_missing_model_after_the_input_checks_and_before_the_provider_
     }
 }
 
-/// Prefer Messages, falling back to the first available format (ADR 0081).
+/// Prefer Messages, falling back to the first available format (ADR 0080).
 #[test]
 #[ignore = "live lane: needs network access to OpenCode Free"]
 fn print_stdin_text_against_opencode_free() {

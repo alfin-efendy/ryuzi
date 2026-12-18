@@ -1,4 +1,4 @@
-# 0081. Run live proof on OpenCode Free with a Model chosen at run time
+# 0080. Run live proof on OpenCode Free with a Model chosen at run time
 
 - Status: accepted
 - Date: 2026-12-18

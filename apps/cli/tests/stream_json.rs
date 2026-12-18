@@ -3,7 +3,7 @@
 //! its response started (ADR 0009); and print mode's retries before response content, in text and
 //! stream-json (ADR 0009, ADR 0040). They are checked against print fixtures with the
 //! packaged binary and `tools/mock-provider` (seams S1 and S3). The live lane runs through
-//! OpenCode Free (S6, ADR 0081).
+//! OpenCode Free (S6, ADR 0080).
 
 mod common;
 
@@ -3455,7 +3455,7 @@ fn a_cut_after_the_status_line_is_retried_and_then_sent_once_without_streaming()
     assert!(!run.bodies()[11]["stream"].bool());
 }
 
-/// Prefer Messages, falling back to the first available format (ADR 0081).
+/// Prefer Messages, falling back to the first available format (ADR 0080).
 #[test]
 #[ignore = "live lane: needs network access to OpenCode Free"]
 fn stream_json_against_opencode_free() {

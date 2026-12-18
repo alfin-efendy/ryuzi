@@ -1,4 +1,4 @@
-//! Keyless live proof through Ryuzi's OpenCode Free Provider (ADR 0081).
+//! Keyless live proof through Ryuzi's OpenCode Free Provider (ADR 0080).
 
 use ryuzi_engine::adapters::output::catalog;
 
