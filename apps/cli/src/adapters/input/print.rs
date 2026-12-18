@@ -12,7 +12,7 @@ use std::fmt::Write;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
-use std::sync::PoisonError;
+use std::sync::{MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -25,7 +25,7 @@ use super::session::{self, Opened, Opener};
 use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
-use crate::application::assembly::{self, Notice};
+use crate::application::assembly::{self, Journal, Notice};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::hooks::{self, Blocked, Hook, Input};
 use crate::application::pricing::{self, Spending, Usd, UNMETERED_FOLLOW_UP};
@@ -38,6 +38,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context, Mentioned};
+use crate::domain::journal::Reopened;
 use crate::domain::model::ModelRef;
 use crate::domain::permission::SourceSettings;
 use crate::domain::plugin::{Inventory, Plugin, Scope};
@@ -127,7 +128,7 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
     #[allow(clippy::too_many_arguments)]
     fn user_prompt(
         &mut self,
-        session: &mut Opened,
+        session: &mut Held<'_>,
         actions: &Actions<E>,
         prompt: &str,
         attached: &[Attachment],
@@ -1006,15 +1007,13 @@ pub fn run<P: FnOnce(), E: Effects>(
     };
     {
         let held = run.session.journal.clone();
-        let held = (held.as_ref()).map(|held| held.lock().unwrap_or_else(PoisonError::into_inner));
-        let session = match (&fresh, &held) {
-            (Some(session), _) => session,
-            (None, Some(held)) => &**held,
+        let (id, reopened) = match (&fresh, &held) {
+            (Some(session), _) => (&session.id, &session.reopened),
+            (None, Some(held)) => (&held.id, &held.reopened),
             (None, None) => unreachable!("print mode's Session has a journal"),
         };
-        run.session.chat.set_session_id(&session.id);
-        debug::session(&session.id);
-        let reopened = &session.reopened;
+        run.session.chat.set_session_id(id);
+        debug::session(id);
         {
             let mut actions = (run.session.actions.lock()).unwrap_or_else(PoisonError::into_inner);
             actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
@@ -1043,7 +1042,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         .session
         .bind_recorder(fresh, options.persist, recipient.as_deref(), &Disk)
         .expect("print mode's Session has a journal");
-    let mut session = journal.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut session = Held::of(&journal);
     if let Some(name) = &options.name {
         session.recorder.name(name);
     }
@@ -1104,7 +1103,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         // (fixtures/background/bg-start-1-print.json, stdoutSequence and resultRecords[1]).
         let mut stopped = Vec::new();
         let outcome = notification_turns(
-            (&mut run, &mut *actions, &mut *session),
+            (&mut run, &mut *actions, &mut session),
             options.output,
             outcome,
             |outcome| matches!(outcome, Ok(End::Completed(_))),
@@ -1168,7 +1167,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     let mut index = 0;
     let mut told = Told::Ended;
     let outcome = notification_turns(
-        (&mut run, &mut *actions, &mut *session),
+        (&mut run, &mut *actions, &mut session),
         options.output,
         outcome,
         |outcome| matches!(outcome, Ok(turn) if matches!(turn.end, End::Completed(_))),
@@ -1270,7 +1269,7 @@ fn print_turn<P: FnOnce(), E: Effects>(
     outgoing: Outgoing,
     spending: &mut Spending,
     (notices, console): (&mut Notices, bool),
-    session: &mut Opened,
+    session: &mut Held<'_>,
 ) -> Result<Printed, TurnError> {
     run.send(
         outgoing,
@@ -1291,12 +1290,16 @@ fn print_turn<P: FnOnce(), E: Effects>(
 }
 
 /// What a notification Turn runs with: the configured Model, the Actions and the Session.
-type Running<'a, P, E> = (&'a mut Configured<P, E>, &'a mut Actions<E>, &'a mut Opened);
+type Running<'a, 'b, P, E> = (
+    &'a mut Configured<P, E>,
+    &'a mut Actions<E>,
+    &'a mut Held<'b>,
+);
 
 /// Runs a notification Turn with what it runs with, its checked request, the end that started it
 /// and the last Turn's outcome, and gives its own.
 type NotificationTurn<'a, P, E, T> =
-    dyn FnMut(Running<'_, P, E>, Outgoing, &Notification, T) -> T + 'a;
+    dyn FnMut(Running<'_, '_, P, E>, Outgoing, &Notification, T) -> T + 'a;
 
 fn background_ceiling(value: Option<&str>) -> Duration {
     Duration::from_millis(value.and_then(|v| v.trim().parse().ok()).unwrap_or(600_000))
@@ -1347,7 +1350,7 @@ fn listed(description: &str) -> String {
 /// stream-json input, only while a background sub-agent's end is still to be told
 /// ([`Actions::awaits_agent_turn`]).
 fn notification_turns<P: FnOnce(), E: Effects, T>(
-    (run, actions, session): Running<'_, P, E>,
+    (run, actions, session): Running<'_, '_, P, E>,
     output: OutputFormat,
     mut outcome: T,
     completed: impl Fn(&T) -> bool,
@@ -1576,7 +1579,7 @@ fn failure_usage() -> String {
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects>(
     prompts: Vec<String>,
-    session: &mut Opened,
+    session: &mut Held<'_>,
     mut run: Configured<P, E>,
     actions: &mut Actions<E>,
     context: &Context,
@@ -1701,11 +1704,29 @@ fn writable_recipient<P, E: Effects>(run: &Configured<P, E>) -> Option<String> {
     })
 }
 
+/// The Session's journal as print mode holds it while it runs: its ID, what it reopened, and its
+/// Recorder, locked for the whole run.
+struct Held<'a> {
+    id: String,
+    reopened: &'a Reopened,
+    recorder: MutexGuard<'a, Recorder>,
+}
+
+impl<'a> Held<'a> {
+    fn of(journal: &'a Journal) -> Self {
+        Held {
+            id: journal.id.clone(),
+            reopened: &journal.reopened,
+            recorder: (journal.recorder.lock()).unwrap_or_else(PoisonError::into_inner),
+        }
+    }
+}
+
 /// Records a submitted prompt, after the files its mentions `attached` and with the Model its
 /// checked request `outgoing` goes to, before that request; a Session that cannot record it fails
 /// the run before anything is sent.
 fn record_prompt(
-    session: &mut Opened,
+    session: &mut Held<'_>,
     attached: &[Attachment],
     prompt: &str,
     outgoing: &Outgoing,

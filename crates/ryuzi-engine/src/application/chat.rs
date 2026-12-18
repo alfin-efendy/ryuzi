@@ -698,6 +698,18 @@ impl Outgoing {
         }
     }
 
+    /// The Model that answered the Turn's last request: a Combo's target that answered last, or
+    /// else the Model the request names, which a fallback changes.
+    pub fn answered_by(&self) -> ModelRef {
+        match self.responder() {
+            Some((provider, _, model)) => ModelRef {
+                provider: provider.id().to_owned(),
+                id: model.to_owned(),
+            },
+            None => self.model(),
+        }
+    }
+
     /// The messages the request carries: the history and the prompt.
     pub fn messages(&self) -> &[Message] {
         &self.request.messages

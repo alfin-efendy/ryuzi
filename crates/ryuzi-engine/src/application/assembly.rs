@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::chat::{Chat, Credential, CredentialStore, Provider};
 use super::client::ClientCapabilities;
+use super::driver::SharedRecorder;
 use super::hooks::PromptHooks;
 use super::session::{Opened, Opener, Reopen};
 use super::tools::bash::Timeouts;
@@ -25,7 +26,7 @@ use super::tools::{web_search, Actions, Attachments, Effects, ExpandSkill, FindS
 use crate::domain::agent::{self, Agent};
 use crate::domain::command::Catalog;
 use crate::domain::context::{Context, Instruction, SystemOptions};
-use crate::domain::journal::{Record, SavedMode};
+use crate::domain::journal::{Record, Reopened, SavedMode};
 use crate::domain::permission::{Launch, Source, SourceSettings};
 use crate::domain::plugin::{Inventory, Plugin};
 use crate::domain::session::Entrypoint;
@@ -266,6 +267,9 @@ pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 
     pub count_saved_results: bool,
     /// Whether a prompt's record carries the permission mode.
     pub record_prompt_mode: bool,
+    /// Whether a failed sub-agent request other than an interrupt fails the sub-agent's call
+    /// and the Turn goes on, rather than ending the Turn with its error (D55).
+    pub fail_sub_agent_calls: bool,
 }
 
 /// What a Session assembly withheld, for the client to word.
@@ -298,7 +302,8 @@ pub struct Failure {
 /// An opened Session: its Actions behind one lock, with the Policy, the Places, the tool
 /// servers, the agents and the instruction context set on them, the context and the instruction
 /// files it holds, the hooks it runs, its Chat with the launch's Model selection when the
-/// assembly made it, and its journal behind a lock of its own once one is given or bound.
+/// assembly made it, and its journal, whose Recorder is behind a lock of its own, once one is
+/// given or bound.
 pub struct Session<E: Effects> {
     pub actions: Arc<Mutex<Actions<E>>>,
     pub context: Context,
@@ -311,11 +316,13 @@ pub struct Session<E: Effects> {
     pub selection: Option<Selection>,
     /// How its tool servers start, for a background start ([`ServerStart::begin`]).
     pub tool_servers: ServerStart,
-    pub journal: Option<Arc<Mutex<Opened>>>,
+    pub journal: Option<Arc<Journal>>,
     /// Whether the Turn driver counts the tokens of saved tool-server results.
     pub count_saved_results: bool,
     /// Whether the Turn driver records the permission mode with each prompt.
     pub record_prompt_mode: bool,
+    /// Whether the Turn driver fails a sub-agent's call for its failed request (D55).
+    pub fail_sub_agent_calls: bool,
 }
 
 impl<E: Effects> Session<E> {
@@ -329,31 +336,50 @@ impl<E: Effects> Session<E> {
         persist: bool,
         recipient: Option<&str>,
         folders: &dyn Folders,
-    ) -> Option<Arc<Mutex<Opened>>> {
+    ) -> Option<Arc<Journal>> {
         if let Some(journal) = journal {
-            self.journal = Some(Arc::new(Mutex::new(journal)));
+            self.journal = Some(Arc::new(Journal::from(journal)));
         }
-        let shared = self.journal.clone()?;
-        let mut journal = shared.lock().unwrap_or_else(PoisonError::into_inner);
-        journal.recorder.protect(self.chat.credential_mask());
+        let journal = self.journal.clone()?;
+        let mut recorder = (journal.recorder.lock()).unwrap_or_else(PoisonError::into_inner);
+        recorder.protect(self.chat.credential_mask());
         if persist {
-            journal.recorder.bind_recipient(recipient);
+            recorder.bind_recipient(recipient);
         }
         let mut actions = self.actions.lock().unwrap_or_else(PoisonError::into_inner);
-        actions.keep_tool_results_in(journal.recorder.tool_results());
+        actions.keep_tool_results_in(recorder.tool_results());
         let root = actions.places().root().map(Path::to_path_buf);
         if let Some(results) = root.and_then(|root| folders.tool_results(&root, &journal.id)) {
             actions.set_session(&journal.id, results);
         }
         drop(actions);
-        drop(journal);
-        Some(shared)
+        drop(recorder);
+        Some(journal)
     }
 
     /// Replaces the Session's Chat with one over `access`, for a recorded route that is no
     /// longer available. No tool server starts again.
     pub fn replace_chat(&mut self, access: ProviderAccess) {
         self.chat = access.chat();
+    }
+}
+
+/// A Session's journal as the assembly holds it once a client opened it: its ID, what it
+/// reopened, and its Recorder, which the client and the Turn driver share, each taking the lock
+/// for one record at a time.
+pub struct Journal {
+    pub id: String,
+    pub reopened: Reopened,
+    pub recorder: SharedRecorder,
+}
+
+impl From<Opened> for Journal {
+    fn from(opened: Opened) -> Self {
+        Journal {
+            id: opened.id,
+            reopened: opened.reopened,
+            recorder: Arc::new(Mutex::new(opened.recorder)),
+        }
     }
 }
 
@@ -392,6 +418,7 @@ pub fn open<E: Effects, A: Access>(
         journal,
         count_saved_results,
         record_prompt_mode,
+        fail_sub_agent_calls,
     } = inputs;
     let mut notices = Vec::new();
     let ignored_local = sources
@@ -511,9 +538,10 @@ pub fn open<E: Effects, A: Access>(
         chat,
         selection,
         tool_servers,
-        journal: journal.map(|journal| Arc::new(Mutex::new(journal))),
+        journal: journal.map(|journal| Arc::new(Journal::from(journal))),
         count_saved_results,
         record_prompt_mode,
+        fail_sub_agent_calls,
     };
     Ok((session, notices))
 }

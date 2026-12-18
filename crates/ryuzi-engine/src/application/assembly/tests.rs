@@ -186,6 +186,7 @@ fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
         journal: None,
         count_saved_results: true,
         record_prompt_mode: false,
+        fail_sub_agent_calls: true,
     }
 }
 
@@ -690,9 +691,9 @@ fn binding_the_recorder_masks_the_chats_credentials_and_binds_the_recipient() {
         };
         let prompt = format!("My key is {SECRET}.");
         journal
+            .recorder
             .lock()
             .unwrap()
-            .recorder
             .prompt(&prompt, &model)
             .unwrap();
         let log = log.lock().unwrap();
@@ -805,6 +806,7 @@ fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
         journal: None,
         count_saved_results: false,
         record_prompt_mode: true,
+        fail_sub_agent_calls: false,
     }
 }
 

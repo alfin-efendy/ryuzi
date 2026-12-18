@@ -807,6 +807,7 @@ fn start(
         options: driver::Options::default(),
         outgoing,
         prompt: prompt.as_ref().map(Draft::request),
+        prompt_hooks_ran: false,
         recorded,
         mode,
         attached,
@@ -847,16 +848,18 @@ fn start(
 pub(super) const SHELL: driver::Inputs = driver::Inputs {
     count_saved_results: false,
     record_prompt_mode: true,
+    fail_sub_agent_calls: false,
 };
 
 /// What the Turn driver reaches of the shell's adapters: the automatic compaction settings of
 /// the Workspace, the cap on Stop hook blocks, and the debug log, which writes each Turn's start
-/// and end once /debug turned it on.
+/// and end once /debug turned it on, and no line for each request.
 pub(super) const TURNS: driver::Environment = driver::Environment {
     auto_compact: crate::adapters::output::settings::auto_compact,
     stop_block_cap: super::super::super::stop_block_cap,
     turn_start: debug::turn_start,
     turn_end: debug::turn_end,
+    request: |_| {},
 };
 
 #[cfg(test)]

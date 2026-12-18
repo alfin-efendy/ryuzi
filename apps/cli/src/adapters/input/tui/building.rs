@@ -25,6 +25,7 @@ use crate::adapters::output::{
 use crate::application::assembly::{self, Grants, PermissionSettings, Refusal, Selection};
 use crate::application::chat::{Chat, Provider};
 use crate::application::client::ClientCapabilities;
+use crate::application::driver;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
 use crate::application::tools::web_search::Service;
@@ -582,6 +583,7 @@ pub(super) fn session<P: Profile>(
         journal: None,
         count_saved_results: false,
         record_prompt_mode: true,
+        fail_sub_agent_calls: false,
     };
     let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(environment, false));
     let mut tool_servers = assembly_files::Servers::new(Vec::new(), &loaded);
@@ -607,10 +609,13 @@ pub(super) fn session<P: Profile>(
     let selected = assembled.selection.expect("the shell's access selects");
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
-    let (count_saved_results, record_prompt_mode) =
-        (assembled.count_saved_results, assembled.record_prompt_mode);
+    let inputs = driver::Inputs {
+        count_saved_results: assembled.count_saved_results,
+        record_prompt_mode: assembled.record_prompt_mode,
+        fail_sub_agent_calls: assembled.fail_sub_agent_calls,
+    };
     let mut conversation = conversation(chat, selected, pin, save)
-        .with_session_inputs(count_saved_results, record_prompt_mode)
+        .with_session_inputs(inputs)
         .with_effort(launch.models.effort)
         .with_actions(assembled.actions, rule_saver(&workspace))
         .with_attach(Box::new(move |prompt| {

@@ -25,12 +25,13 @@ use super::pricing::{self, Spending, Usd};
 use super::retry::Interrupt;
 use super::session::{MessageDetail, Recorder, ToolRecord};
 use super::tools::{
-    self, plan, question, Actions, Answer, Cancel, Effects, Question, Report, RunningShell, Step,
-    TurnRequest, WaitingPrompt,
+    self, plan, question, Actions, Answer, Background, Cancel, Effects, Notification, Question,
+    Report, RunningShell, Step, TurnRequest, WaitingPrompt,
 };
 use crate::domain::action::{Content, Outcome, ToolUse};
 use crate::domain::context::Attachment;
 use crate::domain::journal::{self, Record};
+use crate::domain::model::ModelRef;
 use crate::domain::permission::Mode;
 use crate::domain::session::{ContextAnchor, Message};
 use crate::domain::turn::{self, Event as Part, Reply, TurnError, Usage};
@@ -79,8 +80,17 @@ pub enum Event {
     Notice(String),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(String, Vec<String>),
-    /// A TaskStop call ended a background command; the background commands still running.
-    Stopped(Vec<RunningShell>),
+    /// A TaskStop call ended this background command; with the background commands still
+    /// running.
+    Stopped(Background),
+    /// Under print mode's entrypoint: a Bash or Monitor call of the main conversation started
+    /// this background command, or its Agent call launched this sub-agent in the background.
+    /// The call's own Answered follows.
+    Began(Background),
+    /// Under print mode's entrypoint: the Turn took up this end of a background command, a
+    /// monitor's stop or a background sub-agent's end, while a request streamed, after a call or
+    /// before the Stop hooks.
+    Ended(Notification),
     /// The Turn takes the prompts waiting in the client's queue, through the handoff.
     TakePrompts(Handoff),
     /// The prompt was blocked or could not be recorded, and nothing was sent.
@@ -99,12 +109,15 @@ pub enum Event {
     Hook(HookProgress),
     /// The Turn ended: with the Session's Actions, the Turn and the messages it added; the
     /// Turn's `Outgoing` when it launched sub-agents to run after it; whether the request
-    /// itself failed; what it spent besides its reply's usage, and how it ended.
+    /// itself failed; what it spent besides its reply's usage, and how it ended; and the Model
+    /// that answered its last request, which a Combo or a fallback makes another than the one
+    /// the Turn was submitted to.
     End {
         launch: Option<Arc<Outgoing>>,
         result: Result<Option<tools::Turn>, TurnError>,
         request_failed: bool,
         spent: Box<Spent>,
+        model: ModelRef,
     },
 }
 
@@ -112,21 +125,28 @@ pub enum Event {
 /// Session's running total counts against, a turn limit, the most requests of the conversation
 /// the Turn sends, and a fallback Model, which the Turn's first request goes to once when the
 /// Model is overloaded before any content (ADR 0034). A Turn without them runs without limits,
-/// as the shell's do.
+/// as the shell's do. `destination` is what the debug request hook names as each request's
+/// destination ([`Environment::request`]); without it, the Model the Turn's request names as
+/// the Turn starts.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub budget: Option<Usd>,
     pub max_turns: Option<usize>,
     pub fallback: Option<String>,
+    pub destination: Option<ModelRef>,
 }
 
 /// What the driver follows of the Session's launch inputs: whether the tokens of saved
 /// tool-server results are counted, and whether a prompt's record carries the permission mode
 /// (D9). Print mode counts and records no mode; the shell records the mode and counts nothing.
+/// `fail_sub_agent_calls` says how a failed sub-agent request other than an interrupt ends: as
+/// the failure of the sub-agent's call, and the Turn goes on, as in print mode, or as the
+/// Turn's error, as in the shell (D55).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Inputs {
     pub count_saved_results: bool,
     pub record_prompt_mode: bool,
+    pub fail_sub_agent_calls: bool,
 }
 
 /// What a Session's Turns share besides their Actions: the pricing and the running total, and
@@ -476,6 +496,9 @@ struct Told {
     due: Vec<String>,
     /// The first accepted prompt carries the SessionStart output.
     context: Option<Message>,
+    /// The context of the UserPromptSubmit hooks the client ran for its next prompt
+    /// ([`SessionHooks::prompt_submit`]), which that prompt's Turn records after it.
+    submitted: Option<Vec<Message>>,
 }
 
 /// What a Session's SessionStart hooks gave: their notices, in order, and the block of a hook
@@ -483,6 +506,14 @@ struct Told {
 pub struct SessionStarted {
     pub notices: Vec<String>,
     pub blocked: Option<hooks::Blocked>,
+}
+
+/// What a prompt's UserPromptSubmit hooks gave on the client's thread: their notices, in order,
+/// and the context the prompt carries, the SessionStart output first when the Session still
+/// owes it, or the block of a hook that blocked.
+pub struct PromptSubmitted {
+    pub notices: Vec<String>,
+    pub outcome: Result<Vec<Message>, hooks::Blocked>,
 }
 
 impl SessionHooks {
@@ -561,6 +592,40 @@ impl SessionHooks {
             };
         self.told.lock().unwrap_or_else(|p| p.into_inner()).context = context;
         SessionStarted { notices, blocked }
+    }
+
+    /// Runs the UserPromptSubmit hooks of `prompt` in `mode` on the caller's thread, before the
+    /// client submits the prompt's Turn, as print mode runs them (D54): every hook gets
+    /// `prompt_id` and the Session's `transcript`, until `interrupt` stops them, and `progress`
+    /// gets what each reports as it runs. The context the prompt carries comes back, and the
+    /// Session keeps it for the Turn submitted with [`Turn::prompt_hooks_ran`], which records it
+    /// after the prompt.
+    pub fn prompt_submit(
+        &self,
+        transcript: PathBuf,
+        prompt_id: &str,
+        (prompt, mode): (&str, Mode),
+        interrupt: &Interrupt,
+        progress: &mut dyn FnMut(HookProgress),
+    ) -> PromptSubmitted {
+        let turn = self.turn(transcript, prompt_id.to_owned(), None);
+        let hook = Hook::UserPromptSubmit {
+            prompt_id,
+            mode,
+            prompt,
+        };
+        let mut notices = Vec::new();
+        let outcome = turn
+            .run_with(hook, interrupt, &mut |text| notices.push(text), progress)
+            .map(|response| {
+                let mut told = self.told.lock().unwrap_or_else(|p| p.into_inner());
+                let context: Vec<Message> = (told.context.take().into_iter())
+                    .chain(hooks::context_message(response, hook))
+                    .collect();
+                told.submitted = Some(context.clone());
+                context
+            });
+        PromptSubmitted { notices, outcome }
     }
 }
 
@@ -653,11 +718,34 @@ impl TurnHooks {
         self.run(hook, interrupt, notice).ok()?.verdict
     }
 
+    /// The context of the prompt hooks the client ran ([`SessionHooks::prompt_submit`]), once.
+    fn submitted_context(&self) -> Vec<Message> {
+        let mut told = self.told.lock().unwrap_or_else(|p| p.into_inner());
+        told.submitted.take().unwrap_or_default()
+    }
+
+    /// Runs `hook`, and sends what it reports to the Turn's client once the driver runs it.
     fn run(
         &self,
         hook: Hook<'_>,
         interrupt: &Interrupt,
         notice: &mut dyn FnMut(String),
+    ) -> Result<hooks::Responses, hooks::Blocked> {
+        self.run_with(hook, interrupt, notice, &mut |progress| {
+            if let Some(events) = &self.events {
+                let _ = events.send(Event::Hook(progress));
+            }
+        })
+    }
+
+    /// Runs `hook` until `interrupt` stops it: `progress` gets what it reports as it runs, and
+    /// `notice` what keeps a configured hook from running.
+    fn run_with(
+        &self,
+        hook: Hook<'_>,
+        interrupt: &Interrupt,
+        notice: &mut dyn FnMut(String),
+        progress: &mut dyn FnMut(HookProgress),
     ) -> Result<hooks::Responses, hooks::Blocked> {
         let input = Input {
             session_id: &self.session,
@@ -673,11 +761,9 @@ impl TurnHooks {
         };
         let due = std::mem::take(&mut told().due);
         due.into_iter().for_each(&mut *notice);
-        let mut report = |progress: Progress<'_>| {
-            if let Some(events) = &self.events {
-                let _ = events.send(Event::Hook(HookProgress::of(hook, &progress)));
-            }
-            if let Some(text) = progress.not_run() {
+        let mut report = |reported: Progress<'_>| {
+            progress(HookProgress::of(hook, &reported));
+            if let Some(text) = reported.not_run() {
                 told().known.push(text.clone());
                 notice(text);
             }
@@ -692,13 +778,15 @@ impl TurnHooks {
 
 /// What the driver reaches outside the engine: a Workspace's automatic compaction settings, the
 /// cap on consecutive Stop hook blocks, and the client's debug log, which numbers each Turn as
-/// it starts and writes its end.
+/// it starts and writes its end, and which `request` tells of each request of the conversation
+/// before it goes, with its destination ([`Options::destination`]).
 #[derive(Clone, Copy)]
 pub struct Environment {
     pub auto_compact: fn(Option<&Path>) -> AutoCompact,
     pub stop_block_cap: fn() -> i64,
     pub turn_start: fn() -> usize,
     pub turn_end: fn(usize),
+    pub request: fn(&ModelRef),
 }
 
 /// One Turn as the client submits it: the `Outgoing` pinned at submit, the prompt the
@@ -706,10 +794,14 @@ pub struct Environment {
 /// UserPromptSubmit or Stop hooks), the prompt as the journal records it with the Session's
 /// mode and the files its mentions attached, the Session's locked Actions with the Turn's
 /// hooks, or none, the Session's journal, the Turn's worker log and its limits.
+/// `prompt_hooks_ran` says that the client ran the prompt's UserPromptSubmit hooks itself
+/// ([`SessionHooks::prompt_submit`]) and put their context into the Turn's request: the Turn
+/// runs them no more and records that context after the prompt (D54).
 pub struct Turn<E: Effects> {
     pub options: Options,
     pub outgoing: Outgoing,
     pub prompt: Option<String>,
+    pub prompt_hooks_ran: bool,
     pub recorded: Message,
     pub mode: Mode,
     pub attached: Vec<Attachment>,
@@ -765,6 +857,7 @@ pub fn run<E: Effects>(
     let Turn {
         options,
         mut outgoing,
+        prompt_hooks_ran,
         recorded,
         mode,
         attached,
@@ -774,6 +867,8 @@ pub fn run<E: Effects>(
         ..
     } = turn;
     let send = events;
+    // What the debug log names as the destination of each request of the conversation.
+    let destination = (options.destination.clone()).unwrap_or_else(|| outgoing.model());
     if let Some((_, Some(hooks))) = &mut actions {
         hooks.events = Some(send.clone());
     }
@@ -783,9 +878,11 @@ pub fn run<E: Effects>(
     let mut prepare = || -> Result<_, PromptFailure> {
         let mut notes = Vec::new();
         if let (Some((_, Some(hooks))), Some(prompt)) = (&actions, &submitted) {
-            notes = hooks
-                .submit(prompt, mode, &ended, &mut notice)
-                .map_err(PromptFailure::Blocked)?;
+            notes = match prompt_hooks_ran {
+                true => hooks.submitted_context(),
+                false => (hooks.submit(prompt, mode, &ended, &mut notice))
+                    .map_err(PromptFailure::Blocked)?,
+            };
         }
         if let Some(journal) = &journal {
             let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
@@ -809,14 +906,20 @@ pub fn run<E: Effects>(
         }
     };
     if !notes.is_empty() {
-        let request = &mut outgoing.request;
-        request.messages.extend(notes.iter().cloned());
-        if let Some(environment) = &mut Arc::make_mut(&mut request.context).environment {
-            hooks::in_environment(&mut request.messages, environment);
+        if !prompt_hooks_ran {
+            let request = &mut outgoing.request;
+            request.messages.extend(notes.iter().cloned());
+            if let Some(environment) = &mut Arc::make_mut(&mut request.context).environment {
+                hooks::in_environment(&mut request.messages, environment);
+            }
         }
         let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
         log.records
             .extend(notes.iter().cloned().map(Record::Message));
+    }
+    // The client put the context of the prompt hooks it ran into its request and its history.
+    if prompt_hooks_ran {
+        notes.clear();
     }
     let _ = ready.send(Ok(()));
     if ended.is_set() {
@@ -873,25 +976,32 @@ pub fn run<E: Effects>(
     let mut spent = Spent::default();
     // The Turn's start and end go to the client's debug log.
     let turn = (environment.turn_start)();
+    let answered: ModelRef;
     let outcome = match actions {
-        None => outgoing
-            .run(&mut delta, &ended)
-            .inspect_err(&mut sent_error)
-            .and_then(|reply| {
-                let _ = spend(spending).charge(outgoing.answering(), &reply.model, &reply.usage);
-                if !reply.content.is_empty() {
-                    record(
-                        &Message::AssistantBlocks(reply.content.clone()),
-                        Some(tools::RecordDetail::Message(MessageDetail::Reply(
-                            reply.usage.context(),
-                        ))),
-                    )
-                    .map_err(|why| {
-                        TurnError::Failed(format!("the Session could not be recorded: {why}"))
-                    })?;
-                }
-                Ok(None)
-            }),
+        None => {
+            (environment.request)(&destination);
+            let outcome = outgoing
+                .run(&mut delta, &ended)
+                .inspect_err(&mut sent_error)
+                .and_then(|reply| {
+                    let _ =
+                        spend(spending).charge(outgoing.answering(), &reply.model, &reply.usage);
+                    if !reply.content.is_empty() {
+                        record(
+                            &Message::AssistantBlocks(reply.content.clone()),
+                            Some(tools::RecordDetail::Message(MessageDetail::Reply(
+                                reply.usage.context(),
+                            ))),
+                        )
+                        .map_err(|why| {
+                            TurnError::Failed(format!("the Session could not be recorded: {why}"))
+                        })?;
+                    }
+                    Ok(None)
+                });
+            answered = outgoing.answered_by();
+            outcome
+        }
         Some((actions, hooks)) => {
             let mut actions = actions
                 .lock()
@@ -934,7 +1044,7 @@ pub fn run<E: Effects>(
                         TurnRequest::Conversation(
                             wire,
                             denials,
-                            _,
+                            ends,
                             counts,
                             added,
                             save_compaction,
@@ -1022,12 +1132,18 @@ pub fn run<E: Effects>(
                             // Adapters announce an empty reply's follow-up before they expose
                             // the first request's usage: a metered Turn stops there.
                             let mut unmetered = false;
+                            (environment.request)(&destination);
                             let reply = dispatch(
                                 &mut outgoing,
                                 compacted_wire.as_deref().unwrap_or(wire),
                                 fallback.take(),
                                 &mut delta,
                                 &mut |part| {
+                                    // The ends of background commands that came while the
+                                    // request was out are taken up before what it reports.
+                                    for ended in ends() {
+                                        let _ = send.send(Event::Ended(ended));
+                                    }
                                     if metered && matches!(part, Part::FollowUp(_)) {
                                         unmetered = true;
                                         ended.set();
@@ -1116,6 +1232,14 @@ pub fn run<E: Effects>(
                                     } = &error
                                     {
                                         *used = std::mem::take(used) + usage.as_ref().clone();
+                                    }
+                                    // As the Session says, the sub-agent's call fails, and the
+                                    // Turn goes on (D55).
+                                    if inputs.fail_sub_agent_calls
+                                        && !matches!(error, TurnError::Interrupted)
+                                    {
+                                        let reason = turn::failure::reason(&error).into_owned();
+                                        return Err(TurnError::Failed(reason));
                                     }
                                     return Err(error);
                                 }
@@ -1219,9 +1343,11 @@ pub fn run<E: Effects>(
                             failed: result.outcome == Outcome::Ran(Some(true)),
                         },
                         Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
-                        Step::Stopped(stopped) => Event::Stopped(stopped.running.clone()),
-                        // The shell takes up no end within a Turn and tells no start.
-                        Step::Began(_) | Step::Ended(_) => return,
+                        Step::Stopped(stopped) => Event::Stopped(stopped.clone()),
+                        // Only under print mode's entrypoint: the shell takes up no end within a
+                        // Turn and tells no start.
+                        Step::Began(began) => Event::Began(began.clone()),
+                        Step::Ended(ended) => Event::Ended(ended.clone()),
                         Step::TakePrompts(prompts) => {
                             let (reply, waiting) = mpsc::channel();
                             if steps.send(Event::TakePrompts(reply)).is_ok() {
@@ -1303,6 +1429,7 @@ pub fn run<E: Effects>(
                 }
                 Some(turn)
             });
+            answered = outgoing.answered_by();
             if turn
                 .as_ref()
                 .is_ok_and(|t| t.as_ref().is_some_and(|t| !t.stopped))
@@ -1323,6 +1450,7 @@ pub fn run<E: Effects>(
         result: outcome,
         request_failed,
         spent: Box::new(spent),
+        model: answered,
     });
 }
 
@@ -1462,7 +1590,12 @@ fn tool_rounds<E: Effects>(
         }
         let blocks = match hooks {
             Some(hooks) if submitted && !turn.stopped && !cancel.stopped() => {
+                // No request is out: an end that came since the last one is taken up here, so
+                // that the hooks are told only of what still runs.
                 actions.take_up_ends();
+                for ended in actions.ended_now() {
+                    let _ = events.send(Event::Ended(ended));
+                }
                 hooks.stop(
                     actions.mode(),
                     blocked.active(),
@@ -1745,6 +1878,21 @@ impl<E: Effects + Send + 'static> Handle<E> {
         let total = spending.total;
         *spending = Spending::new(prices, None);
         spending.total = total;
+    }
+
+    /// Charges a request the client sent itself, such as print mode's automatic compaction
+    /// before its prompt, to the Session's running total: `usage` of `model` on `provider`,
+    /// under `budget`. Gives the budget when the total has reached it, as a Turn's charge does.
+    pub fn charge(
+        &self,
+        provider: &str,
+        model: &str,
+        usage: &Usage,
+        budget: Option<Usd>,
+    ) -> Result<Option<Usd>, TurnError> {
+        let mut spending = spend(&self.owner.session.spending);
+        spending.limit = budget;
+        spending.charge(provider, model, usage)
     }
 
     /// The Session's running total: every priced reply of its Turns so far.

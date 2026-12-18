@@ -5,13 +5,17 @@ use std::thread;
 use super::*;
 use crate::adapters::output::credentials::Memory;
 use crate::adapters::output::recording::Recording;
+use crate::application::assembly::Journal;
 use crate::application::chat::{Chat, Credential, Provider};
 use crate::application::client::ClientCapabilities;
 use crate::application::hooks::{Blocked, Context, Responses};
+use crate::application::session::Opened;
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use crate::application::tools::{web_fetch, ShellCommand, ShellRun};
+use crate::domain::journal::Reopened;
 use crate::domain::permission::Places;
 use crate::domain::permission::Policy;
+use crate::domain::permission::{Launch, Rule};
 use crate::domain::session::Entrypoint;
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -156,6 +160,7 @@ fn environment() -> Environment {
         stop_block_cap: || hooks::STOP_BLOCK_CAP,
         turn_start: || 1,
         turn_end: |_| {},
+        request: |_| {},
     }
 }
 
@@ -227,6 +232,7 @@ fn turn(
         options: Options::default(),
         outgoing,
         prompt: Some(prompt.into()),
+        prompt_hooks_ran: false,
         recorded: Message::User(prompt.into()),
         mode: Mode::Default,
         attached: Vec::new(),
@@ -247,6 +253,7 @@ fn start(turn: Turn<Ran>) -> (Receiver<Event>, Receiver<Result<(), PromptFailure
         let session = SessionState::following(Inputs {
             count_saved_results: false,
             record_prompt_mode: true,
+            fail_sub_agent_calls: false,
         });
         run(
             turn,
@@ -296,6 +303,8 @@ fn name(event: &Event) -> String {
         Event::Notice(text) => format!("Notice({text})"),
         Event::Loaded(..) => "Loaded".into(),
         Event::Stopped(_) => "Stopped".into(),
+        Event::Began(began) => format!("Began({})", began.task.id),
+        Event::Ended(ended) => format!("Ended({})", ended.ended.task.id),
         Event::TakePrompts(_) => "TakePrompts".into(),
         Event::Unrecorded(_) => "Unrecorded".into(),
         Event::Part(_) => "Part".into(),
@@ -666,6 +675,7 @@ fn an_interrupt_before_the_prompt_is_recorded_is_still_stopping_until_it_is() {
         log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
         outgoing,
         prompt: Some("hello".into()),
+        prompt_hooks_ran: false,
         recorded: Message::User("hello".into()),
         mode: Mode::Default,
         attached: Vec::new(),
@@ -1611,6 +1621,7 @@ fn saved_tool_server_results_are_counted_only_when_the_session_counts_them() {
     let counting = Inputs {
         count_saved_results: true,
         record_prompt_mode: false,
+        fail_sub_agent_calls: false,
     };
     count_saved(
         counting,
@@ -1651,6 +1662,7 @@ fn recorded_in(chat: &mut Chat, prompt: &str, prompts: &Prompts) -> Turn<Ran> {
         log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
         outgoing,
         prompt: Some(prompt.into()),
+        prompt_hooks_ran: false,
         recorded: Message::User(prompt.into()),
         mode: Mode::Default,
         attached: Vec::new(),
@@ -1673,6 +1685,7 @@ fn the_prompt_record_carries_the_mode_only_when_the_session_records_it() {
         handle.follow(Inputs {
             count_saved_results: false,
             record_prompt_mode,
+            fail_sub_agent_calls: false,
         });
         let submitted = handle.submit(recorded_in(&mut chat, "hello", &prompts));
         until_end(&submitted.events, &mut |_| None).1.unwrap();
@@ -1691,6 +1704,7 @@ fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
     let shell = Inputs {
         count_saved_results: false,
         record_prompt_mode: true,
+        fail_sub_agent_calls: false,
     };
     let mut handle = Handle::new(environment());
     let submitted = handle.submit(recorded_in(&mut chat, "before", &prompts));
@@ -1709,4 +1723,778 @@ fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
         &Interrupt::default(),
     );
     assert!(provider.counted().is_empty());
+}
+
+/// Effects that start every background command as task `b1`, which ends with exit code 0 once
+/// the test sets `ended`, and that stop it on a TaskStop; otherwise they act as [`Ran`].
+#[derive(Clone, Default)]
+struct Tasks {
+    ran: Ran,
+    ended: Arc<AtomicBool>,
+}
+
+impl Effects for Tasks {
+    fn has_shell(&self) -> bool {
+        true
+    }
+    fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
+        self.ran.bash(command, cancel)
+    }
+    fn start_task(&mut self, _: &ShellCommand<'_>, _: &str) -> Result<tools::Task, String> {
+        Ok(tools::Task {
+            id: "b1".into(),
+            file: PathBuf::from(r"D:\p\tasks\b1.output"),
+        })
+    }
+    fn ended_task(&mut self, _: Option<Duration>) -> Option<(String, i32)> {
+        (self.ended.swap(false, Ordering::SeqCst)).then(|| ("b1".to_owned(), 0))
+    }
+    fn stop_task(&mut self, id: &str) -> bool {
+        id == "b1"
+    }
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        self.ran.read(path)
+    }
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
+        self.ran.open_read(path)
+    }
+    fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        self.ran.write(path, content)
+    }
+    fn exists(&self, path: &Path) -> bool {
+        self.ran.exists(path)
+    }
+    fn is_dir(&self, path: &Path) -> bool {
+        self.ran.is_dir(path)
+    }
+    fn resolved(&self, path: &Path) -> Option<PathBuf> {
+        self.ran.resolved(path)
+    }
+    fn bash_path(&self, path: &Path, directory: bool) -> Option<PathBuf> {
+        self.ran.bash_path(path, directory)
+    }
+    fn find_files(&mut self, query: &FileQuery) -> Result<SearchResult<Found>, String> {
+        self.ran.find_files(query)
+    }
+    fn search(&mut self, query: &LineQuery) -> Result<SearchResult<FileHits>, String> {
+        self.ran.search(query)
+    }
+}
+
+/// A Provider that answers as `inner` and ends the background task of `ended` while its
+/// `at`-th request is out: `before` its stream reports anything, which then reports one part
+/// first, or after its reply is complete.
+struct EndsWhileOut {
+    inner: Arc<Recording>,
+    ended: Arc<AtomicBool>,
+    at: usize,
+    before: bool,
+}
+
+impl Provider for EndsWhileOut {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn connect(
+        &self,
+        credential: &Credential,
+    ) -> Result<crate::application::chat::Catalog, String> {
+        self.inner.connect(credential)
+    }
+
+    fn stream(
+        &self,
+        request: &crate::application::chat::Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let at = self.inner.requests().len() + 1 == self.at;
+        if at && self.before {
+            self.ended.store(true, Ordering::SeqCst);
+            event(Part::FollowUp("Continue."));
+        }
+        let reply = self
+            .inner
+            .stream(request, credential, delta, event, interrupt);
+        if at && !self.before {
+            self.ended.store(true, Ordering::SeqCst);
+        }
+        reply
+    }
+}
+
+/// A Bash call that starts `sleep 5` in the background as "Wait".
+fn background(id: &str) -> Content {
+    call(
+        id,
+        "Bash",
+        serde_json::json!({"command": "sleep 5", "description": "Wait", "run_in_background": true}),
+    )
+}
+
+/// Actions on `effects` that allow Bash, for print mode's entrypoint, or else the shell's.
+fn bash_actions<E: Effects>(effects: E, print: bool) -> SharedActions<E> {
+    let launch = Launch {
+        allow: vec![Rule::parse("Bash").unwrap()],
+        ..Launch::default()
+    };
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: Some(PathBuf::from(r"D:\p")),
+    };
+    let (capabilities, entrypoint) = match print {
+        true => (ClientCapabilities::none(), Entrypoint::Print),
+        false => (ClientCapabilities::all(), Entrypoint::Shell),
+    };
+    let mut actions = Actions::new(Policy::new(&launch, &[], true), places, effects)
+        .for_client(capabilities, entrypoint);
+    actions.enable_agents(&Default::default(), Vec::new(), None);
+    Arc::new(Mutex::new(actions))
+}
+
+/// A Turn of `prompt` on `chat` with `actions` and `journal`.
+fn turn_of<E: Effects>(
+    chat: &mut Chat,
+    prompt: &str,
+    actions: Option<(SharedActions<E>, Option<TurnHooks>)>,
+    journal: Option<SharedRecorder>,
+) -> Turn<E> {
+    let outgoing = chat.submit(prompt).unwrap();
+    Turn {
+        options: Options::default(),
+        log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
+        outgoing,
+        prompt: Some(prompt.into()),
+        prompt_hooks_ran: false,
+        recorded: Message::User(prompt.into()),
+        mode: Mode::Default,
+        attached: Vec::new(),
+        actions,
+        journal,
+    }
+}
+
+/// Under print mode's entrypoint the client is told of each background task a Turn starts, with
+/// its task, its call and its description, before the call's result; of each end the Turn takes
+/// up, with its notification: while a request streams, before what the request reports next,
+/// and before the Stop hooks; and of a TaskStop's stop, with its task. The shell is told of
+/// none of these starts and ends.
+#[test]
+fn print_mode_is_told_of_the_background_tasks_a_turn_starts_stops_and_takes_up() {
+    let cases = [
+        ("streaming", true),
+        ("before stop", true),
+        ("task stop", true),
+        ("streaming", false),
+    ];
+    for (case, print) in cases {
+        let tasks = Tasks::default();
+        let mut turns = vec![vec![background("bg")]];
+        if case == "task stop" {
+            let stop = call("halt", "TaskStop", serde_json::json!({"task_id": "b1"}));
+            turns.push(vec![stop]);
+        }
+        turns.push(vec![text("Waited.")]);
+        let inner = provider(turns);
+        let provider = Arc::new(EndsWhileOut {
+            inner,
+            ended: tasks.ended.clone(),
+            at: if case == "task stop" { 0 } else { 2 },
+            before: case == "streaming",
+        });
+        let mut chat = signed_in_to(provider);
+        let hooked = Seen {
+            stop_notice: true,
+            ..Seen::default()
+        };
+        let hooks = hooks(&hooked).turn(PathBuf::from("t.jsonl"), "prompt-1".into(), None);
+        let actions = Some((bash_actions(tasks, print), Some(hooks)));
+        let mut handle = Handle::new(environment());
+        let submitted = handle.submit(turn_of(&mut chat, "wait", actions, None));
+        let (mut seen, mut began, mut ended, mut stopped) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        loop {
+            let event = submitted.events.recv_timeout(WAIT).expect("an event");
+            seen.push(name(&event));
+            match event {
+                Event::Began(task) => began.push(task),
+                Event::Ended(notification) => ended.push(notification),
+                Event::Stopped(task) => stopped.push(task),
+                Event::Ask(_, _, reply) => reply.send(Answer::Yes).unwrap(),
+                Event::TakePrompts(reply) => reply.send(Ok(Vec::new())).unwrap(),
+                Event::End { result, .. } => {
+                    result.unwrap();
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if !print {
+            assert!(began.is_empty() && ended.is_empty(), "{seen:?}");
+            continue;
+        }
+        let position = |name: &str| {
+            (seen.iter().position(|seen| seen == name))
+                .unwrap_or_else(|| panic!("{name}: {seen:?}"))
+        };
+        assert!(position("Began(b1)") < position("Answered(bg)"), "{seen:?}");
+        let started = &began[0];
+        assert_eq!(started.call, "bg");
+        assert_eq!(started.shell.description, "Wait");
+        assert_eq!(started.running.len(), 1);
+        match case {
+            "streaming" => assert_eq!(seen[position("Ended(b1)") + 1], "Part", "{seen:?}"),
+            "before stop" => assert!(position("Ended(b1)") < position("Hook(Stop)"), "{seen:?}"),
+            _ => {
+                assert!(ended.is_empty(), "{seen:?}");
+                assert!(position("Stopped") < position("Answered(halt)"), "{seen:?}");
+                assert_eq!(
+                    (stopped[0].task.id.as_str(), stopped[0].call.as_str()),
+                    ("b1", "bg")
+                );
+                continue;
+            }
+        }
+        assert_eq!(ended.len(), 1, "{seen:?}");
+        let notification = &ended[0];
+        assert_eq!(notification.ended.call, "bg");
+        assert_eq!(
+            (notification.told, notification.code),
+            (tools::Told::Ended, 0)
+        );
+        assert!(
+            notification.summary.contains("Wait"),
+            "{}",
+            notification.summary
+        );
+    }
+}
+
+/// What the debug request hook [`told_dispatch`] and the Provider [`Dispatched`] saw, in order,
+/// for the one test that reads them.
+static DISPATCHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn told_dispatch(destination: &ModelRef) {
+    let told = format!("told {}/{}", destination.provider, destination.id);
+    DISPATCHED.lock().unwrap().push(told);
+}
+
+/// A Provider that answers as its Recording and keeps the Model of each request it is sent in
+/// [`DISPATCHED`].
+struct Dispatched(Arc<Recording>);
+
+impl Provider for Dispatched {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+
+    fn connect(
+        &self,
+        credential: &Credential,
+    ) -> Result<crate::application::chat::Catalog, String> {
+        self.0.connect(credential)
+    }
+
+    fn stream(
+        &self,
+        request: &crate::application::chat::Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let sent = format!("sent {}", request.model);
+        DISPATCHED.lock().unwrap().push(sent);
+        self.0.stream(request, credential, delta, event, interrupt)
+    }
+}
+
+/// The debug request hook is told the destination of each request of the conversation before it
+/// goes: the Model the Turn's request names, or the one the Turn's options name; a sub-agent's
+/// request is not told.
+#[test]
+fn the_debug_request_hook_is_told_each_conversation_requests_destination_before_it_goes() {
+    let inner = provider(vec![
+        vec![foreground_agent()],
+        vec![text("Checked.")],
+        vec![text("Done.")],
+        vec![text("Again.")],
+    ]);
+    let mut chat = signed_in_to(Arc::new(Dispatched(inner)));
+    let mut handle = Handle::new(Environment {
+        request: told_dispatch,
+        ..environment()
+    });
+    let actions = print_actions(&Ran::default());
+    let (seen, result, _, _) = limited(
+        &mut handle,
+        &mut chat,
+        "check",
+        actions.clone(),
+        Options::default(),
+    );
+    result.unwrap();
+    chat.fail();
+    let options = Options {
+        destination: Some(ModelRef {
+            provider: "anthropic".into(),
+            id: "backup".into(),
+        }),
+        ..Options::default()
+    };
+    limited(&mut handle, &mut chat, "again", actions, options)
+        .1
+        .unwrap();
+    assert_eq!(
+        *DISPATCHED.lock().unwrap(),
+        [
+            "told anthropic/main-model",
+            "sent main-model",
+            "sent main-model",
+            "told anthropic/main-model",
+            "sent main-model",
+            "told anthropic/backup",
+            "sent main-model",
+        ],
+        "{seen:?}"
+    );
+}
+
+/// The Model the end event of the Turn `submitted` names, once the Turn ended well.
+fn ended_on(submitted: &Submitted) -> ModelRef {
+    loop {
+        match submitted.events.recv_timeout(WAIT).expect("an event") {
+            Event::TakePrompts(reply) => reply.send(Ok(Vec::new())).unwrap(),
+            Event::End { result, model, .. } => {
+                result.unwrap();
+                return model;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The end event names the Model that answered: the one the Turn went to, its fallback Model
+/// after an overloaded first request, and the target that answered after a Combo moved on.
+#[test]
+fn the_end_names_the_model_that_answered_after_a_fallback_or_a_combo() {
+    let model = |provider: &str, id: &str| ModelRef {
+        provider: provider.into(),
+        id: id.into(),
+    };
+    let mut handle = Handle::new(environment());
+    let plain = provider(vec![vec![text("Hello.")]]);
+    let mut chat = signed_in(&plain);
+    let actions = || Some((print_actions(&Ran::default()), None));
+    let submitted = handle.submit(turn(&mut chat, "hello", actions(), &Kept::default()));
+    assert_eq!(ended_on(&submitted), model("anthropic", "main-model"));
+
+    let overloaded = Arc::new(Overloaded {
+        inner: provider(vec![vec![text("From the backup.")]]),
+        refused: Mutex::default(),
+    });
+    let mut chat = signed_in_to(overloaded);
+    let mut fallback = turn(&mut chat, "hello", actions(), &Kept::default());
+    fallback.options.fallback = Some("backup".into());
+    let submitted = handle.submit(fallback);
+    assert_eq!(ended_on(&submitted), model("anthropic", "backup"));
+
+    let refused = TurnError::Answered(Box::new(crate::domain::turn::Answer {
+        status: 403,
+        account_refused: true,
+        message: "Verify your account to continue.".into(),
+        ..Default::default()
+    }));
+    let (first, gate) =
+        Recording::new("openai", "OpenAI", &["one"], Some("one")).scripted(vec![], Some(refused));
+    drop(gate);
+    let second = Recording::new("anthropic", "Anthropic", &["two"], Some("two"))
+        .turns(vec![vec![text("From the second.")]])
+        .shared();
+    let providers: Vec<Arc<dyn Provider>> = vec![first.shared(), second.clone()];
+    let mut chat = Chat::new(providers, Box::new(Memory::default()));
+    let settings = serde_json::json!({"combos":{"team":{"strategy":"priority","targets":[
+        {"provider":"openai","account":"a","model":"one"},
+        {"provider":"anthropic","account":"b","model":"two"}
+    ]}}});
+    let combo = crate::application::combo::parse_combos(&settings)
+        .unwrap()
+        .remove("team")
+        .unwrap();
+    let keys = vec![Credential::api_key("a"), Credential::api_key("b")];
+    chat.select_combo(combo, keys).unwrap();
+    let submitted = handle.submit(turn(&mut chat, "hello", actions(), &Kept::default()));
+    assert_eq!(ended_on(&submitted), model("anthropic", "two"));
+    assert_eq!(second.requests().len(), 1);
+}
+
+/// A request the client sent itself, charged through the Session before its prompt's Turn, is in
+/// the running total at once; the Turn's budget counts it, and what the Turn spent besides its
+/// replies does not hold it. A charge that reaches the budget says so.
+#[test]
+fn a_clients_own_request_charged_to_the_session_counts_against_the_next_turns_budget() {
+    let provider = priced_provider(vec![vec![text("Hello.")]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let compaction = Usage {
+        input_tokens: 12,
+        output_tokens: 5,
+        ..Usage::default()
+    };
+    let charged = handle.charge("anthropic", "main-model", &compaction, Some(usd("0.0002")));
+    assert!(matches!(charged, Ok(None)), "{charged:?}");
+    assert_eq!(handle.total().to_string(), "0.000148");
+    let (seen, result, spent, _) = limited(
+        &mut handle,
+        &mut chat,
+        "hello",
+        print_actions(&Ran::default()),
+        budget("0.0002"),
+    );
+    result.unwrap();
+    assert_eq!(spent.ending, Ending::Budget(usd("0.0002")), "{seen:?}");
+    assert_eq!(spent.isolated.input_tokens, 0);
+    assert_eq!(handle.total().to_string(), "0.000296");
+    let reminders = &provider.requests()[0].context.reminders;
+    assert!(
+        reminders
+            .iter()
+            .any(|r| r.contains("USD budget: $0.000148/$0.0002; $0.000052 remaining")),
+        "{reminders:?}"
+    );
+    let charged = handle.charge("anthropic", "main-model", &compaction, Some(usd("0.0004")));
+    assert!(
+        matches!(charged, Ok(Some(limit)) if limit == usd("0.0004")),
+        "{charged:?}"
+    );
+    assert_eq!(handle.total().to_string(), "0.000444");
+}
+
+/// The journal a Session's assembly holds shares its Recorder between the client and the
+/// driver: what the client records outside a Turn and what the driver records within it go to
+/// the same journal, in order. A Session without a journal still drives its Turns.
+#[test]
+fn the_client_and_the_driver_record_in_one_shared_journal() {
+    let provider = provider(vec![vec![text("Hello.")], vec![text("Unrecorded.")]]);
+    let mut chat = signed_in(&provider);
+    let kept = Kept::default();
+    let journal = Journal::from(Opened {
+        id: "session-one".into(),
+        reopened: Reopened::default(),
+        recorder: Recorder::new(Box::new(kept.clone())),
+    });
+    let note = |text: &str| Message::System(text.into());
+    let client = |text: &str| journal.recorder.lock().unwrap().message(&note(text));
+    client("before").unwrap();
+    let mut handle = Handle::new(environment());
+    let actions = || Some((print_actions(&Ran::default()), None));
+    let shared = Some(journal.recorder.clone());
+    let submitted = handle.submit(turn_of(&mut chat, "hello", actions(), shared));
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    client("after").unwrap();
+    let records = kept.0.lock().unwrap().clone();
+    let at = |wanted: &dyn Fn(&Record) -> bool| {
+        (records.iter().position(wanted)).unwrap_or_else(|| panic!("{records:?}"))
+    };
+    let before = at(&|r| r == &Record::Message(note("before")));
+    let prompt = at(&|r| matches!(r, Record::Prompt { .. }));
+    let reply = at(
+        &|r| matches!(r, Record::Message(Message::AssistantBlocks(blocks)) if blocks == &[text("Hello.")]),
+    );
+    let after = at(&|r| r == &Record::Message(note("after")));
+    assert!(
+        before < prompt && prompt < reply && reply < after,
+        "{records:?}"
+    );
+    chat.fail();
+    let submitted = handle.submit(turn_of(&mut chat, "again", actions(), None));
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert_eq!(result.unwrap().expect("a Turn").reply.text, "Unrecorded.");
+}
+
+/// Hooks whose UserPromptSubmit reports its start and its end and gives additional context, or
+/// blocks when `block` is set; the event of each run is kept.
+#[derive(Clone, Default)]
+struct Prompted {
+    runs: Arc<Mutex<Vec<&'static str>>>,
+    block: bool,
+}
+
+impl PromptHooks for Prompted {
+    fn run(
+        &mut self,
+        input: &Input<'_>,
+        _: &Interrupt,
+        report: &mut dyn FnMut(Progress<'_>),
+    ) -> Result<Responses, Blocked> {
+        let event = match input.hook {
+            Hook::UserPromptSubmit { .. } => "UserPromptSubmit",
+            Hook::PreToolUse { .. } => "PreToolUse",
+            Hook::Stop { .. } => "Stop",
+            _ => "SessionStart",
+        };
+        self.runs.lock().unwrap().push(event);
+        match input.hook {
+            Hook::UserPromptSubmit { .. } if self.block => Err(Blocked {
+                command: "guard".into(),
+                stderr: "no prompts today\n".into(),
+            }),
+            Hook::UserPromptSubmit { .. } => {
+                report(Progress::Started);
+                report(Progress::Finished {
+                    stdout: "noted\n",
+                    stderr: "",
+                    exit_code: 0,
+                    outcome: hooks::Outcome::Success,
+                });
+                Ok(Responses {
+                    contexts: vec![Context::Additional("Mind the marker.".into())],
+                    ..Responses::default()
+                })
+            }
+            _ => Ok(Responses::default()),
+        }
+    }
+}
+
+fn prompted(hooks: &Prompted) -> SessionHooks {
+    SessionHooks::new(
+        hooks.clone(),
+        PathBuf::from(r"D:\p\profile"),
+        PathBuf::from(r"D:\p\ws"),
+        "session-one",
+    )
+}
+
+/// The UserPromptSubmit hooks the client runs through the Session before it submits the Turn:
+/// their progress and context reach the client, which puts the context into the request; the
+/// Turn submitted as one whose prompt hooks ran runs them no more and records the context right
+/// after the prompt. A block comes back to the client, and nothing is sent. Without the flag the
+/// Turn runs the hooks itself, as the shell's does.
+#[test]
+fn user_prompt_submit_run_before_the_turn_runs_once_and_its_context_follows_the_prompt() {
+    let transcript = PathBuf::from(r"D:\p\t.jsonl");
+    let mentions = |text: String| text.matches("Mind the marker.").count();
+    let provider = provider(vec![vec![text("Hello.")], vec![text("Again.")]]);
+    let mut chat = signed_in(&provider);
+    let hooks = Prompted::default();
+    let session = prompted(&hooks);
+    let mut progress = Vec::new();
+    let submitted = session.prompt_submit(
+        transcript.clone(),
+        "prompt-1",
+        ("hello", Mode::Default),
+        &Interrupt::default(),
+        &mut |reported| progress.push(reported),
+    );
+    let notes = submitted.outcome.expect("no block");
+    assert_eq!(notes.len(), 1);
+    assert_eq!(mentions(format!("{notes:?}")), 1);
+    let reported = |progress: Reported| HookProgress {
+        event: "UserPromptSubmit",
+        name: "UserPromptSubmit".into(),
+        tool_id: String::new(),
+        progress,
+    };
+    let finished = Reported::Finished {
+        stdout: "noted\n".into(),
+        stderr: String::new(),
+        exit_code: 0,
+        outcome: hooks::Outcome::Success,
+    };
+    assert_eq!(progress, [reported(Reported::Started), reported(finished)]);
+    for note in &notes {
+        chat.note_prompt_context(note.clone());
+    }
+    let kept = Kept::default();
+    let turn_hooks = session.turn(transcript.clone(), "prompt-1".into(), None);
+    let actions = Some((print_actions(&Ran::default()), Some(turn_hooks)));
+    let mut flagged = turn(&mut chat, "hello", actions, &kept);
+    flagged.prompt_hooks_ran = true;
+    let mut handle = Handle::new(environment());
+    let ran = handle.submit(flagged);
+    let (seen, result) = until_end(&ran.events, &mut |_| None);
+    result.unwrap();
+    assert_eq!(
+        *hooks.runs.lock().unwrap(),
+        ["UserPromptSubmit", "Stop"],
+        "{seen:?}"
+    );
+    assert_eq!(mentions(format!("{:?}", provider.requests()[0])), 1);
+    let records = kept.0.lock().unwrap().clone();
+    let prompt = (records
+        .iter()
+        .position(|r| matches!(r, Record::Prompt { .. })))
+    .expect("the prompt's record");
+    assert!(
+        matches!(&records[prompt + 1], Record::Message(Message::System(note))
+            if note.contains("Mind the marker.")),
+        "{records:?}"
+    );
+    assert_eq!(mentions(format!("{records:?}")), 1);
+
+    // Without the flag the Turn runs the prompt's hooks.
+    chat.fail();
+    let turn_hooks = session.turn(transcript.clone(), "prompt-2".into(), None);
+    let actions = Some((print_actions(&Ran::default()), Some(turn_hooks)));
+    let unflagged = handle.submit(turn(&mut chat, "again", actions, &Kept::default()));
+    let (seen, result) = until_end(&unflagged.events, &mut |_| None);
+    result.unwrap();
+    assert!(
+        seen.contains(&"Hook(UserPromptSubmit)".to_owned()),
+        "{seen:?}"
+    );
+    let runs = hooks.runs.lock().unwrap().clone();
+    assert_eq!(
+        runs,
+        ["UserPromptSubmit", "Stop", "UserPromptSubmit", "Stop"]
+    );
+
+    // A block comes back to the client.
+    let blocking = Prompted {
+        block: true,
+        ..Prompted::default()
+    };
+    let submitted = prompted(&blocking).prompt_submit(
+        transcript,
+        "prompt-3",
+        ("hello", Mode::Default),
+        &Interrupt::default(),
+        &mut |_| {},
+    );
+    let blocked = submitted.outcome.expect_err("a block");
+    assert_eq!(
+        (blocked.command.as_str(), blocked.stderr.as_str()),
+        ("guard", "no prompts today\n")
+    );
+    assert_eq!(*blocking.runs.lock().unwrap(), ["UserPromptSubmit"]);
+    assert_eq!(provider.requests().len(), 2);
+}
+
+/// A Provider that answers as `inner`, except the request of the sub-agent
+/// [`foreground_agent`] launches: that fails as an overloaded Model fails, or, with `held`, tells
+/// the test that it is out and waits until the Turn is interrupted.
+struct RefusesSubAgents {
+    inner: Arc<Recording>,
+    held: Option<Mutex<Sender<()>>>,
+}
+
+impl Provider for RefusesSubAgents {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn connect(
+        &self,
+        credential: &Credential,
+    ) -> Result<crate::application::chat::Catalog, String> {
+        self.inner.connect(credential)
+    }
+
+    fn stream(
+        &self,
+        request: &crate::application::chat::Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let sub_agent = matches!(request.messages.as_slice(),
+            [Message::User(prompt)] if prompt == "Check the marker.");
+        if !sub_agent {
+            return self
+                .inner
+                .stream(request, credential, delta, event, interrupt);
+        }
+        let Some(held) = &self.held else {
+            return Err(TurnError::Overloaded(Box::new(
+                crate::domain::turn::Answer {
+                    status: 529,
+                    message: "Overloaded.".into(),
+                    ..Default::default()
+                },
+            )));
+        };
+        let _ = held.lock().unwrap().send(());
+        while !interrupt.is_set() {
+            thread::sleep(Duration::from_millis(5));
+        }
+        Err(TurnError::Interrupted)
+    }
+}
+
+/// A failed sub-agent request other than an interrupt fails the Agent call and the Turn goes on
+/// when the Session says so, as print mode's does, and otherwise ends the Turn with the
+/// Provider's error, as the shell's does (D55). An interrupt interrupts the Turn either way.
+#[test]
+fn a_failed_sub_agent_request_fails_its_call_or_the_turn_as_the_session_says() {
+    for fail_sub_agent_calls in [true, false] {
+        let inner = provider(vec![vec![foreground_agent()], vec![text("Went on.")]]);
+        let mut chat = signed_in_to(Arc::new(RefusesSubAgents {
+            inner: inner.clone(),
+            held: None,
+        }));
+        let mut handle = Handle::new(environment());
+        handle.follow(Inputs {
+            fail_sub_agent_calls,
+            ..Inputs::default()
+        });
+        let actions = print_actions(&Ran::default());
+        let (seen, result, _, _) =
+            limited(&mut handle, &mut chat, "check", actions, Options::default());
+        if fail_sub_agent_calls {
+            let turn = result.unwrap().expect("a Turn with Actions");
+            assert_eq!(turn.reply.text, "Went on.", "{seen:?}");
+            let failed = "The sub-agent ended without a final message";
+            assert!(format!("{:?}", turn.messages).contains(failed), "{seen:?}");
+            assert_eq!(inner.requests().len(), 2);
+        } else {
+            assert!(
+                matches!(result, Err(TurnError::Overloaded(_))),
+                "{seen:?} {:?}",
+                result.map(|_| ())
+            );
+            assert_eq!(inner.requests().len(), 1);
+        }
+    }
+    for fail_sub_agent_calls in [true, false] {
+        let inner = provider(vec![vec![foreground_agent()], vec![text("Never.")]]);
+        let (out, sent) = mpsc::channel();
+        let mut chat = signed_in_to(Arc::new(RefusesSubAgents {
+            inner: inner.clone(),
+            held: Some(Mutex::new(out)),
+        }));
+        let mut handle = Handle::new(environment());
+        handle.follow(Inputs {
+            fail_sub_agent_calls,
+            ..Inputs::default()
+        });
+        let actions = Some((print_actions(&Ran::default()), None));
+        let submitted = handle.submit(turn(&mut chat, "check", actions, &Kept::default()));
+        sent.recv_timeout(WAIT).expect("the sub-agent's request");
+        handle.interrupt();
+        let (seen, result) = until_end(&submitted.events, &mut |_| None);
+        assert!(
+            matches!(result, Err(TurnError::Interrupted)),
+            "{seen:?} {:?}",
+            result.map(|_| ())
+        );
+        assert_eq!(inner.requests().len(), 1);
+    }
 }

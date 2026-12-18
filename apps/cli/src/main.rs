@@ -322,6 +322,7 @@ fn main() -> ExitCode {
                 journal,
                 count_saved_results: true,
                 record_prompt_mode: false,
+                fail_sub_agent_calls: true,
             };
             let effects = Local::new(|name| env::var(name).ok(), true);
             let mut tool_servers = assembly_files::Servers::new(servers, &plugins);

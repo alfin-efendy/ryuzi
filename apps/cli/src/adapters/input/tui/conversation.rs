@@ -672,7 +672,9 @@ impl Event {
             },
             driver::Event::Notice(text) => Event::Notice(text),
             driver::Event::Loaded(id, files) => Event::Loaded(id, files),
-            driver::Event::Stopped(left) => Event::Stopped(left),
+            driver::Event::Stopped(stopped) => Event::Stopped(stopped.running),
+            // The shell's Actions take up no end within a Turn and tell no start.
+            driver::Event::Began(_) | driver::Event::Ended(_) => return None,
             driver::Event::TakePrompts(reply) => Event::TakePrompts(reply),
             driver::Event::Unrecorded(why) => Event::Unrecorded(why),
             driver::Event::End {
@@ -1673,16 +1675,10 @@ impl Conversation {
     }
 
     /// Follows the launch inputs of the Session the assembly opened: whether the tokens of saved
-    /// tool-server results are counted, and whether a prompt's record carries the mode.
-    pub fn with_session_inputs(
-        self,
-        count_saved_results: bool,
-        record_prompt_mode: bool,
-    ) -> Conversation {
-        self.turns.follow(driver::Inputs {
-            count_saved_results,
-            record_prompt_mode,
-        });
+    /// tool-server results are counted, whether a prompt's record carries the mode, and how a
+    /// failed sub-agent request ends.
+    pub fn with_session_inputs(self, inputs: driver::Inputs) -> Conversation {
+        self.turns.follow(inputs);
         self
     }
 
