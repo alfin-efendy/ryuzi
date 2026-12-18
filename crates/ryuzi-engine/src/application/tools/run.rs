@@ -637,11 +637,24 @@ impl<E: Effects> Actions<E> {
             target,
         };
         match self.effects.find_files(&query) {
-            Ok(mut found) => {
+            Ok(SearchResult {
+                items: mut found,
+                timed_out,
+                walked_all,
+            }) => {
+                if let Some(limit) = timed_out.filter(|_| found.is_empty()) {
+                    return failed(search::timeout_error(limit));
+                }
                 found.retain(|file| !self.read_denied(&file.path));
                 let total = found.len();
                 let mut names = Vec::new();
-                let text = search::glob_listing(found, &cwd, capture.as_ref().map(|_| &mut names));
+                let text = search::glob_listing(
+                    found,
+                    &cwd,
+                    capture.as_ref().map(|_| &mut names),
+                    walked_all,
+                );
+                let text = search::with_timeout_notice(text, timed_out.is_some());
                 if let Some(slot) = capture {
                     *slot = Some(Completion::Files { names, total });
                 }
@@ -726,7 +739,14 @@ impl<E: Effects> Actions<E> {
             target: target.clone(),
         };
         match self.effects.search(&query) {
-            Ok(mut hits) => {
+            Ok(SearchResult {
+                items: mut hits,
+                timed_out,
+                ..
+            }) => {
+                if let Some(limit) = timed_out.filter(|_| hits.is_empty()) {
+                    return failed(search::timeout_error(limit));
+                }
                 hits.retain(|hit| !self.read_denied(&hit.path));
                 let paging = Paging {
                     head_limit: number("head_limit"),
@@ -762,6 +782,7 @@ impl<E: Effects> Actions<E> {
                         search::grep_text(mode, &hits, paging, printing)
                     }
                 };
+                let text = search::with_timeout_notice(text, timed_out.is_some());
                 let text = match note {
                     Some(note) => format!("{text}\n\n{note}"),
                     None => text,

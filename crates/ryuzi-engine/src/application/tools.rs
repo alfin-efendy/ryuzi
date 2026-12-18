@@ -70,7 +70,7 @@ use bash::Timeouts;
 use read::Reading;
 #[cfg(test)]
 use search::{FileHits, Found};
-use search::{FileQuery, LineQuery, Paging, Printing};
+use search::{FileQuery, LineQuery, Paging, Printing, SearchResult};
 
 /// What a running Turn reports about its calls.
 #[derive(Debug)]
@@ -4588,12 +4588,12 @@ mod tests {
                 .then_some(target)
         }
 
-        fn find_files(&mut self, _: &FileQuery) -> Result<Vec<Found>, String> {
-            Ok(Vec::new())
+        fn find_files(&mut self, _: &FileQuery) -> Result<SearchResult<Found>, String> {
+            Ok(SearchResult::complete(Vec::new()))
         }
 
-        fn search(&mut self, _: &LineQuery) -> Result<Vec<FileHits>, String> {
-            Ok(Vec::new())
+        fn search(&mut self, _: &LineQuery) -> Result<SearchResult<FileHits>, String> {
+            Ok(SearchResult::complete(Vec::new()))
         }
 
         fn fetch(

@@ -2,7 +2,7 @@
 id: engine-session-and-turn/06
 type: task
 title: "Move the sign-in tests and the usage credits out of conversation.rs"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R2, SC1, SC4, R21]
 areas: [shell/conversation]

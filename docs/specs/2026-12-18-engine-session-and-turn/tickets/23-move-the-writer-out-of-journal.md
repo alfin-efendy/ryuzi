@@ -2,7 +2,7 @@
 id: engine-session-and-turn/23
 type: task
 title: "Move the Writer out of journal.rs"
-status: ready-for-agent
+status: in-progress
 blocked_by: [22]
 covers: [R6, SC1, SC4, R21]
 areas: [engine/journal]

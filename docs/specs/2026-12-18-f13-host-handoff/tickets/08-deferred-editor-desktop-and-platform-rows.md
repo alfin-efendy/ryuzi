@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The editor integration (R8 to R12), the desktop handoff and the desktop host's variables (R13, R14), the Linux clipboard tools (R4) and the Linux and macOS terminal choice of a deep link (R15) exist as the reference has them. Demo path: none until the specs of the server and web-app phase and of the further platforms phase exist.
+The editor integration (R8 to R12), the desktop handoff and the desktop host's variables (R13, R14), the desktop app's SSH connections (R16), the hidden subcommands of the editor extension and the desktop app (R17), the Linux clipboard tools (R4) and the Linux and macOS terminal choice of a deep link (R15) exist as the reference has them, for Ryuzi's own editor extension, desktop app and platforms. Ryuzi never installs the vendor's extension or opens the vendor's app (ADR 0076, product-parity/D17). Demo path: none until the specs of the server and web-app phase and of the further platforms phase exist.
 
 ## Why
 

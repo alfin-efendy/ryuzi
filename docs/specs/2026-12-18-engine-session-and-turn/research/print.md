@@ -10,7 +10,7 @@ Paths are relative to the clone (local main 53dd4a4c). Read-only; nothing was bu
 - Tool servers: `plugins::mcp_servers`, `peers::saved`, `mcp::project_servers` (266-287), then `mcp::Client::start` and `actions.with_mcp` (293-303; engine `mcp.rs:794`). Trust gates which scopes start.
 - Hooks: `hooks::Commands::for_print` (main.rs:200-201), boxed as `Box<dyn PromptHooks>` into `Configured` (457). Trait `PromptHooks` is engine `application/hooks.rs:292`.
 - Provider access: Anthropic/OpenAI/Antigravity adapters (236-243, 332-334), `headless_chat` (main.rs:725-799) fills a `Memory` credential store, `Chat::new`, `login_all`. `chat.choose_headless` (406; engine `chat.rs:1391`), Combo via `select_combo` (397).
-- Journal: `print::Launch::new` opens it early for `-c`/`--resume` (print.rs:707-746); otherwise `session::open` in `print::run` (818-826). `session.rs:60-130` is the CLI wrapper over engine `application/session.rs` (`Recorder` at 436, `Store`) and engine `journal.rs` (`Projects`, `Entrypoint`).
+- Journal: `print::Launch::new` opens it early for `-c`/`--resume` (print.rs:707-746); otherwise `session::open` in `print::run` (818-826). `session.rs:60-130` is the CLI wrapper over engine `application/session.rs` (`Recorder` at 436, `Store`) and engine `journal/projects.rs` (`Projects`, `Entrypoint`).
 - Agents: file agents `domain::agent::merged(agents::user(), agents::project())` (main.rs:324); `actions.enable_agents` in `print::run` (print.rs:832; `crates/ryuzi-engine/src/application/tools/agent.rs` (line 287)).
 - Context: `instructions::session` (main.rs:313), `chat.set_context` (print.rs:871).
 

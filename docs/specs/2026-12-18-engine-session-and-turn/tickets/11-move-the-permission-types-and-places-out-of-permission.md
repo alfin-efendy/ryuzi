@@ -2,7 +2,7 @@
 id: engine-session-and-turn/11
 type: task
 title: "Move the permission types and Places out of permission.rs"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R3, SC1, SC4, R21]
 areas: [engine/permission]

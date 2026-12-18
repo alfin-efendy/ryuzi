@@ -2,7 +2,7 @@
 id: engine-session-and-turn/01
 type: task
 title: "Move the tool spec table and the Effects ports out of tools.rs"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R1, SC1, SC4, R21]
 areas: [engine/tools]

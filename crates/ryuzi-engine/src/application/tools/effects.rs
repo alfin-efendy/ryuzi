@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::super::retry;
-use super::search::{FileHits, FileQuery, Found, LineQuery};
+use super::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use super::{bash, monitor, plan, question, web_fetch, web_search, EditText, PlanEntry};
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::journal::PlanFileId;
@@ -341,9 +341,9 @@ pub trait Effects {
         None
     }
     /// The files a Glob listing finds, or the search program's message when it refuses.
-    fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String>;
+    fn find_files(&mut self, query: &FileQuery) -> Result<SearchResult<Found>, String>;
     /// What a Grep search finds, or the search program's message when it refuses.
-    fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String>;
+    fn search(&mut self, query: &LineQuery) -> Result<SearchResult<FileHits>, String>;
     /// A checked query released by the WebSearch permission decision.
     fn web_search(
         &mut self,
@@ -656,11 +656,11 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).bash_path(path, directory)
     }
 
-    fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String> {
+    fn find_files(&mut self, query: &FileQuery) -> Result<SearchResult<Found>, String> {
         (**self).find_files(query)
     }
 
-    fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String> {
+    fn search(&mut self, query: &LineQuery) -> Result<SearchResult<FileHits>, String> {
         (**self).search(query)
     }
 

@@ -2,7 +2,7 @@
 id: engine-session-and-turn/29
 type: task
 title: "Move console reading and the reader thread out of terminal.rs"
-status: ready-for-agent
+status: in-progress
 blocked_by: []
 covers: [R8, SC1, SC4, R21]
 areas: [shell/terminal]

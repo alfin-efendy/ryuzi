@@ -3,7 +3,7 @@ id: f12-background-and-delegated-work/04
 type: story
 title: "A sub-agent's Model, effort and history follow the recorded order"
 status: ready-for-agent
-blocked_by: [01]
+blocked_by: [01, 05]
 covers: [R12, R24]
 areas: [agent-model]
 size: M
@@ -19,39 +19,51 @@ pr: ""
 
 ## Outcome
 
-R12, R24 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: set CLAUDE_CODE_SUBAGENT_MODEL and read the Model of the sub-agent request.
+A sub-agent runs on the Model and effort that the reference's order gives: the call's `model` and `effort`, the agent definition's, or the sub-agent variables. The agent view shows or hides the history row as the history variable says. Demo path: set `RYUZI_SUBAGENT_MODEL` and read the Model of the sub-agent's request in print mode.
 
 ## Why
 
-The open work of R12, R24. Spec: f12-background-and-delegated-work R12, R24.
+The open work of R12 and, for the history variable, R24. Spec: f12-background-and-delegated-work R12, R24.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code, tests and fixtures that the ledger rows of R12, R24 name (existing).
+- The Session's Model resolver, which `--model` uses for an alias or a full Model ID (ADR 0036, F04), and the sub-agent that runs on its parent's Model today (existing).
+- The sub-agent view of the shell with its `› From main` row (existing; the tests of ledger row R8 name it).
 - `ledger rows R1 of the family are delivered` (from 01)
+- `--agents` definitions with a `model` or an `effort` member keep both members (from 05)
 Produces (exact, because later tickets and the ledger build on it):
+- `RYUZI_SUBAGENT_MODEL`, `RYUZI_SUBAGENT_MODEL_FORCE`, `RYUZI_SUBAGENT_NO_SMALL_MODELS`, `RYUZI_SUBAGENT_EFFORT` and `RYUZI_SUBAGENT_HISTORY` are read from the environment (the reference's `CLAUDE_CODE_SUBAGENT_` names, renamed by ADR 0004)
 - `ledger rows R12, R24 of the family are delivered`
 
 ## Acceptance criteria
 
-- [ ] AC1 R12 holds in Ryuzi: A sub-agent's Model and effort come from the call's `model` and `effort`, the agent definition, or the sub-agent variables (`CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_SUBAGENT_NO_SMALL_MODELS`, `CLAUDE_CODE_SUBAGENT_EFFORT`), in the recorded order. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
-- [ ] AC2 R24 holds in Ryuzi: `CLAUDE_CODE_SUBAGENT_CONFIG_WARNING` and `CLAUDE_CODE_SUBAGENT_HISTORY` change the warning about a sub-agent's configuration and the history a sub-agent receives. Verify: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
-- [ ] AC3 The ledger rows of R12, R24 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [ ] AC1 Given a print-mode run on the mock Provider and a scripted Agent call, then the sub-agent's request names the Model that the new recording shows for each of these cases: the call's `model` alone, the `--agents` definition's `model` alone, `RYUZI_SUBAGENT_MODEL` alone, the call with the definition, the call with the variable, the definition with the variable, all three, and each of these again with `RYUZI_SUBAGENT_MODEL_FORCE` set. The call's `model` is one of the aliases `sonnet`, `opus`, `haiku` and `fable` and goes through the Session's Model resolver, as `--model` does (ADR 0036). The definition and the variable hold an alias or a full Model ID. Today every sub-agent runs on its parent's Model. Verify: an AS3 test with the mock Provider against a new recording of the reference under `tests/fixtures/background/` that this ticket adds, taken with the `CLAUDE_CODE_SUBAGENT_` variables (ADR 0004: the recording sets the reference's names, Ryuzi's test sets Ryuzi's).
+- [ ] AC2 Given the same kind of run, then the sub-agent's request carries the effort that the new recording shows for each of these cases: the call's `effort` alone, the definition's `effort` alone, `RYUZI_SUBAGENT_EFFORT` alone, and their combinations. Verify: an AS3 test with the mock Provider against the same new recording.
+- [ ] AC3 Given `RYUZI_SUBAGENT_MODEL_FORCE` set, then the Agent tool's schema in request 1 has no `model` property. Given `RYUZI_SUBAGENT_NO_SMALL_MODELS` set, then the `model` enum has no `sonnet` and no `haiku`, and a call that names one of them runs on a larger Model, as the recording shows. Verify: an AS3 test with the mock Provider against a new recording of the offer and of the call under each variable.
+- [ ] AC4 Given the shell, a background sub-agent and `RYUZI_SUBAGENT_HISTORY` set to `0`, then Down and Enter open the sub-agent's view without the row `› From main` and without the history that goes with it, as a new recording shows. Without the variable the view keeps the row, as `subagent-navigation-120x40.json` records. Verify: an AS2 test on conhost (ADR 0001) against a new recording taken with `CLAUDE_CODE_SUBAGENT_HISTORY` set to `0`.
+- [ ] AC5 The ledger rows of R12 and R24 name their new proof and carry the state that the root spec's rules give. The row of R24 stays `partial` and names `CLAUDE_CODE_SUBAGENT_CONFIG_WARNING` in its gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 
-The family spec's Testing decisions: an AS3 test with the mock Provider, which compares the requests, the tool results and the stream records.
+The family spec's Testing decisions: an AS3 test with the mock Provider for AC1 to AC3, and an AS2 test on conhost for AC4.
+
+Guard, true before this ticket: the sub-agent request keeps the parent's Model when no source names another.
+
+## Edge cases to pin
+
+- A call with `model` set to an alias that the Session's Model resolver cannot resolve gets the answer that `--model` gets for an unknown Model (F04, R22).
 
 ## Scope
 
-Owns: agent-model, and the state and proof of the ledger rows of R12, R24.
-Touches shared: none.
-Out of scope: the Provider mapping of Model names (F04).
+Owns: agent-model, and the state and proof of the ledger rows of R12 and R24.
+Touches shared: the Agent tool's code in the engine, after 01 and 05.
+Out of scope: the mapping of aliases to a Provider's Models (F04, R22 and R26). The `model` and `effort` members of an agent file stay ignored, as ADR 0066 decides. `CLAUDE_CODE_SUBAGENT_CONFIG_WARNING` waits for the family spec: the reference shows its notice only on three named Models and runs a classifier request first (`chunk-7efwbsvy.js`, `O9t`), and no spec text says which Models count in Ryuzi.
 
 ## Hints (may be stale)
 
-- Fixtures of these rows: none yet; the ticket records the reference first.
+- Fixtures of these rows: none yet for the Model and effort cases; the ticket records the reference first. `tests/fixtures/background/subagent-navigation-120x40.json` shows the view with the row.
+- The reference's schema under the variables: `chunk-g998fret.js` (`ln`, `Rr`); the effort variable: `chunk-qxrdpacm.js` (`Lia`); the history variable: `chunk-d6s07s7y.js` (`cUt`, `zG`).
 - The items of these rows are listed in `research/surface.md` of the family folder.
 
 ## Open questions

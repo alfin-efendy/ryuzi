@@ -1,0 +1,168 @@
+//! Run and boot: the shell's launch inputs from the command line, its run in the console, and
+//! the renderer's boot record.
+
+use std::io;
+use std::process::ExitCode;
+use std::time::Instant;
+
+use super::building::session;
+use super::terminal::{Console, Event};
+use super::{cli, view};
+use crate::adapters::input::session::Opened;
+use crate::adapters::output::{mcp, process, profile, settings, temporary};
+use crate::application::chat::{Chat, Credential};
+use crate::application::workspace::{Opening, Profile};
+use crate::domain::permission;
+use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
+
+/// The Models the launch names outside the settings files.
+pub struct Models {
+    pub effort: crate::adapters::output::catalog::Effort,
+    /// `--model`.
+    pub option: Option<String>,
+    /// `ANTHROPIC_MODEL` in the process environment.
+    pub environment: Option<String>,
+}
+
+/// A key the environment gives a Provider. An interactive launch uses it only once the user
+/// approved it (ADR 0010), ahead of a saved one, and never saves it.
+pub struct EnvironmentKey {
+    pub provider: &'static str,
+    pub variable: &'static str,
+    pub credential: Credential,
+}
+
+/// Runs the shell in the console that stdin and stdout are attached to, as the command line
+/// `launch`es it.
+pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
+    temporary::create_directory();
+    let renderer = start_renderer();
+    let mut boot = Boot::default();
+    let ended = Console::open().and_then(|mut console| {
+        let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
+        console.close(&ending.message, ending.spare_row)?;
+        // The last write to the global state file comes after the console input is back in
+        // cooked mode and before the mode the shell started with returns.
+        boot.end();
+        Ok(ending.code)
+    });
+    match ended {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            cli::report(format_args!("{}: {error}", view::COMMAND));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The renderer this launch starts in. The boot record is read and tidied at every launch; when
+/// the settings ask for the fullscreen renderer and a fullscreen start failed, this launch uses
+/// the classic one and says why on stderr.
+fn start_renderer() -> Renderer {
+    let host = process::host_name();
+    let launch = Launch {
+        now: process::now_ms(),
+        version: view::VERSION,
+        host: &host,
+        platform: process::platform(),
+        pid: std::process::id(),
+    };
+    let verdict = profile::change_boot_record(|record| {
+        let (next, verdict) = renderer::check(record, &launch, process::gone);
+        *record = next;
+        verdict
+    })
+    .unwrap_or(Verdict::Clear);
+    if settings::user_renderer() == Renderer::Classic {
+        return Renderer::Classic;
+    }
+    let notice = match verdict {
+        Verdict::Strike => Some(view::strike_notice()),
+        Verdict::Tripped => Some(view::tripped_notice()),
+        _ => None,
+    };
+    if let Some(notice) = notice {
+        eprintln!("{notice}");
+    }
+    match verdict.classic() {
+        true => Renderer::Classic,
+        false => Renderer::Fullscreen,
+    }
+}
+
+/// This launch's entry in the boot record: written before the first fullscreen frame and
+/// cleared once the renderer is healthy, when it is left for the classic one, or at a clean exit.
+#[derive(Default)]
+pub(super) struct Boot {
+    armed: std::cell::Cell<bool>,
+    healthy_at: Option<Instant>,
+}
+
+impl Boot {
+    pub(super) fn arm(&mut self) {
+        let entry = Pending {
+            pid: std::process::id(),
+            started_at: process::now_ms(),
+            version: view::VERSION.into(),
+            host: process::host_name(),
+            platform: process::platform().into(),
+        };
+        let _ = profile::change_boot_record(|record| record.arm(entry));
+        self.armed.set(true);
+        self.healthy_at = None;
+    }
+
+    /// The first fullscreen frame is drawn.
+    pub(super) fn drawn(&mut self, now: Instant) {
+        if self.armed.get() && self.healthy_at.is_none() {
+            self.healthy_at = Some(now + HEALTHY_AFTER);
+        }
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        self.healthy_at.filter(|_| self.armed.get())
+    }
+
+    /// Keep the fullscreen health check alive while a panel owns input.
+    pub(super) fn next(
+        &self,
+        console: &mut Console,
+        deadline: Option<Instant>,
+    ) -> io::Result<Option<Event>> {
+        let until = deadline.into_iter().chain(self.deadline()).min();
+        let event = console.next(until)?;
+        let now = Instant::now();
+        if self.deadline().is_some_and(|healthy| now >= healthy) {
+            self.end();
+        }
+        Ok(event)
+    }
+
+    pub(super) fn end(&self) {
+        if self.armed.replace(false) {
+            let pid = std::process::id();
+            let _ = profile::change_boot_record(|record| record.disarm(pid));
+        }
+    }
+}
+
+/// What the command line gives the shell: its commands unless `slash_commands` is false, `chat`'s
+/// Providers and the Model `models` or the settings files name, if any, the environment's `key`,
+/// if the user approves it, the permissions, the Session `opened`, new or reopened from its
+/// journal, the `--plugin-dir` folders, and the launch's options as the exit's resume command
+/// repeats them.
+pub struct Launched {
+    pub slash_commands: bool,
+    pub chat: Chat,
+    pub models: Models,
+    pub key: Vec<EnvironmentKey>,
+    pub permissions: permission::Launch,
+    pub reopen: cli::Reopen,
+    /// Bare `--resume` defers opening until the picker returns a selection.
+    /// An unknown ID is reported after workspace trust (tty-resume-unknown-id).
+    pub opened: Result<Option<Opened>, String>,
+    pub plugin_dirs: Vec<String>,
+    pub servers: Vec<(String, mcp::StdioConfig)>,
+    pub strict_mcp_config: bool,
+    pub resume_flags: String,
+}
