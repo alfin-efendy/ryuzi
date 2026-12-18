@@ -5,7 +5,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 
 use super::projects::same_folder;
-use super::{checked, record_from, recorded_mode};
+use super::record::{checked, record_from, recorded_mode};
 use crate::domain::action::Content;
 use crate::domain::journal::{ModeOrigin, Record, SavedMode};
 use crate::domain::permission::Mode;
@@ -225,8 +225,11 @@ pub(super) fn preview_record(record: &Map<String, Value>) -> Option<Record> {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        blocks_from, path, projects::saved, tests::mode_store, with_checksum, Entrypoint, Projects,
-        Writer,
+        path,
+        projects::saved,
+        record::{blocks_from, with_checksum},
+        tests::mode_store,
+        Entrypoint, Projects, Writer,
     };
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;

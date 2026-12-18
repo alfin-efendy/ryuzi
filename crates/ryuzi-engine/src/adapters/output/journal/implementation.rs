@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 
 use super::decode::{decode_through, Decoded};
 use super::owner_lock::NOT_OWNER;
+use super::record::record_from;
 use super::writer::{metadata, Writer};
-use super::{record_from, Entrypoint};
+use super::Entrypoint;
 use crate::application::chat::CredentialMask;
 use crate::application::session::{Journal, ToolRecord};
 use crate::application::tools::Change;
@@ -184,7 +185,7 @@ impl Drop for Writer {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{checked_object, path, projects::backups_of, tests::records};
+    use super::super::{decode::checked_object, path, projects::backups_of, tests::records};
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
     use crate::domain::action::{Content, ToolUse};

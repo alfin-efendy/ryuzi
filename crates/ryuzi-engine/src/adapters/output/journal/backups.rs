@@ -140,7 +140,7 @@ impl Backups {
         let mut deltas = HashMap::new();
         for object in bytes
             .split(|b| *b == b'\n')
-            .filter_map(super::checked_object)
+            .filter_map(super::decode::checked_object)
         {
             let row = Value::Object(object);
             match row["type"].as_str() {
