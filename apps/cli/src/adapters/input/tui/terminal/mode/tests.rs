@@ -1,8 +1,8 @@
 use super::super::reader::decode_utf8;
 use super::super::reading::{console, Read, Received};
 use super::super::*;
-use crate::adapters::input::tui::keys::{Input, Key, ESCAPE_HOLD};
 use crate::adapters::input::tui::dialogs::{ask_on, ask_with, Answer, Dialog};
+use crate::adapters::input::tui::keys::{Input, Key, ESCAPE_HOLD};
 use crate::adapters::input::tui::{
     tests::{history_shell, user},
     Boot, Drawing, Effect, PromptFrame, Screen, Shell,
