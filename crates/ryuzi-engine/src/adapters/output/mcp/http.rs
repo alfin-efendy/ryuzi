@@ -26,7 +26,7 @@ pub struct Config {
     headers: BTreeMap<String, String>,
     timeout: Duration,
     #[cfg(test)]
-    change_seen: Arc<std::sync::atomic::AtomicBool>,
+    first_change_pending: Arc<std::sync::OnceLock<bool>>,
 }
 
 fn expand(mut text: &str, var: impl Fn(&str) -> Option<String>) -> String {
@@ -133,7 +133,7 @@ impl Config {
             headers,
             timeout,
             #[cfg(test)]
-            change_seen: Arc::default(),
+            first_change_pending: Arc::default(),
         }))
     }
 }
@@ -979,7 +979,11 @@ impl Session {
         lister.id.clone_from(&self.id);
         lister.ids = self.ids.clone();
         lister.cancel = cancel.clone();
-        let mark = Arc::new(Mark::default());
+        let mark = Arc::new(Mark {
+            #[cfg(test)]
+            first_change_pending: self.config.first_change_pending.clone(),
+            ..Mark::default()
+        });
         mark.update(|state| state.listed = self.listed);
         let relisted = self.relisted.clone();
         let listing = mark.clone();
@@ -997,8 +1001,6 @@ impl Session {
             }
         });
         let noted = mark.clone();
-        #[cfg(test)]
-        let change_seen = self.config.change_seen.clone();
         connection.hold(PageClock::new(Instant::now() + HELD, HELD, cancel.clone()));
         // An event is bounded as an answer is ([`events`]).
         let reader = thread::Builder::new().spawn(move || {
@@ -1006,8 +1008,6 @@ impl Session {
                 events(reader, |data| {
                     if list_changed(data) {
                         noted.note();
-                        #[cfg(test)]
-                        change_seen.store(true, Ordering::SeqCst);
                     }
                     None::<()>
                 })
@@ -2353,7 +2353,7 @@ mod tests {
     /// neither the next call nor the end.
     #[test]
     fn a_listing_after_a_change_takes_the_session_s_next_id() {
-        let greeting = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let greeting = Arc::new(std::sync::OnceLock::new());
         let seen = greeting.clone();
         let server = Streams::start(
             true,
@@ -2364,15 +2364,16 @@ mod tests {
                     }
                     // The start-up list covers the greeting only if the reader has processed
                     // it before the list returns.
-                    wait(|| seen.load(Ordering::SeqCst));
+                    wait(|| seen.get().is_some());
                 }
                 standard(message, "s1", &["echo"]).unwrap()
             }),
         );
         let mut config = server.config();
-        config.change_seen = greeting;
+        config.first_change_pending = greeting.clone();
         let (mut peer, tools) = connect("peer".into(), config, &mut BTreeMap::new()).unwrap();
         assert_eq!(tools.len(), 1);
+        assert_eq!(greeting.get(), Some(&false));
         assert_eq!(server.lists(), [json!(1)]);
         server.notify(1);
         wait(|| server.lists().len() == 2);
