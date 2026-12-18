@@ -22,9 +22,6 @@ const WAIT: Duration = Duration::from_secs(10);
 struct Ran(Arc<Mutex<Vec<String>>>, Arc<Mutex<Option<Receiver<()>>>>);
 
 impl Effects for Ran {
-    fn agent_output(&mut self, id: &str, _: &Path, _: &str) -> Result<PathBuf, String> {
-        Ok(PathBuf::from(format!(r"D:\t\{id}.output")))
-    }
     fn has_shell(&self) -> bool {
         true
     }
