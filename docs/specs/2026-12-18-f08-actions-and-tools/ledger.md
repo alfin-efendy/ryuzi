@@ -47,7 +47,7 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R41 | delivered | `crates/ryuzi-engine/src/application/tools/turn_loop.rs::refusals_the_journal_records; apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs::subagent_bash_prompt; apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs::subagent_write_modes` | f08-actions-and-tools/17 |
 | R42 | unmeasured | gap: nothing records the waiting frame, the reminder or the dialog timeout, and Ryuzi has none of them | f08-actions-and-tools/17 |
 | R44 | unmeasured | gap: nothing records `/diff`, and Ryuzi has no such command | f08-actions-and-tools/04 |
-| R45 | partial | `crates/ryuzi-engine/src/adapters/output/journal.rs::rewind_backups_and_records` gap: `fileCheckpointingEnabled` and the checkpoint variables are not measured and not read | f08-actions-and-tools/18 |
+| R45 | partial | `crates/ryuzi-engine/src/adapters/output/journal/implementation.rs::rewind_backups_and_records` gap: `fileCheckpointingEnabled` and the checkpoint variables are not measured and not read | f08-actions-and-tools/18 |
 | R46 | unmeasured | gap: nothing records the sandbox, and Ryuzi has none; Bash's `dangerouslyDisableSandbox` input is not in Ryuzi's schema | f08-actions-and-tools/19 |
 | R47 | unmeasured | gap: Ryuzi keeps `/sandbox` hidden and has no sandbox to show | f08-actions-and-tools/20 |
 | R48 | unmeasured | gap: nothing records the `sandbox` subcommands, and Ryuzi has none | f08-actions-and-tools/20 |
