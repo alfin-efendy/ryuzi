@@ -4,8 +4,8 @@ spec_id: engine-session-and-turn
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to the orchestrator; decisions from tickets 31 and 47)"
-approved_digest: "sha256:ba6ef47d556bdffb91d810f77030b22b2eb8ddbdbf7141e17ba241b67f0c8766"
+approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval: ADR 0080 renumbered 0081 because main takes 0080 for the live lane)"
+approved_digest: "sha256:1123e9d68cc96742a3b2abfc25bf6eec89d2891d12315bd79323571bb09f97fe"
 language: id
 published: []
 tickets: "docs/specs/2026-12-18-engine-session-and-turn/tickets/"
@@ -78,7 +78,7 @@ Step 5: remove each drift that the scouting of local main found, one change per 
 - **R17** Print mode records the Session's permission mode in the `permissionMode` field of each prompt record, as the shell already does. The comparator's print mode writes that field on its prompt records (`tests/fixtures/sessions/print-torn-record-variants.json`, `recordKeys.nextUser`). Today print mode passes no mode, so its prompt records lack the field.
   - Given print mode with `-p hello` and no mode option, when the prompt is recorded, then its record carries the `permissionMode` key at the place the fixture's key order gives it. Its value is the Session's mode name, `default` here, as the shell writes it (D17).
 - **R18** The shell handles the launch options of R18 as the comparator's shell does, as ticket 47's fixtures under `tests/fixtures/context/` record. The interactive invocation carries these options from parsing, as `PrintOptions` does today. Print mode is unchanged.
-  - The shell honours `--system-prompt`, `--system-prompt-file`, `--append-system-prompt` and `--append-system-prompt-file` as `tests/fixtures/context/system-prompt-options-shell.json` records. The system field has print mode's blocks, joins and `cache_control` placement. A missing system prompt file ends the launch before the composer. The identity block follows [ADR 0080](../../adr/0080-switch-the-identity-block-on-an-append-option-in-print-mode-only.md): in the shell it is the shell's own one-line identity text in every case, and an append option does not switch it.
+  - The shell honours `--system-prompt`, `--system-prompt-file`, `--append-system-prompt` and `--append-system-prompt-file` as `tests/fixtures/context/system-prompt-options-shell.json` records. The system field has print mode's blocks, joins and `cache_control` placement. A missing system prompt file ends the launch before the composer. The identity block follows [ADR 0081](../../adr/0081-switch-the-identity-block-on-an-append-option-in-print-mode-only.md): in the shell it is the shell's own one-line identity text in every case, and an append option does not switch it.
   - The shell honours `--fallback-model` as `tests/fixtures/context/fallback-model-shell.json` records.
   - The shell ignores `--betas`, as `tests/fixtures/context/betas-shell.json` records: it sends no beta header for it, shows no warning and refuses nothing. This holds also with a Model that is not Anthropic's, which the comparator cannot record, because the option has no effect in the shell.
   - For `--add-dir` the shell already puts the folders into its permission Places and names them in the environment message. It lacks only the instruction files of those folders, which print mode reads when `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` is set. The shell reads them the same way.
@@ -128,7 +128,7 @@ The behaviour differences found at local main `53dd4a4c`:
 | Plugin agents | user and project agent files only | adds plugin agents | R15 |
 | Token count of saved tool-server results | counted | dropped | R16 |
 | Permission mode recorded with the prompt | none | the mode | R17 |
-| Launch options for system prompt, betas, fallback, and the instruction files of `--add-dir` folders | honoured | defaults; `--add-dir` folders reach the permission Places and the environment message only | R18: the shell honours the system prompt options (identity block per ADR 0080), the fallback and the instruction files, and ignores `--betas` as the comparator's shell does (`--max-budget-usd` and `--max-turns` stay print-only, D19) |
+| Launch options for system prompt, betas, fallback, and the instruction files of `--add-dir` folders | honoured | defaults; `--add-dir` folders reach the permission Places and the environment message only | R18: the shell honours the system prompt options (identity block per ADR 0081), the fallback and the instruction files, and ignores `--betas` as the comparator's shell does (`--max-budget-usd` and `--max-turns` stay print-only, D19) |
 | PostToolUse hook progress | built | not built | R19, withdrawn: carried as an event in step 4 |
 | Tool servers that need a sign-in | told to the Model after the servers start | snapshot taken before the servers start, never told | R20: the shell offers the two sign-in tools as deferred tools, as the comparator's shell does |
 | Reopening a Session on another Provider | refused | Transfer dialog | Out of scope |
@@ -359,7 +359,7 @@ R21 applies to every change. No feature flag is used: the steps change no behavi
 | D48 | Steps 3 and 4 may land in more than one landing, because each of their tickets keeps every test green (expand, migrate, contract); the order of Rollout still holds (R22) | more than one landing; one landing per step | more than one landing | agent's call (the orchestrator, under the owner's delegation, 2026-12-18) |
 | D49 | The gate's lanes stay unchanged in content; the gate may run the integration lane and shards of the terminal lane side by side | side by side; one lane after another | side by side | agent's call (the orchestrator, under the owner's delegation, 2026-12-18) |
 | D50 | Q1 answered: the shell offers the comparator's two sign-in tools, `mcp__<server>__authenticate` and `mcp__<server>__complete_authentication`, as deferred tools, announced as `tests/fixtures/protocols/mcp-http-auth-discovery-120x40.json` records, with descriptions and texts in Ryuzi's own wording (R20) | offer the two sign-in tools; withdraw R20; keep R20 open | offer the two sign-in tools | the orchestrator, under the owner's delegation, 2026-12-18, from the fixture of ticket 31 |
-| D51 | The shell honours the system prompt options and `--fallback-model` and ignores `--betas`, as the comparator's shell does; the identity block switches on an append option in print mode only (ADR 0080, amending ADR 0044); this replaces D18's `--betas` part (R18) | follow the shell's recording; keep D18 as written | follow the shell's recording | the orchestrator, under the owner's delegation, 2026-12-18, from the fixtures of ticket 47 |
+| D51 | The shell honours the system prompt options and `--fallback-model` and ignores `--betas`, as the comparator's shell does; the identity block switches on an append option in print mode only (ADR 0081, amending ADR 0044); this replaces D18's `--betas` part (R18) | follow the shell's recording; keep D18 as written | follow the shell's recording | the orchestrator, under the owner's delegation, 2026-12-18, from the fixtures of ticket 47 |
 
 ## Left to the builder
 
@@ -388,6 +388,6 @@ None.
 ## Links
 
 - [ADR 0063](../../adr/0063-open-a-session-and-drive-a-turn-in-one-engine.md): the decision this spec carries out.
-- [ADR 0001](../../adr/0001-parity-contract.md), [ADR 0011](../../adr/0011-tools-clearances-records-and-raw-captures.md), [ADR 0010](../../adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md), [ADR 0071](../../adr/0071-keep-each-providers-wire-identity-in-one-module.md), [ADR 0072](../../adr/0072-run-a-background-sub-agent-after-its-launching-turn.md), [ADR 0075](../../adr/0075-release-history-to-another-provider-only-after-explicit-consent.md), [ADR 0080](../../adr/0080-switch-the-identity-block-on-an-append-option-in-print-mode-only.md).
+- [ADR 0001](../../adr/0001-parity-contract.md), [ADR 0011](../../adr/0011-tools-clearances-records-and-raw-captures.md), [ADR 0010](../../adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md), [ADR 0071](../../adr/0071-keep-each-providers-wire-identity-in-one-module.md), [ADR 0072](../../adr/0072-run-a-background-sub-agent-after-its-launching-turn.md), [ADR 0075](../../adr/0075-release-history-to-another-provider-only-after-explicit-consent.md), [ADR 0081](../../adr/0081-switch-the-identity-block-on-an-append-option-in-print-mode-only.md).
 - Root spec: [product-parity](../2026-12-17-product-parity/spec.md).
 - Research notes: [research/print.md](research/print.md), [research/shell.md](research/shell.md), [research/files.md](research/files.md), [research/rules.md](research/rules.md).

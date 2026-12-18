@@ -3,10 +3,10 @@ id: engine-session-and-turn/00
 type: epic
 title: "Engine Session and Turn: one engine opens a Session and drives a Turn for print mode and the shell"
 status: in-progress
-approved: "2026-12-18 by alfin-efendy (delegated to the orchestrator; decisions from tickets 31 and 47)"
-approved_digest: "sha256:94cee609ecba53864284d015391209e4e53d7838740d63983853faeec7ba9d98"
+approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval: ADR 0080 renumbered 0081 because main takes 0080 for the live lane)"
+approved_digest: "sha256:971ed154803c427bb2e7f89384ff3390f1bef90b5e7aef6d5d21b2464e969d12"
 spec: docs/specs/2026-12-18-engine-session-and-turn/spec.md
-spec_digest: "sha256:ba6ef47d556bdffb91d810f77030b22b2eb8ddbdbf7141e17ba241b67f0c8766"
+spec_digest: "sha256:1123e9d68cc96742a3b2abfc25bf6eec89d2891d12315bd79323571bb09f97fe"
 method: flow
 tracker: local
 tracker_container: ""
@@ -195,7 +195,7 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 - Agent's call: the shell's saved-mode and bypass rules move into one engine function, which the assembly calls at launch; the `/resume` picker reaches it through one Session call, because the picker changes the Session's shared Actions (35).
 - Agent's call: the SessionStart hooks run through one Session call, produced in 38 with the shell's Turn, and print mode calls it in 42.
 - Agent's call: the shell's assembly is cut in two, 35 (policy, tools, hooks, agents and the picker) and 49 (Chat, Provider access and recorder), as print mode's is cut in 33 and 34. 49 has the next free number and comes before 36.
-- Agent's call: R18 is cut into the measurement 47 and three stories, 50 (system prompt options), 51 (`--betas` and `--fallback-model`) and 52 (instruction files of added folders), each with its own criteria and its own stop rule. They land together as the one change of R18. After 47, 50 follows ADR 0080 for the identity block and 51 leaves `--betas` ignored in the shell (spec D51).
+- Agent's call: R18 is cut into the measurement 47 and three stories, 50 (system prompt options), 51 (`--betas` and `--fallback-model`) and 52 (instruction files of added folders), each with its own criteria and its own stop rule. They land together as the one change of R18. After 47, 50 follows ADR 0081 for the identity block and 51 leaves `--betas` ignored in the shell (spec D51).
 - Agent's call: 42 stays one ticket. Moving print mode onto the handle and deleting its own loop cannot land apart, because the unused loop would fail `cargo clippy -- -D warnings`; 42 stops before review if the added code alone is more than one sitting.
 - Agent's call: the drift fixes are stories and the structural tickets are tasks. No walking skeleton applies to a refactor that keeps behaviour.
 

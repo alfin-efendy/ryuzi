@@ -1,4 +1,4 @@
-# 0080. Switch the identity block on an append option in print mode only
+# 0081. Switch the identity block on an append option in print mode only
 
 - Status: accepted
 - Date: 2026-12-18
