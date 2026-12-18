@@ -4,7 +4,7 @@ type: epic
 title: "F12 background and delegated work"
 status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:9dbd41d44567f18c214527aab0692ed8c0dea1de4736d61bec0db3be8c98ff5f"
+approved_digest: "sha256:5846843bd3759e31aa286067be94c45ff8c364f93b092c6e8f9f25f4aa2f61ea"
 spec: docs/specs/2026-12-18-f12-background-and-delegated-work/spec.md
 spec_digest: "sha256:e0bf988aa97435cb9aa0926fa98f0d97061e53b86242d7fcbfd9bdfcf380bc40"
 method: flow
