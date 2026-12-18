@@ -7,7 +7,7 @@
 //! its input checks, with a `latest` link beside it.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -103,7 +103,7 @@ pub fn categories(message: &str) -> Vec<String> {
     });
     let mut found: Vec<String> = Vec::new();
     let mut add = |name: &str| {
-        let name = name.trim().to_lowercase();
+        let name = name.to_lowercase();
         if !found.contains(&name) {
             found.push(name);
         }
@@ -112,17 +112,17 @@ pub fn categories(message: &str) -> Vec<String> {
         add("mcp");
         add(&name[1]);
     } else if let Some(text) = prefix.captures(message) {
-        add(&text[1]);
+        add(text[1].trim());
     }
     if let Some(name) = tag.captures(message) {
-        add(&name[1]);
+        add(name[1].trim());
     }
-    if message.contains("1p event:") {
+    if message.to_lowercase().contains("1p event:") {
         add("1p");
     }
     if let Some(word) = between.captures(message) {
         let word = word[1].trim().to_lowercase();
-        if word.chars().count() < 30 && !word.contains(' ') {
+        if word.encode_utf16().count() < 30 && !word.contains(' ') {
             add(&word);
         }
     }
@@ -170,7 +170,7 @@ struct Log {
     /// Whether the run passed its input checks. Until then the lines for a file are held, so
     /// that an input error leaves no file behind (ADR 0045).
     proceeding: bool,
-    /// The open file, or `Err` once opening or writing it failed and was reported.
+    /// The open file, or `Err` once opening or writing it failed.
     file: Option<Result<File, ()>>,
 }
 
@@ -195,8 +195,7 @@ impl Log {
         let Ok(file) = self.file.get_or_insert_with(|| open(&path)) else {
             return;
         };
-        if let Err(error) = file.write_all(line.as_bytes()) {
-            report(&path, &error);
+        if file.write_all(line.as_bytes()).is_err() {
             self.file = Some(Err(()));
         }
     }
@@ -219,7 +218,7 @@ impl Log {
 }
 
 /// Opens the log at `path` for appending, making its folder, and points `latest` beside it at
-/// it; a failure is reported once.
+/// it. The comparator silently drops log file failures, including directory creation failures.
 fn open(path: &Path) -> Result<File, ()> {
     let opened = match path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         Some(dir) => fs::create_dir_all(dir),
@@ -231,17 +230,8 @@ fn open(path: &Path) -> Result<File, ()> {
             link_latest(path);
             Ok(file)
         }
-        Err(error) => {
-            report(path, &error);
-            Err(())
-        }
+        Err(_) => Err(()),
     }
-}
-
-/// Says on stderr that the log at `path` is not written, and why; a closed stderr is ignored.
-fn report(path: &Path, error: &io::Error) {
-    let line = format!("Debug log not written to {}: {error}\n", path.display());
-    let _ = io::stderr().write_all(line.as_bytes());
 }
 
 /// Points the link `latest` beside the log at the log's absolute path, as the comparator does
@@ -505,6 +495,24 @@ mod tests {
         assert_eq!(of("Sent 1p event: x"), ["sent 1p event", "1p"]);
         assert_eq!(of("Hook: PreToolUse type: x"), ["hook", "pretooluse"]);
         assert!(of("MDM settings load completed in 3ms").is_empty());
+    }
+
+    #[test]
+    fn category_case_whitespace_and_length_match_the_comparator() {
+        let messages = [
+            "Sent 1P Event: x".to_owned(),
+            r#"MCP server " Files ": connected"#.to_owned(),
+            format!("Hook: {}: x", "😀".repeat(15)),
+        ];
+        let actual: Vec<Vec<String>> = messages.iter().map(|message| categories(message)).collect();
+        assert_eq!(
+            actual,
+            [
+                vec!["sent 1p event", "1p"],
+                vec!["mcp", " files "],
+                vec!["hook"],
+            ]
+        );
     }
 
     #[test]

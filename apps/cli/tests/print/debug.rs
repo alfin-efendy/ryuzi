@@ -486,10 +486,10 @@ fn print_debug_turn_and_request_lines_follow_what_happened() {
     );
 }
 
-/// A `--debug-file` that cannot be written is reported once on stderr, with its path and cause;
-/// the reply and the exit status stay those of the run without it.
+/// The comparator silently drops a debug log whose destination cannot be written.
+/// The reply and exit status stay those of the run without the option.
 #[test]
-fn print_debug_file_that_cannot_be_written_is_reported_once() {
+fn print_debug_file_that_cannot_be_written_is_silent() {
     let dirs = FreshDirs::new();
     std::fs::write(
         dirs.dir("workspace").join("blocker"),
@@ -503,14 +503,6 @@ fn print_debug_file_that_cannot_be_written_is_reported_once() {
         &[],
     );
     assert_unchanged(&run, "unwritable --debug-file");
-    let stderr = run.stderr();
-    let lines: Vec<&str> = stderr.lines().collect();
-    let [line] = lines.as_slice() else {
-        panic!("one report on stderr: {stderr:?}");
-    };
-    assert!(
-        line.starts_with("Debug log not written to blocker/dbg.log: ") && line.len() > 42,
-        "{line:?}"
-    );
+    assert_eq!(run.stderr(), "");
     assert_eq!(run.dirs.entries("workspace"), ["blocker"]);
 }
