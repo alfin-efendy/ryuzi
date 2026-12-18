@@ -310,12 +310,25 @@ if (process.argv[1].endsWith('driver.mjs')) {
     assert.ok(d.task.includes(inline) && second.task.includes(inline) && second.task.includes(line))
   })
 
-  test('reopens a dead stretch with --again and closes it', async t => {
+  test('a stretch opened elsewhere is reopened only on --again', async t => {
     const s = setup(t)
     s.cli('drive', 'open')
+    await assert.rejects(s.run({}, { onlyTickets: [] }), /start the driver again with --again/)
+    assert.doesNotMatch(s.ledger(), /again=yes/)
+    await s.run({}, { onlyTickets: [] }, ['--again'])
+    assert.match(s.ledger(), /workflow-opened again=yes/)
+    assert.match(s.ledger(), /workflow-closed/)
+  })
+  test("the next driver reopens the stretch a dead driver could not close", async t => {
+    const s = setup(t)
+    write(s.root + '/noclose.mjs', "if (process.argv.includes('drive') && process.argv.includes('close')) process.exit(1)")
+    await assert.rejects(s.run({}, { onlyTickets: [] }, [], { NODE_OPTIONS: '--import=' + pathToFileURL(s.root + '/noclose.mjs').href }),
+      /Could not close the stretch/)
+    assert.doesNotMatch(s.ledger(), /workflow-closed/)
     await s.run({}, { onlyTickets: [] })
     assert.match(s.ledger(), /workflow-opened again=yes/)
     assert.match(s.ledger(), /workflow-closed/)
+    assert.ok(!existsSync(s.repo + '/.agent-work/implementation-driver.pid'))
   })
   test('retries the real run.mjs writer lock', async t => {
     const s = setup(t)

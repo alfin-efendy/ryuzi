@@ -4,7 +4,7 @@ This Node 22+ program runs the build step of an initialized implementation run. 
 
 ## Run a stretch
 
-Use a dedicated run clone with a green baseline, a warm build directory and an approved plan. Finish or stop the previous workflow before starting the driver. The driver checks its own PID file in the clone. An older workflow has no such file, so an unclosed stretch without a live driver is treated as abandoned and reopened with `drive open --again`.
+Use a dedicated run clone with a green baseline, a warm build directory and an approved plan. Finish or stop the previous workflow before starting the driver. The driver keeps a PID file in the clone that names the stretch it opened, and keeps that file when it could not close the stretch. The next driver reopens such a stretch with `drive open --again` by itself once that driver is gone. A stretch opened by anything else (a workflow, a person) is reopened only when you add `--again`, after making sure nothing still works on the run.
 
 Copy [driver.example.json](driver.example.json) to a private file outside the checkout. Replace the sample run, paths, ticket selections and account label. From this directory run
 
@@ -16,6 +16,7 @@ node driver.mjs --config /path/to/run.json
 
 - `--dry-run` starts no process and writes nothing. It prints command templates. The ledger determines the actual order, readiness, risk rows and commit IDs at runtime. Treat the preview as private because it includes the account label.
 - `--once` handles one current step for each selected active or ready ticket. A new ticket gets its worktree and first implementer. A verifier can report fixes and record an approval. A held approval merges in a later pass.
+- `--again` reopens a stretch that is still open in the ledger and was not opened by a driver of this clone. Use it only when that workflow is gone.
 - The default loop continues until no selected ticket can advance or the ledger stops it. A merge runs alone. The driver waits for the entire suite, including a long one. Run the same command again after settling anything left open.
 
 ## Configuration

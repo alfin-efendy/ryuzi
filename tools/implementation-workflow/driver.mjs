@@ -8,9 +8,9 @@ import { parseArgs, promisify } from 'node:util'
 import { setTimeout as wait } from 'node:timers/promises'
 
 const { values } = parseArgs({ options: {
-  config: { type: 'string' }, once: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
+  config: { type: 'string' }, once: { type: 'boolean' }, again: { type: 'boolean' }, 'dry-run': { type: 'boolean' },
 } })
-if (!values.config) throw new Error('Usage: node driver.mjs --config file.json [--dry-run] [--once]')
+if (!values.config) throw new Error('Usage: node driver.mjs --config file.json [--dry-run] [--once] [--again]')
 const read = file => readFileSync(file, 'utf8')
 const slash = path => path.replaceAll('\\', '/')
 const A = JSON.parse(read(values.config).replace(/^\uFEFF/, ''))
@@ -1088,38 +1088,58 @@ async function loop() {
 }
 
 // The run.mjs lock lasts one command. Keep a separate live PID marker across
-// the entire stretch, including the intervals spent waiting for workers.
+// the entire stretch, including the intervals spent waiting for workers. It
+// names the stretch its driver opened, and stays when that stretch could not
+// be closed: a stretch is dead when the driver that opened it is gone. One
+// opened by anything else (a workflow, a person) is reopened only on --again.
 async function run() {
   const marker = A.repo + '/.agent-work/implementation-driver.pid'
+  let dead = null
   if (existsSync(marker)) {
-    const pid = Number(read(marker))
-    if (!positive(pid)) throw new Error('Check incomplete driver PID file ' + marker)
+    let owner = null
+    try { owner = JSON.parse(read(marker)) } catch { /* Incomplete. */ }
+    if (typeof owner === 'number') owner = { pid: owner }
+    if (!positive(owner?.pid)) throw new Error('Check incomplete driver PID file ' + marker)
     try {
-      process.kill(pid, 0)
-      throw new Error('Driver process ' + pid + ' still owns the run')
+      process.kill(owner.pid, 0)
+      throw new Error('Driver process ' + owner.pid + ' still owns the run')
     } catch (error) {
       if (error.code !== 'ESRCH') throw error
     }
+    dead = owner.workflow || null
     unlinkSync(marker)
   }
-  writeFileSync(marker, String(process.pid), { flag: 'wx' })
+  writeFileSync(marker, JSON.stringify({ pid: process.pid }), { flag: 'wx' })
   let owned = false
+  let closed = false
   try {
     let opened = await drive('open')
     if (opened.reread && !opened.workflow) opened = await drive('open')
-    if (opened.why === 'open') opened = await drive('open --again')
+    if (opened.why === 'open') {
+      if (!values.again && !(dead && opened.workflow === dead)) {
+        return halt(`a stretch opened at ${opened.workflow} is still open, and no driver of this run that has ended opened it: ` +
+          'when nothing else works on the run (a workflow, a person), start the driver again with --again', opened.said)
+      }
+      opened = await drive('open --again')
+    }
     if (opened.exit || opened.reread || !opened.plan) return halt('Could not open the run', opened.said)
     owned = true
+    writeFileSync(marker, JSON.stringify({ pid: process.pid, workflow: S.workflow }))
     before = { merged: S.merged, parked: S.parked, active: new Set(S.tickets.map(t => t.nn)) }
     if (!halted) restoreProducers(S.tickets)
     await loop()
   } finally {
     try {
       if (owned) {
-        const closed = await drive('close')
-        if (closed.reread && closed.workflow) await drive('close')
+        let line = await drive('close')
+        if (line.reread && line.workflow) line = await drive('close')
+        closed = !line.workflow
+        if (!closed) halt('Could not close the stretch: the next driver reopens it with --again by itself')
       }
-    } finally { unlinkSync(marker) }
+    } finally {
+      // An open stretch keeps the marker of its dead driver.
+      if (!owned || closed) unlinkSync(marker)
+    }
   }
 }
 
