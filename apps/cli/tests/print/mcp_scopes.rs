@@ -581,6 +581,41 @@ fn the_setting_that_enables_project_servers_does_not_concern_the_two_scopes() {
 }
 
 #[test]
+fn print_starts_servers_before_refusing_a_missing_resume() {
+    let id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    refused_after_start(
+        &["--resume", id],
+        &format!("No conversation found with session ID: {id}"),
+    );
+}
+
+#[test]
+fn print_starts_servers_before_refusing_a_missing_account() {
+    refused_after_start(
+        &["--model", "anthropic::primary", "--account", "missing"],
+        "No saved account named missing for anthropic.",
+    );
+}
+
+fn refused_after_start(options: &[&str], message: &str) {
+    let dirs = FreshDirs::new();
+    let [option, file] = dynamic(&dirs, json!({"probe": server(&dirs, "probe")}));
+    let mut args = vec!["-p", "hello", "-d2e", &option, &file];
+    args.extend_from_slice(options);
+    let output = feed(&mut dirs.command(&args), "");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.ends_with(&format!("{message}\n")), "{stderr}");
+    let log = dirs.harness().join("probe.jsonl");
+    assert!(log.exists(), "server never started before {message}");
+    let records = lines(&fs::read_to_string(log).unwrap());
+    assert!(records
+        .iter()
+        .any(|row| row["msg"]["method"] == "tools/list"));
+    assert!(stderr.contains("[STARTUP] Settings, plugins and context loaded"));
+}
+
+#[test]
 fn the_command_line_wins_over_local() {
     // Not recorded: no case of the scopes recording declares this pair.
     let dirs = FreshDirs::new();

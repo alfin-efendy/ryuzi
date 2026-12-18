@@ -185,7 +185,8 @@ pub struct Inputs<'a> {
     /// The process environment.
     pub environment: &'a dyn Fn(&str) -> Option<String>,
     pub tool_servers: ServerInputs,
-    pub provider_access: ProviderAccess,
+    /// The client resolves access after blocking servers start, before the Chat is built.
+    pub provider_access: Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 'a>,
     /// The journal the client has already opened, as print mode opens it for `-c` and
     /// `--resume`.
     pub journal: Option<Opened>,
@@ -404,7 +405,7 @@ pub fn open<E: Effects>(
         actions: Arc::new(Mutex::new(actions)),
         context,
         hooks,
-        chat: provider_access.chat(),
+        chat: provider_access()?.chat(),
         journal: journal.map(|journal| Arc::new(Mutex::new(journal))),
         count_saved_results,
         record_prompt_mode,

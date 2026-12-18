@@ -166,7 +166,7 @@ fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
             strict: false,
             disabled: Vec::new(),
         },
-        provider_access: access(Vec::new()),
+        provider_access: Box::new(|| Ok(access(Vec::new()))),
         journal: None,
         count_saved_results: true,
         record_prompt_mode: false,
@@ -649,11 +649,13 @@ fn binding_the_recorder_masks_the_chats_credentials_and_binds_the_recipient() {
         let files = Files::default();
         let plugins = Inventory::default();
         let mut inputs = print_inputs(true, &plugins);
-        inputs.provider_access.environment = vec![(
+        let mut provider = access(Vec::new());
+        provider.environment = vec![(
             "anthropic",
             "ANTHROPIC_API_KEY",
             Credential::api_key(SECRET),
         )];
+        inputs.provider_access = Box::new(move || Ok(provider));
         let (mut session, _) = open(
             inputs,
             ClientCapabilities::none(),
@@ -730,7 +732,7 @@ fn replacing_the_chat_starts_no_tool_server_again() {
     let plugins = Inventory::default();
     let mut servers = Servers::default();
     let mut inputs = print_inputs(true, &plugins);
-    inputs.provider_access = access(vec![Arc::new(Named("first"))]);
+    inputs.provider_access = Box::new(|| Ok(access(vec![Arc::new(Named("first"))])));
     let (mut session, _) = open(
         inputs,
         ClientCapabilities::none(),

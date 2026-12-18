@@ -255,7 +255,7 @@ fn main() -> ExitCode {
             };
             let mut picked = sources.pick_for(launch.route());
             let journal = launch.take_journal();
-            let options = &mut launch.options;
+            let options = &launch.options;
             let mut antigravity = Antigravity::new();
             antigravity.effort = effort.clone();
             let antigravity = Arc::new(antigravity);
@@ -279,9 +279,12 @@ fn main() -> ExitCode {
                     account.as_deref(),
                 )
             };
-            let provider_access = match access(requested.as_deref()) {
-                Ok(access) => access,
-                Err(message) => return cli::refuse(&message, 1),
+            let provider_access = || {
+                debug::log(Level::Debug, "[STARTUP] Settings, plugins and context loaded");
+                launch
+                    .check_resume()
+                    .and_then(|()| access(requested.as_deref()))
+                    .map_err(|message| assembly::Failure { message, code: 1 })
             };
             // Both adapters receive the Session context and the permitted tools.
             let inputs = assembly::Inputs {
@@ -306,7 +309,7 @@ fn main() -> ExitCode {
                     strict: options.limits.strict_mcp_config,
                     disabled: disabled_mcp_servers.into_iter().collect(),
                 },
-                provider_access,
+                provider_access: Box::new(provider_access),
                 journal,
                 count_saved_results: true,
                 record_prompt_mode: false,
@@ -327,7 +330,7 @@ fn main() -> ExitCode {
                 &profile::project_key(&key),
                 &state_file().display().to_string(),
             );
-            debug::log(Level::Debug, "[STARTUP] Settings, plugins and context loaded");
+            let options = &mut launch.options;
             // If the recorded route is stale, configure the ordinary launch default instead.
             if let Some((route, Origin::Session)) = &picked {
                 if !assembled.chat.recorded_available(route) {

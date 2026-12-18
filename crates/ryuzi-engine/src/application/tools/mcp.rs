@@ -233,7 +233,7 @@ impl<E: Effects> Actions<E> {
     }
 
     /// As [`Actions::set_mcp`], with the started servers behind a port.
-    pub fn set_boxed_mcp(&mut self, client: Box<dyn Mcp>) {
+    pub(in crate::application) fn set_boxed_mcp(&mut self, client: Box<dyn Mcp>) {
         // ToolSpec borrows static strings. A launch has a single,
         // fixed inventory. Intern its definitions once, never per request.
         let specs = definitions(client.servers(), None);

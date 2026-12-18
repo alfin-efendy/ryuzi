@@ -731,6 +731,8 @@ fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
 /// after the usual consent checks. Fresh launches still open after configuration.
 pub struct Launch {
     pub options: PrintOptions,
+    /// A missing resume ID stops input reading, but is reported after server startup.
+    missing_resume: Option<String>,
     prompts: Option<Result<Vec<String>, records::Unread>>,
     session: Option<Result<Opened, String>>,
     /// Whether the journal `-c` or `--resume` opened went to the Session's assembly.
@@ -740,13 +742,17 @@ pub struct Launch {
 impl Launch {
     pub fn new(options: PrintOptions, workspace: &std::path::Path) -> Result<Self, ExitCode> {
         if let Err(refusal) = session::check_print_ids(&options.reopen, workspace) {
+            if let session::Refusal::NoSuchId(id) = refusal {
+                return Ok(Self {
+                    options,
+                    missing_resume: Some(id),
+                    prompts: None,
+                    session: None,
+                    given: false,
+                });
+            }
             temporary::create_directory();
             let message = session::refused(&refusal);
-            if let (OutputFormat::StreamJson, session::Refusal::NoSuchId(id)) =
-                (options.output, refusal)
-            {
-                records::missing_resume(&id, &message);
-            }
             return Err(cli::refuse(&message, 1));
         }
         let reopening = matches!(
@@ -769,10 +775,24 @@ impl Launch {
         });
         Ok(Self {
             options,
+            missing_resume: None,
             prompts,
             session,
             given: false,
         })
+    }
+
+    /// Report a missing resume before attempting Provider access.
+    pub fn check_resume(&self) -> Result<(), String> {
+        let Some(id) = &self.missing_resume else {
+            return Ok(());
+        };
+        temporary::create_directory();
+        let message = session::refused(&session::Refusal::NoSuchId(id.clone()));
+        if matches!(self.options.output, OutputFormat::StreamJson) {
+            records::missing_resume(id, &message);
+        }
+        Err(message)
     }
 
     /// The journal `-c` or `--resume` opened, for the Session's assembly to hold; a refusal
@@ -827,6 +847,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         prompts,
         session,
         given,
+        missing_resume: _,
     } = launch;
     let started = Instant::now();
     let prompts = match prompts.unwrap_or_else(|| read_prompts(&options)) {
