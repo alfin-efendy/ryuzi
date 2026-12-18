@@ -29,7 +29,7 @@ R55 is partial: Ctrl+X Enter is not built, and `tests/fixtures/terminal/queued-p
 
 Consumes (exists at this ticket's base):
 - The action table of ticket 03 with the default keys of the Chat context, among them Ctrl+X Enter for the queue-submit action and Ctrl+X Ctrl+S for the send-now action, and the reading of a key sequence that starts with Ctrl+X (from 03).
-- The queue rows Ryuzi draws today: the row `  ⎿  Queued · ctrl+x ctrl+s to send now` and the composer placeholder `Press up to edit queued messages` (existing, `apps/cli/src/adapters/input/tui.rs`).
+- The queue rows Ryuzi draws today: the row `  ⎿  Queued · ctrl+x ctrl+s to send now` and the composer placeholder `Press up to edit queued messages` (existing, `apps/cli/src/adapters/input/tui/shell.rs`).
 - The send-now handling of Ctrl+X Ctrl+S (`Key::SendNow`, existing, `apps/cli/src/adapters/input/tui/keys.rs`).
 Produces (exact, because other tickets build on it):
 - Nothing that another ticket builds on.

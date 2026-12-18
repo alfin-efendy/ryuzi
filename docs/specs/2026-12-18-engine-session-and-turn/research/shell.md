@@ -10,13 +10,13 @@ Paths are under `apps/cli/src/` unless a crate is named; the engine is `crates/r
 
 ## 2. The Turn
 
-- `conversation.rs:9146 start()` spawns one thread per Turn, which locks `SharedActions` for the whole Turn (`9268`) and calls `tool_hooks::run_turn` (`tool_hooks.rs:217`). That is a copy of print's `send` loop (`print.rs:222-609`): both wrap `tools::run_with_hooks` (`tools.rs:4869`) in the Stop-hook retry loop (`tool_hooks.rs:236-289` vs `print.rs:252-555`).
+- `conversation.rs:9146 start()` spawns one thread per Turn, which locks `SharedActions` for the whole Turn (`9268`) and calls `tool_hooks::run_turn` (`tool_hooks.rs:217`). That is a copy of print's `send` loop (`print.rs:222-609`): both wrap `tools::run_with_hooks` (`crates/ryuzi-engine/src/application/tools/turn_loop.rs`:161) in the Stop-hook retry loop (`tool_hooks.rs:236-289` vs `print.rs:252-555`).
 - Events go over an mpsc channel to the UI thread (`Event::Delta/Ask/Collect/Plan/Answered/TakePrompts`, `conversation.rs:6900-7010`). Print draws nothing and records straight to the journal (`print.rs:442-453`).
 - Stop: `stop_turn` (`conversation.rs:6347`) sets the Interrupt and cancels. Print uses Ctrl+C events (`main.rs:454`).
 
 ## 3. How questions reach the screen
 
-`run_with_hooks` takes an `ask` callback returning `Answer` (`tools.rs:818`) for three kinds, `Inquiry::Permission/Collect/Plan` (`tools.rs:635`).
+`run_with_hooks` takes an `ask` callback returning `Answer` (`crates/ryuzi-engine/src/application/tools/effects.rs`:531) for three kinds, `Inquiry::Permission/Collect/Plan` (`crates/ryuzi-engine/src/application/tools/effects.rs`:431).
 - Print passes `|_, _| Answer::Unanswerable` (`print.rs:439`): denial text, no screen.
 - The shell's callback sends `Event::Ask/Collect/Plan` and blocks on `answer.recv()` (`conversation.rs:9311-9330`); the UI opens `Panel::Permission/Collect/Plan` (`6932-6985`).
 - Sub-agents: `agent.rs:700-705` asks only `if interactive`.
@@ -24,12 +24,12 @@ Paths are under `apps/cli/src/` unless a crate is named; the engine is `crates/r
 
 ## 4. What `interactive` controls
 
-Set only by `Actions::interactive()` (`tools.rs:1904`), called at `tui.rs:389`. In the engine it:
-- offers AskUserQuestion, EnterPlanMode and ExitPlanMode, and hides Monitor (`tools.rs:1290-1302`, `3073-3076`);
-- turns Verdict::Ask into a real question (`3018-3026`, `hooks.rs:82`);
+Set only by `Actions::interactive()` (`crates/ryuzi-engine/src/application/tools/shell_control.rs`:102), called at `tui.rs:389`. In the engine it:
+- offers AskUserQuestion, EnterPlanMode and ExitPlanMode, and hides Monitor (`crates/ryuzi-engine/src/application/tools/judgement.rs`:299-330, `crates/ryuzi-engine/src/application/tools/permission_check.rs`:695-698);
+- turns Verdict::Ask into a real question (`crates/ryuzi-engine/src/application/tools/permission_check.rs`:641-649, `hooks.rs:82`);
 - words background starts differently (`bash.rs:319`);
-- stops taking up background ends within the Turn (`tools.rs:2248, 2312`);
-- lets the Turn pull queued prompts (`5627`);
+- stops taking up background ends within the Turn (`crates/ryuzi-engine/src/application/tools/shell_control.rs`:421, 481);
+- lets the Turn pull queued prompts (`crates/ryuzi-engine/src/application/tools/turn_loop.rs`:922);
 - swaps the sub-agent inventory (`agent.rs:640-641`).
 
 ## 5. Drift (behaviour differences found)

@@ -31,7 +31,7 @@ Consumes (exists at this ticket's base):
 - `tests/fixtures/sessions/title-reply-json-120x40.json`, `tests/fixtures/sessions/picker-title-sources-120x40.json`, `tests/fixtures/sessions/picker-search-and-rename-120x40.json` and the title rows of `tests/fixtures/sessions/resume-picker-and-continue-120x40.json`, recorded on the reference build 2.1.337 (existing).
 - The tests `picker_title_sources` and `picker_search_and_rename` in `apps/cli/src/adapters/input/tui/tests/session_recordings.rs`, which compare the picker (existing).
 - `Outgoing::helper_for(role, prompt)` in `crates/ryuzi-engine/src/application/chat.rs`, which sends a helper request to the Provider that handles the Turn, with the Model that `Anthropic::fetch_model` reads from `ANTHROPIC_SMALL_FAST_MODEL` or `ANTHROPIC_DEFAULT_HAIKU_MODEL`, and with the Active Model on any other Provider (existing).
-- The reader of the `ai-title` record (`aiTitle`) in `crates/ryuzi-engine/src/adapters/output/journal.rs` and the terminal title writer that follows `session_title` in `apps/cli/src/adapters/input/tui.rs` (existing).
+- The reader of the `ai-title` record (`aiTitle`) in `crates/ryuzi-engine/src/adapters/output/journal.rs` and the terminal title writer that follows `session_title` in `apps/cli/src/adapters/input/tui/shell.rs` (existing).
 
 Produces (exact, because 06 builds on it):
 - A title request after each submitted prompt of a Session that a shell launch created, through `Outgoing::helper_for`, to the Active Model's Provider

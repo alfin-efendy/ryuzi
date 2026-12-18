@@ -2,7 +2,7 @@
 id: f08-actions-and-tools/06
 type: story
 title: "Glob and Grep follow their variables"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R14, R15]
 areas: [tools/search]

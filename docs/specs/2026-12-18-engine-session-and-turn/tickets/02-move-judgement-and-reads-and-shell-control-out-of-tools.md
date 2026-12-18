@@ -2,7 +2,7 @@
 id: engine-session-and-turn/02
 type: task
 title: "Move Judgement and Reads and shell control out of tools.rs"
-status: ready-for-agent
+status: done
 blocked_by: [01]
 covers: [R1, SC1, SC4, R21]
 areas: [engine/tools]

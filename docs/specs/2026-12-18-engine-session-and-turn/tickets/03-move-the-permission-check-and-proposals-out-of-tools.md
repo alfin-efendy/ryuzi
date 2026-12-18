@@ -2,7 +2,7 @@
 id: engine-session-and-turn/03
 type: task
 title: "Move the permission check and proposals out of tools.rs"
-status: ready-for-agent
+status: done
 blocked_by: [02]
 covers: [R1, SC1, SC4, R21]
 areas: [engine/tools]

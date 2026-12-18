@@ -19,7 +19,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 | R2 | `chunk-apeq4vjx.js`: the `theme` descriptor; `crates/ryuzi-engine/src/domain/command.rs`: `theme` listed, `Composer::run` returns `None` for it | matches |
 | R3 | `chunk-z0vtgbmd.js`: the ThemePicker context binds `ctrl+e` to `theme:editCustom` | matches |
 | R4 | `chunk-z0vtgbmd.js`: the ThemePicker context binds `ctrl+t` to `theme:toggleSyntaxHighlighting` | matches |
-| R7 | `apps/cli/src/adapters/input/tui/composer.rs`: `("tui", "classic")` and `("tui", "fullscreen")` switch the renderer | matches |
+| R7 | `apps/cli/src/adapters/input/tui/composer/enter_run_menu.rs`: `("tui", "classic")` and `("tui", "fullscreen")` switch the renderer | matches |
 | R17 | `chunk-z0vtgbmd.js`: the Transcript context binds `ctrl+e`, `ctrl+c`, `escape` and `q` | matches |
 | R19 | `chunk-q16xncwp.js`, `chunk-7efwbsvy.js`, `chunk-dtmdgz2w.js` | mismatch 1 |
 | R20 | `chunk-z0vtgbmd.js`: the Transcript and Scroll contexts bind the line, half-page, page and end keys and the wheel | matches |
@@ -36,7 +36,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 | R56 | `chunk-ajg1nr7c.js`: `CLAUDE_CODE_ALTGR_AS_TEXT` is read there and returned by neither env-var search | matches |
 | R57 | `chunk-z0vtgbmd.js`: the action list | mismatch 4 |
 | R58 | `chunk-apeq4vjx.js`: `/keybindings` is enabled by a vendor flag that defaults on (`tengu_keybinding_customization_release`, `!0`) | matches |
-| R60 | `chunk-apeq4vjx.js`: `exit` with the alias `quit`; `crates/ryuzi-engine/src/domain/command.rs` and `composer.rs`: `exit` with the alias `quit` runs `Effect::Exit` | matches |
+| R60 | `chunk-apeq4vjx.js`: `exit` with the alias `quit`; `crates/ryuzi-engine/src/domain/command.rs` and `apps/cli/src/adapters/input/tui/composer/enter_run_menu.rs`: `exit` with the alias `quit` runs `Effect::Exit` | matches |
 | R64 | `chunk-gw03y702.js`, `chunk-1amd2jfc.js` | mismatch 5 |
 | R65 | `chunk-7efwbsvy.js`: "Review your answers" | matches |
 | R67 | `chunk-7efwbsvy.js`: `!` at the start of the draft sets the `bash` mode | matches |

@@ -62,7 +62,7 @@ Out of scope: the footer and the shell list, which exist; the other aliases of F
 
 - Fixtures of these rows: `tests/fixtures/background/agents-command-with-project-agent-120x40.json`, `tests/fixtures/background/subagent-tasks-120x40.json`; the rows of the notice are named in the `agents-open` note, in `fixtures/discovery/argument-rows-and-hidden-commands-120x40.json`.
 - The reference's commands: `chunk-apeq4vjx.js` (`subtask`, the notice text).
-- The composer's command table is `("tasks", "")` to `Effect::Tasks` in `apps/cli/src/adapters/input/tui/composer.rs`; no `bashes` alias exists there yet.
+- The composer's command table is `("tasks", "")` to `Effect::Tasks` in `apps/cli/src/adapters/input/tui/composer/enter_run_menu.rs`; no `bashes` alias exists there yet.
 - The items of these rows are listed in `research/surface.md` of the family folder.
 
 ## Open questions

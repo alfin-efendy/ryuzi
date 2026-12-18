@@ -1,0 +1,293 @@
+//! What a key or an edit does to the composer: the draft keys, the Ctrl+C, Ctrl+D and Esc
+//! windows, and this launch's history that Up and Down recall.
+
+use super::*;
+
+impl Composer {
+    /// Acts on `input` at `now`, on a screen `rows` high whose draft wraps at `width` cells.
+    pub fn handle(&mut self, input: Input, now: Instant, width: usize, rows: usize) -> Vec<Effect> {
+        self.expire(now);
+        if input != Input::Key(Key::Esc) {
+            self.empty_esc = None;
+        }
+        let lines = self.draft.lines();
+        let before = self.draft.text();
+        let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
+        let replacement = self.replaced_prompt.take();
+        let (effects, refresh) = match (input, replacement) {
+            (Input::Key(Key::Enter), Some(old)) => {
+                let history = vec![Effect::History(format!("/{}", old.typed).as_str().into())];
+                (
+                    self.run(&old.command, &old.typed, "", history)
+                        .unwrap_or_default(),
+                    true,
+                )
+            }
+            (Input::Key(Key::Tab), Some(old)) => {
+                self.draft.set(&format!("/{} ", old.typed), true);
+                self.completed_prompt = Some(old);
+                (Vec::new(), true)
+            }
+            (Input::Key(key), old) => {
+                if !matches!(key, Key::Up | Key::Down)
+                    || !matches!(self.list, Some(List::Commands { .. }))
+                {
+                    self.replaced_prompt = old;
+                }
+                match self.list_key(key, now) {
+                    Some(taken) => taken,
+                    None => (self.key(key, now, width), true),
+                }
+            }
+            (Input::Paste(text), old) => {
+                self.replaced_prompt = old;
+                self.paste(&text, now, rows);
+                (Vec::new(), true)
+            }
+        };
+        if refresh && held {
+            self.owed.get_or_insert(before);
+        } else if refresh {
+            let before = self.owed.take().unwrap_or(before);
+            let edited = self.draft.text() != before;
+            if edited {
+                self.replaced_prompt = None;
+                self.dismissed = false;
+            }
+            self.refresh(edited, now);
+            self.end_clearing_for_redrawn_list(edited);
+        }
+        self.update_hints(lines, now);
+        effects
+            .into_iter()
+            .filter(|effect| match effect {
+                Effect::History(text) if self.history.last() == Some(text) => false,
+                Effect::History(text) => {
+                    self.history.push(text.clone());
+                    true
+                }
+                _ => true,
+            })
+            .collect()
+    }
+
+    pub fn edited(&mut self, result: Result<String, String>, now: Instant) {
+        self.expire(now);
+        let text = match result {
+            Ok(text) => text,
+            Err(message) => {
+                self.notices.push(Entry::Notice(message));
+                return;
+            }
+        };
+        let lines = self.draft.lines();
+        self.draft.edited(&text);
+        self.replaced_prompt = None;
+        self.dismissed = false;
+        self.browsing = None;
+        self.paste_hint = None;
+        self.refresh(true, now);
+        self.end_clearing_for_redrawn_list(true);
+        self.update_hints(lines, now);
+    }
+
+    /// An edit that draws an argument list again ends the armed clearing. No recording shows Esc
+    /// on an argument list; after that redraw, the Esc that closes the list arms clearing as an
+    /// ordinary first Esc does, with its prompt drawn, and the following Esc clears. An ordinary
+    /// draft's hold is not changed.
+    fn end_clearing_for_redrawn_list(&mut self, edited: bool) {
+        if !matches!(self.list, Some(List::Choices { .. })) {
+            self.redrawn_clearing = false;
+            return;
+        }
+        if edited && self.esc.take().is_some() {
+            self.redrawn_clearing = true;
+        }
+    }
+
+    fn update_hints(&mut self, lines: usize, now: Instant) {
+        let editor = self.editor_hint;
+        match self.draft.lines() {
+            1 => self.editor_hint = None,
+            _ if lines == 1 => self.editor_hint = Some(now),
+            _ => {}
+        }
+        if self.editor_hint != editor {
+            self.restart_effort(now);
+        }
+        // The paste hint ends with its placeholder: cleared, deleted or edited.
+        let text = self.draft.text();
+        self.paste_hint = self
+            .paste_hint
+            .take()
+            .filter(|(number, _)| self.draft.pastes().any(|(id, _)| id == *number));
+        if self.completed_prompt.as_ref().is_some_and(|completion| {
+            text.strip_prefix('/')
+                .and_then(|line| line.split_whitespace().next())
+                .is_none_or(|name| name != completion.typed)
+        }) {
+            self.completed_prompt = None;
+        }
+        // A cleared draft, by Ctrl+C, Esc twice or a command, leaves the history.
+        if text.is_empty() {
+            self.browsing = None;
+        }
+    }
+
+    fn key(&mut self, key: Key, now: Instant, width: usize) -> Vec<Effect> {
+        let draft = &mut self.draft;
+        match key {
+            Key::CtrlC => {
+                if self.exit.is_some_and(|(key, _)| key == ExitKey::CtrlC) {
+                    self.exit = None;
+                    return vec![Effect::Exit];
+                }
+                // The Esc window, and its notice, run out on their own.
+                draft.clear();
+                self.exit = Some((ExitKey::CtrlC, now));
+            }
+            Key::CtrlD if !draft.is_empty() => draft.delete(),
+            Key::CtrlD => {
+                if self.exit.is_some_and(|(key, _)| key == ExitKey::CtrlD) {
+                    return vec![Effect::Exit];
+                }
+                self.exit = Some((ExitKey::CtrlD, now));
+            }
+            // Esc on an empty draft draws nothing, also while a second Ctrl+C or Ctrl+D would
+            // exit; on a draft typed after Ctrl+C within the Esc window it is the second press
+            // (fixtures/terminal/esc-window-ctrlc-120x40.json).
+            // rewind-picker-open-cancel-120x40.json: no hint on the first press.
+            Key::Esc if draft.is_empty() => {
+                if self.exit.is_none() && self.empty_esc.replace(now).is_some() {
+                    self.empty_esc = None;
+                    return vec![Effect::Rewind];
+                }
+            }
+            Key::Esc if self.esc.is_some() => {
+                let text = draft.snapshot(false, false);
+                draft.clear();
+                self.esc = None;
+                self.restart_effort(now);
+                return vec![Effect::History(text)];
+            }
+            Key::Esc => {
+                self.esc = Some(now);
+                self.restart_effort(now);
+            }
+            Key::Enter => return self.enter(),
+            Key::Newline => draft.insert("\n"),
+            Key::CtrlG => return vec![Effect::EditDraft],
+            Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
+            Key::CtrlU => {
+                let start = draft.chars()[..draft.cursor()]
+                    .iter()
+                    .rposition(|&c| c == '\n')
+                    .map_or(0, |i| i + 1);
+                draft.replace_before_cursor(start, "");
+            }
+            Key::Backspace => draft.backspace(),
+            Key::Delete => draft.delete(),
+            Key::Left => draft.left(),
+            Key::Right => draft.right(),
+            Key::Up => {
+                if !draft.up(width) {
+                    self.history_up();
+                }
+            }
+            Key::Down => {
+                if !draft.down(width) {
+                    self.history_down();
+                }
+            }
+            Key::Home => draft.home(width),
+            Key::End => draft.end(width),
+            Key::Meta('b') => draft.word_left(),
+            Key::Meta('f') => draft.word_right(),
+            Key::Meta('d') => draft.delete_word_after(),
+            Key::MetaBackspace => draft.delete_word_before(),
+            Key::MetaEnter => draft.insert("\n"),
+            // meta-p opens the model picker, which waits for the Active Model (ADR 0018). The
+            // shell takes Shift+Tab before the composer, for the mode cycle.
+            Key::Tab
+            | Key::BackTab
+            | Key::CtrlHome
+            | Key::CtrlEnd
+            | Key::PageUp
+            | Key::PageDown
+            | Key::WheelUp
+            | Key::WheelDown
+            | Key::CtrlP
+            | Key::CtrlR
+            | Key::CtrlN
+            | Key::CtrlA
+            | Key::CtrlB
+            | Key::CtrlO
+            | Key::SendNow
+            | Key::Meta(_) => {}
+        }
+        Vec::new()
+    }
+
+    /// Up on the draft's first row: the next older entry of this launch's history in place of the
+    /// draft, with the cursor at its end; the draft is kept to come back to.
+    fn history_up(&mut self) {
+        let index = self.browsing.as_ref().map_or(0, |browse| browse.index) + 1;
+        let Some(entry) = self
+            .history
+            .len()
+            .checked_sub(index)
+            .map(|at| &self.history[at])
+        else {
+            return;
+        };
+        // Paste recall is unmeasured. Keep the original spans and text with each history entry.
+        let entry = entry.clone();
+        let completion = self.completed_prompt.take();
+        let (saved, saved_completion) = match self.browsing.take() {
+            Some(browse) => (browse.saved, browse.saved_completion),
+            None => (
+                (!self.draft.text().trim().is_empty()).then(|| self.draft.clone()),
+                completion,
+            ),
+        };
+        self.draft = entry;
+        self.browsing = Some(Browse {
+            index,
+            saved,
+            saved_completion,
+            entry: self.draft.text(),
+        });
+    }
+
+    /// Down on the draft's last row while an entry is shown: the next newer entry, or the kept
+    /// draft after the newest, with the cursor at its start.
+    fn history_down(&mut self) {
+        let Some(browse) = self.browsing.take() else {
+            return;
+        };
+        self.completed_prompt = None;
+        if browse.index == 1 {
+            self.completed_prompt = browse.saved_completion;
+            self.draft = browse.saved.unwrap_or_default();
+            self.draft.rewind();
+            return;
+        }
+        let index = browse.index - 1;
+        self.draft = self.history[self.history.len() - index].clone();
+        self.draft.rewind();
+        self.browsing = Some(Browse {
+            index,
+            entry: self.draft.text(),
+            ..browse
+        });
+    }
+
+    /// The label of the upper rule while a history entry is shown unedited: its place counted
+    /// from the oldest, of all (fixtures/terminal/composer-keys-queued-120x40.json).
+    pub fn history_label(&self) -> Option<String> {
+        let browse = self.browsing.as_ref()?;
+        let total = self.history.len();
+        (self.draft.text() == browse.entry)
+            .then(|| format!("History {}/{total}", total + 1 - browse.index))
+    }
+}
