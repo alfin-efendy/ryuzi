@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::cli::{self, OutputFormat, PrintOptions, Reopen};
+use super::debug::{self, Level};
 use super::failure;
 use super::selection;
 use super::session::{self, Opened, Opener};
@@ -828,6 +829,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         return ExitCode::FAILURE;
     };
     run.chat.set_session_id(&session.id);
+    debug::session(&session.id);
     let reopened = &session.reopened;
     actions.enable_agents(&context, agents, run.max_turns);
     actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
@@ -862,6 +864,14 @@ pub fn run<P: FnOnce(), E: Effects>(
         let results = journal::tool_results(&data, workspace, &session.id);
         actions.set_session(&session.id, results);
     }
+    debug::log(Level::Debug, "[engine] turn 1 start");
+    debug::log(
+        Level::Debug,
+        &format!(
+            "[API REQUEST] dispatching to {} model={}",
+            run.model.provider, run.model.id
+        ),
+    );
     if options.records {
         return answer_records(
             prompts, session, run, actions, &context, plugins, started, spending, attach, &options,
@@ -899,6 +909,7 @@ pub fn run<P: FnOnce(), E: Effects>(
             &mut session.recorder,
             None,
         );
+        debug::log(Level::Debug, "[engine] turn 1 end");
         // The same wait as text and json output's, below; each notification Turn writes its
         // records as the first Turn does, after the end's own records
         // (fixtures/background/bg-start-1-print.json, stdoutSequence and resultRecords[1]).
@@ -951,6 +962,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         None,
         true,
     );
+    debug::log(Level::Debug, "[engine] turn 1 end");
     // A background command that ended while its Turn ran was announced within that Turn
     // (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). Print mode then waits for those still
     // running ([`notification_turns`]): each one's end sends its notification as the next prompt,

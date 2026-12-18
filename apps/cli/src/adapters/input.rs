@@ -4,6 +4,7 @@ pub use crate::domain::turn::failure;
 pub mod accounts;
 pub mod cli;
 pub mod combos;
+pub mod debug;
 pub mod print;
 pub mod selection;
 pub mod session;
