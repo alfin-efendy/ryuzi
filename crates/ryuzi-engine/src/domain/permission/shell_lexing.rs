@@ -552,7 +552,7 @@ pub fn split_command(command: &str) -> Vec<String> {
 }
 
 /// Whether each part has a pipe on either side, excluding logical OR.
-pub(super) fn command_parts(command: &str) -> Vec<(String, bool)> {
+pub(crate) fn command_parts(command: &str) -> Vec<(String, bool)> {
     let (read, _) = lex(command);
     let mut parts = Vec::new();
     let mut piped = false;
