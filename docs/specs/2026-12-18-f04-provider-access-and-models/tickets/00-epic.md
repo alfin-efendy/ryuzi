@@ -35,7 +35,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53.
-- Live Provider proof uses a local Ollama server; a subscription Provider is checked only until login succeeds and one prompt gets a reply (ADR 0014, ADR 0017).
+- Live Provider proof uses OpenCode Free with a Model chosen from the free catalog at run time (ADR 0081). A subscription Provider is checked only until login succeeds and one prompt gets a reply (ADR 0014, ADR 0017).
 
 ## Plan
 

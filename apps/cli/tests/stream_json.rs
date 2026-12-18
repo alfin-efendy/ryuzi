@@ -2,8 +2,8 @@
 //! `--verbose` it requires, `--input-format stream-json` with user records, and a stream cut after
 //! its response started (ADR 0009); and print mode's retries before response content, in text and
 //! stream-json (ADR 0009, ADR 0040). They are checked against print fixtures with the
-//! packaged binary and `tools/mock-provider` (seams S1 and S3). The live lane runs against the
-//! local Ollama server (S6, ADR 0017).
+//! packaged binary and `tools/mock-provider` (seams S1 and S3). The live lane runs through
+//! OpenCode Free (S6, ADR 0081).
 
 mod common;
 
@@ -2318,7 +2318,7 @@ fn stream(start: &str, text: &str, end: &str) -> String {
     )
 }
 
-/// A server that sends no request-id header, as the local Ollama server does: the assistant
+/// When the server sends no request-id header, the assistant
 /// records leave request_id out, so the thinking record's duration and display follow its
 /// timestamp (chunk-8r26603b.js adds the key only for a request ID the response gave).
 #[test]
@@ -3455,55 +3455,22 @@ fn a_cut_after_the_status_line_is_retried_and_then_sent_once_without_streaming()
     assert!(!run.bodies()[11]["stream"].bool());
 }
 
-/// The live lane (ADR 0017): stream-json output from the local Ollama server's `/v1/messages`.
-/// The reply, its usage and the timings are the server's and are not compared.
+/// Prefer Messages, falling back to the first available format (ADR 0081).
 #[test]
-#[ignore = "live lane: needs the local Ollama server at 127.0.0.1:11434 with qwen3:0.6b"]
-fn stream_json_against_the_local_ollama_server() {
-    let records = live(
+#[ignore = "live lane: needs network access to OpenCode Free"]
+fn stream_json_against_opencode_free() {
+    live(
         &["-p", "--output-format", "stream-json", "--verbose"],
         "Reply with one line.\n",
+        1,
     );
-    assert_live_turns(&records, 1);
 }
 
-/// Each of `turns` Turns in `records`: system/init naming the Model as sent, at least one
-/// assistant record holding one text block and no request_id (the server sends no request-id
-/// header), and a successful result with a reply, completed, counting the results before it.
-fn assert_live_turns(records: &[Json], turns: usize) {
-    let mut rest = records;
-    for turn in 0..turns {
-        let end = rest
-            .iter()
-            .position(|record| record["type"].str() == "result")
-            .unwrap_or_else(|| panic!("no result for Turn {turn}: {:?}", kinds(rest)));
-        assert_eq!(kinds(&rest[..1]), ["system/init"], "Turn {turn}");
-        assert_eq!(rest[0]["model"].str(), LIVE_MODEL);
-        let assistants = &rest[1..end];
-        assert!(!assistants.is_empty(), "Turn {turn}: {:?}", kinds(rest));
-        for record in assistants {
-            assert_eq!(record["type"].str(), "assistant", "{record:?}");
-            let content = record["message"]["content"].array();
-            assert_eq!(content.len(), 1, "{record:?}");
-            assert_eq!(content[0]["type"].str(), "text", "{record:?}");
-            assert!(record.get("request_id").is_none(), "{record:?}");
-        }
-        let result = &rest[end];
-        assert_eq!(kinds(&rest[end..=end]), ["result/success"]);
-        assert!(!result["is_error"].bool());
-        assert_eq!(result["terminal_reason"].str(), "completed");
-        assert!(!result["result"].str().trim().is_empty(), "an empty reply");
-        assert_eq!(result["result_index"].integer(), turn as i64);
-        rest = &rest[end + 1..];
-    }
-    assert!(rest.is_empty(), "{:?}", kinds(rest));
-    assert_one_session(records);
-}
-
-/// The live lane with two user records: two Turns, the second result counting one before it.
+/// Two user records produce two Turns in one Session. Prefer Messages,
+/// falling back to the first available format.
 #[test]
-#[ignore = "live lane: needs the local Ollama server at 127.0.0.1:11434 with qwen3:0.6b"]
-fn stream_json_input_against_the_local_ollama_server() {
+#[ignore = "live lane: needs network access to OpenCode Free"]
+fn stream_json_input_against_opencode_free() {
     let user = |text: &str| {
         format!("{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":\"{text}\"}}}}\n")
     };
@@ -3516,31 +3483,52 @@ fn stream_json_input_against_the_local_ollama_server() {
         "stream-json",
         "--verbose",
     ];
-    let records = live(&argv, &stdin);
-    assert_live_turns(&records, 2);
+    live(&argv, &stdin, 2);
 }
 
-/// The Model the live lane names.
-const LIVE_MODEL: &str = "qwen3:0.6b";
-/// The live lane's key, which the server accepts whatever it is; distinctive, so that its absence
-/// from the output can be checked.
-const LIVE_KEY: &str = "ryuzi-live-lane-dummy-key-5f0c2a";
-
-/// Runs `argv` with `stdin` against the local Ollama server and returns its records after
-/// checking for an empty stderr, exit 0 and no key in the output.
-fn live(argv: &[&str], stdin: &str) -> Vec<Json> {
+fn live(argv: &[&str], stdin: &str, turns: usize) {
+    let models = common::live::FreeModels::fetch();
+    let model = models.pick("messages", None);
     let dirs = FreshDirs::new();
     let mut command = dirs.command(argv);
-    command
-        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
-        .env("ANTHROPIC_API_KEY", LIVE_KEY)
-        .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:11434")
-        .env("ANTHROPIC_MODEL", LIVE_MODEL)
-        .env("NO_PROXY", "127.0.0.1,localhost");
-    let output = feed(&mut command, stdin);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(output.stderr.is_empty(), "{output:?}");
-    let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
-    assert!(!stdout.contains(LIVE_KEY), "the key on stdout");
-    records(&stdout)
+    command.args(["--model", &format!("opencode-free::{model}")]);
+    let stdout = common::live::stdout(feed(&mut command, stdin));
+    assert_live_turns(&records(&stdout), turns, model);
+}
+
+fn assert_live_turns(records: &[Json], turns: usize, model: &str) {
+    let mut rest = records;
+    for turn in 0..turns {
+        let end = rest
+            .iter()
+            .position(|record| record["type"].str() == "result")
+            .unwrap_or_else(|| panic!("no result for Turn {turn}: {:?}", kinds(rest)));
+        assert_eq!(kinds(&rest[..1]), ["system/init"], "Turn {turn}");
+        assert_eq!(rest[0]["model"].str(), model);
+        let mut text = false;
+        for record in &rest[1..end] {
+            if record["type"].str() == "system" {
+                assert_eq!(record["subtype"].str(), "thinking_tokens");
+                continue;
+            }
+            assert_eq!(record["type"].str(), "assistant", "{record:?}");
+            for block in record["message"]["content"].array() {
+                match block["type"].str() {
+                    "thinking" => {}
+                    "text" => text |= !block["text"].str().trim().is_empty(),
+                    _ => panic!("unexpected assistant block: {block:?}"),
+                }
+            }
+        }
+        assert!(text, "no assistant text for Turn {turn}: {:?}", kinds(rest));
+        let result = &rest[end];
+        assert_eq!(kinds(&rest[end..=end]), ["result/success"]);
+        assert!(!result["is_error"].bool());
+        assert_eq!(result["terminal_reason"].str(), "completed");
+        assert!(!result["result"].str().trim().is_empty(), "an empty reply");
+        assert_eq!(result["result_index"].integer(), turn as i64);
+        rest = &rest[end + 1..];
+    }
+    assert!(rest.is_empty(), "{:?}", kinds(rest));
+    assert_one_session(records);
 }

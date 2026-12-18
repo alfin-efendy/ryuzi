@@ -400,7 +400,7 @@ Foreground cancellation, observer disconnection and stopping a Task are distinct
 
 #### Routing, access and consent
 
-Subscription login and OpenCode Free follow [ADR 0014](../../adr/0014-providers-and-subscription-login.md). Live proof runs against a local Ollama server, and Ryuzi never imitates another client ([ADR 0017](../../adr/0017-live-proof-against-a-local-ollama-server.md)). Account flows (challenge, cancellation, refresh) are offered only through authorized, working integrations. Login and catalog discovery carry no Session content. Model IDs come from the catalog or the user's configuration, not the binary.
+Subscription login and OpenCode Free follow [ADR 0014](../../adr/0014-providers-and-subscription-login.md). Live proof uses OpenCode Free with a Model chosen from the free catalog at run time ([ADR 0081](../../adr/0081-run-live-proof-on-opencode-free.md)). The Provider identity rules of ADR 0017 still apply. Account flows (challenge, cancellation, refresh) are offered only through authorized, working integrations. Login and catalog discovery carry no Session content. Model IDs come from the catalog or the user's configuration, not the binary.
 
 | State or event | Selection and allowed effect |
 |---|---|
@@ -642,7 +642,7 @@ The acceptance seams of the old whole-product spec, renamed AS1 to AS6 so that t
 | AS3 | a terminal or headless use case; then recording Provider endpoints and an isolated credential store | destination, exact Model ID, payload, non-dispatch and cancellation ordering | real login, protection by the operating system, billing or service availability |
 | AS4 | public Session and Action operations in a temporary workspace and profile; then effects, reopen and fork, process cleanup | wrong root, stale writer, lost state, duplicate effect and permission scope | cross-user protection, another platform's filesystem |
 | AS5 | a versioned contribution, a controlled peer or a second client; then the public exchange and the Task lifecycle | activation, negotiation, scoped approval, late events, reattachment and cleanup | that a real host, organization or hosted account accepts the integration |
-| AS6 | an isolated operating-system install or profile and an explicitly authorized external counterpart; then the actual stored, installed or received result | DPAPI, terminal and platform behaviour, packaging, real Provider, host or service compatibility. Live Provider proof uses a local Ollama server, each adapter through its compatibility endpoint (`/v1/messages`, `/v1/chat/completions`), under ADR 0017. A subscription Provider is checked only at the end, until login succeeds and one prompt gets a reply (ADR 0014). | other platforms, accounts or capabilities; a missing prerequisite is a blocker |
+| AS6 | an isolated operating-system install or profile and an explicitly authorized external counterpart; then the actual stored, installed or received result | DPAPI, terminal and platform behaviour, packaging, real Provider, host or service compatibility. Live Provider proof uses OpenCode Free. Select Models at run time for Anthropic Messages and OpenAI Chat Completions where available. Report any missing format (ADR 0081). A subscription Provider is checked only at the end, until login succeeds and one prompt gets a reply (ADR 0014). | other platforms, accounts or capabilities; a missing prerequisite is a blocker |
 
 Offline cases repeat with controlled inputs. The AS1 fixtures [missing model value](../../../tests/fixtures/cli/missing-model-value.json), [root help](../../../tests/fixtures/cli/root-help.json) and [root version](../../../tests/fixtures/cli/root-version.json) characterize the reference, not a Ryuzi binary. A behaviour is verified only after both sides were compared under the same conditions.
 
@@ -729,7 +729,7 @@ None.
 ## Links
 
 - The spec of the documentation rewrite: [docs-restructure-parity-audit](../2026-12-17-docs-restructure-parity-audit/spec.md)
-- ADRs: [the parity contract](../../adr/0001-parity-contract.md), [providers and subscription login](../../adr/0014-providers-and-subscription-login.md), [live proof against a local Ollama server](../../adr/0017-live-proof-against-a-local-ollama-server.md), [AGENTS.md where the reference reads CLAUDE.md](../../adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md), [clearing a ticket on its own prerequisites](../../adr/0029-clear-a-ticket-on-its-own-prerequisites.md)
+- ADRs: [the parity contract](../../adr/0001-parity-contract.md), [providers and subscription login](../../adr/0014-providers-and-subscription-login.md), [live proof on OpenCode Free](../../adr/0081-run-live-proof-on-opencode-free.md), [AGENTS.md where the reference reads CLAUDE.md](../../adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md), [clearing a ticket on its own prerequisites](../../adr/0029-clear-a-ticket-on-its-own-prerequisites.md)
 - Domain terms: [GLOSSARY.md](../../../GLOSSARY.md)
 - Comparison terminal harness: [conpty-capture](../../../tools/conpty-capture/README.md)
 - Spec format: `references/spec-format.md` of the `brainstorming` skill
