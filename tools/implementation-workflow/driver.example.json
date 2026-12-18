@@ -30,6 +30,17 @@
   "reference": "D:/Documents/repo/reference/claude-code-2.1.337",
   "testCommand": "pwsh -NoProfile -File D:/ryuzi-probes/orchestrator/tmp/run-ticket-test.ps1 -Level ticket -Base {base}",
   "ryuziAccount": "replace-with-label",
+  "forbidden": {
+    "git": [
+      "D:\\Documents\\repo\\project\\ryuzi"
+    ],
+    "read": [
+      "~/.claude*",
+      "~/.codex",
+      "~/.ryuzi",
+      "D:\\ryuzi-smoke"
+    ]
+  },
   "cap": 8,
   "writers": 3,
   "minutes": {

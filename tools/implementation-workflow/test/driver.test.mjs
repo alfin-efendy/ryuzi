@@ -383,6 +383,14 @@ if (process.argv.includes('drive') && process.argv.includes('merge')) {
     assert.match(r.issue('02').why, /"drive merge 02" gave no reply that could be read, twice/)
     assert.deepEqual(r.merged, [])
   })
+  test('writer briefs name the checkouts and private folders from the config', async t => {
+    const s = setup(t)
+    const forbidden = { git: ['D:\\elsewhere\\main'], read: ['~/.claude*', '~/.codex', 'D:\\profiles'] }
+    const r = await s.run({}, { forbidden }, ['--once'])
+    assert.ok(r.calls[0].task.includes('Never write or run git in D:\\elsewhere\\main. Never read credential files, ~/.claude*, ~/.codex or D:\\profiles.'))
+    const plain = await s.run({}, {}, ['--once'])
+    assert.ok(plain.calls[0].task.includes('Never write or run git in another checkout. Never read credential files or private worker profiles.'))
+  })
   test('non-JSON decider reply escalates without a ruling', async t => {
     const s = setup(t)
     const r = await s.run({ '02-implementer': [ask], '02-decider': [{ raw: 'rule it' }] })
