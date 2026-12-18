@@ -76,6 +76,7 @@ pub struct Turn {
 
 /// What takes up the background commands' ends while a request is out ([`Actions::ended_now`]).
 pub type EndsNow<'a> = dyn FnMut() -> Vec<Notification> + 'a;
+pub type SaveCompaction<'a> = dyn FnMut(String) -> Result<(), TurnError> + 'a;
 
 pub enum TurnRequest<'a> {
     /// History to send, denials to retain if a limit stops this round, and what takes up the
@@ -86,6 +87,8 @@ pub enum TurnRequest<'a> {
         &'a [ToolUse],
         &'a mut EndsNow<'a>,
         Vec<String>,
+        &'a [Message],
+        &'a mut SaveCompaction<'a>,
     ),
     WebFetch(&'a str),
     /// A separate conversation pinned to this Turn's actual responder: a helper's, or a
@@ -99,6 +102,7 @@ pub enum TurnRequest<'a> {
 }
 
 pub enum RecordDetail<'a> {
+    Message(super::super::session::MessageDetail),
     Tool(super::super::session::ToolRecord<'a>),
     Report(&'a Report),
     Directories,
@@ -168,7 +172,7 @@ pub fn run_with_hooks<E: Effects>(
     record: &mut RecordMessage<'_>,
     before: &mut BeforeTool<'_>,
 ) -> Result<Turn, TurnError> {
-    use super::super::session::{Refused, SkillDecision, ToolRecord};
+    use super::super::session::{MessageDetail, Refused, SkillDecision, ToolRecord};
     use crate::domain::journal::PlanDecision;
     let capabilities = actions.judged().capabilities;
     let ask = &mut |call: &ToolUse, inquiry: Inquiry<'_>| {
@@ -215,7 +219,14 @@ pub fn run_with_hooks<E: Effects>(
             _ => None,
         })
         .unwrap_or_default();
-    let mut wire = messages.to_vec();
+    let mut wire = Vec::new();
+    for message in messages {
+        if let Message::Summary(summary) = message {
+            crate::domain::journal::compact(&mut wire, summary.clone());
+        } else {
+            wire.push(message.clone());
+        }
+    }
     let mut added = Vec::new();
     let mut denials = Vec::new();
     let mut count_results = Vec::new();
@@ -267,12 +278,27 @@ pub fn run_with_hooks<E: Effects>(
                 plan_rejected: false,
             });
         }
+        let mut compacted = None;
+        let mut save_compaction = |summary: String| {
+            record(
+                &Message::Summary(summary.clone()),
+                Some(RecordDetail::Message(MessageDetail::AutomaticCompaction)),
+            )?;
+            compacted = Some(summary);
+            Ok(())
+        };
         let reply = send(TurnRequest::Conversation(
             &wire,
             &denials,
             &mut || actions.ended_now(),
             std::mem::take(&mut count_results),
+            &added,
+            &mut save_compaction,
         ))?;
+        if let Some(summary) = compacted {
+            crate::domain::journal::compact(&mut wire, summary.clone());
+            added.push(Message::Summary(summary));
+        }
         let model = reply.model.clone();
         let mut calls: Vec<ToolUse> = reply
             .content
@@ -296,13 +322,18 @@ pub fn run_with_hooks<E: Effects>(
         }
         let blocks =
             (!reply.content.is_empty()).then(|| Message::AssistantBlocks(reply.content.clone()));
+        if let Some(blocks) = &blocks {
+            record(
+                blocks,
+                Some(RecordDetail::Message(MessageDetail::Reply(
+                    reply.usage.context(),
+                ))),
+            )?;
+        }
         let turn = match total.take() {
             Some(total) => total.followed_by(reply),
             None => reply,
         };
-        if let Some(blocks) = &blocks {
-            record(blocks, None)?;
-        }
         added.extend(blocks.clone());
         if calls.is_empty() || !tool_use {
             if !calls.is_empty() {
@@ -584,9 +615,15 @@ pub fn run_with_hooks<E: Effects>(
                             {
                                 tool_record = Some(ToolRecord::Refused(Refused::Unanswered));
                             }
-                            let text = match call.name == monitor::SPEC.name {
-                                true => actions.monitor_unanswered(ask),
-                                false => unanswered_text(&call.name, ask),
+                            let text = match call.name.as_str() {
+                                name if name == monitor::SPEC.name => {
+                                    actions.monitor_unanswered(ask)
+                                }
+                                "Bash" => permission_check::bash_unanswered_text(
+                                    call.text("command").unwrap_or_default(),
+                                    ask,
+                                ),
+                                _ => unanswered_text(&call.name, ask),
                             };
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }

@@ -2,7 +2,7 @@
 id: f07-context-and-memory/24
 type: story
 title: "The conversation compacts itself when the context fills"
-status: in-progress
+status: done
 blocked_by: []
 covers: [R37]
 areas: [compaction/automatic]

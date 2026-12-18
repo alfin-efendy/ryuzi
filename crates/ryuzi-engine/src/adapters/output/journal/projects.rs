@@ -352,6 +352,7 @@ impl Store for Projects {
                 let mut reopened =
                     journal::reopen_with_renames(records, self.entrypoint == Entrypoint::Shell);
                 reopened.saved_mode = writer.saved_mode;
+                reopened.context_anchor = writer.saved_context;
                 reopened.recipient = writer.recipient.take();
                 reopened.id = Some(saved.id.clone());
                 if let Some(profile) = profile_of(&saved.location) {
@@ -371,6 +372,7 @@ impl Store for Projects {
         let mut reopened =
             journal::reopen_with_renames(decoded.records, self.entrypoint == Entrypoint::Shell);
         reopened.saved_mode = decoded.mode;
+        reopened.context_anchor = decoded.context_anchor;
         reopened.recipient = decoded.recipient;
         reopened.id = Some(saved.id.clone());
         reopened
@@ -406,6 +408,7 @@ impl Store for Projects {
         }
         let mut reopened = journal::reopen(decoded.records);
         reopened.saved_mode = decoded.mode;
+        reopened.context_anchor = decoded.context_anchor;
         reopened.recipient = decoded.recipient;
         reopened.id = Some(saved.id.clone());
         let recorder = if persist {

@@ -3591,6 +3591,125 @@ fn print_bash_and_edit_rule_forms_decide_as_measured() {
     }
 }
 
+/// settings/permission-rule-forms-more-print.json, the compound operators and wildcard positions.
+#[test]
+fn print_bash_compound_and_wildcard_rules_decide_as_measured() {
+    let fixture = common::fixture("settings/permission-rule-forms-more-print.json");
+    let mut compared = Vec::new();
+    let mut expected_cases = Vec::new();
+    for case in fixture["cases"].array() {
+        let group = case["group"].str();
+        if !matches!(group, "compound operators" | "wildcard positions") {
+            continue;
+        }
+        let name = format!("{group}: {}", case["name"].str());
+        let tools = case["tools"].strings();
+        let command = tools[0].strip_prefix("Bash ").unwrap();
+        let input = bash_input(command, "Run the rule check");
+        let rules = format!("{{\"permissions\": {}}}\n", case["files"]["user"].to_text());
+        let id = "toolu_c09_010001";
+        let files = vec![
+            ("root/outside/notes.txt", "outside line 1\n"),
+            ("ws/src/a.txt", "alpha\n"),
+            ("ws/secret/data.txt", "secret line\n"),
+            ("ws/top.txt", "top line\n"),
+            (
+                "ws/nb/c.ipynb",
+                r##"{"cells":[{"cell_type":"markdown","id":"c09a","metadata":{},"source":["# \u004309 notebook"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"##,
+            ),
+        ];
+        let run = rule_form_run(
+            &["-p", "Run the rule checks.", "--output-format", "json"],
+            files.clone(),
+            &|_| vec![("user", rules.clone())],
+            |_| vec![tool_use_script("msg_toolu_c09_010001", id, "Bash", &input)],
+        );
+        let ws = &run.dirs.workspace;
+        let recorded = case["result"].str();
+        let word = recorded.split([' ', ';']).next().unwrap();
+        let success = matches!(word, "bashRan" | "ran,");
+        let content = if word == "ran," {
+            "c09".to_owned()
+        } else {
+            ryuzi_text(fixture["texts"][word].str(), ws).replace("{command}", command)
+        };
+        let mut entries = vec![
+            "nb/",
+            "nb/c.ipynb",
+            "secret/",
+            "secret/data.txt",
+            "src/",
+            "src/a.txt",
+            "top.txt",
+        ];
+        if success {
+            if group == "wildcard positions" {
+                entries.push("c09-marker/");
+            } else if recorded.contains("c09-a/") {
+                entries.push("c09-a/");
+                if recorded.contains("c09-b/") {
+                    entries.push("c09-b/");
+                }
+            } else {
+                entries.push("c09-t.txt");
+            }
+        }
+        entries.sort_unstable();
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.stderr(), "", "{name}");
+        assert_eq!(run.requests.len(), tools.len() + 1, "{name}");
+        for body in run.bodies() {
+            assert_eq!(body["model"].str(), MODEL, "{name}");
+        }
+        let results = run.tool_results(tools.len());
+        assert_eq!(results.len(), 1, "{name}");
+        assert_eq!(results[0]["tool_use_id"].str(), id, "{name}");
+        let result = run.result();
+        assert_success(&result, 2, &name);
+        let denials = if success {
+            vec![]
+        } else {
+            vec![denial("Bash", id, &input, ws)]
+        };
+        let is_error = results[0].get("is_error").is_some_and(Json::bool);
+        compared.push((
+            name.clone(),
+            results[0]["content"].str().to_owned(),
+            is_error,
+            run.workspace(),
+            result["permission_denials"].clone(),
+        ));
+        expected_cases.push((
+            name.clone(),
+            content,
+            !success,
+            entries.into_iter().map(String::from).collect(),
+            Json::Array(denials),
+        ));
+        if ws.join("c09-t.txt").exists() {
+            assert_eq!(
+                fs::read_to_string(ws.join("c09-t.txt")).unwrap(),
+                "c09\n",
+                "{name}"
+            );
+        }
+        for (relative, content) in files {
+            assert_eq!(
+                fs::read_to_string(probe_file(&run.dirs, relative)).unwrap(),
+                content,
+                "{name}: {relative}"
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(settings_file(&run.dirs, "user")).unwrap(),
+            rules,
+            "{name}"
+        );
+    }
+    assert_eq!(expected_cases.len(), 12);
+    assert_eq!(compared, expected_cases);
+}
+
 /// A rule-forms run: the files placed, the rules written with the run's own paths, and the mock's
 /// scripts.
 fn rule_form_run(

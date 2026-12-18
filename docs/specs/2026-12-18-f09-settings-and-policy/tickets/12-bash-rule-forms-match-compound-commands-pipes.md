@@ -2,7 +2,7 @@
 id: f09-settings-and-policy/12
 type: story
 title: "Bash rule forms match compound commands, pipes, $( ) and wildcards as recorded"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R16]
 areas: [permissions/rules-bash]

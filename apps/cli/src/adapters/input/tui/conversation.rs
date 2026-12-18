@@ -54,7 +54,7 @@ use crate::application::chat::{
 use crate::application::hooks::{self, Hook, Meta};
 use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
-use crate::application::session::Recorder;
+use crate::application::session::{MessageDetail, Recorder};
 use crate::application::tools::{
     self, bash, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, TurnRequest,
     INTERRUPTED, REJECTED,
@@ -66,7 +66,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
-use crate::domain::session::{Choice, Denied, Message};
+use crate::domain::session::{Choice, ContextAnchor, Denied, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use panels::{status_account_kind, PanelHost};
@@ -225,6 +225,14 @@ struct Operation {
     status: String,
     interrupt: Interrupt,
     result: Receiver<Result<OperationResult, String>>,
+    automatic: Option<Box<AutomaticSubmission>>,
+}
+
+struct AutomaticSubmission {
+    submission: Submission,
+    invocation: Option<Invocation>,
+    mentioned: Mentioned,
+    now: Instant,
 }
 
 enum OperationResult {
@@ -914,6 +922,7 @@ fn a_disconnected_count_worker_leaves_a_local_notice_and_no_turn() {
         status: String::new(),
         interrupt: Interrupt::default(),
         result,
+        automatic: None,
     });
     conversation.poll_operation(&mut Vec::new());
     drop(conversation);
@@ -1186,6 +1195,7 @@ impl Conversation {
             status,
             interrupt,
             result,
+            automatic: None,
         });
     }
 
@@ -1221,6 +1231,41 @@ impl Conversation {
             Err(TryRecvError::Disconnected) => Err("Operation stopped.".into()),
             Ok(response) => response,
         };
+        if op.automatic.is_some() {
+            let pending = self.operation.take().unwrap().automatic.unwrap();
+            if let Ok(OperationResult::Compacted(summary)) = response {
+                let saved = self.journal.as_ref().map_or(Ok(()), |journal| {
+                    let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
+                    recorder.protect(self.credential_mask());
+                    recorder.message_with(
+                        &Message::Summary(summary.clone()),
+                        MessageDetail::AutomaticCompaction,
+                    )
+                });
+                match saved {
+                    Ok(()) => {
+                        self.chat.compact(summary.clone());
+                        self.compact_reads();
+                        for point in &mut self.points {
+                            point.history = None;
+                        }
+                        self.omitted.clear();
+                        transcript.push(Entry::Summary(summary));
+                    }
+                    Err(why) => {
+                        transcript.push(Entry::Notice(format!("Could not save the summary: {why}")))
+                    }
+                }
+            }
+            self.submit_prepared(
+                pending.submission,
+                pending.invocation,
+                pending.mentioned,
+                pending.now,
+                transcript,
+            );
+            return;
+        }
         let result = match response {
             Ok(OperationResult::Summarized(boundary)) => {
                 self.operation = None;

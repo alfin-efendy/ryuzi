@@ -487,6 +487,12 @@ fn compact_changes_future_requests_and_survives_a_restart() {
             && kept.contains(r"Here you go.  Summary:\nShort version. End note.")
             && kept.contains("/compact Keep the outcome.")
     );
+    let boundary = kept
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|record| record["subtype"] == "compact_boundary")
+        .unwrap();
+    assert_eq!(boundary["trigger"], "manual");
     assert!(!kept.contains("Scratch data."));
     assert_eq!(
         fs::read_to_string(file).unwrap(),
@@ -1282,4 +1288,127 @@ fn replay_summary(id: &str, fail: bool) {
             .collect::<Vec<_>>();
         assert_eq!(actual, want);
     }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn automatic_compaction_precedes_the_next_shell_request() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/context/auto-compact-print.json"
+    ))
+    .unwrap();
+    for case in fixture["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|case| case["mode"] == "tty")
+    {
+        automatic_compaction_shell_case(case);
+    }
+}
+
+fn automatic_compaction_shell_case(case: &serde_json::Value) {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(&case["settings"].to_string());
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "reply:Reply one.",
+            "--respond",
+            "reply:Reply two.",
+            "--respond",
+            "reply:<summary>SUMMARY_MARKER</summary>",
+            "--respond",
+            "reply:Reply four.",
+        ],
+    );
+    let mut env = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        (
+            "ANTHROPIC_MODEL",
+            case["requests"][0]["model"].as_str().unwrap().to_owned(),
+        ),
+    ];
+    for (key, value) in case["env"].as_object().unwrap() {
+        let key = match key.as_str() {
+            "CLAUDE_CODE_AUTO_COMPACT_WINDOW" => "RYUZI_AUTO_COMPACT_WINDOW",
+            "CLAUDE_CODE_MAX_CONTEXT_TOKENS" => "RYUZI_MAX_CONTEXT_TOKENS",
+            "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" => "RYUZI_AUTOCOMPACT_PCT_OVERRIDE",
+            "DISABLE_AUTO_COMPACT" => "DISABLE_AUTO_COMPACT",
+            "DISABLE_COMPACT" => "DISABLE_COMPACT",
+            other => panic!("unknown recorded variable {other}"),
+        };
+        env.push((key, value.as_str().unwrap().to_owned()));
+    }
+    let compacted = case["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|request| request["kind"] == "summary");
+    let prompt = "alpha ".repeat(case["promptRepeat"].as_u64().unwrap() as usize);
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("first", "One."),
+        keys("send1", &["Enter"]),
+        wait_for("one", "Reply one."),
+        text("second", "Two."),
+        keys("send2", &["Enter"]),
+        wait_for("two", "Reply two."),
+        common::shell::paste("third", &prompt),
+        keys("send3", &["Enter"]),
+        common::shell::observe_text(
+            "last",
+            if compacted {
+                "Reply four."
+            } else {
+                "SUMMARY_MARKER"
+            },
+            5000,
+        ),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    assert_eq!(
+        probe.launch_with(&[], &ws, SIZE, &steps, &env).exit_code(),
+        0
+    );
+    let received = mock.finish();
+    let observed: Vec<_> = received
+        .iter()
+        .map(|request| {
+            let body: serde_json::Value = serde_json::from_str(request["bodyUtf8"].str()).unwrap();
+            let messages = body["messages"].as_array().unwrap();
+            let last = messages.last().unwrap()["content"].to_string();
+            let kind = if last.contains("Return a concise <summary>") {
+                "summary"
+            } else {
+                "main"
+            };
+            (
+                kind,
+                messages[0]["content"]
+                    .to_string()
+                    .contains("SUMMARY_MARKER"),
+                messages
+                    .iter()
+                    .any(|message| message["content"].to_string().contains("alpha alpha alpha")),
+            )
+        })
+        .collect();
+    let expected: Vec<_> = case["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|request| request["kind"] != "title")
+        .map(|request| {
+            (
+                request["kind"].as_str().unwrap(),
+                request["startsWithSummary"].as_bool().unwrap(),
+                request["includesPrompt"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(observed, expected, "{}", case["name"]);
 }

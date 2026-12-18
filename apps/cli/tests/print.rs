@@ -4128,3 +4128,474 @@ fn fallback_uses_its_own_output_limit_effort_and_betas() {
         .any(|h| h[0].str().eq_ignore_ascii_case("anthropic-beta")
             && h[1].str() == "sample-2026-01-01"));
 }
+
+/// Compare the main and summary request sequence at the executable's print seam.
+#[test]
+fn auto_compact_print_matches_recording() {
+    auto_compact_print(false);
+}
+
+#[test]
+fn auto_compact_print_ignores_comparator_environment_names() {
+    auto_compact_print(true);
+}
+
+fn auto_compact_print(comparator_names: bool) {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/context/auto-compact-print.json"
+    ))
+    .unwrap();
+    let mut failures = Vec::new();
+    for case in fixture["cases"].as_array().unwrap() {
+        if case["mode"] != "print" {
+            continue;
+        }
+        let name = case["name"].as_str().unwrap();
+        if comparator_names
+            && !matches!(
+                name,
+                "print-window" | "print-pct" | "print-max" | "print-max-unknown"
+            )
+        {
+            continue;
+        }
+        let dirs = FreshDirs::new();
+        std::fs::write(
+            dirs.dir("config").join("settings.json"),
+            case["settings"].to_string(),
+        )
+        .unwrap();
+        let mock = MockProvider::start_with(
+            dirs.harness(),
+            &[
+                "--respond",
+                "reply:Reply one.",
+                "--respond",
+                "reply:Reply two.",
+                "--respond",
+                "reply:<summary>SUMMARY_MARKER</summary>",
+                "--respond",
+                "reply:Reply four.",
+            ],
+        );
+        let prompt = "alpha ".repeat(case["promptRepeat"].as_u64().unwrap() as usize);
+        for (args, stdin) in [
+            (vec!["-p", "One.", "--output-format", "json"], ""),
+            (
+                vec!["-p", "Two.", "--continue", "--output-format", "json"],
+                "",
+            ),
+            (
+                vec!["-p", "--continue", "--output-format", "json"],
+                prompt.as_str(),
+            ),
+        ] {
+            let mut command = dirs.command(&args);
+            command
+                .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+                .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+                .env(
+                    "ANTHROPIC_MODEL",
+                    case["model"]
+                        .as_str()
+                        .unwrap_or_else(|| fixture["model"].as_str().unwrap()),
+                )
+                .env("ANTHROPIC_BASE_URL", mock.base_url());
+            for (key, value) in case["env"].as_object().unwrap() {
+                let mapped = if comparator_names {
+                    key
+                } else {
+                    match key.as_str() {
+                        "CLAUDE_CODE_AUTO_COMPACT_WINDOW" => "RYUZI_AUTO_COMPACT_WINDOW",
+                        "CLAUDE_CODE_MAX_CONTEXT_TOKENS" => "RYUZI_MAX_CONTEXT_TOKENS",
+                        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" => "RYUZI_AUTOCOMPACT_PCT_OVERRIDE",
+                        key => key,
+                    }
+                };
+                command.env(mapped, value.as_str().unwrap());
+            }
+            let output = feed(&mut command, stdin);
+            assert!(
+                output.status.success(),
+                "{name}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        let received = mock.finish();
+        let observed: Vec<_> = received
+            .iter()
+            .map(|request| {
+                let body: serde_json::Value =
+                    serde_json::from_str(request["bodyUtf8"].str()).unwrap();
+                let messages = body["messages"].as_array().unwrap();
+                let last = messages.last().unwrap()["content"].to_string();
+                let first = messages[0]["content"].to_string();
+                let kind = if last.contains("Return a concise <summary>") {
+                    "summary"
+                } else {
+                    "main"
+                };
+                (
+                    kind,
+                    first.contains("SUMMARY_MARKER"),
+                    messages.iter().any(|message| {
+                        message["content"].to_string().contains("alpha alpha alpha")
+                    }),
+                )
+            })
+            .collect();
+        let expected: Vec<_> = if comparator_names {
+            vec![
+                ("main", false, false),
+                ("main", false, false),
+                ("main", false, true),
+            ]
+        } else {
+            case["requests"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|request| {
+                    (
+                        request["kind"].as_str().unwrap(),
+                        request["startsWithSummary"].as_bool().unwrap(),
+                        request["includesPrompt"].as_bool().unwrap(),
+                    )
+                })
+                .collect()
+        };
+        if observed != expected {
+            failures.push(format!(
+                "{name}: expected {expected:?}, observed {observed:?}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn auto_compact_print_after_tool_result() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/context/auto-compact-print.json"
+    ))
+    .unwrap();
+    let case = &fixture["toolRoundCase"];
+    let dirs = FreshDirs::new();
+    let file = dirs.workspace.join("large.txt");
+    std::fs::write(
+        &file,
+        format!(
+            "{}\n",
+            "alpha beta gamma ".repeat(case["fileRepeat"].as_u64().unwrap() as usize)
+        ),
+    )
+    .unwrap();
+    let input = serde_json::json!({"file_path": file}).to_string();
+    let scripts = [
+        common::mock::text_script("one", "Reply one."),
+        common::mock::text_script("two", "Reply two."),
+        common::mock::tool_use_script("read", "toolu_read", "Read", &input),
+        common::mock::text_script("summary", "<summary>SUMMARY_MARKER</summary>"),
+        common::mock::text_script("done", "Done."),
+    ];
+    let paths: Vec<_> = scripts
+        .iter()
+        .enumerate()
+        .map(|(i, script)| {
+            let path = dirs.harness().join(format!("queue-{i}.sse"));
+            std::fs::write(&path, script).unwrap();
+            path
+        })
+        .collect();
+    let args: Vec<_> = paths
+        .iter()
+        .flat_map(|path| ["--queue-events", path.to_str().unwrap()])
+        .collect();
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    for (i, prompt) in ["One.", "Two.", "Read large.txt."].into_iter().enumerate() {
+        let mut args = vec!["-p", prompt, "--output-format", "json"];
+        if i != 0 {
+            args.push("--continue");
+        }
+        let mut command = dirs.command(&args);
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", case["model"].as_str().unwrap())
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("RYUZI_AUTO_COMPACT_WINDOW", "150000")
+            .env("RYUZI_AUTOCOMPACT_PCT_OVERRIDE", "1");
+        assert!(feed(&mut command, "").status.success());
+    }
+    let received = mock.finish();
+    let bodies: Vec<serde_json::Value> = received
+        .iter()
+        .map(|request| serde_json::from_str(request["bodyUtf8"].str()).unwrap())
+        .collect();
+    let records = auto_compact_records(&dirs);
+    let boundary = records
+        .iter()
+        .find(|r| r["subtype"] == "compact_boundary")
+        .unwrap();
+    assert_eq!(boundary["trigger"], "auto");
+    let expected = case["requests"].as_array().unwrap();
+    assert_eq!(
+        bodies.len(),
+        expected.len(),
+        "summary must run after the complete tool result"
+    );
+    for (body, request) in bodies.iter().zip(expected) {
+        let messages = body["messages"].as_array().unwrap();
+        assert_eq!(
+            messages[0]["content"]
+                .to_string()
+                .contains("SUMMARY_MARKER"),
+            request["startsWithSummary"].as_bool().unwrap()
+        );
+        let kind = if messages.last().unwrap()["content"]
+            .to_string()
+            .contains("Return a concise <summary>")
+        {
+            "summary"
+        } else {
+            "main"
+        };
+        assert_eq!(kind, request["kind"].as_str().unwrap());
+        let blocks = messages
+            .iter()
+            .filter_map(|m| m["content"].as_array())
+            .flatten();
+        let uses: Vec<_> = blocks
+            .clone()
+            .filter(|b| b["type"] == "tool_use")
+            .map(|b| b["id"].as_str().unwrap())
+            .collect();
+        let results: Vec<_> = blocks
+            .filter(|b| b["type"] == "tool_result")
+            .map(|b| b["tool_use_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            uses,
+            request["toolUses"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            results,
+            request["toolResults"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap())
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn auto_compact_print_charges_the_summary_before_another_request() {
+    let dirs = FreshDirs::new();
+    std::fs::write(dirs.dir("config").join("settings.json"), PRICED).unwrap();
+    let mock = MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--respond",
+            "reply:Reply one.",
+            "--respond",
+            "reply:Reply two.",
+            "--respond",
+            "reply:<summary>SUMMARY_MARKER</summary>",
+            "--respond",
+            "reply:Should not be requested.",
+        ],
+    );
+    for (i, prompt) in ["One.", "Two.", "Read next."].into_iter().enumerate() {
+        let mut args = vec!["-p", prompt];
+        if i != 0 {
+            args.push("--continue");
+        }
+        if i == 2 {
+            args.extend(["--max-budget-usd", "0.000148"]);
+        }
+        let mut command = dirs.command(&args);
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("RYUZI_AUTO_COMPACT_WINDOW", "150000")
+            .env("RYUZI_AUTOCOMPACT_PCT_OVERRIDE", "0.001");
+        let output = feed(&mut command, "");
+        assert_eq!(output.status.success(), i != 2);
+    }
+    let received = mock.finish();
+    assert_eq!(
+        received.len(),
+        3,
+        "the summary exhausted the budget before the main request"
+    );
+    assert!(received[2]["bodyUtf8"]
+        .str()
+        .contains("Return a concise <summary>"));
+}
+
+/// Stock/f07-24 f07-24-verify/print-pct-early recorded three
+/// main requests and no summary when the long text is the first prompt.
+#[test]
+fn auto_compact_print_uses_reported_usage_after_a_long_first_prompt() {
+    let dirs = FreshDirs::new();
+    std::fs::write(dirs.dir("config").join("settings.json"), "{}").unwrap();
+    let mock = MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--respond",
+            "reply:Reply one.",
+            "--respond",
+            "reply:Reply two.",
+            "--respond",
+            "reply:<summary>SUMMARY_MARKER</summary>",
+            "--respond",
+            "reply:Reply four.",
+        ],
+    );
+    let prompt = "alpha ".repeat(10000);
+    for (args, stdin) in [
+        (vec!["-p", "--output-format", "json"], prompt.as_str()),
+        (
+            vec!["-p", "Two.", "--continue", "--output-format", "json"],
+            "",
+        ),
+        (
+            vec!["-p", "Three.", "--continue", "--output-format", "json"],
+            "",
+        ),
+    ] {
+        let mut command = dirs.command(&args);
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("RYUZI_AUTOCOMPACT_PCT_OVERRIDE", "1");
+        assert!(feed(&mut command, stdin).status.success());
+    }
+    let received = mock.finish();
+    let kinds: Vec<_> = received
+        .iter()
+        .map(|request| {
+            if request["bodyUtf8"]
+                .str()
+                .contains("Return a concise <summary>")
+            {
+                "summary"
+            } else {
+                "main"
+            }
+        })
+        .collect();
+    assert_eq!(kinds, ["main", "main", "main"]);
+}
+
+fn auto_compact_records(dirs: &FreshDirs) -> Vec<serde_json::Value> {
+    let path = dirs
+        .entries("config")
+        .into_iter()
+        .find(|entry| entry.ends_with(".jsonl"))
+        .unwrap();
+    std::fs::read_to_string(dirs.dir("config").join(path))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn auto_compact_print_restores_cached_input_on_resume() {
+    auto_compact_resume(1);
+}
+
+#[test]
+fn auto_compact_print_skips_a_reply_with_zero_input() {
+    auto_compact_resume(0);
+}
+
+fn auto_compact_resume(anchor: usize) {
+    let dirs = FreshDirs::new();
+    let mut scripts = [
+        common::mock::text_script("one", "Reply one."),
+        common::mock::text_script("two", "Reply two."),
+        common::mock::text_script("summary", "<summary>SUMMARY_MARKER</summary>"),
+        common::mock::text_script("done", "Done."),
+    ];
+    scripts[anchor] = scripts[anchor].replace(
+        r#""input_tokens":12"#,
+        r#""input_tokens":12,"cache_creation_input_tokens":3000,"cache_read_input_tokens":7000"#,
+    );
+    if anchor == 0 {
+        scripts[1] = scripts[1].replace(r#""input_tokens":12"#, r#""input_tokens":0"#);
+    }
+    let paths: Vec<_> = scripts
+        .iter()
+        .enumerate()
+        .map(|(i, script)| {
+            let path = dirs.harness().join(format!("queue-{i}.sse"));
+            std::fs::write(&path, script).unwrap();
+            path
+        })
+        .collect();
+    let args: Vec<_> = paths
+        .iter()
+        .flat_map(|path| ["--queue-events", path.to_str().unwrap()])
+        .collect();
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    let mut session = String::new();
+    for prompt in ["One.", "Two.", "Three."] {
+        let mut command = dirs.command(&["-p", prompt, "--output-format", "json"]);
+        if !session.is_empty() {
+            command.args(["--resume", &session]);
+        }
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env(
+                "RYUZI_AUTO_COMPACT_WINDOW",
+                if anchor == 0 { "10021" } else { "10018" },
+            );
+        let output = feed(&mut command, "");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        session = result["session_id"].as_str().unwrap().to_owned();
+    }
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[2]["bodyUtf8"]
+        .str()
+        .contains("Return a concise <summary>"));
+    let records = auto_compact_records(&dirs);
+    let reply = records
+        .iter()
+        .filter(|r| r["type"] == "assistant")
+        .nth(anchor)
+        .unwrap();
+    assert_eq!(
+        reply["message"]["usage"],
+        serde_json::json!({
+            "input_tokens":12, "output_tokens":5,
+            "cache_creation_input_tokens":3000, "cache_read_input_tokens":7000
+        })
+    );
+    let boundary = records
+        .iter()
+        .find(|r| r["subtype"] == "compact_boundary")
+        .unwrap();
+    assert_eq!(boundary["trigger"], "auto");
+}

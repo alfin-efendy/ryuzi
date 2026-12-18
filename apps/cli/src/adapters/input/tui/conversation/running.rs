@@ -205,6 +205,7 @@ pub(super) struct TurnLog {
     pub(super) closed: bool,
     /// A replacement won't receive End with the worker's accumulated usage.
     pub(super) completed: Vec<ReplyUsage>,
+    pub(super) context_anchor: ContextAnchor,
     pub(super) deferred_call: Option<String>,
     /// A prompt can replace the Turn before the worker records the grant.
     pub(super) directories: Vec<std::path::PathBuf>,
@@ -214,6 +215,14 @@ pub(super) struct TurnLog {
 }
 
 impl TurnLog {
+    /// A new Turn starts from the context the Chat last measured.
+    pub(super) fn anchored(context_anchor: ContextAnchor) -> Self {
+        Self {
+            context_anchor,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn append(
         &mut self,
         journal: Option<&SharedRecorder>,
@@ -251,6 +260,19 @@ impl TurnLog {
         }
         let mut recorder = journal.map(|j| j.lock().unwrap_or_else(|p| p.into_inner()));
         let record = match detail {
+            Some(tools::RecordDetail::Message(detail)) => {
+                if let Some(journal) = &mut recorder {
+                    journal.message_with(&message, detail)?;
+                }
+                match detail {
+                    MessageDetail::Plain => {}
+                    MessageDetail::Reply(usage) => self.context_anchor.observe(usage),
+                    MessageDetail::AutomaticCompaction => {
+                        self.context_anchor = ContextAnchor::default()
+                    }
+                }
+                Record::Message(message)
+            }
             Some(tools::RecordDetail::Tool(detail)) => {
                 if let Some(journal) = &mut recorder {
                     journal.tool(&message, detail)?;
