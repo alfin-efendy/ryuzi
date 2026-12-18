@@ -4,8 +4,8 @@ spec_id: engine-session-and-turn
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: D52, ticket 49 re-planned after the chain 35-37 needs-decision report)"
-approved_digest: "sha256:9b52830908414dcc50d83840e51fd5f4031682d373629193b16f5a47ab880c57"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: D53, an interrupted Turn finishes off the owner thread, after the chain 38-42 needs-decision report)"
+approved_digest: "sha256:8c8496ecd989d5174843fed004276d6a484d77edbde16f85307d7c93c286b0bb"
 language: id
 published: []
 tickets: "docs/specs/2026-12-18-engine-session-and-turn/tickets/"
@@ -66,7 +66,7 @@ Step 3: bring Session assembly into the engine.
 
 Step 4: move the Turn driver into the engine.
 
-- **R11** The shell's Turn thread moves into the engine. Each Session has one owner thread. The engine runs every Turn of that Session on it. Within a Turn the driver runs the UserPromptSubmit hooks and records the prompt. It then sends the request, runs the tool rounds, asks permission, runs the tool hooks and the Stop hooks, and ends the Turn. Calls block. The events go to the client on one channel. Each question carries its own reply channel for the client's answer, as the shell's questions do today. The steps before and after a Turn are placed as under Design, "Turn driver" says.
+- **R11** The shell's Turn thread moves into the engine. Each Session has one owner thread. The engine starts every Turn of that Session on it. A Turn the client interrupts finishes on a thread of its own, so the next Turn starts at once, as the shell's does today (D53). Within a Turn the driver runs the UserPromptSubmit hooks and records the prompt. It then sends the request, runs the tool rounds, asks permission, runs the tool hooks and the Stop hooks, and ends the Turn. Calls block. The events go to the client on one channel. Each question carries its own reply channel for the client's answer, as the shell's questions do today. The steps before and after a Turn are placed as under Design, "Turn driver" says.
 - **R12** Print mode drives its Turns through the same Turn driver. The Stop-hook loop, the routing of sub-agent and WebFetch requests, the budget, the turn limit and the fallback Model each exist once, in the engine.
 - **R13** Interrupting a Turn keeps working in both clients. The shell's stop (`stop_turn`) and print mode's console interrupt both reach the engine's interrupt handle. The handle closes the tool results, signals the request and cancels tool work, as `stop_turn` does today. It returns what `stop_turn` returns today, as under Design, "Turn driver" says. `apps/cli/tests/print_interrupt.rs` and `apps/cli/tests/terminal_turn_keys.rs` pass unchanged.
 
@@ -279,6 +279,7 @@ A later client declares the entrypoint of the comparator mode it reproduces. A d
 - A request for an answer the client did not declare gets the recorded non-interactive outcome. A permission question is refused with the unanswered text, and the question tool is not offered.
 - An interrupt while the owner thread waits for an answer ends the wait, cancels tool work and ends the Turn as `stop_turn` does today.
 - An interrupt while a request streams signals the request, as print mode's console interrupt does today.
+- An interrupted Turn finishes its remaining work on a thread of its own, with its late writes fenced as today. The next prompt starts at once on the owner thread and does not wait for the interrupted Turn to end (D53).
 - A client that drops its handle ends the owner thread after the running Turn stops. No Turn runs without a client.
 - A second prompt submitted during a Turn is queued and taken by the Turn as the shell does today. Print mode keeps its own prompt order.
 - A failed journal opening (a missing journal for `--resume`, an unknown Session ID) stays the client's error path, with the same message and exit code as today.
@@ -361,6 +362,7 @@ R21 applies to every change. No feature flag is used: the steps change no behavi
 | D50 | Q1 answered: the shell offers the comparator's two sign-in tools, `mcp__<server>__authenticate` and `mcp__<server>__complete_authentication`, as deferred tools, announced as `tests/fixtures/protocols/mcp-http-auth-discovery-120x40.json` records, with descriptions and texts in Ryuzi's own wording (R20) | offer the two sign-in tools; withdraw R20; keep R20 open | offer the two sign-in tools | the orchestrator, under the owner's delegation, 2026-12-18, from the fixture of ticket 31 |
 | D51 | The shell honours the system prompt options and `--fallback-model` and ignores `--betas`, as the comparator's shell does; the identity block switches on an append option in print mode only (ADR 0081, amending ADR 0044); this replaces D18's `--betas` part (R18) | follow the shell's recording; keep D18 as written | follow the shell's recording | the orchestrator, under the owner's delegation, 2026-12-18, from the fixtures of ticket 47 |
 | D52 | The shell's Chat is built by an engine step before the launch dialogs, because the launch picker of a bare `--resume` needs a signed-in Chat before the journal it picks exists; the client applies approved keys, runs `login_all` and the picker on it, as today; the assembly then takes that Chat and makes the selection `launched` makes today, after the keys and the sign-in; the client binds the journal recorder after the Transfer dialog, as `open_launch` does today (R9, ticket 49) | an engine Chat step before the dialogs; the assembly applies keys and signs in; the shell keeps building its Chat | an engine Chat step before the dialogs | the orchestrator, under the owner's delegation, 2026-12-19, from the needs-decision report of the chain 35-37 implementer |
+| D53 | The owner thread starts every Turn of its Session; a Turn the client interrupts (replaced, withdrawn, Esc during a retry wait) finishes on a thread of its own, so the next Turn starts at once, because the shell today records and sends the next prompt while the old Turn ends, and 13 of the shell's tests pin that; ADR 0063's owner thread per Session holds | one strict thread, the next Turn waits; an interrupted Turn finishes off the owner thread; the prompt recorded on the client's thread | an interrupted Turn finishes off the owner thread | the orchestrator, under the owner's delegation, 2026-12-19, from the needs-decision report of the chain 38-42 implementer (ticket 39) |
 
 ## Left to the builder
 
