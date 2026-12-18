@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -180,13 +180,16 @@ impl Local {
         Ok((Task { id, file }, out))
     }
 
-    /// Both ways of backgrounding a shell keep its job until the child and its output finish.
+    /// Only the readers own pipes. The task owns the file and can finish it even
+    /// when a writer outside the job keeps a reader blocked after the child exits.
     fn track<W: Write + Send + 'static>(
         &mut self,
         task: &Task,
         job: Arc<job::Job>,
         mut child: Child,
-        copy: impl FnOnce() -> W + Send + 'static,
+        mut out: W,
+        chunks: Receiver<Vec<u8>>,
+        timeout: Option<Duration>,
     ) {
         background::keep_job(job.handle());
         let ended = self.ends.clone();
@@ -195,24 +198,44 @@ impl Local {
         let stopped = settled.clone();
         #[cfg(test)]
         let after_settled = self.after_settled.take();
+        let started = Instant::now();
         let thread = thread::spawn(move || {
-            let copy = thread::spawn(copy);
-            let code = child.wait().ok().and_then(exit_code);
-            // Settled before by `stop_task`: the stop ended the command, and its end is not sent.
+            // Keep draining even after a write error so the child's next write still succeeds.
+            let mut failed = false;
+            let mut write = |bytes: Vec<u8>| {
+                failed = failed || out.write_all(&bytes).is_err();
+            };
+            let code = loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break exit_code(status).unwrap_or(1),
+                    Err(_) => break 1,
+                    Ok(None) => {}
+                }
+                if stopped.load(Ordering::Acquire)
+                    || timeout.is_some_and(|limit| started.elapsed() >= limit)
+                {
+                    let _ = child.kill();
+                    break bash::BACKGROUND_TIMEOUT;
+                }
+                match chunks.recv_timeout(POLL) {
+                    Ok(bytes) => write(bytes),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(POLL),
+                }
+            };
             let killed = stopped.swap(true, Ordering::AcqRel);
             #[cfg(test)]
             if let Some(hook) = after_settled {
                 hook(killed);
             }
             waiting.end();
-            let code = code.unwrap_or(1);
-            if let Ok(mut out) = copy.join() {
-                if killed {
-                    let _ = out.write_all(b"\n[killed]\n");
-                } else {
-                    let _ = write!(out, "\n[exited with code {code}]\n");
-                }
+            drain_output(chunks, write);
+            if killed || code == bash::BACKGROUND_TIMEOUT {
+                let _ = out.write_all(b"\n[killed]\n");
+            } else {
+                let _ = write!(out, "\n[exited with code {code}]\n");
             }
+            drop(out);
             if !killed {
                 let _ = ended.send((id, code));
             }
@@ -228,21 +251,12 @@ impl Local {
 
     fn join_task(&mut self, at: usize) {
         let task = self.tasks.remove(at);
-        // Give a normal stop time to flush its marker, but never wait on
-        // an inherited pipe or a slow writer on the input thread.
+        background::forget_job(task.job.handle());
+        // Give a normal stop time to flush its marker without blocking the input thread.
         let until = Instant::now() + Duration::from_millis(40);
-        while !task.thread.is_finished() && Instant::now() < until {
-            thread::sleep(Duration::from_millis(1));
-        }
-        let finish = move || {
-            let _ = task.thread.join();
-            background::forget_job(task.job.handle());
-        };
-        if Instant::now() >= until {
+        if !finished_by(&task.thread, until) {
             self.finishing.retain(|worker| !worker.is_finished());
-            self.finishing.push(thread::spawn(finish));
-        } else {
-            finish();
+            self.finishing.push(task.thread);
         }
     }
 
@@ -251,18 +265,30 @@ impl Local {
     }
 }
 
-/// Join the writers before removing this Local's background output (ADR 0019).
+fn finished_by(worker: &JoinHandle<()>, until: Instant) -> bool {
+    while !worker.is_finished() {
+        if Instant::now() >= until {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    true
+}
+
+/// Allow all writers one shared drain interval before removing the files (ADR 0019).
 impl Drop for Local {
     fn drop(&mut self) {
         for task in &self.tasks {
+            task.settled.store(true, Ordering::Release);
             task.job.end();
         }
+        let until = Instant::now() + OUTPUT_DRAIN_GRACE + POLL;
         for task in self.tasks.drain(..) {
-            let _ = task.thread.join();
+            finished_by(&task.thread, until);
             background::forget_job(task.job.handle());
         }
         for worker in self.finishing.drain(..) {
-            let _ = worker.join();
+            finished_by(&worker, until);
         }
         self.output.remove(None);
     }
@@ -516,22 +542,20 @@ fn spawn_to(
     Ok(child)
 }
 
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// Copies what a watched command writes to standard output to its file as it comes, tells
 /// `watch` each piece with the instant it was read at, and tells it when the command closed its
 /// standard output. A piece is read only once the watch has taken the one before, so that
 /// nothing the command writes waits in memory but what the watch keeps of it.
-fn copy_watched(mut pipe: PipeReader, out: &Mutex<fs::File>, watch: &monitor::Shared) {
+fn copy_watched(mut pipe: PipeReader, out: mpsc::SyncSender<Vec<u8>>, watch: &monitor::Shared) {
     let mut chunk = [0; 8192];
     loop {
         match pipe.read(&mut chunk) {
             Ok(0) => break,
             Ok(count) => {
                 let at = Instant::now();
-                let _ = locked(out).write_all(&chunk[..count]);
+                if out.send(chunk[..count].to_vec()).is_err() {
+                    return;
+                }
                 monitor::locked(watch).wrote(at, &chunk[..count]);
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -547,7 +571,7 @@ const ERROR_LINE: u64 = 64 * 1024;
 
 /// Copies what a watched command writes to standard error to its file, each line after
 /// `[stderr] `, and tells `watch` that it wrote there.
-fn copy_errors(pipe: PipeReader, out: &Mutex<fs::File>, watch: &monitor::Shared) {
+fn copy_errors(pipe: PipeReader, out: mpsc::SyncSender<Vec<u8>>, watch: &monitor::Shared) {
     let mut pipe = io::BufReader::new(pipe);
     let mut line = Vec::new();
     let mut begins = true;
@@ -561,7 +585,9 @@ fn copy_errors(pipe: PipeReader, out: &Mutex<fs::File>, watch: &monitor::Shared)
             Ok(_) => {
                 begins = line.ends_with(b"\n");
                 monitor::locked(watch).wrote_errors();
-                let _ = locked(out).write_all(&line);
+                if out.send(std::mem::take(&mut line)).is_err() {
+                    return;
+                }
             }
         }
     }
@@ -628,11 +654,15 @@ fn read_output(mut pipe: PipeReader) -> Receiver<Vec<u8>> {
     chunks
 }
 
-/// A failed writer must not disconnect the reader and break the child's pipe.
-fn copy_remaining(mut out: impl Write, chunks: impl IntoIterator<Item = Vec<u8>>) {
-    let mut failed = false;
-    for bytes in chunks {
-        failed = failed || out.write_all(&bytes).is_err();
+/// An outside writer can keep the pipe open or keep sending. One deadline
+/// bounds both cases, including when stdout and stderr share the queue.
+fn drain_output(chunks: Receiver<Vec<u8>>, mut write: impl FnMut(Vec<u8>)) {
+    let deadline = Instant::now() + OUTPUT_DRAIN_GRACE;
+    while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+        let Ok(chunk) = chunks.recv_timeout(remaining) else {
+            break;
+        };
+        write(chunk);
     }
 }
 
@@ -905,13 +935,10 @@ impl Effects for Local {
                         None => Box::new(out),
                     };
                     // The Model can read the task file as soon as it receives the result.
-                    let Some(mut out) = self.write_prefix(&task, out, &output) else {
+                    let Some(out) = self.write_prefix(&task, out, &output) else {
                         continue;
                     };
-                    self.track(&task, job, child, move || {
-                        copy_remaining(&mut out, chunks);
-                        out
-                    });
+                    self.track(&task, job, child, out, chunks, None);
                     return Ok(ShellRun {
                         moved: Some(task),
                         ..ShellRun::default()
@@ -940,16 +967,7 @@ impl Effects for Local {
             }
         };
         job.end();
-        // A writer outside the job may still hold the pipe open. Take the output that
-        // arrives within one deadline, even if that writer keeps sending, then let the
-        // reader finish on its own.
-        let deadline = Instant::now() + OUTPUT_DRAIN_GRACE;
-        while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
-            let Ok(chunk) = chunks.recv_timeout(remaining) else {
-                break;
-            };
-            output.extend(chunk);
-        }
+        drain_output(chunks, |chunk| output.extend(chunk));
         Ok(ShellRun {
             moved: None,
             output: String::from_utf8_lossy(&output).into_owned(),
@@ -965,21 +983,19 @@ impl Effects for Local {
     /// `[killed]` when stopped from the panel. Its end also ends what it started.
     fn start_task(&mut self, shell: &ShellCommand<'_>, session: &str) -> Result<Task, String> {
         let bash = self.bash.clone().ok_or("Git Bash was not found")?;
-        let (task, mut out) = self.task_output(shell, session)?;
+        let (task, out) = self.task_output(shell, session)?;
         let job = Arc::new(job::Job::new());
-        let (child, mut pipe) = spawn(
+        let (child, pipe) = spawn(
             &bash,
             self.shell_home(),
             shell.command,
             shell.cwd,
             &job,
             #[cfg(test)]
-            None,
+            self.retain_pipe.as_ref(),
         )?;
-        self.track(&task, job, child, move || {
-            let _ = io::copy(&mut pipe, &mut out);
-            out
-        });
+        let timeout = shell.interactive.is_none().then_some(shell.timeout);
+        self.track(&task, job, child, out, read_output(pipe), timeout);
         Ok(task)
     }
 
@@ -997,15 +1013,11 @@ impl Effects for Local {
         let bash = self.bash.clone().ok_or("Git Bash was not found")?;
         let (output, to_output) = io::pipe().map_err(failed)?;
         let (errors, to_errors) = io::pipe().map_err(failed)?;
+        #[cfg(test)]
+        if let Some(retain) = &self.retain_pipe {
+            retain.send(to_errors.try_clone().map_err(failed)?).unwrap();
+        }
         let (task, out) = self.task_output(shell, session)?;
-        let last = match out.try_clone() {
-            Ok(last) => last,
-            Err(error) => {
-                drop(out);
-                self.output.discard(&task.file);
-                return Err(error.to_string());
-            }
-        };
         let job = Arc::new(job::Job::new());
         let home = self.shell_home();
         let child = spawn_to(
@@ -1017,15 +1029,13 @@ impl Effects for Local {
             to_output,
             to_errors,
         )?;
-        let out = Arc::new(Mutex::new(out));
+        let (send, chunks) = mpsc::sync_channel(4);
+        let errors_out = send.clone();
+        let error_watch = watch.clone();
+        thread::spawn(move || copy_errors(errors, errors_out, &error_watch));
         let copied = watch.clone();
-        self.track(&task, job.clone(), child, move || {
-            let beside = (out.clone(), copied.clone());
-            let beside = thread::spawn(move || copy_errors(errors, &beside.0, &beside.1));
-            copy_watched(output, &out, &copied);
-            let _ = beside.join();
-            last
-        });
+        thread::spawn(move || copy_watched(output, send, &copied));
+        self.track(&task, job.clone(), child, out, chunks, None);
         if let Some(running) = self.tasks.last() {
             let (settled, kept) = (running.settled.clone(), running.kept.clone());
             let (watch, file) = (watch.clone(), task.file.clone());
@@ -1621,6 +1631,72 @@ mod tests {
         run.unwrap()
     }
 
+    #[cfg(windows)]
+    fn background_with_open_pipe(name: &'static str, monitor: bool) {
+        let scratch = Scratch::new(name);
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let (retain, writer) = mpsc::channel();
+        local.retain_pipe = Some(retain);
+        let shell = ShellCommand {
+            command: "printf ready",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(10),
+            interactive: None,
+        };
+        let task = if monitor {
+            local.start_monitor(&shell, "session", &watch(shell.timeout))
+        } else {
+            local.start_task(&shell, "session")
+        }
+        .unwrap();
+        let held = writer.recv_timeout(shell.timeout).unwrap();
+        let ended = local.ended_task(Some(Duration::from_secs(4)));
+        drop(held);
+        assert_eq!(ended, Some((task.id, 0)));
+        assert_eq!(
+            fs::read(task.file).unwrap(),
+            b"ready\n[exited with code 0]\n"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn background_exit_with_open_pipe() {
+        background_with_open_pipe("task-open-pipe", false);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn monitor_exit_with_open_pipe() {
+        background_with_open_pipe("monitor-open-pipe", true);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn background_drop_with_open_pipe() {
+        for stop in [false, true] {
+            let scratch = Scratch::new("task-drop-held");
+            let (mut local, _) = Local::for_task_test(&scratch.0);
+            let (release, held) = mpsc::channel::<()>();
+            let hook = Box::new(move |_| {
+                let _ = held.recv_timeout(Duration::from_secs(6));
+            });
+            let task = settled_task(&mut local, &scratch.0, "sleep 10", hook);
+            if stop {
+                assert!(local.stop_task(&task.id));
+            }
+            let (done, result) = mpsc::channel();
+            let worker = thread::spawn(move || {
+                drop(local);
+                let _ = done.send(());
+            });
+            let dropped = result.recv_timeout(Duration::from_secs(3));
+            drop(release);
+            worker.join().unwrap();
+            dropped.expect("shutdown waited for a stalled worker");
+        }
+    }
+
     #[test]
     fn bash_timeout_with_open_pipe() {
         let run = bash_with_open_pipe(
@@ -1810,7 +1886,7 @@ mod tests {
     #[cfg(windows)]
     fn watch(timeout: Duration) -> monitor::Shared {
         let watch = monitor::Watch::new(Instant::now(), timeout.as_secs_f64() * 1_000.0);
-        Arc::new(Mutex::new(watch))
+        Arc::new(std::sync::Mutex::new(watch))
     }
 
     /// Waits until `seen` gives something, for 20 s at most.

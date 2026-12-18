@@ -198,6 +198,36 @@ impl<E: Effects> Actions<E> {
         true
     }
 
+    /// A background Bash has its own deadline. Print mode's idle ceiling
+    /// applies when only monitors remain (chunk-jweyq8hm.js, Hv.park and RD).
+    pub fn only_monitors_running(&self) -> bool {
+        !self.tasks.is_empty() && self.tasks.iter().all(|task| task.watch.is_some())
+    }
+
+    /// Stop without scheduling another Turn, as for an explicit TaskStop.
+    pub fn stop_monitors(&mut self) -> Vec<Background> {
+        let ids: Vec<_> = self
+            .tasks
+            .iter()
+            .filter(|t| t.watch.is_some())
+            .map(|t| t.task.id.clone())
+            .collect();
+        ids.iter()
+            .filter_map(|id| self.stop_background(id))
+            .collect()
+    }
+
+    fn stop_background(&mut self, id: &str) -> Option<Background> {
+        let started = self.stoppable(id)?.clone();
+        self.stop_shell(id).then(|| Background {
+            task: started.task,
+            call: started.call,
+            shell: started.shell,
+            running: self.running_tasks(),
+            launched: None,
+        })
+    }
+
     /// The background command `id` names that a TaskStop call may reach: one the main
     /// conversation of this Session started and still holds, looked up by the ID its Bash result
     /// gave. A sub-agent's command is not reached, and a sub-agent's call reaches none.
@@ -239,20 +269,10 @@ impl<E: Effects> Actions<E> {
             .to_string();
             return (ToolResult::ran(&call.id, text, None), report, Some(task));
         }
-        let Some(started) = self.stoppable(id).cloned() else {
+        let Some(stopped) = self.stop_background(id) else {
             return not_found();
         };
-        if !self.stop_shell(id) {
-            return not_found();
-        }
-        let text = bash::stopped(id, &started.shell.command);
-        let stopped = Background {
-            task: started.task,
-            call: started.call,
-            shell: started.shell,
-            running: self.running_tasks(),
-            launched: None,
-        };
+        let text = bash::stopped(id, &stopped.shell.command);
         let report = Report::Ran {
             grant,
             shell: None,
