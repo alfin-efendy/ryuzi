@@ -418,11 +418,20 @@ impl Conversation {
                     }) = self.panel.take()
                     {
                         if accept {
-                            if let Some(invocation) = invocation {
-                                self.approved_command = Some(invocation);
+                            // A file must be checked again. A bundled prompt can be sent as approved.
+                            if invocation
+                                .as_ref()
+                                .is_some_and(|i| i.command.file.is_some())
+                            {
+                                self.approved_command = invocation;
                             } else {
                                 self.chat.answer_combo(true);
-                                self.submit_message(*submission, None, Instant::now(), transcript);
+                                self.submit_message(
+                                    *submission,
+                                    invocation,
+                                    Instant::now(),
+                                    transcript,
+                                );
                                 if let Some((count, interrupted)) = waiting {
                                     self.accept_waiting(queue, count, interrupted, transcript);
                                 }
