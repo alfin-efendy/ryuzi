@@ -81,7 +81,8 @@ fn offline_shell<'a>(
     let provider = anthropic().turns(turns).shared();
     let ran = Arc::default();
     let effects: Box<dyn Effects + Send> = Box::new(Offline(Arc::clone(&ran)));
-    let actions = Actions::new(policy, read_places(), effects).interactive();
+    let actions = Actions::new(policy, read_places(), effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     let judgement = actions.judgement();
     let rules = Arc::new(Mutex::new(Vec::new()));
     let saved = rules.clone();

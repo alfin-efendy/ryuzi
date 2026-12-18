@@ -732,7 +732,7 @@ mod tests {
                 actions.check_with_rule(&call, true),
                 Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
             );
-            let mut interactive = actions.interactive();
+            let mut interactive = actions.for_client(ClientCapabilities::all(), Entrypoint::Shell);
             assert!(matches!(
                 interactive.check_with_rule(&call, true),
                 Check::Ask(_)
@@ -867,7 +867,8 @@ mod tests {
     #[test]
     fn hook_protected_interactive() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         for path in [".ryuzi/settings.json", ".git/config"] {
             let input = serde_json::json!({"file_path":path,"content":"test"});
             for call in [
@@ -1166,7 +1167,8 @@ mod tests {
         };
         let policy = Policy::new(&launch, &[(Source::User, &rules)], true);
         let mut memory = Memory::default();
-        let mut actions = Actions::new(policy, places(), &mut memory).interactive();
+        let mut actions = Actions::new(policy, places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.enable_agents(&Default::default(), Vec::new(), None);
         let agent = call(
             "a",
@@ -1570,7 +1572,7 @@ mod tests {
             let mut memory = Memory::default();
             let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
             if interactive {
-                actions = actions.interactive();
+                actions = actions.for_client(ClientCapabilities::all(), Entrypoint::Shell);
             }
             if deny {
                 actions = actions.with_skills(
@@ -2059,7 +2061,8 @@ mod tests {
                 continue;
             }
             let mut memory = Memory::default();
-            let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+                .for_client(ClientCapabilities::all(), Entrypoint::Shell);
             let model = case["mockTargetModel"].as_str().unwrap();
             actions.set_task_tools(Some(model), |_| None);
             let requests = &case["observed"]["launches"][0]["requests"];
@@ -2152,7 +2155,8 @@ mod tests {
     #[test]
     fn task_reads_use_the_session_list() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_task_tools(Some("claude-sonnet-4-6"), |_| None);
         let mut replies = [
             reply_for(
@@ -2617,7 +2621,8 @@ mod tests {
         let mut second = item.clone();
         second["question"] = json!("Which next?");
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         let single = call(
             "q",
             "AskUserQuestion",
@@ -2664,7 +2669,8 @@ mod tests {
     fn question_reserved_label() {
         use serde_json::json;
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         for label in [
             "[No preference]",
             "\u{feff} [No\t \u{a0}preference]\n",
@@ -2708,7 +2714,8 @@ mod tests {
         let input = &fixture["cases"][3]["scriptedReplies"][0]["toolUse"]["input"];
         let question = call("id", "AskUserQuestion", &input.to_string());
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         for mode in [Mode::BypassPermissions, Mode::Plan] {
             actions.set_mode(mode);
             assert!(matches!(actions.check(&question), Check::Collect(_)));
@@ -3565,7 +3572,8 @@ mod tests {
     #[cfg(windows)]
     fn plan_collision_keeps_the_other_sessions_bytes() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan the marker.");
         let file = actions.judged().plan.file().unwrap().to_owned();
@@ -3598,8 +3606,10 @@ mod tests {
     fn plan_first_write_requires_exclusive_creation() {
         use crate::adapters::output::{profile::tests::Scratch, tools::Local};
         let scratch = Scratch::new("plan-create");
-        let session =
-            || Actions::new(Policy::default(), places(), Local::new(|_| None, false)).interactive();
+        let session = || {
+            Actions::new(Policy::default(), places(), Local::new(|_| None, false))
+                .for_client(ClientCapabilities::all(), Entrypoint::Shell)
+        };
         for tool in ["Write", "Edit"] {
             let mut actions = session();
             actions.set_shell_mode(Mode::Plan);
@@ -3630,8 +3640,8 @@ mod tests {
     fn plan_replacement_does_not_inherit_ownership() {
         use crate::adapters::output::{profile::tests::Scratch, tools::Local};
         let scratch = Scratch::new("plan-owner");
-        let mut actions =
-            Actions::new(Policy::default(), places(), Local::new(|_| None, false)).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), Local::new(|_| None, false))
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         actions.prepare_plan(&scratch.0, "First.");
         let file = actions.judged().plan.file().unwrap().to_owned();
@@ -3667,7 +3677,8 @@ mod tests {
     #[cfg(windows)]
     fn plan_unresolvable_parent_gets_no_grant() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         let profile = Path::new(r"D:\p\profile");
         actions.prepare_plan(profile, "Plan.");
@@ -3696,8 +3707,8 @@ mod tests {
         let profile = scratch.0.join("profile");
         let target = scratch.0.join("target");
         std::fs::create_dir(&target).unwrap();
-        let mut local =
-            Actions::new(Policy::default(), places(), Local::new(|_| None, false)).interactive();
+        let mut local = Actions::new(Policy::default(), places(), Local::new(|_| None, false))
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         local.set_shell_mode(Mode::Plan);
         local.prepare_plan(&profile, "Plan.");
         let file = local.judged().plan.file().unwrap().to_owned();
@@ -3722,7 +3733,8 @@ mod tests {
     fn plan_file_permission_is_limited_to_the_active_file() {
         use crate::domain::permission::Kind;
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         let profile = Path::new(r"D:\p\profile");
         actions.prepare_plan(profile, "Plan the marker.");
@@ -3994,7 +4006,8 @@ mod tests {
     #[test]
     fn turn_keys_manual_plan_path() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan.");
         let file = actions.judged().plan.file().unwrap().to_owned();
@@ -4067,7 +4080,8 @@ mod tests {
     #[test]
     fn plan_reminder_reentry_during_exit_probe() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         let profile = PathBuf::from(r"D:\p\profile");
         actions.set_shell_mode(Mode::Plan);
         actions.prepare_plan(&profile, "Plan.");
@@ -4159,7 +4173,8 @@ mod tests {
     #[test]
     fn turn_keys_bash_then_write_one_reply() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         actions.set_plan_profile(Some(PathBuf::from(r"D:\p\profile")));
         actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan it.");
@@ -4322,7 +4337,7 @@ mod tests {
             let mut memory = Memory::default();
             let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
             if interactive {
-                actions = actions.interactive();
+                actions = actions.for_client(ClientCapabilities::all(), Entrypoint::Shell);
             }
             let mut replies = vec![
                 reply(vec![Content::Text("Done.".into())], "end_turn"),
@@ -4498,7 +4513,8 @@ mod tests {
         }
 
         let mut memory = Memory::default();
-        let mut shell = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut shell = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         assert!(!has(shell.listed()));
         assert_eq!(shell.check(&watch), no_such(""));
         let mut memory = Memory::default();
@@ -5581,8 +5597,8 @@ mod tests {
             ..Launch::default()
         };
         let mut memory = Memory::default();
-        let mut actions =
-            Actions::new(Policy::new(&launch, &[], true), places(), &mut memory).interactive();
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         let start = call(
             "t1",
             "Bash",
@@ -6115,7 +6131,9 @@ mod tests {
             })
         ));
         assert!(matches!(
-            actions.interactive().check(&bash),
+            actions
+                .for_client(ClientCapabilities::all(), Entrypoint::Shell)
+                .check(&bash),
             Check::Ask(Question {
                 ask: Ask::ShellOutside { .. },
                 ..
@@ -7576,7 +7594,7 @@ mod tests {
                 let mut memory = fresh();
                 let mut actions = Actions::new(Policy::default(), places(), &mut memory);
                 if interactive {
-                    actions = actions.interactive();
+                    actions = actions.for_client(ClientCapabilities::all(), Entrypoint::Shell);
                 }
                 actions.set_session("s1", own.clone());
                 actions.set_mode(mode);
@@ -7689,7 +7707,7 @@ mod tests {
                     let mut memory = fresh();
                     let mut actions = Actions::new(Policy::default(), places(), &mut memory);
                     if interactive {
-                        actions = actions.interactive();
+                        actions = actions.for_client(ClientCapabilities::all(), Entrypoint::Shell);
                     }
                     if session {
                         actions.set_session("s1", own.clone());

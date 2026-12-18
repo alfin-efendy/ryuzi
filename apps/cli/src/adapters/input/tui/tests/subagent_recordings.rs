@@ -79,7 +79,8 @@ fn agent_shell(boot: &mut Boot, provider: Recording, policy: Policy) -> (Shell<'
         ran: Arc::clone(&ran),
         files: files.clone(),
     });
-    let mut actions = Actions::new(policy, read_places(), effects).interactive();
+    let mut actions = Actions::new(policy, read_places(), effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     actions.enable_agents(&Default::default(), Vec::new(), None);
     let record = ToolRecord {
         provider: provider.shared(),

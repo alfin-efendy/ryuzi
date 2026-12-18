@@ -661,12 +661,14 @@ sing sketch sleep slide smile spin swim travel turn walk wander watch weave whis
 #[cfg(test)]
 mod exit_plan_tests {
     use super::*;
+    use crate::application::client::ClientCapabilities;
     use crate::application::hooks::{ToolHooks, Verdict};
     use crate::application::tools::{
         judged, run_turn, Answer, Cancel, Check, Inquiry, Report, TurnRequest,
     };
     use crate::domain::action::{Content, Outcome};
     use crate::domain::permission::{Places, Policy};
+    use crate::domain::session::Entrypoint;
     use crate::domain::turn::{Reply, Timeline, Usage};
     use serde_json::{json, Map, Value};
     use std::collections::HashMap;
@@ -786,7 +788,8 @@ mod exit_plan_tests {
 
     #[test]
     fn plan_reminder_full_every_fifth_repeat_until_exit() {
-        let mut actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), Disk::default())
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan.");
         let judged = actions.judged();
@@ -809,7 +812,8 @@ mod exit_plan_tests {
 
     #[test]
     fn plan_reminders_count_submitted_prompts_between_attachments() {
-        let mut actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), Disk::default())
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         actions.set_plan_profile(Some(PathBuf::from(r"D:\p\profile")));
         let mut history = Vec::new();
@@ -849,7 +853,8 @@ mod exit_plan_tests {
 
     #[test]
     fn exit_plan_replaced_during_write() {
-        let mut actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), Disk::default())
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
         let write = call("w", "Write", json!({"file_path":path,"content":"ours"}));
@@ -879,7 +884,8 @@ mod exit_plan_tests {
         let path = profile.join("plans/draft.md");
         let mut disk = Disk::default();
         disk.write(&path, b"draft").unwrap();
-        let mut actions = Actions::new(Policy::default(), places(), disk).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), disk)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         actions.set_plan_profile(Some(profile.into()));
         let relative = Path::new("../profile/plans/draft.md");
@@ -897,7 +903,8 @@ mod exit_plan_tests {
         let path = profile.join("plans/draft.md");
         let mut disk = Disk::default();
         disk.write(&path, b"replacement").unwrap();
-        let mut actions = Actions::new(Policy::default(), places(), disk).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), disk)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         actions.set_plan_profile(Some(profile.into()));
         actions.restore_tools(&plan_records(&path, None));
@@ -940,7 +947,7 @@ mod exit_plan_tests {
         for session in [live, reopened] {
             let mut actions =
                 Actions::new(Policy::default(), places(), Local::new(|_| None, false))
-                    .interactive();
+                    .for_client(ClientCapabilities::all(), Entrypoint::Shell);
             actions.set_shell_mode(Mode::Plan);
             actions.set_plan_profile(Some(scratch.0.clone()));
             actions.restore_tools(&session.records);
@@ -964,8 +971,8 @@ mod exit_plan_tests {
         let start = || {
             let mut policy = Policy::default();
             policy.mode = Mode::Plan;
-            let mut actions =
-                Actions::new(policy, places(), Local::new(|_| None, false)).interactive();
+            let mut actions = Actions::new(policy, places(), Local::new(|_| None, false))
+                .for_client(ClientCapabilities::all(), Entrypoint::Shell);
             actions.set_shell_mode(actions.mode());
             actions.set_plan_profile(Some(scratch.0.clone()));
             actions
@@ -1133,8 +1140,8 @@ mod exit_plan_tests {
         use std::fs;
 
         let scratch = Scratch::new(case);
-        let mut actions =
-            Actions::new(Policy::default(), places(), Local::new(|_| None, false)).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), Local::new(|_| None, false))
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
         let path = actions.plan_for_replay(&scratch.0, false);
         let write = call("w", "Write", json!({"file_path":path,"content":"snapshot"}));
@@ -1276,7 +1283,8 @@ mod exit_plan_tests {
         let plan_path = PathBuf::from(r"D:\p\profile\plans\plan-the-marker-airy-alder.md");
         disk.0
             .insert(plan_path.clone(), b"## Plan\n\n1. From disk.\n".to_vec());
-        let mut actions = Actions::new(Policy::default(), places(), disk).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), disk)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         // Outside plan mode, ExitPlanMode is refused.
         let outside = actions.check(&call("e0", "ExitPlanMode", json!({})));
         assert!(
@@ -1406,7 +1414,8 @@ mod exit_plan_tests {
 
     #[test]
     fn enter_plan_deferred_and_found_as_exit_plan_is() {
-        let actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
+        let actions = Actions::new(Policy::default(), places(), Disk::default())
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         let judged = actions.judged();
         let offered = judged.offered(false);
         assert!(!offered
@@ -1488,7 +1497,8 @@ mod exit_plan_tests {
         ] {
             let mut policy = Policy::new(&launch, &[], true);
             policy.mode = mode;
-            let mut actions = Actions::new(policy, places(), Disk::default()).interactive();
+            let mut actions = Actions::new(policy, places(), Disk::default())
+                .for_client(ClientCapabilities::all(), Entrypoint::Shell);
             let check = actions.check(&call("p", "EnterPlanMode", json!({})));
             let Check::Ask(question) = check else {
                 panic!("{mode:?} must ask, not {check:?}");
@@ -1564,7 +1574,8 @@ mod exit_plan_tests {
     }
 
     fn entering() -> Actions<Disk> {
-        let mut actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
+        let mut actions = Actions::new(Policy::default(), places(), Disk::default())
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_plan_profile(Some(PathBuf::from(r"D:\p\profile")));
         actions
     }

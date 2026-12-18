@@ -97,12 +97,6 @@ impl<E: Effects> Actions<E> {
         self
     }
 
-    /// Words a background command's result for the interactive shell, and leaves the end of one
-    /// during a Turn to the shell ([`Actions::notification`]) instead of the Turn.
-    pub fn interactive(self) -> Actions<E> {
-        self.for_client(ClientCapabilities::all(), Entrypoint::Shell)
-    }
-
     /// Judges calls for a client that declared `capabilities`, in a Session opened by
     /// `entrypoint`.
     pub fn for_client(

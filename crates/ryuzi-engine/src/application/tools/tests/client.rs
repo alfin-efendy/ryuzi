@@ -313,7 +313,8 @@ fn the_shell_entrypoint_decides_the_uses_the_table_gives_it() {
 #[test]
 fn interactive_declares_every_capability_and_the_shell_entrypoint() {
     let mut memory = Memory::default();
-    let actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+    let actions = Actions::new(Policy::default(), places(), &mut memory)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     let judged = actions.judged();
     assert_eq!(judged.capabilities(), ClientCapabilities::all());
     assert_eq!(judged.entrypoint(), Entrypoint::Shell);

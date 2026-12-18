@@ -225,7 +225,9 @@ fn mcp_slow_call_escape_120x40() {
         ended: Default::default(),
     });
     let actions = Actions::new(Policy::new(&launch, &[], true), read_places(), effects);
-    let actions = Arc::new(Mutex::new(actions.interactive()));
+    let actions = Arc::new(Mutex::new(
+        actions.for_client(ClientCapabilities::all(), Entrypoint::Shell),
+    ));
     let conversation = talk(chat).0.with_actions(actions, Box::new(|_| {}));
     let mut shell = shell(&mut boot, conversation);
     shell.login_recording("anthropic");
