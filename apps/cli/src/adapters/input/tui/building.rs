@@ -13,18 +13,17 @@ use super::skills::Skills;
 use super::terminal::Console;
 use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
-use super::{
-    memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched, Models,
-};
+use super::{memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched};
 use crate::adapters::input::session::{self as sessions, Opener};
-use crate::adapters::input::{cli, selection};
+use crate::adapters::input::{cli, combos, selection};
 use crate::adapters::output::assembly::{self as assembly_files, Disk};
+use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
     agents, commands, credentials, files, git_ignore, instructions, mcp, peers, plugins, profile,
     settings, tools,
 };
-use crate::application::assembly::{self, Grants, PermissionSettings};
-use crate::application::chat::Chat;
+use crate::application::assembly::{self, Grants, PermissionSettings, Refusal, Selection};
+use crate::application::chat::{Chat, Provider};
 use crate::application::client::ClientCapabilities;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
@@ -533,10 +532,15 @@ pub(super) fn session<P: Profile>(
     // working directories the Actions judge against: the settings' and the accepted `--add-dir`
     // folders (read-outside-prompt-120x40.json, cases[1]). The hooks of the project's and the
     // local settings belong to a trusted Workspace only (ADR 0052). The settings are read as
-    // they are now. Its tool servers start later, once the screen is open; it holds no Chat.
+    // they are now. Its tool servers start later, once the screen is open. It holds the Chat the
+    // launch signed in on, with the Model or Combo it selects there from `--model`,
+    // `ANTHROPIC_MODEL`, the last recorded prompt's available route or the settings files.
     // Drop the shell's Actions first for an orderly EOF. A detached Turn may still
     // hold the client on an error return or while blocked in a server call.
     let _shutdown;
+    let (mut models, pin) =
+        model_options(launch.models.option, launch.models.environment, &workspace);
+    Conversation::resolve_saved_alias(&chat, &mut models);
     let (sources, web_search) = Disk.read(&workspace);
     let environment = |name: &str| std::env::var(name).ok();
     let inputs = assembly::Inputs {
@@ -568,7 +572,13 @@ pub(super) fn session<P: Profile>(
             strict: launch.strict_mcp_config,
             disabled: Vec::new(),
         },
-        provider_access: assembly::NoAccess,
+        provider_access: assembly::Selecting {
+            chat,
+            sources: models,
+            route: opened.reopened.route.clone(),
+            combos: &combos::resolve,
+            public: public(),
+        },
         journal: None,
         count_saved_results: false,
         record_prompt_mode: true,
@@ -583,6 +593,7 @@ pub(super) fn session<P: Profile>(
         &mut Disk.ports(&mut tool_servers),
     )
     .map_err(|failure| io::Error::other(failure.message))?;
+    let mut chat = assembled.chat;
     // The @ list and the Agent tool use the same files, read once at launch.
     let agents = assembled
         .actions
@@ -593,19 +604,16 @@ pub(super) fn session<P: Profile>(
         .to_vec();
     chat.set_session_id(&opened.id);
     chat.set_context(assembled.context);
+    let selected = assembled.selection.expect("the shell's access selects");
+    let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
-    let mut conversation = conversation(
-        chat,
-        launch.models,
-        &workspace,
-        opened.reopened.route.as_deref(),
-        save,
-    )
-    .with_actions(assembled.actions, rule_saver(&workspace))
-    .with_attach(Box::new(move |prompt| {
-        files::attachments(prompt, &mentioned)
-    }))
-    .with_files(Box::new(SettingsFiles(workspace.clone())));
+    let mut conversation = conversation(chat, selected, pin, save)
+        .with_effort(launch.models.effort)
+        .with_actions(assembled.actions, rule_saver(&workspace))
+        .with_attach(Box::new(move |prompt| {
+            files::attachments(prompt, &mentioned)
+        }))
+        .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
     if let Some(data) = profile::data_dir() {
@@ -638,10 +646,10 @@ pub(super) fn session<P: Profile>(
     } else {
         peers::saved(&workspace)
     };
+    // They start in the background through the Session, which gives the startup to poll.
     let servers = mcp::Startup::servers(saved.user, project_servers, saved.local, launch.servers);
     let has_mcp = !servers.is_empty();
-    if has_mcp {
-        let (startup, shutdown) = mcp::Startup::begin(servers, &workspace);
+    if let Some((startup, shutdown)) = tool_servers.begin(servers) {
         _shutdown = shutdown;
         conversation.mcp_state = profile::state_file();
         conversation.mcp_startup = Some((startup, opened.reopened.records));
@@ -684,30 +692,51 @@ pub(super) fn session<P: Profile>(
     shell.run(console, renderer, picked, initial_prompt)
 }
 
-/// The conversation at launch, with the Model from `--model`, `ANTHROPIC_MODEL`, the
-/// last recorded prompt's available route or the settings files of `workspace`.
-fn conversation(
-    chat: Chat,
-    models: Models,
+/// The Model options of a launch in `workspace`: `--model` and `ANTHROPIC_MODEL`, the `model`
+/// setting of its settings files, and the project settings file whose `model` setting decides.
+fn model_options(
+    option: Option<String>,
+    environment: Option<String>,
     workspace: &Path,
-    route: Option<&str>,
-    save: Save,
-) -> Conversation {
+) -> (ModelSources, Option<Pin>) {
     let settings = settings::model_settings(workspace);
     let pin = pin(&settings);
     let sources = ModelSources {
-        option: models.option,
-        environment: models.environment,
+        option,
+        environment,
         settings,
     };
-    launched(chat, sources, pin, route, save).with_effort(models.effort)
+    (sources, pin)
 }
 
-/// The conversation at launch: the Model `sources` name, selected in the empty Session by the one
-/// resolver (ADR 0036). When the project settings file named it, the notice under the header says
-/// so (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
+/// The public Provider a launch's Model or Combo target may name: OpenCode Free.
+fn public() -> Arc<dyn Provider> {
+    Arc::new(OpenCode)
+}
+
+/// The conversation at launch over `chat`, in which the engine's selection (`assembly::select`)
+/// `selected` the Model or Combo the launch's options name, by the one resolver (ADR 0036). When
+/// the project settings file named it, the notice under the header says so
+/// (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
 /// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json). A source that names no Model
 /// leaves it unset, and the shell still opens: a prompt is refused with why (ADR 0036).
+fn conversation(chat: Chat, selected: Selection, pin: Option<Pin>, save: Save) -> Conversation {
+    let error = selected.refusal.map(|refusal| match refusal {
+        Refusal::Combo(message) => message,
+        Refusal::Model(refused) => selection::refused(&refused),
+    });
+    let conversation = Conversation::new(chat, pin, save)
+        .with_launch_error(error)
+        .with_model_sources(selected.sources);
+    match selected.origin {
+        Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
+        _ => conversation,
+    }
+}
+
+/// The conversation at launch over `chat`, with the Model `sources` name selected in the empty
+/// Session as the shell's Session assembly selects it, `route` the last recorded prompt's.
+#[cfg(test)]
 pub(super) fn launched(
     mut chat: Chat,
     sources: ModelSources,
@@ -717,52 +746,8 @@ pub(super) fn launched(
 ) -> Conversation {
     let mut sources = sources;
     Conversation::resolve_saved_alias(&chat, &mut sources);
-    let mut picked = sources.pick_for(route);
-    while let Some((id, origin)) = &picked {
-        if id.starts_with("opencode-free::") {
-            chat.register_public(std::sync::Arc::new(
-                crate::adapters::output::opencode::OpenCode,
-            ));
-        }
-        if *origin != Origin::Session || chat.recorded_available(id) {
-            break;
-        }
-        picked = sources.pick();
-    }
-    let (origin, error) = match picked {
-        None => (None, None),
-        Some((selected, origin)) if selected.starts_with("combo::") => {
-            let route = crate::adapters::input::combos::resolve(&selected[7..]).and_then(
-                |(combo, keys)| {
-                    if combo
-                        .targets
-                        .iter()
-                        .any(|target| target.provider == "opencode-free")
-                    {
-                        chat.register_public(std::sync::Arc::new(
-                            crate::adapters::output::opencode::OpenCode,
-                        ));
-                    }
-                    chat.select_combo(combo, keys)
-                },
-            );
-            match route {
-                Ok(_) => (Some(origin), None),
-                Err(message) => (None, Some(message)),
-            }
-        }
-        Some((selected, origin)) => match chat.choose_headless(&selected) {
-            Ok(_) => (Some(origin), None),
-            Err(refused) => (None, Some(selection::refused(&refused))),
-        },
-    };
-    let conversation = Conversation::new(chat, pin, save)
-        .with_launch_error(error)
-        .with_model_sources(sources);
-    match origin {
-        Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
-        _ => conversation,
-    }
+    let selected = assembly::select(&mut chat, sources, route, &combos::resolve, &public());
+    conversation(chat, selected, pin, save)
 }
 
 /// Why the `model` user setting was not saved to `file`: the file as the shell shows it, and that

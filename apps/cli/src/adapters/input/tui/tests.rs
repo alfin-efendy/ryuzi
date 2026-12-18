@@ -4824,7 +4824,7 @@ fn tool_shell_with<'a>(
     let actions = Actions::new(policy, places, effects);
     let judgement = actions.judgement();
     let actions = Arc::new(Mutex::new(if interactive {
-        actions.interactive()
+        actions.for_client(ClientCapabilities::all(), Entrypoint::Shell)
     } else {
         with_permission_questions(actions)
     }));
@@ -6346,7 +6346,8 @@ fn turn_keys_plan_row_after_cycle() {
     });
     let mut policy = Policy::default();
     policy.mode = Mode::Plan;
-    let actions = Actions::new(policy, read_places(), effects).interactive();
+    let actions = Actions::new(policy, read_places(), effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
     let provider = anthropic()
         .turns(vec![
@@ -6402,7 +6403,8 @@ fn plan_switch_during_bash(entering: bool) {
     } else {
         Mode::Plan
     };
-    let actions = Actions::new(policy, read_places(), effects).interactive();
+    let actions = Actions::new(policy, read_places(), effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
     let provider = anthropic()
         .turns(vec![
@@ -6562,7 +6564,8 @@ fn plan_disk_replay_across_two_turns() {
             home: Some(scratch.0.clone()),
         };
         let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(|_| None, false));
-        let actions = Actions::new(policy, places, effects).interactive();
+        let actions = Actions::new(policy, places, effects)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         std::fs::create_dir(scratch.0.join("profile")).unwrap();
         let file = actions.plan_for_replay(&scratch.0.join("profile"), taken);
         assert_eq!(file.exists(), taken);
@@ -6646,7 +6649,8 @@ fn plan_reminder_after_write_matches_reopened_history() {
         let mut policy = Policy::default();
         policy.mode = Mode::Plan;
         let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(|_| None, false));
-        Actions::new(policy, read_places(), effects).interactive()
+        Actions::new(policy, read_places(), effects)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell)
     };
     let actions = launch();
     let path = actions.plan_for_replay(&scratch.0, false);
@@ -8037,7 +8041,8 @@ fn question_shell_with(boot: &mut Boot, input: serde_json::Value) -> Shell<'_> {
         files: Default::default(),
         ended: Default::default(),
     });
-    let actions = Actions::new(Policy::default(), read_places(), effects).interactive();
+    let actions = Actions::new(Policy::default(), read_places(), effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     let conversation = talk(chat(&[provider]))
         .0
         .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
@@ -8156,7 +8161,8 @@ fn planning_with<'a>(boot: &'a mut Boot, plan: &str, policy: Policy) -> Shell<'a
         files: files.clone(),
         ended: Default::default(),
     });
-    let actions = Actions::new(policy, read_places(), effects).interactive();
+    let actions = Actions::new(policy, read_places(), effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
     let provider = anthropic()
         .turns(vec![
@@ -9913,7 +9919,8 @@ fn local_shell<'a>(
         working: vec![cwd.to_owned()],
         home: None,
     };
-    let actions = Actions::new(allow_bash(), places, effects).interactive();
+    let actions = Actions::new(allow_bash(), places, effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     let conversation = conversation.with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
     let mut shell = shell(boot, conversation);
     shell.login_recording("anthropic");
@@ -11386,7 +11393,8 @@ fn bash_before_continuation<'a>(
         files: Arc::default(),
         ended: Arc::default(),
     });
-    let actions = Actions::new(allow_bash(), read_places(), effects).interactive();
+    let actions = Actions::new(allow_bash(), read_places(), effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     let conversation = talk(chat)
         .0
         .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));

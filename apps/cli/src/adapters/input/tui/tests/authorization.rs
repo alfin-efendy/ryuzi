@@ -277,7 +277,8 @@ fn plan_header_restore() {
     });
     let mut policy = Policy::default();
     policy.mode = Mode::Plan;
-    let mut actions = Actions::new(policy, read_places(), effects).interactive();
+    let mut actions = Actions::new(policy, read_places(), effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     // Seed only the session's ownership of the file. A foreign file placed
     // at the same path must not be read or granted by the approval dialog.
     actions.set_plan_profile(Some(r"D:\p\profile".into()));

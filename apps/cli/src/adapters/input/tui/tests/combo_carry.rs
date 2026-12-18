@@ -48,7 +48,8 @@ fn team_shell(
         files: Arc::new(Mutex::new(vec![(NOTES.into(), b"notes".to_vec())])),
         ended: Arc::default(),
     });
-    let actions = Actions::new(allow_bash(), read_places(), effects).interactive();
+    let actions = Actions::new(allow_bash(), read_places(), effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     let conversation = talk(chat)
         .0
         .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));

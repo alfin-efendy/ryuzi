@@ -164,7 +164,8 @@ fn interactive_plan() {
     let mut policy = Policy::default();
     policy.allow(Rule::parse("Bash(cat *)").unwrap(), Source::Local);
     let mut memory = memory();
-    let mut actions = Actions::new(policy, places(), &mut memory).interactive();
+    let mut actions = Actions::new(policy, places(), &mut memory)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     actions.set_shell_mode(Mode::Plan);
     let bash = call("t1", "Bash", r#"{"command":"cat ../outside-note.txt"}"#);
     assert_eq!(actions.mode(), Mode::Plan);
@@ -190,8 +191,8 @@ fn interactive_outside() {
                 allow: Rule::list("Bash(mkdir *), Bash(cat *)"),
                 ..Launch::default()
             };
-            let mut actions =
-                Actions::new(Policy::new(&launch, &[], true), places(), &mut memory).interactive();
+            let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory)
+                .for_client(ClientCapabilities::all(), Entrypoint::Shell);
             let input = serde_json::json!({"command": command});
             let Check::Ask(question) = actions.check(&call("t1", "Bash", &input.to_string()))
             else {
