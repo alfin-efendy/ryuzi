@@ -32,12 +32,14 @@ Consumes (exists at this ticket's base):
 - The launch inputs for tool servers, Provider access and the opened journal, and the opened Session that owns the Chat and the journal recorder (from 34)
 - The client capabilities and the one call that sets them with the Session's entrypoint on `Actions` (from 32)
 - The shell's trust question, project-server question and Transfer dialog, and its journal opening through `session::try_open_in` with `Opener::Shell` (existing).
+- The engine's `Opener`, `Reopen`, `SavedMode` and `is_uuid` (existing, in `crates/ryuzi-engine/src/application/session.rs` and `crates/ryuzi-engine/src/domain/journal.rs`).
 - The shell's saved-mode and bypass rules in `shell_permissions`, `shell_policy` and `resumed_mode`, and the picker path `resume_selected`, which calls `shell_permissions` with `ModeOpening::Picker` and then `Conversation::resume_session` (existing).
 Produces (exact, because 49, 36, 37 and 41 build on it):
 - The shell opens its Session through the assembly with the shell entrypoint and all four client capabilities.
 - The shell sets the two launch inputs of 34 for the Turn driver: the counting of saved tool-server results off, the prompt's mode record on.
 - Through the Session, the shell reaches the same locked Actions it shares today as `SharedActions`, for every call it makes outside a Turn; where it uses `try_lock` today, it still does (D33).
-- One engine function builds a Session's Policy and Places. Its inputs are the launch inputs, the settings sources, the saved mode of a reopened journal, and how the Session opens: at launch, with the entrypoint and the kind of reopen, or from the `/resume` picker. It holds the saved-mode and bypass rules that `resumed_mode` and `shell_policy` hold today. The assembly calls it for both clients; for print mode it gives what 33 gives.
+- One engine function builds a Session's Policy and Places. Its inputs are the launch inputs, the settings sources, the saved mode of a reopened journal, and how the Session opens: at launch, with the entrypoint and the kind of reopen, or from the `/resume` picker. It takes the engine's own `Opener` and `Reopen` of `crates/ryuzi-engine/src/application/session.rs`, which `apps/cli` re-exports, and the engine's `SavedMode` and `is_uuid`. It holds the saved-mode and bypass rules that `resumed_mode` and `shell_policy` hold today. The assembly calls it for both clients; for print mode it gives what 33 gives.
+- With the Session, the assembly hands the shell the instruction context and the instruction sources. The shell passes them to `chat.set_context` and `memory::Memory::new` where it does today.
 - A Session call for a Session reopened from the `/resume` picker. It re-reads the settings, builds the Policy and Places through the same function with the picker opening and the reopened journal's saved mode, and sets them on the shared Actions, as `Conversation::resume_session` does today through `restore_permissions` and `set_shell_mode`. It is a Session call, not a free function, because it changes the Session's shared Actions.
 - Until 49 the shell passes no Provider access and no journal to the assembly. It keeps the Chat it builds in the shell arm of `apps/cli/src/main.rs` and binds its recorder as today.
 
@@ -52,9 +54,9 @@ Produces (exact, because 49, 36, 37 and 41 build on it):
 
 The assembly function and the picker's Session call as units with the shell's inputs. The shell's in-crate tests and the terminal tests of the ticket command guard the behaviour (SC1). Tests whose setup builds an `Arc<Mutex<Actions>>` for `Conversation::with_actions` may build it through the Session API instead (D31); the pull request names each one.
 
-The tests that call `shell_permissions` and `shell_policy` today (in `apps/cli/src/adapters/input/tui/tests.rs` and `apps/cli/src/adapters/input/tui/tests/default_footer.rs`) are not among the setups SC1 lets step 3 change. They keep their setup and pass unchanged: `shell_permissions` and `shell_policy` stay in the shell as its mapping from `ModeOpening` onto the engine function, without calling `Policy::new` or `Places::of_launch`.
+The tests that call `shell_permissions` and `shell_policy` today (in `apps/cli/src/adapters/input/tui/tests.rs` and `apps/cli/src/adapters/input/tui/tests/default_footer.rs`) are not among the setups SC1 lets step 3 change. They keep their setup and pass unchanged: `shell_permissions`, `shell_policy` and `resumed_mode` stay in the shell as its mapping from `ModeOpening` onto the engine function, without calling `Policy::new` or `Places::of_launch`. After this ticket their only callers are tests, because `shell_actions` and `resume_selected` call the engine instead. Under `cargo clippy --all-targets -- -D warnings` an unused item of the non-test build fails the lane, so each of them that has no production caller carries `#[cfg_attr(not(test), allow(dead_code))]`, the pattern at crates/ryuzi-engine/src/adapters/output/mcp.rs:108. `shell_actions` may stay the same way as a shim over the assembly, or be replaced in its test callers by the Session API (D31).
 
-Guards: the existing shell tests of the Transfer dialog pass unchanged, and the dialog still opens before the assembly. Run `terminal_sessions` and `terminal_access` once before review (they reopen Sessions and set modes); the pull request says so.
+Guards: the existing shell tests of the Transfer dialog pass unchanged, and the dialog is asked at the same point as at this ticket's base: after the Actions are assembled and before the transcript opens. This ticket does not move it. Whether it can come before the assembly builds the Chat is settled in 49. Run `terminal_sessions` and `terminal_access` once before review (they reopen Sessions and set modes); the pull request says so.
 
 ## Edge cases to pin
 
@@ -73,7 +75,8 @@ Out of scope: the shell's Chat, Provider access and journal recorder (49); the b
 ## Hints (may be stale)
 
 - `docs/specs/2026-12-18-engine-session-and-turn/research/shell.md`, section 1, compares the two assemblies.
-- `shell_permissions`, `shell_policy`, `resumed_mode` and `ModeOpening` are in the shell's Session building, which moved out of `apps/cli/src/adapters/input/tui.rs` in 26. `ModeOpening::Launch` carries `Opener` and `cli::Reopen`, which are types of `apps/cli`; the engine function takes its own form of the opening, and the shell maps onto it.
+- `shell_permissions`, `shell_policy`, `resumed_mode` and `ModeOpening` are in the shell's Session building, which moved out of `apps/cli/src/adapters/input/tui.rs` in 26. `ModeOpening::Launch` carries `Opener` and `cli::Reopen`. Both are engine types: `Opener` and `Reopen` are in `crates/ryuzi-engine/src/application/session.rs`, and `cli::Reopen` is a re-export of the second. The shell's `ModeOpening` maps onto the engine function's opening.
+- The shell reads the instruction context, the attachments and the instruction sources from `instructions::session("interactive", ..)`, and enables the agents with that context, after it builds its Actions.
 - `resume_selected` is a method of the Shell implementation (28). `Conversation::resume_session` calls `Actions::restore_permissions` and `set_shell_mode`.
 - The saved mode of a reopened journal is `opened.reopened.saved_mode`.
 

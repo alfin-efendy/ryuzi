@@ -3,7 +3,7 @@ id: f11-peer-and-control-protocols/19
 type: story
 title: "The /mcp panel reconnects, enables, disables and authenticates"
 status: ready-for-agent
-blocked_by: []
+blocked_by: [20]
 covers: [R21]
 areas: [mcp/panel]
 size: M
@@ -19,35 +19,39 @@ pr: ""
 
 ## Outcome
 
-`/mcp` opens a server's details with Reconnect, Enable, Disable and Authenticate, and `/mcp reconnect`, `/mcp enable` and `/mcp disable` take a server or `all`. Demo path: open `/mcp`, choose a failed server and press Reconnect.
+`/mcp` opens a server's details with Reconnect, Enable, Disable and Authenticate, `/mcp reconnect`, `/mcp enable` and `/mcp disable` take a server or `all`, and a remote server that answers 401 is listed as needing sign-in. Demo path: open `/mcp`, choose a server that needs a sign-in and press Authenticate.
 
 ## Why
 
-Reconnect, Enable, Disable and the arguments of `/mcp` (`tests/fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json`) and Authenticate past its first rows (`tests/fixtures/protocols/mcp-panel-authenticate-120x40.json`) are not built. Spec: f11-peer-and-control-protocols R21.
+The panel's Reconnect and Disable for stdio servers are built and compared (`mcp_panel_reconnect_and_disable_120x40` in `apps/cli/src/adapters/input/tui/tests/mcp_recordings.rs`, against `tests/fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json`). The arguments of `/mcp`, Enable (the fixture says "Not covered: Enable after disabling") and Authenticate (`mcp-panel-authenticate-120x40.json`) are not built or not recorded. The shell starts stdio servers only, so it never shows a remote server as needing sign-in. Spec: f11-peer-and-control-protocols R21.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code and tests of the executable as they stand (existing).
+- The authorization address that the sign-in of ticket 20 reports to its caller before it waits for the callback, its cancellation, and the opener of an authorization address (from 20).
+- The panel, its stdio servers, Reconnect and Disable, and their tests (existing).
+- The `http` client of the print path, `crates/ryuzi-engine/src/adapters/output/mcp/http.rs` (existing).
 Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the panel's details of a server, then Reconnect, Enable and Disable act and draw as `tests/fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json` records. Verify: a test at AS2 compares the fixture.
-- [ ] AC2 Given `/mcp reconnect`, `/mcp enable` and `/mcp disable` with a server name or `all`, then each acts and prints as recorded. Verify: a test at AS2 compares the fixture.
-- [ ] AC3 Given Authenticate, then its screens beyond the first rows equal `tests/fixtures/protocols/mcp-panel-authenticate-120x40.json`. Verify: a test at AS2 compares the fixture.
-- [ ] AC4 The ledger row of R21 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC1 The reference's behaviour for the `/mcp` arguments and for Enable is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`, in the terminal of the harness (120 by 40). The cases are `/mcp reconnect <server>`, `/mcp reconnect all`, `/mcp enable <server>`, `/mcp enable all`, `/mcp disable <server>`, `/mcp disable all`, each with an unknown server and with no argument, and the panel's Enable after Disable. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC2 Given each `/mcp` argument form of AC1, then it acts and prints as recorded, including the settings it writes. Verify: a test at AS2 compares the fixture, with the identity substitutions of ADR 0003.
+- [ ] AC3 Given a disabled server in the panel's details, then Enable acts and draws as recorded. Verify: a test at AS2 compares the fixture.
+- [ ] AC4 Given a remote server that answers 401 at start-up, then the shell shows the notice above the transcript and `/mcp` lists the server as needing sign-in, as `steps[0]` to `steps[2]` of `mcp-panel-authenticate-120x40.json` record, and the requests to the peer equal its `startupExchange` with `User-Agent: ryuzi/<version>` in place of the reference's value (ADR 0050, part 1). Verify: a test at AS2 and AS5 compares the fixture.
+- [ ] AC5 Given Authenticate on that server, then the screens of `steps[3]` to `steps[7]` of the same fixture appear: the sign-in screen with the address and the field for a pasted redirect address, and Esc back to the menu. The registration sends `client_name` `Ryuzi (<server name>)` (ADR 0050, part 5), and the address is handed to the opener of ticket 20, which starts the command named by `BROWSER`, as the fixture records. The pasted-redirect path and a completed sign-in are not recorded and are not compared. Verify: a test at AS2 compares the fixture.
+- [ ] AC6 The ledger row of R21 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
-AS2 of the root spec: the shell on conhost with recorded keys, observed through the screen.
+AS2 of the root spec: the shell on conhost with recorded keys, observed through the screen. The peer of AC4 and AC5 is the controlled peer `tools/mcp-peer` in HTTP mode with `--auth` (AS5). The existing `mcp_panel_reconnect_and_disable_120x40` and `mcp_panel_connected_replays_recording` guard what is built.
 
 ## Scope
 
 Owns: mcp/panel.
-Touches shared: none.
-Out of scope: the sign-in flow behind Authenticate (the tickets of R22).
+Touches shared: the shell's start-up of servers, which reads stdio entries only today (one more case: an `http` entry that answers 401).
+Out of scope: the sign-in flow behind Authenticate (tickets 20 and 21), and the row of the reference's documentation link, which Ryuzi does not draw.
 
 ## Open questions
 
