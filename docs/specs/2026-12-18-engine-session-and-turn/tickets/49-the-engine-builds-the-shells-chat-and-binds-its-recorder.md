@@ -70,7 +70,7 @@ Out of scope: the background start of tool servers (36); removing the flag (37);
 ## Hints (may be stale)
 
 - The shell arm of `apps/cli/src/main.rs` builds the Providers with `catalog::Effort::user()`, the store with `enrollment::Revoking::new(Protected::open())`, the environment keys with `environment_key`, the `Chat` with `with_anthropic_fetch_model`, and `tui::Models`, then hands them to `tui::run` in `tui::Launched`.
-- `launched` in `apps/cli/src/adapters/input/tui.rs` makes the selection today. It reads a Combo through `crate::adapters::input::combos::resolve` and registers the public OpenCode Provider, both in `apps/cli`, which the engine cannot import. The client passes what the assembly needs of them as inputs.
+- `launched` in `apps/cli/src/adapters/input/tui/building.rs` makes the selection today. It reads a Combo through `crate::adapters::input::combos::resolve` and registers the public OpenCode Provider, both in `apps/cli`, which the engine cannot import. The client passes what the assembly needs of them as inputs.
 - The Transfer dialog reads the Chat through `Conversation::transfer_target`; `open_journal` calls `protect_transfer`, `restore_journal` and then `install_recorder`, which binds the recorder to the Chat's recipient.
 
 ## Open questions
