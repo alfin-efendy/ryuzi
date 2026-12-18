@@ -1,0 +1,329 @@
+//! The thread that reads the console input.
+
+use std::sync::{Arc, Mutex};
+
+use super::reading::{Read, Reader, Received};
+
+#[cfg(not(windows))]
+pub(super) use other::{available, spawn};
+#[cfg(all(windows, test))]
+pub(super) use windows::send_text;
+#[cfg(windows)]
+pub(super) use windows::{available, spawn};
+
+#[cfg(windows)]
+mod windows {
+    use std::ffi::c_void;
+    use std::io;
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::mpsc::Sender;
+    use std::thread;
+
+    use super::{Arc, Mutex, Reader, Received};
+
+    const KEY_EVENT: u16 = 0x0001;
+    const MOUSE_EVENT: u16 = 0x0002;
+    const MOUSE_WHEELED: u32 = 0x0004;
+    const WINDOW_BUFFER_SIZE_EVENT: u16 = 0x0004;
+    const VK_MENU: u16 = 0x12;
+
+    /// INPUT_RECORD with the KEY_EVENT_RECORD layout of the event union.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct InputRecord {
+        kind: u16,
+        _padding: u16,
+        key_down: i32,
+        repeat: u16,
+        virtual_key: u16,
+        _scan_code: u16,
+        unit: u16,
+        control_or_event_flags: u32,
+    }
+
+    impl InputRecord {
+        /// The console host types a character outside the keyboard's reach, such as one outside
+        /// the Basic Multilingual Plane in pasted text, as an Alt+numpad sequence whose Alt
+        /// key-up record carries it, one UTF-16 unit each.
+        fn alt_up(&self) -> bool {
+            self.key_down == 0 && self.virtual_key == VK_MENU
+        }
+
+        fn wheel(&self, delta: &mut i32, units: &mut Vec<u16>) {
+            if self.control_or_event_flags != MOUSE_WHEELED {
+                return;
+            }
+            // The high word of MOUSE_EVENT_RECORD.dwButtonState overlaps
+            // wVirtualKeyCode. Preserve fractional notches from precision wheels.
+            *delta += i32::from(self.virtual_key as i16);
+            while delta.abs() >= 120 {
+                let report = if *delta > 0 {
+                    "\x1b[<64;1;1M"
+                } else {
+                    "\x1b[<65;1;1M"
+                };
+                units.extend(report.encode_utf16());
+                *delta -= delta.signum() * 120;
+            }
+        }
+    }
+
+    #[test]
+    fn native_wheel_counts_notches_and_ignores_movement() {
+        let mut record = InputRecord {
+            kind: MOUSE_EVENT,
+            control_or_event_flags: MOUSE_WHEELED,
+            virtual_key: 60,
+            ..Default::default()
+        };
+        let mut units = Vec::new();
+        let mut delta = 0;
+        record.wheel(&mut delta, &mut units);
+        assert!(units.is_empty());
+        record.wheel(&mut delta, &mut units);
+        record.virtual_key = -120_i16 as u16;
+        record.wheel(&mut delta, &mut units);
+        record.control_or_event_flags = 1;
+        record.wheel(&mut delta, &mut units);
+        assert_eq!(
+            String::from_utf16(&units).unwrap(),
+            "\x1b[<64;1;1M\x1b[<65;1;1M"
+        );
+    }
+
+    const INFINITE: u32 = 0xFFFF_FFFF;
+    const WAIT_OBJECT_0: u32 = 0;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn ReadConsoleInputW(
+            console: *mut c_void,
+            records: *mut InputRecord,
+            length: u32,
+            read: *mut u32,
+        ) -> i32;
+        fn GetNumberOfConsoleInputEvents(console: *mut c_void, count: *mut u32) -> i32;
+        fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+    }
+
+    pub fn available() -> io::Result<usize> {
+        let mut count = 0;
+        // SAFETY: stdin is the console input handle and count is writable.
+        if unsafe { GetNumberOfConsoleInputEvents(io::stdin().as_raw_handle(), &mut count) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(count as usize)
+    }
+
+    /// Reads key and resize records until the console input closes. With virtual-terminal
+    /// input, every key arrives as the characters of its sequence on key-down records; the
+    /// records are read as the comparator's runtime reads them.
+    pub fn spawn(sender: Sender<Received>, reader: Arc<Mutex<Reader>>) {
+        let console = io::stdin().as_raw_handle() as usize;
+        thread::spawn(move || {
+            read(console as *mut c_void, &sender, &reader);
+            let _ = sender.send(Received::Closed);
+        });
+    }
+
+    /// Waits until the console input holds records, then reads all it holds. A read that waits
+    /// inside `ReadConsoleInputW` is answered as soon as the first key of a write arrives; one
+    /// made after the wait finds every key of the write, so text typed in one write is read, and
+    /// drawn, at once, as on the comparator (fixtures/terminal/exit-paths.json: no command menu
+    /// for '/tui fullscreen' typed in one write).
+    fn read(console: *mut c_void, sender: &Sender<Received>, reader: &Mutex<Reader>) {
+        let mut records = [InputRecord::default(); 128];
+        let mut wheel_delta = 0;
+        // A high surrogate whose low half has not arrived yet.
+        let mut units: Vec<u16> = Vec::new();
+        loop {
+            // SAFETY: `console` is the process's console input handle.
+            if unsafe { WaitForSingleObject(console, INFINITE) } != WAIT_OBJECT_0 {
+                return;
+            }
+            let mut state = reader.lock().unwrap();
+            let Ok(count) = available() else { return };
+            let (frame, mut remaining) = state.batch(count);
+            if frame == state.frame && std::mem::take(&mut state.reset_decoder) {
+                units.clear();
+            }
+            let mut prefix = units.len();
+            while remaining > 0 {
+                let mut read = 0;
+                let length = remaining.min(records.len()) as u32;
+                // SAFETY: the buffer holds at least `length` records and `read` is valid for
+                // writes.
+                let ok =
+                    unsafe { ReadConsoleInputW(console, records.as_mut_ptr(), length, &mut read) };
+                if ok == 0 || read == 0 {
+                    return;
+                }
+                remaining -= read as usize;
+                state.consumed(read as usize);
+                for record in &records[..read as usize] {
+                    match record.kind {
+                        KEY_EVENT
+                            if record.unit != 0 && (record.key_down != 0 || record.alt_up()) =>
+                        {
+                            let repeat = usize::from(record.repeat.max(1));
+                            units.extend(std::iter::repeat_n(record.unit, repeat));
+                        }
+                        MOUSE_EVENT => record.wheel(&mut wheel_delta, &mut units),
+                        WINDOW_BUFFER_SIZE_EVENT => {
+                            let sent = send_text(&mut units, sender, frame, prefix)
+                                && sender.send(Received::Resize).is_ok();
+                            prefix = units.len();
+                            if !sent {
+                                return;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if !send_text(&mut units, sender, frame, prefix) {
+                return;
+            }
+        }
+    }
+
+    /// Sends the complete characters of `units` and keeps a trailing high surrogate. `false`
+    /// once nobody receives.
+    pub(in super::super) fn send_text(
+        units: &mut Vec<u16>,
+        sender: &Sender<Received>,
+        frame: u64,
+        prefix: usize,
+    ) -> bool {
+        let keep = match units.last() {
+            Some(unit) if (0xD800..0xDC00).contains(unit) => units.len() - 1,
+            _ => units.len(),
+        };
+        if units.len() == prefix {
+            return true;
+        }
+        let lone_interrupt = units[prefix..] == [3];
+        let text = String::from_utf16_lossy(&units[..keep]);
+        units.drain(..keep);
+        sender
+            .send(Received::Text(
+                frame,
+                text,
+                super::Read::new(!units.is_empty(), lone_interrupt),
+            ))
+            .is_ok()
+    }
+}
+
+#[cfg(any(not(windows), test))]
+pub(super) fn decode_utf8(pending: &mut Vec<u8>) -> String {
+    // Only an incomplete suffix can become valid on the next read.
+    let mut end = 0;
+    loop {
+        let Err(error) = std::str::from_utf8(&pending[end..]) else {
+            end = pending.len();
+            break;
+        };
+        end += error.valid_up_to();
+        let Some(invalid) = error.error_len() else {
+            break;
+        };
+        end += invalid;
+    }
+    let text = String::from_utf8_lossy(&pending[..end]).into_owned();
+    pending.drain(..end);
+    text
+}
+
+#[test]
+fn turn_keys_invalid_utf8() {
+    let mut pending = vec![0xf0, 0x9f];
+    assert_eq!(decode_utf8(&mut pending), "");
+    pending.extend([3, b'1', 0xe2]);
+    assert!(decode_utf8(&mut pending).ends_with("\x031"));
+    assert_eq!(pending, [0xe2]);
+    pending.extend([0x82, 0xac]);
+    assert_eq!(decode_utf8(&mut pending), "€");
+}
+
+#[cfg(not(windows))]
+mod other {
+    use std::io;
+    use std::sync::mpsc::Sender;
+    use std::thread;
+
+    use super::{Arc, Mutex, Reader, Received};
+
+    pub fn available() -> io::Result<usize> {
+        let mut count: libc::c_int = 0;
+        loop {
+            // SAFETY: FIONREAD writes a single integer to count.
+            if unsafe { libc::ioctl(libc::STDIN_FILENO, libc::FIONREAD, &mut count) } >= 0 {
+                return Ok(count as usize);
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+    }
+
+    pub fn spawn(sender: Sender<Received>, reader: Arc<Mutex<Reader>>) {
+        thread::spawn(move || {
+            read(&sender, &reader);
+            let _ = sender.send(Received::Closed);
+        });
+    }
+
+    fn read(sender: &Sender<Received>, reader: &Mutex<Reader>) {
+        let mut buffer = [0u8; 1024];
+        let mut pending = Vec::new();
+        let mut stdin = libc::pollfd {
+            fd: libc::STDIN_FILENO,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        loop {
+            // SAFETY: stdin is one valid pollfd. Wait outside the reader lock.
+            if unsafe { libc::poll(&mut stdin, 1, -1) } < 0 {
+                if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return;
+            }
+            let mut state = reader.lock().unwrap();
+            // The editor may have consumed the input that woke poll while
+            // this thread was waiting for the reader lock.
+            // SAFETY: stdin is the same single pollfd as above.
+            if unsafe { libc::poll(&mut stdin, 1, 0) } <= 0 {
+                continue;
+            }
+            let (frame, count) = state.batch(buffer.len());
+            // SAFETY: count is bounded by the buffer. Avoid stdin's read-ahead,
+            // which would hide unread bytes from FIONREAD.
+            let read = unsafe { libc::read(stdin.fd, buffer.as_mut_ptr().cast(), count) };
+            if read < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            if read <= 0 {
+                return;
+            }
+            state.consumed(read as usize);
+            if frame == state.frame && std::mem::take(&mut state.reset_decoder) {
+                pending.clear();
+            }
+            pending.extend_from_slice(&buffer[..read as usize]);
+            let text = super::decode_utf8(&mut pending);
+            if sender
+                .send(Received::Text(
+                    frame,
+                    text,
+                    super::Read::new(!pending.is_empty(), read == 1 && buffer[0] == 3),
+                ))
+                .is_err()
+            {
+                return;
+            }
+        }
+    }
+}
