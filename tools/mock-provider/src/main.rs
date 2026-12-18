@@ -452,6 +452,7 @@ fn respond(
                         api,
                         seq,
                         model: &model,
+                        body: &body,
                         reply,
                         usage: json_bool_field(&body, "include_usage") == Some(true),
                     };
@@ -497,6 +498,7 @@ fn respond(
 /// model, the reply text and whether a Chat Completions stream ends with a
 /// usage chunk (`stream_options.include_usage`).
 struct Stream<'a> {
+    body: &'a str,
     api: Api,
     seq: u64,
     model: &'a str,
@@ -521,7 +523,21 @@ fn stream_reply(
     let events: VecDeque<String> = match queued.as_ref().or(shared.config.events.as_ref()) {
         Some(script) => script
             .iter()
-            .map(|e| e.replace("{{model}}", stream.model))
+            .map(|event| {
+                let event = event.replace("{{model}}", stream.model);
+                // A queued Read needs the random path from Bash's preceding tool result.
+                // The request already escaped it once. partial_json adds a second layer.
+                if event.contains("{{task_output}}") {
+                    if let Some((path, _)) = stream
+                        .body
+                        .rsplit_once("Output is being written to: ")
+                        .and_then(|(_, rest)| rest.split_once(". You will"))
+                    {
+                        return event.replace("{{task_output}}", &escape(path));
+                    }
+                }
+                event
+            })
             .collect(),
         None => match stream.api {
             Api::Messages => default_events(seq, stream.model, stream.reply),
