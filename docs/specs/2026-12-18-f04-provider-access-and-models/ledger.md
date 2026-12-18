@@ -2,7 +2,7 @@
 
 Requirements: [spec.md](spec.md). Rules: product-parity R8 and R14.
 
-Each open row names the work ticket that closes it, from [the ticket set](tickets/00-epic.md). A delivered row has no ticket cell, because ticket 01 of the set records it. The proofs are those of the branch docs/rewrite-specs; later recordings on `main` may change a row after the rebase.
+Each open row names the work ticket that closes it, from [the ticket set](tickets/00-epic.md). A row delivered before the plan has no ticket cell, because ticket 01 of the set records it. A row delivered later names the ticket that delivered it. The proofs are those of the branch docs/rewrite-specs; later recordings on `main` may change a row after the rebase.
 
 | Requirement | State | Proof or gap | Ticket |
 |---|---|---|---|

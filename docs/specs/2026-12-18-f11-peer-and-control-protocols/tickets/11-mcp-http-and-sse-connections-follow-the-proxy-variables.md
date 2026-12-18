@@ -2,7 +2,7 @@
 id: f11-peer-and-control-protocols/11
 type: story
 title: "MCP HTTP and SSE connections follow the proxy variables"
-status: ready-for-agent
+status: done
 blocked_by: [08]
 covers: [R11]
 areas: [mcp/proxy]

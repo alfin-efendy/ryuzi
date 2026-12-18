@@ -2,7 +2,7 @@
 id: f07-context-and-memory/00
 type: epic
 title: "Cut the open work of F07 context and memory into tickets"
-status: approved
+status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
 approved_digest: "sha256:694827cfe221d6f3a4c3e62c8bee9abef36362d8e56c99f9de7cbf79c3bc011f"
 spec: docs/specs/2026-12-18-f07-context-and-memory/spec.md

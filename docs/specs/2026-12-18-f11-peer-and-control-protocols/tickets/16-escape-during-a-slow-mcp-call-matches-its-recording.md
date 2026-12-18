@@ -2,7 +2,7 @@
 id: f11-peer-and-control-protocols/16
 type: story
 title: "Escape during a slow MCP call matches its recording"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R18]
 areas: [mcp/escape-cancel]

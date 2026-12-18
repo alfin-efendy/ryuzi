@@ -1,7 +1,7 @@
 ---
 title: "F03 Command and mention discovery: the slash command menu, the command registry, aliases and arguments, the help panel and @ mentions"
 spec_id: f03-command-and-mention-discovery
-status: approved
+status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"

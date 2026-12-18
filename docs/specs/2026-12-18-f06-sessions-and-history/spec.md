@@ -1,7 +1,7 @@
 ---
 title: "F06 Sessions and history: the journal, resume, continue, fork, rewind, export, Session names, retention and prompt history"
 spec_id: f06-sessions-and-history
-status: approved
+status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"

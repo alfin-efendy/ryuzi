@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/00
 type: epic
 title: "F12 background and delegated work"
-status: approved
+status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
 approved_digest: "sha256:7808e056d335de72bba2c3588d9a62cbf00faa6814121b4003527ec6de3561ca"
 spec: docs/specs/2026-12-18-f12-background-and-delegated-work/spec.md

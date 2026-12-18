@@ -2,7 +2,7 @@
 id: f03-command-and-mention-discovery/04
 type: story
 title: "Unknown command notices and masked arguments match their recordings"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R7]
 areas: [discovery/unknown-command]

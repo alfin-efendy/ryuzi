@@ -2,7 +2,7 @@
 
 Requirements: [spec.md](spec.md). Rules: product-parity R8 and R14.
 
-Each open row names the work ticket that closes it, from [the ticket set](tickets/00-epic.md). A delivered row has no ticket cell, because ticket 01 of the set records it.
+Each open row names the work ticket that closes it, from [the ticket set](tickets/00-epic.md). A row delivered before the plan has no ticket cell, because ticket 01 of the set records it. A row delivered later names the ticket that delivered it.
 
 | Requirement | State | Proof or gap | Ticket |
 |---|---|---|---|
@@ -18,7 +18,7 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R10 | delivered | `apps/cli/tests/cli_root.rs::help_reader_closes_early_in_a_fresh_pipe; apps/cli/tests/cli_root.rs::version_reader_closed_in_a_fresh_pipe; apps/cli/tests/cli_root.rs::parser_errors_with_stderr_closed_in_a_fresh_pipe; apps/cli/tests/cli_root.rs::root_queries_with_stderr_closed_in_a_fresh_pipe; apps/cli/tests/print.rs::print_errors_with_stderr_closed_as_measured; apps/cli/tests/print.rs::print_no_input_with_stderr_closed` | — |
 | R11 | delivered | `apps/cli/tests/cli_root.rs::root_help_in_a_fresh_pipe; apps/cli/tests/cli_root.rs::unknown_option_in_a_fresh_pipe; apps/cli/tests/print.rs::print_no_input_sends_nothing` | — |
 | R12 | delivered | `apps/cli/tests/print.rs::print_stdin_text_against_the_mock_provider; apps/cli/tests/print.rs::print_argument_forms_answer_as_measured; apps/cli/tests/print.rs::print_joins_the_argument_and_stdin; apps/cli/tests/print.rs::print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts` | — |
-| R13 | partial | `apps/cli/tests/print.rs::print_no_input_sends_nothing; apps/cli/tests/print.rs::print_whitespace_only_input_sends_nothing; apps/cli/tests/print.rs::print_input_and_value_errors_as_measured; apps/cli/tests/print.rs::print_reports_a_missing_model_after_the_input_checks_and_before_the_provider_settings` gap: `tests/fixtures/print/unicode-whitespace.json` and `tests/fixtures/print/input-checks-before-provider-settings.json` are compared by no test | f01-cli-and-print/05 |
+| R13 | partial | `apps/cli/tests/print.rs::print_no_input_sends_nothing; apps/cli/tests/print.rs::print_whitespace_only_input_sends_nothing; apps/cli/tests/print.rs::print_input_and_value_errors_as_measured; apps/cli/tests/print.rs::print_reports_a_missing_model_after_the_input_checks_and_before_the_provider_settings` gap: `tests/fixtures/print/unicode-whitespace.json` is compared by no test | f01-cli-and-print/05 |
 | R14 | partial | `apps/cli/tests/print.rs::print_input_limit_cases_reach_the_provider_unchanged` gap: the refusal of stdin beyond the limit that `tests/fixtures/print/large-stdin.json` records is compared by no test | f01-cli-and-print/05 |
 | R15 | measured | `tests/fixtures/print/non-utf8-input.json` gap: no test compares Ryuzi with the fixture | f01-cli-and-print/06 |
 | R16 | measured | `tests/fixtures/print/unreadable-or-terminal-stdin.json; tests/fixtures/cli/prompt-argument-with-held-stdin.json; tests/fixtures/print/argv-refusals-with-held-stdin.json` gap: no test compares Ryuzi with these fixtures, and Ryuzi writes no warning for a stdin pipe held open | f01-cli-and-print/06 |

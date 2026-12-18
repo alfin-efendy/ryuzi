@@ -1,7 +1,7 @@
 ---
 title: "F07 Context and memory: instruction files, the system prompt, environment information, attachments, prompt caching, compaction and memory"
 spec_id: f07-context-and-memory
-status: approved
+status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"

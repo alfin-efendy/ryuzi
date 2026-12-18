@@ -2,7 +2,7 @@
 id: f03-command-and-mention-discovery/00
 type: epic
 title: "Cut the open work of F03 Command and mention discovery into tickets"
-status: approved
+status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
 approved_digest: "sha256:ba03d5df19d0c5f53fc805366cc58ecf21f6e75106dff21d13417572328e8f17"
 spec: docs/specs/2026-12-18-f03-command-and-mention-discovery/spec.md

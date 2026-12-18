@@ -2,7 +2,7 @@
 id: f06-sessions-and-history/05
 type: story
 title: "The picker shows and renames the titles the reference shows"
-status: ready-for-agent
+status: in-progress
 blocked_by: []
 covers: [R4, R16]
 areas: [sessions/picker-titles]

@@ -2,7 +2,7 @@
 id: f11-peer-and-control-protocols/30
 type: story
 title: "mcp serve runs an MCP server over stdio"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R36]
 areas: [mcp/serve-stdio]

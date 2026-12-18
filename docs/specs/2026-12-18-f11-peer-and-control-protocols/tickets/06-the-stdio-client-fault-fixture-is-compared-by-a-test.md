@@ -2,7 +2,7 @@
 id: f11-peer-and-control-protocols/06
 type: story
 title: "The stdio client fault fixture is compared by a test"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R6]
 areas: [mcp/stdio-faults]

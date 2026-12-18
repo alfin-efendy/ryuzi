@@ -2,7 +2,7 @@
 id: f03-command-and-mention-discovery/07
 type: story
 title: "The help panel's keys and tabs match their recordings"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R17]
 areas: [discovery/help-panel]

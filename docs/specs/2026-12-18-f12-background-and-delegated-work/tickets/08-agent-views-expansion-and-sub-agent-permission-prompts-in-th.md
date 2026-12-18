@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/08
 type: story
 title: "Agent views, expansion and sub-agent permission prompts in the shell"
-status: ready-for-agent
+status: done
 blocked_by: [07]
 covers: [R8, R9, R16]
 areas: [tui-agent-views]

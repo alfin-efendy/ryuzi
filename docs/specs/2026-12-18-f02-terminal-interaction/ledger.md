@@ -2,7 +2,7 @@
 
 Requirements: [spec.md](spec.md). Rules: product-parity R8 and R14.
 
-Each open row names the work ticket that closes it, from [the ticket set](tickets/00-epic.md). A delivered row has no ticket cell, because ticket 01 of the set records it.
+Each open row names the work ticket that closes it, from [the ticket set](tickets/00-epic.md). A row delivered before the plan has no ticket cell, because ticket 01 of the set records it. A row delivered later names the ticket that delivered it.
 
 | Requirement | State | Proof or gap | Ticket |
 |---|---|---|---|
@@ -67,7 +67,7 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R62 | delivered | `apps/cli/tests/terminal_composer.rs::resize_with_a_draft_under_cmd; apps/cli/src/adapters/input/tui/tests/shortcuts.rs::resize_redraws_an_open_panel` | — |
 | R63 | unmeasured | gap: nothing records `/terminal-setup`; Ryuzi lists it and does nothing on Enter | f02-terminal-interaction/37 |
 | R64 | unmeasured | gap: nothing records how the terminal variables change the screen, and Ryuzi reads none of them | f02-terminal-interaction/37 |
-| R65 | partial | `apps/cli/tests/terminal_questions.rs::question_three_questions; apps/cli/src/adapters/input/tui/question.rs::single_multi_select_shows_submit_tab_and_review; apps/cli/src/adapters/input/tui/question.rs::revisit_change_untoggle_and_review_cancel` gap: the preview-format variable is not read | f02-terminal-interaction/38 |
+| R65 | partial | `apps/cli/tests/terminal_questions.rs::question_three_questions; apps/cli/src/adapters/input/tui/question.rs::single_multi_select_shows_submit_tab_and_review; apps/cli/src/adapters/input/tui/question.rs::revisit_change_untoggle_and_review_cancel; apps/cli/src/adapters/input/tui/tests/question_recordings.rs::question_other_navigation; apps/cli/src/adapters/input/tui/tests/question_recordings.rs::question_digits; apps/cli/src/adapters/input/tui/tests/question_recordings.rs::question_edit_ctrlg` gap: the preview-format variable is not read | f02-terminal-interaction/38 |
 | R66 | unmeasured | gap: nothing records the screen diagnostics, and Ryuzi has none | f02-terminal-interaction/39 |
 | R67 | measured | `tests/fixtures/terminal/composer-shell-mode-120x40.json; tests/fixtures/terminal/composer-shell-history-120x40.json; tests/fixtures/terminal/composer-shell-escape-120x40.json; tests/fixtures/terminal/composer-shell-completion-120x40.json; tests/fixtures/terminal/composer-shell-background-120x40.json` gap: Ryuzi has no shell mode in the composer | f02-terminal-interaction/13 |
 | R73 | unmeasured | gap: added by the final review of 2026-12-18; nothing records the reference's behaviour yet, and Ryuzi has no proof of it | f02-terminal-interaction/19 |

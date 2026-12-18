@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/07
 type: story
 title: "The shell offers the Agent tool and shows background agents"
-status: ready-for-agent
+status: done
 blocked_by: [02]
 covers: [R4, R5, R7]
 areas: [tui-agent-rows]

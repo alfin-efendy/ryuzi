@@ -1,7 +1,7 @@
 ---
 title: "F12 background and delegated work: sub-agents, background tasks, background Sessions, teams, workflows, worktrees and scheduling"
 spec_id: f12-background-and-delegated-work
-status: approved
+status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"

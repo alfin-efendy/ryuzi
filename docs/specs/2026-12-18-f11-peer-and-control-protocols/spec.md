@@ -1,7 +1,7 @@
 ---
 title: "F11 Peer and control protocols: MCP clients and servers, the stream-json control protocol and programmatic clients"
 spec_id: f11-peer-and-control-protocols
-status: approved
+status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
