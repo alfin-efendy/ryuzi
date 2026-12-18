@@ -778,10 +778,10 @@ mod mode {
     #[cfg(test)]
     mod tests {
         use super::super::*;
+        use crate::adapters::input::tui::dialogs::{ask_on, ask_with, Answer, Dialog};
         use crate::adapters::input::tui::{
-            ask_on, ask_with,
             tests::{history_shell, user},
-            Answer, Boot, Dialog, Drawing, Effect, PromptFrame, Screen, Shell,
+            Boot, Drawing, Effect, PromptFrame, Screen, Shell,
         };
         use ratatui::{
             backend::{Backend, TestBackend, WindowSize},

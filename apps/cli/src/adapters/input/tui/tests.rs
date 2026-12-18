@@ -17,6 +17,7 @@ use super::building::{
 };
 use super::composer::Paths;
 use super::conversation::{Pin, Save, SaveRule};
+use super::dialogs::{dialog_key, fix_prompt};
 use super::tool_hooks::ToolHooks;
 use super::*;
 use crate::adapters::output::credentials::tests::Scrambling;
@@ -37,6 +38,7 @@ use crate::domain::mention;
 use crate::domain::permission::{Places, Policy, Rule, Source};
 use crate::domain::session::{Login, Message};
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
+use crate::domain::workspace::{SettingsError, TrustRoot};
 
 mod argument_rows;
 #[cfg(windows)]
