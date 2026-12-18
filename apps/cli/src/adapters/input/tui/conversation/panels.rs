@@ -1,0 +1,628 @@
+use super::*;
+
+impl Conversation {
+    /// The open panel's rows on a screen `width` columns wide and 40 rows high, the tests' screen.
+    #[cfg(test)]
+    pub fn panel(&self, width: usize) -> Option<Vec<String>> {
+        self.panel_at(width, 40)
+    }
+
+    /// The open panel's rows on a screen `width` columns wide and `height` rows high, from the
+    /// overline down.
+    #[cfg(test)]
+    pub fn panel_at(&self, width: usize, height: usize) -> Option<Vec<String>> {
+        self.panel_rows(width, height, &mut None)
+    }
+
+    /// These lists normally clip around the selection. Paging moves the
+    /// viewport independently, without changing the selected action.
+    pub(in super::super) fn list_rows(&self, width: usize) -> Option<Vec<String>> {
+        let height = usize::MAX;
+        Some(match self.panel.as_ref()? {
+            Panel::Connect(panel) => panel.rows(width, height),
+            Panel::Accounts(panel) => panel.rows(width, height),
+            Panel::ModelPicker(panel) => panel.rows(width, height),
+            Panel::Skills(panel) => panel.rows(width, height),
+            Panel::Hooks(panel) => panel.rows(width, height),
+            Panel::Plugins(panel) => panel.rows(width, height),
+            Panel::Help(panel) => panel.rows(width, height),
+            _ => return None,
+        })
+    }
+
+    pub fn panel_rows<'a>(
+        &'a self,
+        width: usize,
+        height: usize,
+        plan: &mut Option<super::super::plan::Layout<'a>>,
+    ) -> Option<Vec<String>> {
+        match self.panel.as_ref()? {
+            Panel::Background(panel) => Some(panel.rows(width)),
+            Panel::BackgroundExit(dialog) => Some(dialog.rows(width, &self.footer_shells)),
+            Panel::Status {
+                picker: Some(picker),
+                plans,
+                ..
+            } => {
+                let mut rows = picker.rows(plans, width);
+                rows.resize(rows.len().max(height.saturating_sub(2)), String::new());
+                Some(rows)
+            }
+            Panel::Status { panel, plans, .. } => {
+                let mut rows = Vec::new();
+                let mut action = None;
+                if panel.tab == Tab::Usage && !plans.is_empty() {
+                    rows = plan_rows(plans, width);
+                    if !plans.iter().any(|p| p.redeeming) && self.redemption.is_none() {
+                        if plans.iter().any(|p| !p.account.choices.is_empty()) {
+                            action = Some("r to redeem a reset credit");
+                        } else if plans.iter().all(|p| p.pending.is_none()) {
+                            action = Some("r to refresh");
+                        }
+                    }
+                }
+                Some(panel.rows(width, height, rows, action))
+            }
+            Panel::Rewind(picker) => Some(picker.rows(&self.points, width)),
+            Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
+            Panel::Help(panel) => Some(panel.rows(width, height)),
+            Panel::Plugins(panel) => Some(panel.rows(width, height)),
+            Panel::Hooks(panel) => Some(panel.rows(width, height)),
+            Panel::Mcp(panel) => Some(panel.rows(width, height)),
+            Panel::Accounts(panel) => Some(panel.rows(width, height)),
+            Panel::Skills(panel) => Some(panel.rows(width, height)),
+            Panel::ModelPicker(picker) => Some(picker.rows(width, height)),
+            Panel::Effort(panel) => Some(panel.rows(width)),
+            Panel::Transfer {
+                destination,
+                confirm,
+                ..
+            } => Some(vec![
+                "─".repeat(width),
+                format!(" Send conversation history to {destination}?"),
+                format!(" {} Yes", if *confirm { "❯" } else { " " }),
+                format!(" {} No", if *confirm { " " } else { "❯" }),
+                " Enter to select · Esc to cancel".into(),
+            ]),
+            Panel::Account {
+                provider,
+                label,
+                confirm,
+                ..
+            } => Some(vec![
+                "─".repeat(width),
+                format!(" Send conversation history to {provider} account {label}?"),
+                format!(" {} Yes", if *confirm { "❯" } else { " " }),
+                format!(" {} No", if *confirm { " " } else { "❯" }),
+                " Enter to select · Esc to cancel".into(),
+            ]),
+            Panel::Permission(prompt) => {
+                let agent = self
+                    .agents
+                    .asking_name()
+                    .map(str::to_owned)
+                    .or_else(|| tools::judged(&self.judgement).active_agent.clone());
+                Some(permission_rows_from(
+                    prompt,
+                    width,
+                    height,
+                    agent.as_deref(),
+                ))
+            }
+            Panel::Collect(dialog) => {
+                Some(dialog.rows(width, tools::judged(&self.judgement).plan_path()))
+            }
+            Panel::Plan(dialog) => {
+                let (rows, layout) = dialog.layout(width, height);
+                *plan = Some(layout);
+                Some(rows)
+            }
+            Panel::Switch(switch) => Some(switch_rows(switch, width)),
+            Panel::Connect(panel) => Some(panel.rows(width, height)),
+            Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
+            Panel::Permissions { panel, .. } => Some(panel.rows(width, self.host())),
+            Panel::AddDir { dialog, .. } => Some(dialog.rows(width)),
+        }
+    }
+
+    /// The cells the open panel draws in inverse video, as its row from the panel's first, its
+    /// first column and their number, for example the active tab of /help.
+    pub fn panel_inverse(&self, width: usize) -> Option<(usize, usize, usize)> {
+        match self.panel.as_ref()? {
+            Panel::Status {
+                panel,
+                picker: None,
+                ..
+            } => Some(panel.inverse()),
+            Panel::Permissions { panel, .. } => panel.inverse(),
+            Panel::Plugins(panel) => Some(panel.inverse(width)),
+            Panel::Help(panel) => Some(panel.inverse()),
+            _ => None,
+        }
+    }
+
+    pub fn show_help(&mut self, panel: super::super::help::Panel) {
+        self.panel = Some(Panel::Help(panel));
+    }
+
+    pub fn show_hooks(&mut self, panel: hooks_panel::Panel) {
+        self.panel = Some(Panel::Hooks(panel));
+    }
+
+    pub fn show_mcp(&mut self, workspace: &std::path::Path) {
+        self.panel = Some(Panel::Mcp(mcp_panel::Panel::open(
+            &self.started_servers,
+            workspace,
+            self.mcp_state.clone(),
+        )));
+    }
+
+    pub fn show_status(&mut self, snapshot: status::Snapshot) {
+        self.open_status(snapshot, Tab::Status, Vec::new(), false);
+    }
+
+    pub fn show_usage(&mut self, snapshot: status::Snapshot, effort_notice: bool) {
+        self.open_status(
+            snapshot,
+            Tab::Usage,
+            Self::plan_usage(&self.chat),
+            self.turn_running() || !effort_notice,
+        );
+    }
+
+    pub(super) fn open_status(
+        &mut self,
+        snapshot: status::Snapshot,
+        tab: Tab,
+        plans: Vec<PlanUsage>,
+        notify_on_close: bool,
+    ) {
+        self.panel = Some(Panel::Status {
+            panel: Box::new(status::Panel::new(snapshot, tab)),
+            plans,
+            picker: None,
+            first_frame: (tab != Tab::Usage).then_some(0),
+            notify_on_close,
+        });
+    }
+
+    /// The `/status` snapshot for the Session, its active route and its saved configuration.
+    pub fn status_snapshot(
+        &self,
+        workspace: &std::path::Path,
+        session: &str,
+        data_dir: Option<&std::path::Path>,
+        now: Instant,
+    ) -> super::super::status::Snapshot {
+        let active = self.chat.active();
+        let credential =
+            active.and_then(|model| self.chat.credential(&model.provider).ok().flatten());
+        let api_key = match credential.as_ref() {
+            Some((_, Source::Environment(variable))) if variable != "public" => {
+                Some(variable.clone())
+            }
+            _ => self.chat.providers().iter().find_map(|(provider, _)| {
+                match self.chat.credential(provider) {
+                    Ok(Some((_, Source::Environment(variable)))) if variable != "public" => {
+                        Some(variable)
+                    }
+                    _ => None,
+                }
+            }),
+        };
+        let provider_account = active.map(|model| {
+            let name = self
+                .chat
+                .name(&model.provider)
+                .unwrap_or(&model.provider)
+                .to_owned();
+            match &credential {
+                Some((credential, source)) => {
+                    let label = self.status_account_label(&model.provider, credential, source);
+                    format!(
+                        "{name} / {label} · {}",
+                        status_account_kind(&model.provider, credential)
+                    )
+                }
+                None => format!("{name} / Not signed in"),
+            }
+        });
+        let combo = self
+            .chat
+            .active_combo()
+            .map(|(name, strategy)| format!("{name} · {strategy}"));
+        let model = if combo.is_some() {
+            None
+        } else {
+            self.chat.model_id().map(|id| {
+                let effort = active
+                    .and_then(|model| self.effort.level(&model.provider, &model.id).ok().flatten());
+                match effort {
+                    Some(level) => format!("{id} · {} effort", status_effort_label(&level)),
+                    None => id.to_owned(),
+                }
+            })
+        };
+        let mut warnings = Vec::new();
+        if let Some(error) = &self.launch_error {
+            warnings.push(error.clone());
+        }
+        if active.is_none() && self.chat.model_id().is_none() {
+            warnings.push("No model selected · Run /model to choose one".into());
+        }
+        let mut snapshot = super::super::status::Snapshot::empty();
+        snapshot.session_id = session.to_owned();
+        snapshot.cwd = workspace.to_string_lossy().into_owned();
+        snapshot.api_key = api_key;
+        snapshot.provider_account = provider_account;
+        snapshot.model = model;
+        snapshot.combo = combo;
+        snapshot.setting_sources = super::super::status::settings_sources(workspace, data_dir);
+        snapshot.mcp_servers = self
+            .started_servers
+            .iter()
+            .map(|server| server.name.clone())
+            .collect();
+        snapshot.warnings = warnings;
+        snapshot.usage = self.usage.rows(now);
+        snapshot
+    }
+
+    /// The account label the Status tab shows: the Session choice, or the stored label of the
+    /// Provider's saved account. Never a secret or an id when a label is known.
+    fn status_account_label(
+        &self,
+        provider: &str,
+        credential: &Credential,
+        source: &Source,
+    ) -> String {
+        if let Some(label) = self.chat.selected_label(provider) {
+            return label.to_owned();
+        }
+        match source {
+            Source::Environment(variable) if variable == "public" => "Public access".into(),
+            Source::Environment(_) => "Environment key".into(),
+            Source::Saved | Source::OAuth(..) => credential
+                .account_id
+                .as_deref()
+                .map(|id| {
+                    self.chat
+                        .saved_account_label(provider, id)
+                        .unwrap_or_else(|| "Saved account".into())
+                })
+                .unwrap_or_else(|| "default".into()),
+        }
+    }
+
+    pub fn show_plugins(&mut self, panel: plugin_panel::Panel) {
+        self.panel = Some(Panel::Plugins(panel));
+    }
+
+    pub fn show_skills(&mut self, panel: super::super::skill_panel::Panel) {
+        self.panel = Some(Panel::Skills(panel));
+    }
+
+    pub(super) fn plan_usage(chat: &Chat) -> Vec<PlanUsage> {
+        let store = Protected::open();
+        let mut plans = Vec::new();
+        for (provider, _) in chat.providers() {
+            let accounts = accounts::subscriptions(store.accounts(&provider).unwrap_or_default());
+            if accounts.is_empty() {
+                continue;
+            }
+            // A Combo can dispatch through a different account than this Provider's default.
+            let selected = chat
+                .active()
+                .filter(|model| !chat.is_combo() && model.provider == provider)
+                .and_then(|_| chat.credential(&provider).ok()?)
+                .and_then(|(key, _)| key.account_id);
+            for account in accounts {
+                let saved = store
+                    .by_id(&provider, &account.id)
+                    .ok()
+                    .filter(Credential::is_plan);
+                let usage = AccountUsage::new(
+                    &provider,
+                    &account.label,
+                    selected.as_ref() == Some(&account.id),
+                );
+                let initial = saved
+                    .as_ref()
+                    .and_then(|key| plan::cached(usage.clone(), key))
+                    .unwrap_or_else(|| usage.clone());
+                plans.push(PlanUsage::start(
+                    initial,
+                    move |choice, stop| match choice {
+                        None => read_plan(
+                            &Protected::open(),
+                            usage.clone(),
+                            saved.as_ref().ok_or("unavailable")?,
+                            stop,
+                            plan::fetch,
+                        ),
+                        Some(choice) if usage.provider == "openai" => {
+                            let key = accounts::codex_key(&Protected::open(), &usage.label, stop)?;
+                            plan::redeem(&key, choice, false).map(PlanReply::Redeemed)
+                        }
+                        Some(_) => Err("Reset credits require a Codex subscription.".into()),
+                    },
+                ));
+            }
+        }
+        plans
+    }
+
+    pub fn dismissal(&self) -> Option<String> {
+        self.usage
+            .dismissed_until
+            .filter(|until| Instant::now() < *until)
+            .map(|_| "Settings dialog dismissed".into())
+    }
+
+    /// The Session as the panel reads it, changing nothing.
+    fn host(&self) -> &dyn View {
+        match &self.policy {
+            Some(policy) => policy,
+            None => &NoPolicy,
+        }
+    }
+
+    /// /permissions, typed as `line`: opens the panel on Allow.
+    pub fn permissions(&mut self, line: String) {
+        self.panel = Some(Panel::Permissions {
+            panel: Box::new(Permissions::new()),
+            line,
+        });
+    }
+
+    /// /add-dir with `path`, typed as `line`: the path form or the trust question, or the row
+    /// that says why the folder cannot be added.
+    pub fn add_directory(&mut self, path: &str, line: String, transcript: &mut Vec<Entry>) {
+        match AddDir::start(path, self.host()) {
+            Ok(dialog) => self.panel = Some(Panel::AddDir { dialog, line }),
+            Err(refusal) => transcript.push(Entry::Submitted {
+                line,
+                result: vec![refusal],
+            }),
+        }
+    }
+
+    /// The cursor cell the open panel draws on a screen `width` columns wide and `height` rows
+    /// high, as its row from the panel's first and its column: in the permission prompt's
+    /// focused input, and after the typed text of the /permissions panel's and /add-dir's text
+    /// fields.
+    pub fn panel_cursor(&self, width: usize, height: usize) -> Option<(usize, usize)> {
+        let prompt = match self.panel.as_ref()? {
+            Panel::Help(panel) => return panel.cursor(),
+            Panel::Rewind(picker) => return picker.cursor(),
+            Panel::Collect(dialog) => {
+                return dialog.cursor(tools::judged(&self.judgement).plan_path().is_some())
+            }
+            Panel::Plan(dialog) => return dialog.cursor(width, height),
+            Panel::Permission(prompt) => prompt,
+            Panel::Permissions { panel, .. } => return panel.cursor(width, self.host()),
+            Panel::AddDir { dialog, .. } => return dialog.cursor(width),
+            _ => return None,
+        };
+        prompt_cursor(prompt, width, height)
+    }
+}
+
+/// The credential kind the Status Provider/account row shows, never a secret or id.
+pub(super) fn status_account_kind(provider: &str, credential: &Credential) -> &'static str {
+    if provider == "opencode-free" {
+        return "Public catalog";
+    }
+    if credential.is_plan() || credential.authorization.is_some() {
+        return match provider {
+            "anthropic" => "Claude subscription",
+            "openai" => "Codex subscription",
+            "antigravity" => "Antigravity subscription",
+            _ => "Subscription",
+        };
+    }
+    "API key"
+}
+
+/// An effort level as the Status Model row shows it.
+fn status_effort_label(level: &str) -> String {
+    let (_, label) = super::super::model_picker::display(level);
+    if label == level {
+        let mut chars = level.chars();
+        chars.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(chars).collect()
+        })
+    } else {
+        label.to_owned()
+    }
+}
+
+/// No policy to show or change: a shell without Actions.
+struct NoPolicy;
+
+impl View for NoPolicy {
+    fn rules(&self, _: permission::Kind) -> Vec<(Rule, permission::Source)> {
+        Vec::new()
+    }
+
+    fn working(&self) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+
+    fn folder(&self, entry: &str) -> tools::Folder {
+        tools::Folder::Missing(entry.into())
+    }
+
+    fn home(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+}
+
+/// The Session as the /permissions panel and /add-dir change it: its policy and working
+/// directories, which a running Turn judges its calls against, and the chat that offers the
+/// tools a deny rule leaves and tells the Model of a folder added or removed.
+pub(super) struct PanelHost<'a> {
+    pub(super) policy: Option<&'a mut Editor>,
+    pub(super) chat: &'a mut Chat,
+}
+
+impl PanelHost<'_> {
+    /// Runs `change` on the policy, then offers the tools offered now, as a deny rule without
+    /// content removes its tool. Without a policy nothing changes.
+    fn change(
+        &mut self,
+        change: impl FnOnce(&mut Editor) -> Result<(), NotSaved>,
+    ) -> Result<(), NotSaved> {
+        let Some(policy) = self.policy.as_deref_mut() else {
+            return Ok(());
+        };
+        change(policy)
+    }
+
+    fn view(&self) -> &dyn View {
+        match self.policy.as_deref() {
+            Some(policy) => policy,
+            None => &NoPolicy,
+        }
+    }
+}
+
+impl View for PanelHost<'_> {
+    fn mcp_server(&self, name: &str) -> Option<permission::McpServer<'static>> {
+        self.view().mcp_server(name)
+    }
+
+    fn rules(&self, kind: permission::Kind) -> Vec<(Rule, permission::Source)> {
+        self.view().rules(kind)
+    }
+
+    fn working(&self) -> Vec<std::path::PathBuf> {
+        self.view().working()
+    }
+
+    fn folder(&self, entry: &str) -> tools::Folder {
+        self.view().folder(entry)
+    }
+
+    fn home(&self) -> Option<std::path::PathBuf> {
+        self.view().home()
+    }
+}
+
+impl Host for PanelHost<'_> {
+    fn directory_completions(&self, entry: &str) -> Vec<std::path::PathBuf> {
+        self.policy
+            .as_ref()
+            .map(|policy| policy.directory_completions(entry))
+            .unwrap_or_default()
+    }
+
+    fn add_rule(
+        &mut self,
+        kind: permission::Kind,
+        rule: &Rule,
+        source: permission::Source,
+    ) -> Result<(), NotSaved> {
+        self.change(|policy| policy.add_rule(kind, rule, source))
+    }
+
+    fn delete_rule(
+        &mut self,
+        kind: permission::Kind,
+        rule: &Rule,
+        source: permission::Source,
+    ) -> Result<(), NotSaved> {
+        self.change(|policy| policy.delete_rule(kind, rule, source))
+    }
+
+    fn add_directory(&mut self, folder: &std::path::Path) {
+        if let Some(policy) = self.policy.as_deref_mut() {
+            if policy.add_directory(folder) {
+                self.chat.add_directory(folder);
+            }
+        }
+    }
+
+    fn remember_directory(&mut self, folder: &std::path::Path) -> Result<(), NotSaved> {
+        match self.policy.as_deref_mut() {
+            Some(policy) => policy.remember_directory(folder),
+            None => Ok(()),
+        }
+    }
+
+    fn remove_directory(&mut self, folder: &std::path::Path) {
+        if let Some(policy) = self.policy.as_deref_mut() {
+            if policy.remove_directory(folder) {
+                self.chat.remove_directory(folder);
+            }
+        }
+    }
+}
+
+/// The key panel: Ryuzi's own, in the pattern of the login menu, with one bullet for each
+/// character entered and never the key itself.
+fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
+    let mut rows = vec![
+        "▔".repeat(width),
+        format!("  Log in to {name}"),
+        String::new(),
+    ];
+    let about = format!(
+        "Paste your {name} API key and press Enter. It is saved for this Windows account only."
+    );
+    rows.extend(
+        wrap::words(&about, width.saturating_sub(4).max(1))
+            .into_iter()
+            .map(|row| format!("  {row}")),
+    );
+    let shown = secret.chars().count().min(width.saturating_sub(4));
+    rows.extend([
+        String::new(),
+        format!("  ❯ {}", "•".repeat(shown)),
+        String::new(),
+        "  Enter to save · Esc to cancel".into(),
+    ]);
+    rows
+}
+
+/// The consent panel's rows, in the pattern of the comparator's model switch confirmation
+/// (fixtures/selection/model-picker-populated-120x40.json).
+fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
+    let target = &panel.target;
+    let (subtitle, explanation) = match &panel.reason {
+        SwitchReason::Cache => (
+            "  Your next response will be slower and use more tokens".to_owned(),
+            format!("This conversation is cached for the current model. Switching to {} means the full history gets re-read.", target.id),
+        ),
+        SwitchReason::Transfer { name, messages } => (
+            format!("  {name} receives this conversation with your next prompt"),
+            format!("Switching to {} on {name} sends it the {messages} messages of this conversation with your next \
+                prompt. Nothing is sent until then.", target.id),
+        ),
+    };
+    let marker = |index| if panel.focus == index { '❯' } else { ' ' };
+    let mut rows = vec![
+        "▔".repeat(width),
+        "  Switch model?".to_owned(),
+        subtitle,
+        String::new(),
+    ];
+    rows.extend(
+        wrap::words(&explanation, width.saturating_sub(4).max(1))
+            .into_iter()
+            .map(|row| format!("  {row}")),
+    );
+    rows.push(String::new());
+    rows.push(format!("  {} 1. Yes, switch to {}", marker(0), target.id));
+    rows.push(format!("  {} 2. No, go back", marker(1)));
+    rows.push(String::new());
+    rows.push(
+        match panel.cancel {
+            Some((Key::CtrlC, _)) => "  Press Ctrl-C again to cancel",
+            Some(_) => "  Press Ctrl-D again to cancel",
+            None => "  Enter to confirm · Esc to cancel",
+        }
+        .to_owned(),
+    );
+    rows
+}
