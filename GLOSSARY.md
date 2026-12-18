@@ -48,3 +48,10 @@ An identifiable activity owned by a **Session** that can produce output or requi
 
 **Observer**:
 A client following a **Task**. Losing an **Observer** is distinct from stopping the **Task**.
+
+**Client**:
+A program through which a user opens a **Session** and drives its **Turns**: print mode and the interactive shell today. It is distinct from an **Observer**, which follows a **Task**.
+
+**Client Capabilities**:
+The answers a **Client** declares it can give during a **Turn**: a permission question, a question to the user, a plan approval and a sign-in step. Ryuzi asks a **Client** only for the answers it declared and takes the non-interactive outcome for any other. Print mode declares none and the shell all four.
+_Avoid_: Interactive flag

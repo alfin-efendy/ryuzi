@@ -100,7 +100,21 @@ impl<E: Effects> Actions<E> {
     /// Words a background command's result for the interactive shell, and leaves the end of one
     /// during a Turn to the shell ([`Actions::notification`]) instead of the Turn.
     pub fn interactive(self) -> Actions<E> {
-        self.judged().interactive = true;
+        self.for_client(ClientCapabilities::all(), Entrypoint::Shell)
+    }
+
+    /// Judges calls for a client that declared `capabilities`, in a Session opened by
+    /// `entrypoint`.
+    pub fn for_client(
+        self,
+        capabilities: ClientCapabilities,
+        entrypoint: Entrypoint,
+    ) -> Actions<E> {
+        {
+            let mut judged = self.judged();
+            judged.capabilities = capabilities;
+            judged.entrypoint = entrypoint;
+        }
         self
     }
 
@@ -420,7 +434,7 @@ impl<E: Effects> Actions<E> {
     /// interactive shell: the one that takes up background commands' ends as they come.
     fn takes_up_ends(&self) -> bool {
         let judged = self.judged();
-        !judged.interactive && !matches!(judged.agents, agent::Scope::Child(_))
+        judged.entrypoint == Entrypoint::Print && !matches!(judged.agents, agent::Scope::Child(_))
     }
 
     /// The notifications of the background commands whose ends were taken up while a Turn runs
@@ -481,7 +495,7 @@ impl<E: Effects> Actions<E> {
     pub fn take_up_ends(&mut self) {
         let mut taken = std::mem::take(&mut self.taken);
         let ended: Vec<Notification> = std::iter::from_fn(|| self.notification(None)).collect();
-        if !self.judged().interactive {
+        if self.judged().entrypoint == Entrypoint::Print {
             // A monitor's event ends nothing: it is delivered, and no end is told for it.
             let ends = ended.iter().filter(|ended| ended.told != Told::Event);
             self.untold.extend(ends.cloned());

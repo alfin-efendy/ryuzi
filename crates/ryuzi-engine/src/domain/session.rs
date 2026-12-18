@@ -531,5 +531,15 @@ impl Session {
     }
 }
 
+/// Who opened a Session: print mode or the shell, the comparator mode a client reproduces. The
+/// journal records them as the entrypoints `sdk-cli` and `cli`, and every decision of a Session
+/// that is not about an answer follows it. Actions start as print mode's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Entrypoint {
+    #[default]
+    Print,
+    Shell,
+}
+
 #[cfg(test)]
 mod tests;

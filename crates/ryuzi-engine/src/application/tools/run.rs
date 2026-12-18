@@ -156,7 +156,8 @@ impl<E: Effects> Actions<E> {
                     command,
                     cwd: &cwd,
                     timeout: self.timeouts.of(call.input.get("timeout")),
-                    interactive: self.judged().interactive.then_some((&call.id, session)),
+                    interactive: (self.judged().entrypoint == Entrypoint::Shell)
+                        .then_some((&call.id, session)),
                 };
                 let started = Instant::now();
                 if call.input.get("run_in_background") == Some(&Value::Bool(true)) {
@@ -358,8 +359,8 @@ impl<E: Effects> Actions<E> {
                 let (text, is_error, watch) = match how {
                     Start::Moved => (bash::moved(&task.id, &task.file), Some(false), None),
                     Start::Asked => {
-                        let interactive = self.judged().interactive;
-                        let text = bash::started(&task.id, &task.file, interactive);
+                        let shell = self.judged().entrypoint == Entrypoint::Shell;
+                        let text = bash::started(&task.id, &task.file, shell);
                         (text, Some(false), None)
                     }
                     Start::Monitor(timeout, watch) => {

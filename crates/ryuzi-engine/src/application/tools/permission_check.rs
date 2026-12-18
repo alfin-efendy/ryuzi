@@ -637,8 +637,8 @@ impl<E: Effects> Actions<E> {
         model: &str,
     ) -> (Check, Meta) {
         let child = matches!(judged.agents, agent::Scope::Child(_));
-        let interactive = judged.interactive;
-        let asks = interactive && matches!(verdict, Verdict::Ask(_));
+        let asked = judged.capabilities.permission_question;
+        let asks = asked && matches!(verdict, Verdict::Ask(_));
         let search = asks && matches!(call.name.as_str(), "Glob" | "Grep");
         if asks {
             let rule = Rule {
@@ -647,10 +647,9 @@ impl<E: Effects> Actions<E> {
             };
             judged.policy.ask(rule, Source::Session);
         }
-        let (mut check, meta) =
-            hooks::decide(call, Some(verdict), child, interactive, |call, allow| {
-                self.check_snapshot(call, allow, judged, model)
-            });
+        let (mut check, meta) = hooks::decide(call, Some(verdict), child, asked, |call, allow| {
+            self.check_snapshot(call, allow, judged, model)
+        });
         if let (true, Check::Ask(question)) = (search, &mut check) {
             if question.ask == Ask::Rule {
                 let (searched, _) = read_aliases(call);
@@ -686,16 +685,16 @@ impl<E: Effects> Actions<E> {
             let undeclared = undeclared
                 || (name == monitor::SPEC.name
                     && !judged.agents.omits(name)
-                    && !judged.interactive
+                    && judged.entrypoint == Entrypoint::Print
                     && self.effects.has_shell()
                     && judged.policy.disables("Bash", None)
                     && !judged.policy.disables(name, None));
             let known = !judged.agents.omits(name)
                 && TOOLS.iter().any(|tool| tool.name == name)
-                && (name != monitor::SPEC.name || !judged.interactive)
-                && (name != agent::SPEC.name || !judged.interactive)
-                && (name != plan::SPEC.name || judged.interactive)
-                && (name != plan::ENTER.name || judged.interactive)
+                && (name != monitor::SPEC.name || judged.entrypoint == Entrypoint::Print)
+                && (name != agent::SPEC.name || judged.entrypoint == Entrypoint::Print)
+                && (name != plan::SPEC.name || judged.capabilities.plan_approval)
+                && (name != plan::ENTER.name || judged.capabilities.plan_approval)
                 && !(name == "ToolSearch" && judged.discovery.disabled);
             let text = match known {
                 _ if undeclared => format!(
@@ -1113,7 +1112,7 @@ impl<E: Effects> Actions<E> {
             }),
             (decision, _) => decision,
         };
-        if !judged.interactive
+        if !judged.capabilities.permission_question
             && matches!(name, "Bash" | "Write")
             && matches!(
                 decision,
