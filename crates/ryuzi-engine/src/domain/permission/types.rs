@@ -1,4 +1,4 @@
-use super::{start_mode, wildcard};
+use super::{policy::start_mode, wildcard};
 use std::path::{Path, PathBuf};
 
 /// A permission mode. Ryuzi offers these five, and no auto mode (ADR 0025).
