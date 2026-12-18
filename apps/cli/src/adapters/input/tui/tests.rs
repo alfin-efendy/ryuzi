@@ -34,6 +34,7 @@ use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::recording::Recording;
 use crate::adapters::output::{agents, mcp, plugins, tools};
 use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Request};
+use crate::application::client::ClientCapabilities;
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
 use crate::application::tools::ToolStep;
@@ -4790,6 +4791,17 @@ fn tool_shell_in<'a>(
     tool_shell_with(boot, provider, policy, held, places, files, false)
 }
 
+/// Drive the permission dialog with print mode's tool inventory.
+fn with_permission_questions<E: Effects>(actions: Actions<E>) -> Actions<E> {
+    actions.for_client(
+        ClientCapabilities {
+            permission_question: true,
+            ..ClientCapabilities::none()
+        },
+        Entrypoint::Print,
+    )
+}
+
 fn tool_shell_with<'a>(
     boot: &'a mut Boot,
     provider: Arc<Recording>,
@@ -4814,7 +4826,7 @@ fn tool_shell_with<'a>(
     let actions = Arc::new(Mutex::new(if interactive {
         actions.interactive()
     } else {
-        actions
+        with_permission_questions(actions)
     }));
     let rules = Arc::new(Mutex::new(Vec::new()));
     let saved = rules.clone();

@@ -1738,7 +1738,7 @@ fn refusing_shell<'a>(
         files: files.clone(),
         ended: ended.clone(),
     });
-    let actions = Actions::new(policy, places, effects);
+    let actions = with_permission_questions(Actions::new(policy, places, effects));
     let judgement = actions.judgement();
     let actions = Arc::new(Mutex::new(actions));
     let rules = Arc::new(Mutex::new(Vec::new()));
