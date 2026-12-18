@@ -1,7 +1,7 @@
 //! The conversation in the shell (ADR 0001, the original product design "Routing, access and
 //! consent"): `/connect` (also `/login`) and `/model` (ADR 0061), the consent panel a
-//! transfer of history waits on, and submitted prompts, each sent on its own thread while the
-//! spinner runs, with the reply drawn once its text block ends
+//! transfer of history waits on, and submitted prompts, each run by the engine's Turn driver on
+//! its own thread while the spinner runs, with the reply drawn once its text block ends
 //! (fixtures/terminal/stream-two-chunks-120x40.json). Wording without a comparator equivalent is
 //! Ryuzi's own.
 
@@ -53,13 +53,15 @@ use crate::application::chat::{
     replacement, BareLogout, Chat, Credential, Delta, LoginError, LogoutError, Outgoing, Source,
     USER_INTERRUPT,
 };
-use crate::application::hooks::{self, Hook, Meta};
+use crate::application::driver::{
+    self, Handoff, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
+};
+use crate::application::hooks::Hook;
 use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{MessageDetail, Recorder};
 use crate::application::tools::{
-    self, bash, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, TurnRequest,
-    INTERRUPTED, REJECTED,
+    self, bash, Actions, Answer, Cancel, Effects, Offer, Question, Report, INTERRUPTED, REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::{Attachment, Mentioned};
@@ -68,7 +70,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
-use crate::domain::session::{Choice, ContextAnchor, Denied, Message};
+use crate::domain::session::{Choice, Denied, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use panels::{status_account_kind, PanelHost};
@@ -80,9 +82,9 @@ use permission_rows::{
 pub(super) use running::MOVE_HINT;
 use running::{
     resend_may_cure, search_error, single_bash, tool_marker, worked_row, Call, CallContext,
-    McpTool, McpTools, Phase, Running, Stop, Thinking, TurnLog, Wait, INTERRUPTION, STILL_RUNNING,
+    McpTool, McpTools, Phase, Running, Stop, Thinking, Wait, INTERRUPTION, STILL_RUNNING,
 };
-use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, ReplyUsage, SessionUsage};
+use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PromptFrame {
@@ -93,8 +95,6 @@ pub(super) enum PromptFrame {
 
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
-/// The Session's journal, shared with the thread that runs a Turn.
-type SharedRecorder = Arc<Mutex<Recorder>>;
 
 fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
     journal
@@ -103,7 +103,6 @@ fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
         .transcript_path()
 }
 
-type Handoff = Sender<Result<Vec<tools::WaitingPrompt>, String>>;
 /// Saves a rule a prompt's second choice allows from now on, in the workspace's local settings.
 pub type SaveRule = Box<dyn FnMut(&Rule)>;
 
@@ -601,12 +600,6 @@ pub(super) fn gerund(description: &str) -> String {
     }
 }
 
-#[derive(Clone)]
-enum PromptFailure {
-    Blocked(String),
-    Journal(String),
-}
-
 enum Event {
     Delta(Delta),
     AgentReply(String, Vec<String>),
@@ -640,6 +633,51 @@ enum Event {
         result: Result<Option<tools::Turn>, TurnError>,
         request_failed: bool,
     },
+}
+
+/// The events of the engine's Turn driver as the shell draws them: a sub-agent's reply with the
+/// rows of its calls, and AskUserQuestion's questions as their dialog.
+impl From<driver::Event> for Event {
+    fn from(event: driver::Event) -> Self {
+        match event {
+            driver::Event::Delta(delta) => Event::Delta(delta),
+            driver::Event::AgentReply(text, content) => Event::AgentReply(
+                text,
+                content.iter().filter_map(Call::agent_progress).collect(),
+            ),
+            driver::Event::Ask(call, question, reply) => Event::Ask(call, question, reply),
+            driver::Event::Collect(items, reply) => Event::Collect(Dialog::new(&items, reply)),
+            driver::Event::Plan(approval, reply) => Event::Plan(approval, reply),
+            driver::Event::Running(id) => Event::Running(id),
+            driver::Event::Answered {
+                id,
+                report,
+                content,
+                failed,
+                hook,
+            } => Event::Answered {
+                id,
+                report,
+                content,
+                failed,
+                hook,
+            },
+            driver::Event::Notice(text) => Event::Notice(text),
+            driver::Event::Loaded(id, files) => Event::Loaded(id, files),
+            driver::Event::Stopped(left) => Event::Stopped(left),
+            driver::Event::TakePrompts(reply) => Event::TakePrompts(reply),
+            driver::Event::Unrecorded(why) => Event::Unrecorded(why),
+            driver::Event::End {
+                launch,
+                result,
+                request_failed,
+            } => Event::End {
+                launch,
+                result,
+                request_failed,
+            },
+        }
+    }
 }
 
 /// A file change prompt's choice that switches the Session to acceptEdits.
@@ -1732,9 +1770,13 @@ impl Conversation {
         rows
     }
 
+    /// Runs the SessionStart hooks of `hook`'s source through the Session call; their notices
+    /// join `rows`. The shell goes on when one blocks.
     pub(super) fn session_start(&self, hook: Hook<'_>, rows: &mut Vec<Entry>) {
-        if let Some(hooks) = self.turn_hooks() {
-            hooks.session_start(hook, &mut |text| rows.push(Entry::Notice(text)));
+        if let Some(hooks) = &self.hooks {
+            let transcript = self.journal.as_ref().and_then(transcript_path);
+            let started = hooks.session_start(transcript, hook);
+            rows.extend(started.notices.into_iter().map(Entry::Notice));
         }
     }
 
@@ -1903,7 +1945,7 @@ impl Conversation {
 
     /// The tool hooks of the Turn about to start, with the Session's transcript and the effort
     /// level in force for its Model.
-    fn turn_hooks(&self) -> Option<tool_hooks::Turn> {
+    fn turn_hooks(&self) -> Option<driver::TurnHooks> {
         let hooks = self.hooks.as_ref()?;
         let transcript = self.journal.as_ref().and_then(transcript_path);
         let effort = self

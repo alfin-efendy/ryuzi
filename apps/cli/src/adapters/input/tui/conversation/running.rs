@@ -6,7 +6,8 @@ pub(super) enum Stop {
     Replace { interrupted: bool },
 }
 
-/// A Turn whose thread is sending its request and reading the reply.
+/// A Turn whose thread, in the engine's Turn driver, is sending its request and reading the
+/// reply.
 pub(super) struct Running {
     pub(super) stopping: Option<Stop>,
     pub(super) worker: Option<thread::JoinHandle<()>>,
@@ -17,7 +18,7 @@ pub(super) struct Running {
     /// Only prompts preceding the first immediate command may join this Turn.
     pub(super) before_command: Option<usize>,
     pub(super) log: Arc<Mutex<TurnLog>>,
-    pub(super) events: Receiver<Event>,
+    pub(super) events: Receiver<driver::Event>,
     /// Ends the Turn's thread: its wait before a retry, or the connection it reads.
     pub(super) interrupt: Interrupt,
     /// The submitted prompt, which a withdrawn Turn gives back to the composer; none for a Turn a
@@ -196,129 +197,6 @@ pub(super) struct Thinking {
     pub(super) text: String,
     pub(super) started: Instant,
     pub(super) stopped: Option<Duration>,
-}
-
-/// The worker holds this lock from the fence check through the append and
-/// the update of the Turn's durable prefix. Never hold it over Provider I/O.
-#[derive(Default)]
-pub(super) struct TurnLog {
-    pub(super) closed: bool,
-    /// A replacement won't receive End with the worker's accumulated usage.
-    pub(super) completed: Vec<ReplyUsage>,
-    pub(super) context_anchor: ContextAnchor,
-    pub(super) deferred_call: Option<String>,
-    /// A prompt can replace the Turn before the worker records the grant.
-    pub(super) directories: Vec<std::path::PathBuf>,
-    pub(super) records: Vec<Record>,
-    remaining: usize,
-    pub(super) reminders: Vec<Content>,
-}
-
-impl TurnLog {
-    /// A new Turn starts from the context the Chat last measured.
-    pub(super) fn anchored(context_anchor: ContextAnchor) -> Self {
-        Self {
-            context_anchor,
-            ..Self::default()
-        }
-    }
-
-    pub(super) fn append(
-        &mut self,
-        journal: Option<&SharedRecorder>,
-        message: &Message,
-        detail: Option<tools::RecordDetail<'_>>,
-    ) -> Result<(), String> {
-        if self.closed {
-            return Err("Turn replaced".into());
-        }
-        // A Read can discover instructions before the next call runs.
-        // Keep them behind the fence until the last real or synthetic result.
-        let mut message = message.clone();
-        match &mut message {
-            Message::AssistantBlocks(blocks) => {
-                self.remaining = blocks
-                    .iter()
-                    .filter(|b| matches!(b, Content::ToolUse(_)))
-                    .count();
-            }
-            Message::UserBlocks(blocks) if self.remaining > 0 => {
-                let count = blocks
-                    .iter()
-                    .filter(|b| matches!(b, Content::ToolResult(_)))
-                    .count();
-                if count == 0 {
-                    self.reminders.append(blocks);
-                    return Ok(());
-                }
-                self.remaining = self.remaining.saturating_sub(count);
-                if self.remaining == 0 {
-                    blocks.append(&mut self.reminders);
-                }
-            }
-            _ => {}
-        }
-        let mut recorder = journal.map(|j| j.lock().unwrap_or_else(|p| p.into_inner()));
-        let record = match detail {
-            Some(tools::RecordDetail::Message(detail)) => {
-                if let Some(journal) = &mut recorder {
-                    journal.message_with(&message, detail)?;
-                }
-                match detail {
-                    MessageDetail::Plain => {}
-                    MessageDetail::Reply(usage) => self.context_anchor.observe(usage),
-                    MessageDetail::AutomaticCompaction => {
-                        self.context_anchor = ContextAnchor::default()
-                    }
-                }
-                Record::Message(message)
-            }
-            Some(tools::RecordDetail::Tool(detail)) => {
-                if let Some(journal) = &mut recorder {
-                    journal.tool(&message, detail)?;
-                }
-                Record::Message(message)
-            }
-            Some(tools::RecordDetail::Review(review)) => {
-                if let Some(journal) = &mut recorder {
-                    journal.reviewed(&message, review.clone())?;
-                }
-                Record::PlanResult { message, review }
-            }
-            Some(tools::RecordDetail::Exit(path, _)) => {
-                // The shell recorded the transition when the user made it.
-                // A reminder can arrive after a newer key or prompt.
-                let record = Record::PlanExit { message, path };
-                if let Some(journal) = &mut recorder {
-                    journal.append(record.clone())?;
-                }
-                record
-            }
-            Some(tools::RecordDetail::PlanWrite(change, owner)) => {
-                let record = Record::PlanWrite(message, owner);
-                if let Some(journal) = &mut recorder {
-                    journal.track(change)?;
-                    journal.append(record.clone())?;
-                }
-                record
-            }
-            _ => {
-                if let Some(journal) = &mut recorder {
-                    if let Some(tools::RecordDetail::Report(Report::Ran {
-                        change: Some(change),
-                        ..
-                    })) = detail
-                    {
-                        journal.track(change)?;
-                    }
-                    journal.message(&message)?;
-                }
-                Record::Message(message)
-            }
-        };
-        self.records.push(record);
-        Ok(())
-    }
 }
 
 // The Turn holds the Actions lock while waiting for permission and for a server reply.

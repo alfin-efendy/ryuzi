@@ -13,25 +13,6 @@ pub(super) struct SessionUsage {
     pub(super) removed: usize,
 }
 
-pub(super) struct ReplyUsage {
-    model: String,
-    tokens: turn::Usage,
-    elapsed: Duration,
-}
-
-impl From<&turn::Reply> for ReplyUsage {
-    fn from(reply: &turn::Reply) -> Self {
-        Self {
-            model: reply.model.clone(),
-            tokens: reply.usage.clone(),
-            elapsed: reply
-                .timeline
-                .finished
-                .saturating_duration_since(reply.timeline.sent),
-        }
-    }
-}
-
 impl SessionUsage {
     pub(super) fn new() -> Self {
         Self {

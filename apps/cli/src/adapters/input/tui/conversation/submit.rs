@@ -462,7 +462,7 @@ impl Conversation {
     ) -> bool {
         // close_results guarantees that every committed result has already
         // queued its Answered event. Never wait for another worker event.
-        while let Ok(event) = running.events.try_recv() {
+        while let Ok(event) = running.events.try_recv().map(Event::from) {
             if let Event::Stopped(left) = event {
                 background::stopped(
                     &mut self.panel,
@@ -787,313 +787,40 @@ impl Conversation {
     }
 }
 
-/// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls. The
-/// thread first records the prompt in `journal`, after the files its mentions `attached`, and
-/// sends nothing when it cannot, or when the Turn was withdrawn meanwhile. With the shell's `actions`, the thread runs the Turn's tool loop:
-/// it asks the shell about each call that needs approval and waits for the answer, and reports
-/// each call as it runs and ends, with the Turn's tool hooks around each call when it has any.
-/// The Turn's messages go to `journal` as they come (ADR 0010, part 4).
+/// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls: the
+/// engine's Turn driver runs the Turn there ([`driver::run`]). The thread first records the
+/// prompt in `journal`, after the files its mentions `attached`, and sends nothing when it
+/// cannot, or when the Turn was withdrawn meanwhile. With the shell's `actions`, the thread runs
+/// the Turn's tool loop: it asks the shell about each call that needs approval and waits for the
+/// answer, and reports each call as it runs and ends, with the Turn's tool hooks around each call
+/// when it has any. The Turn's messages go to `journal` as they come (ADR 0010, part 4).
 fn start(
-    mut outgoing: Outgoing,
+    outgoing: Outgoing,
     prompt: Option<Draft>,
     (recorded, mode): (Message, Mode),
     attached: Vec<Attachment>,
-    actions: Option<(SharedActions, Option<tool_hooks::Turn>)>,
+    actions: Option<(SharedActions, Option<driver::TurnHooks>)>,
     journal: Option<SharedRecorder>,
     now: Instant,
 ) -> Running {
     let (send, events) = mpsc::channel();
     let interrupt = Interrupt::default();
-    let ended = interrupt.clone();
     let cancel = Cancel::with_interrupt(interrupt.clone());
-    let stop = cancel.clone();
-    // A background notification has tool hooks, but no submission or Stop hooks.
-    let submitted = actions
-        .as_ref()
-        .and_then(|(_, hooks)| hooks.as_ref())
-        .and_then(|_| prompt.as_ref().map(Draft::request));
-    let recording = journal.is_some() || submitted.is_some();
     let (ready, first) = mpsc::channel();
     let log = Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor)));
-    let worker_log = log.clone();
-    let worker = thread::spawn(move || {
-        let mut notice = |text| {
-            let _ = send.send(Event::Notice(text));
-        };
-        let mut prepare = || -> Result<_, PromptFailure> {
-            let mut notes = Vec::new();
-            if let (Some((_, Some(hooks))), Some(prompt)) = (&actions, &submitted) {
-                notes = hooks
-                    .submit(prompt, mode, &ended, &mut notice)
-                    .map_err(PromptFailure::Blocked)?;
-            }
-            if let Some(journal) = &journal {
-                let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
-                journal
-                    .prompt_message(&attached, &recorded, &outgoing.model(), Some(mode))
-                    .map_err(PromptFailure::Journal)?;
-                for note in &notes {
-                    journal.message(note).map_err(PromptFailure::Journal)?;
-                }
-            }
-            Ok(notes)
-        };
-        let mut notes = match prepare() {
-            Ok(notes) => notes,
-            Err(why) => {
-                drop(journal);
-                let _ = ready.send(Err(why.clone()));
-                let _ = send.send(Event::Unrecorded(why));
-                return;
-            }
-        };
-        if !notes.is_empty() {
-            let request = &mut outgoing.request;
-            request.messages.extend(notes.iter().cloned());
-            if let Some(environment) = &mut Arc::make_mut(&mut request.context).environment {
-                hooks::in_environment(&mut request.messages, environment);
-            }
-            let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
-            log.records
-                .extend(notes.iter().cloned().map(Record::Message));
-        }
-        let _ = ready.send(Ok(()));
-        if ended.is_set() {
-            return;
-        }
-        let parts = send.clone();
-        let mut delta = |delta| {
-            let _ = parts.send(Event::Delta(delta));
-        };
-        let summary_path = journal.as_ref().and_then(transcript_path);
-        let mut record = |message: &Message, detail: Option<tools::RecordDetail<'_>>| {
-            let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
-            // Keep the marker adjacent to its results in both histories.
-            if !log.closed && matches!(detail, Some(tools::RecordDetail::Directories)) {
-                if stop.stopped() {
-                    return Ok(());
-                }
-                log.directories.clear();
-            }
-            // Let poll group the stopped batch's tail with its marker if a prompt waits.
-            if !log.closed && stop.is_cancelled() {
-                if let Message::UserBlocks(blocks) = message {
-                    if let (
-                        Some(tools::RecordDetail::Report(Report::Rejected)),
-                        Some(Content::ToolResult(result)),
-                    ) = (&detail, blocks.first())
-                    {
-                        log.deferred_call = Some(result.tool_use_id.clone());
-                    }
-                    if log.deferred_call.is_some() {
-                        return Ok(());
-                    }
-                }
-            }
-            log.append(journal.as_ref(), message, detail)
-        };
-        // Local journal and queue failures can also return TurnError::Failed.
-        // Classify only errors from the conversation request itself.
-        let mut request_failed = false;
-        let mut sent_error = |error: &TurnError| {
-            request_failed = !matches!(error, TurnError::Invalid(_) | TurnError::Interrupted);
-        };
-        let mut launch = None;
-        // The Turn's start and end go to the debug log once /debug turned it on.
-        let turn = debug::turn_start();
-        let outcome = match actions {
-            None => outgoing
-                .run(&mut delta, &ended)
-                .inspect_err(&mut sent_error)
-                .and_then(|reply| {
-                    if !reply.content.is_empty() {
-                        record(
-                            &Message::AssistantBlocks(reply.content.clone()),
-                            Some(tools::RecordDetail::Message(MessageDetail::Reply(
-                                reply.usage.context(),
-                            ))),
-                        )
-                        .map_err(|why| {
-                            TurnError::Failed(format!("the Session could not be recorded: {why}"))
-                        })?;
-                    }
-                    Ok(None)
-                }),
-            Some((actions, hooks)) => {
-                let mut actions = actions
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                #[cfg(test)]
-                let stop = {
-                    let mut control = stop.clone();
-                    control.steps.clone_from(&actions.steps);
-                    control
-                };
-                let mut messages = outgoing.messages().to_vec();
-                let (asks, steps) = (send.clone(), send.clone());
-                let compact_settings =
-                    crate::adapters::output::settings::auto_compact(actions.places().root());
-                let mut sent_main = false;
-                let turn = tool_hooks::run_turn(
-                    &mut actions,
-                    &mut messages,
-                    &mut |request| match request {
-                        TurnRequest::Conversation(wire, _, _, _, _, save_compaction) => {
-                            let mut compacted_wire = None;
-                            if sent_main {
-                                let reported = worker_log
-                                    .lock()
-                                    .unwrap_or_else(|p| p.into_inner())
-                                    .context_anchor;
-                                if let Some((Some(summary), _)) = outgoing.round_compaction(
-                                    &compact_settings,
-                                    wire,
-                                    reported,
-                                    summary_path.as_deref(),
-                                    &ended,
-                                ) {
-                                    save_compaction(summary.clone())?;
-                                    outgoing.reset_after_compaction();
-                                    let mut next = wire.to_vec();
-                                    journal::compact(&mut next, summary);
-                                    compacted_wire = Some(next);
-                                }
-                            }
-                            sent_main = true;
-                            outgoing
-                                .continue_with(
-                                    compacted_wire.as_deref().unwrap_or(wire),
-                                    &mut delta,
-                                    &mut |_| {},
-                                    &ended,
-                                )
-                                .inspect_err(&mut sent_error)
-                                .inspect(|reply| {
-                                    let mut log =
-                                        worker_log.lock().unwrap_or_else(|p| p.into_inner());
-                                    if !log.closed
-                                        && reply.stop_reason.as_deref() == Some("tool_use")
-                                    {
-                                        log.completed.push(ReplyUsage::from(reply));
-                                    }
-                                })
-                        }
-                        TurnRequest::Isolated(request, agent, apart) => outgoing
-                            .isolated(request, agent, &mut |_| {}, &ended)
-                            .inspect(|reply| {
-                                if agent.is_some() && !apart {
-                                    let calls = reply
-                                        .content
-                                        .iter()
-                                        .filter_map(Call::agent_progress)
-                                        .collect();
-                                    let _ = send.send(Event::AgentReply(reply.text.clone(), calls));
-                                }
-                            }),
-                        TurnRequest::WebFetch(prompt) => outgoing
-                            .helper(prompt)
-                            .ok_or_else(|| {
-                                TurnError::Invalid("No active Model for the web tool.".into())
-                            })?
-                            .send(&ended),
-                    },
-                    &mut |call, question| {
-                        let (reply, answer) = mpsc::channel();
-                        let event = match question {
-                            tools::Inquiry::Permission(q) => {
-                                Event::Ask(call.clone(), q.clone(), reply)
-                            }
-                            tools::Inquiry::Collect(item) => {
-                                Event::Collect(Dialog::new(item, reply))
-                            }
-                            tools::Inquiry::Plan(approval) => Event::Plan(approval.clone(), reply),
-                        };
-                        match asks.send(event) {
-                            Ok(()) => {
-                                #[cfg(test)]
-                                stop.pause_step(tools::ToolStep::Question);
-                                answer.recv().unwrap_or(Answer::No)
-                            }
-                            Err(_) => Answer::No,
-                        }
-                    },
-                    &mut |step, meta| {
-                        let _ = steps.send(match step {
-                            Step::Running(id) => Event::Running(id.to_owned()),
-                            Step::Answered(call, result, report) => {
-                                Event::Answered {
-                                    id: result.tool_use_id.clone(),
-                                    hook: matches!(meta, Meta::Blocked),
-                                    report: report.clone(),
-                                    // MCP results are visible until the next reply.
-                                    content: match report {
-                                        _ if call.name == "Agent"
-                                            && result.outcome == Outcome::Ran(Some(true)) =>
-                                        {
-                                            result.content.clone()
-                                        }
-                                        Report::Mcp { .. }
-                                        | Report::Refused
-                                        | Report::Denied
-                                        | Report::RedirectionDenied(_) => result.content.clone(),
-                                        _ => String::new(),
-                                    },
-                                    failed: result.outcome == Outcome::Ran(Some(true)),
-                                }
-                            }
-                            Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
-                            Step::Stopped(stopped) => Event::Stopped(stopped.running.clone()),
-                            // The shell takes up no end within a Turn and tells no start.
-                            Step::Began(_) | Step::Ended(_) => return,
-                            Step::TakePrompts(prompts) => {
-                                let (reply, waiting) = mpsc::channel();
-                                if steps.send(Event::TakePrompts(reply)).is_ok() {
-                                    #[cfg(test)]
-                                    stop.pause_step(tools::ToolStep::Handoff);
-                                    *prompts = waiting
-                                        .recv()
-                                        .unwrap_or_else(|_| Err("Turn replaced".into()));
-                                } else {
-                                    *prompts = Err("Turn replaced".into());
-                                }
-                                return;
-                            }
-                        });
-                    },
-                    &stop,
-                    &mut record,
-                    hooks.as_ref(),
-                    submitted.is_some(),
-                    &mut notice,
-                )
-                .map(|mut turn| {
-                    if !notes.is_empty() {
-                        notes.append(&mut turn.messages);
-                        turn.messages = notes;
-                    }
-                    Some(turn)
-                });
-                if turn
-                    .as_ref()
-                    .is_ok_and(|t| t.as_ref().is_some_and(|t| !t.stopped))
-                    && actions.agents.has_launches()
-                {
-                    launch = Some(Arc::new(outgoing));
-                }
-                #[cfg(test)]
-                stop.pause_step(tools::ToolStep::End);
-                turn
-            }
-        };
-        debug::turn_end(turn);
-        stop.finished();
-        drop(journal);
-        let _ = send.send(Event::End {
-            launch,
-            result: outcome,
-            request_failed,
-        });
-    });
+    let turn = driver::Turn {
+        outgoing,
+        prompt: prompt.as_ref().map(Draft::request),
+        recorded,
+        mode,
+        attached,
+        actions,
+        journal,
+        log: log.clone(),
+    };
+    let recording = turn.confirms_record();
+    let (ended, stop) = (interrupt.clone(), cancel.clone());
+    let worker = thread::spawn(move || driver::run(turn, ended, stop, &TURNS, send, ready));
     Running {
         worker: Some(worker),
         stopping: None,
@@ -1123,6 +850,16 @@ fn start(
     }
 }
 
+/// What the Turn driver reaches of the shell's adapters: the automatic compaction settings of
+/// the Workspace, the cap on Stop hook blocks, and the debug log, which writes each Turn's start
+/// and end once /debug turned it on.
+const TURNS: driver::Environment = driver::Environment {
+    auto_compact: crate::adapters::output::settings::auto_compact,
+    stop_block_cap: super::super::super::stop_block_cap,
+    turn_start: debug::turn_start,
+    turn_end: debug::turn_end,
+};
+
 #[cfg(test)]
 impl Conversation {
     pub(in super::super) fn hold_steps(&self) -> Receiver<(tools::ToolStep, Sender<()>)> {
@@ -1147,8 +884,8 @@ impl Conversation {
                 .unwrap()
         };
         let answered = next();
-        assert!(matches!(answered, Event::Answered { .. }));
-        let Event::TakePrompts(reply) = next() else {
+        assert!(matches!(answered, driver::Event::Answered { .. }));
+        let driver::Event::TakePrompts(reply) = next() else {
             panic!("expected prompt handoff");
         };
         let (send, events) = mpsc::channel();

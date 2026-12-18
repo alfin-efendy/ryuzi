@@ -4,6 +4,7 @@ pub mod assembly;
 pub mod chat;
 pub mod client;
 pub mod combo;
+pub mod driver;
 pub mod hooks;
 pub mod model;
 pub mod policy;
