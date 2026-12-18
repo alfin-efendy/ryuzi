@@ -3,8 +3,8 @@ id: engine-session-and-turn/00
 type: epic
 title: "Engine Session and Turn: one engine opens a Session and drives a Turn for print mode and the shell"
 status: in-progress
-approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: D52, ticket 49 re-planned after the chain 35-37 needs-decision report)"
-approved_digest: "sha256:b73929b2f62fcb372922bcb3023269f1d4b535e8658417107d550501cc435fe7"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: ticket 36's edge case and 49's hint follow D52 and the split files)"
+approved_digest: "sha256:f7bb7a0b2483f701451b6870c524e6cfc2309c1126a500c37bfc4081c5f8dbf4"
 spec: docs/specs/2026-12-18-engine-session-and-turn/spec.md
 spec_digest: "sha256:9b52830908414dcc50d83840e51fd5f4031682d373629193b16f5a47ab880c57"
 method: flow

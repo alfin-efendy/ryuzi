@@ -51,7 +51,7 @@ The Session step as a unit. Guards, which hold before and after this ticket: the
 
 - A prompt submitted before the startup completes is sent at once, as today.
 - Declining the project-server question leaves those servers out, as today; the question stays before the assembly (D34).
-- A launch that declines the Transfer dialog starts no tool server, as today. The dialog is settled before the assembly (D44, and the stop rule of 49), so the assembly's background start comes after it.
+- A launch that declines the Transfer dialog starts no tool server, as today. Since D52 the assembly returns before the Transfer dialog, so the background start is a Session step the client calls after the dialog, where `mcp::Startup::begin` is called today.
 - Resume from the picker, `/clear` and rewind while the startup is pending still replace the pending records (`reset_session`, the rewind branch and `resume_selected` write them today).
 - The guard that stops the servers drops after the Actions, as `_shutdown` does today, so that the servers see an orderly end of input.
 
