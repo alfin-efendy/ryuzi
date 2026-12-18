@@ -141,6 +141,48 @@ fn without_the_permission_question_capability_an_asking_bash_call_is_refused_una
     }
 }
 
+#[test]
+fn an_ordinary_policy_question_reaches_only_a_client_that_answers_permissions() {
+    for (capabilities, expected) in [
+        (only_permission_question(), 1),
+        (ClientCapabilities::none(), 0),
+        (only_user_question(), 0),
+    ] {
+        let mut memory = Memory::default();
+        let mut actions = declaring(&mut memory, capabilities, Entrypoint::Print);
+        let bash = hook_command("mkdir marker");
+        let mut replies = [
+            reply(vec![Content::ToolUse(bash.clone())], "tool_use"),
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+        ]
+        .into_iter();
+        let mut asked = 0;
+        let mut result = None;
+        let turn = run_with_hooks(
+            &mut actions,
+            &[],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, inquiry| {
+                assert!(matches!(inquiry, Inquiry::Permission(_)));
+                asked += 1;
+                Answer::Unanswerable
+            },
+            &mut |step, _| {
+                if let Step::Answered(_, answer, _) = step {
+                    result = Some(answer.content.clone());
+                }
+            },
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+            &mut |_, _, _| None,
+        )
+        .unwrap();
+        assert_eq!(asked, expected, "{capabilities:?}");
+        assert_eq!(turn.denials, [bash]);
+        assert!(result.unwrap().contains("needs approval"));
+    }
+}
+
 /// A hook's ask becomes a question only where the client answers permission questions; the
 /// check then forms it with Yes and No alone.
 #[test]

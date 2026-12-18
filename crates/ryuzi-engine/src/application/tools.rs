@@ -146,6 +146,17 @@ fn deferred(name: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// These clients answer permission questions while keeping print mode's entrypoint.
+    pub(super) fn answering(policy: Policy, memory: &mut Memory) -> Actions<&mut Memory> {
+        Actions::new(policy, places(), memory).for_client(
+            ClientCapabilities {
+                permission_question: true,
+                ..ClientCapabilities::none()
+            },
+            Entrypoint::Print,
+        )
+    }
+
     pub(super) fn run_turn<E: Effects>(
         actions: &mut Actions<E>,
         messages: &[Message],
@@ -1428,7 +1439,7 @@ mod tests {
         );
         for stops in [false, true] {
             let mut memory = Memory::default();
-            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let mut actions = answering(Policy::default(), &mut memory);
             actions.enable_agents(&Default::default(), Vec::new(), None);
             let mut calls = vec![
                 Content::ToolUse(launch("a1")),
@@ -2716,7 +2727,7 @@ mod tests {
         ] {
             for answer in [Answer::Yes, Answer::No, Answer::Unanswerable] {
                 let mut memory = Memory::default();
-                let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+                let mut actions = answering(Policy::default(), &mut memory);
                 actions.set_mode(mode);
                 actions.judged().policy.add(
                     Kind::Ask,
@@ -3933,7 +3944,7 @@ mod tests {
     #[test]
     fn turn_keys_answer_then_cycle() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = answering(Policy::default(), &mut memory);
         let shared = actions.judgement();
         let mut pending = vec![
             reply(vec![Content::Text("Done.".into())], "end_turn"),
@@ -4018,7 +4029,7 @@ mod tests {
     #[test]
     fn turn_keys_running_starts_call() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = answering(Policy::default(), &mut memory);
         actions.set_shell_mode(Mode::AcceptEdits);
         let shared = actions.judgement();
         let mut pending = vec![reply(
@@ -4091,7 +4102,7 @@ mod tests {
     #[test]
     fn turn_keys_recheck_before_dispatch() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = answering(Policy::default(), &mut memory);
         actions.set_shell_mode(Mode::AcceptEdits);
         // Change mode during the preview, before the last check.
         actions
@@ -5492,7 +5503,7 @@ mod tests {
                 release: Some(release.clone()),
                 ..Memory::default()
             };
-            let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+            let mut actions = answering(Policy::new(&launch, &[], true), &mut memory);
             let start = call(
                 "t1",
                 "Bash",
@@ -6189,7 +6200,7 @@ mod tests {
         let bash = call("t1", "Bash", r#"{"command": "ping -n 1 127.0.0.1"}"#);
         for (answer, requests) in [(Answer::Yes, 2), (Answer::No, 1)] {
             let mut memory = Memory::default();
-            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let mut actions = answering(Policy::default(), &mut memory);
             let mut replies = vec![
                 reply(vec![Content::Text("Done.".into())], "end_turn"),
                 reply(vec![Content::ToolUse(bash.clone())], "tool_use"),
@@ -7183,7 +7194,7 @@ mod tests {
     #[test]
     fn a_refused_call_cancels_the_rest_of_its_reply() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = answering(Policy::default(), &mut memory);
         let first = call("t1", "Bash", r#"{"command": "ping -n 1 127.0.0.1"}"#);
         let second = call("t2", "Bash", r#"{"command": "ping -n 2 127.0.0.1"}"#);
         let mut replies = vec![reply(
@@ -7254,7 +7265,7 @@ mod tests {
     #[test]
     fn words_added_to_a_yes_follow_every_result_of_the_reply() {
         let mut memory = Memory::default();
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = answering(Policy::default(), &mut memory);
         let first = call("t1", "Bash", r#"{"command": "mkdir a"}"#);
         let second = call("t2", "Bash", r#"{"command": "mkdir b"}"#);
         let mut replies = vec![
@@ -7394,7 +7405,7 @@ mod tests {
         ];
         for (answer, results, ran) in cases {
             let mut memory = Memory::default();
-            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let mut actions = answering(Policy::default(), &mut memory);
             let bash = call("t1", "Bash", r#"{"command": "mkdir marker"}"#);
             let mut replies = vec![
                 reply(vec![Content::Text("Done.".into())], "end_turn"),
