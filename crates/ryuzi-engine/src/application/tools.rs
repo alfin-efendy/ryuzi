@@ -2497,7 +2497,14 @@ impl<E: Effects> Actions<E> {
         // wildcard can otherwise hide a Workspace grant such as `echo $HOME`.
         let mut try_hook = one_call;
         // The one place a read of the Session's own saved tool results is let through.
-        let own = self.own_results();
+        let mut own = self.own_results();
+        // Only this Read of the registered file gets the Session's tasks folder. The
+        // output registry outlives the running Task, so the completion notice works too.
+        if let ("Read", Some(path), Some((id, _))) = (name, path.as_deref(), &self.session) {
+            if self.effects.owns_task_output(id, path) {
+                own.extend(path.parent().map(Path::to_path_buf));
+            }
+        }
         let (decision, blocked) = loop {
             let decide = |call: Call| judged.policy.decide(call, &judged.places);
             let decision = match (name, call.text("command"), path.as_deref()) {
@@ -3166,9 +3173,9 @@ impl<E: Effects> Actions<E> {
         None
     }
 
-    /// The place an own folder `dir`, `projects/{projectKey}/{sessionId}/tool-results`, holds
-    /// for a read: the resolved `projects` folder joined with the same three names, when the
-    /// folder resolves there, through no link or junction below `projects`. None when it
+    /// The place an own folder `dir` (tool-results or tasks under a key and Session ID) holds
+    /// for a read: the resolved base folder joined with the same three names, when the
+    /// folder resolves there, through no link or junction below the base. None when it
     /// resolves elsewhere, or cannot be resolved while the target `exists`.
     fn own_place(&self, dir: &Path, exists: bool) -> Option<PathBuf> {
         let session = dir.parent()?;

@@ -288,6 +288,10 @@ pub trait Effects {
     fn stop_task(&mut self, _id: &str) -> bool {
         false
     }
+    /// Whether this Session owns the Task output file at this path, even after the Task ends.
+    fn owns_task_output(&self, _session: &str, _path: &Path) -> bool {
+        false
+    }
     /// Release a departing Session's background output once all its Tasks have ended.
     fn remove_task_output(&mut self, _session: &str) {}
     /// Saves a command's whole `output` in `folder` under a new name: the file's path.
@@ -591,6 +595,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn stop_task(&mut self, id: &str) -> bool {
         (**self).stop_task(id)
+    }
+
+    fn owns_task_output(&self, session: &str, path: &Path) -> bool {
+        (**self).owns_task_output(session, path)
     }
 
     fn remove_task_output(&mut self, session: &str) {

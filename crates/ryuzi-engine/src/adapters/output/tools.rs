@@ -375,6 +375,14 @@ mod background {
             Ok((file, writer))
         }
 
+        pub(super) fn owns(&self, session: &str, path: &Path) -> bool {
+            started().files.iter().any(|file| {
+                Arc::ptr_eq(&self.0, &file.owner)
+                    && file.session == session
+                    && crate::domain::permission::same_path(&file.path, path)
+            })
+        }
+
         pub(super) fn discard(&self, file: &Path) {
             started().remove(|output| Arc::ptr_eq(&self.0, &output.owner) && output.path == file);
         }
@@ -1063,6 +1071,10 @@ impl Effects for Local {
         task.job.end();
         self.join_task(at);
         true
+    }
+
+    fn owns_task_output(&self, session: &str, path: &Path) -> bool {
+        self.output.owns(session, path) && fs::symlink_metadata(path).is_ok_and(|f| f.is_file())
     }
 
     fn remove_task_output(&mut self, session: &str) {
