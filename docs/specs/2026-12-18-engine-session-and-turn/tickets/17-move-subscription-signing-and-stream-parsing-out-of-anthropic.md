@@ -2,7 +2,7 @@
 id: engine-session-and-turn/17
 type: task
 title: "Move subscription signing and stream parsing out of anthropic.rs"
-status: ready-for-agent
+status: done
 blocked_by: [16]
 covers: [R4, SC1, SC4, R21, SC2, R22]
 areas: [engine/anthropic]

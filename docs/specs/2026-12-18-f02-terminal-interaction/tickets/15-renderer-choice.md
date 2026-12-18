@@ -28,7 +28,7 @@ R6 is partial: the renderer variables are not read, and the classic cases of `te
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code and tests of the executable as they stand (existing): the `tui` setting reader and writer (`crates/ryuzi-engine/src/adapters/output/settings.rs`, `user_renderer` and `set_user_renderer`), the boot check and its verdicts (`crates/ryuzi-engine/src/domain/renderer.rs`), and the renderer start and the `/tui` effect (`apps/cli/src/adapters/input/tui.rs`, `start_renderer`).
+- The code and tests of the executable as they stand (existing): the `tui` setting reader and writer (`crates/ryuzi-engine/src/adapters/output/settings.rs`, `user_renderer` and `set_user_renderer`), the boot check and its verdicts (`crates/ryuzi-engine/src/domain/renderer.rs`), and the renderer start and the `/tui` effect (`apps/cli/src/adapters/input/tui/boot.rs`, `start_renderer`, `apps/cli/src/adapters/input/tui/shell.rs`).
 Produces (exact, because ticket 16 builds on it):
 - `RYUZI_DISABLE_ALTERNATE_SCREEN` set to a true value, or `RYUZI_NO_FLICKER` set to a false value, chooses the classic renderer, and this is checked first.
 - `RYUZI_NO_FLICKER` set to a true value chooses the fullscreen renderer, also after a failed fullscreen start.

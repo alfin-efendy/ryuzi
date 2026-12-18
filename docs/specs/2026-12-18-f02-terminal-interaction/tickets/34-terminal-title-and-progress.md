@@ -23,7 +23,7 @@ The terminal title shows the product and the Session's topic, follows `/rename` 
 
 ## Why
 
-R32 is partly delivered: the title is `✳ <product>` at launch, `✳ <topic>` once the Session has a title or a `/rename` name, and empty at exit (`apps/cli/src/adapters/input/tui.rs`, `apps/cli/src/adapters/input/tui/terminal/reading.rs`; `tests/fixtures/sessions/title-reply-json-120x40.json` records the topic title). What is missing is `terminalTitleFromRename` and the title variable. R33 is unmeasured: nothing records the progress sequences, and Ryuzi writes none. Spec: f02-terminal-interaction R32, R33.
+R32 is partly delivered: the title is `✳ <product>` at launch, `✳ <topic>` once the Session has a title or a `/rename` name, and empty at exit (`apps/cli/src/adapters/input/tui/shell.rs`, `apps/cli/src/adapters/input/tui/terminal/reading.rs`; `tests/fixtures/sessions/title-reply-json-120x40.json` records the topic title). What is missing is `terminalTitleFromRename` and the title variable. R33 is unmeasured: nothing records the progress sequences, and Ryuzi writes none. Spec: f02-terminal-interaction R32, R33.
 
 ## Interfaces
 
