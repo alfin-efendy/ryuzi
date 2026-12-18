@@ -4955,7 +4955,11 @@ fn auto_compact_marks_the_shell_boundary_automatic() {
         .lines()
         .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
         .filter(|record| record["subtype"] == "compact_boundary")
-        .map(|record| record["trigger"].clone())
+        .map(|record| {
+            assert_eq!(record["compactMetadata"]["trigger"], "auto");
+            assert!(record.get("trigger").is_none());
+            record["compactMetadata"]["trigger"].clone()
+        })
         .collect();
     assert_eq!(triggers, ["auto"]);
 }

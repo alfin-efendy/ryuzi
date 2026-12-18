@@ -4337,7 +4337,8 @@ fn auto_compact_print_after_tool_result() {
         .iter()
         .find(|r| r["subtype"] == "compact_boundary")
         .unwrap();
-    assert_eq!(boundary["trigger"], "auto");
+    assert_eq!(boundary["compactMetadata"]["trigger"], "auto");
+    assert!(boundary.get("trigger").is_none());
     let expected = case["requests"].as_array().unwrap();
     assert_eq!(
         bodies.len(),
@@ -4597,5 +4598,6 @@ fn auto_compact_resume(anchor: usize) {
         .iter()
         .find(|r| r["subtype"] == "compact_boundary")
         .unwrap();
-    assert_eq!(boundary["trigger"], "auto");
+    assert_eq!(boundary["compactMetadata"]["trigger"], "auto");
+    assert!(boundary.get("trigger").is_none());
 }

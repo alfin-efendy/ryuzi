@@ -2,7 +2,7 @@
 id: engine-session-and-turn/38
 type: task
 title: "The shell's Turn runs in the engine's Turn driver"
-status: ready-for-agent
+status: done
 blocked_by: [37]
 covers: [R11, SC1, SC4, R21]
 areas: [engine/turn-driver, shell/conversation]

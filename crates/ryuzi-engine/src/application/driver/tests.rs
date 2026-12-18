@@ -22,6 +22,9 @@ const WAIT: Duration = Duration::from_secs(10);
 struct Ran(Arc<Mutex<Vec<String>>>, Arc<Mutex<Option<Receiver<()>>>>);
 
 impl Effects for Ran {
+    fn agent_output(&mut self, id: &str, _: &Path, _: &str) -> Result<PathBuf, String> {
+        Ok(PathBuf::from(format!(r"D:\t\{id}.output")))
+    }
     fn has_shell(&self) -> bool {
         true
     }
@@ -107,6 +110,7 @@ type Run = (String, String, PathBuf, PathBuf);
 struct Seen {
     runs: Arc<Mutex<Vec<Run>>>,
     block: bool,
+    stop_notice: bool,
 }
 
 impl PromptHooks for Seen {
@@ -140,6 +144,10 @@ impl PromptHooks for Seen {
                 command: "guard".into(),
                 stderr: "no prompts today\n".into(),
             }),
+            Hook::Stop { .. } if self.stop_notice => {
+                report(Progress::InvalidMatcher("Stop", "(?=x)"));
+                Ok(Responses::default())
+            }
             _ => Ok(Responses::default()),
         }
     }
@@ -487,6 +495,54 @@ fn a_sub_agent_goes_out_isolated_and_a_web_fetch_prompt_goes_to_the_helper_model
         requests[2].messages
     );
     assert_eq!(requests[3].model, "main-model");
+}
+
+#[test]
+fn the_shell_runs_stop_before_handing_the_queued_sub_agent_to_the_client() {
+    let provider = provider(vec![
+        vec![call(
+            "agent",
+            "Agent",
+            serde_json::json!({"description": "Check", "prompt": "Check the marker",
+                "subagent_type": "general-purpose", "run_in_background": true}),
+        )],
+        vec![text("Queued.")],
+    ]);
+    let mut chat = signed_in(&provider);
+    let actions = shell_actions(&Ran::default());
+    tools::judged(&actions.lock().unwrap().judgement()).background_agents = true;
+    let seen = Seen {
+        stop_notice: true,
+        ..Seen::default()
+    };
+    let hooks = hooks(&seen).turn(PathBuf::from("t.jsonl"), "prompt-1".into(), None);
+    let turn = turn(
+        &mut chat,
+        "check",
+        Some((actions.clone(), Some(hooks))),
+        &Kept::default(),
+    );
+    let (events, _) = start(turn);
+    let mut notices = Vec::new();
+    loop {
+        match events.recv_timeout(WAIT).expect("an event") {
+            Event::Notice(text) => notices.push(text),
+            Event::Ask(_, _, reply) => reply.send(Answer::Yes).unwrap(),
+            Event::TakePrompts(reply) => reply.send(Ok(Vec::new())).unwrap(),
+            Event::End { launch, result, .. } => {
+                assert_eq!(result.unwrap().unwrap().reply.text, "Queued.");
+                assert!(launch.is_some());
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        notices,
+        [Progress::InvalidMatcher("Stop", "(?=x)").not_run().unwrap()]
+    );
+    assert_eq!(provider.requests().len(), 2);
+    assert!(actions.lock().unwrap().agents.has_launches());
 }
 
 #[test]
