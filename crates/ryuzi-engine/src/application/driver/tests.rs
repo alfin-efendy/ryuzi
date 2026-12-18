@@ -256,6 +256,7 @@ fn start(turn: Turn<Ran>) -> (Receiver<Event>, Receiver<Result<(), PromptFailure
             send,
             ready,
             &session,
+            &AtomicBool::new(false),
         )
     });
     (events, recorded)
@@ -686,6 +687,78 @@ fn an_interrupt_before_the_prompt_is_recorded_is_still_stopping_until_it_is() {
     // The Turn was interrupted before it sent anything.
     assert!(submitted.events.recv_timeout(WAIT).is_err());
     assert!(provider.requests().is_empty());
+}
+
+#[test]
+fn waiting_for_the_record_preserves_the_failure_for_an_interrupt() {
+    let provider = provider(Vec::new());
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    let hooks = hooks(&Seen {
+        block: true,
+        ..Seen::default()
+    })
+    .turn(PathBuf::from("t.jsonl"), "prompt".into(), None);
+    let _submitted = handle.submit(turn(
+        &mut chat,
+        "blocked",
+        Some((shell_actions(&Ran::default()), Some(hooks))),
+        &Kept::default(),
+    ));
+    let failure = handle.recorded().unwrap_err();
+    assert!(matches!(failure, PromptFailure::Blocked(_)));
+    assert_eq!(handle.interrupt(), Interrupted::Failed(failure));
+}
+
+#[test]
+fn an_interrupt_stops_the_running_turn_even_with_another_queued() {
+    let mut held = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    );
+    let _first = held.hold_prompt("first");
+    let provider = held.shared();
+    let mut chat = signed_in(&provider);
+    let kept = Kept::default();
+    let mut handle = Handle::new(environment());
+    let running = handle.submit(turn(&mut chat, "first", None, &kept));
+    eventually(|| provider.requests().len() == 1);
+    chat.fail();
+    let queued = handle.submit(turn(&mut chat, "second", None, &kept));
+    assert_eq!(
+        handle.interrupt_token().interrupt(),
+        Interrupted::Saved(vec![])
+    );
+    assert!(running.interrupt.is_set());
+    assert!(!queued.interrupt.is_set());
+    until_end(&queued.events, &mut |_| None).1.unwrap();
+    assert_eq!(provider.requests().len(), 2);
+}
+
+#[test]
+fn an_interrupt_ends_the_wait_for_queued_prompts() {
+    let provider = provider(vec![vec![glob()]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn(
+        &mut chat,
+        "list",
+        Some((shell_actions(&Ran::default()), None)),
+        &Kept::default(),
+    ));
+    let _handoff = loop {
+        match submitted.events.recv_timeout(WAIT).unwrap() {
+            Event::Ask(_, _, reply) => reply.send(Answer::Yes).unwrap(),
+            Event::TakePrompts(reply) => break reply,
+            _ => {}
+        }
+    };
+    assert!(matches!(handle.interrupt(), Interrupted::Saved(_)));
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert!(matches!(result, Err(TurnError::Failed(why)) if why == "Turn replaced"));
+    assert_eq!(provider.requests().len(), 1);
 }
 
 #[test]

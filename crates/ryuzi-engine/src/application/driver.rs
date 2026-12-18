@@ -13,6 +13,7 @@
 //! Turn finishes on a thread of its own, and the next Turn starts at once (D53).
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -132,14 +133,15 @@ pub struct Inputs {
 /// What a Session's Turns share besides their Actions: the pricing and the running total, and
 /// the launch inputs the driver follows.
 #[derive(Default)]
-pub struct SessionState {
+struct SessionState {
     spending: Mutex<Spending>,
     inputs: Mutex<Inputs>,
 }
 
 impl SessionState {
     /// The state of a Session that follows `inputs`.
-    pub fn following(inputs: Inputs) -> Self {
+    #[cfg(test)]
+    fn following(inputs: Inputs) -> Self {
         Self {
             inputs: Mutex::new(inputs),
             ..Self::default()
@@ -748,7 +750,7 @@ impl<E: Effects> Turn<E> {
 /// follows the Session's launch inputs in `session`: whether saved tool-server results are
 /// counted, and whether the prompt's record carries the mode.
 #[allow(clippy::too_many_arguments)]
-pub fn run<E: Effects>(
+fn run<E: Effects>(
     turn: Turn<E>,
     interrupt: Interrupt,
     cancel: Cancel,
@@ -756,6 +758,7 @@ pub fn run<E: Effects>(
     events: Sender<Event>,
     ready: Sender<Result<(), PromptFailure>>,
     session: &SessionState,
+    finished: &AtomicBool,
 ) {
     let ended = interrupt;
     let stop = cancel;
@@ -804,6 +807,7 @@ pub fn run<E: Effects>(
         Err(why) => {
             drop(journal);
             let _ = ready.send(Err(why.clone()));
+            finished.store(true, Ordering::SeqCst);
             let _ = send.send(Event::Unrecorded(why));
             return;
         }
@@ -820,6 +824,7 @@ pub fn run<E: Effects>(
     }
     let _ = ready.send(Ok(()));
     if ended.is_set() {
+        finished.store(true, Ordering::SeqCst);
         return;
     }
     let parts = send.clone();
@@ -1184,14 +1189,7 @@ pub fn run<E: Effects>(
                         Ok(()) => {
                             #[cfg(any(test, feature = "testing"))]
                             stop.pause_step(tools::ToolStep::Question);
-                            // An interrupt ends the wait, as no answer.
-                            loop {
-                                match answer.recv_timeout(ANSWER_POLL) {
-                                    Ok(answer) => break answer,
-                                    Err(RecvTimeoutError::Timeout) if !stop.is_cancelled() => {}
-                                    Err(_) => break Answer::No,
-                                }
-                            }
+                            client_reply(answer, &stop).unwrap_or(Answer::No)
                         }
                         Err(_) => Answer::No,
                     }
@@ -1227,9 +1225,8 @@ pub fn run<E: Effects>(
                             if steps.send(Event::TakePrompts(reply)).is_ok() {
                                 #[cfg(any(test, feature = "testing"))]
                                 stop.pause_step(tools::ToolStep::Handoff);
-                                *prompts = waiting
-                                    .recv()
-                                    .unwrap_or_else(|_| Err("Turn replaced".into()));
+                                *prompts = client_reply(waiting, &stop)
+                                    .unwrap_or_else(|| Err("Turn replaced".into()));
                             } else {
                                 *prompts = Err("Turn replaced".into());
                             }
@@ -1318,6 +1315,7 @@ pub fn run<E: Effects>(
     (environment.turn_end)(turn);
     stop.finished();
     drop(journal);
+    finished.store(true, Ordering::SeqCst);
     let _ = send.send(Event::End {
         launch,
         result: outcome,
@@ -1403,6 +1401,17 @@ struct Limits<'a> {
 
 /// How often a Turn waiting for an answer looks whether it was interrupted.
 const ANSWER_POLL: Duration = Duration::from_millis(50);
+
+/// A client may keep the answer channel open after interrupting the Turn.
+fn client_reply<T>(answer: Receiver<T>, stop: &Cancel) -> Option<T> {
+    loop {
+        match answer.recv_timeout(ANSWER_POLL) {
+            Ok(answer) => return Some(answer),
+            Err(RecvTimeoutError::Timeout) if !stop.is_cancelled() => {}
+            Err(_) => return None,
+        }
+    }
+}
 
 /// The Turn's tool rounds and its Stop hooks. Only a user Turn runs Stop. As in print mode, a
 /// block adds the reminder to the journal and continues with the same prompt ID and accumulated
@@ -1565,8 +1574,16 @@ impl<E: Effects> Queued<E> {
             ended,
             ..
         } = self;
-        run(turn, interrupt, cancel, environment, events, ready, session);
-        ended.store(true, Ordering::SeqCst);
+        run(
+            turn,
+            interrupt,
+            cancel,
+            environment,
+            events,
+            ready,
+            session,
+            &ended,
+        );
     }
 }
 
@@ -1611,22 +1628,59 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// What the client's thread, the interrupt tokens and the owner thread share: the Turn the
-/// client submitted last, until it is interrupted, and whether each interrupted Turn has ended.
+/// The client's controls follow the same order as the owner thread's queue.
 #[derive(Default)]
 struct Shared {
-    current: Option<Current>,
+    turns: VecDeque<Current>,
     interrupted: Vec<Arc<AtomicBool>>,
 }
 
-/// The Turn the client submitted last: what stops it, its worker log, the confirmation of its
+impl Shared {
+    /// Keep the final Turn available until the client submits another. A pending interrupt
+    /// still needs its own prompt confirmation even if the Turn has already ended.
+    fn current(&mut self) -> Option<&mut Current> {
+        while self.turns.len() > 1 {
+            let first = &self.turns[0];
+            if first.signalled || !first.ended.load(Ordering::SeqCst) {
+                break;
+            }
+            self.turns.pop_front();
+        }
+        self.turns.front_mut()
+    }
+}
+
+/// Waiting on the client's thread must leave the same answer for an interrupt token.
+enum Confirmation {
+    Waiting(Receiver<Result<(), PromptFailure>>),
+    Received(Result<(), PromptFailure>),
+}
+
+impl Confirmation {
+    fn result(&mut self, wait: bool) -> Option<Result<(), PromptFailure>> {
+        let answer = match self {
+            Self::Received(answer) => return Some(answer.clone()),
+            Self::Waiting(first) if wait => first.recv().ok(),
+            Self::Waiting(first) => match first.try_recv() {
+                Ok(answer) => Some(answer),
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => None,
+            },
+        }
+        .unwrap_or_else(|| Err(PromptFailure::Journal("Turn ended before recording".into())));
+        *self = Self::Received(answer.clone());
+        Some(answer)
+    }
+}
+
+/// A submitted Turn: what stops it, its worker log, the confirmation of its
 /// prompt's record while it is awaited, whether it was signalled, where it is, whether it has
 /// ended, and how a new owner thread takes the Session's next Turns once it is interrupted.
 struct Current {
     interrupt: Interrupt,
     cancel: Cancel,
     log: Arc<Mutex<TurnLog>>,
-    first: Option<Receiver<Result<(), PromptFailure>>>,
+    first: Option<Arc<Mutex<Confirmation>>>,
     signalled: bool,
     phase: Arc<Mutex<Phase>>,
     ended: Arc<AtomicBool>,
@@ -1689,7 +1743,9 @@ impl<E: Effects + Send + 'static> Handle<E> {
             interrupt: interrupt.clone(),
             cancel: cancel.clone(),
             log: turn.log.clone(),
-            first: turn.confirms_record().then_some(first),
+            first: turn
+                .confirms_record()
+                .then(|| Arc::new(Mutex::new(Confirmation::Waiting(first)))),
             signalled: false,
             phase: phase.clone(),
             ended: ended.clone(),
@@ -1698,7 +1754,11 @@ impl<E: Effects + Send + 'static> Handle<E> {
                 std::thread::spawn(move || own(owner));
             }),
         };
-        self.lock().current = Some(current);
+        {
+            let mut shared = self.lock();
+            shared.turns.push_back(current);
+            shared.current();
+        }
         let queued = Queued {
             turn,
             interrupt: interrupt.clone(),
@@ -1718,22 +1778,16 @@ impl<E: Effects + Send + 'static> Handle<E> {
         }
     }
 
-    /// The worker log of the Turn submitted last, while it is not interrupted.
+    /// The worker log of the current Turn, while it is not interrupted.
     pub fn log(&self) -> Option<Arc<Mutex<TurnLog>>> {
-        self.lock().current.as_ref().map(|turn| turn.log.clone())
+        self.lock().current().map(|turn| turn.log.clone())
     }
 
-    /// Waits until the prompt of the Turn submitted last is recorded, or says why it was not.
+    /// Waits until the current prompt is recorded, or says why it was not.
     pub fn recorded(&mut self) -> Result<(), PromptFailure> {
-        let first = self
-            .lock()
-            .current
-            .as_mut()
-            .and_then(|turn| turn.first.take());
+        let first = self.lock().current().and_then(|turn| turn.first.clone());
         match first {
-            Some(first) => first
-                .recv()
-                .map_err(|_| PromptFailure::Journal("Turn ended before recording".into()))?,
+            Some(first) => lock(&first).result(true).expect("waited for the record"),
             None => Ok(()),
         }
     }
@@ -1768,7 +1822,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
             .unwrap_or_else(|p| p.into_inner()) = inputs;
     }
 
-    /// Interrupts the Turn submitted last ([`InterruptToken::interrupt`]).
+    /// Interrupts the current Turn ([`InterruptToken::interrupt`]).
     pub fn interrupt(&self) -> Interrupted {
         interrupt(&self.shared)
     }
@@ -1787,11 +1841,11 @@ impl<E: Effects + Send + 'static> Handle<E> {
         shared.interrupted.is_empty()
     }
 
-    /// Lets the interrupt release the Turn submitted last when a paused result holds its results
+    /// Lets the interrupt release the current Turn when a paused result holds its results
     /// open, as a test's file pause asks.
     #[cfg(any(test, feature = "testing"))]
     pub fn release_on_contention(&self, release: Sender<()>) {
-        if let Some(turn) = self.lock().current.as_mut() {
+        if let Some(turn) = self.lock().current() {
             turn.cancel.release_on_contention = Some(release);
         }
     }
@@ -1816,8 +1870,7 @@ impl InterruptToken {
     /// Closes the Turn's tool results and its worker log, signals its request and cancels its
     /// tool work, once; the Turn then finishes on a thread of its own, and the Session's next
     /// Turn starts at once. While the prompt's record is not confirmed the Turn is still
-    /// stopping; otherwise it gives the recording failure, or the messages the Turn saved, and
-    /// the Turn is no longer the one submitted last.
+    /// stopping. Otherwise it gives the recording failure or the messages the Turn saved.
     pub fn interrupt(&self) -> Interrupted {
         interrupt(&self.0)
     }
@@ -1825,7 +1878,7 @@ impl InterruptToken {
 
 fn interrupt(shared: &Mutex<Shared>) -> Interrupted {
     let mut shared = lock(shared);
-    let Some(turn) = shared.current.as_mut() else {
+    let Some(turn) = shared.current() else {
         return Interrupted::Idle;
     };
     turn.cancel.close_results();
@@ -1849,20 +1902,25 @@ fn interrupt(shared: &Mutex<Shared>) -> Interrupted {
             Phase::Interrupted | Phase::Ended => {}
         }
     }
-    let result = match turn.first.as_ref().map(Receiver::try_recv) {
-        Some(Err(TryRecvError::Empty)) => return Interrupted::Stopping,
-        Some(Err(TryRecvError::Disconnected)) => {
-            Err(PromptFailure::Journal("Turn ended before recording".into()))
+    let result = match &turn.first {
+        Some(first) => {
+            let mut first = match first.try_lock() {
+                Ok(first) => first,
+                Err(std::sync::TryLockError::WouldBlock) => return Interrupted::Stopping,
+                Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+            };
+            let Some(answer) = first.result(false) else {
+                return Interrupted::Stopping;
+            };
+            answer
         }
-        Some(Ok(result)) => result,
         None => Ok(()),
     };
+    let turn = shared.turns.pop_front().expect("the current Turn");
     if let Err(why) = result {
         // The prompt was not recorded: the Turn ended there.
-        shared.current = None;
         return Interrupted::Failed(why);
     }
-    let turn = shared.current.take().expect("the Turn submitted last");
     shared
         .interrupted
         .retain(|ended| !ended.load(Ordering::SeqCst));

@@ -785,7 +785,7 @@ impl Conversation {
 }
 
 /// Submits a `prompt`'s request through the Session's handle, `turns`, whose owner thread runs
-/// it in the engine's Turn driver ([`driver::run`]); the shell polls its events. The Turn first
+/// it in the engine's Turn driver. The shell polls its events. The Turn first
 /// records the prompt in `journal`, after the files its mentions `attached`, and sends nothing
 /// when it cannot, or when the Turn was withdrawn meanwhile. With the shell's `actions`, the Turn
 /// runs its tool loop: it asks the shell about each call that needs approval and waits for the
