@@ -12,8 +12,9 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::composer::EXIT_WINDOW;
 use super::keys::{Input, Key};
+use super::shell::{backend, size};
 use super::terminal::{Console, Event};
-use super::{backend, quit, size, view, wrap, Boot, Ending};
+use super::{quit, view, wrap, Boot, Ending};
 use crate::adapters::output::settings;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 

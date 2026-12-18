@@ -2,7 +2,8 @@
 //! Listing and previewing take no writer lock. Saving a title locks just that Session.
 
 use super::draft::Draft;
-use super::{backend, conversation, process, profile, settings, terminal, view, wrap};
+use super::shell::backend;
+use super::{conversation, process, profile, settings, terminal, view, wrap};
 use super::{
     Chat, Console, Entry, Event, Input, Key, Line, ModelSources, Models, Paragraph, Terminal,
 };
@@ -52,12 +53,13 @@ pub(super) fn pick(
 }
 
 pub(super) fn draw(
-    shell: &super::Shell,
-    drawing: &mut super::Drawing,
+    shell: &super::shell::Shell,
+    drawing: &mut super::shell::Drawing,
     rows: Vec<String>,
     cursor: Option<(usize, usize)>,
 ) -> io::Result<()> {
-    let (Some(cursor), super::Screen::Fullscreen(terminal)) = (cursor, &mut drawing.screen) else {
+    let (Some(cursor), super::shell::Screen::Fullscreen(terminal)) = (cursor, &mut drawing.screen)
+    else {
         return shell.resume_panel(drawing, rows);
     };
     terminal.draw(|area| {
@@ -146,7 +148,7 @@ pub(super) fn choose_masked(
                     || item.branch.to_lowercase().contains(&query)
             })
             .collect();
-        let (width, height) = super::size()?;
+        let (width, height) = super::shell::size()?;
         let mut rows = if let Some((saved, model)) = &preview {
             let header =
                 view::classic_header(width, &shown, None, Option::as_deref(model), None, None);

@@ -30,7 +30,7 @@ The shell names a Session by `--name`, by `/rename [name]` (alias `/name`) and b
 Consumes (exists at this ticket's base):
 - `tests/fixtures/sessions/picker-search-and-rename-120x40.json` (the `/rename PICK_MANUAL` rows, the prompt box and the request that carries the rename) and `tests/fixtures/sessions/print-title-and-persistence.json` (`--name` in print mode), recorded on the reference build 2.1.337 (existing).
 - The `rename` method of `apps/cli/src/adapters/input/tui/conversation.rs`, which writes the `Record::Title` record, sets `session_title` and answers `Session renamed to: <name>`, and the tests `argument_commands_bare_rename` and `picker_search_and_rename` (existing).
-- The terminal title writer in `apps/cli/src/adapters/input/tui.rs`, which writes `✳ <session title>` whenever `session_title` changes (existing).
+- The terminal title writer in `apps/cli/src/adapters/input/tui/shell.rs`, which writes `✳ <session title>` whenever `session_title` changes (existing).
 - `Outgoing::helper_for(role, prompt)` in `crates/ryuzi-engine/src/application/chat.rs` (existing).
 
 Produces (exact, because 08 builds on it):

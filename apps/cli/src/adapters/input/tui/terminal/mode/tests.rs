@@ -3,9 +3,11 @@ use super::super::reading::{console, Read, Received};
 use super::super::*;
 use crate::adapters::input::tui::dialogs::{ask_on, ask_with, Answer, Dialog};
 use crate::adapters::input::tui::keys::{Input, Key, ESCAPE_HOLD};
+use crate::adapters::input::tui::shell::{Drawing, Screen, Shell};
 use crate::adapters::input::tui::{
+    conversation::PromptFrame,
     tests::{history_shell, user},
-    Boot, Drawing, Effect, PromptFrame, Screen, Shell,
+    Boot, Effect,
 };
 use ratatui::{
     backend::{Backend, TestBackend, WindowSize},
@@ -1578,7 +1580,8 @@ fn turn_keys_boundary_refocus() {
 
 #[test]
 fn turn_keys_renderer_switch() {
-    use crate::adapters::input::tui::{tests::*, Boot, Renderer};
+    use crate::adapters::input::tui::{tests::*, Boot};
+    use crate::domain::renderer::Renderer;
     for make_shell in [permission_shell, question_shell] {
         for (from, command, to) in [
             (Renderer::Fullscreen, "/tui classic", Renderer::Classic),

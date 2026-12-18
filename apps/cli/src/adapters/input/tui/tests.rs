@@ -2,7 +2,8 @@
 //! backend at 120x40, with two recording Providers and an in-memory credential store (seams S2
 //! and S3).
 
-use std::path::MAIN_SEPARATOR;
+use std::io;
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -13,13 +14,19 @@ use ratatui::Terminal;
 
 use super::building::{
     confirm_bypass, launched, requested_folders, resumed_mode, rule_saver, shell_actions,
-    shell_policy, unsaved, SettingsFiles, WorkspaceFiles,
+    shell_permissions, shell_policy, unsaved, ModeOpening, SettingsFiles, WorkspaceFiles,
 };
-use super::composer::Paths;
-use super::conversation::{Pin, Save, SaveRule};
-use super::dialogs::{dialog_key, fix_prompt};
+use super::composer::{Paths, Resume};
+use super::conversation::{Conversation, Pin, Save, SaveRule};
+use super::dialogs::{ask_with, dialog_key, fix_prompt, history_fits, Dialog};
+use super::menu::Menu;
+use super::shell::{
+    resume_hint, waiting_prompts, Drawing, Queue, Screen, Shell, WAIT_FOR_OPERATION,
+};
+use super::skills::Skills;
 use super::tool_hooks::ToolHooks;
 use super::*;
+use crate::adapters::input::session::{Opened, Opener};
 use crate::adapters::output::credentials::tests::Scrambling;
 use crate::adapters::output::credentials::{self, Memory, Protected};
 use crate::adapters::output::journal::{Entrypoint, Writer};
@@ -35,7 +42,8 @@ use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::journal::SavedMode;
 use crate::domain::journal::{self, PlanFileId, Record, Reopened, NO_RESPONSE};
 use crate::domain::mention;
-use crate::domain::permission::{Places, Policy, Rule, Source};
+use crate::domain::permission::{self, Mode, Places, Policy, Rule, Source};
+use crate::domain::renderer::Renderer;
 use crate::domain::session::{Login, Message};
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 use crate::domain::workspace::{SettingsError, TrustRoot};
