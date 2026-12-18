@@ -19,11 +19,11 @@ pr: ""
 
 ## Outcome
 
-The hosted and remote capabilities write their `system` records (`bridge_state`, `bridge_status`, `cloud_session_delta`, `cloud_session_status`, `mirror_error`, `code_change_published`, `feedback_draft_queued`, `voice_call_talk`), and the remote I/O transport writes `keep_alive` records. Demo path: none until the hosts spec of the server and web-app phase exists.
+The hosted and remote capabilities write their `system` records (`bridge_state`, `bridge_status`, `cloud_session_delta`, `cloud_session_status`, `mirror_error`, `code_change_published`, `feedback_draft_queued`, `voice_call_talk`, and `upgrade_relay_marker`, which the surface list also gives to R39), and the remote I/O transport writes `keep_alive` records. Demo path: none until the hosts spec of the server and web-app phase exists.
 
 ## Why
 
-Both rows are deferred to the server and web-app phase. Spec: f01-cli-and-print R39, R42.
+Both rows are deferred to the server and web-app phase by ADR 0076 (product-parity D5 and D19). Ryuzi builds nothing against the vendor's services. Spec: f01-cli-and-print R39, R42.
 
 ## Interfaces
 

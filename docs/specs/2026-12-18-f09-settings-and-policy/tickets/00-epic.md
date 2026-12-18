@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F09 Settings and policy into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:609a0bef8363a686f9b172a59c3cb278ece029b90d7bb7829945fe8a786fee3c"
+approved_digest: "sha256:cd19d9b42345755d132d494df5627dd108eaa7f7dc8126509381f915ad2cea38"
 spec: docs/specs/2026-12-18-f09-settings-and-policy/spec.md
 spec_digest: "sha256:112a630483f6eb1544243007ddec1a28f9b445720055a6c943d8a28b1076aee0"
 method: flow
@@ -47,7 +47,6 @@ The open work of the family, cut from its approved spec. Spec: f09-settings-and-
 | 1 | 05 --safe-mode turns every customization source off | story | none | M | medium | review |
 | 1 | 07 A skipped settings file writes the recorded notice in print mode | story | none | M | low | review |
 | 1 | 08 The Settings Error dialog matches its recordings | story | none | S | low | review |
-| 1 | 09 A settings writer orders every nested object and warns about each unloaded member | story | none | M | medium | review |
 | 1 | 10 The first submission lists the local settings file in the git excludes file | story | none | S | low | review |
 | 1 | 11 A settings deny and an ask rule decide a call as recorded | story | none | S | low | review |
 | 1 | 12 Bash rule forms match compound commands, pipes, $( ) and wildcards as recorded | story | none | M | medium | review |
@@ -67,12 +66,13 @@ The open work of the family, cut from its approved spec. Spec: f09-settings-and-
 | 1 | 30 Hold the deferred rows of settings and policy | story | none | M | low | review |
 | 2 | 04 --setting-sources loads only the listed sources | story | 03 | S | low | review |
 | 2 | 06 --restricted removes the code-running tools and the file sources | story | 03 | M | medium | review |
-| 2 | 26 File-based managed settings form the highest-priority source | story | 03 | M | medium | review |
-| 3 | 27 Managed sources and the parent tier compose as recorded | story | 26 | M | medium | review |
-| 3 | 28 Policy helpers compute managed settings at start-up | story | 26 | M | medium | review |
-| 3 | 29 The source locks restrict a surface to managed sources | story | 26 | M | medium | review |
+| 2 | 09 A settings writer orders every nested object and warns about each unloaded member | story | 07 | M | medium | review |
+| 3 | 26 File-based managed settings form the highest-priority source | story | 03, 05, 06 | M | medium | review |
+| 4 | 27 Managed sources and the parent tier compose as recorded | story | 26 | M | medium | review |
+| 4 | 28 Policy helpers compute managed settings at start-up | story | 26 | M | medium | review |
+| 4 | 29 The source locks restrict a surface to managed sources | story | 26 | M | medium | review |
 
-3 waves; at most 24 tickets to build at the same time.
+4 waves; at most 23 tickets to build at the same time.
 
 ## Coverage
 
