@@ -69,7 +69,7 @@ Out of scope:
 ## Hints (may be stale)
 
 - `apps/cli/src/adapters/input/cli/mcp.rs`, module `serve`: the dispatch that 46 extends to the 13 tools Ryuzi builds.
-- Ryuzi's tool definitions are `TOOLS` in `crates/ryuzi-engine/src/application/tools.rs`.
+- Ryuzi's tool definitions are `TOOLS` in `crates/ryuzi-engine/src/application/tools/specs.rs`.
 
 ## Open questions
 

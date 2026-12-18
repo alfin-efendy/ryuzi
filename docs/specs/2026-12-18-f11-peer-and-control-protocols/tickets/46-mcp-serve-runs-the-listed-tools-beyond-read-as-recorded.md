@@ -70,7 +70,7 @@ Out of scope:
 
 - `apps/cli/src/adapters/input/cli/mcp.rs`, module `serve`: `answer` runs only Read, through `Actions::mcp_read` in `crates/ryuzi-engine/src/application/tools/mcp.rs`. `definition` gives every other tool the description "Unavailable in this stdio server.", which no longer fits a tool that runs.
 - `apps/cli/tests/common/mcp.rs::mcp_serve_stdio` shows how the fixture is driven and how `{ws}` is replaced.
-- Ryuzi's tool definitions are `TOOLS` in `crates/ryuzi-engine/src/application/tools.rs`. Agent, TaskStop, Monitor and ToolSearch are in their own modules under `crates/ryuzi-engine/src/application/tools/`.
+- Ryuzi's tool definitions are `TOOLS` in `crates/ryuzi-engine/src/application/tools/specs.rs`. Agent, TaskStop, Monitor and ToolSearch are in their own modules under `crates/ryuzi-engine/src/application/tools/`.
 
 ## Open questions
 
