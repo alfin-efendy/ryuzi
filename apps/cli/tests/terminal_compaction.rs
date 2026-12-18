@@ -492,7 +492,8 @@ fn compact_changes_future_requests_and_survives_a_restart() {
         .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
         .find(|record| record["subtype"] == "compact_boundary")
         .unwrap();
-    assert_eq!(boundary["trigger"], "manual");
+    assert_eq!(boundary["compactMetadata"]["trigger"], "manual");
+    assert!(boundary.get("trigger").is_none());
     assert!(!kept.contains("Scratch data."));
     assert_eq!(
         fs::read_to_string(file).unwrap(),
@@ -1116,7 +1117,8 @@ fn replay_summary(id: &str, fail: bool) {
             .unwrap();
         assert_eq!(boundary["parentUuid"], chain.last().unwrap()["uuid"]);
         assert_eq!(boundary["rewind"]["cutUuid"], bravo["uuid"]);
-        assert_eq!(boundary["trigger"], "manual");
+        assert_eq!(boundary["compactMetadata"]["trigger"], "manual");
+        assert!(boundary.get("trigger").is_none());
         assert_eq!(boundary["rewind"]["context"], case["context"]);
         assert_eq!(boundary["rewind"]["before"], !from);
         assert_eq!(boundary["rewind"]["count"], if from { 6 } else { 13 });

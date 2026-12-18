@@ -40,7 +40,7 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R32 | partial | `apps/cli/tests/tool_loop.rs::a_failed_notification_turn_tells_the_ends_taken_up_before_its_result; apps/cli/tests/tool_loop.rs::a_sub_agents_background_command_has_no_task_records` gap: Ryuzi writes no `task_progress`, `task_summary`, `agents_killed` or `subagent_file_changes` record | f01-cli-and-print/17 |
 | R33 | partial | `apps/cli/tests/print/pre_tool.rs::mcp_hook_ask_matches_bash` gap: Ryuzi writes no `permission_retry`, `permission_check_status`, `late_allow_not_run` or `inherited_asks_settled` record | f01-cli-and-print/18 |
 | R34 | unmeasured | gap: no fixture records these records, and Ryuzi writes none of them | f01-cli-and-print/16 |
-| R35 | unmeasured | gap: no stream-json fixture records these records; Ryuzi writes `compact_boundary` to the Session journal only, not to stream-json | f01-cli-and-print/19 |
+| R35 | measured | `tests/fixtures/context/compact-boundary-records.json` gap: Ryuzi writes none of these records to stream-json; it writes `compact_boundary` to the Session journal only, with `compactMetadata.trigger` and without `preTokens` and `postTokens`. The fixture records only `compact_boundary`; the other five records are not recorded | f01-cli-and-print/19 |
 | R36 | unmeasured | gap: no stream-json fixture records these records; Ryuzi writes `turn_duration` to the Session journal only, not to stream-json | f01-cli-and-print/20 |
 | R37 | unmeasured | gap: no stream-json fixture records these records; Ryuzi writes `local_command` to the Session journal only, not to stream-json | f01-cli-and-print/21 |
 | R38 | unmeasured | gap: no fixture records these records, and Ryuzi writes none of them | f01-cli-and-print/22 |
