@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-`Actions::interactive()` and the flag behind it no longer exist. The client capabilities and the entrypoint decide every use the flag decided. Each test that built its `Actions` with `.interactive()` builds the same piece through the Session API or through a test-only helper that declares all four capabilities with the shell entrypoint (D31). Test names and assertions stay unchanged. This ticket ends step 3, and the landing of R9 and R10 follows.
+`Actions::interactive()` and the flag behind it no longer exist. The client capabilities and the entrypoint decide every use the flag decided. Each test that built its `Actions` with `.interactive()` builds the same piece through the Session API or through a test-only helper that declares all four capabilities with the shell entrypoint (D31). Test names and assertions stay unchanged. This ticket ends step 3, and its landing follows the gate queue.
 
 ## Why
 
@@ -40,7 +40,7 @@ Produces (exact, because 38 builds on it):
 
 ## Test seam
 
-The existing tests guard the behaviour (SC1); the ticket test command passes after the merge. This ticket ends the landing of step 3. After its merge, the gate's five lanes and `make docs-check` run once on step 3 before it lands on main (SC2, R22).
+The existing tests guard the behaviour (SC1); the ticket test command passes after the merge. This ticket ends the chain of step 3, and its landing follows the gate queue. After its merge, the run keeps building on the integration branch. The gate's five lanes and `make docs-check` pass on a candidate that holds this ticket before main fast-forwards to it (SC2, R22). Earlier tickets of step 3 may already have landed, because each keeps every test green.
 
 ## Scope
 

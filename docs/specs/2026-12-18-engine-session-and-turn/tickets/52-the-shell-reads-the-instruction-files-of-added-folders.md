@@ -40,7 +40,7 @@ Produces (exact, because 48 comes after it in the assembly's module):
 
 ## Test seam
 
-A shell test replaying 47's fixture. Guards: the same launch without the variable sends no instructions from D, as before (a second case of the new test); the existing tests guard the rest (SC1), among them print mode's tests of added folders, unchanged. This story ends the landing of R18, with 47, 50 and 51: after its merge, the gate's five lanes and `make docs-check` run once before main (SC2, R22).
+A shell test replaying 47's fixture. Guards: the same launch without the variable sends no instructions from D, as before (a second case of the new test); the existing tests guard the rest (SC1), among them print mode's tests of added folders, unchanged. This story ends the chain of R18, which also holds 47, 50 and 51, and its landing follows the gate queue. After its merge, the run keeps building on the integration branch. The gate's five lanes and `make docs-check` pass on a candidate that holds the whole chain before main fast-forwards to it (SC2, R22).
 
 ## Edge cases to pin
 

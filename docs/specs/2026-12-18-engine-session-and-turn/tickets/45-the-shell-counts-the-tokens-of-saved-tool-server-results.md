@@ -41,7 +41,7 @@ Produces (exact, because 46 builds on it):
 
 ## Test seam
 
-An in-crate shell test, or a pseudo-console test, replaying the fixture against a recording Provider. The existing tests guard the rest (SC1). This drift fix lands alone: after its merge, the gate's five lanes and `make docs-check` run once before main (SC2, R22).
+An in-crate shell test, or a pseudo-console test, replaying the fixture against a recording Provider. The existing tests guard the rest (SC1). This drift fix is a chain of its own, which this ticket ends, and its landing follows the gate queue. After its merge, the run keeps building on the integration branch. The gate's five lanes and `make docs-check` pass on a candidate that holds this ticket before main fast-forwards to it (SC2, R22).
 
 ## Edge cases to pin
 

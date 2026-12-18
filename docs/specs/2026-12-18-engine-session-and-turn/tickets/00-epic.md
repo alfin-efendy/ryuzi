@@ -4,9 +4,9 @@ type: epic
 title: "Engine Session and Turn: one engine opens a Session and drives a Turn for print mode and the shell"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:bddcbc41876df1ac92c5479228130869f4c9f0e1c7caf5cadcded8b97a636149"
+approved_digest: "sha256:9719f8aa0c0f68ee86b566d5af1411e694c2f02c340618bd5318a1e56a7da0ab"
 spec: docs/specs/2026-12-18-engine-session-and-turn/spec.md
-spec_digest: "sha256:fbb7d6bd1fbd413421be12c4f3151a1fd55e9b2faae50c8d9d9b0a9bcc2e16fa"
+spec_digest: "sha256:d0a590b40f30ead2ac30f9b6e87596e0a351876548bc456120e309829798876c"
 method: flow
 tracker: local
 tracker_container: ""
@@ -27,7 +27,7 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 ## Success criteria
 
 - SC1: every test that exists at local main `53dd4a4c` keeps its name and its assertions. Only the setups the spec allows change, and each ticket names them. Tickets 01 to 30, 32 to 42 and 49 prove it; 43 to 46, 48 and 50 to 52 name any test that pinned a drift.
-- SC2: the gate's five lanes pass at each landing. The last ticket of each landing proves it: 05, 10, 14, 17, 21, 25, 28, 30, 37, 42, 43, 44, 45, 46, 52 and 48.
+- SC2: the gate's five lanes pass at each landing. The last ticket of each chain proves it, when a candidate that holds it passes the gate: 05, 10, 14, 17, 21, 25, 28, 30, 37, 42, 43, 44, 45, 46, 52 and 48.
 - SC3: the search of the production code of `apps/cli/src` for the seven named functions finds none. Ticket 42 proves it; 33 to 36 remove six of the seven.
 - SC4: `make docs-check` passes at each landing. Every ticket that changes code proves it.
 
@@ -67,7 +67,11 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
   3. unit: `./tools/test/test.ps1 --workspace --lib --bins`
   4. integration: `./tools/test/test.ps1 --test cli_auth --test cli_doctor --test cli_mcp --test cli_root --test cli_version --test context --test mcp_http --test openai --test plugins --test print --test print_interrupt --test provider_accounts --test sessions --test stream_json --test tool_loop`. The folders `common`, `print` and `tool_loop` in `apps/cli/tests/` are modules of these targets, not targets.
   5. terminal: `./tools/test/test.ps1` with `--test <name>` for each of the 26 `terminal_*.rs` files in `apps/cli/tests/`, followed by `-- --include-ignored --test-threads=1`
-- A ticket inside a landing passes the ticket command. The gate runs once per landing on main: each file split, step 3, step 4 and each drift fix. On the machine measured at `53dd4a4c` the gate took about 2 hours, of which the terminal lane took about 107 minutes and the integration lane about 16.
+- The gate's five lanes are unchanged in content. The gate may run the integration lane and shards of the terminal lane side by side.
+- A ticket inside a landing passes the ticket command. The run keeps building on its integration branch while the gate checks a candidate commit of that branch in its own lane. The candidates that wait for the gate form the gate queue.
+- A landing fast-forwards main to a candidate the gate passed. A landing may carry several finished tickets and several file splits. It never carries a state in which a test the spec keeps unchanged is red.
+- Each file split and each drift fix lands whole, in one landing. Steps 3 and 4 may land in more than one landing, because each of their tickets keeps every test green (expand, migrate, contract). The order of Rollout still holds.
+- On the machine measured at `53dd4a4c` the gate took about 2 hours, of which the terminal lane took about 107 minutes and the integration lane about 16.
 - `make docs-check` runs before every landing, in addition to the gate.
 
 ## Plan
@@ -161,11 +165,12 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 
 ## Risks and gates
 
-- Landings (R22). Each landing passes the gate once, after its last ticket is merged. A landing that cannot pass the gate is not split across main.
-  - Each file split lands alone: 01 to 05 (R1), 06 to 10 (R2), 11 to 14 (R3), 15 to 17 (R4), 18 to 21 (R5), 22 to 25 (R6), 26 to 28 (R7), 29 and 30 (R8).
-  - Step 3 lands after 37, with 32 to 37 and 49.
-  - Step 4 lands after 42, with 38 to 42.
-  - Each drift fix lands alone: 43 (R14), 44 (R15), 45 (R16), 46 (R17), 47 with 50 to 52 after 52 (R18), and 48 (R20).
+- Landings (R22, D46 to D49). Tickets merge into the run's integration branch, and the run keeps building there. The gate checks a candidate commit of that branch in its own lane, and a landing fast-forwards main to a candidate the gate passed. A landing may carry several finished tickets and several file splits. It never carries a state in which a test the spec keeps unchanged is red.
+  - Each file split is one chain, and its last ticket ends it: 01 to 05 (R1), 06 to 10 (R2), 11 to 14 (R3), 15 to 17 (R4), 18 to 21 (R5), 22 to 25 (R6), 26 to 28 (R7), 29 and 30 (R8). A file split lands whole, alone or with other finished splits.
+  - Step 3 is the chain 32 to 37 with 49, ended by 37. Each of its tickets keeps every test green, so a candidate may hold part of the step, and the step may land in more than one landing.
+  - Step 4 is the chain 38 to 42, ended by 42, and may land in more than one landing for the same reason.
+  - Each drift fix is one chain that lands whole: 43 (R14), 44 (R15), 45 (R16), 46 (R17), 47 with 50 to 52, ended by 52 (R18), and 48 (R20).
+  - The ticket that ends a chain does not wait for the gate. Its landing follows the gate queue, and the next tickets keep building on the integration branch.
 - The steps follow the spec's Rollout (D4, R22). So 32 waits for the last ticket of every split, step 4 waits for step 3 through 37, and every drift fix waits for 42. The measurements 31 and 47 change no code and can run from the first wave; each lands on main with its drift fix.
 - High risk, reviewed by a person: 32 to 42 and 49. A wrong assembly or Turn driver breaks print mode and the shell at once.
 - Medium risk: the splits of the engine files that both clients use (01 to 05, 11 to 17, 22 to 25), and the drift fixes 43 to 46, 48 and 50 to 52. Tickets 15 to 17 also run the Anthropic adapter's offline loopback tests and `cargo test` on it before and after, as `AGENTS.md` requires.

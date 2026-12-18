@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-This ticket moves two seams out of `crates/ryuzi-engine/src/adapters/output/anthropic.rs`, each into a module file of its own beside it: subscription signing and body rewrite; stream parsing. The program behaves as before, and every test keeps its name and its assertions. This ticket ends the split of `anthropic.rs` (R4): afterwards the file holds no item of the seams the spec's table "Split seams" lists for it, and the landing of R4 follows.
+This ticket moves two seams out of `crates/ryuzi-engine/src/adapters/output/anthropic.rs`, each into a module file of its own beside it: subscription signing and body rewrite; stream parsing. The program behaves as before, and every test keeps its name and its assertions. This ticket ends the split of `anthropic.rs` (R4): afterwards the file holds no item of the seams the spec's table "Split seams" lists for it, and its landing follows the gate queue.
 
 ## Why
 
@@ -45,7 +45,7 @@ The existing tests guard this ticket: their names and assertions stay as they ar
 
 As `AGENTS.md` requires for subscription adapter work, run the adapter's offline loopback tests and `cargo test` on it before and after the change, and keep both outputs for the pull request: `./tools/test/test.ps1 -p ryuzi-engine --lib anthropic` and `./tools/test/test.ps1 -p ryuzi-engine --lib identity`.
 
-This ticket ends the landing of R4. After its merge, the gate's five lanes and `make docs-check` run once on the whole split before it lands on main (SC2, R22).
+This ticket ends the chain of R4, and its landing follows the gate queue. After its merge, the run keeps building on the integration branch. The gate's five lanes and `make docs-check` pass on a candidate that holds the whole split before main fast-forwards to it (SC2, R22).
 
 ## Scope
 

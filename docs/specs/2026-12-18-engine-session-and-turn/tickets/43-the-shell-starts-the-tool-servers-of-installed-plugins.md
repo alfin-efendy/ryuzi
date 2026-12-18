@@ -41,7 +41,7 @@ Produces (exact, because 44 and 48 build on it):
 
 ## Test seam
 
-A shell test at the highest seam that shows the behaviour: an in-crate shell test, or a pseudo-console test in a `terminal_*` target, replaying the fixture. The existing tests guard the rest (SC1). This drift fix lands alone: after its merge, the gate's five lanes and `make docs-check` run once before main (SC2, R22).
+A shell test at the highest seam that shows the behaviour: an in-crate shell test, or a pseudo-console test in a `terminal_*` target, replaying the fixture. The existing tests guard the rest (SC1). This drift fix is a chain of its own, which this ticket ends, and its landing follows the gate queue. After its merge, the run keeps building on the integration branch. The gate's five lanes and `make docs-check` pass on a candidate that holds this ticket before main fast-forwards to it (SC2, R22).
 
 ## Edge cases to pin
 

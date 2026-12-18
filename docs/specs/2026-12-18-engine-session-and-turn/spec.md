@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:fbb7d6bd1fbd413421be12c4f3151a1fd55e9b2faae50c8d9d9b0a9bcc2e16fa"
+approved_digest: "sha256:d0a590b40f30ead2ac30f9b6e87596e0a351876548bc456120e309829798876c"
 language: id
 published: []
 tickets: "docs/specs/2026-12-18-engine-session-and-turn/tickets/"
@@ -17,7 +17,7 @@ tracker_epic: ""
 
 ## Summary
 
-Print mode and the interactive shell each assemble a Session and drive a Turn with their own code in `apps/cli`, and the two copies have drifted apart. This spec finishes the refactor that [ADR 0063](../../adr/0063-open-a-session-and-drive-a-turn-in-one-engine.md) decided: the largest files are split, the engine assembles every Session, and the engine's Turn driver serves both clients. Each step lands on its own and changes no behaviour, so the existing tests keep their names and assertions. Afterwards, each drift between the two paths is either removed, by giving a client the behaviour the comparator has, or kept for a stated reason. The work serves the next clients (desktop, web, server) and every later shell feature, which then has one place to change.
+Print mode and the interactive shell each assemble a Session and drive a Turn with their own code in `apps/cli`, and the two copies have drifted apart. This spec finishes the refactor that [ADR 0063](../../adr/0063-open-a-session-and-drive-a-turn-in-one-engine.md) decided: the largest files are split, the engine assembles every Session, and the engine's Turn driver serves both clients. The steps land in order and change no behaviour, so the existing tests keep their names and assertions. Afterwards, each drift between the two paths is either removed, by giving a client the behaviour the comparator has, or kept for a stated reason. The work serves the next clients (desktop, web, server) and every later shell feature, which then has one place to change.
 
 ## Intent and success
 
@@ -30,10 +30,10 @@ Who it serves:
 
 Success:
 
-- **SC1** At the landing of each step, every test that exists at local main `53dd4a4c` passes with its name and its assertions unchanged. In step 2 only `use` lines and module paths change. In steps 3 and 4 a test may also change its setup where it builds a piece those steps replace. Those pieces are an `Actions` made with `.interactive()`, an `Arc<Mutex<Actions>>` handed to `Conversation::with_actions`, and a reach into the Turn thread such as `Conversation::hold_steps`. The setup then builds the same piece through the engine's Session API or the client capabilities. The ticket names every test whose setup it changes. A drift fix (R14 to R20) may also change the expectation of a test that pinned the drift. Its ticket then names that test and the comparator evidence.
-- **SC2** At the landing of each step, the gate's five lanes pass (fmt, clippy, unit, integration, terminal; the commands are under Constraints).
+- **SC1** At each landing, every test that exists at local main `53dd4a4c` passes with its name and its assertions unchanged. In step 2 only `use` lines and module paths change. In steps 3 and 4 a test may also change its setup where it builds a piece those steps replace. Those pieces are an `Actions` made with `.interactive()`, an `Arc<Mutex<Actions>>` handed to `Conversation::with_actions`, and a reach into the Turn thread such as `Conversation::hold_steps`. The setup then builds the same piece through the engine's Session API or the client capabilities. The ticket names every test whose setup it changes. A drift fix (R14 to R20) may also change the expectation of a test that pinned the drift. Its ticket then names that test and the comparator evidence.
+- **SC2** At each landing, the gate's five lanes pass (fmt, clippy, unit, integration, terminal; the commands are under Constraints).
 - **SC3** After step 4, print mode and the shell reach Session assembly and the Turn driver through one engine API. A search of the production code of `apps/cli/src` finds no call to `run_with_hooks`, `Actions::new`, `Policy::new`, `Places::of_launch`, `enable_agents`, `mcp::Client::start` or `mcp::Startup::begin`. Production code here leaves out files named `tests.rs`, folders named `tests`, and `#[cfg(test)]` items.
-- **SC4** At the landing of each step, `make docs-check` passes.
+- **SC4** At each landing, `make docs-check` passes.
 
 ## Goals, non-goals, anti-goals
 
@@ -84,7 +84,7 @@ Step 5: remove each drift that the scouting of local main found, one change per 
 Across all steps:
 
 - **R21** The documents that cite a moved or split file are updated in the same change, so `make docs-check` passes. This covers ADRs, `CONTRIBUTING.md` ("Where things live"), the root spec, the family specs, ticket sets, research notes and ledgers. A test function that moves keeps its name, and its ledger rows move with it in the same change. Only the path text changes in those documents. An approved spec or ticket set whose path text changes is approved again with `spec.mjs approve` in the same change. Ledgers and research notes carry no approval and need none. `GLOSSARY.md` gains an entry for "Client" and "Client capabilities" in the change that lands R10.
-- **R22** Each step lands alone, in the order of Rollout, with the gate green. A step that cannot land green is not split across main.
+- **R22** Main changes only through a landing. A landing fast-forwards main to a candidate commit of the run's integration branch that the gate passed. The steps land in the order of Rollout. A landing may carry several finished tickets and several file splits. It never carries a state in which a test the spec keeps unchanged is red. Steps 3 and 4 may land in more than one landing, because each of their tickets keeps every test green (expand, migrate, contract). A file split or a drift fix that cannot land green is not split across main.
 
 ## Current state
 
@@ -173,7 +173,11 @@ ADR 0063 names two drifts that the code no longer has. The shell's `run_turn` pa
   3. unit: `./tools/test/test.ps1 --workspace --lib --bins`
   4. integration: `./tools/test/test.ps1 --test cli_auth --test cli_doctor --test cli_mcp --test cli_root --test cli_version --test context --test mcp_http --test openai --test plugins --test print --test print_interrupt --test provider_accounts --test sessions --test stream_json --test tool_loop`. The folders `common`, `print` and `tool_loop` in `apps/cli/tests/` are modules of these targets, not targets.
   5. terminal: `./tools/test/test.ps1` with `--test <name>` for each of the 26 `terminal_*.rs` files in `apps/cli/tests/`, followed by `-- --include-ignored --test-threads=1`
-- A ticket inside a landing passes the ticket command. The gate runs once per landing on main: each file split, step 3, step 4 and each drift fix. On the machine measured at `53dd4a4c` the gate took about 2 hours, of which the terminal lane took about 107 minutes and the integration lane about 16.
+- The gate's five lanes are unchanged in content. The gate may run the integration lane and shards of the terminal lane side by side.
+- A ticket inside a landing passes the ticket command. The run keeps building on its integration branch while the gate checks a candidate commit of that branch in its own lane. The candidates that wait for the gate form the gate queue.
+- A landing fast-forwards main to a candidate the gate passed. A landing may carry several finished tickets and several file splits. It never carries a state in which a test the spec keeps unchanged is red.
+- Each file split and each drift fix lands whole, in one landing. Steps 3 and 4 may land in more than one landing, because each of their tickets keeps every test green (expand, migrate, contract). The order of Rollout still holds.
+- On the machine measured at `53dd4a4c` the gate took about 2 hours, of which the terminal lane took about 107 minutes and the integration lane about 16.
 - `make docs-check` runs before every landing, in addition to the gate.
 
 ## Approaches considered
@@ -282,12 +286,12 @@ A later client declares the entrypoint of the comparator mode it reproduces. A d
 
 ## Rollout
 
-The steps land in this order. Each lands on main alone with the gate green (R22), and each can be backed out with `git revert` of its commits:
+The steps land in this order, with the gate green (R22). Each can be backed out with `git revert` of its commits. The run keeps building on its integration branch while the gate checks a candidate commit of that branch. A landing fast-forwards main to a candidate the gate passed, and it may carry several finished tickets and several file splits:
 
 1. The crate split with the folder move. Landed in `2b4e1a28`.
-2. Split the largest files (R1 to R8). The eight splits are independent and land in any order.
-3. Bring Session assembly into the engine (R9, R10).
-4. Move the Turn driver into the engine (R11 to R13).
+2. Split the largest files (R1 to R8). The eight splits are independent and land in any order, one or several to a landing.
+3. Bring Session assembly into the engine (R9, R10). This step may land in more than one landing, because each of its tickets keeps every test green (expand, migrate, contract).
+4. Move the Turn driver into the engine (R11 to R13). This step may land in more than one landing, for the same reason.
 5. Remove the drift (R14 to R18 and R20), one change per drift, in any order. R20 waits for Q1.
 
 R21 applies to every change. No feature flag is used: the steps change no behaviour, and the drift fixes are small enough to revert alone.
@@ -337,10 +341,14 @@ R21 applies to every change. No feature flag is used: the steps change no behavi
 | D39 | Every use of `interactive` that is not about an answer follows the entrypoint; a later client declares the entrypoint of the comparator mode it reproduces; no ADR amendment | entrypoint; amend ADR 0063 | entrypoint | agent's call |
 | D40 | `mod sign_in` and the Windows mode's tests become test module files of their own; `run_turn` and `hold_steps` go with the code they drive | as listed; leave them in the old file | as listed | agent's call |
 | D41 | Existing submodules stay, a seam an existing submodule holds joins it, and overlapping research ranges count as one seam | reuse; a second file per seam | reuse | agent's call |
-| D42 | Clippy runs in the developer shell the Makefile's `CARGO` sets up; the integration lane lists its 15 targets; the gate runs once per landing and a ticket relies on the ticket command | as written; gate per ticket | as written | agent's call |
+| D42 | Clippy runs in the developer shell the Makefile's `CARGO` sets up; the integration lane lists its 15 targets; the gate checks the candidate of a landing, not each ticket, and a ticket relies on the ticket command | as written; gate per ticket | as written | agent's call |
 | D43 | The assembly differences that follow the entrypoint (context label, hook reading, tool-server entrypoint, where notices go) stay, derived from the entrypoint | derive from the entrypoint; a drift fix each | derive from the entrypoint | agent's call |
 | D44 | Each client keeps opening the journal and settling a reopen; the assembly takes the opened journal and returns its own errors as a message and an exit code | client opens; assembly opens | client opens | agent's call |
 | D45 | Path-only edits to approved specs and ticket sets of other families are approved again in the same change; ledgers and research notes need no approval (R21) | re-approve in the same change; leave old paths | re-approve in the same change | agent's call |
+| D46 | The run keeps building on its integration branch while the gate checks a candidate commit of that branch in its own lane; a landing fast-forwards main to a candidate the gate passed (R22) | gate on a candidate in its own lane; the run waits for the gate at each landing | gate on a candidate in its own lane | agent's call (the orchestrator, under the owner's delegation, 2026-12-18) |
+| D47 | A landing may carry several finished tickets and several file splits, and never a state in which a test the spec keeps unchanged is red (R22) | several per landing; one file split, step or drift fix per landing | several per landing | agent's call (the orchestrator, under the owner's delegation, 2026-12-18) |
+| D48 | Steps 3 and 4 may land in more than one landing, because each of their tickets keeps every test green (expand, migrate, contract); the order of Rollout still holds (R22) | more than one landing; one landing per step | more than one landing | agent's call (the orchestrator, under the owner's delegation, 2026-12-18) |
+| D49 | The gate's lanes stay unchanged in content; the gate may run the integration lane and shards of the terminal lane side by side | side by side; one lane after another | side by side | agent's call (the orchestrator, under the owner's delegation, 2026-12-18) |
 
 ## Left to the builder
 

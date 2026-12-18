@@ -63,7 +63,7 @@ Out of scope: any code change and any test (50, 51, 52); `--max-budget-usd` and 
 
 - The comparator's name of the instruction-files variable is `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` (ADR 0026 maps it to Ryuzi's `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD`).
 - Print mode's fallback is in `dispatch` in `apps/cli/src/adapters/input/print.rs`; the failure that triggers it is the one the mock Provider has to return.
-- This ticket lands on main with the landing of R18, after 52, so the gate runs once for 47 and 50 to 52.
+- This ticket belongs to the chain of R18, which 52 ends. It lands on main with that chain, and the chain's landing follows the gate queue.
 
 ## Open questions
 

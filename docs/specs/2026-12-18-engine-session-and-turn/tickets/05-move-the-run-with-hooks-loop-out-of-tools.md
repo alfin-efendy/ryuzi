@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-This ticket moves one seam out of `crates/ryuzi-engine/src/application/tools.rs`, into a module file of its own beside it: the `run_with_hooks` loop, with the test-only `run_turn`. The program behaves as before, and every test keeps its name and its assertions. This ticket ends the split of `tools.rs` (R1): afterwards the file holds no item of the seams the spec's table "Split seams" lists for it, and the landing of R1 follows.
+This ticket moves one seam out of `crates/ryuzi-engine/src/application/tools.rs`, into a module file of its own beside it: the `run_with_hooks` loop, with the test-only `run_turn`. The program behaves as before, and every test keeps its name and its assertions. This ticket ends the split of `tools.rs` (R1): afterwards the file holds no item of the seams the spec's table "Split seams" lists for it, and its landing follows the gate queue.
 
 ## Why
 
@@ -44,7 +44,7 @@ Produces (exact, because 32 builds on it):
 
 The existing tests guard this ticket: their names and assertions stay as they are (SC1), and only `use` lines and module paths change. The ticket test command of the epic's Binding constraints passes after the merge. No new test is needed.
 
-This ticket ends the landing of R1. After its merge, the gate's five lanes and `make docs-check` run once on the whole split before it lands on main (SC2, R22).
+This ticket ends the chain of R1, and its landing follows the gate queue. After its merge, the run keeps building on the integration branch. The gate's five lanes and `make docs-check` pass on a candidate that holds the whole split before main fast-forwards to it (SC2, R22).
 
 ## Scope
 

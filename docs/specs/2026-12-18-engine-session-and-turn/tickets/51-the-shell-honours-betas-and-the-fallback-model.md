@@ -43,7 +43,7 @@ Produces (exact, because 52 builds on it):
 
 ## Test seam
 
-Shell tests replaying 47's fixtures, and a unit test of the argument parsing. The existing tests guard the rest (SC1). This story passes the ticket command; the gate runs at the landing of R18, after 52.
+Shell tests replaying 47's fixtures, and a unit test of the argument parsing. The existing tests guard the rest (SC1). This story passes the ticket command. It belongs to the chain of R18, which 52 ends, and the chain's landing follows the gate queue.
 
 ## Edge cases to pin
 

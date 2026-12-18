@@ -41,7 +41,7 @@ Produces (exact, because 50 builds on it):
 
 ## Test seam
 
-An integration test of print mode's journal in `apps/cli/tests/sessions.rs`. If an existing test pinned the missing field, its expectation changes; the pull request names it with this fixture as the evidence (SC1). This drift fix lands alone: after its merge, the gate's five lanes and `make docs-check` run once before main (SC2, R22).
+An integration test of print mode's journal in `apps/cli/tests/sessions.rs`. If an existing test pinned the missing field, its expectation changes; the pull request names it with this fixture as the evidence (SC1). This drift fix is a chain of its own, which this ticket ends, and its landing follows the gate queue. After its merge, the run keeps building on the integration branch. The gate's five lanes and `make docs-check` pass on a candidate that holds this ticket before main fast-forwards to it (SC2, R22).
 
 ## Scope
 

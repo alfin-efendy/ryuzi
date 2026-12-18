@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-Print mode submits its prompts and its notification Turns through the Session handle, reads the events on its main thread, and turns them into its output formats and records as before. Its console interrupt reaches the handle's interrupt. `Configured::send`, print mode's own Stop-hook loop and its call of `run_with_hooks` are gone. After this ticket, the Stop-hook loop, the routing of sub-agent and WebFetch requests, the budget, the turn limit and the fallback Model each exist once, in the engine. This ticket ends step 4, and the landing of R11 to R13 follows.
+Print mode submits its prompts and its notification Turns through the Session handle, reads the events on its main thread, and turns them into its output formats and records as before. Its console interrupt reaches the handle's interrupt. `Configured::send`, print mode's own Stop-hook loop and its call of `run_with_hooks` are gone. After this ticket, the Stop-hook loop, the routing of sub-agent and WebFetch requests, the budget, the turn limit and the fallback Model each exist once, in the engine. This ticket ends step 4, and its landing follows the gate queue.
 
 ## Why
 
@@ -47,7 +47,7 @@ Produces (exact, because 43 to 46 and 50 to 52 build on it):
 
 ## Test seam
 
-Print mode's integration tests guard its output, names and assertions unchanged (SC1), among them `apps/cli/tests/print_interrupt.rs`, which shows that the interrupt still reports `Execution error`. Because this ticket rewrites print mode's Turn, also run the integration lane's `stream_json` and `tool_loop` targets once before review (about 10 minutes on a warm build). This ticket ends the landing of step 4. After its merge, the gate's five lanes and `make docs-check` run once on step 4 before it lands on main (SC2, R22).
+Print mode's integration tests guard its output, names and assertions unchanged (SC1), among them `apps/cli/tests/print_interrupt.rs`, which shows that the interrupt still reports `Execution error`. Because this ticket rewrites print mode's Turn, also run the integration lane's `stream_json` and `tool_loop` targets once before review (about 10 minutes on a warm build). This ticket ends the chain of step 4, and its landing follows the gate queue. After its merge, the run keeps building on the integration branch. The gate's five lanes and `make docs-check` pass on a candidate that holds this ticket before main fast-forwards to it (SC2, R22). Earlier tickets of step 4 may already have landed, because each keeps every test green.
 
 ## Edge cases to pin
 

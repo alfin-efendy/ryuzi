@@ -40,7 +40,7 @@ Produces (exact, because 50 builds on it):
 
 ## Test seam
 
-An integration test of print mode in `apps/cli/tests/`, replaying the fixture. The existing tests guard the rest (SC1). This drift fix lands alone: after its merge, the gate's five lanes and `make docs-check` run once before main (SC2, R22).
+An integration test of print mode in `apps/cli/tests/`, replaying the fixture. The existing tests guard the rest (SC1). This drift fix is a chain of its own, which this ticket ends, and its landing follows the gate queue. After its merge, the run keeps building on the integration branch. The gate's five lanes and `make docs-check` pass on a candidate that holds this ticket before main fast-forwards to it (SC2, R22).
 
 ## Edge cases to pin
 
