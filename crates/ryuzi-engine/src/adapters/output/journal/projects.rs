@@ -579,4 +579,189 @@ mod tests {
         assert_eq!(find(data, "s9"), None);
         assert_eq!(session_of(&path(data, workspace, "s1")), "s1");
     }
+
+    const OLD_TRIGGER: &str = "0c0c0c0c-0000-4000-8000-000000000001";
+
+    /// A shell Session with an automatic, a manual and a rewind summary boundary.
+    fn compacted_session(store: &Projects) {
+        use crate::application::session::MessageDetail;
+        use crate::domain::action::Content;
+        use crate::domain::journal::RewindSummary;
+        use crate::domain::session::Message;
+        let journal = path(&store.data, &store.workspace, OLD_TRIGGER);
+        let mut writer = Writer::create(journal, &store.workspace, Entrypoint::Shell);
+        let submit = |text: &str| Record::Prompt {
+            message: Message::User(text.into()),
+            model: "test".into(),
+        };
+        let reply = |text: &str| {
+            Record::Message(Message::AssistantBlocks(vec![Content::Text(text.into())]))
+        };
+        let usage = MessageDetail::Reply(crate::domain::turn::ContextUsage {
+            input_tokens: 40,
+            output_tokens: 2,
+            ..Default::default()
+        });
+        let summary = |text: &str| Record::Message(Message::Summary(text.into()));
+        writer.append(&submit("A")).unwrap();
+        writer.append_message(&reply("One"), usage).unwrap();
+        writer
+            .append_message(
+                &summary("Automatic summary."),
+                MessageDetail::AutomaticCompaction,
+            )
+            .unwrap();
+        writer.append(&submit("B")).unwrap();
+        writer.append_message(&reply("Two"), usage).unwrap();
+        writer.append(&summary("Manual summary.")).unwrap();
+        writer.append(&submit("C")).unwrap();
+        writer.append_message(&reply("Three"), usage).unwrap();
+        writer
+            .append(&Record::RewindSummary(RewindSummary {
+                cut: Some(6),
+                omitted: Vec::new(),
+                before: true,
+                count: Some(2),
+                context: String::new(),
+                summary: "Up to C.".into(),
+            }))
+            .unwrap();
+        writer.append(&submit("D")).unwrap();
+        writer.append_message(&reply("Four"), usage).unwrap();
+    }
+
+    /// The summaries a reader kept, in order.
+    fn summaries(reopened: &Reopened) -> Vec<&str> {
+        use crate::domain::session::Message;
+        reopened
+            .records
+            .iter()
+            .filter_map(|record| match record {
+                Record::Message(Message::Summary(text)) => Some(text.as_str()),
+                Record::RewindSummary(boundary) => Some(boundary.summary.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Sessions saved before the boundary nested its trigger under `compactMetadata` carry it at
+    /// the top level. `read` gives the same result for the Session in either form.
+    fn reads_the_old_trigger_alike<T: PartialEq + std::fmt::Debug>(
+        name: &str,
+        read: impl Fn(&Projects, &str) -> T,
+    ) -> T {
+        let scratch = Scratch::new(name);
+        let store = super::super::tests::mode_store(&scratch);
+        compacted_session(&store);
+        let nested = read(&store, "0c0c0c0c-0000-4000-8000-000000000002");
+        let journal = path(&store.data, &store.workspace, OLD_TRIGGER);
+        let mut moved = 0;
+        let old: String = fs::read_to_string(&journal)
+            .unwrap()
+            .lines()
+            .map(|line| match checked_object(line.as_bytes()) {
+                Some(row) if row.get("subtype").is_some_and(|s| s == "compact_boundary") => {
+                    moved += 1;
+                    let row = row
+                        .into_iter()
+                        .map(|(key, value)| match key.as_str() {
+                            "compactMetadata" => ("trigger".to_owned(), value["trigger"].clone()),
+                            _ => (key, value),
+                        })
+                        .collect();
+                    format!("{}\n", super::super::record::with_checksum(row))
+                }
+                _ => format!("{line}\n"),
+            })
+            .collect();
+        assert_eq!(
+            moved, 3,
+            "every boundary moves its trigger to the top level"
+        );
+        assert!(!old.contains("compactMetadata"));
+        fs::write(&journal, old).unwrap();
+        assert_eq!(read(&store, "0c0c0c0c-0000-4000-8000-000000000003"), nested);
+        nested
+    }
+
+    /// `--resume <id>` and `--continue` in the shell, and `--resume` of print mode without
+    /// persistence, which only reads.
+    #[test]
+    fn resume_and_continue_open_a_session_with_the_old_trigger() {
+        use crate::application::session::{open, Opener, Reopen};
+        let cases = [
+            (Reopen::Resume(OLD_TRIGGER.into()), Opener::Shell, true),
+            (Reopen::Continue, Opener::Shell, true),
+            (Reopen::Resume(OLD_TRIGGER.into()), Opener::Print, false),
+        ];
+        for (at, (reopen, opener, persist)) in cases.into_iter().enumerate() {
+            let reopened =
+                reads_the_old_trigger_alike(&format!("old-trigger-open-{at}"), |store, _| {
+                    open(Some(store), &reopen, opener, persist, || unreachable!())
+                        .unwrap()
+                        .reopened
+                });
+            assert_eq!(
+                summaries(&reopened),
+                ["Automatic summary.", "Manual summary.", "Up to C."],
+                "{reopen:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fork_opens_a_session_with_the_old_trigger() {
+        use crate::application::session::{open, Opener, Reopen};
+        let reopened = reads_the_old_trigger_alike("old-trigger-fork", |store, child| {
+            let fork = Reopen::Fork {
+                source: Box::new(Reopen::Resume(OLD_TRIGGER.into())),
+                id: Some(child.into()),
+            };
+            open(Some(store), &fork, Opener::Shell, true, || unreachable!())
+                .unwrap()
+                .reopened
+        });
+        assert_eq!(
+            summaries(&reopened),
+            ["Automatic summary.", "Manual summary.", "Up to C."]
+        );
+    }
+
+    /// The resume picker's list and its preview.
+    #[test]
+    fn the_session_list_shows_a_session_with_the_old_trigger() {
+        let (listed, preview) = reads_the_old_trigger_alike("old-trigger-list", |store, _| {
+            let listed: Vec<(String, String)> = store
+                .picker_pages()
+                .flatten()
+                .map(|choice| (choice.saved.id, choice.name))
+                .collect();
+            (listed, store.preview(&store.list()[0]).unwrap())
+        });
+        assert_eq!(listed, [(OLD_TRIGGER.to_owned(), "D".to_owned())]);
+        assert_eq!(
+            summaries(&preview),
+            ["Automatic summary.", "Manual summary.", "Up to C."]
+        );
+    }
+
+    /// `/rewind` to C: the Turns before C stay, and the summary placed up to C comes back.
+    #[test]
+    fn rewind_opens_a_session_with_the_old_trigger() {
+        let restored = reads_the_old_trigger_alike("old-trigger-rewind", |store, _| {
+            let journal = path(&store.data, &store.workspace, OLD_TRIGGER);
+            let (mut writer, _) =
+                Writer::open(journal, &store.workspace, Entrypoint::Shell).unwrap();
+            // Checkpoints: A, the automatic summary, B, the manual summary, C, D.
+            writer.rewind(4).unwrap()
+        });
+        assert_eq!(
+            summaries(&restored),
+            ["Automatic summary.", "Manual summary.", "Up to C."]
+        );
+        assert!(matches!(
+            restored.repairs.as_slice(),
+            [Record::RewindSummary(boundary)] if boundary.summary == "Up to C."
+        ));
+    }
 }

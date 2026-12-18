@@ -1,9 +1,11 @@
 {
+  "case": "compact-boundary-records",
+  "family": "F07",
   "reference": "2.1.337",
   "pin": "22c67de30d21ccd5",
   "journal": {
     "auto": {
-      "source": "f07-24-auto/print-pct/run-1",
+      "source": "f07-24/f07-24-auto/print-pct/run-1",
       "type": "system",
       "subtype": "compact_boundary",
       "compactMetadata": {
@@ -13,7 +15,7 @@
       }
     },
     "manual": {
-      "source": "followup/manual-tool/run-1",
+      "source": "fix-compact-records/followup/manual-tool/run-1",
       "type": "system",
       "subtype": "compact_boundary",
       "compactMetadata": {
@@ -24,7 +26,7 @@
     }
   },
   "streamJson": {
-    "source": "followup/print-error-empty/run-1, third launch (summary retry succeeded)",
+    "source": "fix-compact-records/followup/print-error-empty/run-1, third launch (summary retry succeeded)",
     "type": "system",
     "subtype": "compact_boundary",
     "compact_metadata": {
