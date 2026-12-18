@@ -2,7 +2,7 @@
 id: f08-actions-and-tools/19
 type: story
 title: "Bash and PowerShell commands run sandboxed"
-status: ready-for-agent
+status: draft
 blocked_by: [11]
 covers: [R46]
 areas: [sandbox/run]
@@ -34,7 +34,7 @@ Produces (exact, because 20 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's sandbox settings, `dangerouslyDisableSandbox` and the sandbox variables are recorded as fixtures, by the measuring rules of `AGENTS.md`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's sandbox settings, `dangerouslyDisableSandbox` and the sandbox variables are recorded as fixtures, with the harness of `stock/TASK-HEADER.md`. Every case that starts a shell or an installed sandbox user is listed under the heading "To be run outside the sandbox", and the sandbox install of the reference stays outside the harness (open question 3). Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the sandbox settings and a Bash command that writes outside the allowed paths, then the command is refused by the sandbox and the result equals the recording. Verify: a test at the print seam compares the fixture and observes the files.
 - [ ] AC3 Given the same for a PowerShell command, then the result equals the recording. Verify: a test at the print seam compares the fixture and observes the files.
 - [ ] AC4 Given `dangerouslyDisableSandbox`, then the call asks and runs outside the sandbox only when approved, as recorded, and the Bash schema carries the input. Verify: a test at the shell seam compares the fixture.
@@ -52,4 +52,6 @@ Out of scope: `/sandbox` and the `sandbox` subcommands (20), and `edit-sandbox-s
 
 ## Open questions
 
-None.
+1. Which mechanism enforces the sandbox on Windows? The reference delegates to its vendor runtime (a sandbox user plus an egress filter), which Ryuzi cannot ship as is. An own mechanism is a deliberate difference and needs an ADR before this ticket is built.
+2. What turns the sandbox on? The reference gates the Windows sandbox with a vendor flag or `CLAUDE_CODE_NANKEEN_KESTREL`. Whether Ryuzi turns it on by the `sandbox` settings alone, or by a `RYUZI_` variable (ADR 0004), is a spec decision.
+3. How is the reference's sandbox recorded? Its Windows install self-elevates, creates a local user and network filters, and the harness may change nothing outside the probe folder. The owner decides whether the install is made on a machine he accepts changing, or whether AC2 to AC4 are cut down to what the harness can record.

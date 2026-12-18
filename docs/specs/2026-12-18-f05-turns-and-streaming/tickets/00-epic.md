@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F05 Turns and streaming into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:0ad9d6febfcfd7aa32ee3c7e6518abbf7d7b6ef9b41d15124e6963d02109c44f"
+approved_digest: "sha256:2dfb68e613b34805ea2472282a6bd268a95218c8b2b6c16bc25a12590b0d1f1a"
 spec: docs/specs/2026-12-18-f05-turns-and-streaming/spec.md
 spec_digest: "sha256:5009f67b0c76faadcc8b5915931bf72e87e843f76a848bd90be754aaaa234b4c"
 method: flow
@@ -46,7 +46,6 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 | 1 | 04 Thinking display options choose how thinking content appears | story | none | S | low | review |
 | 1 | 05 CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING sets how tool input streams | story | none | S | low | review |
 | 1 | 06 The no-visible-output and output-limit follow-ups match their fixtures | story | none | M | low | review |
-| 1 | 08 The non-streaming request after stream cuts matches its fixtures | story | none | M | medium | review |
 | 1 | 09 A damaged stream fails the request and API_TIMEOUT_MS sets the request timeout | story | none | M | medium | review |
 | 1 | 10 A stalled stream shows the stall row and the idle limits are read | story | none | M | medium | review |
 | 1 | 11 Print interrupts before the first event, in a retry wait and in a tool call match their fixtures | story | none | M | low | review |
@@ -58,17 +57,18 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 | 1 | 17 The interactive retry row and the limit labels match their fixtures | story | none | M | medium | review |
 | 1 | 18 The print retry notice and the error placeholder match their fixtures | story | none | S | low | review |
 | 1 | 19 A 400 is sent again as the reference resends it | story | none | M | medium | review |
-| 1 | 21 Failed-Turn results and usage results match their fixtures | story | none | M | medium | review |
 | 1 | 22 The silent-turn reminder follows the recorded count and variables | story | none | S | low | review |
 | 1 | 24 The max-turns stream and CLAUDE_CODE_MAX_TURNS match the reference | story | none | S | low | review |
 | 1 | 25 --task-budget sends the API-side task budget | story | none | S | low | review |
 | 1 | 27 Prompt suggestions follow --prompt-suggestions and its setting | story | none | M | medium | review |
 | 1 | 28 /goal sets a goal that is checked before a Turn stops | story | none | M | medium | review |
 | 2 | 07 Stream endings around message_delta match their fixtures | story | 02 | M | low | review |
+| 2 | 08 The non-streaming request after stream cuts matches its fixtures | story | 09 | M | medium | review |
 | 2 | 20 The retry variables and the retry watchdog set the retries and the waits | story | 16 | M | medium | review |
+| 2 | 21 Failed-Turn results and usage results match their fixtures | story | 19 | M | medium | review |
 | 2 | 23 The fallback Model and refused replies match the reference | story | 16 | M | medium | review |
 
-2 waves; at most 23 tickets to build at the same time.
+2 waves; at most 21 tickets to build at the same time.
 
 ## Coverage
 

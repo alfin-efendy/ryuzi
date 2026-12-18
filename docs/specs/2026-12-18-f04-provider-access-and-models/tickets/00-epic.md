@@ -3,10 +3,10 @@ id: f04-provider-access-and-models/00
 type: epic
 title: "Cut the open work of F04 Provider access and models into tickets"
 status: approved
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:71f588b92fc0ae8a9e6f2d1d61387720dff46690dc566928b37a85c2fcd0a3a9"
+approved: "2026-12-18 by alfin-efendy (delegated to Codex)"
+approved_digest: "sha256:fa2472b17be37f45e68f1e6818c2a4ff8c5c594dbd217604604eebf01fb40fab"
 spec: docs/specs/2026-12-18-f04-provider-access-and-models/spec.md
-spec_digest: "sha256:ce195db976d878cfbc1738b7e3f939d179f85229716de56fe720c54fe53a8450"
+spec_digest: "sha256:831aef15106ae9f2bc10a50635316e841a9c9a5e92834cbfcf26f201e7e42d61"
 method: flow
 tracker: local
 tracker_container: ""
@@ -50,13 +50,10 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | 1 | 08 The protected credential store refuses another Windows account | story | none | S | medium | apply |
 | 1 | 09 Managed settings and variables restrict sign-in | story | none | M | low | review |
 | 1 | 10 The cloud platforms are selected by their variables and authenticate | story | none | M | medium | review |
-| 1 | 12 --enable-auth-status reports the sign-in progress of a programmatic run | story | none | S | low | review |
 | 1 | 13 --model with an unknown qualified alias matches its recording | story | none | S | low | review |
 | 1 | 14 /model with an ID writes the recorded check and result rows | story | none | S | low | review |
 | 1 | 15 The default-Model variables remap the aliases and the picker | story | none | M | low | review |
 | 1 | 17 An unknown Model gets an assumed context window and the 1M window can be turned off | story | none | S | low | review |
-| 1 | 18 Settings restrict and reorder the Models a user can select | story | none | M | low | review |
-| 1 | 19 A Model the account cannot use falls back along the recorded ladder | story | none | M | low | review |
 | 1 | 20 The Effort panel and the saved effort match their recordings | story | none | S | low | review |
 | 1 | 21 --effort, its variable and maxEffortLevel apply in every mode | story | none | M | low | review |
 | 1 | 22 Thinking is turned on, off or adaptive, with a token budget | story | none | M | low | review |
@@ -70,10 +67,13 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | 1 | 31 Host credentials, gateway sign-in and the signed Model catalog | story | none | M | low | review |
 | 2 | 03 auth status names every key source as recorded | story | 02 | S | low | review |
 | 2 | 11 /setup-bedrock and /setup-vertex change the platform's settings | story | 10 | M | low | review |
+| 2 | 12 --enable-auth-status reports the sign-in progress of a programmatic run | story | 02, 10 | S | low | review |
 | 2 | 16 The helper Model that names the Session matches its recordings | story | 15 | S | low | review |
+| 2 | 18 Settings restrict and reorder the Models a user can select | story | 10 | M | low | review |
+| 2 | 19 A Model the account cannot use falls back along the recorded ladder | story | 10 | M | low | review |
 | 2 | 26 modelPricing prices the reported spend at contracted rates | story | 25 | S | low | review |
 
-2 waves; at most 27 tickets to build at the same time.
+2 waves; at most 24 tickets to build at the same time.
 
 ## Coverage
 

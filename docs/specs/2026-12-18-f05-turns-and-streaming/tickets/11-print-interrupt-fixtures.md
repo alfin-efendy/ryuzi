@@ -34,9 +34,9 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `tests/fixtures/print/ctrl-c-on-console.json`, when Ctrl+C arrives before the first delta and during a retry wait, in text and in json, then the output, the requests sent and the exit status equal the recording. Verify: a test on a pseudo console compares the fixture.
-- [ ] AC2 Given the during-tool-call variant of `tests/fixtures/print/interrupt-text-output.json`, when Ctrl+C arrives while a tool runs, then the output, the requests sent and the exit status equal the recording. Verify: a test on a pseudo console compares the fixture.
-- [ ] AC3 The ledger row of R16 in `ledger.md` has the state `delivered` once f01/R24 delivers partial messages, and until then names `tests/fixtures/print/stream-json-partial-interrupt.json` as its only gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC1 Given `tests/fixtures/print/ctrl-c-on-console.json`, when Ctrl+C arrives in each of its eight variants (`print-ctrlc-retry`, `print-ctrlc-hold`, `print-ctrlc-msgstart` and `print-ctrlc-blkstart`, each in text and in json), that is during a retry wait, before the first event, after `message_start` and after the first `content_block_start`, then the output, the requests sent and the exit status equal the recording: one main request, exit status 0, the single notice `API overloaded · retrying in 8s · attempt 1 of 10` in the retry text variant and none in the others, and in the json variants the recorded `result` keys (`type`, `subtype`, `terminal_reason`, `is_error`, `num_turns`, `total_cost_usd`). Verify: a test on a pseudo console compares the fixture.
+- [ ] AC2 Given the `during-tool-call` variant of `tests/fixtures/print/interrupt-text-output.json`, when Ctrl+C arrives while a Bash `ping` tool runs, then stdout is `Execution error` with no LF, stderr is empty, one request is sent, the tool result is not sent, and the exit status is 0. Verify: a test on a pseudo console compares the fixture.
+- [ ] AC3 The ledger row of R16 in `ledger.md` has the state `delivered` once f01-cli-and-print/10 delivers `--include-partial-messages` (f01/R24), and until then the state `partial` with `tests/fixtures/print/stream-json-partial-interrupt.json` as its only gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
