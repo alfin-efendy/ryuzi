@@ -1,0 +1,535 @@
+use super::*;
+
+impl Conversation {
+    /// Takes the events the running Turn's thread sent: a text block's end adds the reply, unless
+    /// it holds only whitespace, and the Turn's end adds the completion row. A reply with no
+    /// visible output draws nothing while its follow-up runs (ADR 0039,
+    /// fixtures/terminal/no-content-block-120x40.json). A permission prompt that waited for a
+    /// panel opens once no panel is open. With no Turn running, a background command that ended
+    /// starts one ([`Conversation::notify`]).
+    pub fn poll(
+        &mut self,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+        queue: &mut super::super::Queue,
+        input_pending: bool,
+    ) -> bool {
+        if let Some((client, notices)) = self
+            .mcp_startup
+            .as_mut()
+            .and_then(|(startup, _)| startup.poll())
+        {
+            let (_, records) = self.mcp_startup.take().unwrap();
+            self.started_servers = client.started_servers();
+            let (actions, _) = self.actions.as_ref().expect("shell actions");
+            let mut shared = actions.lock().unwrap();
+            shared.set_mcp(client);
+            if !records.is_empty() {
+                shared.restore_tools(&records);
+            }
+            self.mcp = McpTool::inventory(shared.servers(), &shared.places());
+            transcript.extend(
+                notices
+                    .into_iter()
+                    .map(|notice| Entry::Notice(web_permission_text(&notice, false).into_owned())),
+            );
+        }
+        if let Some(Panel::Mcp(panel)) = &mut self.panel {
+            if let Some(message) = panel.poll(&mut self.started_servers) {
+                self.panel = None;
+                self.context_notice("/mcp".into(), message, transcript);
+            }
+        }
+        // A key already read belongs to the browser wait. Let Esc drop even
+        // a queued success before the next idle poll can commit it.
+        if !input_pending || !matches!(self.panel, Some(Panel::Connect(_))) {
+            self.poll_operation(transcript);
+        }
+        self.show_waiting_prompt();
+        self.refresh_background(now);
+        let mut took = self.poll_catalogs();
+        took |= self.poll_agents(transcript);
+        if let Some(Panel::Connect(panel)) = &mut self.panel {
+            took |= panel.poll();
+        }
+        if let Some(Panel::Switch(switch)) = &mut self.panel {
+            if switch.cancel.is_some_and(|(_, until)| until <= now) {
+                switch.cancel = None;
+                took = true;
+            }
+        }
+        if let Some(Panel::Accounts(panel)) = &mut self.panel {
+            took |= panel.poll();
+        }
+        if let Some(Panel::Status {
+            first_frame: Some(_),
+            plans,
+            picker,
+            ..
+        }) = &mut self.panel
+        {
+            if self
+                .redemption
+                .as_ref()
+                .is_some_and(|worker| worker.is_finished())
+            {
+                self.redemption = None;
+                took = true;
+            }
+            for plan in plans {
+                let redeeming = plan.redeeming;
+                took |= plan.poll();
+                if redeeming && !plan.redeeming {
+                    *picker = None;
+                }
+            }
+        }
+        let Some(running) = &mut self.running else {
+            return self.notify(now, transcript) || took;
+        };
+        #[cfg(test)]
+        let now = running.fixed_now.unwrap_or(now);
+        let mut launched = None;
+        let (ended, request_failed) = loop {
+            let next = match running.handoff.take() {
+                Some(reply) => Ok(Event::TakePrompts(reply)),
+                None => running.events.try_recv(),
+            };
+            let event = match next {
+                Ok(event) => {
+                    took = true;
+                    event
+                }
+                Err(TryRecvError::Empty) => return took,
+                Err(TryRecvError::Disconnected) => {
+                    break (
+                        Err(TurnError::Failed("the request ended unexpectedly".into())),
+                        false,
+                    )
+                }
+            };
+            match event {
+                Event::Delta(Delta::BlockStart { thinking: true }) => {
+                    running.thinking = Some(Thinking {
+                        text: String::new(),
+                        started: now,
+                        stopped: None,
+                    });
+                }
+                Event::Delta(Delta::BlockStart { thinking: false }) => {
+                    if let Some(thinking) = &running.thinking {
+                        let took = now.saturating_duration_since(thinking.started);
+                        running.thought.get_or_insert((now, took));
+                    }
+                }
+                Event::Delta(Delta::Thinking(text)) => {
+                    running.received += text.chars().count();
+                    if let Some(thinking) = &mut running.thinking {
+                        thinking.text.push_str(&text);
+                    }
+                }
+                Event::Delta(Delta::Text(text)) => {
+                    running.received += text.chars().count();
+                    running.block.push_str(&text);
+                }
+                Event::Delta(Delta::BlockEnd) => match &mut running.thinking {
+                    Some(thinking) if thinking.stopped.is_none() => {
+                        thinking.stopped = Some(now.saturating_duration_since(running.started));
+                    }
+                    _ => {
+                        running.collapse_call(transcript);
+                        running.end_block(transcript);
+                    }
+                },
+                Event::Delta(Delta::Retry(retrying)) => {
+                    running.wait = Some(Wait::new(&retrying, now));
+                }
+                Event::Delta(Delta::AccountRefused(line)) => transcript.push(Entry::Notice(line)),
+                Event::Delta(Delta::Resent) => running.wait = None,
+                Event::Collect(_) | Event::Plan(..) | Event::Ask(..)
+                    if running.cancel.stopped() =>
+                {
+                    // Dropping the reply sender answers No.
+                    continue;
+                }
+                Event::Collect(dialog) => match self.panel.is_some() {
+                    true => running.waiting = Some(Panel::Collect(dialog)),
+                    false => self.panel = Some(Panel::Collect(dialog)),
+                },
+                Event::Plan(approval, reply) => {
+                    if approval.mode_revision != tools::judged(&self.judgement).mode_revision {
+                        let _ = reply.send(Answer::Recheck);
+                        continue;
+                    }
+                    let mut dialog = PlanDialog::new(approval, self.places.as_ref(), reply);
+                    dialog.bypass = tools::judged(&self.judgement).policy.bypass_available;
+                    match self.panel.is_some() {
+                        true => running.waiting = Some(Panel::Plan(dialog)),
+                        false => self.panel = Some(Panel::Plan(dialog)),
+                    }
+                }
+                Event::Ask(call, question, reply) => {
+                    if question.mode_revision != tools::judged(&self.judgement).mode_revision {
+                        let _ = reply.send(Answer::Recheck);
+                        continue;
+                    }
+                    let child = tools::judged(&self.judgement).active_agent.is_some();
+                    if !child && running.select(&call.id, transcript).is_none() {
+                        running.show(
+                            Call::streaming(call.name.clone(), now, &self.mcp),
+                            transcript,
+                        );
+                    }
+                    let file =
+                        from_root(call.file_path().unwrap_or_default(), self.places.as_ref());
+                    let hunks = preview_hunks(&call, question.change.as_ref());
+                    // The call's rows after the answer reuse the diff rather than work it out
+                    // again.
+                    let mut search = None;
+                    if let Some(shown) = running.call.as_mut().filter(|_| !child) {
+                        shown.describe(
+                            &call,
+                            self.places.as_ref(),
+                            tools::judged(&self.judgement).shell_mode(),
+                        );
+                        shown.phase = Phase::Asking;
+                        shown.change.clone_from(&question.change);
+                        shown.hunks.clone_from(&hunks);
+                        if matches!(question.ask, Ask::Read(_)) {
+                            search = shown
+                                .pattern
+                                .as_deref()
+                                .map(|pattern| search_summary(&call, pattern));
+                        } else {
+                            shown.pattern = None;
+                        }
+                    }
+                    let prompt = Box::new(Prompt {
+                        mcp: self.mcp.get(&call.name).cloned(),
+                        call,
+                        search,
+                        question,
+                        file,
+                        hunks,
+                        focus: 0,
+                        past: 0,
+                        drawn: false,
+                        description_expanded: false,
+                        amend: [None, None],
+                        reply,
+                    });
+                    // A panel the user opened during the Turn, such as /login's, keeps what was
+                    // typed into it and the keys meant for it; the prompt waits for it to close.
+                    match self.panel.is_some() {
+                        true => running.waiting = Some(Panel::Permission(prompt)),
+                        false => self.panel = Some(Panel::Permission(prompt)),
+                    }
+                }
+                Event::TakePrompts(reply) if input_pending => {
+                    running.handoff = Some(reply);
+                    return true;
+                }
+                Event::TakePrompts(reply) => {
+                    if running.cancel.stopped() {
+                        let _ = reply.send(Ok(Vec::new()));
+                        continue;
+                    }
+                    let mut prompts = super::super::waiting_prompts(queue);
+                    if let Some(limit) = &mut running.before_command {
+                        prompts.truncate(std::mem::take(limit));
+                    }
+                    let mut notes = Vec::new();
+                    if let Some(hooks) = &self.hooks {
+                        // The worker waits for this batch. Check only the human prompts,
+                        // before wrapping them with the tool results or journaling them.
+                        let mut blocked = Vec::new();
+                        prompts.retain(|draft| {
+                            let path = self.journal.as_ref().and_then(transcript_path);
+                            let turn = hooks.turn(path, None);
+                            let mode = tools::judged(&self.judgement).shell_mode();
+                            match turn.submit(
+                                &draft.request(),
+                                mode,
+                                &running.interrupt,
+                                &mut |s| {
+                                    transcript.push(Entry::Notice(s));
+                                },
+                            ) {
+                                Ok(context) => {
+                                    notes.push(context);
+                                    true
+                                }
+                                Err(reason) => {
+                                    transcript.push(Entry::Notice(reason));
+                                    queue.remove(notes.len());
+                                    blocked.push(draft.clone());
+                                    false
+                                }
+                            }
+                        });
+                        if !blocked.is_empty() {
+                            self.blocked_draft = Some(Draft::join(&blocked));
+                        }
+                    }
+                    if prompts.is_empty() {
+                        let _ = reply.send(Ok(Vec::new()));
+                        continue;
+                    }
+                    let blocks = tools::waiting_blocks(
+                        &prompts.iter().map(Draft::request).collect::<Vec<_>>(),
+                    );
+                    let recorded =
+                        tools::waiting_blocks(&prompts.iter().map(Draft::text).collect::<Vec<_>>());
+                    let written = running
+                        .log
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .append(self.journal.as_ref(), &Message::UserBlocks(recorded), None);
+                    if let Err(why) = written {
+                        self.queue_paused = true;
+                        let _ =
+                            reply.send(Err(format!("the Session could not be recorded: {why}")));
+                        continue;
+                    }
+                    // The worker waits in recv until this handoff. No key can
+                    // recall or replace this batch between append and send.
+                    let mut notes = notes.into_iter();
+                    let batch = blocks.into_iter().map(|block| tools::WaitingPrompt {
+                        block,
+                        notes: notes.next().unwrap_or_default(),
+                    });
+                    if reply.send(Ok(batch.collect())).is_ok() {
+                        queue.drain(..prompts.len());
+                        running.collapse_call(transcript);
+                        transcript.extend(prompts.into_iter().map(|line| Entry::Submitted {
+                            line: line.echo(),
+                            result: Vec::new(),
+                        }));
+                    }
+                }
+                Event::Unrecorded(why) => {
+                    self.unrecorded(&why, transcript);
+                    return true;
+                }
+                Event::Stopped(left) => background::stopped(
+                    &mut self.panel,
+                    &mut self.footer_shells,
+                    &mut self.shell_focus,
+                    left,
+                    transcript,
+                ),
+                Event::End {
+                    launch,
+                    result,
+                    request_failed,
+                } => {
+                    launched = launch;
+                    break (result, request_failed);
+                }
+                event => running.tool_event(
+                    event,
+                    now,
+                    CallContext {
+                        model: self.chat.model_id(),
+                        places: self.places.as_ref(),
+                        mode: tools::judged(&self.judgement).shell_mode(),
+                        mcp: &self.mcp,
+                    },
+                    transcript,
+                    &mut self.usage,
+                ),
+            }
+        };
+        // A Turn stopped at a call the user refused or interrupted shows the call's rows only.
+        let stopped = matches!(&ended, Ok(Some(turn)) if turn.stopped);
+        if let Ok(Some(turn)) = &ended {
+            self.usage.add(ReplyUsage::from(&turn.reply));
+            self.usage.cached = self
+                .chat
+                .active()
+                .filter(|model| {
+                    model.provider == "anthropic" && turn.reply.usage.output_tokens > 0 && !stopped
+                })
+                .map(|model| (model.clone(), turn.reply.timeline.finished));
+        }
+        if ended.is_ok() && !stopped {
+            running.collapse_call(transcript);
+            running.end_block(transcript);
+        }
+        let mut omitted = false;
+        if ended.is_err() {
+            let mut saved = running.close_log();
+            if !saved.is_empty() {
+                running.collapse_call(transcript);
+                journal::discard_unanswered(&mut saved);
+            }
+            if request_failed {
+                self.chat.retain_failed_turn(saved);
+            } else if !saved.is_empty() {
+                self.chat.finish_with(saved);
+            } else {
+                self.chat.fail();
+                omitted = true;
+            }
+        }
+        let (deferred_call, deferred_directories) = if stopped {
+            let mut log = running.log.lock().unwrap_or_else(|p| p.into_inner());
+            (log.deferred_call.take(), !log.directories.is_empty())
+        } else {
+            (None, false)
+        };
+        let waiting = queue
+            .iter()
+            .any(|effect| matches!(effect, super::super::Effect::Submit(_)));
+        if stopped {
+            if let Some(call) = running
+                .call
+                .as_ref()
+                .filter(|c| c.tool == tools::plan::ENTER.name)
+            {
+                let entering = if waiting && deferred_call.as_ref() == Some(&call.id) {
+                    Entering::Interrupted
+                } else {
+                    Entering::Declined
+                };
+                transcript.push(entry_rows(entering));
+            }
+            // Later cancellations have no Answered event.
+            for call in &running.pending {
+                transcript.push(if call.tool == tools::plan::ENTER.name {
+                    entry_rows(Entering::Interrupted)
+                } else {
+                    Entry::Rows(call.not_run())
+                });
+            }
+        }
+        if stopped && running.cancel.stopped() && deferred_call.is_none() {
+            running.collapse_call(transcript);
+            transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+        }
+        let reply = std::mem::take(&mut running.reply);
+        let elapsed = now.saturating_duration_since(running.started);
+        self.running = None;
+        if let Some(outgoing) = launched {
+            self.launch_agents(outgoing, transcript);
+        }
+        if omitted {
+            self.drop_failed_point();
+        }
+        // A finished Turn's completion row, which the journal keeps for a reopened transcript.
+        let worked = |conversation: &Conversation| {
+            let clock = process::clock();
+            let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+            conversation.record(|journal| journal.ended(elapsed_ms, &clock));
+            if let Some(waiting) = conversation.agents.waiting() {
+                return Entry::Row(waiting);
+            }
+            let mut row = worked_row(elapsed, &clock);
+            if conversation.background_count() == Some(1) {
+                row.push_str(STILL_RUNNING);
+            }
+            Entry::Row(row)
+        };
+        match ended {
+            // The interruption follows the rejection in the history, and the next prompt joins
+            // them (fixtures/terminal/esc-during-tool-call-120x40.json). No completion is
+            // recorded for an interrupted Turn (fixtures/sessions/esc-interrupt-resume-120x40.json).
+            Ok(Some(turn)) if turn.stopped => {
+                let mut messages = turn.messages;
+                if let Some(at) = messages
+                    .iter()
+                    .rposition(|m| matches!(m, Message::UserBlocks(_)))
+                {
+                    let mut updates = messages.split_off(at + 1);
+                    let mut tail = Vec::new();
+                    if let (Some(id), Message::UserBlocks(blocks)) =
+                        (deferred_call, &mut messages[at])
+                    {
+                        if let Some(i) = blocks.iter().position(
+                            |b| matches!(b, Content::ToolResult(r) if r.tool_use_id == id),
+                        ) {
+                            tail = blocks.split_off(i);
+                            if blocks.is_empty() {
+                                messages.pop();
+                            }
+                        }
+                    }
+                    if turn.plan_rejected {
+                        let marker =
+                            Message::UserBlocks(vec![Content::Text(INTERRUPTED.to_owned())]);
+                        self.record(|journal| journal.append(Record::PlanInterruption(marker)));
+                        journal::push_message(
+                            &mut messages,
+                            Message::UserBlocks(vec![Content::Text(format!("{INTERRUPTED}\n"))]),
+                        );
+                    } else if !self.record_tool_interruption(
+                        &mut messages,
+                        tail,
+                        waiting,
+                        transcript,
+                    ) {
+                        self.queue_paused = waiting;
+                    }
+                    let directories = deferred_directories.then(|| updates.pop()).flatten();
+                    messages.extend(updates);
+                    if let Some(update) = directories {
+                        self.record_interruption(&mut messages, update, false, transcript);
+                    }
+                }
+                self.chat.finish_with(messages);
+            }
+            // Text-only turns can also carry a plan reminder or an exit.
+            Ok(Some(turn))
+                if turn
+                    .messages
+                    .iter()
+                    .any(|m| matches!(m, Message::UserBlocks(_) | Message::System(_))) =>
+            {
+                self.chat.finish_with(turn.messages);
+                transcript.push(worked(self));
+            }
+            Ok(_) => {
+                self.chat.finish(&reply);
+                transcript.push(worked(self));
+            }
+            Err(error) => {
+                let (status, kind) = match &error {
+                    TurnError::Answered(a) | TurnError::Overloaded(a) => {
+                        (Some(a.status), a.kind.clone())
+                    }
+                    _ => (None, None),
+                };
+                let reason = failure::reason(&error);
+                let text = match error {
+                    TurnError::Answered(_)
+                    | TurnError::Overloaded(_)
+                    | TurnError::Unreachable(_)
+                    | TurnError::StreamStopped { partial: None, .. }
+                    | TurnError::Cut => reason.into_owned(),
+                    _ => format!("  ⎿ \u{a0}{reason}"),
+                };
+                if request_failed {
+                    self.record(|journal| {
+                        journal.append(Record::TurnError {
+                            text: text.clone(),
+                            status,
+                            kind,
+                        })
+                    });
+                }
+                show_error(transcript, status, text);
+                self.placeholder = match &error {
+                    TurnError::Answered(answer) if answer.status == 401 => Some(FIX_KEY),
+                    TurnError::Answered(answer) if !resend_may_cure(answer) => None,
+                    TurnError::Answered(_)
+                    | TurnError::Overloaded(_)
+                    | TurnError::Unreachable(_)
+                    | TurnError::StreamStopped { partial: None, .. }
+                    | TurnError::Cut => Some(RESEND),
+                    _ => None,
+                };
+            }
+        }
+        took
+    }
+}

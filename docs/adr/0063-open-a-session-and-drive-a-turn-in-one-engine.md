@@ -42,7 +42,7 @@ An asynchronous runtime would require rewriting working synchronous code for a l
 
 - The crate split and the folder move go together. Then we split the largest files, bring Session assembly into the engine and finally move the Turn driver. Each step preserves behavior and must pass the same unchanged test suites.
 - The folder move changes `apps/cli/build.rs` and [ADR 0012](0012-embed-the-build-commit.md) together. Today `apps/cli/build.rs` sets `GIT_CEILING_DIRECTORIES` to the package's parent folder. From `apps/cli` it must reach the repository root and stop there, so a build of an exported tree still cannot pick up another repository's commit.
-- Each blocking call needs a way to interrupt it. The shell's `stop_turn` in `conversation.rs` already signals the request and cancels tool work separately. A server with very many open Sessions would have to reconsider the cost of a thread for each.
+- Each blocking call needs a way to interrupt it. The shell's `stop_turn` in `conversation/submit.rs` already signals the request and cancels tool work separately. A server with very many open Sessions would have to reconsider the cost of a thread for each.
 
 ## Evidence
 
