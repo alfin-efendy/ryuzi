@@ -4,8 +4,8 @@ spec_id: engine-session-and-turn
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval under R21)"
-approved_digest: "sha256:7aaa3c5cbc76bbaf909374d1b2b82d703bfa1410ea13d890b87d4688fca5b541"
+approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval: ADR 0080 renumbered 0081 because main takes 0080 for the live lane)"
+approved_digest: "sha256:1123e9d68cc96742a3b2abfc25bf6eec89d2891d12315bd79323571bb09f97fe"
 language: id
 published: []
 tickets: "docs/specs/2026-12-18-engine-session-and-turn/tickets/"
@@ -77,9 +77,18 @@ Step 5: remove each drift that the scouting of local main found, one change per 
 - **R16** The shell counts the tokens of saved tool-server results, as print mode does.
 - **R17** Print mode records the Session's permission mode in the `permissionMode` field of each prompt record, as the shell already does. The comparator's print mode writes that field on its prompt records (`tests/fixtures/sessions/print-torn-record-variants.json`, `recordKeys.nextUser`). Today print mode passes no mode, so its prompt records lack the field.
   - Given print mode with `-p hello` and no mode option, when the prompt is recorded, then its record carries the `permissionMode` key at the place the fixture's key order gives it. Its value is the Session's mode name, `default` here, as the shell writes it (D17).
-- **R18** The shell honours `--system-prompt`, `--system-prompt-file`, `--append-system-prompt`, `--append-system-prompt-file`, `--betas` and `--fallback-model`, as print mode does. The interactive invocation carries these options from parsing, as `PrintOptions` does today. For `--add-dir` the shell already puts the folders into its permission Places and names them in the environment message. It lacks only the instruction files of those folders, which print mode reads when `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` is set. The shell reads them the same way. Print mode refuses a missing system prompt file and `--betas` without an Anthropic Model. The shell does what the comparator's interactive mode does in those two cases, as the R18 ticket's measurement records.
+- **R18** The shell handles the launch options of R18 as the comparator's shell does, as ticket 47's fixtures under `tests/fixtures/context/` record. The interactive invocation carries these options from parsing, as `PrintOptions` does today. Print mode is unchanged.
+  - The shell honours `--system-prompt`, `--system-prompt-file`, `--append-system-prompt` and `--append-system-prompt-file` as `tests/fixtures/context/system-prompt-options-shell.json` records. The system field has print mode's blocks, joins and `cache_control` placement. A missing system prompt file ends the launch before the composer. The identity block follows [ADR 0081](../../adr/0081-switch-the-identity-block-on-an-append-option-in-print-mode-only.md): in the shell it is the shell's own one-line identity text in every case, and an append option does not switch it.
+  - The shell honours `--fallback-model` as `tests/fixtures/context/fallback-model-shell.json` records.
+  - The shell ignores `--betas`, as `tests/fixtures/context/betas-shell.json` records: it sends no beta header for it, shows no warning and refuses nothing. This holds also with a Model that is not Anthropic's, which the comparator cannot record, because the option has no effect in the shell.
+  - For `--add-dir` the shell already puts the folders into its permission Places and names them in the environment message. It lacks only the instruction files of those folders, which print mode reads when `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` is set. The shell reads them the same way.
 - **R19** The Turn driver produces the PostToolUse hook progress for both clients. The shell draws nothing new from it. Withdrawn (2026-12-18: the shell has no observable behaviour to change. The hook progress is one of the Turn driver's events in step 4 (R11, R12), which print mode turns into its records as today. Drawing it in the shell belongs to F10.)
-- **R20** In the shell, the Model learns which tool servers need a sign-in from the first request sent after the tool servers have started. The text is the comparator's text for an interactive Session. The first prompt does not wait for the tool servers, as today. Today the shell takes its snapshot of these servers once, before they start, so the Model is never told. Print mode is unchanged. Q1 blocks this requirement: if the comparator's interactive Session adds no such text, R20 is withdrawn with that reason.
+- **R20** In the shell, a tool server that needs a sign-in offers two sign-in tools, `mcp__<server>__authenticate` and `mcp__<server>__complete_authentication`, as deferred tools. Today the shell takes its snapshot of these servers once, before they start, so the Model is never told. The shell never sends print mode's text about such servers. Print mode is unchanged. The behaviour follows `tests/fixtures/protocols/mcp-http-auth-discovery-120x40.json` (Q1, answered by ticket 31):
+  - The Model learns of the two tools the way it learns of any deferred tool. When the startup completed before a request, the tools are in the deferred-tool list of that request's context message. Otherwise the request says that the server is still connecting, and the first request after the startup completes adds a system message that announces the two tools.
+  - The first prompt does not wait for the tool servers, as today.
+  - The system blocks and the tools array stay the same in every main request of a Session.
+  - `authenticate` starts the server's sign-in and answers with the address to open. `complete_authentication` takes the callback address and finishes the sign-in, after which the server's own tools become available.
+  - The tool names and input schemas are protocol and are kept ([ADR 0037](../../adr/0037-keep-protocol-keys-and-substitute-product-values.md)). Their descriptions, the texts they return and the announcing texts are prose sent to the Model and are Ryuzi's own wording ([ADR 0079](../../adr/0079-word-the-prose-sent-to-the-provider-for-each-provider.md)). The fixture records their meaning and order, not text to copy.
 
 Across all steps:
 
@@ -119,9 +128,9 @@ The behaviour differences found at local main `53dd4a4c`:
 | Plugin agents | user and project agent files only | adds plugin agents | R15 |
 | Token count of saved tool-server results | counted | dropped | R16 |
 | Permission mode recorded with the prompt | none | the mode | R17 |
-| Launch options for system prompt, betas, fallback, and the instruction files of `--add-dir` folders | honoured | defaults; `--add-dir` folders reach the permission Places and the environment message only | R18 (`--max-budget-usd` and `--max-turns` stay print-only, D19) |
+| Launch options for system prompt, betas, fallback, and the instruction files of `--add-dir` folders | honoured | defaults; `--add-dir` folders reach the permission Places and the environment message only | R18: the shell honours the system prompt options (identity block per ADR 0081), the fallback and the instruction files, and ignores `--betas` as the comparator's shell does (`--max-budget-usd` and `--max-turns` stay print-only, D19) |
 | PostToolUse hook progress | built | not built | R19, withdrawn: carried as an event in step 4 |
-| Tool servers that need a sign-in | told to the Model after the servers start | snapshot taken before the servers start, never told | R20 |
+| Tool servers that need a sign-in | told to the Model after the servers start | snapshot taken before the servers start, never told | R20: the shell offers the two sign-in tools as deferred tools, as the comparator's shell does |
 | Reopening a Session on another Provider | refused | Transfer dialog | Out of scope |
 | Discarding saved outputs on exit (`Local::new(.., true)` against `false`) | can discard | cannot | Out of scope |
 | Tool-server start | blocking, before the prompt | in the background, after the trust question | kept: an assembly input (D34) |
@@ -225,7 +234,7 @@ The engine gains one Session API in `crates/ryuzi-engine/src/application/`. Name
 
   The client keeps what comes before the assembly. Print mode opens the journal in `print::Launch::new` for `-c` and `--resume`, and the shell opens it through `session::try_open_in` with `Opener::Shell`. A reopen on another Provider is settled there: print mode refuses it and the shell asks through the Transfer dialog. The shell also asks its trust and project-server questions before the assembly. The checks that print mode runs before it builds anything (the system prompt files, `--mcp-config`) stay first in print mode. An error of the assembly itself comes back as a message and an exit code, which the client reports as it does today.
 
-  The assembly returns the notices it produced (withheld hooks, withheld or failed tool servers). The client shows them where it shows them today: print mode on its error output, the shell as transcript rows. With a background start, the Session gives the client a startup to poll. When it completes, the client calls one Session step. That step sets the tool servers on the Actions and restores the tools of reopened records. It also refreshes what the Model is told about servers that need a sign-in (R20).
+  The assembly returns the notices it produced (withheld hooks, withheld or failed tool servers). The client shows them where it shows them today: print mode on its error output, the shell as transcript rows. With a background start, the Session gives the client a startup to poll. When it completes, the client calls one Session step. That step sets the tool servers on the Actions and restores the tools of reopened records. It also announces the sign-in tools of the servers that need a sign-in (R20).
 - **What the client and the owner thread share.** The opened Session keeps the sharing the shell has today, so step 4 changes no locking behaviour:
   - The Actions stay behind one lock, shared between the client's thread and the owner thread. The owner thread holds it for a whole Turn, as the shell's Turn thread does. Through the Session the client reaches the same locked Actions for every call the shell makes outside a Turn, among them `set_mcp`, `restore_tools`, `set_shell_mode`, `set_task_tools`, `judgement`, `places`, `servers`, `plan_for_replay` and `notification_batch`. Where the shell uses `try_lock` today, it still does.
   - `Chat` stays on the client's thread, owned by the Session handle. The Model picker, effort, catalogs, `login_all` and `/connect` use it there. Submitting a prompt pins the destination there and hands the owner thread the `Outgoing` of that Turn.
@@ -274,14 +283,14 @@ A later client declares the entrypoint of the comparator mode it reproduces. A d
 - A second prompt submitted during a Turn is queued and taken by the Turn as the shell does today. Print mode keeps its own prompt order.
 - A failed journal opening (a missing journal for `--resume`, an unknown Session ID) stays the client's error path, with the same message and exit code as today.
 - A failed Session assembly (an unreadable settings file, a tool server configuration the engine rejects) returns a message and an exit code. Each client reports them as it does today.
-- A prompt submitted before background tool servers have started is sent at once, as today. The Model learns of the servers that need a sign-in from the first request after the startup completes (R20).
+- A prompt submitted before background tool servers have started is sent at once, as today. The Model learns of the sign-in tools of the servers that need a sign-in from the first request after the startup completes (R20).
 - Several Sessions in one process each get their own owner thread. No current client opens more than one; this spec adds no test for it.
 
 ## Testing decisions
 
 - Steps 2, 3 and 4: the proof is the existing suites with their names and assertions unchanged (SC1). In steps 3 and 4 a test's setup may change where it builds a replaced piece, and the ticket lists each such test. No new test is required. A ticket may add a test that pins behaviour before it moves code, at the engine's Session API.
 - SC3 is checked by a search of the production code of `apps/cli/src` for the functions it names, leaving out test files, test folders and `#[cfg(test)]` items.
-- Step 5: each drift fix adds one test at the highest seam that shows the behaviour. That is an integration test in `apps/cli/tests/` for print mode and a shell test (in-crate or pseudo-console) for the shell, replaying the comparator fixture recorded first. R17's test checks the prompt record of a print run against the key order of `tests/fixtures/sessions/print-torn-record-variants.json`. R20's test is written after Q1's measurement.
+- Step 5: each drift fix adds one test at the highest seam that shows the behaviour. That is an integration test in `apps/cli/tests/` for print mode and a shell test (in-crate or pseudo-console) for the shell, replaying the comparator fixture recorded first. R17's test checks the prompt record of a print run against the key order of `tests/fixtures/sessions/print-torn-record-variants.json`. R20's test replays `tests/fixtures/protocols/mcp-http-auth-discovery-120x40.json`.
 - Not tested: the cost of one thread per Session with many Sessions open (ADR 0063 leaves it to a later server).
 
 ## Rollout
@@ -292,7 +301,7 @@ The steps land in this order, with the gate green (R22). Each can be backed out 
 2. Split the largest files (R1 to R8). The eight splits are independent and land in any order, one or several to a landing.
 3. Bring Session assembly into the engine (R9, R10). This step may land in more than one landing, because each of its tickets keeps every test green (expand, migrate, contract).
 4. Move the Turn driver into the engine (R11 to R13). This step may land in more than one landing, for the same reason.
-5. Remove the drift (R14 to R18 and R20), one change per drift, in any order. R20 waits for Q1.
+5. Remove the drift (R14 to R18 and R20), one change per drift, in any order.
 
 R21 applies to every change. No feature flag is used: the steps change no behaviour, and the drift fixes are small enough to revert alone.
 
@@ -349,6 +358,8 @@ R21 applies to every change. No feature flag is used: the steps change no behavi
 | D47 | A landing may carry several finished tickets and several file splits, and never a state in which a test the spec keeps unchanged is red (R22) | several per landing; one file split, step or drift fix per landing | several per landing | agent's call (the orchestrator, under the owner's delegation, 2026-12-18) |
 | D48 | Steps 3 and 4 may land in more than one landing, because each of their tickets keeps every test green (expand, migrate, contract); the order of Rollout still holds (R22) | more than one landing; one landing per step | more than one landing | agent's call (the orchestrator, under the owner's delegation, 2026-12-18) |
 | D49 | The gate's lanes stay unchanged in content; the gate may run the integration lane and shards of the terminal lane side by side | side by side; one lane after another | side by side | agent's call (the orchestrator, under the owner's delegation, 2026-12-18) |
+| D50 | Q1 answered: the shell offers the comparator's two sign-in tools, `mcp__<server>__authenticate` and `mcp__<server>__complete_authentication`, as deferred tools, announced as `tests/fixtures/protocols/mcp-http-auth-discovery-120x40.json` records, with descriptions and texts in Ryuzi's own wording (R20) | offer the two sign-in tools; withdraw R20; keep R20 open | offer the two sign-in tools | the orchestrator, under the owner's delegation, 2026-12-18, from the fixture of ticket 31 |
+| D51 | The shell honours the system prompt options and `--fallback-model` and ignores `--betas`, as the comparator's shell does; the identity block switches on an append option in print mode only (ADR 0081, amending ADR 0044); this replaces D18's `--betas` part (R18) | follow the shell's recording; keep D18 as written | follow the shell's recording | the orchestrator, under the owner's delegation, 2026-12-18, from the fixtures of ticket 47 |
 
 ## Left to the builder
 
@@ -368,15 +379,15 @@ R21 applies to every change. No feature flag is used: the steps change no behavi
 - `--max-budget-usd` in the shell. The comparator's help says it "only works with --print" (`tests/fixtures/cli/root-help.json`).
 - The turn limit (`--max-turns`) in the shell, for the main Turn and for sub-agents. The comparator's help has no row for it, so F01 measures it first (D19).
 - Drawing hook progress in the shell. It belongs to F10 once measured (R19 withdrawn).
-- A sign-in step inside a Turn. `/connect` stays a shell command.
+- A Provider sign-in step inside a Turn. `/connect` stays a shell command. The sign-in tools of a tool server (R20) are tools the Model calls and are in scope.
 
 ## Open questions
 
-- **Q1** What text, if any, does the comparator's interactive Session add to a request for a tool server that needs a sign-in, and from which request on? The only recorded text is print mode's (`tests/fixtures/protocols/mcp-http-auth-discovery-print.json`), and `tests/fixtures/protocols/mcp-panel-authenticate-120x40.json` sends no prompt. Spike: blocks R20.
+None.
 
 ## Links
 
 - [ADR 0063](../../adr/0063-open-a-session-and-drive-a-turn-in-one-engine.md): the decision this spec carries out.
-- [ADR 0001](../../adr/0001-parity-contract.md), [ADR 0011](../../adr/0011-tools-clearances-records-and-raw-captures.md), [ADR 0010](../../adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md), [ADR 0071](../../adr/0071-keep-each-providers-wire-identity-in-one-module.md), [ADR 0072](../../adr/0072-run-a-background-sub-agent-after-its-launching-turn.md), [ADR 0075](../../adr/0075-release-history-to-another-provider-only-after-explicit-consent.md).
+- [ADR 0001](../../adr/0001-parity-contract.md), [ADR 0011](../../adr/0011-tools-clearances-records-and-raw-captures.md), [ADR 0010](../../adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md), [ADR 0071](../../adr/0071-keep-each-providers-wire-identity-in-one-module.md), [ADR 0072](../../adr/0072-run-a-background-sub-agent-after-its-launching-turn.md), [ADR 0075](../../adr/0075-release-history-to-another-provider-only-after-explicit-consent.md), [ADR 0081](../../adr/0081-switch-the-identity-block-on-an-append-option-in-print-mode-only.md).
 - Root spec: [product-parity](../2026-12-17-product-parity/spec.md).
 - Research notes: [research/print.md](research/print.md), [research/shell.md](research/shell.md), [research/files.md](research/files.md), [research/rules.md](research/rules.md).

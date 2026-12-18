@@ -3,10 +3,10 @@ id: engine-session-and-turn/00
 type: epic
 title: "Engine Session and Turn: one engine opens a Session and drives a Turn for print mode and the shell"
 status: in-progress
-approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval under R21)"
-approved_digest: "sha256:0d1ff709cf43ea88daf7e0e3e59104329379aeee7e1154041573374755060449"
+approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval: ADR 0080 renumbered 0081 because main takes 0080 for the live lane)"
+approved_digest: "sha256:971ed154803c427bb2e7f89384ff3390f1bef90b5e7aef6d5d21b2464e969d12"
 spec: docs/specs/2026-12-18-engine-session-and-turn/spec.md
-spec_digest: "sha256:7aaa3c5cbc76bbaf909374d1b2b82d703bfa1410ea13d890b87d4688fca5b541"
+spec_digest: "sha256:1123e9d68cc96742a3b2abfc25bf6eec89d2891d12315bd79323571bb09f97fe"
 method: flow
 tracker: local
 tracker_container: ""
@@ -127,9 +127,9 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 | 19 | 44 Print mode offers the agents of installed plugins | story | 43 | S | medium | review |
 | 19 | 46 Print mode records the permission mode with each prompt | story | 45 | S | medium | review |
 | 20 | 50 The shell honours the system prompt options | story | 44, 46, 47 | S | medium | review |
-| 21 | 51 The shell honours --betas and --fallback-model | story | 50 | S | medium | review |
+| 21 | 51 The shell ignores --betas and honours --fallback-model | story | 50 | S | medium | review |
 | 22 | 52 The shell reads the instruction files of added folders | story | 51 | S | medium | review |
-| 23 | 48 The shell tells the Model which tool servers need a sign-in | story | 31, 52 | S | medium | review |
+| 23 | 48 The shell offers the sign-in tools of tool servers that need a sign-in | story | 52 | M | medium | review |
 
 23 waves; at most 9 tickets to build at the same time.
 
@@ -174,7 +174,7 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 - The steps follow the spec's Rollout (D4, R22). So 32 waits for the last ticket of every split, step 4 waits for step 3 through 37, and every drift fix waits for 42. The measurements 31 and 47 change no code and can run from the first wave; each lands on main with its drift fix.
 - High risk, reviewed by a person: 32 to 42 and 49. A wrong assembly or Turn driver breaks print mode and the shell at once.
 - Medium risk: the splits of the engine files that both clients use (01 to 05, 11 to 17, 22 to 25), and the drift fixes 43 to 46, 48 and 50 to 52. Tickets 15 to 17 also run the Anthropic adapter's offline loopback tests and `cargo test` on it before and after, as `AGENTS.md` requires.
-- Spike 31 (Q1) is decided by the spec's owner, alfin-efendy, through the delegation of 2026-12-17. 48 stays draft until 31 is answered in the spec's Decision log.
+- Spike 31 (Q1) was decided on 2026-12-18 by the orchestrator, under the owner's delegation of 2026-12-17, from its fixture (spec D50). 48 is restated against that fixture: the shell offers the two sign-in tools.
 - The drift tickets 43, 44 and 45, the measurement 47 and the spike 31 run the reference build 2.1.337 from its place outside the repository. A worktree reaches it by its path, and nothing of it is copied into the repository.
 - Stop rules that end a ticket before any code change: 49 stops if the shell's Transfer dialog cannot run before the assembly builds the Chat; 35 stops if `shell_permissions` or `shell_policy` cannot stay without a change to the setup of their test callers; each drift ticket stops for a case the comparator does not show or that could not be measured. Each such stop is a question for the spec's owner.
 - Shared files are serialised by edges:
@@ -183,7 +183,7 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
   - 33 and 34 change `apps/cli/src/main.rs` and `apps/cli/src/adapters/input/print.rs`, and 40 to 42 change `print.rs` again.
   - 35, 49, 36, 38 and 39 change the shell's modules from the splits of `tui.rs` and `conversation.rs`, and 35 and 49 the shell arm of `apps/cli/src/main.rs`.
   - The drift fixes change the assembly's launch inputs (43, 44, 50, 51, 52, 48) or the driver's Session inputs (45, 46). So 43 and 44 run in turn, 45 and 46 run in turn, 50 waits for both pairs, and 50 to 52 run in turn because they change `apps/cli/src/adapters/input/cli.rs` and the assembly's module.
-  - 48 waits for 52 only because it changes the Session step and the assembly's module after the R18 stories; it needs no code of 52. While 31 is open, 48 waits for 31 anyway.
+  - 48 waits for 52 only because it changes the Session step and the assembly's module after the R18 stories; it needs no code of 52.
 - R21 applies inside every ticket: the documents that cite a moved or split file change in the same ticket. A path-only change to an approved spec or ticket set of another family is approved again in the same change.
 - Waves 1 to 4 hold up to 8 split tickets at once. They are independent files; how many run at once is the orchestrator's cap.
 - Before review, the tickets that reroute shell paths run the terminal targets those paths drive, besides the ticket command: 35 (`terminal_sessions`, `terminal_access`), 49 (`terminal_model`, `terminal_openai`), 36 (`terminal_mcp`), 38 (`terminal_questions`, `terminal_plan`, `terminal_access`, `terminal_turn_keys`), 39 (`terminal_turn_keys`), and 42 runs the integration targets `stream_json` and `tool_loop`. Each pull request says which it ran.
@@ -195,7 +195,7 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 - Agent's call: the shell's saved-mode and bypass rules move into one engine function, which the assembly calls at launch; the `/resume` picker reaches it through one Session call, because the picker changes the Session's shared Actions (35).
 - Agent's call: the SessionStart hooks run through one Session call, produced in 38 with the shell's Turn, and print mode calls it in 42.
 - Agent's call: the shell's assembly is cut in two, 35 (policy, tools, hooks, agents and the picker) and 49 (Chat, Provider access and recorder), as print mode's is cut in 33 and 34. 49 has the next free number and comes before 36.
-- Agent's call: R18 is cut into the measurement 47 and three stories, 50 (system prompt options), 51 (`--betas` and `--fallback-model`) and 52 (instruction files of added folders), each with its own criteria and its own stop rule. They land together as the one change of R18.
+- Agent's call: R18 is cut into the measurement 47 and three stories, 50 (system prompt options), 51 (`--betas` and `--fallback-model`) and 52 (instruction files of added folders), each with its own criteria and its own stop rule. They land together as the one change of R18. After 47, 50 follows ADR 0081 for the identity block and 51 leaves `--betas` ignored in the shell (spec D51).
 - Agent's call: 42 stays one ticket. Moving print mode onto the handle and deleting its own loop cannot land apart, because the unused loop would fail `cargo clippy -- -D warnings`; 42 stops before review if the added code alone is more than one sitting.
 - Agent's call: the drift fixes are stories and the structural tickets are tasks. No walking skeleton applies to a refactor that keeps behaviour.
 

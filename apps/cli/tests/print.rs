@@ -2522,24 +2522,16 @@ fn print_reports_a_missing_model_after_the_input_checks_and_before_the_provider_
     }
 }
 
-/// The live lane (seam S6, ADR 0017): the same stdin-text invocation against the local Ollama
-/// server's Anthropic-compatible endpoint. The reply is the model's own, so only its framing is
-/// checked.
+/// Prefer Messages, falling back to the first available format (ADR 0080).
 #[test]
-#[ignore = "live lane: needs the local Ollama server at 127.0.0.1:11434 with qwen3:0.6b"]
-fn print_stdin_text_against_the_local_ollama_server() {
+#[ignore = "live lane: needs network access to OpenCode Free"]
+fn print_stdin_text_against_opencode_free() {
+    let models = common::live::FreeModels::fetch();
+    let model = models.pick("messages", None);
     let dirs = FreshDirs::new();
-    let mut command = dirs.command(&["-p"]);
-    command
-        .env("ANTHROPIC_API_KEY", "ollama")
-        .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:11434")
-        .env("ANTHROPIC_MODEL", "qwen3:0.6b")
-        .env("NO_PROXY", "127.0.0.1,localhost");
+    let mut command = dirs.command(&["-p", "--model", &format!("opencode-free::{model}")]);
     let output = feed(&mut command, "Reply with one line.\n");
-
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(output.stderr.is_empty(), "{output:?}");
-    let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
+    let stdout = common::live::stdout(output);
     let reply = stdout.strip_suffix('\n').expect("a final LF");
     assert!(!reply.trim().is_empty(), "an empty reply");
 }

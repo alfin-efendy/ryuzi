@@ -4,6 +4,7 @@
 pub mod fetch;
 pub mod help;
 pub mod json;
+pub mod live;
 pub mod mock;
 pub mod plugin;
 #[cfg(windows)]

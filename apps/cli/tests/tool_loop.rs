@@ -8972,6 +8972,74 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
         .to_owned()
     }
 
+    /// Ask for the random path Bash reported, without granting Read through a rule or hook.
+    /// The completion notice starts the Turn that reads the finished command's output.
+    fn read_after_background_command(path: &str) -> String {
+        let argv = [
+            "-p",
+            "Run it.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "acceptEdits",
+            "--allowedTools",
+            "Bash",
+        ];
+        let mut setup = Setup::default();
+        await_log(&mut setup);
+        let command = in_background("bash await-log.sh request 2 && echo RESULT", "Result");
+        let run = ToolRun::new(&argv, &setup, |_| {
+            vec![
+                tool_use_script("msg_start", "toolu_start", "Bash", &command),
+                common::mock::text_script("msg_wait", "Waiting."),
+                tool_use_script(
+                    "msg_read",
+                    "toolu_read",
+                    "Read",
+                    &json!({"file_path":path}).to_string(),
+                ),
+            ]
+        });
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        let (_, file) = started(&run, "toolu_start");
+        assert!(last_prompt(&run, 2).contains(&file));
+        sent_result(&run, 3, "toolu_read")["content"]
+            .str()
+            .to_owned()
+    }
+
+    #[test]
+    fn task_output_read_with_only_bash_allowed() {
+        let read = read_after_background_command("{{task_output}}");
+        assert_eq!(read, "1\tRESULT\n2\t\n3\t[exited with code 0]\n4\t");
+    }
+
+    #[test]
+    fn task_output_read_of_a_lookalike_still_needs_permission() {
+        let read = read_after_background_command("{{task_output}}.other.output");
+        assert!(
+            read.starts_with("Ryuzi requested permissions to read from "),
+            "{read}"
+        );
+        assert!(read.contains(".other.output"), "{read}");
+    }
+
+    #[test]
+    fn task_output_read_in_another_session_still_needs_permission() {
+        let read = read_after_background_command(
+            "{{task_output}}/../../../7384b1e9-e382-4833-877f-c798659e274b/tasks/b12345678.output",
+        );
+        assert!(
+            read.starts_with("Ryuzi requested permissions to read from "),
+            "{read}"
+        );
+        assert!(
+            read.contains("7384b1e9-e382-4833-877f-c798659e274b"),
+            "{read}"
+        );
+    }
+
     /// background-task-read-print.json, bs-read-running: a Read of a running background command's
     /// output file, which a PreToolUse hook names. The command prints three ticks, then waits for
     /// that hook and ends half a second later, while the mock holds each event 400 ms, so that it

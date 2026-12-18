@@ -2,7 +2,7 @@
 id: engine-session-and-turn/31
 type: spike
 title: "Measure what the comparator's shell tells the Model about tool servers that need a sign-in"
-status: needs-decision
+status: done
 blocked_by: []
 covers: [R20]
 areas: []

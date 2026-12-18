@@ -4,8 +4,7 @@
 //! native OpenAI adapter, configured from `OPENAI_API_KEY` and `OPENAI_BASE_URL` (ADR 0004) and
 //! run against the Chat Completions route of `tools/mock-provider`. The Model is named
 //! `openai::<id>` and its ID is sent unchanged (ADR 0001). The cases also cover bounded retries
-//! at the same destination (ADR 0009, ADR 0040) and the live lane against the local Ollama
-//! server's `/v1/chat/completions` (ADR 0017).
+//! at the same destination (ADR 0009, ADR 0040) and the live lane through OpenCode Free (ADR 0080).
 
 mod common;
 
@@ -477,61 +476,36 @@ fn a_dropped_openai_stream_ends_the_run_once() {
     }
 }
 
-/// The dummy key of the live lane, distinctive so that its absence from stdout means something.
-const LIVE_KEY: &str = "ryuzi-p09-live-dummy-key-8d2e61";
-
-/// Runs `argv` with `stdin` against the local Ollama server's OpenAI-compatible endpoint, with
-/// NO_PROXY naming the loopback address (ADR 0017).
-fn live(argv: &[&str], stdin: &str) -> Output {
-    let dirs = FreshDirs::new();
-    let mut command = dirs.command(argv);
-    command
-        .env("OPENAI_API_KEY", LIVE_KEY)
-        .env("OPENAI_BASE_URL", "http://127.0.0.1:11434/v1")
-        .env("NO_PROXY", "127.0.0.1,localhost");
-    feed(&mut command, stdin)
-}
-
-/// The live lane (seam S6, ADR 0017): the stdin-text invocation with `openai::qwen3:0.6b`
-/// against the local Ollama server's `/v1/chat/completions`. The reply is the model's own, so
-/// only its framing is checked, and the key is not on stdout.
+/// Prefer Chat Completions, falling back to the first available format (ADR 0080).
 #[test]
-#[ignore = "live lane: needs the local Ollama server at 127.0.0.1:11434 with qwen3:0.6b"]
-fn print_stdin_text_against_the_local_ollama_chat_completions() {
-    let output = live(
-        &["-p", "--model", "openai::qwen3:0.6b"],
-        "Reply with one line.\n",
-    );
-
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(output.stderr.is_empty(), "{output:?}");
-    let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
+#[ignore = "live lane: needs network access to OpenCode Free"]
+fn print_stdin_text_against_opencode_free_chat_completions() {
+    let models = common::live::FreeModels::fetch();
+    let model = models.pick("chat", None);
+    let dirs = FreshDirs::new();
+    let mut command = dirs.command(&["-p", "--model", &format!("opencode-free::{model}")]);
+    let stdout = common::live::stdout(feed(&mut command, "Reply with one line.\n"));
     let reply = stdout.strip_suffix('\n').expect("a final LF");
     assert!(!reply.trim().is_empty(), "an empty reply");
-    assert!(!stdout.contains(LIVE_KEY));
 }
 
-/// The live lane's JSON result: a success with the model's reply, `end_turn`, the server's usage
-/// and model usage keyed by the ID as sent, from the `openai` Provider.
+/// Prefer Chat Completions, falling back to the first available format.
+/// Check the result and usage against the Model selected from OpenCode Free.
 #[test]
-#[ignore = "live lane: needs the local Ollama server at 127.0.0.1:11434 with qwen3:0.6b"]
-fn print_json_result_against_the_local_ollama_chat_completions() {
-    let output = live(
-        &[
-            "-p",
-            "Reply with one line.",
-            "--output-format",
-            "json",
-            "--model",
-            "openai::qwen3:0.6b",
-        ],
-        "",
-    );
-
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(output.stderr.is_empty(), "{output:?}");
-    let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
-    assert!(!stdout.contains(LIVE_KEY));
+#[ignore = "live lane: needs network access to OpenCode Free"]
+fn print_json_result_against_opencode_free_chat_completions() {
+    let models = common::live::FreeModels::fetch();
+    let model = models.pick("chat", None);
+    let dirs = FreshDirs::new();
+    let mut command = dirs.command(&[
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "json",
+        "--model",
+        &format!("opencode-free::{model}"),
+    ]);
+    let stdout = common::live::stdout(feed(&mut command, ""));
     let result = Json::parse(stdout.strip_suffix('\n').expect("a final LF"));
     assert_eq!(result["subtype"].str(), "success");
     assert!(!result["is_error"].bool());
@@ -540,9 +514,9 @@ fn print_json_result_against_the_local_ollama_chat_completions() {
     assert!(!result["result"].str().trim().is_empty());
     assert!(result["usage"]["input_tokens"].integer() > 0);
     assert!(result["usage"]["output_tokens"].integer() > 0);
-    let usage = &result["modelUsage"]["qwen3:0.6b"];
-    assert_eq!(usage["provider"].str(), "openai");
-    assert_eq!(usage["canonicalModel"].str(), "qwen3:0.6b");
+    let usage = &result["modelUsage"][model];
+    assert_eq!(usage["provider"].str(), "opencode-free");
+    assert_eq!(usage["canonicalModel"].str(), model);
 }
 
 /// One compact JSON result and LF on stdout, like the fixture's template for a reply from
