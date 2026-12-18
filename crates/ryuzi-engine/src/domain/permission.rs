@@ -3503,9 +3503,6 @@ mod tests {
         }
     }
 
-    /// fixtures/settings/additional-directories-print.json: absolute, forward-slash, '~/' and
-    /// workspace-relative entries name directories; settings and `--add-dir` add up, missing
-    /// directories and an untrusted workspace's project entries are left out, each directory once.
     /// A file command's Git Bash drive path, `/d/…`, names that drive's folder, and the approval
     /// names a path as written when it is absolute and lists every working directory
     /// (fixtures/settings/add-dir-120x40-and-print.json, print-accept-edits and

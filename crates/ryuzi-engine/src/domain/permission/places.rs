@@ -269,6 +269,9 @@ mod tests {
         }
     }
 
+    /// fixtures/settings/additional-directories-print.json: absolute, forward-slash, '~/' and
+    /// workspace-relative entries name directories; settings and `--add-dir` add up, missing
+    /// directories and an untrusted workspace's project entries are left out, each directory once.
     #[test]
     #[cfg(windows)]
     fn a_launchs_working_directories_add_up() {
