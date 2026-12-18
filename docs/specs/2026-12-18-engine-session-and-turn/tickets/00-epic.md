@@ -3,10 +3,10 @@ id: engine-session-and-turn/00
 type: epic
 title: "Engine Session and Turn: one engine opens a Session and drives a Turn for print mode and the shell"
 status: in-progress
-approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval: ADR 0080 renumbered 0081 because main takes 0080 for the live lane)"
-approved_digest: "sha256:971ed154803c427bb2e7f89384ff3390f1bef90b5e7aef6d5d21b2464e969d12"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: D52, ticket 49 re-planned after the chain 35-37 needs-decision report)"
+approved_digest: "sha256:b73929b2f62fcb372922bcb3023269f1d4b535e8658417107d550501cc435fe7"
 spec: docs/specs/2026-12-18-engine-session-and-turn/spec.md
-spec_digest: "sha256:1123e9d68cc96742a3b2abfc25bf6eec89d2891d12315bd79323571bb09f97fe"
+spec_digest: "sha256:9b52830908414dcc50d83840e51fd5f4031682d373629193b16f5a47ab880c57"
 method: flow
 tracker: local
 tracker_container: ""
@@ -114,7 +114,7 @@ ADR 0063 decided one engine for both clients; the two copies of Session assembly
 | 7 | 33 The engine assembles print mode's policy, tools, hooks and agents | task | 32 | M | high | review |
 | 8 | 34 The engine starts print mode's tool servers and builds its Chat and recorder | task | 33 | M | high | review |
 | 9 | 35 The engine assembles the shell's policy, tools, hooks and agents | task | 34 | M | high | review |
-| 10 | 49 The engine builds the shell's Chat and binds its recorder | task | 35 | M | high | review |
+| 10 | 49 The engine builds the shell's Chat and selects its Model | task | 35 | M | high | review |
 | 11 | 36 The shell's tool servers start in the background through its Session | task | 49 | M | high | review |
 | 12 | 37 Remove the interactive flag | task | 36 | M | high | review |
 | 13 | 38 The shell's Turn runs in the engine's Turn driver | task | 37 | M | high | review |

@@ -4,8 +4,8 @@ spec_id: engine-session-and-turn
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval: ADR 0080 renumbered 0081 because main takes 0080 for the live lane)"
-approved_digest: "sha256:1123e9d68cc96742a3b2abfc25bf6eec89d2891d12315bd79323571bb09f97fe"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: D52, ticket 49 re-planned after the chain 35-37 needs-decision report)"
+approved_digest: "sha256:9b52830908414dcc50d83840e51fd5f4031682d373629193b16f5a47ab880c57"
 language: id
 published: []
 tickets: "docs/specs/2026-12-18-engine-session-and-turn/tickets/"
@@ -61,7 +61,7 @@ Step 3: bring Session assembly into the engine.
 
 - **R9** One engine function assembles a Session from settings, permission policy, tools, tool servers, hooks, Provider access and an opened journal. Print mode and the shell both call it. Neither client builds these pieces itself any more. Each client still opens the journal, runs its own dialogs and reports its own errors, as under Design, "Session assembly" says. Tool servers start either before the function returns (print mode) or in the background (the shell), as the client asks.
   - Given a launch of print mode with `-p hello`, when the Session opens, then the engine's assembly function built its Actions, Policy, tool servers, hooks, Chat and journal recorder, and the print integration tests pass unchanged.
-  - Given a launch of the shell, when the Session opens, then the same function built them, and the shell's tests pass unchanged.
+  - Given a launch of the shell, when the Session opens, then the same function built its Actions, Policy, tool servers and hooks and selected its Model or Combo on a Chat that an engine step built before the shell's launch dialogs, and the shell's tests pass unchanged. The shell binds the journal recorder after the Transfer dialog, as today (D52).
 - **R10** A client declares separately whether it can answer a permission question, put a question to the user, ask for plan approval and take a sign-in step. This declaration replaces `Actions::interactive()`. The engine asks a client only for answers it declared. For any other request it takes the recorded non-interactive outcome. Print mode declares none of the four, and the shell declares all four. Every current use of the interactive flag maps as the table "What the interactive flag becomes" under Design says.
 
 Step 4: move the Turn driver into the engine.
@@ -360,6 +360,7 @@ R21 applies to every change. No feature flag is used: the steps change no behavi
 | D49 | The gate's lanes stay unchanged in content; the gate may run the integration lane and shards of the terminal lane side by side | side by side; one lane after another | side by side | agent's call (the orchestrator, under the owner's delegation, 2026-12-18) |
 | D50 | Q1 answered: the shell offers the comparator's two sign-in tools, `mcp__<server>__authenticate` and `mcp__<server>__complete_authentication`, as deferred tools, announced as `tests/fixtures/protocols/mcp-http-auth-discovery-120x40.json` records, with descriptions and texts in Ryuzi's own wording (R20) | offer the two sign-in tools; withdraw R20; keep R20 open | offer the two sign-in tools | the orchestrator, under the owner's delegation, 2026-12-18, from the fixture of ticket 31 |
 | D51 | The shell honours the system prompt options and `--fallback-model` and ignores `--betas`, as the comparator's shell does; the identity block switches on an append option in print mode only (ADR 0081, amending ADR 0044); this replaces D18's `--betas` part (R18) | follow the shell's recording; keep D18 as written | follow the shell's recording | the orchestrator, under the owner's delegation, 2026-12-18, from the fixtures of ticket 47 |
+| D52 | The shell's Chat is built by an engine step before the launch dialogs, because the launch picker of a bare `--resume` needs a signed-in Chat before the journal it picks exists; the client applies approved keys, runs `login_all` and the picker on it, as today; the assembly then takes that Chat and makes the selection `launched` makes today, after the keys and the sign-in; the client binds the journal recorder after the Transfer dialog, as `open_launch` does today (R9, ticket 49) | an engine Chat step before the dialogs; the assembly applies keys and signs in; the shell keeps building its Chat | an engine Chat step before the dialogs | the orchestrator, under the owner's delegation, 2026-12-19, from the needs-decision report of the chain 35-37 implementer |
 
 ## Left to the builder
 
