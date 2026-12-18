@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::cli::{self, OutputFormat, PrintOptions, Reopen};
+use super::debug::{self, Level};
 use super::failure;
 use super::selection;
 use super::session::{self, Opened, Opener};
@@ -218,8 +219,29 @@ impl<P: FnOnce()> Configured<P> {
     /// `ended`, the ends of background commands that came while a request was out are taken up
     /// before each of its events and given to it. With `stop`, the Stop hooks run after a reply
     /// that leaves no tool call to run, and a block sends one more request with their reminder.
+    /// Each call is one Turn, whose start and end go to the debug log.
     #[allow(clippy::too_many_arguments)]
     fn send<E: Effects>(
+        &mut self,
+        outgoing: Outgoing,
+        spending: &mut Spending,
+        actions: &mut Actions<E>,
+        recorder: &mut Recorder,
+        event: &mut dyn FnMut(Event),
+        observe: &mut dyn FnMut(Step<'_>, hooks::Meta),
+        ended: Option<&mut dyn FnMut(&Notification)>,
+        stop: bool,
+    ) -> Result<Printed, TurnError> {
+        let turn = debug::turn_start();
+        let outcome = self.send_turn(
+            outgoing, spending, actions, recorder, event, observe, ended, stop,
+        );
+        debug::turn_end(turn);
+        outcome
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send_turn<E: Effects>(
         &mut self,
         mut outgoing: Outgoing,
         spending: &mut Spending,
@@ -382,6 +404,13 @@ impl<P: FnOnce()> Configured<P> {
                     // Native adapters announce an empty reply's follow-up before exposing
                     // the first request's usage. Stop there if we cannot price that request.
                     let mut unmetered = false;
+                    debug::log(
+                        Level::Debug,
+                        &format!(
+                            "[API REQUEST] dispatching to {} model={}",
+                            self.model.provider, self.model.id
+                        ),
+                    );
                     let reply = dispatch(
                         &mut outgoing,
                         wire,
@@ -798,6 +827,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         temporary::create_directory();
         return cli::refuse(message, 1);
     }
+    debug::proceed();
     let Some(prompt) = prompts.first() else {
         temporary::create_directory();
         return ExitCode::SUCCESS;
@@ -828,6 +858,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         return ExitCode::FAILURE;
     };
     run.chat.set_session_id(&session.id);
+    debug::session(&session.id);
     let reopened = &session.reopened;
     actions.enable_agents(&context, agents, run.max_turns);
     actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());

@@ -2,7 +2,7 @@
 id: engine-session-and-turn/16
 type: task
 title: "Move thinking memory and the request and wire messages out of anthropic.rs"
-status: ready-for-agent
+status: done
 blocked_by: [15]
 covers: [R4, SC1, SC4, R21]
 areas: [engine/anthropic]

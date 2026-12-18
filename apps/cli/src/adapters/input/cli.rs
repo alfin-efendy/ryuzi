@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use serde_json::{json, Map, Value};
 
-use super::{print, selection};
+use super::{debug, print, selection};
 use crate::adapters::output::{settings, temporary};
 use crate::application::chat::{Access, Source};
 use crate::application::session;
@@ -151,6 +151,8 @@ pub struct PrintOptions {
     pub name: Option<String>,
     /// The `--plugin-dir` folders, as given.
     pub plugin_dirs: Vec<String>,
+    /// `-d`/`--debug [filter]`, `--debug-file <path>` and `-d2e`/`--debug-to-stderr`.
+    pub debug: Box<debug::Options>,
 }
 
 /// What the system prompt options give (fixtures/context/system-prompt-options-print.json): the
@@ -337,6 +339,10 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--version", "--help"] | ["--help", "--version"]) => version(false),
         Some(["--version", operand]) if !operand.starts_with('-') => version(false),
         Some(["--help" | "-h"]) => Ok(Invocation::Help),
+        // The root fast paths answer before the debug log starts (fixtures/print/
+        // debug-to-stderr.json, the root queries).
+        Some(["--debug-to-stderr" | "-d2e", "--version"]) => version(false),
+        Some(["--debug-to-stderr" | "-d2e", "--help"]) => Ok(Invocation::Help),
         Some(["install", rest @ ..]) if !matches!(rest, ["--help" | "-h"]) => {
             Ok(Invocation::Install)
         }
@@ -661,9 +667,34 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut persist = true;
     let mut slash_commands = true;
     let mut plugin_dirs = vec![];
+    let mut debug = debug::Options::default();
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
+            // Only `--debug=<filter>` sets a filter; a word after `-d` or `--debug` is consumed
+            // and sets none (fixtures/print/debug-filter-and-file.json, filterRules.source).
+            "-d" | "--debug" => {
+                debug.on = true;
+                let _ = words.next_if(|value| !value.starts_with('-'));
+                continue;
+            }
+            _ if word.starts_with("--debug=") => {
+                debug.on = true;
+                debug.filter = Some(word["--debug=".len()..].to_owned());
+                continue;
+            }
+            "--debug-file" => match words.next() {
+                None => return Err(UsageError::MissingValue("--debug-file <path>")),
+                Some(path) if !path.is_empty() && !path.starts_with('-') => {
+                    debug.file = Some(path.to_owned());
+                    continue;
+                }
+                Some(_) => return Ok(Invocation::Unsupported),
+            },
+            "-d2e" | "--debug-to-stderr" => {
+                debug.to_stderr = true;
+                continue;
+            }
             "--strict-mcp-config" => {
                 limits.strict_mcp_config = true;
                 continue;
@@ -942,6 +973,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         persist,
         name,
         plugin_dirs,
+        debug: Box::new(debug),
     }))
 }
 

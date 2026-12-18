@@ -32,7 +32,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 | R20 | `apps/cli/src/adapters/input/cli.rs`: an unknown option of print mode is `Invocation::Unsupported` | mismatch 2 |
 | R24 | `chunk-apeq4vjx.js`: the `/model` descriptor | mismatch 1 |
 | R26 | `apps/cli/src/` and `crates/ryuzi-engine/src/`: no `ANTHROPIC_DEFAULT_*_MODEL` | matches |
-| R27 | `crates/ryuzi-engine/src/adapters/output/anthropic.rs`: reads `ANTHROPIC_SMALL_FAST_MODEL` | matches |
+| R27 | `crates/ryuzi-engine/src/adapters/output/anthropic/client.rs`: reads `ANTHROPIC_SMALL_FAST_MODEL` | matches |
 | R29 | `chunk-48dbct1s.js`: the ladder is off for either variable | matches |
 | R30 | `apps/cli/src/` and `crates/ryuzi-engine/src/`: no unknown-Model warning, no `DISABLE_1M` | matches |
 | R35 | `chunk-ht86dyvc.js`; `apps/cli/src/` and `crates/ryuzi-engine/src/`: no effort variable | mismatch 1 |
