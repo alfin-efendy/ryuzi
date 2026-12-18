@@ -375,7 +375,7 @@ impl Records {
     /// record: the task's change to killed, its notification as stopped with its description as
     /// the summary, and the background commands still running
     /// (fixtures/background/bk-stop-print.json, stdout records 9 to 11).
-    fn stopped(&self, stopped: &Background) {
+    pub(super) fn stopped(&self, stopped: &Background) {
         let summary = &stopped.shell.description;
         self.task_ended(stopped, ("killed", "stopped"), summary);
     }
@@ -398,6 +398,7 @@ impl Records {
         self.ended.borrow_mut().push(task.clone());
         let status = match notification.told {
             Told::Expired => ("killed", "stopped"),
+            _ if notification.code == bash::BACKGROUND_TIMEOUT => ("killed", "stopped"),
             _ => (
                 bash::status(notification.code),
                 bash::status(notification.code),

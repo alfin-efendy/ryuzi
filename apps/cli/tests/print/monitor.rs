@@ -878,3 +878,132 @@ fn print_refuses_a_monitor_by_a_deny_rule_beside_a_rule_that_asks_before_bash() 
         assert_eq!(denials[0]["tool_name"], "Monitor");
     }
 }
+
+/// The comparator waits for Bash and Monitor, but only Bash's own deadline sends
+/// a notification Turn. The print wait ceiling stops a Monitor without another request.
+#[test]
+fn print_background_bash_deadline() {
+    compare_wait(&["bash", "timeout", "bashWithCeiling"]);
+}
+
+#[test]
+fn print_background_monitor_ceiling() {
+    compare_wait(&["monitor", "ceiling"]);
+}
+
+fn compare_wait(cases: &[&str]) {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/bg-wait-ceiling-print.json"
+    ))
+    .unwrap();
+    for &case in cases {
+        let expected = &fixture[case];
+        for (format, flags) in [("stream", &STREAM[..]), ("json", &JSON[..])] {
+            if expected[format].is_null() {
+                continue;
+            }
+            let dirs = workspace(json!({"allow":["Bash(sleep:*)"]}));
+            let seconds = expected["seconds"].as_u64().unwrap();
+            let sleep = format!("sleep {seconds}");
+            let mut queue = match case {
+                "monitor" | "ceiling" => vec![
+                    call(1, "ToolSearch", json!({"query":"select:Monitor"})),
+                    call(
+                        2,
+                        "Monitor",
+                        json!({
+                            "command":sleep,
+                            "description":"watch",
+                            "timeout_ms":expected["timeoutMs"].as_u64().unwrap_or(10000)
+                        }),
+                    ),
+                ],
+                _ => {
+                    let mut input = json!({"command":sleep,"run_in_background":true});
+                    if case == "timeout" {
+                        input["timeout"] = expected["timeoutMs"].clone();
+                    }
+                    vec![call(1, "Bash", input)]
+                }
+            };
+            queue.extend([text(3, "Done."), text(4, "Extra.")]);
+            let mock = provider(&dirs, &[], &queue);
+            let mut command = dirs.command(&argv(flags));
+            command
+                .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+                .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+                .env("ANTHROPIC_BASE_URL", mock.base_url())
+                .envs(dirs.git_guard());
+            if !expected["ceilingMs"].is_null() {
+                command.env(
+                    "RYUZI_PRINT_BG_WAIT_CEILING_MS",
+                    expected["ceilingMs"].to_string(),
+                );
+            }
+            let _turn = RUNS.lock().unwrap_or_else(PoisonError::into_inner);
+            let start = Instant::now();
+            let output = feed(&mut command, "");
+            let run = Run {
+                took: start.elapsed(),
+                stdout: String::from_utf8(output.stdout).unwrap(),
+                bodies: bodies(mock),
+            };
+            assert_eq!(
+                output.status.code(),
+                Some(fixture["exit"].as_i64().unwrap() as i32)
+            );
+            assert_eq!(
+                String::from_utf8_lossy(&output.stderr),
+                expected["warning"].as_str().unwrap_or("")
+            );
+            let wait = if expected["status"] == "stopped" {
+                3
+            } else {
+                seconds
+            };
+            assert!(
+                (wait..wait + 7).contains(&run.took.as_secs()),
+                "{case} {:?}",
+                run.took
+            );
+            assert_eq!(
+                run.bodies.len(),
+                expected["requests"].as_u64().unwrap() as usize
+            );
+            if case != "ceiling" {
+                let last = last_text(run.bodies.last().unwrap());
+                assert!(last.contains("<task-notification>"));
+                if case == "timeout" {
+                    assert!(last.contains("<status>killed</status>"));
+                }
+            }
+            let records = run.records();
+            let results: Vec<_> = records
+                .iter()
+                .filter(|r| r["type"] == "result")
+                .map(|r| &r["result"])
+                .collect();
+            assert_eq!(json!(results), expected[format]);
+            let init = records.iter().filter(|r| r["subtype"] == "init").count();
+            assert_eq!(init, if format == "stream" { results.len() } else { 0 });
+            if format == "stream" {
+                let first = records.iter().position(|r| r["type"] == "result").unwrap();
+                let end = records
+                    .iter()
+                    .position(|r| r["subtype"] == "task_notification")
+                    .unwrap();
+                assert!(first < end);
+                let notice = system(&records, "task_notification");
+                assert_eq!(notice["status"], expected["status"]);
+                if case == "ceiling" || case == "timeout" {
+                    assert_eq!(notice["summary"], expected["summary"]);
+                    assert_eq!(
+                        system(&records, "task_updated")["patch"]["status"],
+                        "killed"
+                    );
+                }
+            }
+            assert_eq!(dirs.entries("temp"), ["ryuzi/"]);
+        }
+    }
+}
