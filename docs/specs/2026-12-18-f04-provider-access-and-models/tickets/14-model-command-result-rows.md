@@ -23,7 +23,7 @@ pr: ""
 
 ## Why
 
-Row R25 is partial: `tests/fixtures/selection/model-command-result-rows-120x40.json` is compared by no test. Ryuzi sends no check request at all, and it does not write the row that names `ANTHROPIC_MODEL` (`apps/cli/src/adapters/input/tui/conversation.rs`, `set`). Spec: f04-provider-access-and-models R25.
+Row R25 is partial: `tests/fixtures/selection/model-command-result-rows-120x40.json` is compared by no test. Ryuzi sends no check request at all, and it does not write the row that names `ANTHROPIC_MODEL` (`apps/cli/src/adapters/input/tui/conversation/login.rs`, `set`). Spec: f04-provider-access-and-models R25.
 
 ## Interfaces
 
@@ -46,7 +46,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: selection/model-command.
-Touches shared: `apps/cli/src/adapters/input/tui/tests.rs` (new case) and `apps/cli/src/adapters/input/tui/conversation.rs` (the result rows).
+Touches shared: `apps/cli/src/adapters/input/tui/tests.rs` (new case) and `apps/cli/src/adapters/input/tui/conversation/login.rs` (the result rows).
 Out of scope: the picker (delivered, R24); an ID that another Provider than the Active Model's serves, which keeps its present behaviour (no check request) until the question below is answered; the unsaved-settings rows (delivered); the no-access refusal, whose wording is Ryuzi's own (ADR 0036, delivered).
 
 ## Open questions
