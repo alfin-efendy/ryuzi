@@ -1,7 +1,7 @@
 ---
 title: "F08 Actions and tools: the built-in tools and their inputs, permission prompts and modes, diffs and checkpoints, and the sandbox"
 spec_id: f08-actions-and-tools
-status: approved
+status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"

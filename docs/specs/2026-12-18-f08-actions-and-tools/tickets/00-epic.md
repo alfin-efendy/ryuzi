@@ -2,7 +2,7 @@
 id: f08-actions-and-tools/00
 type: epic
 title: "Cut the open work of F08 Actions and tools into tickets"
-status: approved
+status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
 approved_digest: "sha256:12ace9fccbadd26511c6df11da914f097806d40f045996806e709c9c526f3cd1"
 spec: docs/specs/2026-12-18-f08-actions-and-tools/spec.md
