@@ -134,9 +134,14 @@ fn main() -> ExitCode {
                 antigravity.effort = effort.clone();
                 let providers: Vec<Arc<dyn Provider>> =
                     vec![anthropic, openai, Arc::new(antigravity)];
+                // The engine builds the shell's Chat before the launch dialogs, with no key applied
+                // and no sign-in run: the shell applies the keys the user approves and signs in.
                 let store = enrollment::Revoking::new(Protected::open());
-                let chat = Chat::new(providers, Box::new(store))
-                    .with_anthropic_fetch_model(Anthropic::fetch_model(|name| env::var(name).ok()));
+                let chat = assembly::chat(
+                    providers,
+                    Box::new(store),
+                    Anthropic::fetch_model(|name| env::var(name).ok()),
+                );
                 let models = tui::Models {
                     effort,
                     option: model,

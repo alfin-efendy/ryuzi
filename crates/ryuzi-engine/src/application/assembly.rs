@@ -6,7 +6,9 @@
 //! below, which the engine's adapters implement. Two Session steps follow the opening: binding the
 //! journal recorder, and replacing the Chat for a recorded route that is no longer available. The
 //! Policy and the Places come from one function, [`permissions`], which the shell's `/resume`
-//! picker reaches through a Session call, [`SessionActions::resume_picked`].
+//! picker reaches through a Session call, [`SessionActions::resume_picked`]. The shell's Chat
+//! comes from an engine step, [`chat`], before its launch dialogs, and the assembly selects its
+//! Model on it ([`Selecting`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -28,10 +30,12 @@ use crate::domain::session::Entrypoint;
 use crate::domain::workspace::{PrintValues, ProjectValues};
 
 mod permissions;
+mod selection;
 
 pub use permissions::{
     permissions, policy, resumed_mode, Grants, Opening, PermissionSettings, SessionActions,
 };
+pub use selection::{chat, select, Combos, Refusal, Selecting, Selection};
 
 /// Where a launch's folders are: the home directory, whether a path is a folder, and the folder
 /// a Session's long tool results go to.
@@ -150,8 +154,7 @@ impl ProviderAccess {
     /// The Chat over this access: each environment key used without asking, and every Provider
     /// signed in unless the route is a Combo.
     fn chat(self) -> Chat {
-        let mut chat = Chat::new(self.providers, self.store)
-            .with_anthropic_fetch_model(self.anthropic_fetch_model);
+        let mut chat = selection::chat(self.providers, self.store, self.anthropic_fetch_model);
         for (provider, variable, key) in self.environment {
             chat.use_environment(provider, variable, key);
         }
@@ -163,30 +166,18 @@ impl ProviderAccess {
 }
 
 /// What a client gives the assembly for Provider access: how it resolves the access the
-/// assembly builds the Session's Chat from, or [`NoAccess`].
+/// assembly builds the Session's Chat from, or the Chat the client signed in on, on which the
+/// assembly selects the launch's Model ([`Selecting`]).
 pub trait Access {
-    /// The Chat the Session holds.
-    type Chat;
-    fn chat(self) -> Result<Self::Chat, Failure>;
+    /// The Chat the Session holds, and the launch's Model selection when the assembly makes it.
+    fn chat(self) -> Result<(Chat, Option<Selection>), Failure>;
 }
 
-/// The client resolves access after blocking servers start, before the Chat is built.
+/// The client resolves access after blocking servers start, before the Chat is built, and
+/// selects the Model itself.
 impl<F: FnOnce() -> Result<ProviderAccess, Failure>> Access for F {
-    type Chat = Chat;
-
-    fn chat(self) -> Result<Chat, Failure> {
-        Ok(self()?.chat())
-    }
-}
-
-/// No Provider access: the client builds its Chat itself, and the Session holds none.
-pub struct NoAccess;
-
-impl Access for NoAccess {
-    type Chat = ();
-
-    fn chat(self) -> Result<(), Failure> {
-        Ok(())
+    fn chat(self) -> Result<(Chat, Option<Selection>), Failure> {
+        Ok((self()?.chat(), None))
     }
 }
 
@@ -274,15 +265,18 @@ pub struct Failure {
 
 /// An opened Session: its Actions behind one lock, with the Policy, the Places, the tool
 /// servers, the agents and the instruction context set on them, the context and the instruction
-/// files it holds, the hooks it runs, its Chat, and its journal behind a lock of its own once one
-/// is given or bound.
-pub struct Session<E: Effects, C = Chat> {
+/// files it holds, the hooks it runs, its Chat with the launch's Model selection when the
+/// assembly made it, and its journal behind a lock of its own once one is given or bound.
+pub struct Session<E: Effects> {
     pub actions: Arc<Mutex<Actions<E>>>,
     pub context: Context,
     /// The instruction files the context holds.
     pub instructions: Vec<Instruction>,
     pub hooks: Box<dyn PromptHooks + Send>,
-    pub chat: C,
+    pub chat: Chat,
+    /// What the assembly's selection made of the launch's Model options; `None` when the client
+    /// selects the Model itself, as print mode does.
+    pub selection: Option<Selection>,
     pub journal: Option<Arc<Mutex<Opened>>>,
     /// Whether the Turn driver counts the tokens of saved tool-server results.
     pub count_saved_results: bool,
@@ -329,8 +323,8 @@ impl<E: Effects> Session<E> {
     }
 }
 
-/// An opened Session, holding a Chat of type `C`, and the notices its opening produced.
-pub type Assembled<E, C = Chat> = (Session<E, C>, Vec<Notice>);
+/// An opened Session and the notices its opening produced.
+pub type Assembled<E> = (Session<E>, Vec<Notice>);
 
 /// Opens a Session for a client that declared `capabilities`, with `effects`, from `inputs`,
 /// and gives the notices it produced in the order a client shows them.
@@ -339,7 +333,7 @@ pub fn open<E: Effects, A: Access>(
     capabilities: ClientCapabilities,
     effects: E,
     ports: &mut Ports<'_>,
-) -> Result<Assembled<E, A::Chat>, Failure> {
+) -> Result<Assembled<E>, Failure> {
     let Inputs {
         entrypoint,
         workspace,
@@ -470,12 +464,14 @@ pub fn open<E: Effects, A: Access>(
     }
     let agents = agent::merged(user, ports.agents.project(&workspace));
     actions.enable_agents(&context, agents, agent_turns);
+    let (chat, selection) = provider_access.chat()?;
     let session = Session {
         actions: Arc::new(Mutex::new(actions)),
         context,
         instructions,
         hooks,
-        chat: provider_access.chat()?,
+        chat,
+        selection,
         journal: journal.map(|journal| Arc::new(Mutex::new(journal))),
         count_saved_results,
         record_prompt_mode,

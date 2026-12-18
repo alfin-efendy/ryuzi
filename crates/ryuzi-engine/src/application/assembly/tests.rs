@@ -2,7 +2,13 @@ use std::cell::RefCell;
 use std::io;
 
 use super::*;
+use crate::adapters::output::credentials::Memory;
+use crate::adapters::output::opencode::OpenCode;
+use crate::adapters::output::recording::Recording as Listing;
+use crate::application::chat::{Refused, StoreError};
+use crate::application::combo::{parse_combos, Combo};
 use crate::application::hooks::{self, Blocked, Input, Progress, Responses, Verdict};
+use crate::application::model::{ModelSources, Origin};
 use crate::application::retry::Interrupt;
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use crate::application::tools::{
@@ -10,6 +16,7 @@ use crate::application::tools::{
     ShellRun, Step,
 };
 use crate::domain::action::{Content, ToolUse};
+use crate::domain::model::{ModelRef, Unresolved};
 use crate::domain::permission::{Ask, Mode};
 use crate::domain::plugin::{Enabled, Scope};
 use crate::domain::turn::{Reply, Timeline, Usage};
@@ -760,9 +767,10 @@ fn replacing_the_chat_starts_no_tool_server_again() {
 }
 
 /// The shell's launch inputs in `WORKSPACE`, as the shell gives them: a trusted Workspace, the
-/// agents of installed plugins, no saved-output discard, its tool servers started later, no
-/// Provider access, the counting of saved tool-server results off and the prompt's mode record on.
-fn shell_inputs(plugins: &Inventory) -> Inputs<'_, NoAccess> {
+/// agents of installed plugins, no saved-output discard, its tool servers started later, a Chat
+/// with no Provider and no Model option, the counting of saved tool-server results off and the
+/// prompt's mode record on.
+fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
     Inputs {
         entrypoint: Entrypoint::Shell,
         workspace: PathBuf::from(WORKSPACE),
@@ -788,7 +796,11 @@ fn shell_inputs(plugins: &Inventory) -> Inputs<'_, NoAccess> {
             strict: false,
             disabled: Vec::new(),
         },
-        provider_access: NoAccess,
+        provider_access: selecting(
+            chat(Vec::new(), Box::new(Memory::default()), None),
+            None,
+            None,
+        ),
         journal: None,
         count_saved_results: false,
         record_prompt_mode: true,
@@ -963,4 +975,249 @@ fn a_session_reopened_from_the_picker_gets_the_shells_mode_bypass_and_places() {
             PathBuf::from(r"D:\p\approved")
         ]
     );
+}
+
+/// No Combo: every name is unknown, in the words the Combo reading uses.
+fn no_combo(name: &str) -> Result<(Combo, Vec<Credential>), String> {
+    Err(format!("Unknown Combo: {name}"))
+}
+
+/// The Combo `free`, two OpenCode Free targets with no account, with the keys the Combo reading
+/// gives them; any other name is unknown.
+fn free_combo(name: &str) -> Result<(Combo, Vec<Credential>), String> {
+    let settings = serde_json::json!({"combos":{"free":{"strategy":"priority","targets":[
+        {"provider":"opencode-free","model":"big"},
+        {"provider":"opencode-free","model":"small"}
+    ]}}});
+    match parse_combos(&settings).unwrap().remove(name) {
+        Some(combo) => Ok((combo, vec![Credential::api_key("public"); 2])),
+        None => no_combo(name),
+    }
+}
+
+/// The shell's Provider access: `chat`, with the `--model` value `option`, the reopened
+/// journal's recorded `route`, no Combo and OpenCode Free as the public Provider.
+fn selecting(chat: Chat, option: Option<&str>, route: Option<&str>) -> Selecting<'static> {
+    Selecting {
+        chat,
+        sources: ModelSources {
+            option: option.map(str::to_owned),
+            environment: None,
+            settings: [None, None, None],
+        },
+        route: route.map(str::to_owned),
+        combos: &no_combo,
+        public: Arc::new(OpenCode),
+    }
+}
+
+/// OpenAI listing `one` with `one` as its Default Model and Anthropic listing `two` with `two`,
+/// over a store that holds OpenAI's key of the saved account `work` and an Anthropic key, as the
+/// engine's Chat step builds them and the client signs in.
+fn signed_in() -> (Chat, Arc<Listing>, Arc<Listing>) {
+    let openai = Listing::new("openai", "OpenAI", &["one"], Some("one")).shared();
+    let anthropic = Listing::new("anthropic", "Anthropic", &["two"], Some("two")).shared();
+    let mut work = Credential::api_key("sk-proj-work-0123456789");
+    work.account_id = Some("work".into());
+    let store = Memory::default()
+        .with("openai", work)
+        .with("anthropic", Credential::api_key("sk-ant-0123456789"));
+    let providers: Vec<Arc<dyn Provider>> = vec![openai.clone(), anthropic.clone()];
+    let mut chat = chat(providers, Box::new(store), None);
+    assert_eq!(chat.login_all(), []);
+    (chat, openai, anthropic)
+}
+
+/// The shell's Session opened with `access`.
+fn shell_session(access: Selecting<'static>) -> Session<Bare> {
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let mut inputs = shell_inputs(&plugins);
+    inputs.provider_access = access;
+    let (session, _) = open(
+        inputs,
+        ClientCapabilities::all(),
+        Bare,
+        &mut files.ports(&mut Servers::default()),
+    )
+    .unwrap();
+    session
+}
+
+fn model(provider: &str, id: &str) -> ModelRef {
+    ModelRef {
+        provider: provider.into(),
+        id: id.into(),
+    }
+}
+
+/// The ID of each of the Chat's Providers.
+fn provider_ids(chat: &Chat) -> Vec<String> {
+    chat.providers().into_iter().map(|(id, _)| id).collect()
+}
+
+/// A launch that reopens a Session last sent to another Provider than the one it selects: the
+/// assembly selects the launch's Model on the Chat, and it restores no history, sends no request
+/// and records nothing. The client keeps the journal it opened, asks the Transfer dialog on that
+/// Chat, and only then restores the history and binds the recorder (D52).
+#[test]
+fn a_reopen_on_another_provider_selects_the_launch_model_and_restores_sends_and_records_nothing() {
+    let (chat, openai, anthropic) = signed_in();
+    let log = Arc::new(Mutex::new(Log::default()));
+    let mut journal = recorded(&log);
+    journal.reopened.route = Some("openai::one".into());
+    journal.reopened.history = vec![crate::domain::session::Message::User("earlier".into())];
+    let route = journal.reopened.route.as_deref();
+    let session = shell_session(selecting(chat, Some("anthropic::two"), route));
+    assert_eq!(session.chat.active(), Some(&model("anthropic", "two")));
+    assert!(session.chat.history().is_empty());
+    let selection = session.selection.as_ref().unwrap();
+    assert_eq!(selection.origin, Some(Origin::Option));
+    assert_eq!(selection.refusal, None);
+    assert!(openai.requests().is_empty() && anthropic.requests().is_empty());
+    assert!(session.journal.is_none());
+    let log = log.lock().unwrap();
+    assert!(log.records.is_empty(), "{:?}", log.records);
+    assert_eq!(log.recipient, None);
+}
+
+/// A credential store that records each Provider whose saved credential was read, and holds none.
+struct Loads(Arc<Mutex<Vec<String>>>);
+
+impl CredentialStore for Loads {
+    fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
+        self.0.lock().unwrap().push(provider.to_owned());
+        Ok(None)
+    }
+    fn save(&mut self, _: &str, _: &Credential) -> Result<(), StoreError> {
+        Ok(())
+    }
+    fn remove(&mut self, _: &str) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+}
+
+/// With `ANTHROPIC_API_KEY` set and no saved sign-in, the engine's Chat step holds no credential
+/// for Anthropic and signs in to nothing. Once the client applies the key it approved and signs
+/// in, a `--model` or a recorded route that needs Anthropic is selected by the assembly, as the
+/// shell selected it at 5568a3d1.
+#[test]
+fn the_chat_step_applies_no_key_and_the_assembly_selects_on_the_key_the_client_applied() {
+    const SECRET: &str = "sk-ant-api03-environment-0123456789";
+    for (option, route, origin) in [
+        (Some("anthropic::two"), None, Origin::Option),
+        (None, Some("anthropic::two"), Origin::Session),
+    ] {
+        let anthropic = Listing::new("anthropic", "Anthropic", &["two"], None).shared();
+        let loads = Arc::new(Mutex::new(Vec::new()));
+        let mut chat = chat(
+            vec![anthropic.clone()],
+            Box::new(Loads(loads.clone())),
+            None,
+        );
+        assert!(
+            loads.lock().unwrap().is_empty(),
+            "{:?}",
+            loads.lock().unwrap()
+        );
+        assert!(anthropic.logins().is_empty());
+        assert!(matches!(chat.credential("anthropic"), Ok(None)));
+        chat.use_environment(
+            "anthropic",
+            "ANTHROPIC_API_KEY",
+            Credential::api_key(SECRET),
+        );
+        assert!(matches!(
+            chat.credential("anthropic"),
+            Ok(Some((key, crate::application::chat::Source::Environment(variable))))
+                if key.secret() == SECRET && variable == "ANTHROPIC_API_KEY"
+        ));
+        assert_eq!(chat.login_all(), []);
+        let session = shell_session(selecting(chat, option, route));
+        assert_eq!(session.chat.active(), Some(&model("anthropic", "two")));
+        assert_eq!(session.selection.unwrap().origin, Some(origin));
+    }
+}
+
+/// A `--model` naming a Combo selects it, with the public Provider its targets name registered,
+/// and one naming a Model selects it on the account its Provider signed in with: the selections
+/// the shell made at 5568a3d1 (`launched`, probed with the same Chat; the probe read the Combo
+/// from a settings file through `combos::resolve`).
+#[test]
+fn a_launch_selects_the_combo_and_the_model_with_its_account_the_shell_selected() {
+    let (chat, _, _) = signed_in();
+    let session = shell_session(selecting(chat, Some("openai::one"), None));
+    assert_eq!(session.chat.active(), Some(&model("openai", "one")));
+    assert!(!session.chat.is_combo());
+    let account = session
+        .chat
+        .credential("openai")
+        .unwrap()
+        .unwrap()
+        .0
+        .account_id;
+    assert_eq!(account.as_deref(), Some("work"));
+    assert_eq!(provider_ids(&session.chat), ["openai", "anthropic"]);
+    assert_eq!(session.selection.unwrap().origin, Some(Origin::Option));
+
+    let (chat, _, _) = signed_in();
+    let mut access = selecting(chat, Some("combo::free"), None);
+    access.combos = &free_combo;
+    let session = shell_session(access);
+    assert_eq!(session.chat.active(), Some(&model("opencode-free", "big")));
+    assert!(session.chat.is_combo());
+    assert_eq!(session.chat.combo_name(), Some("free"));
+    assert_eq!(session.chat.initial_combo_provider(), Some("opencode-free"));
+    assert_eq!(
+        provider_ids(&session.chat),
+        ["openai", "anthropic", "opencode-free"]
+    );
+    let selection = session.selection.unwrap();
+    assert_eq!(selection.origin, Some(Origin::Option));
+    assert_eq!(selection.refusal, None);
+}
+
+/// A `--model` that names no Model the Providers serve, that is ambiguous, or that names an
+/// unknown Combo leaves the Session without a Model and gives the refusal as a value, which the
+/// shell shows as its launch error, as at 5568a3d1. No option selects nothing and refuses nothing.
+#[test]
+fn a_refused_launch_model_leaves_the_session_without_one_and_gives_the_refusal() {
+    let bare = || {
+        let openai = Listing::new("openai", "OpenAI", &["one", "org/model"], None).shared();
+        let anthropic =
+            Listing::new("anthropic", "Anthropic", &["two", "org/model"], None).shared();
+        let store = Memory::default()
+            .with("openai", Credential::api_key("sk-proj-0123456789"))
+            .with("anthropic", Credential::api_key("sk-ant-0123456789"));
+        let providers: Vec<Arc<dyn Provider>> = vec![openai, anthropic];
+        let mut chat = chat(providers, Box::new(store), None);
+        assert_eq!(chat.login_all(), []);
+        chat
+    };
+    let ambiguous = Unresolved::Ambiguous {
+        id: "org/model".into(),
+        providers: vec!["openai".into(), "anthropic".into()],
+    };
+    let unknown = Unresolved::NoProvider("nope".into());
+    for (option, refusal) in [
+        (
+            Some("nope::x"),
+            Some(Refusal::Model(Refused::Unresolved(unknown))),
+        ),
+        (
+            Some("org/model"),
+            Some(Refusal::Model(Refused::Unresolved(ambiguous))),
+        ),
+        (
+            Some("combo::nope"),
+            Some(Refusal::Combo("Unknown Combo: nope".into())),
+        ),
+        (None, None),
+    ] {
+        let session = shell_session(selecting(bare(), option, None));
+        assert_eq!(session.chat.active(), None, "{option:?}");
+        let selection = session.selection.unwrap();
+        assert_eq!(selection.origin, None, "{option:?}");
+        assert_eq!(selection.refusal, refusal, "{option:?}");
+    }
 }
