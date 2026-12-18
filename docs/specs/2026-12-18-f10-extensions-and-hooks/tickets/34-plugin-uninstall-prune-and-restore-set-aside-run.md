@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-`plugin uninstall`, `prune` and `restore-set-aside` remove a plugin, remove unused ones and restore what an update set aside. Demo path: install a plugin, run `plugin uninstall` and read the cache and settings.
+`plugin uninstall`, `prune` and `restore-set-aside` remove a plugin, remove unused ones and restore the options that were set aside. Demo path: install a plugin, run `plugin uninstall` and read the cache, the install records and the settings.
 
 ## Why
 
@@ -28,16 +28,17 @@ Ryuzi answers the three forms as unsupported, and the fixture records the panel'
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
-- Nothing that another ticket builds on.
+- `plugin install <plugin>` at the user and project scope, the plugin cache folders, `installed_plugins.json` and `enabledPlugins` (existing).
+Produces (exact, because 32 builds on it):
+- `plugin uninstall <plugin>` removes an installed plugin's cache copy, install record, enabled flag and saved options as the reference does
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for `plugin uninstall`, `prune` and `restore-set-aside` is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given an installed plugin, when `plugin uninstall` runs, then the files and records change as recorded. Verify: a test at AS1 compares the fixture.
-- [ ] AC3 Given unused plugins and a set-aside copy, then `prune` and `restore-set-aside` act as recorded. Verify: a test per form at AS1.
-- [ ] AC4 The ledger row of R59 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC1 The reference's behaviour for `plugin uninstall` (with `--scope`, `--keep-data`, `--prune`, `--yes` and `--json`), `plugin prune` (with `--scope`, `--dry-run` and `--yes`) and `plugin restore-set-aside` (with and without `--discard`) is recorded as a fixture beside the existing ones. The recording follows the probe harness: print mode, a fresh profile and workspace, every address on loopback, no file of the user's home read. The reference sets options aside when an organization's settings replace a marketplace of the same name, so the case that holds something set aside is recorded in the disposable container of product-parity D35 and ADR 0078, and the recording names the files that hold it. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC2 Given an installed plugin, when `plugin uninstall` runs at each scope, then the cache copy, the data folder (kept with `--keep-data`), the `.orphaned_at` mark, the install record, the `enabledPlugins` entry, the saved options in `pluginConfigs`, stdout, stderr and the exit status equal the recording after the identity substitutions of ADR 0003, ADR 0004 and ADR 0046. Given `--json` with `--prune`, then the run is refused with `--json cannot be used with --prune`. Verify: a test at AS1 compares the fixture.
+- [ ] AC3 Given plugins that the recording calls unused, then `plugin prune` lists them with `--dry-run`, removes them with `--yes`, and is refused without `--yes` when input or output is piped, as the recording shows. Verify: a test at AS1 per case.
+- [ ] AC4 Given nothing set aside, then `plugin restore-set-aside <plugin>` prints `No options or secrets are set aside for <plugin>.` Given options set aside, then it restores them and `--discard` deletes them, with the lines the recording shows. Verify: a test per case at AS1.
+- [ ] AC5 The ledger row of R59 in `ledger.md` has the state `delivered` with the new tests as proof and no gap, and `index.md` is regenerated with `make docs-index`. While the storage of the secrets of sensitive options is undecided, the row stays `partial` and names the secrets in its gap (product-parity D37). Verify: read the row, then `make docs-check` prints no failure for the family folder.
 
 ## Test seam
 
@@ -47,7 +48,11 @@ AS1 of the root spec: print runs with pipes and a fresh profile, observed throug
 
 Owns: plugins/remove.
 Touches shared: none.
-Out of scope: The panel's remove flow (40).
+Out of scope: The panel's remove flow (40). Removing the plugins of a removed marketplace (32 calls this ticket's uninstall). Reading `userConfig` (29), whose secrets of sensitive options wait for the owner's decision on where Ryuzi keeps them. `--cowork` (R71, deferred).
+
+## Hints (may be stale)
+
+- The reference's handlers are in `chunk-b5qwc574.js`: its text for nothing set aside is `No options or secrets are set aside for <plugin>.`
 
 ## Open questions
 
