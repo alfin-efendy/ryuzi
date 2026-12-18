@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F13 host handoff into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:7c15dc8eb2828569e79dd22ecfb76ea6f56778eb5faed2483a1f2c5e6a6c156d"
+approved_digest: "sha256:bcd8e91b31a6319c17db96ff1f374536e872f5a1f0fb546cdda0f7a21512ada4"
 spec: docs/specs/2026-12-18-f13-host-handoff/spec.md
-spec_digest: "sha256:8a00e5d4ddd5a7395c6dc2fb15ee741e2422ddf65ec2e77f021d3a14a6899d68"
+spec_digest: "sha256:39c097131f848d644e025824f82c497f9d4fb203a683e5dc2770269071120d83"
 method: flow
 tracker: local
 tracker_container: ""
@@ -43,14 +43,14 @@ The open work of the family, cut from its approved spec. Spec: f13-host-handoff 
 |---|---|---|---|---|---|---|
 | 1 | 01 Delivered before this plan | task | none | XS | low | review |
 | 1 | 02 A copy takes the reference's paths and names them in its notice | story | none | M | medium | review |
-| 1 | 05 Start registers the deep link handler with the operating system | story | none | M | medium | review |
 | 1 | 06 The handle-uri option opens a terminal in the link's folder | story | none | M | low | review |
 | 1 | 08 Hand a Session to an editor or desktop host, and the Linux and macOS terminals | story | none | M | low | review |
 | 2 | 03 The copy command copies the Nth latest reply | story | 02 | S | low | review |
+| 2 | 05 Start registers the deep link handler with the operating system | story | 06 | M | medium | review |
 | 2 | 07 A Session launched from a deep link takes the four launch options | story | 06 | S | low | review |
 | 3 | 04 The copy command offers a picker of code blocks and quotes | story | 03 | M | low | review |
 
-3 waves; at most 5 tickets to build at the same time.
+3 waves; at most 4 tickets to build at the same time.
 
 ## Coverage
 

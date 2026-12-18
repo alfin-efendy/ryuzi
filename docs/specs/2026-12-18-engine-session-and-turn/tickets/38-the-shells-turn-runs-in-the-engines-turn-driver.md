@@ -31,7 +31,8 @@ Consumes (exists at this ticket's base):
 - `Actions` without the interactive flag: the client capabilities and the Session's entrypoint are its only inputs for these decisions (from 37)
 - The shell's `Outgoing` for the Turn, pinned at submit on the client's thread with `Chat` (existing).
 Produces (exact, because 39, 40, 41 and 42 build on it):
-- An engine Turn in `crates/ryuzi-engine/src/application/` that runs one Turn and sends its events on one channel. It takes the Session's locked Actions, the Turn's `Outgoing`, the prompt, the Session's hooks and its journal recorder. It holds the Actions lock for the whole Turn, as the shell's Turn thread does today.
+- An engine Turn in `crates/ryuzi-engine/src/application/` that runs one Turn and sends its events on one channel. It takes the Session's locked Actions, or none, the Turn's `Outgoing`, the prompt, the Session's hooks, its journal recorder and the Turn's worker log. It holds the Actions lock for the whole Turn, as the shell's Turn thread does today. With no Actions it sends the request with no tools and records the reply, as the `None` arm of the shell's `start` does today, so the shell's tests that build a `Conversation` with no Actions keep their setup.
+- The Turn's worker log, as an engine type that the Turn and the client share: the usage of each completed reply, the deferred call, the directories granted during the Turn, the records the worker appended, and the reminders. It is what the shell's `TurnLog` and `ReplyUsage` hold today. The Turn writes it under the same fence as today (`closed`), and the client reads it in its poll and when it finishes an interruption.
 - The engine Turn routes conversation, sub-agent (`Isolated`) and WebFetch requests, as the shell routes them today. 40 adds the budget to that routing.
 - A Session call that runs the Session's SessionStart hooks for a source (startup, resume or clear), on the client's thread. It returns their notices and keeps their additional context for the next accepted prompt, as the shell's `Turn::session_start` does today. A hook that blocks comes back to the caller as the reason it gives.
 - The engine's event type, with the shell's part of the union in the spec's Design, "Events":
@@ -52,6 +53,7 @@ Produces (exact, because 39, 40, 41 and 42 build on it):
 - [ ] AC3 Given the production code of the shell under `apps/cli/src/adapters/input/tui`, when it is searched, then it holds no call of `run_with_hooks` and no `run_turn`. Verify: the search.
 - [ ] AC4 Given a SessionStart hook that prints a notice and gives additional context, when the client calls the Session call for a new Session and then submits two prompts, then the hook runs once, before the first Turn, with the inputs the shell gives it today (Session ID, transcript path, working folder, source). Its notice comes back from the call, and its context goes with the first accepted prompt only. Verify: a new unit test at the Session call and the engine's Turn, with a recording Provider.
 - [ ] AC5 Given a sub-agent call and a WebFetch call in one Turn, when the engine's Turn runs it, then the sub-agent's request goes out as an isolated request and the WebFetch prompt goes to the helper Model, as the shell sends them today. Verify: a new unit test at the engine's Turn with a recording Provider.
+- [ ] AC6 Given a Turn with no Actions, when the engine runs it, then the request carries no tools, the reply is recorded, and the end event carries the result. Verify: a new unit test at the engine's Turn with a recording Provider.
 
 ## Test seam
 
@@ -61,7 +63,7 @@ This ticket reroutes the shell's permission questions, user questions, plan appr
 
 ## Edge cases to pin
 
-- The Stop hooks of the launching Turn run after its queued sub-agents (ADR 0072).
+- The order of the Stop hooks and the queued sub-agents stays each client's own. In print mode the Stop hooks of the launching Turn run after its queued sub-agents (ADR 0072), and that moves with print mode in 42. In the shell `Actions` sets `background_agents`, so `run_with_hooks` runs no queued sub-agent (`crates/ryuzi-engine/src/application/tools.rs`, the `launches` test on `judged.background_agents`). The shell's Stop hooks run when `run_with_hooks` returns, and its queued sub-agents run after the Turn ends, through the end event (`End { launch }`). The engine Turn keeps that order and reads `background_agents` from the Actions. This ticket changes neither order.
 - The Turn destination stays pinned at submit, and every request the Turn sends follows the root spec's history dispatch rule.
 - An interrupt still goes through the shell's `stop_turn` until 39.
 

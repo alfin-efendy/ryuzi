@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F03 Command and mention discovery into tickets"
 status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:ba03d5df19d0c5f53fc805366cc58ecf21f6e75106dff21d13417572328e8f17"
+approved_digest: "sha256:f6453c48727e5e2a7bf78720ee5ef9864bf475b37dd8c448dcfdbddeda0bffda"
 spec: docs/specs/2026-12-18-f03-command-and-mention-discovery/spec.md
 spec_digest: "sha256:c06a191b416510f2315d7305cdc3f5359c85f4bb10d9eaf578005b966a002a61"
 method: flow
@@ -53,7 +53,7 @@ The open work of the family, cut from its approved spec. Spec: f03-command-and-m
 | 1 | 11 The @ list's keys, word rule and inserted forms match their recordings | story | none | M | low | review |
 | 1 | 12 An approved tool server's prompts are listed and completed as commands | story | none | M | low | review |
 | 2 | 13 The fileSuggestion setting replaces the built-in file index | story | 10 | M | low | review |
-| 2 | 14 An approved tool server's resources are listed and inserted in the @ list | story | 11 | M | low | review |
+| 2 | 14 An approved tool server's resources are listed and inserted in the @ list | story | 11, 12 | M | low | review |
 
 2 waves; at most 12 tickets to build at the same time.
 

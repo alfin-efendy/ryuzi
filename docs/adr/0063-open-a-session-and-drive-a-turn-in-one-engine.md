@@ -14,7 +14,7 @@
 
 The folders `apps/cli` and `crates/ryuzi-engine` are the owner's ruling of that day. The rest was decided under the owner's delegation and follows the owner's ruling that Ryuzi stays a one-to-one rewrite.
 
-Print mode assembles a Session in `apps/cli/src/main.rs` and `apps/cli/src/adapters/input/print.rs` and drives each Turn in `print.rs`. The shell has its own paths in `apps/cli/src/adapters/input/tui.rs` and `apps/cli/src/adapters/input/tui/conversation.rs`. They share the tool loop in `crates/ryuzi-engine/src/application/tools.rs`, but each change common to both drivers has to be written and reviewed twice.
+Print mode assembles a Session in `apps/cli/src/main.rs` and `apps/cli/src/adapters/input/print.rs` and drives each Turn in `print.rs`. The shell has its own paths in `apps/cli/src/adapters/input/tui.rs`, `apps/cli/src/adapters/input/tui/building.rs` (its Session building) and `apps/cli/src/adapters/input/tui/conversation.rs`. They share the tool loop in `crates/ryuzi-engine/src/application/tools/turn_loop.rs`, but each change common to both drivers has to be written and reviewed twice.
 
 The two paths have already drifted. Print mode supplies a PreToolUse hook to `run_with_hooks`. The shell calls `run_turn`, which supplies no tool hooks. Print mode enables agents and sends an isolated request on their behalf. The shell's `start` marks the same request unreachable.
 

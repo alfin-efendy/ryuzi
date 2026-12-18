@@ -2,6 +2,7 @@
 //! backend at 120x40, with two recording Providers and an in-memory credential store (seams S2
 //! and S3).
 
+use std::path::MAIN_SEPARATOR;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -10,18 +11,30 @@ use std::time::{Duration, Instant};
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
+use super::building::{
+    confirm_bypass, launched, requested_folders, resumed_mode, rule_saver, shell_actions,
+    shell_policy, unsaved, SettingsFiles, WorkspaceFiles,
+};
+use super::composer::Paths;
+use super::conversation::{Pin, Save, SaveRule};
+use super::tool_hooks::ToolHooks;
 use super::*;
 use crate::adapters::output::credentials::tests::Scrambling;
 use crate::adapters::output::credentials::{self, Memory, Protected};
 use crate::adapters::output::journal::{Entrypoint, Writer};
 use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::recording::Recording;
+use crate::adapters::output::{agents, mcp, plugins, tools};
 use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Request};
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
 use crate::application::tools::ToolStep;
+use crate::application::tools::{Actions, Effects};
 use crate::domain::action::{Content, ToolResult, ToolUse};
+use crate::domain::journal::SavedMode;
 use crate::domain::journal::{self, PlanFileId, Record, Reopened, NO_RESPONSE};
+use crate::domain::mention;
+use crate::domain::permission::{Places, Policy, Rule, Source};
 use crate::domain::session::{Login, Message};
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
@@ -4464,15 +4477,27 @@ impl Effects for MemoryEffects {
     fn find_files(
         &mut self,
         _query: &crate::application::tools::search::FileQuery,
-    ) -> Result<Vec<crate::application::tools::search::Found>, String> {
-        Ok(Vec::new())
+    ) -> Result<
+        crate::application::tools::search::SearchResult<crate::application::tools::search::Found>,
+        String,
+    > {
+        Ok(crate::application::tools::search::SearchResult::complete(
+            Vec::new(),
+        ))
     }
 
     fn search(
         &mut self,
         _query: &crate::application::tools::search::LineQuery,
-    ) -> Result<Vec<crate::application::tools::search::FileHits>, String> {
-        Ok(Vec::new())
+    ) -> Result<
+        crate::application::tools::search::SearchResult<
+            crate::application::tools::search::FileHits,
+        >,
+        String,
+    > {
+        Ok(crate::application::tools::search::SearchResult::complete(
+            Vec::new(),
+        ))
     }
 }
 

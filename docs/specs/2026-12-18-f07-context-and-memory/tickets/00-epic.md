@@ -3,10 +3,10 @@ id: f07-context-and-memory/00
 type: epic
 title: "Cut the open work of F07 context and memory into tickets"
 status: in-progress
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:0e18dbc34c7ce937e95c87f13d70fb8c69a550750a2a63f84b39be40d8ab440a"
+approved: "2026-12-18 by alfin-efendy (delegated path-only approval)"
+approved_digest: "sha256:eb892eb84145640c09521cbcaf750e70487cd50f072540aaa05a9d12534de53e"
 spec: docs/specs/2026-12-18-f07-context-and-memory/spec.md
-spec_digest: "sha256:ed0a8cef14cf7a37c0239799fe5bb2002eecd38b922b81c6a028ab4b3d94ce9a"
+spec_digest: "sha256:fb91e8d9433cf0ef338d0e4310618b73d6bc243b3a0858558be62e59ab7b59b7"
 method: flow
 tracker: local
 tracker_container: ""
@@ -50,7 +50,6 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 1 | 06 The managed claudeMd setting adds organization instructions | story | none | M | low | review |
 | 1 | 07 Instruction files over the size limits raise a warning | story | none | S | low | review |
 | 1 | 08 System prompt file inputs match their recording | story | none | S | low | review |
-| 1 | 09 --exclude-dynamic-system-prompt-sections moves the per-machine sections | story | none | S | low | review |
 | 1 | 13 A Session reopened in another directory gets an environment update | story | none | S | low | review |
 | 1 | 15 File mentions follow the recorded limits, ranges and replay | story | none | M | low | review |
 | 1 | 16 The file-mention and attachment switches turn the attachments off | story | none | S | low | review |
@@ -62,20 +61,21 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 1 | 24 The conversation compacts itself when the context fills | story | none | M | medium | review |
 | 1 | 28 /init writes an instruction file after analysing the codebase | story | none | M | low | review |
 | 1 | 32 Hold the deferred rows of context and memory | story | none | M | low | review |
-| 2 | 10 --system-prompt-snapshot reuses one system prompt for a conversation | story | 09 | M | medium | review |
+| 2 | 09 --exclude-dynamic-system-prompt-sections moves the per-machine sections | story | 08 | S | low | review |
 | 2 | 14 A folder granted at a permission prompt reaches the next request | story | 13 | S | low | review |
 | 2 | 19 The prompt caching switches remove every cache marker | story | 18 | S | low | review |
 | 2 | 25 /autocompact and --autocompact set how full the context gets | story | 24 | S | low | review |
-| 2 | 26 An idle or expired Session compacts before its next message | story | 24 | S | low | review |
 | 2 | 27 precomputeCompactionEnabled prepares the summary in the background | story | 24 | S | low | review |
 | 2 | 29 Enter on a Memory panel row opens the file in the editor | story | 22 | M | low | review |
-| 3 | 11 --append-subagent-system-prompt appends text to every sub-agent's prompt | story | 10 | S | low | review |
+| 3 | 10 --system-prompt-snapshot reuses one system prompt for a conversation | story | 09 | M | medium | review |
 | 3 | 20 The prompt cache lifetime follows its settings, variables and account | story | 19 | S | low | review |
 | 3 | 30 Auto memory reads and saves the project memory folder | story | 29 | M | medium | review |
-| 4 | 12 includeGitInstructions switches the built-in git instructions | story | 11 | S | low | review |
+| 4 | 11 --append-subagent-system-prompt appends text to every sub-agent's prompt | story | 10 | S | low | review |
+| 4 | 26 An idle or expired Session compacts before its next message | story | 20, 24 | M | low | review |
 | 4 | 31 autoDreamEnabled consolidates saved memories in the background | story | 30 | M | medium | review |
+| 5 | 12 includeGitInstructions switches the built-in git instructions | story | 11 | S | low | review |
 
-4 waves; at most 20 tickets to build at the same time.
+5 waves; at most 19 tickets to build at the same time.
 
 ## Coverage
 

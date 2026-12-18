@@ -4,7 +4,7 @@ type: epic
 title: "F12 background and delegated work"
 status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:778210f02adcf502a6ea81b0f2fe25371e2f4c2655935475c15060bf1a25f831"
+approved_digest: "sha256:9dbd41d44567f18c214527aab0692ed8c0dea1de4736d61bec0db3be8c98ff5f"
 spec: docs/specs/2026-12-18-f12-background-and-delegated-work/spec.md
 spec_digest: "sha256:e0bf988aa97435cb9aa0926fa98f0d97061e53b86242d7fcbfd9bdfcf380bc40"
 method: flow
@@ -44,25 +44,15 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 1 | 12 The Monitor tool delivers output lines as notifications | story | none | M | low | review |
 | 1 | 13 Print mode waits within its ceiling and the background switches apply | story | none | M | low | review |
 | 1 | 14 Yield and Poll wait for and return background events | story | none | M | low | review |
-| 1 | 15 A tool server's long call runs as an MCP task | story | none | M | low | review |
 | 1 | 16 A --bg launch starts the background service | story | none | M | medium | review |
-| 1 | 22 -w creates a worktree and the worktree settings apply | story | none | M | medium | review |
 | 1 | 30 The Workflow tool runs scripts and named workflows | story | none | M | medium | review |
 | 1 | 33 The Cron tools schedule prompts | story | none | M | low | review |
-| 1 | 35 --proactivity sets how much the Session acts alone | story | none | M | low | review |
 | 1 | 36 Delivered before this plan | task | none | XS | low | review |
 | 1 | 37 Deferred to the server and web-app phase | story | none | M | low | review |
 | 2 | 02 A background sub-agent launches, notifies and respects the limits | story | 01 | M | medium | review |
 | 2 | 03 The built-in agent types and the fork type are offered | story | 01 | M | low | review |
-| 2 | 04 A sub-agent's Model, effort and history follow the recorded order | story | 01 | M | low | review |
+| 2 | 15 A tool server's long call runs as an MCP task | story | 13 | M | low | review |
 | 2 | 17 agents --json, logs and stop work on background Sessions | story | 16 | M | low | review |
-| 2 | 18 attach and --bg --resume reach a held conversation | story | 16 | M | medium | review |
-| 2 | 20 /background, /stop and /daemon in the shell | story | 16 | M | low | review |
-| 2 | 21 The disable switch and the launch requests of a background Session | story | 16 | M | low | review |
-| 2 | 23 rm removes a background Session and bgIsolation chooses its folder | story | 16, 22 | M | high | review |
-| 2 | 24 --tmux and the tmux hints | story | 16, 22 | M | low | review |
-| 2 | 25 EnterWorktree and ExitWorktree | story | 22 | M | low | review |
-| 2 | 26 A sub-agent runs in a temporary worktree | story | 01, 22 | M | low | review |
 | 2 | 31 The workflow switches, the size guideline and the ultracode keyword | story | 30 | M | low | review |
 | 2 | 32 /workflows browses the running and completed workflows | story | 30 | M | low | review |
 | 2 | 34 ScheduleWakeup paces the dynamic /loop | story | 33 | M | low | review |
@@ -70,15 +60,25 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 3 | 06 A background sub-agent hands back its report and reports progress | story | 02 | M | low | review |
 | 3 | 07 The shell offers the Agent tool and shows background agents | story | 02 | M | low | review |
 | 3 | 09 ListAgents and SendMessage reach a named agent | story | 02 | M | low | review |
-| 3 | 19 The agent view and respawn manage background Sessions | story | 17 | M | low | review |
+| 3 | 18 attach and --bg --resume reach a held conversation | story | 16, 17 | M | medium | review |
+| 3 | 35 --proactivity sets how much the Session acts alone | story | 33, 34 | M | low | review |
+| 4 | 04 A sub-agent's Model, effort and history follow the recorded order | story | 01, 05 | M | low | review |
 | 4 | 08 Agent views, expansion and sub-agent permission prompts in the shell | story | 07 | M | medium | review |
 | 4 | 10 Sessions on one machine exchange messages | story | 09 | M | medium | review |
 | 4 | 11 /subtask, /agents and /tasks in the shell | story | 03, 07 | M | low | review |
+| 4 | 19 The agent view and respawn manage background Sessions | story | 17, 05 | M | low | review |
+| 4 | 20 /background, /stop and /daemon in the shell | story | 16, 18 | M | low | review |
+| 4 | 22 -w creates a worktree and the worktree settings apply | story | 16, 17, 18 | M | medium | review |
 | 4 | 27 Agent teams and teammate processes | story | 09 | M | medium | review |
-| 4 | 28 Observer agents watch the Session | story | 09 | M | low | review |
-| 4 | 29 Coordinator mode hands work to workers | story | 09 | M | low | review |
+| 4 | 28 Observer agents watch the Session | story | 05, 09 | M | low | review |
+| 5 | 21 The disable switch and the launch requests of a background Session | story | 16, 19, 20 | M | low | review |
+| 5 | 24 --tmux and the tmux hints | story | 16, 22 | M | low | review |
+| 5 | 25 EnterWorktree and ExitWorktree | story | 22 | M | low | review |
+| 5 | 29 Coordinator mode hands work to workers | story | 04, 09 | M | low | review |
+| 6 | 23 rm removes a background Session and bgIsolation chooses its folder | story | 16, 22, 25 | M | high | review |
+| 6 | 26 A sub-agent runs in a temporary worktree | story | 01, 22, 25 | M | low | review |
 
-4 waves; at most 14 tickets to build at the same time.
+6 waves; at most 9 tickets to build at the same time.
 
 ## Coverage
 

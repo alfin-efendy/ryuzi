@@ -4,8 +4,8 @@ spec_id: product-parity
 status: approved
 size: standard
 created: 2026-12-17
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:ab487df0910dbc943ee08dcc89484b91b506832776eb9607c6d8e4d05bcffc0d"
+approved: "2026-12-18 by alfin-efendy (delegated to Codex)"
+approved_digest: "sha256:e6a71f11d2b9b47365752c04508207510434d48130bcf2bbe884c78ea15da85b"
 language: id
 published: []
 tickets: ""
@@ -548,7 +548,7 @@ Old ids and old paths that no row allows are replaced by the new requirement or 
 | Path | Text | Reason |
 |---|---|---|
 | `docs/specs/2026-12-17-docs-restructure-parity-audit/` | — | The spec of the documentation rewrite describes the old layout and the old ids on purpose. |
-| `crates/ryuzi-engine/src/adapters/output/anthropic.rs` | `X-C09-` | String literals: probe header names in the unit tests of custom headers. |
+| `crates/ryuzi-engine/src/adapters/output/anthropic/client.rs` | `X-C09-` | String literals: probe header names in the unit tests of custom headers. |
 | `crates/ryuzi-engine/src/domain/plugin.rs` | `C10-Plugin@Inline` | String literal: a plugin key in a unit test. |
 | `apps/cli/src/adapters/input/tui/tests/panel.rs` | `P24's read-free rule` | String literal: the reason of an `#[ignore]` attribute. |
 | `apps/cli/tests/print.rs` | `X-C09-` | String literal: a probe header name. |

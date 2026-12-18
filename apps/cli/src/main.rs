@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::{env, process::ExitCode};
 
 use adapters::input::cli::{self, Invocation, Reopen};
+use adapters::input::debug::{self, Level};
 use adapters::input::session::{self, Opener};
 use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::Anthropic;
@@ -157,6 +158,8 @@ fn main() -> ExitCode {
             None => cli::unsupported(),
         },
         Ok(Invocation::Print(mut options)) => {
+            let _debug = debug::start(&options.debug, |name| env::var(name).ok());
+            debug::log(Level::Debug, "[STARTUP] Print mode started");
             let servers = match mcp::config(options.limits.mcp_config.as_deref()) {
                 Ok(servers) => servers,
                 Err(message) => return cli::refuse(&format!("Error: --mcp-config: {message}"), 1),
@@ -321,6 +324,7 @@ fn main() -> ExitCode {
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));
             }
+            debug::log(Level::Debug, "[STARTUP] Settings, plugins and context loaded");
             let file_agents =
                 domain::agent::merged(agents::user(), agents::project(&workspace));
             let mut launch = match print::Launch::new(options, file_agents, &workspace) {
@@ -478,9 +482,11 @@ fn main() -> ExitCode {
             };
             let seen = files::Seen::default();
             let attach = |prompt: &str| seen.attachments(prompt, &workspace);
-            print::run(
+            let code = print::run(
                 launch, &notices, configured, actions, context, &plugins, &attach,
-            )
+            );
+            debug::log(Level::Debug, "Print mode finished");
+            code
         }
         Ok(Invocation::MarketplaceAdd { source }) => {
             let workspace = env::current_dir().unwrap_or_default();
