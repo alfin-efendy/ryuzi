@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F11 Peer and control protocols into tickets"
 status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:171c424127ffdaab65359d151f9ca42dd7b176137bb652d1289e6a9a6d69043a"
+approved_digest: "sha256:61286add6601682a63737ad6061f50176ea67f2a0b3506393bb41c1ca46903d0"
 spec: docs/specs/2026-12-18-f11-peer-and-control-protocols/spec.md
 spec_digest: "sha256:57a95f6cb5ee8d5c491a7059b7806ec2f3211beb3314f8cf9d6b8cd9651a05ae"
 method: flow
@@ -81,11 +81,13 @@ The open work of the family, cut from its approved spec. Spec: f11-peer-and-cont
 | 2 | 41 The client drives the Session over the control protocol | story | 02 | M | medium | review |
 | 2 | 42 The client controls tasks over the control protocol | story | 02 | S | medium | review |
 | 2 | 43 claude_authenticate signs the run in to a Claude account | story | 02 | M | high | review |
+| 2 | 46 mcp serve runs the listed tools beyond Read as recorded | story | 30 | M | high | review |
 | 3 | 11 MCP HTTP and SSE connections follow the proxy variables | story | 08 | M | medium | review |
 | 3 | 22 mcp login and mcp logout sign a server in and out | story | 21 | S | medium | review |
 | 3 | 23 mcp xaa manages an identity provider connection | story | 21 | M | medium | review |
 | 3 | 35 hook_callback calls the hooks the client registered | story | 32 | S | medium | review |
 | 3 | 38 Servers the client hosts exchange mcp_message | story | 32 | M | medium | review |
+| 3 | 47 mcp serve runs the ten tools other families build as recorded | story | 46 | M | high | review |
 
 3 waves; at most 23 tickets to build at the same time.
 
@@ -127,7 +129,7 @@ The open work of the family, cut from its approved spec. Spec: f11-peer-and-cont
 | R32 | 45 |
 | R34 | 45 |
 | R35 | 45 |
-| R36 | 30 |
+| R36 | 30, 46, 47 |
 | R37 | 31 |
 | R38 | 45 |
 | R40 | 02 |
@@ -156,10 +158,12 @@ The open work of the family, cut from its approved spec. Spec: f11-peer-and-cont
 
 - The control protocol tickets (32 to 34, 36, 37 and 39 to 43) and 13 wait for 02, which builds the envelope every request and reply uses: its correlation by `request_id` is the one thing they share. 35 and 38 wait for 32 as well, because `hook_callback` and the `sdk` servers are registered at `initialize`.
 - 20 and 21 cut the one sign-in row R22 in two, because one ticket for registration, callback, exchange, refresh and the store would be larger than M. The sign-in is risk high: it writes a token to the protected store (ADR 0050). 22 and 23 wait for 21.
+- 46 was added after 30 was done: 30's criteria compare one recorded Read call, and `mcp serve` lists 23 more tools that it does not run. 46 records the comparator running each of them and makes Ryuzi run the 13 that Ryuzi already builds. The other ten wait for the tickets that build them in F08 and F12, so R36 stays `partial` after 46 until those land. 46 is risk high because a client's call runs commands and writes files through the server. Agent's call: 46 waits for 30 because both own `mcp/serve-stdio`, and it has no edge to 31.
+- 47 holds the rest of R36: `mcp serve` runs the ten tools that 46 leaves, each once its own family builds it (f08-actions-and-tools/21, and f12-background-and-delegated-work/09, 25, 30, 33 and 34). `blocked_by` names only tickets of this set, so 47 waits for 46 by an edge and stays draft until those six tickets are done. Agent's call: 47 is risk high, as 46 is, because Workflow runs scripts and EnterWorktree changes the repository through the server.
 - 31 waits for 30: HTTP serving reuses the server of the stdio ticket. 07 to 10 wait for 03, which reads the entry fields they use, and 11 waits for 08, because the proxy rules apply to the SSE client.
 - The tickets whose first criterion records the reference ("is recorded as a fixture") need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead; 20 to 23 and 43 use a fresh profile, a script in place of a browser and a disposable account in place of a real one. Recordings that need a network address use loopback addresses only.
 - 34 and 43 are risk high because a reply there decides a permission or signs a run in. The other tickets of risk medium (02, 03, 07 to 13, 15, 19, 22, 23, 29 to 33, 35, 37 to 39, 41 and 42) change the one reader of the stream or the one MCP client that other tickets also touch.
-- The set has 44 tickets that are not done, of which 45 stays draft. Most have no edge, so waves 1 and 2 are wide: the owner caps how many run at once by how many changes they can review. Agent's call: start with the tickets that need no recording of the reference (03, 04, 06, 16, 24, 26, 27), then 02 and the control tickets in number order.
+- The set has 42 tickets that are not done, of which 45 and 47 stay draft. Most have no edge, so waves 1 and 2 are wide: the owner caps how many run at once by how many changes they can review. Agent's call: start with the tickets that need no recording of the reference (03, 04, 06, 16, 24, 26, 27), then 02 and the control tickets in number order.
 - 45 stays draft: R30 is deferred to the further platforms phase, and R32, R34, R35, R38, R53 and R55 to R58 to the server and web-app phase, and the specs of those phases do not exist yet.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. The control subtypes are cut by the rows of the spec (R40 to R52), as its decision D2 groups them. The tickets that are not chained have no edge, because a merge conflict is a few lines; the owner may chain them instead.
 
