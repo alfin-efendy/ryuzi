@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:0387671ef29037645c5178a49cdf76f3e0b6b2f6098578a71e66335364f6fae9"
+approved_digest: "sha256:112a630483f6eb1544243007ddec1a28f9b445720055a6c943d8a28b1076aee0"
 language: id
 published: []
 tickets: ""
@@ -65,8 +65,8 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R23** | `/permissions` (alias `/allowed-tools`) opens on Allow beside Ask, Deny, Workspace and Recently blocked, lists the rules of every source sorted by their text, and offers search and tab navigation. | chunk-apeq4vjx.js: "e:"local-jsx",name:"permissions",aliases:["allowed-tools"],description:"Manage allow and" | in |
 | **R24** | Adding a rule in the panel asks where to save it (local, project or user file, also by digit), writes only that file once and confirms it; deleting a rule names its source, and deleting a command-line or session rule writes no file. | chunk-tghfrfc6.js: ""Where should this rule be saved?":"Where should these"; research/register.md, the `/permissions` rows of waves 8 and 9 | in |
 | **R25** | An allow rule added under a matching deny or ask rule is saved with the recorded blocked or shadowed warning, and a save that fails warns on leaving the panel while the rule applies for the Session. | chunk-jr8btpsj.js: "Couldn't save this change to ${A.join(" and ")}, so it may stop" | in |
-| **R26** | The Recently blocked tab lists the actions that auto mode's check refused; it waits for auto mode (product-parity/D21). | chunk-tghfrfc6.js: "children:"No recent blocks. Commands auto mode blocks will appear here."" | deferred: after the daily core |
-| **R27** | File-based managed settings (`managed-settings.json`, the `managed-settings.d` drop-in folder and the HKLM and HKCU policy keys, or the folder `CLAUDE_CODE_MANAGED_SETTINGS_PATH` names) form the highest-priority source. | chunk-2bzq81y4.js: "plist:"the managed preferences plist",hklm:"the HKLM policy"; chunk-008htpm2.js: "let r=d(n,"managed-settings.d"),a=await w(r,{withFileTypes:!0}).catch(e);if(typeof" | in |
+| **R26** | The Recently blocked tab lists the actions that auto mode's check refused; it waits for auto mode, the first item of the server and web-app phase (product-parity/D21). | chunk-tghfrfc6.js: "children:"No recent blocks. Commands auto mode blocks will appear here."" | deferred: server and web-app phase |
+| **R27** | File-based managed settings (`managed-settings.json` and the `managed-settings.d` drop-in folder in the platform's system folder, and the HKLM and HKCU policy keys) form the highest-priority source. The system folder is the only source of the file tier: the pinned build ignores `CLAUDE_CODE_MANAGED_SETTINGS_PATH` (product-parity/D35). | chunk-2bzq81y4.js: "plist:"the managed preferences plist",hklm:"the HKLM policy"; chunk-008htpm2.js: "let r=d(n,"managed-settings.d"),a=await w(r,{withFileTypes:!0}).catch(e);if(typeof" | in |
 | **R28** | `managedSourcesBehavior` and `parentSettingsBehavior` decide how managed sources and the parent tier of `--managed-settings` and `--managed-settings-in-initialize` compose, and `CLAUDE_CODE_DISABLE_ADMIN_ENV_UNION` stops the union of the admin tier's `env`. | chunk-w5hzhzjk.js: ",managedSourcesBehavior:()=>B(["first-wins","merge"]).optional().describe('Controls how"; chunk-ht86dyvc.js: "new wi("--managed-settings <json>","Policy-tier settings JSON from a spawning" | in |
 | **R29** | `policyHelper` and `policyHelpers` run an executable that computes managed settings at start-up, honoured only from an administrator's source. | chunk-w5hzhzjk.js: ",policyHelpers:()=>a(Rp().optional()).describe(" | in |
 | **R30** | `allowManagedPermissionRulesOnly`, `allowManagedHooksOnly`, `allowManagedMcpServersOnly` and `strictPluginOnlyCustomization` in managed settings lock their surface to managed sources. | chunk-w5hzhzjk.js: ",allowManagedPermissionRulesOnly:()=>M().optional().describe("When true (and set in" | in |
@@ -124,7 +124,7 @@ The survey of 2026-12-17 traced 43 capabilities over F07 and F09 (notes in the r
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Ryuzi's profile is `~/.ryuzi/` with `~/.ryuzi.json` (ADR 0004), and its project settings are `.ryuzi/settings.json` and `.ryuzi/settings.local.json` (ADR 0005); its git excludes rule is `**/.ryuzi/settings.local.json`.
-- Ryuzi never requests remote managed settings or policy limits (ADR 0016). File-based managed settings stay in this family at Ryuzi's own locations, and stay unmeasured until the end-of-parity pass (product-parity/D35).
+- Ryuzi never requests remote managed settings or policy limits (ADR 0016). File-based managed settings stay in this family at Ryuzi's own locations. They are measured now in a disposable Docker container that runs the reference's Linux build of version 2.1.337, with `/etc/claude-code` written inside the container (product-parity/D35). Nothing is written to a folder or a registry key of the development machine. The Windows folder path and the HKLM and HKCU policy keys stay on static reading until a disposable Windows machine exists.
 
 ## Approaches considered
 
@@ -154,7 +154,7 @@ The survey of 2026-12-17 traced 43 capabilities over F07 and F09 (notes in the r
 
 - An option Ryuzi parses but does not implement (`--setting-sources`, `--safe-mode`, `--restricted`) is refused with `ryuzi: unsupported invocation` and exit 1 until its row is delivered. The reference accepts it; the ledger row states the gap.
 - A project value that would broaden authority in an untrusted workspace (an allow rule, an added directory, a tracked local file's grants) is dropped with a notice, never applied silently.
-- Managed settings are unmeasured: their rows stay `unmeasured` until a disposable machine exists (product-parity/D35), and their gap names that measurement.
+- Managed settings are unmeasured until their tickets record them in the disposable Docker container, which writes no folder or registry key of the development machine (product-parity/D35). Until then their gap names that measurement. The Windows folder path and the HKLM and HKCU policy keys stay on static reading until a disposable Windows machine exists.
 - A fixture that records a case no Ryuzi test compares leaves its row `partial` or `measured`, with the fixture named in the gap.
 
 ## Testing decisions
@@ -203,4 +203,4 @@ None.
 - Root spec: [product-parity](../2026-12-17-product-parity/spec.md)
 - Ledger: [ledger.md](ledger.md); surface list: [research/surface.md](research/surface.md)
 - Register part: [research/register.md](research/register.md)
-- ADRs: [0004](../../adr/0004-own-profile-and-environment-namespace.md), [0005](../../adr/0005-project-settings-under-ryuzi-directory.md), [0006](../../adr/0006-ignore-untrusted-routing-settings-in-print-mode.md), [0016](../../adr/0016-no-remote-managed-settings-or-policy-requests.md), [0045](../../adr/0045-write-nothing-before-an-input-error.md), [0052](../../adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md)
+- ADRs: [0004](../../adr/0004-own-profile-and-environment-namespace.md), [0005](../../adr/0005-project-settings-under-ryuzi-directory.md), [0006](../../adr/0006-ignore-untrusted-routing-settings-in-print-mode.md), [0016](../../adr/0016-no-remote-managed-settings-or-policy-requests.md), [0045](../../adr/0045-write-nothing-before-an-input-error.md), [0052](../../adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md), [0078](../../adr/0078-measure-managed-settings-in-a-disposable-container.md)

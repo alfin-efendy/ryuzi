@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-17
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:bd22f0afe92528e8339186c8bb72b03a527559646036595ff18a979c203abc79"
+approved_digest: "sha256:ab487df0910dbc943ee08dcc89484b91b506832776eb9607c6d8e4d05bcffc0d"
 language: id
 published: []
 tickets: ""
@@ -96,7 +96,7 @@ Every other open behaviour decision of the delivery map is answered by D3: it is
   - `deferred: <phase>`. The host phase is written `deferred: server and web-app phase`.
   - `not-copied`, written as `Withdrawn (<YYYY-MM-DD>: not-copied: <reason>, <source>)`. The reason is one of `vendor-hosted`, `identity` or `not applicable`. The source is `ADR NNNN` or a decision row of the root spec.
   - `own: ADR NNNN`, for behaviour that exists only for Provider-agnostic access.
-- Phases of `deferred: <phase>` (D22): `server and web-app phase`, `further platforms phase`, `after the daily core`, `after the first release`.
+- Phases of `deferred: <phase>` (D22): `server and web-app phase`, `further platforms phase`, `after the first release`.
 - Ledger row: `| R<n> | <state> | <proof or gap> | <ticket or —> |`. The states:
   - `delivered`: Ryuzi has the capability, and a proof shows it.
   - `partial`: Ryuzi has part of it. The row states the gap.
@@ -681,8 +681,8 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D18 | The measurements of host handoff and of hosted capabilities stay open for Ryuzi's own hosts; nothing is cleared for work until that host has its design (2026-12-16) | open for the hosts; closed | open for the hosts | user |
 | D19 | Hosted capabilities (browser, mobile, voice, hosted review, gateway, sharing) are out of the first release and on the roadmap, through Ryuzi's own self-hosted web app and mobile app (2026-12-16) | roadmap; dropped; the first release | roadmap | user |
 | D20 | Closing the release scope against evidence comes last, after the slices ruled in on 2026-12-16 (2026-12-16) | last; alongside | last | user |
-| D21 | Auto permission mode stays out until the daily core is done; [ADR 0025](../../adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md) and [ADR 0041](../../adr/0041-ask-and-approve-plans-without-the-hosted-check-or-auto-mode.md) stand. If it is wanted later, what the client sends to the check is measured first (2026-12-16) | out for now; in | out for now | user |
-| D22 | The phases of a `deferred` row are `server and web-app phase` (D5, D17, D19, and D10's organizational policy, which depends on the vendor's account services), `further platforms phase` (D16), `after the daily core` (D21) and `after the first release` (D15's import, purge and uninstall) | these four; one phase for all | these four | agent's call |
+| D21 | Auto permission mode stays out of the terminal program; [ADR 0025](../../adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md) and [ADR 0041](../../adr/0041-ask-and-approve-plans-without-the-hosted-check-or-auto-mode.md) stand. It is the first item of the server and web-app phase, and what the client sends to the check is measured before it is built (owner, 2026-12-16; confirmed and given its phase 2026-12-18) | out now, first in the server and web-app phase; out until a later phase; in | out now, first in the server and web-app phase | user |
+| D22 | The phases of a `deferred` row are `server and web-app phase` (D5, D17, D19, D21's auto permission mode, and D10's organizational policy, which depends on the vendor's account services), `further platforms phase` (D16) and `after the first release` (D15's import, purge and uninstall). The phase `after the daily core` was dropped on 2026-12-18, when D21 moved auto permission mode into the server and web-app phase | these three; one phase for all | these three | agent's call |
 | D23 | A reference item with no behaviour a user or a script can observe is grouped with similar items of its family under one `not-copied: not applicable` row (the Behaviour section of the docs-restructure-parity-audit spec) | one grouped row; one row per item; left out | one grouped row | agent's call |
 | D24 | The family order is F01 to F15 by number, and a capability belongs to the first family in that order whose subject names its behaviour (D27 of the docs-restructure-parity-audit spec) | first story; the family with more rows | first story | agent's call |
 | D25 | The subjects of the table "The families" decide ownership, with the tool, setting-key and environment-variable rules under it | a subject table; judgement per item | a subject table | agent's call |
@@ -695,7 +695,7 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D32 | A failure line of `make docs-check` is `<repository path>:<line>: <check number>: <message>` | this form; free text | this form | agent's call |
 | D33 | Until the Windows Terminal certification, conhost under `tools/conpty-capture/` is the comparison terminal for AS2 (ADR 0001, 2026-12-07, under owner delegation) | conhost until then; wait for Windows Terminal | conhost until then | agent's call |
 | D34 | The DPAPI proof under the current Windows account is accepted for now; a check under a separate Windows account moves to the Windows Terminal certification (owner, under delegation, 2026-12-08) | accept now; block until checked | accept now | agent's call |
-| D35 | Managed settings and the reference's signed-in states stay unmeasured until the end-of-parity pass, as the delivery map records (under owner delegation) | wait; measure now | wait | agent's call |
+| D35 | Managed settings are measured in a disposable Docker container that runs the reference's Linux build of version 2.1.337 against `tools/mock-provider`, and writes nothing on the development machine ([ADR 0078](../../adr/0078-measure-managed-settings-in-a-disposable-container.md)). It measures the file tier, the managed composition keys, the parent tier, the admin env union and the policy helpers. The Windows folder path and the HKLM and HKCU keys stay on static reading until a disposable Windows machine exists. The reference's signed-in states stay unmeasured until the end-of-parity pass, as the delivery map records (under owner delegation; managed settings moved to the container on 2026-12-18) | a disposable container with the Linux build; this machine directly; WSL; wait for a disposable Windows machine | a disposable container with the Linux build | agent's call |
 | D36 | A requirement is applicable if it is an intentional product contract or publicly reachable under a platform, mode and capability claimed for the release; a missing test account or backend is a blocker, not evidence that a feature is inapplicable, as the delivery map records | this rule; applicability by availability | this rule | agent's call |
 | D37 | A requirement that depends on an open decision or an unrecorded measurement stays `unmeasured` or `measured`, and its gap names what it waits for; the delivery map's rule that such an entry stays unverified and names it | stays open and names it; counted as done | stays open and names it | agent's call |
 | D38 | Measurement runs of the reference with git on `PATH` set `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0` and a logging `GIT_SSH_COMMAND` stub (owner, under delegation, 2026-12-08) | these variables; no git on `PATH` | these variables | agent's call |
@@ -718,7 +718,7 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 ## Out of scope
 
 - The requirements of each family: the fifteen family specs.
-- The hosts after the terminal program (a self-hosted web app, a desktop app, an editor extension, a mobile app). Each gets its own design and ADRs in the server and web-app phase, before any ticket is cut. The order of the four hosts, where organizational policy belongs once a self-hosted server exists, and further platforms relative to the hosts are open there.
+- The hosts after the terminal program (a self-hosted web app, a desktop app, an editor extension, a mobile app). Each gets its own design and ADRs in the server and web-app phase, before any ticket is cut. Auto permission mode is the first item of that phase (D21). The order of the four hosts, where organizational policy belongs once a self-hosted server exists, and further platforms relative to the hosts are open there.
 - Measuring the reference again, and recovering missing evidence folders.
 - Writing the ADRs named under "ADR candidates for the cutover": ticket 42 of the docs-restructure-parity-audit plan.
 

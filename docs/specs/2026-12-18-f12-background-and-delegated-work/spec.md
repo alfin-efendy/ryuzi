@@ -5,7 +5,7 @@ status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:2d81060f748eae7e8c80def7def7d55b879e03a2d338242ec182fc1391962780"
+approved_digest: "sha256:e0bf988aa97435cb9aa0926fa98f0d97061e53b86242d7fcbfd9bdfcf380bc40"
 language: id
 published: []
 tickets: docs/specs/2026-12-18-f12-background-and-delegated-work/tickets/
@@ -108,7 +108,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R66** | The Workflow tool runs a workflow script or a named workflow (`.claude/workflows/`), with arguments, a persisted script path and a resume from an earlier run, under the concurrency, stagger and Model variables. | chunk-8d7sd4x9.js: "searchHint:"orchestrate subagents with deterministic JavaScript workflow" | in |
 | **R67** | `enableWorkflows`, `disableWorkflows`, `CLAUDE_CODE_WORKFLOWS` and `CLAUDE_CODE_DISABLE_WORKFLOWS` turn the workflows feature on or off. | chunk-w5hzhzjk.js: "enableWorkflows:()=>M().optional().describe("Enable or disable the Workflows feature for this u" | in |
 | **R68** | `workflowSizeGuideline` and the size warning variables set the size a written workflow aims for and when its size is warned about. | chunk-w5hzhzjk.js: "workflowSizeGuideline:()=>B(["unrestricted"" | in |
-| **R69** | `skipWorkflowUsageWarning`, whose warning auto permission mode shows before a workflow; it waits for auto mode (product-parity/D21). | chunk-w5hzhzjk.js: "skipWorkflowUsageWarning:()=>M().optional().describe("@internal Whether the user has accepted the multi-" | deferred: after the daily core |
+| **R69** | `skipWorkflowUsageWarning`, whose warning auto permission mode shows before a workflow; it waits for auto mode, the first item of the server and web-app phase (product-parity/D21). | chunk-w5hzhzjk.js: "skipWorkflowUsageWarning:()=>M().optional().describe("@internal Whether the user has accepted the multi-" | deferred: server and web-app phase |
 | **R70** | The `ultracode` keyword in a prompt, switched by `workflowKeywordTriggerEnabled`, and the `ultracode` setting turn a Turn or the Session to workflow orchestration. | chunk-w5hzhzjk.js: "workflowKeywordTriggerEnabled:()=>M().optional().describe('Enabl" | in |
 | **R71** | `/workflows` browses the running and completed workflows. | chunk-z1v0c16v.js: "type:"local-jsx",name:"workflows",aliases:[],description:"Browse running and completed workflows"" | in |
 | **R72** | Server-launched workflow Sessions (`/workflow-launch-exec`, `CLAUDE_WORKFLOW_NAME_ONLY`); `/__remote-workflow` is F14's. They wait for Ryuzi's own server (product-parity/D5, product-parity/D19). | chunk-apeq4vjx.js: "type:"local",name:"workflow-launch-exec",description:"Execute a server-launched workflow handoff" | deferred: server and web-app phase |
@@ -209,7 +209,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D7 | The agent view gate (R52) carries `Deviates: ADR 0004`, because the variable is renamed into Ryuzi's namespace | mark it; leave `in` | mark it | agent's call |
 | D8 | Teams, observer agents, coordinator mode, workflows and proactivity are `in`, because a user can turn each on locally with a variable or a setting (the run notes' rule for vendor flags) | in; not-copied | in | agent's call |
 | D9 | `isolatePeerMachines`, the SendMessage `options`, `worktree.location` and the server-launched workflow commands are deferred to the server and web-app phase under product-parity/D5, D17 and D19 | deferred; in | deferred | agent's call |
-| D10 | `skipWorkflowUsageWarning` is deferred until after the daily core, because it only changes auto permission mode (product-parity/D21) | deferred; in | deferred | agent's call |
+| D10 | `skipWorkflowUsageWarning` is deferred to the server and web-app phase, whose first item is auto permission mode, because it only changes that mode (product-parity/D21) | deferred; in | deferred | agent's call |
 | D11 | The F12 environment variables are the names of the two env-var searches that name sub-agents, agents, background work, the background service, worktrees, teams, tmux sessions of background work, workflows, cron, loops, proactivity, polling or MCP tasks, less those other families list and those of other subjects (Completeness) | this filter; every name read one by one | this filter | agent's call |
 | D12 | `/fork` stays with F06, which names forking in its subjects and comes first in family order | F06; F12 | F06 | agent's call |
 

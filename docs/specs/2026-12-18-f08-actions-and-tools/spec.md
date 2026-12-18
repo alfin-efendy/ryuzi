@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:d09944e85dcda086a192036c01fa0f99928f043bb244af3cd310cc3f0cfa3e10"
+approved_digest: "sha256:72b4353aa05879e8e1917fb69d1a9aff28fb913087d6e745488657387cfac741"
 language: id
 published: []
 tickets: ""
@@ -71,7 +71,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R29** | `--permission-mode` and the settings choose one of `default`, `acceptEdits`, `plan`, `dontAsk` and `bypassPermissions`, and each mode allows, asks or denies a call as recorded. | chunk-ht86dyvc.js: "new wi("--permission-mode <mode>","Permission mode to use for the session")"; research/register.md, the dontAsk and bypassPermissions rows | in; Deviates: ADR 0025 |
 | **R30** | `--dangerously-skip-permissions` and `--allow-dangerously-skip-permissions` start or offer bypassPermissions after its dialog, which `skipDangerousModePermissionPrompt` records as accepted. | chunk-ht86dyvc.js: ".option("--dangerously-skip-permissions"" | in |
 | **R31** | Shift+Tab cycles the permission modes in the composer, and the footer names the active mode with the recorded notices. | chunk-z0vtgbmd.js: ""chat:cycleMode""; research/register.md, the mode cycle rows | in |
-| **R32** | Auto mode: `--enable-auto-mode`, the `auto-mode` subcommands, `/auto-mode-setup`, `disableAutoMode`, the GitStatusCheck tool and the auto mode variables (product-parity/D21). | chunk-sk23fbq3.js: "s.command("auto-mode").description("Inspect or reset auto mode configuration")" | deferred: after the daily core |
+| **R32** | Auto mode: `--enable-auto-mode`, the `auto-mode` subcommands, `/auto-mode-setup`, `disableAutoMode`, the GitStatusCheck tool and the auto mode variables, the first item of the server and web-app phase (product-parity/D21). | chunk-sk23fbq3.js: "s.command("auto-mode").description("Inspect or reset auto mode configuration")" | deferred: server and web-app phase |
 | **R33** | `--inherit-permission-mode` carries a parent Session's mode into a Session where nothing else sets one. | chunk-ht86dyvc.js: "Permission mode carried from a parent session, used only when nothing else configures one" | in |
 | **R34** | In print mode, `--permission-prompt-tool` names a tool that answers permission prompts, and `--permission-prompts none` denies anything that would prompt. | chunk-ht86dyvc.js: "MCP tool to use for permission prompts (only works with --print)" | in |
 | **R35** | The Bash prompt shows the command and its description, offers the recorded choices with digits, Tab to amend and a rule that can be edited, and runs, refuses or saves as chosen. | chunk-7efwbsvy.js: "children:"Do you want to proceed?"}"; research/register.md, the Bash prompt rows | in |
@@ -184,7 +184,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D4 | Every keybinding action is F02's, the permission, confirm and diff contexts included | F02; F08 for the permission and diff contexts | F02 | agent's call |
 | D5 | `/rewind`, its aliases and `--rewind-files` are F06's; the snapshot of a file before an edit (R45) is F08's | F06 for the restore; F08 for all checkpoints | F06 for the restore | agent's call |
 | D6 | The tools of the vendor's hosted services (memory stores, design, projects, artifacts, cloud sessions, triggers, inbox, self-hosted runners, connector and plugin registries, onboarding, browser setup, feedback), PushNotification and propose_skills, which the reference turns on only in a remotely owned Session or a vendor-hosted environment, are F14's | F14; F08 as deferred rows | F14 | orchestrator's ruling of 2026-12-18 |
-| D7 | Auto mode and its subcommands, settings, variables and the GitStatusCheck tool are deferred until after the daily core (product-parity/D21) | deferred; not-copied | deferred | agent's call |
+| D7 | Auto mode and its subcommands, settings, variables and the GitStatusCheck tool are deferred to the server and web-app phase, as its first item (product-parity/D21) | deferred; not-copied | deferred | agent's call |
 | D8 | The tool memory limit (R9) is deferred to the further platforms phase, because a control group exists on Linux only (product-parity/D16) | deferred; in | deferred | agent's call |
 | D9 | `edit-sandbox-settings` (R49) serves an editor extension and is deferred to Ryuzi's own editor extension (product-parity/D17); the sandbox itself (R46 to R48) is `in` | deferred; in | deferred | agent's call |
 | D10 | The F08 env-var items are the names of the two env-var searches that name a shell, Bash, PowerShell, a built-in tool, a permission mode, plan mode, checkpoints or the sandbox, read one by one; the other names are left to the families of their subjects | this filter; every name | this filter | agent's call |

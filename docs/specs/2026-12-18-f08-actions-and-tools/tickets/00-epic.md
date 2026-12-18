@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F08 Actions and tools into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:8b3bc774652553fa7d442f1e490a73a0c867123ffd1bba535abd043af03ec510"
+approved_digest: "sha256:476aca14b000e1e648df14f8b779a5c5c51806a1b814a708d9380192d6da15f5"
 spec: docs/specs/2026-12-18-f08-actions-and-tools/spec.md
-spec_digest: "sha256:d09944e85dcda086a192036c01fa0f99928f043bb244af3cd310cc3f0cfa3e10"
+spec_digest: "sha256:72b4353aa05879e8e1917fb69d1a9aff28fb913087d6e745488657387cfac741"
 method: flow
 tracker: local
 tracker_container: ""
@@ -135,7 +135,7 @@ The open work of the family, cut from its approved spec. Spec: f08-actions-and-t
 - 19 waits for 11, because the sandbox applies to PowerShell commands as well as Bash commands. 20 waits for 19, because `/sandbox` shows the posture that 19 builds.
 - The tickets whose first criterion records the reference need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 02, 03, 04, 10, 11, 12, 13, 14, 15, 17, 19, 20, 22 and 23 are risk medium: each changes a decision, a launch path or a request that other tickets also touch.
-- 24 stays draft until F12 builds the Monitor tool. 25 stays draft: R9 is deferred to the further platforms phase, R32 until after the daily core, and R43 and R49 to the server and web-app phase.
+- 24 stays draft until F12 builds the Monitor tool. 25 stays draft: R9 is deferred to the further platforms phase, R32 to the server and web-app phase, whose first item is auto mode (product-parity/D21), and R43 and R49 to the server and web-app phase.
 - 21 builds the tool that `--json-schema` returns through; the validation and the retries are f01/09, so the two tickets are built side by side or in either order.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R55 is withdrawn and covered by no ticket.
 

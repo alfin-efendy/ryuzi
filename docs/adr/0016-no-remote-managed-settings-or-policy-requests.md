@@ -7,7 +7,7 @@
 - Deviates from reference: yes: Ryuzi never requests remote managed settings or policy limits
 - Spec: f09/R31; f15/R9
 - Amends: none
-- Amended by: none
+- Amended by: 0078
 - Superseded by: none
 
 ## Context

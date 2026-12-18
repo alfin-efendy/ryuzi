@@ -28,7 +28,7 @@ A client of `ryuzi mcp serve` can call each of the ten listed tools that 46 leav
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- `tests/fixtures/protocols/mcp-serve-stdio-tool-calls.json` (from 46)
+- `tests/fixtures/protocols/<mcp-serve-stdio-tool-calls>.json` (from 46)
 - ReportFindings, built by f08-actions-and-tools/21 (another family's set).
 - ListAgents and SendMessage, built by f12-background-and-delegated-work/09 (another family's set).
 - EnterWorktree and ExitWorktree, built by f12-background-and-delegated-work/25 (another family's set).

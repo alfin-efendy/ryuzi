@@ -19,11 +19,11 @@ pr: ""
 
 ## Outcome
 
-The four deferred rows (the tool memory limit, auto mode, the parked permission dialog and `edit-sandbox-settings`) are held until their phase. Demo path: none until the further platforms phase, the daily core, and the server and web-app phase have passed.
+The four deferred rows (the tool memory limit, auto mode, the parked permission dialog and `edit-sandbox-settings`) are held until their phase. Demo path: none until the further platforms phase and the server and web-app phase have begun.
 
 ## Why
 
-R9 is deferred to the further platforms phase (product-parity D16), R32 until after the daily core (D21), and R43 and R49 to the server and web-app phase (D5, D17). Spec: f08-actions-and-tools R9, R32, R43, R49.
+R9 is deferred to the further platforms phase (product-parity D16), R32 to the server and web-app phase, as its first item (D21), and R43 and R49 to the server and web-app phase (D5, D17). Spec: f08-actions-and-tools R9, R32, R43, R49.
 
 ## Interfaces
 

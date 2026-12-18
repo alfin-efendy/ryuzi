@@ -19,11 +19,11 @@ pr: ""
 
 ## Outcome
 
-The five deferred rows (the Recently blocked tab, WSL inheriting Windows settings, ignoring persisted trust, the editor subcommands and the launcher-only keys) are held until their phase. Demo path: none until the daily core, the further platforms phase, and the server and web-app phase have passed.
+The five deferred rows (the Recently blocked tab, WSL inheriting Windows settings, ignoring persisted trust, the editor subcommands and the launcher-only keys) are held until their phase. Demo path: none until the server and web-app phase and the further platforms phase have begun.
 
 ## Why
 
-R26 is deferred until after the daily core (product-parity/D21), R32 to the further platforms phase (D16), and R40, R41 and R46 to the server and web-app phase (D17). Spec: f09-settings-and-policy R26, R32, R40, R41, R46.
+R26 is deferred to the server and web-app phase, whose first item is auto mode (product-parity/D21); R26 is built with auto mode, not as a separate item. R32 is deferred to the further platforms phase (D16), and R40, R41 and R46 to the server and web-app phase (D17). Spec: f09-settings-and-policy R26, R32, R40, R41, R46.
 
 ## Interfaces
 

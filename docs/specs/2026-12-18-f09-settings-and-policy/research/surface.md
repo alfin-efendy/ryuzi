@@ -94,7 +94,7 @@ Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337,
 - `slash-command`: 101 names. F09 takes `/permissions`, `/add-dir` and `/config` (spec D5). `/status` is left to F04 and `/cd` to the family of the working directory's change.
 - `keybinding-action`: 178 strings. None is F09's: the keys of the permission prompt are F08's, and the panel's keys are the shared list keys of F02.
 - `setting-key`: 237 members (201 top-level members parsed, the spread members read by hand, and the members of the `permissions` object). F09 takes 24 (spec D1, D2, D3). Keys that set or restrict a permission mode are F08's; a managed allowlist or denylist of one feature's items is that feature's family's; `model` and the other keys whose source precedence R3 decides belong to the family of their behaviour.
-- `env-var`: 1427 registry names and 390 `process.env` names. F09 takes the 11 names that the filter of spec D8 selects.
+- `env-var`: 1427 registry names and 390 `process.env` names. F09 takes the 11 names that the filter of spec D8 selects. `CLAUDE_CODE_MANAGED_SETTINGS_PATH` is ignored by the pinned build (product-parity/D35): no module reads its value, so it moves no source. R27 owns it as the variable Ryuzi likewise ignores.
 - `hook-event`: 35 names. None is F09's.
 - `tool`: 52 files and 93 definitions. None is F09's. `tool-input-key` was not read for F09, because F09 owns no tool.
 - `message-subtype`: 83 type and subtype pairs and 5 result variants. None is F09's; they are F01's.

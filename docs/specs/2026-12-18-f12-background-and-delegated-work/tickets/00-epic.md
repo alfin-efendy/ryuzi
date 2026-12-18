@@ -4,9 +4,9 @@ type: epic
 title: "F12 background and delegated work"
 status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:7808e056d335de72bba2c3588d9a62cbf00faa6814121b4003527ec6de3561ca"
+approved_digest: "sha256:778210f02adcf502a6ea81b0f2fe25371e2f4c2655935475c15060bf1a25f831"
 spec: docs/specs/2026-12-18-f12-background-and-delegated-work/spec.md
-spec_digest: "sha256:2d81060f748eae7e8c80def7def7d55b879e03a2d338242ec182fc1391962780"
+spec_digest: "sha256:e0bf988aa97435cb9aa0926fa98f0d97061e53b86242d7fcbfd9bdfcf380bc40"
 method: flow
 tracker: local
 tracker_container: ""
@@ -51,7 +51,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 1 | 33 The Cron tools schedule prompts | story | none | M | low | review |
 | 1 | 35 --proactivity sets how much the Session acts alone | story | none | M | low | review |
 | 1 | 36 Delivered before this plan | task | none | XS | low | review |
-| 1 | 37 Deferred to the server and web-app phase and after the daily core | story | none | M | low | review |
+| 1 | 37 Deferred to the server and web-app phase | story | none | M | low | review |
 | 2 | 02 A background sub-agent launches, notifies and respects the limits | story | 01 | M | medium | review |
 | 2 | 03 The built-in agent types and the fork type are offered | story | 01 | M | low | review |
 | 2 | 04 A sub-agent's Model, effort and history follow the recorded order | story | 01 | M | low | review |
@@ -167,7 +167,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 - 23 deletes a worktree and a branch: risk high, and a person reviews it.
 - 36 is written with status done, the one exception to the ticket format that the root spec allows (D29). It adds no work.
 - The waves are wide (up to 14 tickets). The owner caps how many run at once by how many changes can be reviewed; the first to start are 01, 16, 22, 30 and 33, which open the longest chains.
-- 37 is a draft until the server and web-app phase and auto permission mode are planned.
+- 37 is a draft until the server and web-app phase is planned. Its first item is auto permission mode (product-parity/D21), which R69 waits for.
 - Agent's calls: the 35 work tickets group rows that one change delivers together; each edge is a need for the code of the earlier ticket; 36 also covers SC1 and SC2.
 - Where Ryuzi puts worktrees and how its background service names processes, pipes and profile files is left to the builder of 16, 22 and 23, who records it in an ADR.
 

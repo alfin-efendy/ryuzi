@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F09 Settings and policy into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:7503c5e2e3d122b9eee835c2f337a28ccb5a12fe525ea8cbf62293741df2c459"
+approved_digest: "sha256:609a0bef8363a686f9b172a59c3cb278ece029b90d7bb7829945fe8a786fee3c"
 spec: docs/specs/2026-12-18-f09-settings-and-policy/spec.md
-spec_digest: "sha256:0387671ef29037645c5178a49cdf76f3e0b6b2f6098578a71e66335364f6fae9"
+spec_digest: "sha256:112a630483f6eb1544243007ddec1a28f9b445720055a6c943d8a28b1076aee0"
 method: flow
 tracker: local
 tracker_container: ""
@@ -35,7 +35,7 @@ The open work of the family, cut from its approved spec. Spec: f09-settings-and-
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Ryuzi's profile is `~/.ryuzi/` with `~/.ryuzi.json` (ADR 0004), and its project settings are `.ryuzi/settings.json` and `.ryuzi/settings.local.json` (ADR 0005); its git excludes rule is `**/.ryuzi/settings.local.json`.
-- Ryuzi never requests remote managed settings or policy limits (ADR 0016). File-based managed settings stay in this family at Ryuzi's own locations, and stay unmeasured until the end-of-parity pass (product-parity/D35).
+- Ryuzi never requests remote managed settings or policy limits (ADR 0016). File-based managed settings stay in this family at Ryuzi's own locations. They are measured now in a disposable Docker container that runs the reference's Linux build of version 2.1.337, with `/etc/claude-code` written inside the container (product-parity/D35). Nothing is written to a folder or a registry key of the development machine. The Windows folder path and the HKLM and HKCU policy keys stay on static reading until a disposable Windows machine exists.
 
 ## Plan
 
@@ -132,9 +132,9 @@ The open work of the family, cut from its approved spec. Spec: f09-settings-and-
 - Most tickets share the settings reader and the permission layer, so they have few edges: each changes its own rows and a merge conflict is a few lines. Agent's call: the owner may chain them in number order instead.
 - 04 and 06 wait for 03, because both act on the sources that `--settings` joins. 26 waits for 03 for the same reason, and 27, 28 and 29 wait for 26, because each builds on the managed source.
 - The tickets whose first criterion records the reference need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
-- 26 to 29 stay draft until a disposable machine exists (product-parity/D35). 30 stays draft: R26 is deferred until after the daily core, R32 to the further platforms phase, and R40, R41 and R46 to the server and web-app phase.
+- 26 to 29 record the reference in a disposable Docker container, and write no folder or registry key of the development machine (product-parity/D35). The container runs the reference's Linux build of version 2.1.337 with `/etc/claude-code` written inside it, against the mock Provider with a dummy key and no account. 26 creates the Dockerfile and the image, because 27, 28 and 29 wait for it. F10's ticket 41 reuses the image and stays draft until 26 is done. Ryuzi's comparison tests run in the same container, where Ryuzi reads its own system folder. The Windows folder path and the HKLM and HKCU policy keys stay on static reading until a disposable Windows machine exists. 30 stays draft: R26 is deferred to the server and web-app phase, whose first item is auto mode (product-parity/D21), and is built with auto mode, not as a separate item; R32 to the further platforms phase, and R40, R41 and R46 to the server and web-app phase.
 - 03, 05, 06, 09, 16, 18, 21, 23, 24 and 26 to 29 are risk medium: each changes a decision, a launch path or a file that other tickets also touch.
-- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R31 is withdrawn and covered by no ticket. 26 completes R3, whose first three tiers 03 delivers, so the ledger names 26 for R3.
+- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R31 is withdrawn and covered by no ticket. 26 completes R3, whose first three tiers 03 delivers, so the ledger names 26 for R3. The Dockerfile goes in a new folder under `tools/`, which 26 names. Ryuzi's system folder on Linux is `/etc/ryuzi`, the identity substitution of `/etc/claude-code` under ADR 0004. Ryuzi's Windows system folder and policy keys are decided by an ADR with the Windows measurement, outside 26 to 29. `RYUZI_MANAGED_SETTINGS_PATH` and `RYUZI_DISABLE_ADMIN_ENV_UNION` are the names that ADR 0004's rule gives `CLAUDE_CODE_MANAGED_SETTINGS_PATH` and `CLAUDE_CODE_DISABLE_ADMIN_ENV_UNION`. The mock Provider runs inside the container, because it refuses a non-loopback address. Ryuzi's Linux build is only the harness of the managed-settings comparisons, not a Linux parity result (product-parity/D16).
 
 ## Out of scope
 
