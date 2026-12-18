@@ -2,7 +2,7 @@
 id: f01-cli-and-print/25
 type: story
 title: "The debug command turns on debug logging for the Session"
-status: ready-for-agent
+status: in-progress
 blocked_by: [24]
 covers: [R47]
 areas: [debug/command]
