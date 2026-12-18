@@ -19,14 +19,15 @@ use operands::{
     redirection_path, unchecked_operand, FILE_COMMANDS,
 };
 pub use operands::{echoes_home, mkdir_output};
+pub(crate) use shell_lexing::command_parts;
 #[cfg(test)]
 use shell_lexing::plain_command_words;
 use shell_lexing::{
-    bash_readings, before_comment, command_parts, decimal, digits_before_redirect,
-    has_here_document, here_document_lines, joined_lines, lex, mark_home, opened_groups,
-    part_has_unicode_blank, readings_with, redirection_end, shell_blanks, shell_words, tokens,
-    unicode_blank, unquoted_substitutions, without_comments, word_space, word_text, Read,
-    HOME_MARK, MOST_READINGS,
+    bash_readings, before_comment, decimal, digits_before_redirect, has_here_document,
+    here_document_lines, joined_lines, lex, mark_home, opened_groups, part_has_unicode_blank,
+    readings_with, redirection_end, shell_blanks, shell_words, tokens, unicode_blank,
+    unquoted_substitutions, without_comments, word_space, word_text, Read, HOME_MARK,
+    MOST_READINGS,
 };
 pub use shell_lexing::{command_substitution, hidden, split_command};
 mod wrappers;

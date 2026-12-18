@@ -1415,6 +1415,25 @@ fn inside_approval(subject: &str, working: &[PathBuf]) -> String {
     )
 }
 
+fn pipe_approval(part: &str) -> String {
+    format!("This Bash command contains multiple operations. The following part requires approval: {part}")
+}
+
+/// A pipeline names its unallowed part when approval cannot be obtained
+/// (fixtures/settings/permission-rule-forms-more-print.json).
+pub(super) fn bash_unanswered_text(command: &str, ask: &Ask) -> String {
+    if let Ask::Command(part) = ask {
+        if !permission::hidden(part)
+            && permission::command_parts(command)
+                .iter()
+                .any(|(text, piped)| *piped && text == part)
+        {
+            return pipe_approval(part);
+        }
+    }
+    unanswered_text("Bash", ask)
+}
+
 /// The text a call that needs approval gets where nobody can be asked: print mode denies it
 /// (fixtures/authorization/bash-default-deny-print.json, write-default-and-accept-edits-print.json
 /// and settings/permission-ask-rules-print.json).
@@ -1465,9 +1484,7 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             )
         }
         Ask::ShellTraversal => "Path contains '..' traversal after a directory segment, which may follow a symlink outside the working directory".into(),
-        Ask::OutsidePipe(first) => format!(
-            "This Bash command contains multiple operations. The following part requires approval: {first}"
-        ),
+        Ask::OutsidePipe(first) => pipe_approval(first),
         Ask::EnvChdir(option) => format!("'env {option}' can't be checked before it runs"),
         Ask::FindAction(option) => format!(
             "find with '{option}' executes commands or modifies files — cannot be auto-allowed by a Bash(find:*) prefix rule"

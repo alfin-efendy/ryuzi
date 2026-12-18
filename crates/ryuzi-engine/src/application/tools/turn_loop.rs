@@ -600,9 +600,15 @@ pub fn run_with_hooks<E: Effects>(
                             {
                                 tool_record = Some(ToolRecord::Refused(Refused::Unanswered));
                             }
-                            let text = match call.name == monitor::SPEC.name {
-                                true => actions.monitor_unanswered(ask),
-                                false => unanswered_text(&call.name, ask),
+                            let text = match call.name.as_str() {
+                                name if name == monitor::SPEC.name => {
+                                    actions.monitor_unanswered(ask)
+                                }
+                                "Bash" => permission_check::bash_unanswered_text(
+                                    call.text("command").unwrap_or_default(),
+                                    ask,
+                                ),
+                                _ => unanswered_text(&call.name, ask),
                             };
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
