@@ -32,6 +32,9 @@ use transient::Transient;
 const POLL: Duration = Duration::from_millis(10);
 /// How long a command that failed waits for a console interrupt that may have ended it.
 const INTERRUPT_GRACE: Duration = Duration::from_millis(200);
+/// The comparator takes the output collected when the command settles. Allow our reader
+/// the same 200 ms as INTERRUPT_GRACE to hand over the last buffered chunks.
+const OUTPUT_DRAIN_GRACE: Duration = Duration::from_millis(200);
 /// The exit code a command that outlived its timeout reports (fixtures/authorization/
 /// bash-failures-print.json).
 const TIMED_OUT: i32 = 143;
@@ -42,6 +45,8 @@ pub struct Local {
     pub after_output: Option<(usize, AfterOutput)>,
     #[cfg(test)]
     move_writer: Option<MoveWriter>,
+    #[cfg(test)]
+    retain_pipe: Option<Sender<PipeWriter>>,
     #[cfg(test)]
     on_plan_open: Option<fn(&Path)>,
     #[cfg(test)]
@@ -122,6 +127,8 @@ impl Local {
             after_output: None,
             #[cfg(test)]
             move_writer: None,
+            #[cfg(test)]
+            retain_pipe: None,
             #[cfg(test)]
             on_plan_open: None,
             #[cfg(test)]
@@ -459,9 +466,14 @@ fn spawn(
     command: &str,
     cwd: &Path,
     job: &job::Job,
+    #[cfg(test)] retain_pipe: Option<&Sender<PipeWriter>>,
 ) -> Result<(Child, PipeReader), String> {
     let failed = |error: io::Error| format!("Could not run Git Bash: {error}");
     let (reader, writer) = io::pipe().map_err(failed)?;
+    #[cfg(test)]
+    if let Some(retain) = retain_pipe {
+        retain.send(writer.try_clone().map_err(failed)?).unwrap();
+    }
     let errors = writer.try_clone().map_err(failed)?;
     let child = spawn_to(bash, home, command, cwd, job, writer, errors)?;
     Ok((child, reader))
@@ -809,7 +821,15 @@ impl Effects for Local {
         let _interrupts = self
             .console_interrupts
             .then(|| interrupt::Guard::install(cancel.clone(), &job));
-        let (mut child, pipe) = spawn(bash, self.shell_home(), shell.command, shell.cwd, &job)?;
+        let (mut child, pipe) = spawn(
+            bash,
+            self.shell_home(),
+            shell.command,
+            shell.cwd,
+            &job,
+            #[cfg(test)]
+            self.retain_pipe.as_ref(),
+        )?;
         let chunks = read_output(pipe);
         let mut output = Vec::new();
         let started = Instant::now();
@@ -908,7 +928,14 @@ impl Effects for Local {
             }
         };
         job.end();
-        for chunk in chunks {
+        // A writer outside the job may still hold the pipe open. Take the output that
+        // arrives within one deadline, even if that writer keeps sending, then let the
+        // reader finish on its own.
+        let deadline = Instant::now() + OUTPUT_DRAIN_GRACE;
+        while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+            let Ok(chunk) = chunks.recv_timeout(remaining) else {
+                break;
+            };
             output.extend(chunk);
         }
         Ok(ShellRun {
@@ -928,7 +955,15 @@ impl Effects for Local {
         let bash = self.bash.clone().ok_or("Git Bash was not found")?;
         let (task, mut out) = self.task_output(shell, session)?;
         let job = Arc::new(job::Job::new());
-        let (child, mut pipe) = spawn(&bash, self.shell_home(), shell.command, shell.cwd, &job)?;
+        let (child, mut pipe) = spawn(
+            &bash,
+            self.shell_home(),
+            shell.command,
+            shell.cwd,
+            &job,
+            #[cfg(test)]
+            None,
+        )?;
         self.track(&task, job, child, move || {
             let _ = io::copy(&mut pipe, &mut out);
             out
@@ -1534,6 +1569,83 @@ mod interrupt {
 mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
+
+    /// Hold a copy of the child's output writer outside its job until the foreground
+    /// call answers. The watchdog releases it even if the call never answers in time.
+    fn bash_with_open_pipe(
+        name: &'static str,
+        command: &'static str,
+        timeout: Duration,
+        interrupt: bool,
+    ) -> ShellRun {
+        let (retain, writer) = mpsc::channel();
+        let (answer, result) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let scratch = Scratch::new(name);
+            let (mut local, _) = Local::for_task_test(&scratch.0);
+            local.retain_pipe = Some(retain);
+            let cancel = Cancel::default();
+            if interrupt {
+                let request = cancel.clone();
+                local.after_output = Some((5, Box::new(move |_| request.cancel())));
+            }
+            let shell = ShellCommand {
+                command,
+                cwd: &scratch.0,
+                timeout,
+                interactive: None,
+            };
+            let _ = answer.send(local.bash(&shell, &cancel));
+        });
+        let held = writer.recv_timeout(Duration::from_secs(10)).unwrap();
+        let run = result.recv_timeout(Duration::from_secs(5));
+        drop(held);
+        let run = run.expect("foreground Bash waited for the outside pipe writer");
+        worker.join().unwrap();
+        run.unwrap()
+    }
+
+    #[test]
+    fn bash_timeout_with_open_pipe() {
+        let run = bash_with_open_pipe(
+            "bash-timeout-open-pipe",
+            "printf ready; sleep 30",
+            Duration::from_secs(2),
+            false,
+        );
+        assert_eq!(run.output, "ready");
+        assert_eq!(run.code, Some(TIMED_OUT));
+        assert!(run.timed_out);
+        assert!(!run.interrupted);
+    }
+
+    #[test]
+    fn bash_cancel_with_open_pipe() {
+        let run = bash_with_open_pipe(
+            "bash-cancel-open-pipe",
+            "printf ready; sleep 30",
+            Duration::from_secs(30),
+            true,
+        );
+        assert_eq!(run.output, "ready");
+        assert_eq!(run.code, None);
+        assert!(run.interrupted);
+        assert!(!run.timed_out);
+    }
+
+    #[test]
+    fn bash_exit_with_open_pipe() {
+        let run = bash_with_open_pipe(
+            "bash-exit-open-pipe",
+            "printf ready",
+            Duration::from_secs(30),
+            false,
+        );
+        assert_eq!(run.output, "ready");
+        assert_eq!(run.code, Some(0));
+        assert!(!run.interrupted);
+        assert!(!run.timed_out);
+    }
 
     #[cfg(windows)]
     #[test]
