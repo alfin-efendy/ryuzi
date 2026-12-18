@@ -17,7 +17,7 @@ node driver.mjs --config /path/to/run.json
 - `--dry-run` starts no process and writes nothing. It prints command templates. The ledger determines the actual order, readiness, risk rows and commit IDs at runtime. Treat the preview as private because it includes the account label.
 - `--once` handles one current step for each selected active or ready ticket. A new ticket gets its worktree and first implementer. A verifier can report fixes and record an approval. A held approval merges in a later pass.
 - `--again` reopens a stretch that is still open in the ledger and was not opened by a driver of this clone. Use it only when that workflow is gone.
-- The default loop continues until no selected ticket can advance or the ledger stops it. A merge runs alone. The driver waits for the entire suite, including a long one. Run the same command again after settling anything left open.
+- The default loop continues until no selected ticket can advance or the ledger stops it. Up to `writers` ticket steps run at once, and a free slot takes the step that has waited longest. A merge runs alone: once one is due, nothing new starts until every running worker has finished. The driver waits for the entire suite, including a long one. Run the same command again after settling anything left open.
 
 ## Configuration
 

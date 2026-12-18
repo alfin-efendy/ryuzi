@@ -1081,34 +1081,56 @@ const plain = async (t, action) => {
   if (!unheard(line, t, action + ' ' + t.nn, true)) taken(line, t.nn)
 }
 
+// Each ticket's step is a flight, up to `writers` at once, and a free slot
+// takes the step that has waited longest. A merge runs alone: once one is
+// due, nothing new starts until every flight has landed. A start takes its
+// turn at the ledger beside the flights. Nothing leaves the loop while a
+// flight is still out: a stop only ends the dispatching.
 async function loop() {
   const once = values.once
   const done = new Set()
   const initial = new Set([...S.start, ...S.tickets].map(t => t.nn))
   const eligible = t => allowed(t.nn) && !left.has(t.nn) && (!once || (initial.has(t.nn) && !done.has(t.nn)))
   const cap = Math.min(A.cap ?? P.cap, P.cap)
-  for (let i = 0; !halted && S.phase === 'build'; i++) {
-    if (i > 60 + 40 * P.tickets.length) return halt('Too many steps. Check the ledger for a repeated step')
-    const cut = S.tickets.find(t => t.interrupted)
-    if (cut && !eligible(cut)) return leave(cut.nn, 'Finish the interrupted merge before continuing')
-    const merging = cut || S.tickets.find(t => t.step === 'merge' && eligible(t))
-    if (merging) {
-      done.add(merging.nn)
-      await stepOf(merging)
-      continue
+  const writers = A.writers ?? 8
+  const flights = new Map()
+  const served = new Map()
+  let turns = 0
+  let ending = false
+  const guarded = async (nn, work) => { try { await work() } catch (error) { halt(nn + ': ' + clip(error.message)) } }
+  const fly = t => {
+    done.add(t.nn)
+    served.set(t.nn, ++turns)
+    flights.set(t.nn, guarded(t.nn, () => stepOf(t)).then(() => t.nn))
+  }
+  for (let i = 0; ; i++) {
+    if (!halted && !ending && S.phase === 'build') {
+      const cut = S.tickets.find(t => t.interrupted)
+      const merging = cut || S.tickets.find(t => t.step === 'merge' && eligible(t))
+      if (i > 60 + 40 * P.tickets.length) halt('Too many steps. Check the ledger for a repeated step')
+      else if (cut && !eligible(cut)) {
+        leave(cut.nn, 'Finish the interrupted merge before continuing')
+        ending = true
+      } else if (merging) {
+        if (!flights.size) {
+          done.add(merging.nn)
+          await guarded(merging.nn, () => stepOf(merging))
+          continue
+        }
+      } else {
+        const ready = S.start.find(t => !t.main && eligible(t))
+        if (ready && S.tickets.length < cap) {
+          await guarded(ready.nn, () => inTurn(() => start(ready.nn)))
+          continue
+        }
+        for (const t of S.start) if (t.main && eligible(t)) leave(t.nn, 'Build this ticket in the main checkout by hand')
+        const waiting = S.tickets.filter(t => eligible(t) && !flights.has(t.nn))
+          .sort((a, b) => (served.get(a.nn) ?? 0) - (served.get(b.nn) ?? 0))
+        for (const t of waiting.slice(0, Math.max(0, writers - flights.size))) fly(t)
+      }
     }
-    const ready = S.start.find(t => !t.main && eligible(t))
-    if (ready && S.tickets.length < cap) {
-      await start(ready.nn)
-      continue
-    }
-    for (const t of S.start) if (t.main && eligible(t)) leave(t.nn, 'Build this ticket in the main checkout by hand')
-    const batch = S.tickets.filter(eligible).slice(0, A.writers ?? 8)
-    if (!batch.length) break
-    await Promise.all(batch.map(async t => {
-      done.add(t.nn)
-      try { await stepOf(t) } catch (error) { halt(t.nn + ': ' + clip(error.message)) }
-    }))
+    if (!flights.size) break
+    flights.delete(await Promise.race(flights.values()))
   }
 }
 

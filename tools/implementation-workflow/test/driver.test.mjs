@@ -474,6 +474,14 @@ if (process.argv.includes('drive') && process.argv.includes('merge')) {
     assert.ok(r.calls.every(c => c.end <= Date.parse(merge.split(' ')[0])))
     assert.deepEqual(r.merged.sort(), ['01', '02'])
   })
+  test('a free writer slot takes the next step without waiting for the slowest worker', async t => {
+    const s = setup(t)
+    const r = await s.run({ '01-implementer': [{ wait: 8000 }] }, { onlyTickets: ['01', '02'], writers: 2 })
+    const slow = r.forTicket('01')[0]
+    const review = r.forTicket('02').find(c => c.role === 'verifier')
+    assert.ok(review.start < slow.end, 'the verifier of 02 starts while the implementer of 01 works')
+    assert.deepEqual(r.merged.sort(), ['01', '02'])
+  })
   test('a lost verifier commit is never retried against the stale package', async t => {
     const s = setup(t)
     const r = await s.run({ '02-verifier': [{ fail: 'STALLED', commit: true }] })
