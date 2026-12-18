@@ -58,7 +58,7 @@ Out of scope: the subscription quota (R52, 28), the other tabs of the Settings p
 
 ## Hints (may be stale)
 
-The Session rows are built in `apps/cli/src/adapters/input/tui/conversation.rs` (`SessionUsage::rows`), and the Stats tab text is in `apps/cli/src/adapters/input/tui/status.rs`.
+The Session rows are built in `apps/cli/src/adapters/input/tui/conversation/usage.rs` (`SessionUsage::rows`), and the Stats tab text is in `apps/cli/src/adapters/input/tui/status.rs`.
 
 ## Open questions
 

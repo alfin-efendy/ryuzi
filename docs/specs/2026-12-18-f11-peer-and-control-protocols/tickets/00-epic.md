@@ -4,7 +4,7 @@ type: epic
 title: "Cut the open work of F11 Peer and control protocols into tickets"
 status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:9da927bc0885cd20e19be1b4f6b7f37a05885b51b3ca788b35e23c8abe6f6a79"
+approved_digest: "sha256:51765279b2409ae601d5595d8c15bc09db6dc965c10e6391c1ba9194ca860e1a"
 spec: docs/specs/2026-12-18-f11-peer-and-control-protocols/spec.md
 spec_digest: "sha256:7f2eeb85ce7c4ecf6c20491098c54eb4438477f65dae0d9ee00afac022f2334f"
 method: flow

@@ -2,7 +2,7 @@
 id: engine-session-and-turn/18
 type: task
 title: "Move the composer types and setup out of composer.rs"
-status: ready-for-agent
+status: in-progress
 blocked_by: []
 covers: [R5, SC1, SC4, R21]
 areas: [shell/composer]

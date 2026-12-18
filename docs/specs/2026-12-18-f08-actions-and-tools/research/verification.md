@@ -20,7 +20,7 @@ The second agent's check of the draft (R10 of the docs-restructure-parity-audit 
 | R2 | `chunk-gesrh5jd.js`: `BASH_MAX_TIMEOUT_MS` raises the maximum, never below the default | matches |
 | R3 | `chunk-w5hzhzjk.js`: `bashOutputMaxChars` "values clamp to 4000-128000" | mismatch 1 |
 | R10 | `chunk-38kgbnz8.js`: `isEnabled(){return!0}`; `chunk-cw4tx8gp.js`: "To use ${wt}, set CLAUDE_CODE_USE_POWERSHELL_TOOL=1" | matches |
-| R11 | `crates/ryuzi-engine/src/application/tools.rs`: Read's schema has `file_path`, `offset`, `limit`, `allow_large` and no `pages` | matches |
+| R11 | `crates/ryuzi-engine/src/application/tools/specs.rs`: Read's schema has `file_path`, `offset`, `limit`, `allow_large` and no `pages` | matches |
 | R15 | the surface list: 15 Grep keys | matches |
 | R17 | `chunk-706v46py.js`: `isEnabled(){return Wjt()}`, where `Wjt` is the language server manager's `hasEverConnected` | mismatch 2 |
 | R18 | `chunk-apeq4vjx.js`: `isEnabled(){return!r.CLAUDE_CODE_DISABLE_WEB_FETCH&&On(Qze)}`; WebFetch in the recorded deferred lists | matches |

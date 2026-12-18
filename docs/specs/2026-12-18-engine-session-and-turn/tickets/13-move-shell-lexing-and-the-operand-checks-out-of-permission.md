@@ -2,7 +2,7 @@
 id: engine-session-and-turn/13
 type: task
 title: "Move shell lexing and the operand checks out of permission.rs"
-status: ready-for-agent
+status: in-progress
 blocked_by: [12]
 covers: [R3, SC1, SC4, R21]
 areas: [engine/permission]

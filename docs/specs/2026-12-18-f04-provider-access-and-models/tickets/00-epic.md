@@ -3,8 +3,8 @@ id: f04-provider-access-and-models/00
 type: epic
 title: "Cut the open work of F04 Provider access and models into tickets"
 status: approved
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:ca3efe44c1d0f7e7defb8e6c4d27405cc71238cd6233dde06ba7c208e488458c"
+approved: "2026-12-18 by alfin-efendy (delegated to Codex)"
+approved_digest: "sha256:fa2472b17be37f45e68f1e6818c2a4ff8c5c594dbd217604604eebf01fb40fab"
 spec: docs/specs/2026-12-18-f04-provider-access-and-models/spec.md
 spec_digest: "sha256:831aef15106ae9f2bc10a50635316e841a9c9a5e92834cbfcf26f201e7e42d61"
 method: flow
