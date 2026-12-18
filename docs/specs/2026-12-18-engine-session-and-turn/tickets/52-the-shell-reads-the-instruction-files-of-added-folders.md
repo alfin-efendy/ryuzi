@@ -29,7 +29,7 @@ The last part of the fifth drift of the spec's table. Spec: engine-session-and-t
 
 Consumes (exists at this ticket's base):
 - The R18 fixtures under `tests/fixtures/context/` (from 47)
-- The interactive invocation carries `--betas` and `--fallback-model` from parsing. The shell passes the betas to the assembly and the fallback Model to the driver as a Turn option, as print mode does (from 51)
+- The interactive invocation accepts `--betas` and keeps none of its values, and it carries `--fallback-model` from parsing. The shell passes the fallback Model to the driver as a Turn option, as print mode does (from 51)
 Produces (exact, because 48 comes after it in the assembly's module):
 - The assembly reads the instruction files of `--add-dir` folders for both clients when `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` is set.
 
@@ -57,6 +57,7 @@ Out of scope: the permission Places and the environment message of `--add-dir`, 
 
 - ADR 0026 maps the comparator's `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` to Ryuzi's `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD`.
 - Instruction files are read in `crates/ryuzi-engine/src/adapters/output/instructions.rs`.
+- The comparator's shell reads an added folder's instruction files only after the user answers "Yes, add it" in that folder's trust dialog. `tests/fixtures/context/added-folder-instructions-shell.json` records the dialog's rows (`trustScreen`) and the steps through it.
 
 ## Open questions
 
