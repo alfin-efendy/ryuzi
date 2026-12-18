@@ -18,7 +18,7 @@ use super::tools::{self, web_search::Search, ToolSpec};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{self, Context, Mentioned};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
-use crate::domain::session::{Choice, Denied, Login, Message, Session};
+use crate::domain::session::{Choice, ContextAnchor, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, ModelLimits, Reply, TurnError};
 
 pub const USER_INTERRUPT: &str = "[Request interrupted by user]\n";
@@ -34,7 +34,7 @@ pub struct AutoCompact {
 }
 
 impl AutoCompact {
-    fn reached(&self, limits: ModelLimits, bytes: usize) -> bool {
+    fn reached(&self, limits: ModelLimits, tokens: u64) -> bool {
         if self.disabled {
             return false;
         }
@@ -59,8 +59,18 @@ impl AutoCompact {
         let threshold = self.percent.map_or(default_threshold, |percent| {
             default_threshold.min((window as f64 * percent / 100.0) as u64)
         });
-        bytes.div_ceil(4) as u64 >= threshold
+        tokens >= threshold
     }
+}
+
+/// A Provider count includes the system prompt and tools. Only later messages
+/// and the pending submission still need a local estimate.
+fn context_size(messages: &[Message], anchor: ContextAnchor, pending_bytes: usize) -> u64 {
+    let (tokens, tail) = anchor.split(messages);
+    let bytes = tail.iter().fold(pending_bytes, |bytes, message| {
+        bytes.saturating_add(inspection::text(message).len())
+    });
+    tokens.saturating_add(bytes.div_ceil(4) as u64)
 }
 
 fn enough_history(messages: &[Message]) -> bool {
@@ -515,6 +525,7 @@ impl AgentTurn {
 /// A request that passed the check, ready to be sent on any thread: a submitted prompt's, or a
 /// helper's.
 pub struct Outgoing {
+    pub context_anchor: ContextAnchor,
     turn: Option<Arc<RequestTurn>>,
     inventory: Option<Inventory>,
     attempts: Option<Attempts>,
@@ -684,6 +695,7 @@ impl Outgoing {
         &self,
         settings: &AutoCompact,
         messages: &[Message],
+        reported: ContextAnchor,
         transcript: Option<&Path>,
         interrupt: &Interrupt,
     ) -> Option<(Option<String>, Reply)> {
@@ -695,11 +707,7 @@ impl Outgoing {
         }
         let (provider, credential, model) = self.responder()?;
         let limits = provider.compaction_limits(model, credential, settings.max_context);
-        let bytes = messages
-            .iter()
-            .map(|message| inspection::text(message).len())
-            .sum();
-        if !settings.reached(limits, bytes) {
+        if !settings.reached(limits, context_size(messages, reported, 0)) {
             return None;
         }
         let mut request = self.request.clone();
@@ -1611,6 +1619,7 @@ impl Chat {
         }
         let tools = self.offered_for(&model);
         Ok(Outgoing {
+            context_anchor: self.session.context_anchor,
             turn: self.session_id.clone().map(RequestTurn::new).map(Arc::new),
             inventory: self.inventory.clone(),
             attempts,
@@ -1633,6 +1642,7 @@ impl Chat {
             None => self.route(recipient)?,
         };
         Ok(Outgoing {
+            context_anchor: self.session.context_anchor,
             turn: self.session_id.clone().map(RequestTurn::new).map(Arc::new),
             inventory: None,
             attempts: None,
@@ -1679,17 +1689,15 @@ impl Chat {
         let model = self.session.context_model().ok()?;
         let (provider, credential) = self.route(&model.provider).ok()?;
         let limits = provider.compaction_limits(&model.id, &credential, settings.max_context);
-        let bytes = self
-            .history()
-            .iter()
-            .chain(std::iter::once(prompt))
-            .map(|message| inspection::text(message).len())
-            .sum::<usize>()
+        let bytes = inspection::text(prompt).len()
             + attached
                 .iter()
                 .map(|file| file.numbered.len())
                 .sum::<usize>();
-        if !settings.reached(limits, bytes) {
+        if !settings.reached(
+            limits,
+            context_size(self.history(), self.session.context_anchor, bytes),
+        ) {
             return None;
         }
         self.compaction("").ok().flatten()
@@ -1746,6 +1754,17 @@ impl Chat {
 
     pub fn restore_journal(&mut self, reopened: &crate::domain::journal::Reopened) {
         self.restore_history(reopened.history.clone(), reopened.summarized_prefix);
+        self.restore_context(reopened);
+    }
+
+    fn restore_context(&mut self, reopened: &crate::domain::journal::Reopened) {
+        self.session.context_anchor = reopened.context_anchor;
+        if matches!(
+            reopened.repairs.last(),
+            Some(crate::domain::journal::Record::NoResponse)
+        ) {
+            self.session.context_anchor.observe(Default::default());
+        }
         self.session
             .restored_skills
             .clone_from(&reopened.restored_skills);
@@ -1783,6 +1802,11 @@ impl Chat {
                 }),
             }),
         }
+    }
+
+    /// Remember only the last main reply, before helper and earlier round usage are added.
+    pub fn remember_context(&mut self, anchor: ContextAnchor) {
+        self.session.context_anchor = anchor;
     }
 
     /// The running Turn's reply completed as `reply`.
@@ -1839,9 +1863,7 @@ impl Chat {
                 }
             })?;
         self.session.summarized_prefix = reopened.summarized_prefix;
-        self.session
-            .restored_skills
-            .clone_from(&reopened.restored_skills);
+        self.restore_context(reopened);
         Ok(())
     }
 

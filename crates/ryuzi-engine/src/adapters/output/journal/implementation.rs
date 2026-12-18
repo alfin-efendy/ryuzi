@@ -9,7 +9,7 @@ use super::record::record_from;
 use super::writer::{metadata, Writer};
 use super::Entrypoint;
 use crate::application::chat::CredentialMask;
-use crate::application::session::{Journal, ToolRecord};
+use crate::application::session::{Journal, MessageDetail, ToolRecord};
 use crate::application::tools::Change;
 use crate::domain::journal::{self, Record, Reopened};
 use crate::domain::permission::Mode;
@@ -137,12 +137,21 @@ impl Journal for Writer {
     }
 
     fn append_checkpoint(&mut self, record: &Record) -> Result<(), String> {
-        self.write(record, true, None, None)
+        self.write(record, true, None, None, None)
             .map_err(|e| e.to_string())
     }
 
     fn append_tool(&mut self, record: &Record, detail: ToolRecord<'_>) -> Result<(), String> {
-        self.write(record, false, None, Some(detail))
+        self.write(record, false, None, Some(detail), None)
+            .map_err(|e| e.to_string())
+    }
+
+    fn append_message(&mut self, record: &Record, detail: MessageDetail) -> Result<(), String> {
+        if matches!(detail, MessageDetail::Plain) {
+            return self.append(record);
+        }
+        let checkpoint = matches!(detail, MessageDetail::AutomaticCompaction);
+        self.write(record, checkpoint, None, None, Some(detail))
             .map_err(|e| e.to_string())
     }
 
@@ -157,6 +166,7 @@ impl Journal for Writer {
             record,
             matches!(record, Record::Message(Message::Summary(_))),
             mode,
+            None,
             None,
         )
         .map_err(|error| match error.to_string() {

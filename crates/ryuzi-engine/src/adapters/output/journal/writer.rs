@@ -13,12 +13,12 @@ use super::owner_lock::{acquire, owner, NOT_OWNER};
 use super::projects::{backups_of, profile_of};
 use super::record::{blocks_json, record_from, with_checksum};
 use super::{backups, session_of, Entrypoint, OpenError};
-use crate::application::session::ToolRecord;
+use crate::application::session::{MessageDetail, ToolRecord};
 use crate::domain::action::Content;
 use crate::domain::context::{Count, Reading};
 use crate::domain::journal::{self, ModeOrigin, Record, Reopened, SavedMode, NO_RESPONSE};
 use crate::domain::permission::Mode;
-use crate::domain::session::Message;
+use crate::domain::session::{ContextAnchor, Message};
 
 /// The Model a reply the reopened Session wrote itself names, as the comparator's synthetic reply
 /// does.
@@ -70,6 +70,7 @@ pub fn matches_recipient(reopened: &Reopened, recipient: Option<&str>, shell: bo
 /// The writer of one Session's journal.
 pub struct Writer {
     pub(super) saved_mode: Option<SavedMode>,
+    pub(super) saved_context: ContextAnchor,
     /// Last value and journal mark, including transitions that cannot restore.
     pub(super) last_mode: Option<(Mode, ModeOrigin)>,
     /// Common recipient of every valid record. A mixed or unbound history has none.
@@ -119,6 +120,7 @@ impl Writer {
     pub fn create(journal: PathBuf, cwd: &Path, entrypoint: Entrypoint) -> Writer {
         Writer {
             saved_mode: None,
+            saved_context: ContextAnchor::default(),
             last_mode: None,
             recipient: None,
             lock: journal.with_extension("lock"),
@@ -189,6 +191,7 @@ impl Writer {
             writer.checkpoint_dirs = prompts.into_iter().map(|(_, cwd)| cwd.into()).collect();
         }
         writer.saved_mode = decoded.mode;
+        writer.saved_context = decoded.context_anchor;
         writer.last_mode = decoded.last_mode;
         writer.recipient = decoded.recipient;
         writer.leaf = decoded.leaf;
@@ -328,6 +331,7 @@ impl Writer {
         checkpoint: bool,
         mode: Option<Mode>,
         tool: Option<ToolRecord<'_>>,
+        detail: Option<MessageDetail>,
     ) -> String {
         let mut object = Map::new();
         if checkpoint {
@@ -418,14 +422,17 @@ impl Writer {
                     }
                 }
                 match value {
-                    Message::Summary(summary) => (
-                        "system",
-                        vec![
-                            ("subtype", json!("compact_boundary")),
-                            ("trigger", json!("manual")),
-                            ("summary", json!(summary)),
-                        ],
-                    ),
+                    Message::Summary(summary) => {
+                        let automatic = matches!(detail, Some(MessageDetail::AutomaticCompaction));
+                        (
+                            "system",
+                            vec![
+                                ("subtype", json!("compact_boundary")),
+                                ("trigger", json!(if automatic { "auto" } else { "manual" })),
+                                ("summary", json!(summary)),
+                            ],
+                        )
+                    }
                     Message::User(prompt) => {
                         ("user", vec![("message", message("user", json!(prompt)))])
                     }
@@ -479,10 +486,18 @@ impl Writer {
                         let text = blocks_json(&[Content::Text(text.clone())]);
                         ("assistant", vec![("message", message("assistant", text))])
                     }
-                    Message::AssistantBlocks(blocks) => (
-                        "assistant",
-                        vec![("message", message("assistant", blocks_json(blocks)))],
-                    ),
+                    Message::AssistantBlocks(blocks) => {
+                        let mut reply = message("assistant", blocks_json(blocks));
+                        if let Some(MessageDetail::Reply(usage)) = detail {
+                            reply["usage"] = json!({
+                                "input_tokens": usage.input_tokens,
+                                "output_tokens": usage.output_tokens,
+                                "cache_creation_input_tokens": usage.cache_creation_input_tokens,
+                                "cache_read_input_tokens": usage.cache_read_input_tokens,
+                            });
+                        }
+                        ("assistant", vec![("message", reply)])
+                    }
                     Message::System(text) => (
                         "system",
                         vec![("subtype", json!("message")), ("content", json!(text))],
@@ -637,6 +652,7 @@ impl Writer {
         checkpoint: bool,
         mode: Option<Mode>,
         tool: Option<ToolRecord<'_>>,
+        detail: Option<MessageDetail>,
     ) -> io::Result<()> {
         if let Record::PermissionMode { mode: next, origin } = record {
             // An equal-valued key can replace a question switch after a picker resume.
@@ -692,7 +708,7 @@ impl Writer {
             }
         }
         bytes.extend_from_slice(
-            self.encode(record, &uuid, checkpoint, mode, tool)
+            self.encode(record, &uuid, checkpoint, mode, tool, detail)
                 .as_bytes(),
         );
         bytes.push(b'\n');

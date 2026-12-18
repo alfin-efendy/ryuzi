@@ -9,10 +9,11 @@ use super::record::{checked, record_from, recorded_mode};
 use crate::domain::action::Content;
 use crate::domain::journal::{ModeOrigin, Record, SavedMode};
 use crate::domain::permission::Mode;
-use crate::domain::session::Message;
+use crate::domain::session::{ContextAnchor, Message};
 
 pub(super) struct Decoded {
     pub(super) records: Vec<Record>,
+    pub(super) context_anchor: ContextAnchor,
     pub(super) recipient: Option<String>,
     pub(super) leaf: Option<String>,
     pub(super) mode: Option<SavedMode>,
@@ -44,6 +45,7 @@ pub(super) fn decode_through(
     scope: Option<(&str, &Path)>,
 ) -> Decoded {
     let mut records = Vec::new();
+    let mut context_anchor = ContextAnchor::default();
     let mut common = None;
     let mut leaf = None;
     // History can skip a damaged line. A permission mode before that line
@@ -144,6 +146,26 @@ pub(super) fn decode_through(
                 .filter_map(|id| positions.get(id.as_str()?).copied())
                 .collect();
         }
+        match &record {
+            Some(Record::NoResponse) => context_anchor.observe(Default::default()),
+            Some(Record::Message(Message::AssistantBlocks(blocks))) if !blocks.is_empty() => {
+                let usage = &object["message"]["usage"];
+                context_anchor.observe(crate::domain::turn::ContextUsage {
+                    input_tokens: usage["input_tokens"].as_u64().unwrap_or_default(),
+                    output_tokens: usage["output_tokens"].as_u64().unwrap_or_default(),
+                    cache_creation_input_tokens: usage["cache_creation_input_tokens"]
+                        .as_u64()
+                        .unwrap_or_default(),
+                    cache_read_input_tokens: usage["cache_read_input_tokens"]
+                        .as_u64()
+                        .unwrap_or_default(),
+                });
+            }
+            Some(Record::Message(Message::Summary(_)) | Record::RewindSummary(_)) => {
+                context_anchor = ContextAnchor::default()
+            }
+            _ => {}
+        }
         copy(object, last_mode);
         let Some(record) = record else {
             continue;
@@ -159,6 +181,7 @@ pub(super) fn decode_through(
     }
     Decoded {
         records,
+        context_anchor,
         recipient: common,
         leaf,
         mode,

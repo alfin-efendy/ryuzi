@@ -11,6 +11,7 @@ use crate::domain::action::Content;
 use crate::domain::turn::{Event, Reply, Timeline, TurnError, Usage};
 
 pub struct Recording {
+    pub input_tokens: u64,
     pub output_tokens: u64,
     pub first_stop_reason: Option<String>,
     id: &'static str,
@@ -46,6 +47,7 @@ impl Recording {
         default: Option<&str>,
     ) -> Recording {
         Recording {
+            input_tokens: 0,
             output_tokens: 0,
             first_stop_reason: None,
             id,
@@ -254,6 +256,7 @@ impl Provider for Recording {
         delta(Delta::BlockEnd);
         self.wait();
         let mut reply = answered(request, text, sent);
+        reply.usage.input_tokens = self.input_tokens;
         reply.usage.output_tokens = self.output_tokens;
         Ok(reply)
     }

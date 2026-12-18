@@ -30,7 +30,7 @@ use crate::adapters::output::{journal, profile, temporary};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::hooks::{self, Blocked, Hook, Input, PromptHooks};
 use crate::application::retry::{Interrupt, Retrying};
-use crate::application::session::{Recorder, ToolRecord};
+use crate::application::session::{MessageDetail, Recorder, ToolRecord};
 use crate::application::tools::Notification;
 use crate::application::tools::{
     agent, run_with_hooks, Actions, Answer, Cancel, Effects, RecordDetail, Step, Told, TurnRequest,
@@ -215,7 +215,10 @@ impl<P: FnOnce()> Configured<P> {
                 ) {
                     session
                         .recorder
-                        .message(&Message::Summary(text.clone()))
+                        .message_with(
+                            &Message::Summary(text.clone()),
+                            MessageDetail::AutomaticCompaction,
+                        )
                         .map_err(record_failure)?;
                     self.chat.compact(text);
                 }
@@ -295,6 +298,7 @@ impl<P: FnOnce()> Configured<P> {
         let transcript_path = recorder.transcript_path();
         let mut fallback = self.fallback.as_deref();
         let mut rounds = 0;
+        let mut context_anchor = outgoing.context_anchor;
         let mut skill_bodies = 0;
         let mut partial: Option<Reply> = None;
         let mut reached = None;
@@ -457,6 +461,7 @@ impl<P: FnOnce()> Configured<P> {
                         if let Some((summary, reply)) = outgoing.round_compaction(
                             &compact_settings,
                             wire,
+                            context_anchor,
                             transcript_path.as_deref(),
                             &self.interrupt,
                         ) {
@@ -486,6 +491,7 @@ impl<P: FnOnce()> Configured<P> {
                                 let mut next = wire.to_vec();
                                 crate::domain::journal::compact(&mut next, summary.clone());
                                 compacted_wire = Some(next);
+                                context_anchor = Default::default();
                                 boundary = Some(Message::Summary(summary));
                             }
                         }
@@ -524,6 +530,9 @@ impl<P: FnOnce()> Configured<P> {
                         return Err(TurnError::Invalid(UNMETERED_FOLLOW_UP.into()));
                     }
                     let reply = reply?;
+                    if !reply.content.is_empty() {
+                        context_anchor.observe(reply.usage.context());
+                    }
                     rounds += 1;
                     let responder = self.chat.combo_model();
                     let provider = responder
@@ -564,6 +573,7 @@ impl<P: FnOnce()> Configured<P> {
                 observe,
                 &Cancel::with_interrupt(self.interrupt.clone()),
                 &mut |message, detail| match detail {
+                    Some(RecordDetail::Message(detail)) => recorder.message_with(message, detail),
                     Some(RecordDetail::Tool(detail)) => {
                         if matches!(detail, ToolRecord::Body(_)) {
                             skill_bodies += 1;
@@ -686,6 +696,7 @@ impl<P: FnOnce()> Configured<P> {
         match outcome {
             Ok((mut reply, end)) => {
                 self.chat.finish_with(messages.split_off(prompted));
+                self.chat.remember_context(context_anchor);
                 reply.usage = isolated_usage + reply.usage;
                 // A budget that ran out in a sub-agent launched in the background ends the run
                 // as one that ran out in the Turn does.
@@ -710,7 +721,9 @@ impl<P: FnOnce()> Configured<P> {
                 };
                 if matches!(end, End::Budget(_)) && !reply.content.is_empty() {
                     let blocks = Message::AssistantBlocks(reply.content.clone());
-                    if let Err(why) = recorder.message(&blocks) {
+                    if let Err(why) =
+                        recorder.message_with(&blocks, MessageDetail::Reply(reply.usage.context()))
+                    {
                         self.chat.fail();
                         return Err(TurnError::Failed(format!(
                             "the Session could not be recorded: {why}"
@@ -719,6 +732,7 @@ impl<P: FnOnce()> Configured<P> {
                     added.push(blocks);
                 }
                 self.chat.finish_with(added);
+                self.chat.remember_context(context_anchor);
                 reply.usage = isolated_usage + reply.usage;
                 denied.extend(denials);
                 Ok(Printed {
@@ -2565,6 +2579,7 @@ mod tests {
             r#"{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}"#
         );
         let rich = Usage {
+            last_reply: None,
             limits: Default::default(),
             missing_input: false,
             missing_output: false,

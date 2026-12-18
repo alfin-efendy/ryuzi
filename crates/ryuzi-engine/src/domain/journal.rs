@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use super::action::{Content, ToolResult, ToolUse};
 use super::context::RestoredSkills;
 use super::permission::Mode;
-use super::session::Message;
+use super::session::{ContextAnchor, Message};
 
 /// Volume and full file ID from the open plan handle.
 pub type PlanFileId = (u64, [u8; 16]);
@@ -227,6 +227,8 @@ pub enum Record {
 /// A Session read back from its journal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reopened {
+    /// Reported size through the last reply on the selected chain.
+    pub context_anchor: ContextAnchor,
     /// Mode of the last eligible shell row, only if still current on the selected chain.
     pub saved_mode: Option<SavedMode>,
     /// Recipient binding shared by all records, absent for mixed or unbound histories.
@@ -305,6 +307,7 @@ pub fn reopen_with_renames(records: Vec<Record>, replay: bool) -> Reopened {
         _ => None,
     });
     Reopened {
+        context_anchor: ContextAnchor::default(),
         saved_mode: None,
         recipient: None,
         id: None,

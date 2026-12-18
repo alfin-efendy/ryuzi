@@ -4837,6 +4837,101 @@ fn bash_call(id: &str, command: &str, description: &str) -> Content {
     })
 }
 
+#[test]
+fn auto_compact_uses_the_shell_workspace() {
+    let scratch = Scratch::new("auto-compact-workspace");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"autoCompactWindow":100000}"#,
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        vec![
+            text("One."),
+            text("Two."),
+            text("<summary>Short.</summary>"),
+            text("Done."),
+        ],
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        Vec::new(),
+    );
+    for prompt in [
+        "First.".to_owned(),
+        "Second.".to_owned(),
+        "x".repeat(400_000),
+    ] {
+        shell.conversation.submit(
+            prompt.as_str().into(),
+            Instant::now(),
+            &mut shell.transcript,
+        );
+        finish_turn(&mut shell);
+    }
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[2].context.compacting);
+}
+
+#[test]
+fn auto_compact_counts_the_last_shell_reply_and_the_pending_prompt() {
+    let scratch = Scratch::new("auto-compact-live");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"autoCompactWindow":100000}"#,
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let mut provider = anthropic().replying(&[
+        "One.",
+        "Two.",
+        "Three.",
+        "<summary>Short.</summary>",
+        "Done.",
+    ]);
+    provider.input_tokens = 99_990;
+    provider.output_tokens = 5;
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        Vec::new(),
+        false,
+    );
+    for prompt in [
+        "First.",
+        "Second.",
+        "Third.",
+        "This prompt crosses the window.",
+    ] {
+        shell.enter(prompt);
+        finish_turn(&mut shell);
+    }
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|r| r.context.compacting)
+            .collect::<Vec<_>>(),
+        [false, false, false, true, false]
+    );
+}
+
 fn text(reply: &str) -> Vec<Content> {
     vec![Content::Text(reply.into())]
 }

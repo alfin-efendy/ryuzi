@@ -102,6 +102,7 @@ pub enum TurnRequest<'a> {
 }
 
 pub enum RecordDetail<'a> {
+    Message(super::super::session::MessageDetail),
     Tool(super::super::session::ToolRecord<'a>),
     Report(&'a Report),
     Directories,
@@ -171,7 +172,7 @@ pub fn run_with_hooks<E: Effects>(
     record: &mut RecordMessage<'_>,
     before: &mut BeforeTool<'_>,
 ) -> Result<Turn, TurnError> {
-    use super::super::session::{Refused, SkillDecision, ToolRecord};
+    use super::super::session::{MessageDetail, Refused, SkillDecision, ToolRecord};
     use crate::domain::journal::PlanDecision;
     let mut record = |message: &Message, change: Option<RecordDetail<'_>>| {
         record(message, change)
@@ -264,7 +265,10 @@ pub fn run_with_hooks<E: Effects>(
         }
         let mut compacted = None;
         let mut save_compaction = |summary: String| {
-            record(&Message::Summary(summary.clone()), None)?;
+            record(
+                &Message::Summary(summary.clone()),
+                Some(RecordDetail::Message(MessageDetail::AutomaticCompaction)),
+            )?;
             compacted = Some(summary);
             Ok(())
         };
@@ -303,13 +307,18 @@ pub fn run_with_hooks<E: Effects>(
         }
         let blocks =
             (!reply.content.is_empty()).then(|| Message::AssistantBlocks(reply.content.clone()));
+        if let Some(blocks) = &blocks {
+            record(
+                blocks,
+                Some(RecordDetail::Message(MessageDetail::Reply(
+                    reply.usage.context(),
+                ))),
+            )?;
+        }
         let turn = match total.take() {
             Some(total) => total.followed_by(reply),
             None => reply,
         };
-        if let Some(blocks) = &blocks {
-            record(blocks, None)?;
-        }
         added.extend(blocks.clone());
         if calls.is_empty() || !tool_use {
             if !calls.is_empty() {

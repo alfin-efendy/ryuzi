@@ -47,7 +47,7 @@ use crate::application::chat::{
 use crate::application::hooks::{self, Hook, Meta};
 use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
-use crate::application::session::Recorder;
+use crate::application::session::{MessageDetail, Recorder};
 use crate::application::tools::{
     self, bash, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, TurnRequest,
     INTERRUPTED, REJECTED,
@@ -59,7 +59,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
-use crate::domain::session::{Choice, Denied, Message};
+use crate::domain::session::{Choice, ContextAnchor, Denied, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, ReplyUsage, SessionUsage};
@@ -433,6 +433,7 @@ struct TurnLog {
     closed: bool,
     /// A replacement won't receive End with the worker's accumulated usage.
     completed: Vec<ReplyUsage>,
+    context_anchor: ContextAnchor,
     deferred_call: Option<String>,
     /// A prompt can replace the Turn before the worker records the grant.
     directories: Vec<std::path::PathBuf>,
@@ -479,6 +480,19 @@ impl TurnLog {
         }
         let mut recorder = journal.map(|j| j.lock().unwrap_or_else(|p| p.into_inner()));
         let record = match detail {
+            Some(tools::RecordDetail::Message(detail)) => {
+                if let Some(journal) = &mut recorder {
+                    journal.message_with(&message, detail)?;
+                }
+                match detail {
+                    MessageDetail::Plain => {}
+                    MessageDetail::Reply(usage) => self.context_anchor.observe(usage),
+                    MessageDetail::AutomaticCompaction => {
+                        self.context_anchor = ContextAnchor::default()
+                    }
+                }
+                Record::Message(message)
+            }
             Some(tools::RecordDetail::Tool(detail)) => {
                 if let Some(journal) = &mut recorder {
                     journal.tool(&message, detail)?;
@@ -2602,7 +2616,10 @@ impl Conversation {
                 let saved = self.journal.as_ref().map_or(Ok(()), |journal| {
                     let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
                     recorder.protect(self.credential_mask());
-                    recorder.message(&Message::Summary(summary.clone()))
+                    recorder.message_with(
+                        &Message::Summary(summary.clone()),
+                        MessageDetail::AutomaticCompaction,
+                    )
                 });
                 match saved {
                     Ok(()) => {
@@ -5110,8 +5127,9 @@ impl Conversation {
             (Message::User(text), Some(attach)) => attach(text),
             _ => Mentioned::default(),
         };
-        let workspace = std::env::current_dir().ok();
-        let settings = crate::adapters::output::settings::auto_compact(workspace.as_deref());
+        let settings = crate::adapters::output::settings::auto_compact(
+            self.places.as_ref().and_then(Places::root),
+        );
         if let Some(outgoing) =
             self.chat
                 .automatic_compaction(&settings, &submission.request, &mentioned.attached)
@@ -5612,8 +5630,10 @@ impl Conversation {
         if !log.directories.is_empty() {
             additions.push(Message::System(tools::directories_added(&log.directories)));
         }
+        let mut context_anchor = log.context_anchor;
         drop(log);
         if !partial.is_empty() {
+            context_anchor.observe(Default::default());
             additions.push(Message::AssistantBlocks(vec![Content::Text(partial)]));
         }
         if marker && !tool {
@@ -5628,6 +5648,7 @@ impl Conversation {
             }
         }
         self.chat.finish_with(saved);
+        self.chat.remember_context(context_anchor);
         if marker && !tool {
             transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
         }
@@ -6167,6 +6188,11 @@ impl Conversation {
                 })
                 .map(|model| (model.clone(), turn.reply.timeline.finished));
         }
+        let context_anchor = running
+            .log
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .context_anchor;
         if ended.is_ok() && !stopped {
             running.collapse_call(transcript);
             running.end_block(transcript);
@@ -6345,6 +6371,7 @@ impl Conversation {
                 };
             }
         }
+        self.chat.remember_context(context_anchor);
         took
     }
 
@@ -8212,7 +8239,10 @@ fn start(
         .and_then(|_| prompt.as_ref().map(Draft::request));
     let recording = journal.is_some() || submitted.is_some();
     let (ready, first) = mpsc::channel();
-    let log = Arc::new(Mutex::new(TurnLog::default()));
+    let log = Arc::new(Mutex::new(TurnLog {
+        context_anchor: outgoing.context_anchor,
+        ..TurnLog::default()
+    }));
     let worker_log = log.clone();
     let worker = thread::spawn(move || {
         let mut notice = |text| {
@@ -8263,9 +8293,6 @@ fn start(
         let mut delta = |delta| {
             let _ = parts.send(Event::Delta(delta));
         };
-        let compact_settings = crate::adapters::output::settings::auto_compact(
-            std::env::current_dir().ok().as_deref(),
-        );
         let summary_path = journal.as_ref().and_then(transcript_path);
         let mut record = |message: &Message, detail: Option<tools::RecordDetail<'_>>| {
             let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
@@ -8308,13 +8335,15 @@ fn start(
                 .inspect_err(&mut sent_error)
                 .and_then(|reply| {
                     if !reply.content.is_empty() {
-                        record(&Message::AssistantBlocks(reply.content.clone()), None).map_err(
-                            |why| {
-                                TurnError::Failed(format!(
-                                    "the Session could not be recorded: {why}"
-                                ))
-                            },
-                        )?;
+                        record(
+                            &Message::AssistantBlocks(reply.content.clone()),
+                            Some(tools::RecordDetail::Message(MessageDetail::Reply(
+                                reply.usage.context(),
+                            ))),
+                        )
+                        .map_err(|why| {
+                            TurnError::Failed(format!("the Session could not be recorded: {why}"))
+                        })?;
                     }
                     Ok(None)
                 }),
@@ -8330,6 +8359,8 @@ fn start(
                 };
                 let mut messages = outgoing.messages().to_vec();
                 let (asks, steps) = (send.clone(), send.clone());
+                let compact_settings =
+                    crate::adapters::output::settings::auto_compact(actions.places().root());
                 let mut sent_main = false;
                 let turn = tool_hooks::run_turn(
                     &mut actions,
@@ -8338,9 +8369,14 @@ fn start(
                         TurnRequest::Conversation(wire, _, _, _, _, save_compaction) => {
                             let mut compacted_wire = None;
                             if sent_main {
+                                let reported = worker_log
+                                    .lock()
+                                    .unwrap_or_else(|p| p.into_inner())
+                                    .context_anchor;
                                 if let Some((Some(summary), _)) = outgoing.round_compaction(
                                     &compact_settings,
                                     wire,
+                                    reported,
                                     summary_path.as_deref(),
                                     &ended,
                                 ) {

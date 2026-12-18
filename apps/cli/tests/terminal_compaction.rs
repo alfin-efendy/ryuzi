@@ -487,6 +487,12 @@ fn compact_changes_future_requests_and_survives_a_restart() {
             && kept.contains(r"Here you go.  Summary:\nShort version. End note.")
             && kept.contains("/compact Keep the outcome.")
     );
+    let boundary = kept
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|record| record["subtype"] == "compact_boundary")
+        .unwrap();
+    assert_eq!(boundary["trigger"], "manual");
     assert!(!kept.contains("Scratch data."));
     assert_eq!(
         fs::read_to_string(file).unwrap(),
