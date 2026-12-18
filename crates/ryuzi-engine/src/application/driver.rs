@@ -882,14 +882,15 @@ fn run<E: Effects>(
     let mut launch = None;
     let metered = options.budget.is_some()
         && (outgoing.is_combo() || outgoing.recipient() != "opencode-free");
-    let mut conversation = |outgoing: &mut Outgoing, wire: &[Message], fallback| {
+    let mut fallback = options.fallback;
+    let mut conversation = |outgoing: &mut Outgoing, wire: &[Message]| {
         // Adapters announce an empty reply's follow-up before they expose the first
         // request's usage. A metered Turn stops there, with or without Actions.
         let mut unmetered = false;
         let reply = dispatch(
             outgoing,
             wire,
-            fallback,
+            fallback.take(),
             &mut delta,
             &mut |part| {
                 if metered && matches!(part, Part::FollowUp(_)) {
@@ -921,7 +922,7 @@ fn run<E: Effects>(
                     .push(reminder);
             }
             let wire = outgoing.messages().to_vec();
-            conversation(&mut outgoing, &wire, None).and_then(|reply| {
+            conversation(&mut outgoing, &wire).and_then(|reply| {
                 if let Some(limit) =
                     spending().charge(outgoing.answering(), &reply.model, &reply.usage)?
                 {
@@ -963,7 +964,6 @@ fn run<E: Effects>(
             let partial = RefCell::new(None::<Reply>);
             let mut reached: Option<Reached> = None;
             let mut helper_error: Option<String> = None;
-            let mut fallback = options.fallback.clone();
             let reminders = outgoing.request.context.reminders.len();
             let exceeded = |limit: Usd| format!("Error: Exceeded USD budget ({limit})");
             let limits = Limits {
@@ -1068,7 +1068,6 @@ fn run<E: Effects>(
                             let reply = conversation(
                                 &mut outgoing,
                                 compacted_wire.as_deref().unwrap_or(wire),
-                                fallback.take(),
                             )
                             .inspect(|reply| {
                                 let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());

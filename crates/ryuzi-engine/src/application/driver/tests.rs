@@ -69,6 +69,9 @@ impl Effects for Ran {
     fn agent_output(&mut self, id: &str, _: &Path, _: &str) -> Result<PathBuf, String> {
         Ok(PathBuf::from(r"D:\p\tasks").join(format!("{id}.output")))
     }
+    fn save_mcp_json(&mut self, folder: &Path, id: &str, _: &[u8]) -> io::Result<PathBuf> {
+        Ok(folder.join(format!("{id}.json")))
+    }
     fn fetch(
         &mut self,
         _: &web_fetch::Fetch<'_>,
@@ -1546,6 +1549,26 @@ fn an_overloaded_first_request_goes_once_to_the_fallback_model() {
     assert_eq!(sent[0].model, "backup");
 }
 
+#[test]
+fn a_turn_without_actions_can_fall_back_after_an_overload() {
+    let inner = provider(vec![vec![text("From the backup.")]]);
+    let overloaded = Arc::new(Overloaded {
+        inner: inner.clone(),
+        refused: Mutex::default(),
+    });
+    let mut chat = signed_in_to(overloaded.clone());
+    let mut handle = Handle::new(environment());
+    let mut turn = turn(&mut chat, "hello", None, &Kept::default());
+    turn.options.fallback = Some("backup".into());
+    let submitted = handle.submit(turn);
+    let (seen, result) = until_end(&submitted.events, &mut |_| None);
+    assert!(result.unwrap().is_none());
+    assert!(seen.contains(&"Fallback(backup)".to_owned()), "{seen:?}");
+    assert_eq!(*overloaded.refused.lock().unwrap(), ["main-model"]);
+    assert_eq!(inner.requests().len(), 1);
+    assert_eq!(inner.requests()[0].model, "backup");
+}
+
 /// Without a fallback Model the overloaded request fails the Turn, and nothing goes elsewhere.
 #[test]
 fn without_a_fallback_model_an_overloaded_request_fails_the_turn() {
@@ -1743,6 +1766,91 @@ fn saved_tool_server_results_are_counted_only_when_the_session_counts_them() {
         &Interrupt::default(),
     );
     assert_eq!(provider.counted(), ["a long result"]);
+}
+
+/// A stdio tool server whose single text block reaches the persistence threshold.
+struct LongResult(tools::mcp::Server);
+
+impl tools::mcp::Mcp for LongResult {
+    fn servers(&self) -> &[tools::mcp::Server] {
+        std::slice::from_ref(&self.0)
+    }
+
+    fn is_stdio(&self, _: &str) -> bool {
+        true
+    }
+
+    fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<tools::mcp::CallResult, String> {
+        Ok(tools::mcp::CallResult {
+            content: vec![serde_json::json!({"type": "text", "text": "x".repeat(200_000)})],
+            is_error: false,
+            plain_error: false,
+            reconnected_server: None,
+        })
+    }
+}
+
+#[test]
+fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
+    use crate::domain::permission::{Rule, Source};
+
+    for shell in [false, true] {
+        let provider = provider(vec![
+            vec![call("long", "mcp__peer__read", serde_json::json!({}))],
+            vec![text("Read.")],
+        ]);
+        let mut chat = signed_in(&provider);
+        let prompts = Prompts::default();
+        let mut policy = Policy::default();
+        policy.allow(Rule::parse("mcp__peer__read").unwrap(), Source::CliArg);
+        let places = Places {
+            working: vec![PathBuf::from("workspace")],
+            home: None,
+        };
+        let mut actions = Actions::new(policy, places, Ran::default());
+        actions = if shell {
+            actions.for_client(ClientCapabilities::all(), Entrypoint::Shell)
+        } else {
+            actions.for_client(ClientCapabilities::none(), Entrypoint::Print)
+        };
+        actions.set_session("one", PathBuf::from("one/tool-results"));
+        actions.set_mcp(LongResult(tools::mcp::Server {
+            name: "peer".into(),
+            source: "dynamic",
+            display_name: Some("Peer".into()),
+            instructions: None,
+            tools: vec![tools::mcp::Tool {
+                name: "read".into(),
+                title: None,
+                description: None,
+                input_schema: serde_json::json!({"type": "object"}),
+            }],
+        }));
+        let mut handle = Handle::new(environment());
+        handle.follow(Inputs {
+            count_saved_results: !shell,
+            record_prompt_mode: shell,
+        });
+        let mut turn = recorded_in(&mut chat, "read", &prompts);
+        turn.actions = Some((Arc::new(Mutex::new(actions)), None));
+        let submitted = handle.submit(turn);
+        until_end(&submitted.events, &mut |_| Some(Answer::Yes))
+            .1
+            .unwrap();
+        assert_eq!(provider.requests().len(), 2);
+        let requests = provider.requests();
+        assert!(requests[1].messages.iter().any(|message| matches!(
+            message, Message::UserBlocks(blocks) if blocks.iter().any(|block| matches!(
+                block, Content::ToolResult(result) if result.content.contains("long.json")
+            ))
+        )));
+        assert_eq!(*prompts.0.lock().unwrap(), [shell.then_some(Mode::Default)]);
+        let counted = provider.counted();
+        assert_eq!(counted.len(), usize::from(!shell));
+        if !shell {
+            assert!(counted[0] == "x".repeat(200_000));
+        }
+    }
 }
 
 /// A journal that keeps the mode each prompt's record carries.
