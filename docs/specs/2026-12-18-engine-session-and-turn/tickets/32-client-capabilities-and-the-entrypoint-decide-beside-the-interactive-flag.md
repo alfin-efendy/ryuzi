@@ -2,7 +2,7 @@
 id: engine-session-and-turn/32
 type: task
 title: "Client capabilities and the entrypoint decide beside the interactive flag"
-status: ready-for-agent
+status: done
 blocked_by: [05, 10, 14, 17, 21, 25, 28, 30]
 covers: [R10, SC1, SC4, R21]
 areas: [engine/tools, engine/client-capabilities, engine/journal]

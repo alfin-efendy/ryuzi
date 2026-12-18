@@ -2,7 +2,7 @@
 id: engine-session-and-turn/34
 type: task
 title: "The engine starts print mode's tool servers and builds its Chat and recorder"
-status: ready-for-agent
+status: done
 blocked_by: [33]
 covers: [R9, SC1, SC3, SC4, R21]
 areas: [engine/session-assembly, print/launch]
