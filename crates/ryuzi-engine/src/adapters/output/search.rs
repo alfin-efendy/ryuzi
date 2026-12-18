@@ -5,18 +5,110 @@
 //! and `regex` matches with ripgrep's syntax. A search ripgrep would refuse fails with ripgrep's
 //! own message.
 
+use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use ignore::overrides::{Override, OverrideBuilder};
 use ignore::types::TypesBuilder;
-use ignore::{DirEntry, WalkBuilder};
+use ignore::{DirEntry, WalkBuilder, WalkState};
 use regex::bytes::{Regex, RegexBuilder};
 
 use crate::application::tools::search::{
-    FileHits, FileQuery, Found, Line, LineQuery, Mode, VCS_FOLDERS,
+    walk_key, FileHits, FileQuery, Found, Line, LineQuery, Mode, SearchResult, VCS_FOLDERS,
 };
 
+/// The traversal flags and deadline configured for the local search tools. The defaults include
+/// hidden and ignored files; a nonempty false value enables the corresponding filter.
+#[derive(Clone, Copy)]
+pub(super) struct Options {
+    hidden: bool,
+    no_ignore: bool,
+    timeout: Duration,
+}
+
+impl Options {
+    pub(super) fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
+        let enabled = |name| {
+            var(name)
+                .filter(|value| !value.is_empty())
+                .is_none_or(|value| {
+                    matches!(
+                        value.trim().to_lowercase().as_str(),
+                        "1" | "true" | "yes" | "on"
+                    )
+                })
+        };
+        // Both tools use the same deadline. The maximum is the comparator's
+        // millisecond timer limit (chunk-xgbgzcqq.js).
+        let timeout = var("RYUZI_GLOB_TIMEOUT_SECONDS")
+            .and_then(|value| integer(&value))
+            .filter(|seconds| *seconds >= 1)
+            .map(|seconds| {
+                Duration::from_millis((seconds as u64).saturating_mul(1000).min(i32::MAX as u64))
+            })
+            .unwrap_or_else(|| {
+                let wsl = cfg!(target_os = "linux")
+                    && (var("WSL_DISTRO_NAME").is_some() || var("WSL_INTEROP").is_some());
+                Duration::from_secs(if wsl { 60 } else { 20 })
+            });
+        Self {
+            timeout,
+            hidden: enabled("RYUZI_GLOB_HIDDEN"),
+            no_ignore: enabled("RYUZI_GLOB_NO_IGNORE"),
+        }
+    }
+}
+
+/// The separators the comparator allows between groups of three digits.
+const GROUP_SEPARATORS: [char; 5] = ['_', ',', '\u{a0}', '\u{202f}', ' '];
+
+/// An integer variable's value as the comparator reads it (chunk-71qygjwr.js `k_`): trimmed, an
+/// exponent form that names a whole number, digits in groups of three joined by one repeated
+/// separator, or else the integer at the start as parseInt reads it.
+fn integer(text: &str) -> Option<i64> {
+    let text = text.trim();
+    if text.chars().count() <= 32 {
+        let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+        if let Some((mantissa, power)) = unsigned.split_once(['e', 'E']) {
+            let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+            let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+            let power = power.strip_prefix(['+', '-']).unwrap_or(power);
+            if digits(whole)
+                && digits(fraction)
+                && !(whole.is_empty() && fraction.is_empty())
+                && !power.is_empty()
+                && digits(power)
+            {
+                const SAFE: f64 = 9_007_199_254_740_991.0;
+                return text
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|value| value.is_finite() && value.fract() == 0.0)
+                    .map(|value| value.clamp(-SAFE, SAFE) as i64);
+            }
+        }
+        if let Some(separator) = unsigned.chars().find(|c| !c.is_ascii_digit()) {
+            let mut groups = unsigned.split(separator);
+            let first = groups.next().unwrap_or_default();
+            let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+            let rest: Vec<&str> = groups.collect();
+            if GROUP_SEPARATORS.contains(&separator)
+                && (1..=3).contains(&first.len())
+                && digits(first)
+                && !rest.is_empty()
+                && rest.iter().all(|group| group.len() == 3 && digits(group))
+            {
+                return crate::domain::retry::parse_int(&text.replace(separator, ""));
+            }
+        }
+    }
+    crate::domain::retry::parse_int(text)
+}
 /// The size of the buffers ripgrep reads a file in: a NUL byte stops the search of a file it
 /// walked to at the start of the buffer that holds it.
 const BUFFER: usize = 64 * 1024;
@@ -26,58 +118,243 @@ fn rg(error: impl std::fmt::Display) -> String {
     format!("rg: {error}")
 }
 
-/// The files under the query's target that its pattern matches, in the order the walk finds them,
-/// as `rg --files --glob {pattern} --no-ignore --hidden` lists them: no ignore file applies,
-/// hidden files are listed, and links are not followed.
-pub fn find_files(query: &FileQuery) -> Result<Vec<Found>, String> {
-    let overrides = overrides(&query.base, &[], std::slice::from_ref(&query.pattern))?;
-    let walk = WalkBuilder::new(&query.target)
-        .standard_filters(false)
-        .follow_links(false)
-        .overrides(overrides)
-        .build();
-    Ok(walk
-        .filter_map(Result::ok)
-        .filter(is_file)
-        .map(|entry| Found {
-            modified: entry.metadata().ok().and_then(|data| data.modified().ok()),
-            path: entry.into_path(),
-        })
-        .collect())
+/// A worker sends each completed item independently. The receiver can return the
+/// completed items at the deadline even when the filesystem is slow to answer.
+enum SearchEvent<T> {
+    Item(T),
+    Finished,
+    Rejected(String),
 }
 
-/// The files under (or at) the query's target whose lines match its pattern, with what its mode
-/// needs, as ripgrep searches them: hidden files included, the ignore files and the version
-/// control folders left out, links not followed, the type and glob filters applied.
-pub fn search(query: &LineQuery) -> Result<Vec<FileHits>, String> {
-    let vcs: Vec<String> = VCS_FOLDERS
-        .iter()
-        .map(|folder| format!("!{folder}"))
-        .collect();
-    let overrides = overrides(&query.base, &vcs, &query.globs)?;
-    let mut types = TypesBuilder::new();
-    types.add_defaults();
-    if let Some(name) = &query.file_type {
-        types.select(name);
+fn collect_before<T, I, F>(timeout: Duration, make: F) -> Result<(Vec<T>, bool), String>
+where
+    T: Send + 'static,
+    I: Iterator<Item = T>,
+    F: FnOnce(Instant) -> Result<I, String> + Send + 'static,
+{
+    let deadline = Instant::now() + timeout;
+    let (send, receive) = mpsc::sync_channel(64);
+    std::thread::Builder::new()
+        .name("file-search".into())
+        .spawn(move || {
+            if Instant::now() >= deadline {
+                return;
+            }
+            let mut items = match make(deadline) {
+                Ok(items) => items,
+                Err(message) => {
+                    let _ = send.send(SearchEvent::Rejected(message));
+                    return;
+                }
+            };
+            while Instant::now() < deadline {
+                let Some(item) = items.next() else {
+                    if Instant::now() < deadline {
+                        let _ = send.send(SearchEvent::Finished);
+                    }
+                    return;
+                };
+                if Instant::now() >= deadline || send.send(SearchEvent::Item(item)).is_err() {
+                    return;
+                }
+            }
+        })
+        .map_err(rg)?;
+    let mut items = Vec::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match receive.recv_timeout(remaining) {
+            Ok(SearchEvent::Item(item)) => items.push(item),
+            Ok(SearchEvent::Finished) => return Ok((items, false)),
+            Ok(SearchEvent::Rejected(message)) => return Err(message),
+            Err(RecvTimeoutError::Timeout) => return Ok((items, true)),
+            Err(RecvTimeoutError::Disconnected) if Instant::now() >= deadline => {
+                return Ok((items, true));
+            }
+            Err(RecvTimeoutError::Disconnected) => return Err("rg: search worker stopped".into()),
+        }
     }
-    let types = types.build().map_err(rg)?;
-    let regex = matcher(query)?;
-    let walk = WalkBuilder::new(&query.target)
-        .hidden(false)
-        .follow_links(false)
-        .overrides(overrides)
-        .types(types)
-        .build();
-    Ok(walk
-        .filter_map(Result::ok)
-        .filter(is_file)
-        .filter_map(|entry| {
-            let walked = entry.depth() > 0;
-            search_file(entry.path(), walked, &regex, query)
-        })
-        .collect())
 }
 
+/// The files matching the query's pattern, using the configured hidden and ignore rules, in the
+/// comparator's two stages on Windows (chunk-apeq4vjx.js `lfs`): a walk that lists the files,
+/// as ripgrep's `--files` walks in parallel, then the modification-time stage. The walker checks
+/// its deadline between entries, including nonmatching entries. The comparator sorts inside
+/// ripgrep on other systems; Ryuzi runs the same two stages everywhere.
+pub(super) fn find_files(
+    query: &FileQuery,
+    options: Options,
+) -> Result<SearchResult<Found>, String> {
+    let start = Instant::now();
+    let target = query.target.clone();
+    let query = query.clone();
+    let (paths, stopped) = collect_before(options.timeout, move |deadline| {
+        let overrides = overrides(&query.base, &[], std::slice::from_ref(&query.pattern))?;
+        let walk = WalkBuilder::new(&query.target)
+            .standard_filters(!options.no_ignore)
+            .hidden(!options.hidden)
+            .follow_links(false)
+            .overrides(overrides)
+            .build_parallel();
+        let (send, receive) = mpsc::sync_channel(64);
+        std::thread::Builder::new()
+            .name("file-walk".into())
+            .spawn(move || {
+                walk.run(|| {
+                    let send = send.clone();
+                    Box::new(move |entry| {
+                        if Instant::now() >= deadline {
+                            return WalkState::Quit;
+                        }
+                        match entry {
+                            Ok(entry) if is_file(&entry) => match send.send(entry.into_path()) {
+                                Ok(()) => WalkState::Continue,
+                                Err(_) => WalkState::Quit,
+                            },
+                            _ => WalkState::Continue,
+                        }
+                    })
+                });
+            })
+            .map_err(rg)?;
+        Ok(receive.into_iter())
+    })?;
+    // The stage has what is left of the limit, and at least a quarter of it.
+    let deadline = (start + options.timeout).max(Instant::now() + options.timeout / 4);
+    let (items, ran_out) = modification_times(paths, &target, deadline);
+    Ok(SearchResult {
+        items,
+        timed_out: (stopped || ran_out).then_some(options.timeout),
+        walked_all: !stopped,
+    })
+}
+
+/// The files a stage of the modification-time sort takes at once (chunk-19h2agpx.js `RK`).
+const SORT_CHUNK: usize = 1024;
+
+/// The comparator's modification-time stage on Windows (chunk-19h2agpx.js `Jvd`, `PK`, `CK`):
+/// the files in walk order, a chunk at a time, each read by one of several workers. A file gets
+/// its time when every folder between `target` and it is a folder and not a link. True when the
+/// deadline came before every file was read; the files read keep their times.
+fn modification_times(paths: Vec<PathBuf>, target: &Path, deadline: Instant) -> (Vec<Found>, bool) {
+    let mut found: Vec<Found> = paths
+        .into_iter()
+        .map(|path| Found {
+            path,
+            modified: None,
+        })
+        .collect();
+    if found.len() < 2 {
+        return (found, false);
+    }
+    found.sort_by_cached_key(|file| walk_key(&file.path));
+    // The comparator's worker count (chunk-19h2agpx.js `TZr`): a quarter of the processors left
+    // free, at least one.
+    let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    let workers = (processors - processors.div_ceil(4)).max(1);
+    for chunk in found.chunks_mut(SORT_CHUNK) {
+        if Instant::now() >= deadline {
+            return (found, true);
+        }
+        let (next, read) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let folders = Mutex::new(HashMap::new());
+        let times = Mutex::new(Vec::new());
+        let paths: Vec<&Path> = chunk.iter().map(|file| file.path.as_path()).collect();
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(path) = paths.get(index) else {
+                        return;
+                    };
+                    if Instant::now() >= deadline {
+                        return;
+                    }
+                    let within = path
+                        .parent()
+                        .is_some_and(|folder| real_folder(folder, target, &folders));
+                    if Instant::now() >= deadline {
+                        return;
+                    }
+                    if let Some(modified) = within
+                        .then(|| fs::symlink_metadata(path).and_then(|data| data.modified()))
+                        .and_then(Result::ok)
+                    {
+                        times.lock().unwrap().push((index, modified));
+                    }
+                    read.fetch_add(1, Ordering::Relaxed);
+                });
+            }
+        });
+        for (index, modified) in times.into_inner().unwrap() {
+            chunk[index].modified = Some(modified);
+        }
+        if read.into_inner() < chunk.len() {
+            return (found, true);
+        }
+    }
+    (found, false)
+}
+
+/// Whether `folder` is a folder and not a link, as is every folder between `target` and it
+/// (chunk-19h2agpx.js `PA`); each folder is read once a chunk.
+fn real_folder(folder: &Path, target: &Path, seen: &Mutex<HashMap<PathBuf, bool>>) -> bool {
+    if folder.as_os_str().len() <= target.as_os_str().len() {
+        return true;
+    }
+    if let Some(known) = seen.lock().unwrap().get(folder) {
+        return *known;
+    }
+    let real = folder
+        .parent()
+        .is_some_and(|parent| real_folder(parent, target, seen))
+        && fs::symlink_metadata(folder)
+            .is_ok_and(|data| data.is_dir() && !data.file_type().is_symlink());
+    seen.lock().unwrap().insert(folder.to_path_buf(), real);
+    real
+}
+
+/// Search contents with the same deadline as Glob, including hidden files, applying
+/// ignore files, version-control exclusions, file types and glob filters.
+pub(super) fn search(
+    query: &LineQuery,
+    options: Options,
+) -> Result<SearchResult<FileHits>, String> {
+    let query = query.clone();
+    let (items, stopped) = collect_before(options.timeout, move |deadline| {
+        let vcs: Vec<String> = VCS_FOLDERS
+            .iter()
+            .map(|folder| format!("!{folder}"))
+            .collect();
+        let overrides = overrides(&query.base, &vcs, &query.globs)?;
+        let mut types = TypesBuilder::new();
+        types.add_defaults();
+        if let Some(name) = &query.file_type {
+            types.select(name);
+        }
+        let types = types.build().map_err(rg)?;
+        let regex = matcher(&query)?;
+        let walk = WalkBuilder::new(&query.target)
+            .hidden(false)
+            .follow_links(false)
+            .overrides(overrides)
+            .types(types)
+            .build();
+        Ok(walk
+            .take_while(move |_| Instant::now() < deadline)
+            .filter_map(Result::ok)
+            .filter(is_file)
+            .filter_map(move |entry| {
+                let walked = entry.depth() > 0;
+                search_file(entry.path(), walked, &regex, &query, deadline)
+            }))
+    })?;
+    Ok(SearchResult {
+        items,
+        timed_out: stopped.then_some(options.timeout),
+        walked_all: !stopped,
+    })
+}
 fn is_file(entry: &DirEntry) -> bool {
     entry.file_type().is_some_and(|kind| kind.is_file())
 }
@@ -139,8 +416,18 @@ fn has_line_end(hir: &regex_syntax::hir::Hir) -> bool {
 /// What the search finds in the file at `path`, if it matches. A file the walk found stops at
 /// the buffer that holds its first NUL byte, as ripgrep stops at binary data; a file named as the
 /// target is searched whole.
-fn search_file(path: &Path, walked: bool, regex: &Regex, query: &LineQuery) -> Option<FileHits> {
-    let bytes = decoded(fs::read(path).ok()?);
+fn search_file(
+    path: &Path,
+    walked: bool,
+    regex: &Regex,
+    query: &LineQuery,
+    deadline: Instant,
+) -> Option<FileHits> {
+    let bytes = fs::read(path).ok()?;
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let bytes = decoded(bytes);
     let searched = match bytes.iter().position(|byte| *byte == 0) {
         Some(nul) if walked => {
             let start = nul / BUFFER * BUFFER;
@@ -152,14 +439,23 @@ fn search_file(path: &Path, walked: bool, regex: &Regex, query: &LineQuery) -> O
         }
         _ => &bytes[..],
     };
-    let lines = split_lines(searched);
-    let matching = matching_lines(searched, &lines, regex, query.multiline);
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let lines = split_lines(searched, deadline)?;
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let matching = matching_lines(searched, &lines, regex, query.multiline, deadline)?;
+    if Instant::now() >= deadline {
+        return None;
+    }
     let count = matching.iter().filter(|matched| **matched).count();
     if count == 0 {
         return None;
     }
     let printed = match query.mode {
-        Mode::Content => printed_lines(searched, &lines, &matching, regex, query),
+        Mode::Content => printed_lines(searched, &lines, &matching, regex, query, deadline)?,
         Mode::Files | Mode::Count => Vec::new(),
     };
     Some(FileHits {
@@ -196,10 +492,13 @@ fn decoded(bytes: Vec<u8>) -> Vec<u8> {
 }
 
 /// The byte ranges of `bytes`' lines, without their line ends; a final line end starts no line.
-fn split_lines(bytes: &[u8]) -> Vec<(usize, usize)> {
+fn split_lines(bytes: &[u8], deadline: Instant) -> Option<Vec<(usize, usize)>> {
     let mut lines = Vec::new();
     let mut start = 0;
     for (at, byte) in bytes.iter().enumerate() {
+        if at.is_multiple_of(BUFFER) && Instant::now() >= deadline {
+            return None;
+        }
         if *byte == b'\n' {
             lines.push((start, at));
             start = at + 1;
@@ -208,7 +507,7 @@ fn split_lines(bytes: &[u8]) -> Vec<(usize, usize)> {
     if start < bytes.len() {
         lines.push((start, bytes.len()));
     }
-    lines
+    Some(lines)
 }
 
 /// The line's text as it is printed: without a CR before its LF, invalid UTF-8 replaced.
@@ -224,23 +523,31 @@ fn matching_lines(
     lines: &[(usize, usize)],
     regex: &Regex,
     multiline: bool,
-) -> Vec<bool> {
+    deadline: Instant,
+) -> Option<Vec<bool>> {
     if !multiline {
-        return lines
-            .iter()
-            .map(|(start, end)| regex.is_match(&bytes[*start..*end]))
-            .collect();
+        let mut matching = Vec::with_capacity(lines.len());
+        for (start, end) in lines {
+            if Instant::now() >= deadline {
+                return None;
+            }
+            matching.push(regex.is_match(&bytes[*start..*end]));
+        }
+        return Some(matching);
     }
     let mut matching = vec![false; lines.len()];
     for found in regex.find_iter(bytes) {
         let last = found.end().saturating_sub(1).max(found.start());
         for (index, (start, end)) in lines.iter().enumerate() {
+            if index.is_multiple_of(1024) && Instant::now() >= deadline {
+                return None;
+            }
             if *end >= found.start() && *start <= last {
                 matching[index] = true;
             }
         }
     }
-    matching
+    Some(matching)
 }
 
 /// Content mode's lines for one file: each matching line, or with -o each non-empty match, with
@@ -251,9 +558,13 @@ fn printed_lines(
     matching: &[bool],
     regex: &Regex,
     query: &LineQuery,
-) -> Vec<Line> {
+    deadline: Instant,
+) -> Option<Vec<Line>> {
     let mut shown = vec![false; lines.len()];
     for (index, _) in matching.iter().enumerate().filter(|(_, matched)| **matched) {
+        if Instant::now() >= deadline {
+            return None;
+        }
         let first = index.saturating_sub(query.before);
         let last = index.saturating_add(query.after).min(lines.len() - 1);
         shown[first..=last].iter_mut().for_each(|line| *line = true);
@@ -262,6 +573,9 @@ fn printed_lines(
     let mut printed = Vec::new();
     let mut previous: Option<usize> = None;
     for (index, line) in lines.iter().enumerate() {
+        if Instant::now() >= deadline {
+            return None;
+        }
         if !shown[index] || (query.only_matching && !matching[index]) {
             continue;
         }
@@ -274,6 +588,7 @@ fn printed_lines(
             (true, true) => printed.extend(
                 regex
                     .find_iter(&bytes[line.0..line.1])
+                    .take_while(|_| Instant::now() < deadline)
                     .filter(|found| !found.as_bytes().is_empty())
                     .map(|found| {
                         Line::Match(number, String::from_utf8_lossy(found.as_bytes()).into())
@@ -283,7 +598,7 @@ fn printed_lines(
             (false, _) => printed.push(Line::Context(number, text_of(bytes, *line))),
         }
     }
-    printed
+    Some(printed)
 }
 
 #[cfg(test)]
@@ -291,6 +606,101 @@ mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
     use std::path::PathBuf;
+
+    /// A slow item cannot keep either listing or content search waiting after its deadline.
+    #[test]
+    fn a_search_deadline_returns_the_completed_items_without_waiting_for_the_next() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let (items, timed_out) = collect_before(Duration::from_millis(100), |_| {
+            Ok(std::iter::once(1).chain(std::iter::once_with(|| {
+                std::thread::sleep(Duration::from_secs(1));
+                2
+            })))
+        })
+        .unwrap();
+        assert!(timed_out);
+        assert_eq!(items, [1]);
+        assert!(start.elapsed() < Duration::from_millis(700));
+    }
+
+    /// The modification-time stage reads each file's time in walk order before its deadline;
+    /// at the deadline it leaves the rest without one and says it ran out (chunk-19h2agpx.js
+    /// `PK`). One file needs no sort.
+    #[test]
+    fn the_modification_time_stage_stops_at_its_deadline() {
+        let scratch = Scratch::new("search-sort-stage");
+        let paths: Vec<PathBuf> = ["b.txt", r"d\A.txt", "c.txt"]
+            .iter()
+            .map(|name| {
+                let file = scratch.0.join(name);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(&file, "x").unwrap();
+                file
+            })
+            .collect();
+        let later = Instant::now() + Duration::from_secs(60);
+        let (found, ran_out) = modification_times(paths.clone(), &scratch.0, later);
+        assert!(!ran_out);
+        let names: Vec<&Path> = found.iter().map(|file| file.path.as_path()).collect();
+        assert_eq!(names, [&paths[0], &paths[2], &paths[1]]);
+        assert!(found.iter().all(|file| file.modified.is_some()));
+        let (found, ran_out) = modification_times(paths.clone(), &scratch.0, Instant::now());
+        assert!(ran_out);
+        assert!(found.iter().all(|file| file.modified.is_none()));
+        let (found, ran_out) = modification_times(paths[..1].to_vec(), &scratch.0, later);
+        assert!(!ran_out);
+        assert_eq!(found[0].modified, None);
+    }
+
+    /// The variables read as the comparator reads them: a switch trimmed and in any case
+    /// (chunk-az1p3t6g.js `Ie`), the time limit as its integer variables are read, at least one
+    /// second (chunk-9684av70.js `U.int({min:1})`, chunk-71qygjwr.js `k_`).
+    #[test]
+    fn the_search_variables_are_read_as_the_comparator_reads_them() {
+        let options = |pairs: &[(&str, &str)]| {
+            Options::from_env(|name| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).to_owned())
+            })
+        };
+        let switches = options(&[
+            ("RYUZI_GLOB_HIDDEN", " TRUE "),
+            ("RYUZI_GLOB_NO_IGNORE", " off"),
+        ]);
+        assert!(switches.hidden);
+        assert!(!switches.no_ignore);
+        let switches = options(&[("RYUZI_GLOB_HIDDEN", "no"), ("RYUZI_GLOB_NO_IGNORE", "")]);
+        assert!(!switches.hidden);
+        assert!(switches.no_ignore);
+        for (value, seconds) in [
+            ("1", 1),
+            (" 7 ", 7),
+            ("+2", 2),
+            ("1.5", 1),
+            ("30s", 30),
+            ("1e1", 10),
+            ("1,000", 1000),
+            ("1_000_000", 1_000_000),
+            ("1,00", 1),
+            ("0", 20),
+            ("-3", 20),
+            ("x", 20),
+            ("1.5e0", 20),
+            ("1,000_000", 1),
+        ] {
+            let timeout = options(&[("RYUZI_GLOB_TIMEOUT_SECONDS", value)]).timeout;
+            assert_eq!(timeout, Duration::from_secs(seconds), "{value:?}");
+        }
+        let longest = options(&[("RYUZI_GLOB_TIMEOUT_SECONDS", "1e20")]).timeout;
+        assert_eq!(longest, Duration::from_millis(i32::MAX as u64));
+    }
+
+    fn search(query: &LineQuery) -> Result<Vec<FileHits>, String> {
+        super::search(query, Options::from_env(|_| None)).map(|result| result.items)
+    }
 
     fn query(target: &Path, pattern: &str, mode: Mode) -> LineQuery {
         LineQuery {
@@ -439,12 +849,16 @@ mod tests {
         }
         fs::write(scratch.0.join(".gitignore"), "g/\n").unwrap();
         let listing = |pattern: &str| {
-            let mut names: Vec<PathBuf> = find_files(&FileQuery {
-                target: scratch.0.clone(),
-                base: scratch.0.clone(),
-                pattern: pattern.into(),
-            })
+            let mut names: Vec<PathBuf> = find_files(
+                &FileQuery {
+                    target: scratch.0.clone(),
+                    base: scratch.0.clone(),
+                    pattern: pattern.into(),
+                },
+                Options::from_env(|_| None),
+            )
             .unwrap()
+            .items
             .into_iter()
             .map(|found| found.path.strip_prefix(&scratch.0).unwrap().to_path_buf())
             .collect();

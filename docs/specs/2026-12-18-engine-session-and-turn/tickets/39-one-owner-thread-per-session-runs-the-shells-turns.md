@@ -29,12 +29,16 @@ The migrate step of R11 and the shell's side of R13. Spec: engine-session-and-tu
 
 Consumes (exists at this ticket's base):
 - An engine Turn in `crates/ryuzi-engine/src/application/` and the engine's event type (from 38)
+- The Turn's worker log as an engine type, and a Turn with no Actions (from 38)
 Produces (exact, because 40, 41 and 42 build on it):
-- The Session handle: submit a prompt with the Turn's pinned `Outgoing`; read the events from one channel. Through the same handle the client answers each question on the reply channel it carries, and interrupts the running Turn. Dropping the handle ends the owner thread after the running Turn stops.
+- The Session handle: submit a prompt with the Turn's pinned `Outgoing`; read the events from one channel. Through the same handle the client answers each question on the reply channel it carries, and interrupts the running Turn. Dropping the handle ends the owner thread after the running Turn stops. A handle can also be made without a Session assembly, for a `Conversation` with no Actions, whose Turns run with no Actions; its owner thread starts when the handle is made.
 - The interrupt does what `stop_turn` does today: it closes the tool results, takes the Turn's saved messages and worker log, signals the request and cancels tool work. It returns one of three answers:
   - still stopping, while the prompt's record is not confirmed
   - the recording failure
   - the saved messages, which the client records as the interruption
+- The handle lets the client's thread read the Turn's worker log outside the interrupt, as the shell's poll and its finishing of an interruption do today.
+- The handle tells whether an interrupted Turn has ended. It replaces `JoinHandle::is_finished` of the Turn's thread in `Conversation::can_resume`, which has no such thread once one owner thread serves every Turn.
+- An interrupt token taken from the handle: a value that is `Clone` and `Send`, with the same effect as the handle's interrupt, usable from another thread while the client's thread waits on the event channel. 42 hands it to print mode's console hook. A caller that only wants the Turn stopped may ignore its three answers.
 - A notification Turn submitted through the handle runs with tool hooks and without UserPromptSubmit or Stop hooks.
 
 ## Acceptance criteria
@@ -43,7 +47,10 @@ Produces (exact, because 40, 41 and 42 build on it):
 - [ ] AC2 Given a Turn that waits for a permission answer, when the client interrupts, then the wait ends, the tool work is cancelled, and the interrupt returns the saved messages. Verify: a new unit test at the handle.
 - [ ] AC3 Given an interrupt before the prompt's record is confirmed, then the interrupt answers that the Turn is still stopping, and a later call after the record returns the saved messages. Verify: a new unit test at the handle.
 - [ ] AC4 Given a client that drops its handle during a Turn, then the owner thread ends after that Turn stops, and no further Turn runs. Verify: a new unit test at the handle.
-- [ ] AC5 Given the shell's submit and interruption code, when it is searched, then it starts no thread for a Turn. Verify: the search and a review of the diff.
+- [ ] AC5 Given the shell's submit and interruption code, when it is searched, then it starts no thread for a Turn, also for a `Conversation` built with no Actions. Verify: the search and a review of the diff; the in-crate tests that build a `Conversation` with `talk(chat)` pass unchanged.
+- [ ] AC6 Given an interrupted Turn that is still running, when the client asks whether it has ended, then the handle says no, and after the Turn stops it says yes. `can_resume` reads that answer instead of the finished state of a thread. Verify: a new unit test at the handle.
+- [ ] AC7 Given a handle with no Actions, when a prompt is submitted, then the request carries no tools, the reply is recorded and the end event arrives. Verify: a new unit test at the handle.
+- [ ] AC8 Given a Turn running while the client's thread waits on the event channel, when another thread calls the interrupt token, then the request is signalled, tool work is cancelled and the Turn ends. Verify: a new unit test at the handle that moves the token to another thread.
 
 ## Test seam
 

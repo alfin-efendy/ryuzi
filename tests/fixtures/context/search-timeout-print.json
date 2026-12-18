@@ -1,0 +1,83 @@
+{
+  "case": "search-timeout-print",
+  "family": "F08",
+  "status": "characterized",
+  "platform": "Windows",
+  "referenceBuild": "2.1.337",
+  "pin": "22c67de30d21ccd5",
+  "env": {
+    "CLAUDE_CODE_GLOB_TIMEOUT_SECONDS": "1"
+  },
+  "conditions": [
+    "Piped print, loopback mock Provider, no real credentials.",
+    "20,000 files: many/d00000 through many/d02499, f0.txt through f7.txt per directory. f0 has needle followed by LF; other files have other followed by LF.",
+    "Glob-only adaptation: 80,000 files in 10,000 directories, all containing needle followed by LF.",
+    "Every call completed the Turn with exit 0; no leftover processes or non-loopback connections."
+  ],
+  "grep": {
+    "files": 20000,
+    "inputs": [
+      {
+        "pattern": "absent",
+        "path": "many"
+      },
+      {
+        "pattern": "needle",
+        "path": "many",
+        "head_limit": 1
+      },
+      {
+        "pattern": "needle",
+        "path": "many",
+        "head_limit": 1,
+        "output_mode": "content"
+      },
+      {
+        "pattern": "needle",
+        "path": "many",
+        "head_limit": 1,
+        "output_mode": "count"
+      }
+    ],
+    "toolResults": [
+      {
+        "content": "Ripgrep search timed out after 1 second. The search may have matched files but did not complete in time. Try searching a more specific path or pattern.",
+        "is_error": true
+      },
+      {
+        "content": "The search stopped before it finished, most likely at its time limit, so these results are incomplete: more matches may exist. Search a more specific path or pattern.\n\nFound 1 file limit: 1\nmany\\d02499\\f0.txt"
+      },
+      {
+        "content": "The search stopped before it finished, most likely at its time limit, so these results are incomplete: more matches may exist. Search a more specific path or pattern.\n\nmany\\d00000\\f0.txt:1:needle\n\n[Showing results with pagination = limit: 1]"
+      },
+      {
+        "content": "The search stopped before it finished, most likely at its time limit, so these results are incomplete: more matches may exist. Search a more specific path or pattern.\n\nmany\\d00000\\f0.txt:1\n\nFound 2464 total occurrences across 2464 files. with pagination = limit: 1"
+      }
+    ]
+  },
+  "glob": {
+    "files": 80000,
+    "inputs": [
+      {
+        "pattern": "*.never",
+        "path": "many"
+      },
+      {
+        "pattern": "*.txt",
+        "path": "many"
+      }
+    ],
+    "toolResults": [
+      {
+        "content": "No files found"
+      },
+      {
+        "content": "The search stopped before it finished, most likely at its time limit, so these results are incomplete: more matches may exist. Search a more specific path or pattern.\n\nmany\\d00000\\f0.txt\nmany\\d00000\\f1.txt\nmany\\d00000\\f2.txt\nmany\\d00000\\f3.txt\nmany\\d00000\\f4.txt\nmany\\d00000\\f5.txt\nmany\\d00000\\f6.txt\nmany\\d00000\\f7.txt\nmany\\d00001\\f0.txt\nmany\\d00001\\f1.txt\nmany\\d00001\\f2.txt\nmany\\d00001\\f3.txt\nmany\\d00001\\f4.txt\nmany\\d00001\\f5.txt\nmany\\d00001\\f6.txt\nmany\\d00001\\f7.txt\nmany\\d00002\\f0.txt\nmany\\d00002\\f1.txt\nmany\\d00002\\f2.txt\nmany\\d00002\\f3.txt\nmany\\d00002\\f4.txt\nmany\\d00002\\f5.txt\nmany\\d00002\\f6.txt\nmany\\d00002\\f7.txt\nmany\\d00003\\f0.txt\nmany\\d00003\\f1.txt\nmany\\d00003\\f2.txt\nmany\\d00003\\f3.txt\nmany\\d00003\\f4.txt\nmany\\d00003\\f5.txt\nmany\\d00003\\f6.txt\nmany\\d00003\\f7.txt\nmany\\d00004\\f0.txt\nmany\\d00004\\f1.txt\nmany\\d00004\\f2.txt\nmany\\d00004\\f3.txt\nmany\\d00004\\f4.txt\nmany\\d00004\\f5.txt\nmany\\d00004\\f6.txt\nmany\\d00004\\f7.txt\nmany\\d00005\\f0.txt\nmany\\d00005\\f1.txt\nmany\\d00005\\f2.txt\nmany\\d00005\\f3.txt\nmany\\d00005\\f4.txt\nmany\\d00005\\f5.txt\nmany\\d00005\\f6.txt\nmany\\d00005\\f7.txt\nmany\\d00006\\f0.txt\nmany\\d00006\\f1.txt\nmany\\d00006\\f2.txt\nmany\\d00006\\f3.txt\nmany\\d00006\\f4.txt\nmany\\d00006\\f5.txt\nmany\\d00006\\f6.txt\nmany\\d00006\\f7.txt\nmany\\d00007\\f0.txt\nmany\\d00007\\f1.txt\nmany\\d00007\\f2.txt\nmany\\d00007\\f3.txt\nmany\\d00007\\f4.txt\nmany\\d00007\\f5.txt\nmany\\d00007\\f6.txt\nmany\\d00007\\f7.txt\nmany\\d00008\\f0.txt\nmany\\d00008\\f1.txt\nmany\\d00008\\f2.txt\nmany\\d00008\\f3.txt\nmany\\d00008\\f4.txt\nmany\\d00008\\f5.txt\nmany\\d00008\\f6.txt\nmany\\d00008\\f7.txt\nmany\\d00009\\f0.txt\nmany\\d00009\\f1.txt\nmany\\d00009\\f2.txt\nmany\\d00009\\f3.txt\nmany\\d00009\\f4.txt\nmany\\d00009\\f5.txt\nmany\\d00009\\f6.txt\nmany\\d00009\\f7.txt\nmany\\d00010\\f0.txt\nmany\\d00010\\f1.txt\nmany\\d00010\\f2.txt\nmany\\d00010\\f3.txt\nmany\\d00010\\f4.txt\nmany\\d00010\\f5.txt\nmany\\d00010\\f6.txt\nmany\\d00010\\f7.txt\nmany\\d00011\\f0.txt\nmany\\d00011\\f1.txt\nmany\\d00011\\f2.txt\nmany\\d00011\\f3.txt\nmany\\d00011\\f4.txt\nmany\\d00011\\f5.txt\nmany\\d00011\\f6.txt\nmany\\d00011\\f7.txt\nmany\\d00012\\f0.txt\nmany\\d00012\\f1.txt\nmany\\d00012\\f2.txt\nmany\\d00012\\f3.txt\n(Showing 100 of 80000 matching files; 79900 more are not listed. Narrow the pattern or path to see the rest.)"
+      }
+    ]
+  },
+  "normalizations": [
+    "The partial-result notice and error are compared byte for byte. Partial results vary with the filesystem walk and scheduling; path names, result counts and the truncation count are validated against the synthetic tree, rather than requiring the same number of files read in one second.",
+    "The 20,000-file Glob cases completed before the limit. The 80,000-file glob no-match also completed; the matching Glob returned its incomplete-results notice. The no-results timeout error was recorded for Grep."
+  ]
+}

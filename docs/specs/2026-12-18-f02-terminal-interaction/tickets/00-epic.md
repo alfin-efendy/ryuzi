@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:1fa8751edfd1dd9d7b0dce79b02227870daec71efd1f36d5a6a368acabcfbc41"
+approved_digest: "sha256:8365494e3f64255512844149e2076dfd3dfea0e0e00d46e941abf3077541af3a"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
-spec_digest: "sha256:aab35603a68a3dab1a7dd56d134102fbac71d8f2a8f7f1ca78839bd9377178cd"
+spec_digest: "sha256:25a1ca9d8d9f4d61214efd0ee3bd6caa07f69cf9e83ae984692ff588c22a3880"
 method: flow
 tracker: local
 tracker_container: ""
@@ -44,22 +44,17 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 01 Delivered before this plan | task | none | XS | low | review |
 | 1 | 02 Keys are decoded as the reference decodes them | story | none | M | medium | review |
 | 1 | 08 The draft is edited in the external editor and prefilled at launch | story | none | S | low | review |
-| 1 | 09 Images are pasted into the draft and drawn inline | story | none | M | medium | review |
 | 1 | 10 The draft completes emoji, checks spelling and shows hidden characters | story | none | M | low | review |
 | 1 | 14 The exit and kill recordings are compared | story | none | S | low | review |
 | 1 | 15 The renderer variables and /tui follow their recordings | story | none | M | medium | review |
 | 1 | 17 The theme picker previews, saves and restores a theme | story | none | M | medium | review |
-| 1 | 20 Colours follow the terminal's support and the colour variables | story | none | S | low | review |
 | 1 | 21 The header path matches its recordings | story | none | S | low | review |
 | 1 | 22 Replies and wide characters take the reference's cells | story | none | S | low | review |
 | 1 | 23 A tool call row wider than the screen wraps as the reference wraps it | story | none | S | low | review |
-| 1 | 27 The mouse selects and copies text in the fullscreen renderer | story | none | M | medium | review |
 | 1 | 28 Messages are stamped and animations can be reduced | story | none | S | low | review |
 | 1 | 29 The spinner row and the completion row match their recordings | story | none | M | low | review |
-| 1 | 30 The status line runs its command and draws its output | story | none | M | medium | review |
 | 1 | 33 /color sets the prompt bar colour | story | none | S | low | review |
 | 1 | 34 The terminal title follows the Session and a progress bar is written | story | none | S | low | review |
-| 1 | 35 Notifications, announcements and break nudges are shown | story | none | M | low | review |
 | 1 | 36 The screen-reader mode draws flat output | story | none | M | medium | review |
 | 1 | 37 /terminal-setup installs the newline binding and the terminal is identified | story | none | M | medium | review |
 | 1 | 38 The question dialog pages through its questions | story | none | M | low | review |
@@ -69,20 +64,25 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
 | 2 | 19 A first launch shows the theme picker and the other first-run screens | story | 17 | M | medium | review |
-| 2 | 31 /statusline sets up the status line and subagentStatusLine draws a line for each sub-agent | story | 30 | M | medium | review |
+| 2 | 20 Colours follow the terminal's support and the colour variables | story | 17 | S | low | review |
+| 2 | 35 Notifications, announcements and break nudges are shown | story | 37 | M | low | review |
 | 3 | 04 Every other context has the reference's default keys | story | 03 | M | low | review |
-| 3 | 05 The keybindings file rebinds, unbinds and chords actions | story | 03 | M | medium | review |
-| 3 | 06 The composer clears the draft and matches its editing and paste recordings | story | 03 | M | low | review |
+| 3 | 06 The composer matches its editing, paste and clearing recordings | story | 03 | M | low | review |
 | 3 | 07 The composer searches the history, stashes the draft and undoes edits | story | 03 | M | low | review |
+| 3 | 09 Images are pasted into the draft and drawn inline | story | 03 | M | medium | review |
 | 3 | 11 The draft is edited in Vim modes | story | 03 | M | medium | review |
 | 3 | 12 Enter queues a draft while a Turn runs and Ctrl+X Enter sends it at once | story | 03 | S | low | review |
 | 3 | 13 The composer enters shell mode on a leading ! | story | 03 | M | medium | review |
-| 3 | 25 /focus and /brief toggle their views | story | 03 | M | low | review |
+| 4 | 05 The keybindings file rebinds, unbinds and chords actions | story | 03, 04 | M | medium | review |
 | 4 | 24 The verbose setting and the detailed transcript show everything | story | 04 | M | low | review |
 | 4 | 26 The fullscreen transcript scrolls by key and wheel | story | 04 | M | medium | review |
+| 4 | 30 The status line runs its command and draws its output | story | 11 | M | medium | review |
 | 4 | 32 The footer shows the mode row, the badges and its items | story | 04 | M | low | review |
+| 5 | 25 /focus and /brief toggle their views | story | 03, 24 | M | low | review |
+| 5 | 27 The mouse selects and copies text in the fullscreen renderer | story | 03, 26 | M | medium | review |
+| 5 | 31 /statusline sets up the status line and subagentStatusLine draws a line for each sub-agent | story | 30 | M | medium | review |
 
-4 waves; at most 24 tickets to build at the same time.
+5 waves; at most 19 tickets to build at the same time.
 
 ## Coverage
 

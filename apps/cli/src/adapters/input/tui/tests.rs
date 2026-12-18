@@ -4464,15 +4464,27 @@ impl Effects for MemoryEffects {
     fn find_files(
         &mut self,
         _query: &crate::application::tools::search::FileQuery,
-    ) -> Result<Vec<crate::application::tools::search::Found>, String> {
-        Ok(Vec::new())
+    ) -> Result<
+        crate::application::tools::search::SearchResult<crate::application::tools::search::Found>,
+        String,
+    > {
+        Ok(crate::application::tools::search::SearchResult::complete(
+            Vec::new(),
+        ))
     }
 
     fn search(
         &mut self,
         _query: &crate::application::tools::search::LineQuery,
-    ) -> Result<Vec<crate::application::tools::search::FileHits>, String> {
-        Ok(Vec::new())
+    ) -> Result<
+        crate::application::tools::search::SearchResult<
+            crate::application::tools::search::FileHits,
+        >,
+        String,
+    > {
+        Ok(crate::application::tools::search::SearchResult::complete(
+            Vec::new(),
+        ))
     }
 }
 

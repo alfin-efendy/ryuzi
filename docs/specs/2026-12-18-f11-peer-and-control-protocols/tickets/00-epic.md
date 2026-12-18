@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F11 Peer and control protocols into tickets"
 status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:086785100da5067f646f74b57df8e61757de948a85ca2f6fa3d4db1748b402cd"
+approved_digest: "sha256:9da927bc0885cd20e19be1b4f6b7f37a05885b51b3ca788b35e23c8abe6f6a79"
 spec: docs/specs/2026-12-18-f11-peer-and-control-protocols/spec.md
-spec_digest: "sha256:57a95f6cb5ee8d5c491a7059b7806ec2f3211beb3314f8cf9d6b8cd9651a05ae"
+spec_digest: "sha256:7f2eeb85ce7c4ecf6c20491098c54eb4438477f65dae0d9ee00afac022f2334f"
 method: flow
 tracker: local
 tracker_container: ""
@@ -53,43 +53,43 @@ The open work of the family, cut from its approved spec. Spec: f11-peer-and-cont
 | 1 | 16 Escape during a slow MCP call matches its recording | story | none | S | low | review |
 | 1 | 17 The MCP resource tools list and read a server's resources | story | none | M | low | review |
 | 1 | 18 RefreshMcpTools lists a server's tools again | story | none | S | low | review |
-| 1 | 19 The /mcp panel reconnects, enables, disables and authenticates | story | none | M | medium | review |
-| 1 | 20 A server that answers 401 gets a registration, a callback and a token | story | none | M | high | review |
-| 1 | 24 mcp add takes its environment, headers and sign-in options | story | none | M | low | review |
-| 1 | 25 mcp add-json adds a server from JSON or stdin | story | none | S | low | review |
 | 1 | 26 mcp list and mcp get check and print servers | story | none | M | low | review |
-| 1 | 27 mcp remove takes -s | story | none | S | low | review |
 | 1 | 28 mcp reset-project-choices forgets the approvals | story | none | S | low | review |
-| 1 | 29 Managed policy decides which tool servers may run | story | none | M | medium | review |
 | 1 | 30 mcp serve runs an MCP server over stdio | story | none | M | medium | review |
 | 1 | 44 A programmatic client names itself in the request headers | story | none | S | low | review |
 | 1 | 45 Hosts, hosted services and further platforms for the peer protocols | story | none | M | low | review |
 | 2 | 07 The streamable-http type and the HTTP fixtures match | story | 03 | M | medium | review |
 | 2 | 08 A legacy SSE server is spoken to | story | 03 | M | medium | review |
 | 2 | 09 A WebSocket server is spoken to | story | 03 | M | medium | review |
-| 2 | 10 headersHelper adds headers with the recorded environment | story | 03 | S | medium | review |
 | 2 | 13 A server's elicitation is put to the user or the client | story | 02 | M | medium | review |
-| 2 | 21 A server's sign-in is refreshed and kept in a protected store | story | 20 | M | high | review |
+| 2 | 20 A server that answers 401 gets a registration, a callback and a token | story | 03 | M | high | review |
+| 2 | 29 Managed policy decides which tool servers may run | story | 26 | M | medium | review |
 | 2 | 31 mcp serve over HTTP and its --result-format | story | 30 | S | medium | review |
-| 2 | 32 initialize registers the client and answers with the Session's facts | story | 02 | M | medium | review |
+| 2 | 32 initialize registers the client and answers with the Session's facts | story | 02, 03 | M | medium | review |
 | 2 | 33 interrupt stops the running Turn | story | 02 | S | medium | review |
 | 2 | 34 The client answers permission questions and sets the permission mode | story | 02 | M | high | review |
 | 2 | 36 The client changes the Model and thinking budget and lists Models | story | 02 | S | low | review |
-| 2 | 37 The client controls tool servers over the control protocol | story | 02 | M | medium | review |
 | 2 | 39 The client reads and writes settings over the control protocol | story | 02 | S | medium | review |
 | 2 | 40 The client reloads plugins and changes roots and folders | story | 02 | S | low | review |
 | 2 | 41 The client drives the Session over the control protocol | story | 02 | M | medium | review |
 | 2 | 42 The client controls tasks over the control protocol | story | 02 | S | medium | review |
 | 2 | 43 claude_authenticate signs the run in to a Claude account | story | 02 | M | high | review |
 | 2 | 46 mcp serve runs the listed tools beyond Read as recorded | story | 30 | M | high | review |
+| 3 | 10 headersHelper adds headers with the recorded environment | story | 03, 08, 09 | M | medium | review |
 | 3 | 11 MCP HTTP and SSE connections follow the proxy variables | story | 08 | M | medium | review |
-| 3 | 22 mcp login and mcp logout sign a server in and out | story | 21 | S | medium | review |
-| 3 | 23 mcp xaa manages an identity provider connection | story | 21 | M | medium | review |
+| 3 | 19 The /mcp panel reconnects, enables, disables and authenticates | story | 20 | M | medium | review |
+| 3 | 21 A server's sign-in is refreshed and kept in a protected store | story | 20 | M | high | review |
 | 3 | 35 hook_callback calls the hooks the client registered | story | 32 | S | medium | review |
 | 3 | 38 Servers the client hosts exchange mcp_message | story | 32 | M | medium | review |
 | 3 | 47 mcp serve runs the ten tools other families build as recorded | story | 46 | M | high | review |
+| 4 | 22 mcp login and mcp logout sign a server in and out | story | 21 | S | medium | review |
+| 4 | 23 mcp xaa manages an identity provider connection | story | 21 | M | medium | review |
+| 4 | 24 mcp add takes its environment, headers and sign-in options | story | 21 | M | low | review |
+| 4 | 25 mcp add-json adds a server from JSON or stdin | story | 03, 21, 29 | S | low | review |
+| 4 | 27 mcp remove takes -s | story | 21 | S | low | review |
+| 4 | 37 The client controls tool servers over the control protocol | story | 02, 21 | M | medium | review |
 
-3 waves; at most 23 tickets to build at the same time.
+4 waves; at most 17 tickets to build at the same time.
 
 ## Coverage
 

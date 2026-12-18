@@ -731,14 +731,16 @@ mod exit_plan_tests {
         fn find_files(
             &mut self,
             _: &super::super::search::FileQuery,
-        ) -> Result<Vec<super::super::search::Found>, String> {
-            Ok(Vec::new())
+        ) -> Result<super::super::search::SearchResult<super::super::search::Found>, String>
+        {
+            Ok(super::super::search::SearchResult::complete(Vec::new()))
         }
         fn search(
             &mut self,
             _: &super::super::search::LineQuery,
-        ) -> Result<Vec<super::super::search::FileHits>, String> {
-            Ok(Vec::new())
+        ) -> Result<super::super::search::SearchResult<super::super::search::FileHits>, String>
+        {
+            Ok(super::super::search::SearchResult::complete(Vec::new()))
         }
     }
 
