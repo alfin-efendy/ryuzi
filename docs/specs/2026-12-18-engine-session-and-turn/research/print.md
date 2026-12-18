@@ -5,7 +5,7 @@ Paths are relative to the clone (local main 53dd4a4c). Read-only; nothing was bu
 ## Where the pieces are put together (all in `apps/cli/src/main.rs`, arm `Invocation::Print`, lines 159-484)
 
 - Settings: `settings::read_tool_settings` (main.rs:178-185), `print_settings`/`project_values` (861-879, defined 861; engine `settings.rs:688,821`), model sources `ModelSources` (229-235, `model_settings` engine `settings.rs:700`). Trust comes from `print_trust` (177).
-- Permission policy and Places: `print_actions` (main.rs:806-832) builds `Places::of_launch` and `Policy::new(launch, sources, trusted)` (engine `domain/permission.rs:438,652`) and passes them to `Actions::new` (engine `tools.rs:1787`).
+- Permission policy and Places: `print_actions` (main.rs:806-832) builds `Places::of_launch` and `Policy::new(launch, sources, trusted)` (engine `domain/permission.rs:438,652`) and passes them to `Actions::new` (engine `crates/ryuzi-engine/src/application/tools/judgement.rs`:489).
 - Tools: the `Local` effects, `with_tool_search`, `with_timeouts` (main.rs:825-831), `with_web_search` (262), `with_skills` (304-310). `actions.offered()` (311) lists them. Engine `Actions` is `tools.rs:1555`.
 - Tool servers: `plugins::mcp_servers`, `peers::saved`, `mcp::project_servers` (266-287), then `mcp::Client::start` and `actions.with_mcp` (293-303; engine `mcp.rs:794`). Trust gates which scopes start.
 - Hooks: `hooks::Commands::for_print` (main.rs:200-201), boxed as `Box<dyn PromptHooks>` into `Configured` (457). Trait `PromptHooks` is engine `application/hooks.rs:292`.
