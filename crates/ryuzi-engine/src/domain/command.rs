@@ -237,6 +237,11 @@ const HOSTED: [&str; 3] = ["feedback", "mobile", "radio"];
 /// lists the model's effort levels; spans that name the vendor's hosted service or accounts are
 /// neutral or Ryuzi's (ADR 0038).
 const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
+    // The comparator's bundled /debug skill, the one bundled skill Ryuzi ships, a prompt command
+    // (fixtures/terminal/debug-command-120x40.json); its prompt is Ryuzi's own. Bundled skills
+    // register before the built-in commands, which their place in a filter's ties shows
+    // (fixtures/discovery/menu-keys-80x24.json, '/he').
+    ("debug", "Turn on debug logging and investigate problems", &[], "[issue description]", Origin::Prompt),
     ("add-dir", "Add a working directory", &[], "<path>", Origin::Local),
     ("auto-mode-setup", "Teach auto mode about your environment", &[], "", Origin::Local),
     ("autocompact", "Set how full the context gets before auto-summarizing", &[], "[auto|<tokens>]", Origin::Local),
@@ -562,7 +567,7 @@ impl Catalog {
                 if matched.contains(&index) {
                     continue;
                 }
-                let hits = word_hits(&description_text(&command.description), &bare);
+                let hits = word_hits(&description_text(searched(command)), &bare);
                 if hits > 0 {
                     rows.push(Row {
                         index,
@@ -736,6 +741,18 @@ fn keys(command: &Command) -> Vec<Text> {
     }
     texts.extend(command.aliases.iter().rev().map(|alias| text(alias, 2.0)));
     texts
+}
+
+/// The description a filter searches: the menu's, but for a bundled skill whose description
+/// differs from its menu row. The comparator searches /debug's longer description, so that '/he'
+/// lists it (fixtures/discovery/menu-and-mention-list-60x20.json, the '/he' window).
+fn searched(command: &Command) -> &str {
+    match (command.origin, command.name.as_str()) {
+        (Origin::Prompt, "debug") => {
+            "Enable debug logging for this session and help diagnose issues"
+        }
+        _ => &command.description,
+    }
 }
 
 fn alphanumeric(c: char) -> bool {
@@ -960,16 +977,16 @@ mod tests {
         };
         let catalog = Catalog::new(vec![user("deploy", "Deploy")], vec![project], false);
         let listed = names(&catalog, &catalog.listed());
-        assert_eq!(listed.len(), 65);
+        assert_eq!(listed.len(), 66);
         assert!(!listed.iter().any(|name| name == "models"));
         assert_eq!(listed[..3], ["add-dir", "auto-mode-setup", "autocompact"]);
         assert_eq!(listed[58..61], ["workflows", "deploy", "build"]);
         assert_eq!(
             listed[61..],
-            ["init", "insights", "statusline", "team-onboarding"]
+            ["debug", "init", "insights", "statusline", "team-onboarding"]
         );
         let classic = Catalog::new(Vec::new(), Vec::new(), true);
-        assert_eq!(classic.listed().len(), 62);
+        assert_eq!(classic.listed().len(), 63);
     }
 
     #[test]
@@ -983,6 +1000,7 @@ mod tests {
                 "theme",
                 "rewind",
                 "tasks",
+                "debug",
                 "fork",
                 "subtask",
                 "team-onboarding"
@@ -1253,7 +1271,8 @@ mod tests {
             assert!(!found.contains(&name.to_string()), "/{name} in {found:?}");
             assert!(!listed.contains(&name.to_string()), "/{name}");
         }
-        assert_eq!(catalog.suggest("desig"), None);
+        // Hidden /design stays out. Listed /debug is two edits away.
+        assert_eq!(catalog.suggest("desig").as_deref(), Some("debug"));
         assert!(!catalog.find("logout").unwrap().hosted());
         assert_eq!(catalog.find("Upgrade"), None);
     }

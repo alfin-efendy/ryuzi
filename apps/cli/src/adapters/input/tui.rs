@@ -49,6 +49,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
+use super::debug::command as debug_command;
 use super::session::{self as sessions, Opened, Opener};
 use super::{cli, selection};
 use crate::adapters::output::{
@@ -76,7 +77,7 @@ use conversation::{Conversation, Pin, PromptFrame, Save, SaveRule, SharedActions
 use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
-use skills::{Refusal as CommandRefusal, Skills, Update};
+use skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 pub use terminal::name_console;
 use terminal::{Console, Event};
 use tool_hooks::ToolHooks;
@@ -1969,6 +1970,9 @@ impl Shell<'_> {
                     .conversation
                     .show_skills(skill_panel::Panel::new(entries)),
                 Effect::Rewind => self.conversation.show_rewind(),
+                Effect::SubmitCommand(invocation) if invocation.command.file.is_none() => {
+                    self.debug(invocation, now);
+                }
                 Effect::SubmitCommand(invocation) => {
                     if let Some(skills) = &mut self.skills {
                         skills.check(invocation, false);
@@ -2235,6 +2239,32 @@ impl Shell<'_> {
         self.conversation.command(&line, &result);
         self.transcript.push(Entry::Submitted { line, result });
         self.scroll = 0;
+    }
+
+    /// The bundled /debug prompt uses this Session's log, including on subsequent invocations.
+    fn debug(&mut self, invocation: Invocation, now: Instant) {
+        let just_enabled = self.conversation.debug_log.is_none();
+        if just_enabled {
+            self.conversation.debug_log = debug_command::SessionLog::start(&self.session);
+        }
+        let Some(log) = &self.conversation.debug_log else {
+            self.transcript.extend(
+                self.composer
+                    .unknown_command(invocation.typed(), &invocation.args),
+            );
+            return;
+        };
+        let body = debug_command::text(&debug_command::Prompt {
+            just_enabled,
+            log: &log.path,
+            issue: &invocation.args,
+            settings: [Source::User, Source::Project, Source::Local]
+                .map(|source| settings::source_file(&self.workspace, source)),
+        });
+        let metadata = commands::tags(&invocation.command.name, &invocation.args);
+        self.begin_submission();
+        self.conversation
+            .submit_command(invocation, metadata, body, now, &mut self.transcript);
     }
 
     fn begin_submission(&mut self) {
