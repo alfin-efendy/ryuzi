@@ -349,6 +349,14 @@ if (process.argv[1].endsWith('driver.mjs')) {
     assert.equal(s.rulings('02').length, 1)
     assert.deepEqual(r.merged, ['02'])
   })
+  test('a CLI that exits non-zero with a whole reply counts, and a TIMEOUT never does', async t => {
+    const s = setup(t)
+    const r = await s.run({ '02-implementer': [{ exit: 1 }], '02-verifier': [{ exit: 'TIMEOUT', fix: true }] })
+    assert.deepEqual(r.forTicket('02').map(c => c.role), ['implementer', 'verifier'])
+    assert.match(s.ledger(), /02 reported /)
+    assert.match(r.issue('02').why, /^verifier: .*exit TIMEOUT/)
+    assert.deepEqual(r.merged, [])
+  })
   test('non-JSON decider reply escalates without a ruling', async t => {
     const s = setup(t)
     const r = await s.run({ '02-implementer': [ask], '02-decider': [{ raw: 'rule it' }] })

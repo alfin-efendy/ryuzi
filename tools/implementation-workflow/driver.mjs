@@ -621,9 +621,12 @@ async function launch(role, pass, t, task) {
     const r = await command(launcher(role, pass, t, tag))
     writeFileSync(file + '.launcher.txt', r.stdout + r.stderr)
     const first = r.stdout.trim().split(/\r?\n/)[0]
-    if (r.exit || !/\bexit 0\b/.test(first) || /TIMEOUT|STALLED|not started/i.test(first)) {
+    // As the script had it: a worker failed when its launcher did not run it, says TIMEOUT, STALLED or
+    // "not started", or left no reply to read. The CLI's own exit code alone fails nothing.
+    if (r.exit || !/\bexit \S/.test(first) || /TIMEOUT|STALLED|not started/i.test(first)) {
       throw new Error(clip(first || r.stderr || 'launcher failed'))
     }
+    if (!/\bexit 0\b/.test(first)) log(t.nn + ': the ' + role + ' CLI ended with "' + clip(first, 200) + '"; its reply is read')
     const message = existsSync(file + '.md') && read(file + '.md').trim()
     if (!message) throw new Error('missing final message')
     return parseReply(role, t.nn, message)

@@ -92,5 +92,6 @@ if (message && play.crlf) message = message.split('\n').map(line => line + '  ')
 appendFileSync(history, JSON.stringify({ ...call, end: Date.now() }) + '\n')
 if (message) writeFileSync(output + '.md', message)
 writeFileSync(output + '.raw.txt', 'fake')
-console.log('== fake: exit ' + (play.fail === 'missing' ? '0' : play.fail || '0') + ', 0 min')
+// The CLI's exit code or TIMEOUT|STALLED, as the real summary line has it; play.exit keeps the whole reply.
+console.log('== fake: exit ' + (play.fail ? (play.fail === 'missing' ? '0' : play.fail) : play.exit ?? '0') + ', 0 min')
 console.log('no BUSY: 123 line')
