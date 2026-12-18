@@ -795,6 +795,10 @@ impl Effects for Local {
         self.shell_home.as_deref()
     }
 
+    fn discard_outputs_on_exit(&mut self) {
+        Local::discard_outputs_on_exit(self);
+    }
+
     fn web_search(
         &mut self,
         search: &Search<'_>,

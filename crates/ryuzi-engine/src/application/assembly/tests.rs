@@ -1,0 +1,394 @@
+use std::cell::RefCell;
+use std::io;
+
+use super::*;
+use crate::application::hooks::{self, Blocked, Input, Progress, Responses, Verdict};
+use crate::application::retry::Interrupt;
+use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
+use crate::application::tools::{
+    judged, question, run_with_hooks, unanswered_text, Cancel, ShellCommand, ShellRun, Step,
+};
+use crate::domain::action::{Content, ToolUse};
+use crate::domain::permission::Ask;
+use crate::domain::plugin::{Enabled, Scope};
+use crate::domain::turn::{Reply, Timeline, Usage};
+
+const WORKSPACE: &str = r"D:\p\ws";
+
+/// Effects that hold nothing: a shell that is never reached, and no file.
+struct Bare;
+
+impl Effects for Bare {
+    fn has_shell(&self) -> bool {
+        true
+    }
+    fn bash(&mut self, _: &ShellCommand<'_>, _: &Cancel) -> Result<ShellRun, String> {
+        Err("no shell here".into())
+    }
+    fn read(&mut self, _: &Path) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn open_read(&mut self, _: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn write(&mut self, _: &Path, _: &[u8]) -> io::Result<()> {
+        Err(io::ErrorKind::PermissionDenied.into())
+    }
+    fn exists(&self, _: &Path) -> bool {
+        false
+    }
+    fn is_dir(&self, _: &Path) -> bool {
+        false
+    }
+    fn resolved(&self, _: &Path) -> Option<PathBuf> {
+        None
+    }
+    fn bash_path(&self, path: &Path, _: bool) -> Option<PathBuf> {
+        Some(path.to_owned())
+    }
+    fn find_files(&mut self, _: &FileQuery) -> Result<SearchResult<Found>, String> {
+        Err("no files here".into())
+    }
+    fn search(&mut self, _: &LineQuery) -> Result<SearchResult<FileHits>, String> {
+        Err("no files here".into())
+    }
+}
+
+struct NoHooks;
+
+impl PromptHooks for NoHooks {
+    fn run(
+        &mut self,
+        _: &Input<'_>,
+        _: &Interrupt,
+        _: &mut dyn FnMut(Progress<'_>),
+    ) -> Result<Responses, Blocked> {
+        Ok(Responses::default())
+    }
+}
+
+/// Files in memory: the withheld hooks the hook files report, and what each port was asked.
+#[derive(Default)]
+struct Files {
+    withheld: Vec<(&'static str, usize)>,
+    hooks_read: RefCell<Vec<(Entrypoint, bool)>>,
+    labels: RefCell<Vec<(String, bool)>>,
+}
+
+impl Folders for Files {
+    fn home(&self) -> Option<PathBuf> {
+        None
+    }
+    fn is_dir(&self, _: &Path) -> bool {
+        true
+    }
+}
+
+impl HookFiles for Files {
+    fn read(
+        &self,
+        entrypoint: Entrypoint,
+        _: &Path,
+        trusted: bool,
+        _: &Inventory,
+    ) -> (Box<dyn PromptHooks>, Vec<(&'static str, usize)>) {
+        self.hooks_read.borrow_mut().push((entrypoint, trusted));
+        (Box::new(NoHooks), self.withheld.clone())
+    }
+}
+
+impl AgentFiles for Files {
+    fn user(&self) -> Vec<Agent> {
+        Vec::new()
+    }
+    fn project(&self, _: &Path) -> Vec<Agent> {
+        Vec::new()
+    }
+}
+
+impl InstructionFiles for Files {
+    fn read(
+        &self,
+        label: &str,
+        _: &Path,
+        _: &SystemOptions,
+        _: &[PathBuf],
+        _: &[PathBuf],
+        offers_bash: bool,
+    ) -> (Context, Option<Box<dyn Attachments + Send>>) {
+        self.labels
+            .borrow_mut()
+            .push((label.to_owned(), offers_bash));
+        (Context::default(), None)
+    }
+}
+
+impl Files {
+    fn ports(&self) -> Ports<'_> {
+        Ports {
+            folders: self,
+            hooks: self,
+            agents: self,
+            instructions: self,
+        }
+    }
+}
+
+fn no_environment(_: &str) -> Option<String> {
+    None
+}
+
+/// Print mode's launch inputs in `WORKSPACE`, trusted or not, with `plugins`.
+fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
+    Inputs {
+        entrypoint: Entrypoint::Print,
+        workspace: PathBuf::from(WORKSPACE),
+        added: Vec::new(),
+        sources: Vec::new(),
+        trusted,
+        project_values: ProjectValues::default(),
+        web_search: web_search::Service::default(),
+        permissions: Launch::default(),
+        system: SystemOptions::default(),
+        plugins,
+        plugin_agents: false,
+        agent_turns: None,
+        discard_outputs: true,
+        skills: None,
+        environment: &no_environment,
+    }
+}
+
+fn names(actions: &Actions<Bare>) -> Vec<&'static str> {
+    actions.listed().into_iter().map(|tool| tool.name).collect()
+}
+
+fn reply(content: Vec<Content>, stop: &str) -> Reply {
+    let now = std::time::Instant::now();
+    Reply {
+        model: "m".into(),
+        text: String::new(),
+        stop_reason: Some(stop.into()),
+        usage: Usage::default(),
+        timeline: Timeline {
+            sent: now,
+            first_event: now,
+            first_text: None,
+            finished: now,
+        },
+        requests: 1,
+        content,
+    }
+}
+
+#[test]
+fn print_modes_session_offers_no_question_tool_and_refuses_an_asking_bash_call() {
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let (session, _) = open(
+        print_inputs(true, &plugins),
+        ClientCapabilities::none(),
+        Bare,
+        &files.ports(),
+    )
+    .unwrap();
+    let mut actions = session.actions.lock().unwrap();
+    let listed = names(&actions);
+    for name in [question::SPEC.name, "EnterPlanMode", "ExitPlanMode"] {
+        assert!(!listed.contains(&name), "{name} in {listed:?}");
+        assert!(!actions.available(name), "{name}");
+    }
+    let bash = ToolUse {
+        id: "b".into(),
+        name: "Bash".into(),
+        input: serde_json::json!({"command": "touch .ryuzi/settings.json"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    };
+    let mut replies = [
+        reply(vec![Content::ToolUse(bash)], "tool_use"),
+        reply(vec![Content::Text("Done".into())], "end_turn"),
+    ]
+    .into_iter();
+    let mut refused = None;
+    run_with_hooks(
+        &mut actions,
+        &[],
+        &mut |_| Ok(replies.next().unwrap()),
+        &mut |_, _| panic!("print mode is asked nothing"),
+        &mut |step, _| {
+            if let Step::Answered(_, result, _) = step {
+                refused = Some(result.content.clone());
+            }
+        },
+        &Cancel::default(),
+        &mut |_, _| Ok(()),
+        &mut |_, _, _| {
+            Some(hooks::ToolHooks {
+                before: Some(Verdict::Allow(None)),
+                ..Default::default()
+            })
+        },
+    )
+    .unwrap();
+    let path = Path::new(WORKSPACE).join(".ryuzi").join("settings.json");
+    assert_eq!(refused, Some(unanswered_text("Bash", &Ask::Edit(path))));
+}
+
+#[test]
+fn an_untrusted_workspaces_withheld_hooks_come_back_as_notices_with_file_and_count() {
+    let files = Files {
+        withheld: vec![
+            (".ryuzi/settings.json", 2),
+            (".ryuzi/settings.local.json", 1),
+        ],
+        ..Files::default()
+    };
+    let plugins = Inventory::default();
+    let (_, notices) = open(
+        print_inputs(false, &plugins),
+        ClientCapabilities::none(),
+        Bare,
+        &files.ports(),
+    )
+    .unwrap();
+    assert_eq!(
+        notices,
+        [
+            Notice::WithheldHooks {
+                file: ".ryuzi/settings.json",
+                count: 2
+            },
+            Notice::WithheldHooks {
+                file: ".ryuzi/settings.local.json",
+                count: 1
+            },
+        ]
+    );
+    assert_eq!(*files.hooks_read.borrow(), [(Entrypoint::Print, false)]);
+}
+
+/// What the untrusted Workspace's settings set comes first, then the withheld hooks, then the
+/// plugins only its own settings enable, as print mode writes them.
+#[test]
+fn the_notices_come_in_print_modes_order() {
+    let files = Files {
+        withheld: vec![(".ryuzi/settings.json", 1)],
+        ..Files::default()
+    };
+    let enabled_by_project = Plugin {
+        name: "p".into(),
+        source: crate::domain::plugin::Source::Market("m".into()),
+        root: PathBuf::from(r"D:\plugins\p"),
+        version: None,
+        commands: Vec::new(),
+        agents: Vec::new(),
+        hooks: 1,
+        servers: 0,
+        enabled: Enabled {
+            by: Some(Scope::Project),
+            by_user: false,
+        },
+    };
+    let enabled_by_user = Plugin {
+        name: "u".into(),
+        enabled: Enabled {
+            by: Some(Scope::Project),
+            by_user: true,
+        },
+        ..enabled_by_project.clone()
+    };
+    let plugins = Inventory {
+        plugins: vec![enabled_by_user, enabled_by_project.clone()],
+        failures: Vec::new(),
+    };
+    let mut inputs = print_inputs(false, &plugins);
+    inputs.project_values = ProjectValues {
+        env: vec![
+            ("ANTHROPIC_BASE_URL".into(), "http://x".into()),
+            ("COLOR".into(), "1".into()),
+        ],
+        allow_rules: 2,
+        additional_directories: 1,
+    };
+    let (_, notices) = open(inputs, ClientCapabilities::none(), Bare, &files.ports()).unwrap();
+    assert_eq!(
+        notices,
+        [
+            Notice::Untrusted {
+                values: PrintValues {
+                    env: vec![("COLOR".into(), "1".into())],
+                    ignored_allow_rules: 2,
+                    ignored_additional_directories: 1,
+                    withheld_env: vec!["ANTHROPIC_BASE_URL".into()],
+                },
+                ignored_local: None,
+            },
+            Notice::WithheldHooks {
+                file: ".ryuzi/settings.json",
+                count: 1
+            },
+            Notice::WithheldPlugins(vec![enabled_by_project]),
+        ]
+    );
+}
+
+/// A trusted Workspace withholds nothing, and its settings' values give no notice.
+#[test]
+fn a_trusted_workspace_gives_no_notice() {
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let mut inputs = print_inputs(true, &plugins);
+    inputs.project_values = ProjectValues {
+        env: vec![("ANTHROPIC_BASE_URL".into(), "http://x".into())],
+        allow_rules: 2,
+        additional_directories: 1,
+    };
+    let (_, notices) = open(inputs, ClientCapabilities::none(), Bare, &files.ports()).unwrap();
+    assert_eq!(notices, []);
+}
+
+/// The local settings file's grants that an untrusted Workspace whose Git tracks the file
+/// ignores are named in the notice.
+#[test]
+fn a_tracked_local_files_grants_are_named_when_untrusted() {
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let local = SourceSettings {
+        allow: vec![crate::domain::permission::Rule::parse("Bash(ls)").unwrap()],
+        ..SourceSettings::default()
+    };
+    let mut inputs = print_inputs(false, &plugins);
+    inputs.sources = vec![(Source::Local, local.clone())];
+    inputs.permissions.local_tracked = true;
+    let (_, notices) = open(inputs, ClientCapabilities::none(), Bare, &files.ports()).unwrap();
+    assert_eq!(
+        notices,
+        [Notice::Untrusted {
+            values: PrintValues::default(),
+            ignored_local: Some(local),
+        }]
+    );
+}
+
+/// The context label and the hook reading follow from the entrypoint, and the agents are
+/// enabled.
+#[test]
+fn the_entrypoint_chooses_the_context_label_and_the_hooks() {
+    for (entrypoint, label) in [
+        (Entrypoint::Print, "print"),
+        (Entrypoint::Shell, "interactive"),
+    ] {
+        let files = Files::default();
+        let plugins = Inventory::default();
+        let mut inputs = print_inputs(true, &plugins);
+        inputs.entrypoint = entrypoint;
+        let (session, _) = open(inputs, ClientCapabilities::all(), Bare, &files.ports()).unwrap();
+        assert_eq!(*files.labels.borrow(), [(label.to_owned(), true)]);
+        assert_eq!(*files.hooks_read.borrow(), [(entrypoint, true)]);
+        let actions = session.actions.lock().unwrap();
+        assert_eq!(judged(&actions.judgement()).entrypoint(), entrypoint);
+        assert!(names(&actions).contains(&"Agent"), "{entrypoint:?}");
+    }
+}

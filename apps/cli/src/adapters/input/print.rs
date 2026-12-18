@@ -27,6 +27,7 @@ use super::selection;
 use super::session::{self, Opened, Opener};
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
+use crate::application::assembly::Notice;
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::hooks::{self, Blocked, Hook, Input, PromptHooks};
 use crate::application::retry::{Interrupt, Retrying};
@@ -36,7 +37,6 @@ use crate::application::tools::{
     agent, run_with_hooks, Actions, Answer, Cancel, Effects, RecordDetail, Step, Told, TurnRequest,
 };
 use crate::domain::action::ToolUse;
-use crate::domain::agent::Agent;
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::SourceSettings;
@@ -726,18 +726,12 @@ fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
 /// after the usual consent checks. Fresh launches still open after configuration.
 pub struct Launch {
     pub options: PrintOptions,
-    /// The agents of the user's and the project's agent files, which the Agent tool can start.
-    agents: Vec<Agent>,
     prompts: Option<Result<Vec<String>, records::Unread>>,
     session: Option<Result<Opened, String>>,
 }
 
 impl Launch {
-    pub fn new(
-        options: PrintOptions,
-        agents: Vec<Agent>,
-        workspace: &std::path::Path,
-    ) -> Result<Self, ExitCode> {
+    pub fn new(options: PrintOptions, workspace: &std::path::Path) -> Result<Self, ExitCode> {
         if let Err(refusal) = session::check_print_ids(&options.reopen, workspace) {
             temporary::create_directory();
             let message = session::refused(&refusal);
@@ -768,7 +762,6 @@ impl Launch {
         });
         Ok(Self {
             options,
-            agents,
             prompts,
             session,
         })
@@ -803,14 +796,13 @@ pub fn run<P: FnOnce(), E: Effects>(
     launch: Launch,
     notices: &[String],
     configured: Result<Configured<P>, Unconfigured>,
-    mut actions: Actions<E>,
+    actions: &mut Actions<E>,
     context: Context,
     plugins: &Inventory,
     attach: &Attach<'_>,
 ) -> ExitCode {
     let Launch {
         options,
-        agents,
         prompts,
         session,
     } = launch;
@@ -860,7 +852,6 @@ pub fn run<P: FnOnce(), E: Effects>(
     run.chat.set_session_id(&session.id);
     debug::session(&session.id);
     let reopened = &session.reopened;
-    actions.enable_agents(&context, agents, run.max_turns);
     actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
     actions.set_plan_profile(profile::data_dir());
     actions.reopen_tools(reopened);
@@ -903,7 +894,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         .set_context(context.with_notices(&mentioned.notices));
     let outgoing = match run.user_prompt(
         &mut session,
-        &actions,
+        actions,
         prompt,
         &mentioned.attached,
         &options,
@@ -920,12 +911,12 @@ pub fn run<P: FnOnce(), E: Effects>(
             plugins,
         )
         .holding();
-        records.init(&actions, run.key_source);
+        records.init(actions, run.key_source);
         let outcome = records.turn(
             &mut run,
             outgoing,
             &mut spending,
-            &mut actions,
+            actions,
             started,
             &mut session.recorder,
             None,
@@ -934,7 +925,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         // records as the first Turn does, after the end's own records
         // (fixtures/background/bg-start-1-print.json, stdoutSequence and resultRecords[1]).
         let outcome = notification_turns(
-            (&mut run, &mut actions, &mut session),
+            (&mut run, &mut *actions, &mut session),
             options.output,
             outcome,
             |outcome| matches!(outcome, Ok(End::Completed(_))),
@@ -969,7 +960,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     let outcome = run.send(
         outgoing,
         &mut spending,
-        &mut actions,
+        actions,
         &mut session.recorder,
         &mut |event| {
             if let (true, Event::Retry(retrying)) = (console, event) {
@@ -994,7 +985,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     let mut index = 0;
     let mut told = Told::Ended;
     let outcome = notification_turns(
-        (&mut run, &mut actions, &mut session),
+        (&mut run, &mut *actions, &mut session),
         options.output,
         outcome,
         |outcome| matches!(outcome, Ok(turn) if matches!(turn.end, End::Completed(_))),
@@ -1346,7 +1337,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
     prompts: Vec<String>,
     mut session: Opened,
     mut run: Configured<P>,
-    mut actions: Actions<E>,
+    actions: &mut Actions<E>,
     context: &Context,
     plugins: &Inventory,
     started: Instant,
@@ -1370,7 +1361,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
         }
         let outgoing = match run.user_prompt(
             &mut session,
-            &actions,
+            actions,
             &prompt,
             &mentioned.attached,
             options,
@@ -1379,18 +1370,18 @@ fn answer_records<P: FnOnce(), E: Effects>(
             Ok(outgoing) => outgoing,
             Err(code) => return code,
         };
-        records.init(&actions, run.key_source);
+        records.init(actions, run.key_source);
         let outcome = records.turn(
             &mut run,
             outgoing,
             &mut spending,
-            &mut actions,
+            actions,
             started,
             &mut session.recorder,
             None,
         );
         let outcome = notification_turns(
-            (&mut run, &mut actions, &mut session),
+            (&mut run, &mut *actions, &mut session),
             options.output,
             outcome,
             |outcome| matches!(outcome, Ok(End::Completed(_))),
@@ -1601,6 +1592,33 @@ pub fn untrusted_notices(
         ));
     }
     notices
+}
+
+/// The lines print mode writes before the request for the `notices` its Session's assembly gave,
+/// in their order. `key` is the folder whose trust record decides, as its `projects` entry in
+/// `state_file` names it.
+pub fn notices(notices: Vec<Notice>, key: &str, state_file: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    for notice in notices {
+        match notice {
+            Notice::Untrusted {
+                values,
+                ignored_local,
+            } => lines.extend(untrusted_notices(
+                &values,
+                ignored_local.as_ref(),
+                key,
+                state_file,
+            )),
+            Notice::WithheldHooks { file, count } => {
+                lines.push(withheld_hooks(file, count, key, state_file));
+            }
+            Notice::WithheldPlugins(plugins) => {
+                lines.extend(withheld_plugin_notices(&plugins, key, state_file));
+            }
+        }
+    }
+    lines
 }
 
 pub fn withheld_hooks(file: &str, count: usize, key: &str, state_file: &str) -> String {

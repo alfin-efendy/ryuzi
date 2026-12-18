@@ -1,8 +1,8 @@
 mod adapters;
 
 use std::io::{self, IsTerminal};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, PoisonError};
 use std::{env, process::ExitCode};
 
 use adapters::input::cli::{self, Invocation, Reopen};
@@ -11,6 +11,7 @@ use adapters::input::session::{self, Opener};
 use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::Anthropic;
 use adapters::output::antigravity::Antigravity;
+use adapters::output::assembly as assembly_files;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::opencode::OpenCode;
@@ -18,19 +19,20 @@ use adapters::output::plugins::{Added, Installed};
 use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
-    agents, commands, enrollment, files, git, git_ignore, instructions, mcp, peers, plugins,
-    process, repository, settings, temporary,
+    commands, enrollment, files, git, git_ignore, instructions, mcp, peers, plugins, process,
+    repository, settings, temporary,
 };
+use application::assembly;
 use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
+use application::client::ClientCapabilities;
 use application::model::{ModelSources, Origin};
 use application::retry::Interrupt;
-use application::tools::bash::Timeouts;
-use application::tools::Actions;
 use application::workspace::{Opening, Profile};
 use domain::context::SystemOptions;
 use domain::model::ModelRef;
-use domain::permission::{Launch, Places, Policy, Source, SourceSettings};
-use domain::workspace::{ProjectValues, TrustRoot};
+use domain::permission::Source;
+use domain::session::Entrypoint;
+use domain::workspace::TrustRoot;
 use ryuzi_engine::{application, domain, identity};
 
 fn main() -> ExitCode {
@@ -193,30 +195,11 @@ fn main() -> ExitCode {
                 .filter(|settings| !settings.allow.is_empty() || !settings.directories.is_empty());
             options.permissions.local_tracked =
                 !trusted && local.is_some() && git::local_settings_tracked(&workspace);
-            let ignored_local =
-                local.filter(|_| !options.permissions.accepts_grants(Source::Local, trusted));
-            let (project_env, mut notices) =
-                print_settings(&workspace, &key, trusted, ignored_local);
+            let project_values = settings::project_values(&workspace);
+            let project_env = project_values.clone().in_print_mode(trusted).env;
             // The plugins are read without running anything; an untrusted Workspace's own
             // settings do not start the hooks and servers of a plugin only they enable (ADR 0052).
             let plugins = plugins::load(&workspace, &options.plugin_dirs, trusted);
-            let (hooks, withheld) =
-                adapters::output::hooks::Commands::for_print(&workspace, trusted, &plugins);
-            for (file, count) in withheld {
-                notices.push(print::withheld_hooks(
-                    file,
-                    count,
-                    &profile::project_key(&key),
-                    &state_file().display().to_string(),
-                ));
-            }
-            if !trusted {
-                notices.extend(print::withheld_plugin_notices(
-                    &plugins.plugins,
-                    &profile::project_key(&key),
-                    &state_file().display().to_string(),
-                ));
-            }
             let var = |name: &str| {
                 let same = |other: &String| match cfg!(windows) {
                     true => other.eq_ignore_ascii_case(name),
@@ -254,15 +237,50 @@ fn main() -> ExitCode {
                     _ => false,
                 }
             };
+            let skills = options.slash_commands.then(|| {
+                let (user, project) =
+                    commands::contributions(&workspace, profile::data_dir().as_deref(), |_| true);
+                assembly::Skills {
+                    catalog: domain::command::Catalog::new(user, project, false)
+                        .with_plugins(plugins.commands()),
+                    expand: commands::expand_skill,
+                    find: commands::beside,
+                }
+            });
             // Both adapters receive the Session context and the permitted tools.
-            let mut actions = print_actions(
-                &workspace,
-                &options.permissions,
+            let inputs = assembly::Inputs {
+                entrypoint: Entrypoint::Print,
+                workspace: workspace.clone(),
+                added,
+                sources: tool_sources,
                 trusted,
-                &tool_sources,
-                options.persist,
-            )
-            .with_web_search(web_search);
+                project_values,
+                web_search,
+                permissions: options.permissions.clone(),
+                system,
+                plugins: &plugins,
+                plugin_agents: false,
+                agent_turns: options.limits.max_turns.filter(|&n| n > 0),
+                discard_outputs: !options.persist,
+                skills,
+                environment: &|name| env::var(name).ok(),
+            };
+            let effects = Local::new(|name| env::var(name).ok(), true);
+            let (session, opened) = match assembly::open(
+                inputs,
+                ClientCapabilities::none(),
+                effects,
+                &assembly_files::Disk.ports(),
+            ) {
+                Ok(opened) => opened,
+                Err(failure) => return cli::refuse(&failure.message, failure.code),
+            };
+            let mut notices = print::notices(
+                opened,
+                &profile::project_key(&key),
+                &state_file().display().to_string(),
+            );
+            let mut actions = session.actions.lock().unwrap_or_else(PoisonError::into_inner);
             let mut project = serde_json::Map::new();
             let mut saved = peers::Saved::default();
             let mut plugin_servers = Vec::new();
@@ -294,8 +312,8 @@ fn main() -> ExitCode {
                 local: saved.local,
             };
             if !scopes.is_empty() || !servers.is_empty() || !plugin_servers.is_empty() {
-                let entrypoint = adapters::output::journal::Entrypoint::Print.name();
-                actions = actions.with_mcp(mcp::Client::start(
+                let entrypoint = Entrypoint::Print.name();
+                actions.set_mcp(mcp::Client::start(
                     scopes,
                     servers,
                     plugin_servers,
@@ -304,30 +322,8 @@ fn main() -> ExitCode {
                     &mut notices,
                 ));
             }
-            if options.slash_commands {
-                let (user, project) =
-                    commands::contributions(&workspace, profile::data_dir().as_deref(), |_| true);
-                let catalog = domain::command::Catalog::new(user, project, false)
-                    .with_plugins(plugins.commands());
-                actions = actions.with_skills(catalog, commands::expand_skill, commands::beside);
-            }
-            let offered = actions.offered();
-            let offers_bash = offered.iter().any(|tool| tool.name == "Bash");
-            let (context, attachments, _) = instructions::session(
-                "print",
-                &workspace,
-                &system,
-                &added,
-                actions.places().additional(),
-                offers_bash,
-            );
-            if let Some(attachments) = attachments {
-                actions.attach_with(Box::new(attachments));
-            }
             debug::log(Level::Debug, "[STARTUP] Settings, plugins and context loaded");
-            let file_agents =
-                domain::agent::merged(agents::user(), agents::project(&workspace));
-            let mut launch = match print::Launch::new(options, file_agents, &workspace) {
+            let mut launch = match print::Launch::new(options, &workspace) {
                 Ok(launch) => launch,
                 Err(code) => return code,
             };
@@ -386,7 +382,7 @@ fn main() -> ExitCode {
                     1,
                 );
             }
-            chat.offer(&actions);
+            chat.offer(&*actions);
             let picked = match picked {
                 Some((selector, origin)) if selector.starts_with("combo::") => {
                     if options.account.is_some() {
@@ -458,7 +454,7 @@ fn main() -> ExitCode {
                                     process::interrupt_on_console_events(console);
                                 };
                                 Ok(print::Configured {
-                                    hooks: Box::new(hooks),
+                                    hooks: session.hooks,
                                     tool_context: None,
                                     recipient: session::recipient(&chat, &provider, var, false),
                                     key_source,
@@ -483,7 +479,13 @@ fn main() -> ExitCode {
             let seen = files::Seen::default();
             let attach = |prompt: &str| seen.attachments(prompt, &workspace);
             let code = print::run(
-                launch, &notices, configured, actions, context, &plugins, &attach,
+                launch,
+                &notices,
+                configured,
+                &mut *actions,
+                session.context,
+                &plugins,
+                &attach,
             );
             debug::log(Level::Debug, "Print mode finished");
             code
@@ -804,39 +806,6 @@ fn headless_chat(
     Ok(chat)
 }
 
-/// Print mode's Actions in the current directory: the command line's permissions over the user,
-/// project and local settings files, judged against the workspace, the directories `--add-dir` and the
-/// settings add, and the home directory, with Git Bash and the local files and the timeouts the
-/// environment sets. A console interrupt stops a running command
-/// (fixtures/print/interrupt-during-tool-call.json).
-fn print_actions(
-    workspace: &Path,
-    launch: &Launch,
-    trusted: bool,
-    sources: &[(Source, SourceSettings)],
-    persist: bool,
-) -> Actions<Local> {
-    let sources: Vec<(Source, &SourceSettings)> = sources
-        .iter()
-        .map(|(source, settings)| (*source, settings))
-        .collect();
-    let places = Places::of_launch(
-        workspace.to_path_buf(),
-        profile::home_dir(),
-        launch,
-        &sources,
-        trusted,
-        Path::is_dir,
-    );
-    let mut effects = Local::new(|name| env::var(name).ok(), true);
-    if !persist {
-        effects.discard_outputs_on_exit();
-    }
-    Actions::new(Policy::new(launch, &sources, trusted), places, effects)
-        .with_tool_search(|name| env::var(name).ok())
-        .with_timeouts(Timeouts::from_env(|name| env::var(name).ok()))
-}
-
 /// Whether a trust record trusts the current directory, as a launch decides it.
 pub(crate) fn workspace_trusted() -> bool {
     let Ok(workspace) = env::current_dir() else {
@@ -859,29 +828,6 @@ fn open_workspace() -> Option<Opening<GlobalState>> {
     let home = profile::home_dir();
     let root = TrustRoot::of(&workspace, repository::root(&workspace), home.as_deref());
     Opening::new(GlobalState::load()?, workspace, root, &settings)
-}
-
-/// The env values print mode applies from the project settings file of `workspace`, over the
-/// process environment, and the notices about what an untrusted Workspace's file sets but print
-/// mode ignores. `key` is the folder whose trust record decides, and `trusted` its answer.
-fn print_settings(
-    workspace: &Path,
-    key: &Path,
-    trusted: bool,
-    ignored_local: Option<&SourceSettings>,
-) -> (Vec<(String, String)>, Vec<String>) {
-    let values = settings::project_values(workspace);
-    if values == ProjectValues::default() && ignored_local.is_none() {
-        return Default::default();
-    }
-    let values = values.in_print_mode(trusted);
-    let notices = print::untrusted_notices(
-        &values,
-        ignored_local,
-        &profile::project_key(key),
-        &state_file().display().to_string(),
-    );
-    (values.env, notices)
 }
 
 /// The global state file, as print mode's notices name it.
