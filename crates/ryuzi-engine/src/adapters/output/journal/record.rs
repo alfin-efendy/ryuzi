@@ -363,6 +363,27 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn legacy_and_nested_compaction_boundaries_decode_the_same_summary() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/context/compact-boundary-records.json"
+        ))
+        .unwrap();
+        for trigger in ["auto", "manual"] {
+            let mut nested = fixture["journal"][trigger].clone();
+            nested["summary"] = json!("A condensed conversation.");
+            let mut legacy = nested.clone();
+            legacy.as_object_mut().unwrap().remove("compactMetadata");
+            legacy["trigger"] = json!(trigger);
+            let expected = Record::Message(Message::Summary("A condensed conversation.".into()));
+            assert_eq!(
+                record_from(legacy.as_object().unwrap()),
+                Some(expected.clone())
+            );
+            assert_eq!(record_from(nested.as_object().unwrap()), Some(expected));
+        }
+    }
+
+    #[test]
     fn thinking_replay_distinguishes_legacy_blocks_from_revision_bound_blocks() {
         let old = json!({"type":"thinking","thinking":"private","signature":"signed"});
         let mut bound = old.clone();

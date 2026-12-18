@@ -343,7 +343,7 @@ impl Writer {
                 "system",
                 vec![
                     ("subtype", json!("compact_boundary")),
-                    ("trigger", json!("manual")),
+                    ("compactMetadata", json!({"trigger": "manual"})),
                     ("summary", json!(boundary.summary)),
                     (
                         "rewind",
@@ -428,7 +428,10 @@ impl Writer {
                             "system",
                             vec![
                                 ("subtype", json!("compact_boundary")),
-                                ("trigger", json!(if automatic { "auto" } else { "manual" })),
+                                (
+                                    "compactMetadata",
+                                    json!({"trigger": if automatic { "auto" } else { "manual" }}),
+                                ),
                                 ("summary", json!(summary)),
                             ],
                         )
