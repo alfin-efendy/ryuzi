@@ -388,9 +388,39 @@ if (process.argv[1].endsWith('driver.mjs')) {
     const out = await s.run({}, {}, ['--dry-run'])
     assert.match(out, /drive open/)
     assert.match(out, /fake-launcher.mjs/)
+    for (const step of ['open --again', 'review', 'ask', 'verdict', 'round', 'park', 'merge']) {
+      assert.ok(out.includes('drive ' + step), step)
+    }
     assert.match(out, /drive close/)
     assert.equal(s.ledger(), before)
     assert.ok(!existsSync(s.runDir + '/logs/driver.log'))
+  })
+  test('a live driver retains ownership of its open stretch', async t => {
+    const s = setup(t)
+    s.cli('drive', 'open')
+    write(s.repo + '/.agent-work/implementation-driver.pid', String(process.pid))
+    const before = s.ledger()
+    await assert.rejects(s.run(), /still owns the run/)
+    assert.equal(s.ledger(), before)
+  })
+  test('two writers overlap and both finish before the first merge', async t => {
+    const s = setup(t)
+    const slow = [{ wait: 3000 }]
+    const r = await s.run({ '01-implementer': slow, '02-implementer': slow, '02-verifier': slow },
+      { onlyTickets: ['01', '02'] })
+    const [a, b] = r.calls.filter(c => c.role === 'implementer')
+    assert.ok(a.end > b.start)
+    const merge = r.logs.split('\n').find(line => line.includes('drive merge '))
+    assert.ok(r.calls.every(c => c.end <= Date.parse(merge.split(' ')[0])))
+    assert.deepEqual(r.merged.sort(), ['01', '02'])
+  })
+  test('a lost verifier commit is never retried against the stale package', async t => {
+    const s = setup(t)
+    const r = await s.run({ '02-verifier': [{ fail: 'STALLED', commit: true }] })
+    assert.match(r.issue('02').why, /STALLED/)
+    assert.equal(r.counts.verifiers, 1)
+    assert.deepEqual(r.merged, [])
+    assert.ok(existsSync(s.wt('02') + '/lost02'))
   })
   test('rejects the same backend on both passes before opening', async t => {
     const s = setup(t)
