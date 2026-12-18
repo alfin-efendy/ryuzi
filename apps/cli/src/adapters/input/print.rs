@@ -33,7 +33,7 @@ use crate::application::assembly::{self, Notice};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::hooks::{self, Blocked, Hook, Input};
 use crate::application::retry::{Interrupt, Retrying};
-use crate::application::session::{Recorder, ToolRecord};
+use crate::application::session::{MessageDetail, Recorder, ToolRecord};
 use crate::application::tools::Notification;
 use crate::application::tools::{
     agent, run_with_hooks, Actions, Answer, Cancel, Effects, RecordDetail, Step, Told, TurnRequest,
@@ -111,6 +111,7 @@ pub struct Configured<P, E: Effects> {
     pub model: ModelRef,
     pub prepare: Option<P>,
     pub interrupt: Interrupt,
+    pub preparation_usage: Usage,
 }
 
 pub struct ToolContext {
@@ -127,12 +128,14 @@ pub struct ToolContext {
 
 impl<P: FnOnce(), E: Effects> Configured<P, E> {
     /// Only a user submission starts a new prompt for the hooks.
+    #[allow(clippy::too_many_arguments)]
     fn user_prompt(
         &mut self,
         session: &mut Opened,
         actions: &Actions<E>,
         prompt: &str,
         attached: &[Attachment],
+        spending: &mut Spending,
         options: &PrintOptions,
         started: Instant,
     ) -> Result<Outgoing, ExitCode> {
@@ -194,6 +197,43 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
         }
         if self.interrupt.is_set() {
             return Err(cli::answer(EXECUTION_ERROR));
+        }
+        let settings = crate::adapters::output::settings::auto_compact(places.root());
+        if let Some(summary) = self.session.chat.automatic_compaction(
+            &settings,
+            &Message::User(prompt.to_owned()),
+            attached,
+        ) {
+            let path = session.recorder.transcript_path();
+            if let Ok(reply) = summary.run(&mut |_| {}, &self.interrupt) {
+                let exhausted = spending
+                    .charge(summary.recipient(), &reply.model, &reply.usage)
+                    .map_err(|error| cli::refuse(&failure::reason(&error), 1))?;
+                self.preparation_usage = reply.usage.clone();
+                if let Some(limit) = exhausted {
+                    return Err(cli::refuse(
+                        &format!("Error: Exceeded USD budget ({limit})"),
+                        1,
+                    ));
+                }
+                if let Some(text) = crate::domain::context::summary_message(
+                    &reply.text,
+                    path.as_deref(),
+                    &summary.request.messages,
+                ) {
+                    session
+                        .recorder
+                        .message_with(
+                            &Message::Summary(text.clone()),
+                            MessageDetail::AutomaticCompaction,
+                        )
+                        .map_err(record_failure)?;
+                    self.session.chat.compact(text);
+                }
+            }
+            if self.interrupt.is_set() {
+                return Err(cli::answer(EXECUTION_ERROR));
+            }
         }
         for message in &notes {
             self.session.chat.note_prompt_context(message.clone());
@@ -261,15 +301,19 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
     ) -> Result<Printed, TurnError> {
         let mut messages = std::mem::take(&mut outgoing.request.messages);
         let prompted = messages.len();
+        let compact_settings =
+            crate::adapters::output::settings::auto_compact(actions.places().root());
+        let transcript_path = recorder.transcript_path();
         let mut fallback = self.fallback.as_deref();
         let mut rounds = 0;
+        let mut context_anchor = outgoing.context_anchor;
         let mut skill_bodies = 0;
         let mut partial: Option<Reply> = None;
         let mut reached = None;
         let bounded = self.max_turns.is_some() || spending.limit.is_some();
         let reminders = outgoing.request.context.reminders.len();
         let mut helper_error: Option<String> = None;
-        let mut isolated_usage = Usage::default();
+        let mut isolated_usage = std::mem::take(&mut self.preparation_usage);
         let mut apart_usage = Usage::default();
         // A Stop hook that blocks keeps the Turn going: the loop runs again over the history,
         // the Turn's messages and the hooks' reminder
@@ -286,12 +330,19 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
                 &mut |request| {
                     let metered = spending.limit.is_some()
                         && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
-                    let (wire, denials, ends) = match request {
-                        TurnRequest::Conversation(wire, denials, ends, counts) => {
+                    let (wire, denials, ends, added, save_compaction) = match request {
+                        TurnRequest::Conversation(
+                            wire,
+                            denials,
+                            ends,
+                            counts,
+                            added,
+                            save_compaction,
+                        ) => {
                             for text in counts {
                                 outgoing.count_mcp_result(text, &self.interrupt);
                             }
-                            (wire, denials, ends)
+                            (wire, denials, ends, added, save_compaction)
                         }
                         TurnRequest::Isolated(request, agent, apart) => {
                             // A sub-agent launched in the background spends for the run, not for
@@ -381,7 +432,11 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
                             reply.content.clear();
                             (
                                 reply,
-                                wire[prompted..].to_vec(),
+                                messages[prompted..]
+                                    .iter()
+                                    .chain(added)
+                                    .cloned()
+                                    .collect::<Vec<_>>(),
                                 denials.to_vec(),
                                 End::Budget(spending.limit.expect("budget failure")),
                             )
@@ -394,7 +449,7 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
                         reached = partial.take().map(|reply| {
                             (
                                 reply,
-                                wire[prompted..].to_vec(),
+                                messages[prompted..].iter().chain(added).cloned().collect(),
                                 denials.to_vec(),
                                 End::MaxTurns(rounds),
                             )
@@ -408,6 +463,48 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
                         context.reminders.truncate(reminders);
                         context.reminders.push(reminder);
                     }
+                    let mut compacted_wire = None;
+                    let mut boundary = None;
+                    if rounds > 0 {
+                        if let Some((summary, reply)) = outgoing.round_compaction(
+                            &compact_settings,
+                            wire,
+                            context_anchor,
+                            transcript_path.as_deref(),
+                            &self.interrupt,
+                        ) {
+                            let exhausted = spending.charge(
+                                outgoing.recipient(),
+                                &reply.model,
+                                &reply.usage,
+                            )?;
+                            isolated_usage = std::mem::take(&mut isolated_usage) + reply.usage;
+                            if let Some(limit) = exhausted {
+                                reached = partial.take().map(|mut previous| {
+                                    previous.content.clear();
+                                    (
+                                        previous,
+                                        messages[prompted..].iter().chain(added).cloned().collect(),
+                                        denials.to_vec(),
+                                        End::Budget(limit),
+                                    )
+                                });
+                                return Err(TurnError::Invalid(format!(
+                                    "Error: Exceeded USD budget ({limit})"
+                                )));
+                            }
+                            if let Some(summary) = summary {
+                                save_compaction(summary.clone())?;
+                                outgoing.reset_after_compaction();
+                                let mut next = wire.to_vec();
+                                crate::domain::journal::compact(&mut next, summary.clone());
+                                compacted_wire = Some(next);
+                                context_anchor = Default::default();
+                                boundary = Some(Message::Summary(summary));
+                            }
+                        }
+                    }
+                    let wire = compacted_wire.as_deref().unwrap_or(wire);
                     // Native adapters announce an empty reply's follow-up before exposing
                     // the first request's usage. Stop there if we cannot price that request.
                     let mut unmetered = false;
@@ -441,6 +538,9 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
                         return Err(TurnError::Invalid(UNMETERED_FOLLOW_UP.into()));
                     }
                     let reply = reply?;
+                    if !reply.content.is_empty() {
+                        context_anchor.observe(reply.usage.context());
+                    }
                     rounds += 1;
                     let responder = self.session.chat.combo_model();
                     let provider = responder
@@ -456,7 +556,12 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
                         let message = format!("Error: Exceeded USD budget ({limit})");
                         reached = Some((
                             reply,
-                            wire[prompted..].to_vec(),
+                            messages[prompted..]
+                                .iter()
+                                .chain(added)
+                                .cloned()
+                                .chain(boundary)
+                                .collect(),
                             denials.to_vec(),
                             End::Budget(limit),
                         ));
@@ -476,6 +581,7 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
                 observe,
                 &Cancel::with_interrupt(self.interrupt.clone()),
                 &mut |message, detail| match detail {
+                    Some(RecordDetail::Message(detail)) => recorder.message_with(message, detail),
                     Some(RecordDetail::Tool(detail)) => {
                         if matches!(detail, ToolRecord::Body(_)) {
                             skill_bodies += 1;
@@ -596,6 +702,7 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
         match outcome {
             Ok((mut reply, end)) => {
                 self.session.chat.finish_with(messages.split_off(prompted));
+                self.session.chat.remember_context(context_anchor);
                 reply.usage = isolated_usage + reply.usage;
                 // A budget that ran out in a sub-agent launched in the background ends the run
                 // as one that ran out in the Turn does.
@@ -620,7 +727,9 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
                 };
                 if matches!(end, End::Budget(_)) && !reply.content.is_empty() {
                     let blocks = Message::AssistantBlocks(reply.content.clone());
-                    if let Err(why) = recorder.message(&blocks) {
+                    if let Err(why) =
+                        recorder.message_with(&blocks, MessageDetail::Reply(reply.usage.context()))
+                    {
                         self.session.chat.fail();
                         return Err(TurnError::Failed(format!(
                             "the Session could not be recorded: {why}"
@@ -629,6 +738,7 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
                     added.push(blocks);
                 }
                 self.session.chat.finish_with(added);
+                self.session.chat.remember_context(context_anchor);
                 reply.usage = isolated_usage + reply.usage;
                 denied.extend(denials);
                 Ok(Printed {
@@ -970,6 +1080,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         actions,
         prompt,
         &mentioned.attached,
+        &mut spending,
         &options,
         started,
     ) {
@@ -1438,6 +1549,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
             actions,
             &prompt,
             &mentioned.attached,
+            &mut spending,
             options,
             started,
         ) {
@@ -2564,6 +2676,7 @@ mod tests {
             r#"{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}"#
         );
         let rich = Usage {
+            last_reply: None,
             limits: Default::default(),
             missing_input: false,
             missing_output: false,

@@ -72,7 +72,7 @@ pub(super) fn tool_definitions(tools: &[ToolSpec]) -> Vec<Value> {
 
 /// The comparator's defaults (2.1.337, `Av` and the baked catalog). The Provider's
 /// own limit overrides this in `exchange`. Normalize only for the lookup.
-fn default_output_tokens(model: &str) -> u64 {
+pub(super) fn default_output_tokens(model: &str) -> u64 {
     let id = model.to_ascii_lowercase().replace('.', "-");
     let id = id.trim_end_matches("[1m]").trim_end_matches("[2m]");
     let id = match id.rsplit_once(['-', '@']) {

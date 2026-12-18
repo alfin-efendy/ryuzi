@@ -69,11 +69,23 @@ pub enum Refused {
     HookAsked,
 }
 
+/// Metadata saved with the message, outside its Provider-facing content.
+#[derive(Clone, Copy)]
+pub enum MessageDetail {
+    Plain,
+    Reply(crate::domain::turn::ContextUsage),
+    AutomaticCompaction,
+}
+
 /// A Session's journal, behind a port: only its current owner appends.
 pub trait Journal: Send {
     /// Appends `record` durably, or says why it cannot: a write failed, or this process no
     /// longer owns the Session.
     fn append(&mut self, record: &Record) -> Result<(), String>;
+
+    fn append_message(&mut self, record: &Record, _detail: MessageDetail) -> Result<(), String> {
+        self.append(record)
+    }
 
     fn append_tool(&mut self, record: &Record, _detail: ToolRecord<'_>) -> Result<(), String> {
         self.append(record)
@@ -622,10 +634,18 @@ impl Recorder {
     /// A summary can be the first change after a restart. Close outstanding Actions
     /// on the same side of the boundary as their calls, even without a new prompt.
     pub fn message(&mut self, message: &Message) -> Result<(), String> {
+        self.message_with(message, MessageDetail::Plain)
+    }
+
+    pub fn message_with(&mut self, message: &Message, detail: MessageDetail) -> Result<(), String> {
         if matches!(message, Message::Summary(_)) {
             self.flush_owed(false)?;
         }
-        self.append(Record::Message(message.clone()))
+        let mut record = Record::Message(message.clone());
+        protect_record(&mut record, &self.mask);
+        self.journal.append_message(&record, detail)?;
+        self.kept |= self.journal.keeps();
+        Ok(())
     }
 
     pub fn tool(&mut self, message: &Message, detail: ToolRecord<'_>) -> Result<(), String> {

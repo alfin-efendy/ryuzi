@@ -352,6 +352,11 @@ impl Conversation {
                 })
                 .map(|model| (model.clone(), turn.reply.timeline.finished));
         }
+        let context_anchor = running
+            .log
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .context_anchor;
         if ended.is_ok() && !stopped {
             running.collapse_call(transcript);
             running.end_block(transcript);
@@ -530,6 +535,7 @@ impl Conversation {
                 };
             }
         }
+        self.chat.remember_context(context_anchor);
         took
     }
 }

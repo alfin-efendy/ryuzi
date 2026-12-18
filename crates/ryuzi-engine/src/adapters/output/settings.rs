@@ -627,6 +627,51 @@ pub fn user_settings_file() -> Option<PathBuf> {
     profile::data_dir().as_deref().map(user_settings_file_in)
 }
 
+/// Automatic compaction uses the same settings precedence as Model selection.
+pub fn auto_compact(workspace: Option<&Path>) -> crate::application::chat::AutoCompact {
+    let files = [
+        workspace.map(|root| root.join(LOCAL_FILE)),
+        workspace.map(|root| root.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    let values: Vec<Value> = files
+        .into_iter()
+        .flatten()
+        .filter_map(|file| serde_json::from_slice(&fs::read(file).ok()?).ok())
+        .collect();
+    let enabled = values
+        .iter()
+        .find_map(|value| value["autoCompactEnabled"].as_bool());
+    let truthy = |key| {
+        std::env::var(key).ok().is_some_and(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+    };
+    let tokens = |key| {
+        std::env::var(key)
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|value| *value > 0)
+    };
+    crate::application::chat::AutoCompact {
+        disabled: enabled == Some(false)
+            || truthy("DISABLE_AUTO_COMPACT")
+            || truthy("DISABLE_COMPACT"),
+        window: tokens("RYUZI_AUTO_COMPACT_WINDOW"),
+        setting_window: values
+            .iter()
+            .find_map(|value| value["autoCompactWindow"].as_u64()),
+        max_context: tokens("RYUZI_MAX_CONTEXT_TOKENS"),
+        percent: std::env::var("RYUZI_AUTOCOMPACT_PCT_OVERRIDE")
+            .ok()
+            .and_then(|value| value.parse::<f64>().ok())
+            .filter(|value| *value > 0.0 && *value <= 100.0),
+    }
+}
+
 fn user_settings_file_in(data_dir: &Path) -> PathBuf {
     data_dir.join("settings.json")
 }

@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use super::action::{Content, ToolResult, ToolUse};
 use super::context::RestoredSkills;
 use super::permission::Mode;
-use super::session::Message;
+use super::session::{ContextAnchor, Message};
 
 /// Volume and full file ID from the open plan handle.
 pub type PlanFileId = (u64, [u8; 16]);
@@ -227,6 +227,8 @@ pub enum Record {
 /// A Session read back from its journal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reopened {
+    /// Reported size through the last reply on the selected chain.
+    pub context_anchor: ContextAnchor,
     /// Mode of the last eligible shell row, only if still current on the selected chain.
     pub saved_mode: Option<SavedMode>,
     /// Recipient binding shared by all records, absent for mixed or unbound histories.
@@ -305,6 +307,7 @@ pub fn reopen_with_renames(records: Vec<Record>, replay: bool) -> Reopened {
         _ => None,
     });
     Reopened {
+        context_anchor: ContextAnchor::default(),
         saved_mode: None,
         recipient: None,
         id: None,
@@ -448,9 +451,13 @@ pub fn push_message(history: &mut Vec<Message>, message: Message) {
     }
 }
 
-/// A manual summary replaces the earlier context, never the transcript. Keep the final
-/// answer verbatim, but never retain an unpaired tool use across the boundary.
+/// A summary replaces the earlier context, never the transcript. A compaction
+/// between tool rounds retains the complete latest exchange.
 pub fn compact(history: &mut Vec<Message>, summary: String) {
+    if let Some(start) = paired_tool_tail(history) {
+        history.splice(..start, [Message::Summary(summary)]);
+        return;
+    }
     let last = history.pop().filter(|message| match message {
         Message::Assistant(_) => true,
         Message::AssistantBlocks(blocks) => !blocks
@@ -461,6 +468,24 @@ pub fn compact(history: &mut Vec<Message>, summary: String) {
     history.clear();
     history.push(Message::Summary(summary));
     history.extend(last);
+}
+
+/// The assistant call and its complete results, with any subsequent system notes.
+pub fn paired_tool_tail(history: &[Message]) -> Option<usize> {
+    let start = history.iter().rposition(|message| {
+        matches!(message, Message::Assistant(_) | Message::AssistantBlocks(_))
+    })?;
+    let Message::AssistantBlocks(blocks) = &history[start] else {
+        return None;
+    };
+    (blocks
+        .iter()
+        .any(|block| matches!(block, Content::ToolUse(_)))
+        && history[start + 1..]
+            .iter()
+            .all(|message| matches!(message, Message::UserBlocks(_) | Message::System(_)))
+        && unanswered(&history[start..]).is_empty())
+    .then_some(start)
 }
 
 /// Calls are decided before the next reply starts. Only the last reply

@@ -4859,6 +4859,158 @@ fn bash_call(id: &str, command: &str, description: &str) -> Content {
     })
 }
 
+#[test]
+fn auto_compact_uses_the_shell_workspace() {
+    let scratch = Scratch::new("auto-compact-workspace");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"autoCompactWindow":100000}"#,
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        vec![
+            text("One."),
+            text("Two."),
+            text("<summary>Short.</summary>"),
+            text("Done."),
+        ],
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        Vec::new(),
+    );
+    for prompt in [
+        "First.".to_owned(),
+        "Second.".to_owned(),
+        "x".repeat(400_000),
+    ] {
+        shell.conversation.submit(
+            prompt.as_str().into(),
+            Instant::now(),
+            &mut shell.transcript,
+        );
+        finish_turn(&mut shell);
+    }
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[2].context.compacting);
+}
+
+/// The comparator writes `trigger:_?"auto":"manual"` on the boundary.
+#[test]
+fn auto_compact_marks_the_shell_boundary_automatic() {
+    let scratch = Scratch::new("auto-compact-trigger");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"autoCompactWindow":100000}"#,
+    )
+    .unwrap();
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        vec![
+            text("One."),
+            text("Two."),
+            text("<summary>Short.</summary>"),
+            text("Done."),
+        ],
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        Vec::new(),
+    );
+    let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    for prompt in [
+        "First.".to_owned(),
+        "Second.".to_owned(),
+        "x".repeat(400_000),
+    ] {
+        shell.conversation.submit(
+            prompt.as_str().into(),
+            Instant::now(),
+            &mut shell.transcript,
+        );
+        finish_turn(&mut shell);
+    }
+    assert!(record.provider.requests()[2].context.compacting);
+    drop(shell);
+    let triggers: Vec<_> = std::fs::read_to_string(&path)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|record| record["subtype"] == "compact_boundary")
+        .map(|record| record["trigger"].clone())
+        .collect();
+    assert_eq!(triggers, ["auto"]);
+}
+
+#[test]
+fn auto_compact_counts_the_last_shell_reply_and_the_pending_prompt() {
+    let scratch = Scratch::new("auto-compact-live");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("settings.json"),
+        r#"{"autoCompactWindow":100000}"#,
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let mut provider = anthropic().replying(&[
+        "One.",
+        "Two.",
+        "Three.",
+        "<summary>Short.</summary>",
+        "Done.",
+    ]);
+    provider.input_tokens = 99_990;
+    provider.output_tokens = 5;
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        Vec::new(),
+        false,
+    );
+    for prompt in [
+        "First.",
+        "Second.",
+        "Third.",
+        "This prompt crosses the window.",
+    ] {
+        shell.enter(prompt);
+        finish_turn(&mut shell);
+    }
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|r| r.context.compacting)
+            .collect::<Vec<_>>(),
+        [false, false, false, true, false]
+    );
+}
+
 fn text(reply: &str) -> Vec<Content> {
     vec![Content::Text(reply.into())]
 }

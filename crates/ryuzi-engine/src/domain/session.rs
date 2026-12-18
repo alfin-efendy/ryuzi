@@ -13,7 +13,7 @@ use super::model::{ModelRef, SelectedModel, Unconnected};
 /// One message of the Conversation History.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
-    /// Context retained at a manual compaction boundary. It is not a submitted prompt.
+    /// Context retained at a compaction boundary. It is not a submitted prompt.
     Summary(String),
     User(String),
     /// A contribution's invocation as shown to the user, and its provider-facing text blocks.
@@ -33,6 +33,38 @@ pub enum Message {
     /// The files a prompt's mentions attached, just before the prompt, as if the Model had read
     /// them (fixtures/context/file-mentions-print.json).
     Attached(Vec<Attachment>),
+}
+
+/// The last reply with reported input. Count back by replies because prompt
+/// attachments and tool results can be grouped differently during replay.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ContextAnchor {
+    tokens: u64,
+    later_replies: usize,
+}
+
+impl ContextAnchor {
+    pub fn observe(&mut self, usage: super::turn::ContextUsage) {
+        if let Some(tokens) = usage.tokens() {
+            self.tokens = tokens;
+            self.later_replies = 0;
+        } else if self.tokens != 0 {
+            self.later_replies += 1;
+        }
+    }
+
+    pub fn split(self, messages: &[Message]) -> (u64, &[Message]) {
+        if self.tokens != 0 {
+            let mut replies =
+                messages.iter().enumerate().rev().filter(|(_, m)| {
+                    matches!(m, Message::Assistant(_) | Message::AssistantBlocks(_))
+                });
+            if let Some((i, _)) = replies.nth(self.later_replies) {
+                return (self.tokens, &messages[i + 1..]);
+            }
+        }
+        (0, messages)
+    }
 }
 
 /// A replacement is one prompt record with separate text blocks. Only its
@@ -119,6 +151,7 @@ enum PromptGate {
 
 #[derive(Debug, Clone)]
 pub struct Session {
+    pub(crate) context_anchor: ContextAnchor,
     history: Vec<Message>,
     pub summarized_prefix: bool,
     pub restored_skills: RestoredSkills,
@@ -143,6 +176,7 @@ pub struct Session {
 impl Default for Session {
     fn default() -> Session {
         Session {
+            context_anchor: ContextAnchor::default(),
             history: Vec::new(),
             summarized_prefix: false,
             restored_skills: RestoredSkills::default(),
@@ -454,7 +488,11 @@ impl Session {
             push_prompt(&mut self.history, prompt);
             self.history.append(&mut self.carried);
             for message in messages {
-                super::journal::push_message(&mut self.history, message);
+                if let Message::Summary(summary) = message {
+                    self.compact(summary);
+                } else {
+                    super::journal::push_message(&mut self.history, message);
+                }
             }
             self.revision += 1;
         }
@@ -480,6 +518,7 @@ impl Session {
     /// Compaction changes the context covered by any pending consent. It never
     /// changes the destination or releases the wait for a submitted prompt.
     pub fn compact(&mut self, summary: String) {
+        self.context_anchor = ContextAnchor::default();
         self.restored_skills.collect_loads(&self.history);
         super::journal::compact(&mut self.history, summary);
         self.summarized_prefix = false;
@@ -502,6 +541,7 @@ impl Session {
             self.gate = PromptGate::Launch;
             self.restored_skills = RestoredSkills::default();
         }
+        self.context_anchor = ContextAnchor::default();
         self.history = history;
         self.summarized_prefix = false;
         self.running = None;

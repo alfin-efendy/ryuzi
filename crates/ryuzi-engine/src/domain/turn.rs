@@ -27,9 +27,30 @@ pub struct ModelLimits {
     pub max_output_tokens: Option<u64>,
 }
 
+/// The context occupied by one Provider reply, independent of Turn and Session totals.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ContextUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_creation_input_tokens: u64,
+    pub cache_read_input_tokens: u64,
+}
+
+impl ContextUsage {
+    pub fn tokens(self) -> Option<u64> {
+        let input = self
+            .input_tokens
+            .saturating_add(self.cache_creation_input_tokens)
+            .saturating_add(self.cache_read_input_tokens);
+        (input != 0).then(|| input.saturating_add(self.output_tokens))
+    }
+}
+
 /// Token counts a Provider reports for one reply, and how it served the request where it says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
+    /// A follow-up combines costs, but only its final response describes the context.
+    pub last_reply: Option<ContextUsage>,
     pub limits: ModelLimits,
     /// Missing counts stay distinct from explicit zeroes, including across requests.
     pub missing_input: bool,
@@ -59,6 +80,15 @@ pub struct Usage {
 }
 
 impl Usage {
+    pub fn context(&self) -> ContextUsage {
+        self.last_reply.unwrap_or(ContextUsage {
+            input_tokens: self.input_tokens,
+            output_tokens: self.output_tokens,
+            cache_creation_input_tokens: self.cache_creation_input_tokens,
+            cache_read_input_tokens: self.cache_read_input_tokens,
+        })
+    }
+
     /// A new request has no reported counts yet. The default is an empty sum.
     pub fn unreported() -> Self {
         Self {
@@ -88,6 +118,7 @@ impl Add for Usage {
 
     fn add(self, other: Usage) -> Usage {
         Usage {
+            last_reply: other.last_reply,
             limits: other.limits,
             missing_input: self.missing_input || other.missing_input,
             missing_output: self.missing_output || other.missing_output,
@@ -171,8 +202,12 @@ impl Reply {
     /// This reply followed by `next`, its follow-up's reply: the Turn's reply is the follow-up's,
     /// with the usage of both requests, timed from the first request.
     pub fn followed_by(self, next: Reply) -> Reply {
+        let last_reply = next.usage.context();
         Reply {
-            usage: self.usage + next.usage,
+            usage: Usage {
+                last_reply: Some(last_reply),
+                ..self.usage + next.usage
+            },
             timeline: Timeline {
                 sent: self.timeline.sent,
                 first_event: self.timeline.first_event,
@@ -434,6 +469,7 @@ mod tests {
     #[test]
     fn usage_sums_its_counts_and_keeps_the_later_requests_service() {
         let first = Usage {
+            last_reply: None,
             limits: ModelLimits {
                 context_window: Some(1000),
                 max_output_tokens: Some(50),
@@ -468,6 +504,7 @@ mod tests {
             first + second,
             Usage {
                 limits: ModelLimits::default(),
+                last_reply: None,
                 missing_input: true,
                 missing_output: true,
                 input_tokens: 11,
@@ -558,6 +595,7 @@ mod tests {
             (followed.usage.input_tokens, followed.usage.output_tokens),
             (24, 10)
         );
+        assert_eq!(followed.usage.context().tokens(), Some(17));
         assert_eq!(followed.requests, 2);
         assert_eq!(followed.timeline.sent, sent);
         assert_eq!(

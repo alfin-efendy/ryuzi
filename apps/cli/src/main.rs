@@ -464,6 +464,7 @@ fn main() -> ExitCode {
                                     model: ModelRef { provider, id },
                                     prepare: Some(prepare),
                                     interrupt,
+                                    preparation_usage: Default::default(),
                                 })
                             }
                         }

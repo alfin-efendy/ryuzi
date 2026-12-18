@@ -18,10 +18,87 @@ use super::tools::{self, web_search::Search, ToolSpec};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{self, Context, Mentioned};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
-use crate::domain::session::{Choice, Denied, Login, Message, Session};
+use crate::domain::session::{Choice, ContextAnchor, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, ModelLimits, Reply, TurnError};
 
 pub const USER_INTERRUPT: &str = "[Request interrupted by user]\n";
+
+/// The automatic compaction switches loaded by the settings adapter.
+#[derive(Default)]
+pub struct AutoCompact {
+    pub disabled: bool,
+    pub window: Option<u64>,
+    pub setting_window: Option<u64>,
+    pub max_context: Option<u64>,
+    pub percent: Option<f64>,
+}
+
+impl AutoCompact {
+    fn reached(&self, limits: ModelLimits, tokens: u64) -> bool {
+        if self.disabled {
+            return false;
+        }
+        let preferred = self.setting_window.filter(|window| *window >= 100_000);
+        let configured = self.window.or(preferred);
+        let Some(window) = configured.or(limits.context_window) else {
+            return false;
+        };
+        let window = limits
+            .context_window
+            .map_or(window, |limit| window.min(limit));
+        // Chosen windows are thresholds. The automatic window reserves the
+        // Model's output within the measured 400k reference scale.
+        let default_threshold = if configured.is_some() {
+            window
+        } else {
+            let scale = window.min(400_000);
+            scale
+                .saturating_sub(limits.max_output_tokens.unwrap_or(0))
+                .max(scale / 2)
+        };
+        let threshold = self.percent.map_or(default_threshold, |percent| {
+            default_threshold.min((window as f64 * percent / 100.0) as u64)
+        });
+        tokens >= threshold
+    }
+}
+
+/// A Provider count includes the system prompt and tools. Only later messages
+/// and the pending submission still need a local estimate.
+fn context_size(messages: &[Message], anchor: ContextAnchor, pending_bytes: usize) -> u64 {
+    let (tokens, tail) = anchor.split(messages);
+    let bytes = tail.iter().fold(pending_bytes, |bytes, message| {
+        bytes.saturating_add(inspection::text(message).len())
+    });
+    tokens.saturating_add(bytes.div_ceil(4) as u64)
+}
+
+fn enough_history(messages: &[Message]) -> bool {
+    messages
+        .iter()
+        .filter(|message| match message {
+            Message::Assistant(_) => true,
+            Message::AssistantBlocks(blocks) => !blocks
+                .iter()
+                .any(|block| matches!(block, Content::ToolUse(_))),
+            _ => false,
+        })
+        .take(2)
+        .count()
+        >= 2
+}
+
+fn summary_prompt(scope: &str, instructions: &str) -> String {
+    let mut prompt = format!(
+        "{scope} Preserve decisions, constraints, completed work and open requests. Do not call tools."
+    );
+    if !instructions.is_empty() {
+        prompt.push_str("\nAdditional instructions:\n");
+        prompt.push_str(instructions);
+    }
+    prompt.push_str("\nReturn a concise <summary>...</summary> section.");
+    prompt
+}
 
 /// One atomic prompt for the replacement. Escape includes a marker, the
 /// chord omits it (waiting-prompts-120x40.json, s-esc-two and s-send-now).
@@ -56,6 +133,19 @@ pub trait Provider: Send + Sync {
 
     fn model_limits(&self, _model: &str, _key: &Credential) -> ModelLimits {
         ModelLimits::default()
+    }
+
+    /// Limits used to plan automatic compaction. Adapters can supply planning
+    /// defaults when their catalog has no negotiated limits.
+    fn compaction_limits(
+        &self,
+        model: &str,
+        key: &Credential,
+        max_context: Option<u64>,
+    ) -> ModelLimits {
+        let mut limits = self.model_limits(model, key);
+        limits.context_window = limits.context_window.or(max_context);
+        limits
     }
 
     /// An explicit count request. Providers without an endpoint use the local estimate.
@@ -435,6 +525,7 @@ impl AgentTurn {
 /// A request that passed the check, ready to be sent on any thread: a submitted prompt's, or a
 /// helper's.
 pub struct Outgoing {
+    pub context_anchor: ContextAnchor,
     turn: Option<Arc<RequestTurn>>,
     inventory: Option<Inventory>,
     attempts: Option<Attempts>,
@@ -596,6 +687,58 @@ impl Outgoing {
     /// The messages the request carries: the history and the prompt.
     pub fn messages(&self) -> &[Message] {
         &self.request.messages
+    }
+
+    /// A main request after a complete tool exchange may cross the window
+    /// during a Turn. Summarize on the route that actually answered that Turn.
+    pub fn round_compaction(
+        &self,
+        settings: &AutoCompact,
+        messages: &[Message],
+        reported: ContextAnchor,
+        transcript: Option<&Path>,
+        interrupt: &Interrupt,
+    ) -> Option<(Option<String>, Reply)> {
+        if settings.disabled
+            || !enough_history(messages)
+            || crate::domain::journal::paired_tool_tail(messages).is_none()
+        {
+            return None;
+        }
+        let (provider, credential, model) = self.responder()?;
+        let limits = provider.compaction_limits(model, credential, settings.max_context);
+        if !settings.reached(limits, context_size(messages, reported, 0)) {
+            return None;
+        }
+        let mut request = self.request.clone();
+        request.model = model.to_owned();
+        request.messages = messages.to_vec();
+        request.messages.push(Message::User(summary_prompt(
+            "Condense the conversation for the next turn.",
+            "",
+        )));
+        if let Some(inventory) = &self.inventory {
+            request.tools = inventory.offered(model);
+        }
+        Arc::make_mut(&mut request.context).compacting = true;
+        let reply = dispatch(
+            provider,
+            credential,
+            &mut request,
+            &mut |_| {},
+            &mut |_| {},
+            &interrupt.for_turn(self.helper_turn("compaction")),
+        )
+        .ok()?;
+        let summary = context::summary_message(&reply.text, transcript, messages);
+        Some((summary, reply))
+    }
+
+    /// A persisted boundary makes deferred tool discovery start afresh.
+    pub fn reset_after_compaction(&self) {
+        if let Some(inventory) = &self.inventory {
+            tools::judged(&inventory.judgement).discovery.compact();
+        }
     }
 
     /// Sends the request, reports the reply's parts as they arrive, as the shell draws them, and
@@ -1476,6 +1619,7 @@ impl Chat {
         }
         let tools = self.offered_for(&model);
         Ok(Outgoing {
+            context_anchor: self.session.context_anchor,
             turn: self.session_id.clone().map(RequestTurn::new).map(Arc::new),
             inventory: self.inventory.clone(),
             attempts,
@@ -1498,6 +1642,7 @@ impl Chat {
             None => self.route(recipient)?,
         };
         Ok(Outgoing {
+            context_anchor: self.session.context_anchor,
             turn: self.session_id.clone().map(RequestTurn::new).map(Arc::new),
             inventory: None,
             attempts: None,
@@ -1528,6 +1673,36 @@ impl Chat {
         .map(Some)
     }
 
+    /// Check the next main request's conversation size before recording its prompt.
+    /// A summary is a helper on the existing route, subject to the same consent
+    /// gate as the explicit command. Two completed exchanges supply the history
+    /// to summarize while keeping the last answer verbatim.
+    pub fn automatic_compaction(
+        &self,
+        settings: &AutoCompact,
+        prompt: &Message,
+        attached: &[context::Attachment],
+    ) -> Option<Outgoing> {
+        if settings.disabled || !enough_history(self.history()) {
+            return None;
+        }
+        let model = self.session.context_model().ok()?;
+        let (provider, credential) = self.route(&model.provider).ok()?;
+        let limits = provider.compaction_limits(&model.id, &credential, settings.max_context);
+        let bytes = inspection::text(prompt).len()
+            + attached
+                .iter()
+                .map(|file| file.numbered.len())
+                .sum::<usize>();
+        if !settings.reached(
+            limits,
+            context_size(self.history(), self.session.context_anchor, bytes),
+        ) {
+            return None;
+        }
+        self.compaction("").ok().flatten()
+    }
+
     pub fn summarize(&self, context: &str, before: Option<usize>) -> Result<Outgoing, Denied> {
         let scope = if before.is_some() {
             "Condense this earlier part of the conversation for the next turn. The messages \
@@ -1546,14 +1721,7 @@ impl Chat {
         instructions: &str,
         before: Option<usize>,
     ) -> Result<Outgoing, Denied> {
-        let mut prompt = format!(
-            "{scope} Preserve decisions, constraints, completed work and open requests. Do not call tools."
-        );
-        if !instructions.is_empty() {
-            prompt.push_str("\nAdditional instructions:\n");
-            prompt.push_str(instructions);
-        }
-        prompt.push_str("\nReturn a concise <summary>...</summary> section.");
+        let prompt = summary_prompt(scope, instructions);
 
         let mut outgoing = self.history_request(self.session.context_model()?)?;
         outgoing.turn = outgoing.helper_turn(role);
@@ -1586,6 +1754,17 @@ impl Chat {
 
     pub fn restore_journal(&mut self, reopened: &crate::domain::journal::Reopened) {
         self.restore_history(reopened.history.clone(), reopened.summarized_prefix);
+        self.restore_context(reopened);
+    }
+
+    fn restore_context(&mut self, reopened: &crate::domain::journal::Reopened) {
+        self.session.context_anchor = reopened.context_anchor;
+        if matches!(
+            reopened.repairs.last(),
+            Some(crate::domain::journal::Record::NoResponse)
+        ) {
+            self.session.context_anchor.observe(Default::default());
+        }
         self.session
             .restored_skills
             .clone_from(&reopened.restored_skills);
@@ -1623,6 +1802,11 @@ impl Chat {
                 }),
             }),
         }
+    }
+
+    /// Remember only the last main reply, before helper and earlier round usage are added.
+    pub fn remember_context(&mut self, anchor: ContextAnchor) {
+        self.session.context_anchor = anchor;
     }
 
     /// The running Turn's reply completed as `reply`.
@@ -1679,9 +1863,7 @@ impl Chat {
                 }
             })?;
         self.session.summarized_prefix = reopened.summarized_prefix;
-        self.session
-            .restored_skills
-            .clone_from(&reopened.restored_skills);
+        self.restore_context(reopened);
         Ok(())
     }
 
