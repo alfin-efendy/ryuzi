@@ -14,6 +14,9 @@ pub struct Recording {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub first_stop_reason: Option<String>,
+    /// A reply of the `turns` with no content reports the follow-up an adapter sends for a reply
+    /// with no visible output (ADR 0039).
+    pub follow_up: bool,
     id: &'static str,
     name: &'static str,
     catalog: Catalog,
@@ -36,6 +39,8 @@ pub struct Recording {
     logins: Mutex<Vec<String>>,
     /// The secret of the credential each request was sent with, kept apart from the request.
     keys: Mutex<Vec<String>>,
+    /// The text of each message a token count was asked for.
+    counted: Mutex<Vec<String>>,
 }
 
 impl Recording {
@@ -50,6 +55,7 @@ impl Recording {
             input_tokens: 0,
             output_tokens: 0,
             first_stop_reason: None,
+            follow_up: false,
             id,
             name,
             catalog: Catalog {
@@ -66,6 +72,7 @@ impl Recording {
             requests: Mutex::new(Vec::new()),
             logins: Mutex::new(Vec::new()),
             keys: Mutex::new(Vec::new()),
+            counted: Mutex::new(Vec::new()),
         }
     }
 
@@ -131,6 +138,11 @@ impl Recording {
         self.keys.lock().unwrap().clone()
     }
 
+    /// The texts whose tokens were counted, in order.
+    pub fn counted(&self) -> Vec<String> {
+        self.counted.lock().unwrap().clone()
+    }
+
     fn wait(&self) {
         if let Some(gate) = self.gate.lock().unwrap().as_ref() {
             let _ = gate.recv();
@@ -147,6 +159,27 @@ impl Provider for Recording {
         self.name
     }
 
+    fn count_tokens(
+        &self,
+        _model: &str,
+        messages: &[crate::domain::session::Message],
+        _tools: &[crate::application::tools::ToolSpec],
+        _key: &Credential,
+        _stop: &Interrupt,
+    ) -> Result<Option<u64>, TurnError> {
+        let mut counted = self.counted.lock().unwrap();
+        for message in messages {
+            if let crate::domain::session::Message::UserBlocks(blocks) = message {
+                for block in blocks {
+                    if let Content::Text(text) = block {
+                        counted.push(text.clone());
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+
     fn connect(&self, credential: &Credential) -> Result<Catalog, String> {
         self.logins
             .lock()
@@ -160,7 +193,7 @@ impl Provider for Recording {
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
-        _event: &mut dyn FnMut(Event),
+        event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let sent = Instant::now();
@@ -215,8 +248,17 @@ impl Provider for Recording {
                     _ => {}
                 }
             }
+            if content.is_empty() && self.follow_up {
+                // The follow-up request goes out only while the Turn is not interrupted.
+                event(Event::FollowUp("Continue."));
+                if interrupt.is_set() {
+                    return Err(TurnError::Interrupted);
+                }
+            }
             let mut reply = answered(request, text, sent);
             reply.content = content.clone();
+            reply.usage.input_tokens = self.input_tokens;
+            reply.usage.output_tokens = self.output_tokens;
             if tool_use {
                 reply.stop_reason = Some("tool_use".to_owned());
             }

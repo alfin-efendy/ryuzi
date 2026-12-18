@@ -1,15 +1,30 @@
-//! Only the user's global settings can price a Model. Keys in modelPricing are
+//! The price of a Turn's replies. Only the user's global settings can price a Model: the client
+//! reads their `modelPricing` table and hands it to the Session as a value. Keys in the table are
 //! the Provider ID and exact wire ID joined by "::" (ADRs 0001, 0020, 0034).
-use std::{fmt, fs};
+use std::fmt;
 
-use super::{cli::TurnOptions, Configured, TurnError, Usage};
-use crate::adapters::output::settings;
-use crate::application::tools::Effects;
 use serde_json::Value;
+
+use super::combo::Target;
+use crate::domain::model::ModelRef;
+use crate::domain::turn::{self, TurnError, Usage};
+
+/// What a budget that cannot price a Model refuses with, before anything is sent.
+pub const UNPRICED: &str =
+    "Cannot enforce --max-budget-usd without verified model pricing. No request was sent.";
+
+/// What a metered Turn refuses an automatic follow-up with, which reports no usage before it is
+/// sent (ADR 0039).
+pub const UNMETERED_FOLLOW_UP: &str =
+    "Cannot enforce --max-budget-usd before an automatic follow-up without usage.";
+
+/// What a WebFetch helper Model without verified pricing is refused with under a budget.
+pub const UNPRICED_HELPER: &str =
+    "Cannot enforce --max-budget-usd without verified helper Model pricing.";
 
 /// A millionth of a microdollar per unit lets a rate with six decimal places
 /// per million tokens be charged without rounding at the budget boundary.
-#[derive(Clone, Copy, Default, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
 pub struct Usd(u128);
 
 impl Usd {
@@ -50,49 +65,51 @@ fn decimal(text: &str, places: i32) -> Option<u128> {
     }
 }
 
-pub(super) struct Spending {
+/// What a Session spends: the user's `modelPricing` table, the budget, and the running total of
+/// every priced reply.
+#[derive(Clone, Default)]
+pub struct Spending {
     prices: Value,
     pub limit: Option<Usd>,
     pub total: Usd,
 }
 
+/// Checks, before anything is sent, that a `limit` can be enforced with the user's `prices`: every
+/// Model the run can answer with is priced, the Combo's `targets` for a Combo (`key_source`
+/// `combo`), otherwise the `model` and the `fallback` Model on its Provider.
+pub fn check(
+    prices: &Value,
+    limit: Option<Usd>,
+    key_source: &str,
+    model: &ModelRef,
+    fallback: Option<&str>,
+    targets: &[Target],
+) -> Result<(), &'static str> {
+    if limit.is_none() {
+        return Ok(());
+    }
+    let spending = Spending::new(prices.clone(), limit);
+    let priced =
+        |provider: &str, model: &str| spending.cost(provider, model, &Usage::default()).is_some();
+    let known = if key_source == "combo" {
+        !targets.is_empty() && targets.iter().all(|t| priced(&t.provider, &t.model))
+    } else {
+        priced(&model.provider, &model.id) && fallback.is_none_or(|id| priced(&model.provider, id))
+    };
+    match known {
+        true => Ok(()),
+        false => Err(UNPRICED),
+    }
+}
+
 impl Spending {
-    pub fn load<P, E: Effects>(
-        options: &TurnOptions,
-        run: Option<&Configured<P, E>>,
-    ) -> Result<Self, &'static str> {
-        let prices = settings::user_settings_file()
-            .and_then(|file| fs::read(file).ok())
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|mut user| user.get_mut("modelPricing").map(Value::take))
-            .unwrap_or_default();
-        let spending = Self {
+    /// Spending priced by the user's `modelPricing` table, `prices`, under `limit`.
+    pub fn new(prices: Value, limit: Option<Usd>) -> Self {
+        Self {
             prices,
-            limit: options.max_budget,
+            limit,
             total: Usd::default(),
-        };
-        if let Some(run) = run.filter(|_| spending.limit.is_some()) {
-            let priced = |provider: &str, model: &str| {
-                spending.cost(provider, model, &Usage::default()).is_some()
-            };
-            let known = if run.key_source == "combo" {
-                !options.combo_targets.is_empty()
-                    && options
-                        .combo_targets
-                        .iter()
-                        .all(|t| priced(&t.provider, &t.model))
-            } else {
-                priced(&run.model.provider, &run.model.id)
-                    && run
-                        .fallback
-                        .as_deref()
-                        .is_none_or(|id| priced(&run.model.provider, id))
-            };
-            if !known {
-                return Err("Cannot enforce --max-budget-usd without verified model pricing. No request was sent.");
-            }
         }
-        Ok(spending)
     }
 
     pub fn charge(
@@ -119,7 +136,7 @@ impl Spending {
     pub fn reminder(&self) -> Option<String> {
         let limit = self.limit?;
         let remaining = Usd(limit.0.saturating_sub(self.total.0));
-        Some(crate::domain::turn::reminder(&format!(
+        Some(turn::reminder(&format!(
             "USD budget: ${}/${limit}; ${remaining} remaining",
             self.total
         )))

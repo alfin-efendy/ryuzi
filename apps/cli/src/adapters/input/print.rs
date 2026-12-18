@@ -4,11 +4,7 @@
 //! answers in a Session recorded in Ryuzi's journal: a new one, or the one `-c` or `--resume`
 //! reopens (ADR 0010, part 4; fixtures/sessions/print-create.json).
 
-mod pricing;
 mod records;
-
-use pricing::Spending;
-pub use pricing::Usd;
 
 use std::collections::HashMap;
 use std::env;
@@ -32,6 +28,7 @@ use crate::adapters::output::{journal, profile, temporary};
 use crate::application::assembly::{self, Notice};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::hooks::{self, Blocked, Hook, Input};
+use crate::application::pricing::{self, Spending, Usd, UNMETERED_FOLLOW_UP};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{MessageDetail, Recorder, ToolRecord};
 use crate::application::tools::Notification;
@@ -57,8 +54,6 @@ const STREAM_JSON_NEEDS_VERBOSE: &str =
     "Error: When using --print, --output-format=stream-json requires --verbose";
 /// What text output says of a Turn the user interrupted.
 const EXECUTION_ERROR: &str = "Execution error";
-const UNMETERED_FOLLOW_UP: &str =
-    "Cannot enforce --max-budget-usd before an automatic follow-up without usage.";
 /// The user record an interrupted Turn adds (fixtures/print/interrupt-before-first-event.json).
 const INTERRUPTED: &str = "[Request interrupted by user]";
 /// ADR 0020's line for print mode without a configured Model.
@@ -411,9 +406,7 @@ impl<P: FnOnce(), E: Effects> Configured<P, E> {
                                     .cost(helper.recipient(), &helper.model, &Usage::default())
                                     .is_none()
                             {
-                                return Err(TurnError::Invalid(
-                                    "Cannot enforce --max-budget-usd without verified helper Model pricing.".into(),
-                                ));
+                                return Err(TurnError::Invalid(pricing::UNPRICED_HELPER.into()));
                             }
                             let reply = helper.send(&self.interrupt)?;
                             match spending.charge(helper.recipient(), &reply.model, &reply.usage) {
@@ -978,7 +971,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         temporary::create_directory();
         return ExitCode::SUCCESS;
     };
-    let mut spending = match Spending::load(&options.limits, configured.as_ref().ok()) {
+    let mut spending = match spending(&options.limits, configured.as_ref().ok()) {
         Ok(spending) => spending,
         Err(reason) => return cli::refuse(reason, 1),
     };
@@ -1662,6 +1655,27 @@ fn answer_records<P: FnOnce(), E: Effects>(
         }
     }
     ExitCode::SUCCESS
+}
+
+/// What the run spends, priced by the user's `modelPricing` table, which only the user's
+/// settings file holds, under the budget `options` gives; or the refusal of a budget that cannot
+/// price every Model the run can answer with.
+fn spending<P, E: Effects>(
+    options: &cli::TurnOptions,
+    run: Option<&Configured<P, E>>,
+) -> Result<Spending, &'static str> {
+    let prices = crate::adapters::output::settings::model_pricing();
+    if let Some(run) = run {
+        pricing::check(
+            &prices,
+            options.max_budget,
+            run.key_source,
+            &run.model,
+            run.fallback.as_deref(),
+            &options.combo_targets,
+        )?;
+    }
+    Ok(Spending::new(prices, options.max_budget))
 }
 
 /// Opens the Session `reopen` names in the current directory, or the line that refuses it.

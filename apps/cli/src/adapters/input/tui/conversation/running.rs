@@ -6,13 +6,11 @@ pub(super) enum Stop {
     Replace { interrupted: bool },
 }
 
-/// A Turn whose thread, in the engine's Turn driver, is sending its request and reading the
-/// reply.
+/// A Turn the Session's owner thread, in the engine's Turn driver, runs: it sends its request
+/// and reads the reply. Replacement waits for the original prompt's record, through the handle,
+/// even if the owner thread hasn't started the Turn yet.
 pub(super) struct Running {
     pub(super) stopping: Option<Stop>,
-    pub(super) worker: Option<thread::JoinHandle<()>>,
-    /// Replacement waits for the original prompt, even if its worker hasn't started yet.
-    pub(super) first: Option<Receiver<Result<(), PromptFailure>>>,
     /// A prompt taken from the queue is already shown as submitted.
     pub(super) delivered: bool,
     /// Only prompts preceding the first immediate command may join this Turn.
@@ -370,15 +368,6 @@ impl Running {
                 }
             }
             _ => {}
-        }
-    }
-
-    pub(super) fn recorded(&mut self) -> Result<(), PromptFailure> {
-        match self.first.take() {
-            Some(first) => first
-                .recv()
-                .map_err(|_| PromptFailure::Journal("Turn ended before recording".into()))?,
-            None => Ok(()),
         }
     }
 

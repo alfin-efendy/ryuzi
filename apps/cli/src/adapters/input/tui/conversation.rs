@@ -54,7 +54,7 @@ use crate::application::chat::{
     USER_INTERRUPT,
 };
 use crate::application::driver::{
-    self, Handoff, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
+    self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
 };
 use crate::application::hooks::Hook;
 use crate::application::policy::{Editor, Files, NotSaved};
@@ -161,6 +161,8 @@ pub struct Conversation {
     /// A refused batch stays editable until Up takes it back.
     pub(super) queue_paused: bool,
     running: Option<Running>,
+    /// The Turn driver of the Session: its owner thread runs every Turn.
+    turns: driver::Handle<Box<dyn Effects + Send>>,
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
@@ -636,10 +638,16 @@ enum Event {
 }
 
 /// The events of the engine's Turn driver as the shell draws them: a sub-agent's reply with the
-/// rows of its calls, and AskUserQuestion's questions as their dialog.
-impl From<driver::Event> for Event {
-    fn from(event: driver::Event) -> Self {
-        match event {
+/// rows of its calls, AskUserQuestion's questions as their dialog, and a Stop hook's feedback and
+/// warning as notices. The shell draws nothing of the stream's parts, a fallback or a hook's
+/// progress (R19 withdrawn).
+impl Event {
+    pub(super) fn shown(event: driver::Event) -> Option<Self> {
+        Some(match event {
+            driver::Event::Part(_) | driver::Event::Fallback(_) | driver::Event::Hook(_) => {
+                return None
+            }
+            driver::Event::StopBlock(text) | driver::Event::StopCapped(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
                 text,
@@ -671,12 +679,13 @@ impl From<driver::Event> for Event {
                 launch,
                 result,
                 request_failed,
+                ..
             } => Event::End {
                 launch,
                 result,
                 request_failed,
             },
-        }
+        })
     }
 }
 
@@ -1576,6 +1585,11 @@ impl Conversation {
             queue_paused: false,
             running: None,
             interrupted: Vec::new(),
+            turns: {
+                let turns = driver::Handle::new(submit::TURNS);
+                turns.follow(submit::SHELL);
+                turns
+            },
             panel: None,
             points: Vec::new(),
             omitted: Vec::new(),
@@ -1638,8 +1652,8 @@ impl Conversation {
         drop(judged);
         // The prompt is written asynchronously. A key just after Enter must
         // follow it in the journal even if the worker has not started yet.
-        if let Some(running) = &mut self.running {
-            let _ = running.recorded();
+        if self.running.is_some() {
+            let _ = self.turns.recorded();
         }
         self.record_mode(mode, ModeOrigin::Key);
     }
@@ -1655,6 +1669,20 @@ impl Conversation {
 
     pub fn with_effort(mut self, effort: Effort) -> Self {
         self.effort = effort;
+        self
+    }
+
+    /// Follows the launch inputs of the Session the assembly opened: whether the tokens of saved
+    /// tool-server results are counted, and whether a prompt's record carries the mode.
+    pub fn with_session_inputs(
+        self,
+        count_saved_results: bool,
+        record_prompt_mode: bool,
+    ) -> Conversation {
+        self.turns.follow(driver::Inputs {
+            count_saved_results,
+            record_prompt_mode,
+        });
         self
     }
 
@@ -2019,6 +2047,7 @@ impl Conversation {
         !self.busy()
             && !self.modal()
             && self.interrupted.iter().all(thread::JoinHandle::is_finished)
+            && self.turns.interrupted_ended()
             && self.notification_pending() == Some(false)
     }
 

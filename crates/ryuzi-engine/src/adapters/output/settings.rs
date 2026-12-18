@@ -627,6 +627,16 @@ pub fn user_settings_file() -> Option<PathBuf> {
     profile::data_dir().as_deref().map(user_settings_file_in)
 }
 
+/// The user's `modelPricing` table, from the user settings file only (ADRs 0001, 0020, 0034):
+/// null when the file or the table is missing or unreadable.
+pub fn model_pricing() -> Value {
+    user_settings_file()
+        .and_then(|file| fs::read(file).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|mut user| user.get_mut("modelPricing").map(Value::take))
+        .unwrap_or_default()
+}
+
 /// Automatic compaction uses the same settings precedence as Model selection.
 pub fn auto_compact(workspace: Option<&Path>) -> crate::application::chat::AutoCompact {
     let files = [

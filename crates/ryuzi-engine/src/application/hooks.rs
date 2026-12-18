@@ -188,6 +188,7 @@ pub struct Input<'a> {
     pub hook: Hook<'a>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Success,
     Error,

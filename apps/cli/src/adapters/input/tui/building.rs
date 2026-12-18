@@ -607,7 +607,10 @@ pub(super) fn session<P: Profile>(
     let selected = assembled.selection.expect("the shell's access selects");
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
+    let (count_saved_results, record_prompt_mode) =
+        (assembled.count_saved_results, assembled.record_prompt_mode);
     let mut conversation = conversation(chat, selected, pin, save)
+        .with_session_inputs(count_saved_results, record_prompt_mode)
         .with_effort(launch.models.effort)
         .with_actions(assembled.actions, rule_saver(&workspace))
         .with_attach(Box::new(move |prompt| {

@@ -676,6 +676,20 @@ impl Outgoing {
         self.provider.id()
     }
 
+    /// Whether the request goes through a Combo.
+    pub fn is_combo(&self) -> bool {
+        self.attempts.is_some()
+    }
+
+    /// The Provider that answers the request: a Combo's target that answered last in this Turn,
+    /// otherwise the recipient.
+    pub fn answering(&self) -> &str {
+        match self.responder() {
+            Some((provider, _, _)) => provider.id(),
+            None => self.recipient(),
+        }
+    }
+
     /// The Model the request names, on the Provider it goes to.
     pub fn model(&self) -> ModelRef {
         ModelRef {
