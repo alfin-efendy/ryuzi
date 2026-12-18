@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use super::super::{files, history, process};
+use super::decode::decode_records;
+use super::encode::{encode_review, encode_tool};
 use super::owner_lock::{acquire, owner, NOT_OWNER};
 use super::projects::{backups_of, profile_of};
-use super::{
-    backups, blocks_json, decode_records, encode_review, encode_tool, record_from, session_of,
-    with_checksum, Entrypoint, OpenError,
-};
+use super::record::{blocks_json, record_from, with_checksum};
+use super::{backups, session_of, Entrypoint, OpenError};
 use crate::application::session::ToolRecord;
 use crate::domain::action::Content;
 use crate::domain::context::{Count, Reading};
@@ -760,7 +760,8 @@ pub(super) fn metadata(bytes: &mut Vec<u8>, record: Value) {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        checked, checked_object,
+        decode::checked_object,
+        record::checked,
         tests::{prompt, records, writer},
     };
     use super::*;
