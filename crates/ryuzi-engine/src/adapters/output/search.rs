@@ -7,6 +7,8 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use ignore::overrides::{Override, OverrideBuilder};
 use ignore::types::TypesBuilder;
@@ -14,9 +16,45 @@ use ignore::{DirEntry, WalkBuilder};
 use regex::bytes::{Regex, RegexBuilder};
 
 use crate::application::tools::search::{
-    FileHits, FileQuery, Found, Line, LineQuery, Mode, VCS_FOLDERS,
+    FileHits, FileQuery, Found, Line, LineQuery, Mode, SearchResult, VCS_FOLDERS,
 };
 
+/// The traversal flags and deadline configured for the local search tools. The defaults include
+/// hidden and ignored files; a nonempty false value enables the corresponding filter.
+#[derive(Clone, Copy)]
+pub(super) struct Options {
+    hidden: bool,
+    no_ignore: bool,
+    timeout: Duration,
+}
+
+impl Options {
+    pub(super) fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
+        let enabled = |name| {
+            var(name)
+                .filter(|value| !value.is_empty())
+                .is_none_or(|value| {
+                    matches!(value.to_lowercase().as_str(), "1" | "true" | "yes" | "on")
+                })
+        };
+        // Both tools use the same deadline. The maximum is the comparator's
+        // millisecond timer limit (chunk-xgbgzcqq.js).
+        let timeout = var("RYUZI_GLOB_TIMEOUT_SECONDS")
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .filter(|seconds| *seconds > 0)
+            .map(|seconds| Duration::from_millis(seconds.saturating_mul(1000).min(i32::MAX as u64)))
+            .unwrap_or_else(|| {
+                let wsl = cfg!(target_os = "linux")
+                    && (var("WSL_DISTRO_NAME").is_some() || var("WSL_INTEROP").is_some());
+                Duration::from_secs(if wsl { 60 } else { 20 })
+            });
+        Self {
+            timeout,
+            hidden: enabled("RYUZI_GLOB_HIDDEN"),
+            no_ignore: enabled("RYUZI_GLOB_NO_IGNORE"),
+        }
+    }
+}
 /// The size of the buffers ripgrep reads a file in: a NUL byte stops the search of a file it
 /// walked to at the start of the buffer that holds it.
 const BUFFER: usize = 64 * 1024;
@@ -26,58 +64,134 @@ fn rg(error: impl std::fmt::Display) -> String {
     format!("rg: {error}")
 }
 
-/// The files under the query's target that its pattern matches, in the order the walk finds them,
-/// as `rg --files --glob {pattern} --no-ignore --hidden` lists them: no ignore file applies,
-/// hidden files are listed, and links are not followed.
-pub fn find_files(query: &FileQuery) -> Result<Vec<Found>, String> {
-    let overrides = overrides(&query.base, &[], std::slice::from_ref(&query.pattern))?;
-    let walk = WalkBuilder::new(&query.target)
-        .standard_filters(false)
-        .follow_links(false)
-        .overrides(overrides)
-        .build();
-    Ok(walk
-        .filter_map(Result::ok)
-        .filter(is_file)
-        .map(|entry| Found {
-            modified: entry.metadata().ok().and_then(|data| data.modified().ok()),
-            path: entry.into_path(),
-        })
-        .collect())
+/// A worker sends each completed item independently. The receiver can return the
+/// completed items at the deadline even when the filesystem is slow to answer.
+enum SearchEvent<T> {
+    Item(T),
+    Finished,
+    Rejected(String),
 }
 
-/// The files under (or at) the query's target whose lines match its pattern, with what its mode
-/// needs, as ripgrep searches them: hidden files included, the ignore files and the version
-/// control folders left out, links not followed, the type and glob filters applied.
-pub fn search(query: &LineQuery) -> Result<Vec<FileHits>, String> {
-    let vcs: Vec<String> = VCS_FOLDERS
-        .iter()
-        .map(|folder| format!("!{folder}"))
-        .collect();
-    let overrides = overrides(&query.base, &vcs, &query.globs)?;
-    let mut types = TypesBuilder::new();
-    types.add_defaults();
-    if let Some(name) = &query.file_type {
-        types.select(name);
+fn collect_before<T, I, F>(timeout: Duration, make: F) -> Result<(Vec<T>, bool), String>
+where
+    T: Send + 'static,
+    I: Iterator<Item = T>,
+    F: FnOnce(Instant) -> Result<I, String> + Send + 'static,
+{
+    let deadline = Instant::now() + timeout;
+    let (send, receive) = mpsc::sync_channel(64);
+    std::thread::Builder::new()
+        .name("file-search".into())
+        .spawn(move || {
+            if Instant::now() >= deadline {
+                return;
+            }
+            let mut items = match make(deadline) {
+                Ok(items) => items,
+                Err(message) => {
+                    let _ = send.send(SearchEvent::Rejected(message));
+                    return;
+                }
+            };
+            while Instant::now() < deadline {
+                let Some(item) = items.next() else {
+                    if Instant::now() < deadline {
+                        let _ = send.send(SearchEvent::Finished);
+                    }
+                    return;
+                };
+                if Instant::now() >= deadline || send.send(SearchEvent::Item(item)).is_err() {
+                    return;
+                }
+            }
+        })
+        .map_err(rg)?;
+    let mut items = Vec::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match receive.recv_timeout(remaining) {
+            Ok(SearchEvent::Item(item)) => items.push(item),
+            Ok(SearchEvent::Finished) => return Ok((items, false)),
+            Ok(SearchEvent::Rejected(message)) => return Err(message),
+            Err(RecvTimeoutError::Timeout) => return Ok((items, true)),
+            Err(RecvTimeoutError::Disconnected) if Instant::now() >= deadline => {
+                return Ok((items, true));
+            }
+            Err(RecvTimeoutError::Disconnected) => return Err("rg: search worker stopped".into()),
+        }
     }
-    let types = types.build().map_err(rg)?;
-    let regex = matcher(query)?;
-    let walk = WalkBuilder::new(&query.target)
-        .hidden(false)
-        .follow_links(false)
-        .overrides(overrides)
-        .types(types)
-        .build();
-    Ok(walk
-        .filter_map(Result::ok)
-        .filter(is_file)
-        .filter_map(|entry| {
-            let walked = entry.depth() > 0;
-            search_file(entry.path(), walked, &regex, query)
-        })
-        .collect())
 }
 
+/// The files matching the query's pattern, using the configured hidden and ignore rules.
+/// The walker checks its deadline between entries, including nonmatching entries.
+pub(super) fn find_files(
+    query: &FileQuery,
+    options: Options,
+) -> Result<SearchResult<Found>, String> {
+    let query = query.clone();
+    let (items, stopped) = collect_before(options.timeout, move |deadline| {
+        let overrides = overrides(&query.base, &[], std::slice::from_ref(&query.pattern))?;
+        let walk = WalkBuilder::new(&query.target)
+            .standard_filters(!options.no_ignore)
+            .hidden(!options.hidden)
+            .follow_links(false)
+            .overrides(overrides)
+            .build();
+        Ok(walk
+            .take_while(move |_| Instant::now() < deadline)
+            .filter_map(Result::ok)
+            .filter(is_file)
+            .map(|entry| Found {
+                modified: entry.metadata().ok().and_then(|data| data.modified().ok()),
+                path: entry.into_path(),
+            }))
+    })?;
+    Ok(SearchResult {
+        items,
+        timed_out: stopped.then_some(options.timeout),
+    })
+}
+
+/// Search contents with the same deadline as Glob, including hidden files, applying
+/// ignore files, version-control exclusions, file types and glob filters.
+pub(super) fn search(
+    query: &LineQuery,
+    options: Options,
+) -> Result<SearchResult<FileHits>, String> {
+    let query = query.clone();
+    let (items, stopped) = collect_before(options.timeout, move |deadline| {
+        let vcs: Vec<String> = VCS_FOLDERS
+            .iter()
+            .map(|folder| format!("!{folder}"))
+            .collect();
+        let overrides = overrides(&query.base, &vcs, &query.globs)?;
+        let mut types = TypesBuilder::new();
+        types.add_defaults();
+        if let Some(name) = &query.file_type {
+            types.select(name);
+        }
+        let types = types.build().map_err(rg)?;
+        let regex = matcher(&query)?;
+        let walk = WalkBuilder::new(&query.target)
+            .hidden(false)
+            .follow_links(false)
+            .overrides(overrides)
+            .types(types)
+            .build();
+        Ok(walk
+            .take_while(move |_| Instant::now() < deadline)
+            .filter_map(Result::ok)
+            .filter(is_file)
+            .filter_map(move |entry| {
+                let walked = entry.depth() > 0;
+                search_file(entry.path(), walked, &regex, &query, deadline)
+            }))
+    })?;
+    Ok(SearchResult {
+        items,
+        timed_out: stopped.then_some(options.timeout),
+    })
+}
 fn is_file(entry: &DirEntry) -> bool {
     entry.file_type().is_some_and(|kind| kind.is_file())
 }
@@ -139,8 +253,18 @@ fn has_line_end(hir: &regex_syntax::hir::Hir) -> bool {
 /// What the search finds in the file at `path`, if it matches. A file the walk found stops at
 /// the buffer that holds its first NUL byte, as ripgrep stops at binary data; a file named as the
 /// target is searched whole.
-fn search_file(path: &Path, walked: bool, regex: &Regex, query: &LineQuery) -> Option<FileHits> {
-    let bytes = decoded(fs::read(path).ok()?);
+fn search_file(
+    path: &Path,
+    walked: bool,
+    regex: &Regex,
+    query: &LineQuery,
+    deadline: Instant,
+) -> Option<FileHits> {
+    let bytes = fs::read(path).ok()?;
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let bytes = decoded(bytes);
     let searched = match bytes.iter().position(|byte| *byte == 0) {
         Some(nul) if walked => {
             let start = nul / BUFFER * BUFFER;
@@ -152,14 +276,23 @@ fn search_file(path: &Path, walked: bool, regex: &Regex, query: &LineQuery) -> O
         }
         _ => &bytes[..],
     };
-    let lines = split_lines(searched);
-    let matching = matching_lines(searched, &lines, regex, query.multiline);
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let lines = split_lines(searched, deadline)?;
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let matching = matching_lines(searched, &lines, regex, query.multiline, deadline)?;
+    if Instant::now() >= deadline {
+        return None;
+    }
     let count = matching.iter().filter(|matched| **matched).count();
     if count == 0 {
         return None;
     }
     let printed = match query.mode {
-        Mode::Content => printed_lines(searched, &lines, &matching, regex, query),
+        Mode::Content => printed_lines(searched, &lines, &matching, regex, query, deadline)?,
         Mode::Files | Mode::Count => Vec::new(),
     };
     Some(FileHits {
@@ -196,10 +329,13 @@ fn decoded(bytes: Vec<u8>) -> Vec<u8> {
 }
 
 /// The byte ranges of `bytes`' lines, without their line ends; a final line end starts no line.
-fn split_lines(bytes: &[u8]) -> Vec<(usize, usize)> {
+fn split_lines(bytes: &[u8], deadline: Instant) -> Option<Vec<(usize, usize)>> {
     let mut lines = Vec::new();
     let mut start = 0;
     for (at, byte) in bytes.iter().enumerate() {
+        if at.is_multiple_of(BUFFER) && Instant::now() >= deadline {
+            return None;
+        }
         if *byte == b'\n' {
             lines.push((start, at));
             start = at + 1;
@@ -208,7 +344,7 @@ fn split_lines(bytes: &[u8]) -> Vec<(usize, usize)> {
     if start < bytes.len() {
         lines.push((start, bytes.len()));
     }
-    lines
+    Some(lines)
 }
 
 /// The line's text as it is printed: without a CR before its LF, invalid UTF-8 replaced.
@@ -224,23 +360,31 @@ fn matching_lines(
     lines: &[(usize, usize)],
     regex: &Regex,
     multiline: bool,
-) -> Vec<bool> {
+    deadline: Instant,
+) -> Option<Vec<bool>> {
     if !multiline {
-        return lines
-            .iter()
-            .map(|(start, end)| regex.is_match(&bytes[*start..*end]))
-            .collect();
+        let mut matching = Vec::with_capacity(lines.len());
+        for (start, end) in lines {
+            if Instant::now() >= deadline {
+                return None;
+            }
+            matching.push(regex.is_match(&bytes[*start..*end]));
+        }
+        return Some(matching);
     }
     let mut matching = vec![false; lines.len()];
     for found in regex.find_iter(bytes) {
         let last = found.end().saturating_sub(1).max(found.start());
         for (index, (start, end)) in lines.iter().enumerate() {
+            if index.is_multiple_of(1024) && Instant::now() >= deadline {
+                return None;
+            }
             if *end >= found.start() && *start <= last {
                 matching[index] = true;
             }
         }
     }
-    matching
+    Some(matching)
 }
 
 /// Content mode's lines for one file: each matching line, or with -o each non-empty match, with
@@ -251,9 +395,13 @@ fn printed_lines(
     matching: &[bool],
     regex: &Regex,
     query: &LineQuery,
-) -> Vec<Line> {
+    deadline: Instant,
+) -> Option<Vec<Line>> {
     let mut shown = vec![false; lines.len()];
     for (index, _) in matching.iter().enumerate().filter(|(_, matched)| **matched) {
+        if Instant::now() >= deadline {
+            return None;
+        }
         let first = index.saturating_sub(query.before);
         let last = index.saturating_add(query.after).min(lines.len() - 1);
         shown[first..=last].iter_mut().for_each(|line| *line = true);
@@ -262,6 +410,9 @@ fn printed_lines(
     let mut printed = Vec::new();
     let mut previous: Option<usize> = None;
     for (index, line) in lines.iter().enumerate() {
+        if Instant::now() >= deadline {
+            return None;
+        }
         if !shown[index] || (query.only_matching && !matching[index]) {
             continue;
         }
@@ -274,6 +425,7 @@ fn printed_lines(
             (true, true) => printed.extend(
                 regex
                     .find_iter(&bytes[line.0..line.1])
+                    .take_while(|_| Instant::now() < deadline)
                     .filter(|found| !found.as_bytes().is_empty())
                     .map(|found| {
                         Line::Match(number, String::from_utf8_lossy(found.as_bytes()).into())
@@ -283,7 +435,7 @@ fn printed_lines(
             (false, _) => printed.push(Line::Context(number, text_of(bytes, *line))),
         }
     }
-    printed
+    Some(printed)
 }
 
 #[cfg(test)]
@@ -291,6 +443,27 @@ mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
     use std::path::PathBuf;
+
+    /// A slow item cannot keep either listing or content search waiting after its deadline.
+    #[test]
+    fn a_search_deadline_returns_the_completed_items_without_waiting_for_the_next() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let (items, timed_out) = collect_before(Duration::from_millis(100), |_| {
+            Ok(std::iter::once(1).chain(std::iter::once_with(|| {
+                std::thread::sleep(Duration::from_secs(1));
+                2
+            })))
+        })
+        .unwrap();
+        assert!(timed_out);
+        assert_eq!(items, [1]);
+        assert!(start.elapsed() < Duration::from_millis(700));
+    }
+
+    fn search(query: &LineQuery) -> Result<Vec<FileHits>, String> {
+        super::search(query, Options::from_env(|_| None)).map(|result| result.items)
+    }
 
     fn query(target: &Path, pattern: &str, mode: Mode) -> LineQuery {
         LineQuery {
@@ -439,12 +612,16 @@ mod tests {
         }
         fs::write(scratch.0.join(".gitignore"), "g/\n").unwrap();
         let listing = |pattern: &str| {
-            let mut names: Vec<PathBuf> = find_files(&FileQuery {
-                target: scratch.0.clone(),
-                base: scratch.0.clone(),
-                pattern: pattern.into(),
-            })
+            let mut names: Vec<PathBuf> = find_files(
+                &FileQuery {
+                    target: scratch.0.clone(),
+                    base: scratch.0.clone(),
+                    pattern: pattern.into(),
+                },
+                Options::from_env(|_| None),
+            )
             .unwrap()
+            .items
             .into_iter()
             .map(|found| found.path.strip_prefix(&scratch.0).unwrap().to_path_buf())
             .collect();

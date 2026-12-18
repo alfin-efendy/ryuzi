@@ -10634,3 +10634,268 @@ fn websearch_service_error_returns_a_correlated_tool_error() {
         "[31mQuota exceeded\nTry again without [redacted]"
     );
 }
+
+/// The comparator's Glob traversal and Grep backend variables, recorded on Windows.
+#[cfg(windows)]
+fn search_variable_cases(tool: &str, includes: impl Fn(&str) -> bool) {
+    let fixture = common::fixture("context/search-variables-print.json");
+    for case in fixture["cases"]
+        .array()
+        .iter()
+        .filter(|case| case["tool"].str() == tool && includes(case["name"].str()))
+    {
+        let name = case["name"].str();
+        let contents = layout_contents(&fixture["layouts"][case["layout"].str()]);
+        let modified = contents
+            .iter()
+            .enumerate()
+            .map(|(i, (file, _))| (file.clone(), i as u64))
+            .collect();
+        let env = [
+            ("CLAUDE_CODE_GLOB_HIDDEN", "RYUZI_GLOB_HIDDEN"),
+            ("CLAUDE_CODE_GLOB_NO_IGNORE", "RYUZI_GLOB_NO_IGNORE"),
+            (
+                "CLAUDE_CODE_USE_NATIVE_FILE_SEARCH",
+                "RYUZI_USE_NATIVE_FILE_SEARCH",
+            ),
+            ("USE_BUILTIN_RIPGREP", "USE_BUILTIN_RIPGREP"),
+        ]
+        .into_iter()
+        .filter_map(|(reference, ryuzi)| {
+            case["env"]
+                .get(reference)
+                .map(|value| (ryuzi, value.str().to_owned()))
+        })
+        .collect();
+        let setup = Setup {
+            trusted: true,
+            contents: contents.clone(),
+            modified,
+            env,
+            ..Setup::default()
+        };
+        let run = ToolRun::new(&["-p", "Search the sample."], &setup, |_| {
+            case["inputs"]
+                .array()
+                .iter()
+                .enumerate()
+                .map(|(i, input)| {
+                    let id = format!("toolu_search{i}");
+                    tool_use_script(&format!("msg_{id}"), &id, tool, &input.to_text())
+                })
+                .collect()
+        });
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.stderr(), "", "{name}");
+        assert_eq!(
+            run.requests.len(),
+            case["inputs"].array().len() + 1,
+            "{name}"
+        );
+        for (i, expected) in case["toolResults"].array().iter().enumerate() {
+            let body = &run.bodies()[i + 1];
+            let id = format!("toolu_search{i}");
+            let input = body["messages"]
+                .array()
+                .iter()
+                .filter(|message| message["role"].str() == "assistant")
+                .flat_map(|message| message["content"].array())
+                .find(|block| block.get("id").is_some_and(|value| value.str() == id))
+                .unwrap();
+            assert_eq!(
+                input["input"].to_text(),
+                case["inputs"].array()[i].to_text(),
+                "{name}"
+            );
+            let result = run.sent_tool_results(i + 1).remove(0);
+            let members = c07_members(expected.get("is_error").is_some());
+            let members: Vec<&str> = members.iter().map(String::as_str).collect();
+            assert_c07_result(&result, &members, &expected["content"], name);
+        }
+        assert_eq!(run.workspace(), workspace_entries(&contents), "{name}");
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn print_glob_follows_the_recorded_variables() {
+    search_variable_cases("Glob", |name| !name.starts_with("folders-"));
+}
+
+#[test]
+#[cfg(windows)]
+fn print_glob_follows_the_recorded_hidden_variable() {
+    search_variable_cases("Glob", |name| name == "folders-hidden");
+}
+
+#[test]
+#[cfg(windows)]
+fn print_glob_follows_the_recorded_ignore_variable() {
+    search_variable_cases("Glob", |name| name == "folders-ignore");
+}
+
+#[test]
+#[cfg(windows)]
+fn print_glob_follows_both_recorded_traversal_variables() {
+    search_variable_cases("Glob", |name| {
+        matches!(name, "folders-default" | "folders-both")
+    });
+}
+#[test]
+#[cfg(windows)]
+fn print_grep_follows_the_recorded_variables() {
+    search_variable_cases("Grep", |_| true);
+}
+
+/// The search timeout was recorded with a one-second limit and synthetic trees.
+/// A partial result's actual paths and counts depend on the machine's walk speed.
+#[test]
+#[cfg(windows)]
+fn print_grep_stops_at_the_recorded_timeout() {
+    let fixture = common::fixture("context/search-timeout-print.json");
+    let case = &fixture["grep"];
+    let contents = (0..case["files"].integer() / 8)
+        .flat_map(|dir| {
+            (0..8).map(move |file| {
+                (
+                    format!("ws/many/d{dir:05}/f{file}.txt"),
+                    if file == 0 {
+                        b"needle\n".to_vec()
+                    } else {
+                        b"other\n".to_vec()
+                    },
+                )
+            })
+        })
+        .collect();
+    let setup = Setup {
+        trusted: true,
+        contents,
+        env: vec![("RYUZI_GLOB_TIMEOUT_SECONDS", "1".into())],
+        ..Setup::default()
+    };
+    let run = ToolRun::new(&["-p", "Search the sample."], &setup, |_| {
+        case["inputs"]
+            .array()
+            .iter()
+            .enumerate()
+            .map(|(i, input)| {
+                let id = format!("toolu_timeout{i}");
+                tool_use_script(&format!("msg_{id}"), &id, "Grep", &input.to_text())
+            })
+            .collect()
+    });
+    assert_eq!(run.code(), Some(0));
+    assert_eq!(run.requests.len(), 5);
+    let result = run.sent_tool_results(1).remove(0);
+    assert_eq!(result["content"], case["toolResults"].array()[0]["content"]);
+    assert_eq!(result["is_error"], Json::Bool(true));
+
+    for i in 1..4 {
+        let result = run.sent_tool_results(i + 1).remove(0);
+        let recorded = case["toolResults"].array()[i]["content"].str();
+        let notice = recorded.split_once("\n\n").unwrap().0;
+        let text = result["content"].str();
+        let partial = text
+            .strip_prefix(&format!("{notice}\n\n"))
+            .expect("recorded incomplete-results notice");
+        assert!(result.get("is_error").is_none());
+        let file = |path: &str| {
+            let folder = path
+                .strip_prefix("many\\d")
+                .unwrap()
+                .strip_suffix("\\f0.txt")
+                .unwrap();
+            assert!(folder.parse::<usize>().unwrap() < 2500);
+        };
+        match i {
+            1 => file(partial.strip_prefix("Found 1 file limit: 1\n").unwrap()),
+            2 => {
+                let path = partial
+                    .strip_suffix(":1:needle\n\n[Showing results with pagination = limit: 1]")
+                    .unwrap();
+                file(path);
+            }
+            3 => {
+                let (path, summary) = partial.split_once(":1\n\nFound ").unwrap();
+                file(path);
+                let (count, remainder) = summary.split_once(" total occurrences across ").unwrap();
+                assert!((2..=2500).contains(&count.parse::<usize>().unwrap()));
+                assert_eq!(
+                    remainder,
+                    format!("{count} files. with pagination = limit: 1")
+                );
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn print_glob_stops_at_the_recorded_timeout() {
+    let fixture = common::fixture("context/search-timeout-print.json");
+    let case = &fixture["glob"];
+    let contents = (0..case["files"].integer() / 8)
+        .flat_map(|dir| {
+            (0..8).map(move |file| {
+                (
+                    format!("ws/many/d{dir:05}/f{file}.txt"),
+                    b"needle\n".to_vec(),
+                )
+            })
+        })
+        .collect();
+    let setup = Setup {
+        trusted: true,
+        contents,
+        env: vec![("RYUZI_GLOB_TIMEOUT_SECONDS", "1".into())],
+        ..Setup::default()
+    };
+    let run = ToolRun::new(&["-p", "Search the sample."], &setup, |_| {
+        one_call(
+            "toolu_globtimeout",
+            "Glob",
+            &case["inputs"].array()[1].to_text(),
+        )
+    });
+    assert_eq!(run.code(), Some(0));
+    assert_eq!(run.requests.len(), 2);
+    let result = run.sent_tool_results(1).remove(0);
+    let notice = case["toolResults"].array()[1]["content"]
+        .str()
+        .split_once("\n\n")
+        .unwrap()
+        .0;
+    assert!(result.get("is_error").is_none());
+    let text = result["content"].str();
+    let partial = text
+        .strip_prefix(&format!("{notice}\n\n"))
+        .expect("recorded incomplete-results notice");
+    let mut paths = Vec::new();
+    for line in partial.lines() {
+        if let Some(count) = line
+            .strip_prefix("(Showing the first 100 files; there are more than ")
+            .and_then(|rest| {
+                rest.strip_suffix(" matches. Narrow the pattern or path to see the rest.)")
+            })
+        {
+            assert!((101..=case["files"].integer()).contains(&count.parse::<i64>().unwrap()));
+            assert_eq!(paths.len(), 100);
+            continue;
+        }
+        let (folder, file) = line
+            .strip_prefix("many\\d")
+            .unwrap()
+            .split_once("\\f")
+            .unwrap();
+        assert!(folder.parse::<i64>().unwrap() < case["files"].integer() / 8);
+        assert!(file.strip_suffix(".txt").unwrap().parse::<usize>().unwrap() < 8);
+        paths.push(line);
+    }
+    assert!((1..=100).contains(&paths.len()));
+    let count = paths.len();
+    paths.sort_unstable();
+    paths.dedup();
+    assert_eq!(paths.len(), count);
+}

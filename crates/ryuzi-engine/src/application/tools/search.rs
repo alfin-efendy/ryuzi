@@ -5,7 +5,7 @@
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value};
 
@@ -59,7 +59,7 @@ pub struct FileHits {
     pub lines: Vec<Line>,
 }
 
-/// A listing of files, as the comparator's `rg --files --glob {pattern} --no-ignore --hidden`
+/// A listing of files, as the comparator's `rg --files --glob {pattern}`
 /// runs it: the files under `target` that `pattern` matches, relative to `base`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileQuery {
@@ -75,6 +75,39 @@ pub struct Found {
     pub modified: Option<SystemTime>,
 }
 
+/// The items read before the search ended. A deadline may leave an incomplete result.
+#[derive(Debug)]
+pub struct SearchResult<T> {
+    pub items: Vec<T>,
+    pub timed_out: Option<Duration>,
+}
+
+impl<T> SearchResult<T> {
+    pub fn complete(items: Vec<T>) -> Self {
+        Self {
+            items,
+            timed_out: None,
+        }
+    }
+}
+
+const INCOMPLETE: &str = "The search stopped before it finished, most likely at its time limit, so these results are incomplete: more matches may exist. Search a more specific path or pattern.";
+
+/// A search that reached its limit before returning any results is an error.
+pub(super) fn timeout_error(limit: Duration) -> String {
+    let seconds = limit.as_secs_f64();
+    let unit = if seconds == 1.0 { "second" } else { "seconds" };
+    format!("Ripgrep search timed out after {seconds} {unit}. The search may have matched files but did not complete in time. Try searching a more specific path or pattern.")
+}
+
+/// A timed-out search with results includes a notice before the normal result text.
+pub(super) fn with_timeout_notice(text: String, timed_out: bool) -> String {
+    if timed_out {
+        format!("{INCOMPLETE}\n\n{text}")
+    } else {
+        text
+    }
+}
 /// The head of a search that the search program refused before it searched: its own message
 /// follows on the next line (static reading of the comparator's bundle, chunk-2xs677f6.js; the
 /// invalid-pattern case of grep-tool-results-print.json).
@@ -385,13 +418,14 @@ fn count_text(hits: &[FileHits], paging: Paging, cwd: &Path) -> String {
 /// most [`GLOB_LIMIT`] of them, then the notice that counts the rest.
 #[cfg(test)]
 fn glob_text(found: Vec<Found>, cwd: &Path) -> String {
-    glob_listing(found, cwd, None)
+    glob_listing(found, cwd, None, false)
 }
 
 pub(super) fn glob_listing(
     mut found: Vec<Found>,
     cwd: &Path,
     names: Option<&mut Vec<String>>,
+    incomplete: bool,
 ) -> String {
     if found.is_empty() {
         return "No files found".to_owned();
@@ -413,11 +447,16 @@ pub(super) fn glob_listing(
         names.clone_from(&lines);
     }
     if total > GLOB_LIMIT {
-        lines.push(format!(
-            "(Showing {GLOB_LIMIT} of {total} matching files; {} more are not listed. Narrow \
-             the pattern or path to see the rest.)",
-            total - GLOB_LIMIT
-        ));
+        let notice = if incomplete {
+            format!("(Showing the first {GLOB_LIMIT} files; there are more than {total} matches. Narrow the pattern or path to see the rest.)")
+        } else {
+            format!(
+                "(Showing {GLOB_LIMIT} of {total} matching files; {} more are not listed. Narrow \
+                 the pattern or path to see the rest.)",
+                total - GLOB_LIMIT
+            )
+        };
+        lines.push(notice);
     }
     lines.join("\n")
 }

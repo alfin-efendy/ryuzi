@@ -41,7 +41,7 @@ use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
 use bash::Timeouts;
 use read::Reading;
-use search::{FileHits, FileQuery, Found, LineQuery, Paging, Printing};
+use search::{FileHits, FileQuery, Found, LineQuery, Paging, Printing, SearchResult};
 
 /// A tool as the request offers it: the comparator's name and input schema (ADR 0025), with
 /// Ryuzi's own description.
@@ -545,9 +545,9 @@ pub trait Effects {
         None
     }
     /// The files a Glob listing finds, or the search program's message when it refuses.
-    fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String>;
+    fn find_files(&mut self, query: &FileQuery) -> Result<SearchResult<Found>, String>;
     /// What a Grep search finds, or the search program's message when it refuses.
-    fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String>;
+    fn search(&mut self, query: &LineQuery) -> Result<SearchResult<FileHits>, String>;
     /// A checked query released by the WebSearch permission decision.
     fn web_search(
         &mut self,
@@ -943,11 +943,11 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).bash_path(path, directory)
     }
 
-    fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String> {
+    fn find_files(&mut self, query: &FileQuery) -> Result<SearchResult<Found>, String> {
         (**self).find_files(query)
     }
 
-    fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String> {
+    fn search(&mut self, query: &LineQuery) -> Result<SearchResult<FileHits>, String> {
         (**self).search(query)
     }
 
@@ -4267,11 +4267,23 @@ impl<E: Effects> Actions<E> {
             target,
         };
         match self.effects.find_files(&query) {
-            Ok(mut found) => {
+            Ok(SearchResult {
+                items: mut found,
+                timed_out,
+            }) => {
+                if let Some(limit) = timed_out.filter(|_| found.is_empty()) {
+                    return failed(search::timeout_error(limit));
+                }
                 found.retain(|file| !self.read_denied(&file.path));
                 let total = found.len();
                 let mut names = Vec::new();
-                let text = search::glob_listing(found, &cwd, capture.as_ref().map(|_| &mut names));
+                let text = search::glob_listing(
+                    found,
+                    &cwd,
+                    capture.as_ref().map(|_| &mut names),
+                    timed_out.is_some(),
+                );
+                let text = search::with_timeout_notice(text, timed_out.is_some());
                 if let Some(slot) = capture {
                     *slot = Some(Completion::Files { names, total });
                 }
@@ -4356,7 +4368,13 @@ impl<E: Effects> Actions<E> {
             target: target.clone(),
         };
         match self.effects.search(&query) {
-            Ok(mut hits) => {
+            Ok(SearchResult {
+                items: mut hits,
+                timed_out,
+            }) => {
+                if let Some(limit) = timed_out.filter(|_| hits.is_empty()) {
+                    return failed(search::timeout_error(limit));
+                }
                 hits.retain(|hit| !self.read_denied(&hit.path));
                 let paging = Paging {
                     head_limit: number("head_limit"),
@@ -4392,6 +4410,7 @@ impl<E: Effects> Actions<E> {
                         search::grep_text(mode, &hits, paging, printing)
                     }
                 };
+                let text = search::with_timeout_notice(text, timed_out.is_some());
                 let text = match note {
                     Some(note) => format!("{text}\n\n{note}"),
                     None => text,
@@ -9167,12 +9186,12 @@ mod tests {
                 .then_some(target)
         }
 
-        fn find_files(&mut self, _: &FileQuery) -> Result<Vec<Found>, String> {
-            Ok(Vec::new())
+        fn find_files(&mut self, _: &FileQuery) -> Result<SearchResult<Found>, String> {
+            Ok(SearchResult::complete(Vec::new()))
         }
 
-        fn search(&mut self, _: &LineQuery) -> Result<Vec<FileHits>, String> {
-            Ok(Vec::new())
+        fn search(&mut self, _: &LineQuery) -> Result<SearchResult<FileHits>, String> {
+            Ok(SearchResult::complete(Vec::new()))
         }
 
         fn fetch(
