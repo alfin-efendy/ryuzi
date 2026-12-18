@@ -8,7 +8,9 @@
 //! Policy and the Places come from one function, [`permissions`], which the shell's `/resume`
 //! picker reaches through a Session call, [`SessionActions::resume_picked`]. The shell's Chat
 //! comes from an engine step, [`chat`], before its launch dialogs, and the assembly selects its
-//! Model on it ([`Selecting`]).
+//! Model on it ([`Selecting`]). The shell's tool servers start in the background through the
+//! Session ([`ServerStart::begin`]), and one Session step sets them on the Actions once they have
+//! started ([`servers_started`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -23,7 +25,7 @@ use super::tools::{web_search, Actions, Attachments, Effects, ExpandSkill, FindS
 use crate::domain::agent::{self, Agent};
 use crate::domain::command::Catalog;
 use crate::domain::context::{Context, Instruction, SystemOptions};
-use crate::domain::journal::SavedMode;
+use crate::domain::journal::{Record, SavedMode};
 use crate::domain::permission::{Launch, Source, SourceSettings};
 use crate::domain::plugin::{Inventory, Plugin};
 use crate::domain::session::Entrypoint;
@@ -122,9 +124,39 @@ pub struct Ports<'a> {
 pub enum Start {
     /// Before the assembly returns, as print mode starts them.
     Blocking,
-    /// Later, by the client, as the shell starts them once its screen is open: the assembly
-    /// starts none.
+    /// Later, in the background, as the shell starts them once its screen is open: the assembly
+    /// starts none, and the client begins the start through the Session ([`ServerStart::begin`]).
     Background,
+}
+
+/// A background start of a launch's tool servers, which the engine's adapters implement: the
+/// startup the client polls until the servers have started, and the guard that stops them when
+/// it drops.
+pub trait Background {
+    type Startup;
+    type Guard;
+    /// Begins starting the servers in `workspace`; `None` when there is none to start.
+    fn begin(self, workspace: &Path) -> Option<(Self::Startup, Self::Guard)>;
+}
+
+/// How a Session's tool servers start, as its launch asked, for a background start the client
+/// begins later.
+pub struct ServerStart {
+    start: Start,
+    workspace: PathBuf,
+}
+
+impl ServerStart {
+    /// Begins the background start of `servers`, once the client has settled the reopen: the
+    /// startup the client polls, and the guard it drops after the Actions, so that the servers
+    /// see an orderly end of their input. `None` when the launch started its servers before the
+    /// assembly returned, or when there is none to start.
+    pub fn begin<B: Background>(self, servers: B) -> Option<(B::Startup, B::Guard)> {
+        match self.start {
+            Start::Blocking => None,
+            Start::Background => servers.begin(&self.workspace),
+        }
+    }
 }
 
 /// The tool servers a launch asks for.
@@ -277,6 +309,8 @@ pub struct Session<E: Effects> {
     /// What the assembly's selection made of the launch's Model options; `None` when the client
     /// selects the Model itself, as print mode does.
     pub selection: Option<Selection>,
+    /// How its tool servers start, for a background start ([`ServerStart::begin`]).
+    pub tool_servers: ServerStart,
     pub journal: Option<Arc<Mutex<Opened>>>,
     /// Whether the Turn driver counts the tokens of saved tool-server results.
     pub count_saved_results: bool,
@@ -465,6 +499,10 @@ pub fn open<E: Effects, A: Access>(
     let agents = agent::merged(user, ports.agents.project(&workspace));
     actions.enable_agents(&context, agents, agent_turns);
     let (chat, selection) = provider_access.chat()?;
+    let tool_servers = ServerStart {
+        start: tool_servers.start,
+        workspace,
+    };
     let session = Session {
         actions: Arc::new(Mutex::new(actions)),
         context,
@@ -472,11 +510,28 @@ pub fn open<E: Effects, A: Access>(
         hooks,
         chat,
         selection,
+        tool_servers,
         journal: journal.map(|journal| Arc::new(Mutex::new(journal))),
         count_saved_results,
         record_prompt_mode,
     };
     Ok((session, notices))
+}
+
+/// The Session step once a background start of its tool servers has completed: sets the started
+/// `client` on the Session's `actions`, restores the tools of the reopened `records` when there
+/// are any, and gives back the `notices` of the start, which the client shows.
+pub fn servers_started<E: Effects>(
+    actions: &mut Actions<E>,
+    client: impl Mcp + 'static,
+    notices: Vec<String>,
+    records: &[Record],
+) -> Vec<String> {
+    actions.set_mcp(client);
+    if !records.is_empty() {
+        actions.restore_tools(records);
+    }
+    notices
 }
 
 /// The Actions of a launch: the Policy and the Places [`permissions`] builds for `grants` over the

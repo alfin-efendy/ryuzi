@@ -1,4 +1,5 @@
 use super::*;
+use crate::application::assembly::servers_started;
 
 impl Conversation {
     /// Takes the events the running Turn's thread sent: a text block's end adds the reply, unless
@@ -23,10 +24,7 @@ impl Conversation {
             self.started_servers = client.started_servers();
             let (actions, _) = self.actions.as_ref().expect("shell actions");
             let mut shared = actions.lock().unwrap();
-            shared.set_mcp(client);
-            if !records.is_empty() {
-                shared.restore_tools(&records);
-            }
+            let notices = servers_started(&mut shared, client, notices, &records);
             self.mcp = McpTool::inventory(shared.servers(), &shared.places());
             transcript.extend(
                 notices

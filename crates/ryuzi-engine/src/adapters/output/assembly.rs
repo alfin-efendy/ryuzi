@@ -9,8 +9,8 @@ use serde_json::{Map, Value};
 use super::mcp::{self, Dynamic};
 use super::{agents, hooks, instructions, journal, peers, plugins, profile, settings};
 use crate::application::assembly::{
-    AgentFiles, Declared, Folders, HookFiles, InstructionFiles, PermissionSettings, Ports,
-    ToolServers,
+    AgentFiles, Background, Declared, Folders, HookFiles, InstructionFiles, PermissionSettings,
+    Ports, ToolServers,
 };
 use crate::application::hooks::PromptHooks;
 use crate::application::tools::mcp::Mcp;
@@ -119,6 +119,17 @@ impl ToolServers for Servers<'_> {
             &mut notices,
         );
         Some((Box::new(client), notices))
+    }
+}
+
+/// The tool servers an interactive launch starts in the background once its screen is open, as
+/// `mcp::Startup::servers` chooses them.
+impl Background for Vec<mcp::StartupServer> {
+    type Startup = mcp::Startup;
+    type Guard = mcp::Shutdown;
+
+    fn begin(self, workspace: &Path) -> Option<(mcp::Startup, mcp::Shutdown)> {
+        (!self.is_empty()).then(|| mcp::Startup::begin(self, workspace))
     }
 }
 

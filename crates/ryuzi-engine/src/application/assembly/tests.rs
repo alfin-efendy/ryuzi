@@ -1221,3 +1221,208 @@ fn a_refused_launch_model_leaves_the_session_without_one_and_gives_the_refusal()
         assert_eq!(selection.refusal, refusal, "{option:?}");
     }
 }
+
+/// The tool server `probe`, started, with its one tool `echo`.
+struct Probe(Vec<crate::application::tools::mcp::Server>);
+
+impl Mcp for Probe {
+    fn servers(&self) -> &[crate::application::tools::mcp::Server] {
+        &self.0
+    }
+    fn call(
+        &mut self,
+        _: &str,
+        _: &str,
+        _: &ToolUse,
+    ) -> Result<crate::application::tools::mcp::CallResult, String> {
+        Err("nothing runs here".into())
+    }
+}
+
+fn probe() -> Probe {
+    use crate::application::tools::mcp::{Server, Tool};
+    Probe(vec![Server {
+        name: "probe".into(),
+        source: "project",
+        display_name: Some("probe".into()),
+        instructions: None,
+        tools: vec![Tool {
+            name: "echo".into(),
+            title: None,
+            description: Some("Echoes its input.".into()),
+            input_schema: serde_json::json!({"type": "object"}),
+        }],
+    }])
+}
+
+/// A background start of the project servers the client approved, in memory: the Workspace its
+/// start was begun in, and a startup that completes at its first poll with the started servers
+/// and the notices of their start.
+struct Approved {
+    servers: Vec<&'static str>,
+    notices: Vec<String>,
+    begun: Arc<Mutex<Vec<PathBuf>>>,
+}
+
+/// A startup that completes at its first poll.
+struct Polled(Option<(Probe, Vec<String>)>);
+
+impl Polled {
+    fn poll(&mut self) -> Option<(Probe, Vec<String>)> {
+        self.0.take()
+    }
+}
+
+impl Background for Approved {
+    type Startup = Polled;
+    type Guard = ();
+
+    fn begin(self, workspace: &Path) -> Option<(Polled, ())> {
+        self.begun.lock().unwrap().push(workspace.to_owned());
+        (!self.servers.is_empty()).then(|| (Polled(Some((probe(), self.notices))), ()))
+    }
+}
+
+fn approved(begun: &Arc<Mutex<Vec<PathBuf>>>) -> Approved {
+    Approved {
+        servers: vec!["probe"],
+        notices: Vec::new(),
+        begun: begun.clone(),
+    }
+}
+
+/// The shell's Session, its tool servers started in the background.
+fn background_session() -> Session<Bare> {
+    shell_session(selecting(
+        chat(Vec::new(), Box::new(Memory::default()), None),
+        None,
+        None,
+    ))
+}
+
+/// A Session whose one approved project server starts in the background: the Session begins the
+/// start in its Workspace and gives the startup to poll. Once it completes, the Session step sets
+/// the started server on the Actions, which then offer its tool. A Session whose servers started
+/// before the assembly returned begins no background start.
+#[test]
+fn the_session_step_sets_the_started_server_on_the_actions_which_offer_its_tools() {
+    let begun = Arc::new(Mutex::new(Vec::new()));
+    let session = background_session();
+    let (mut startup, ()) = session.tool_servers.begin(approved(&begun)).unwrap();
+    assert_eq!(*begun.lock().unwrap(), [PathBuf::from(WORKSPACE)]);
+    let mut actions = session.actions.lock().unwrap();
+    assert!(!actions.available("mcp__probe__echo"));
+    let (client, notices) = startup.poll().unwrap();
+    let notices = servers_started(&mut actions, client, notices, &[]);
+    assert_eq!(notices, [] as [String; 0]);
+    let servers: Vec<&str> = (actions.servers().iter())
+        .map(|server| server.name.as_str())
+        .collect();
+    assert_eq!(servers, ["probe"]);
+    assert!(actions.available("mcp__probe__echo"));
+    drop(actions);
+
+    let begun = Arc::new(Mutex::new(Vec::new()));
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let (session, _) = open(
+        print_inputs(true, &plugins),
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut Servers::default()),
+    )
+    .unwrap();
+    assert!(session.tool_servers.begin(approved(&begun)).is_none());
+    assert!(begun.lock().unwrap().is_empty());
+}
+
+/// The records a ToolSearch call left that loaded the started server's tool, as the journal of
+/// the Session that made it keeps them.
+fn search_records() -> Vec<Record> {
+    let session = background_session();
+    let mut actions = session.actions.lock().unwrap();
+    servers_started(&mut actions, probe(), Vec::new(), &[]);
+    let search = ToolUse {
+        id: "s".into(),
+        name: "ToolSearch".into(),
+        input: serde_json::json!({"query": "select:mcp__probe__echo"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    };
+    let mut replies = [
+        reply(vec![Content::ToolUse(search)], "tool_use"),
+        reply(vec![Content::Text("Done".into())], "end_turn"),
+    ]
+    .into_iter();
+    let mut records = Vec::new();
+    run_with_hooks(
+        &mut actions,
+        &[],
+        &mut |_| Ok(replies.next().unwrap()),
+        &mut |_, _| Answer::Yes,
+        &mut |_, _| {},
+        &Cancel::default(),
+        &mut |message, _| {
+            records.push(Record::Message(message.clone()));
+            Ok(())
+        },
+        &mut |_, _, _| None,
+    )
+    .unwrap();
+    assert!(judged(&actions.judgement())
+        .discovery
+        .loaded
+        .contains("mcp__probe__echo"));
+    records
+}
+
+/// The step restores the tools the reopened records loaded, as `restore_tools` does; with no
+/// records it restores nothing, and what the Session had loaded stays.
+#[test]
+fn the_session_step_restores_the_tools_of_reopened_records_and_nothing_without_records() {
+    let records = search_records();
+    let session = background_session();
+    let mut actions = session.actions.lock().unwrap();
+    servers_started(&mut actions, probe(), Vec::new(), &records);
+    let loaded = |actions: &Actions<Bare>| judged(&actions.judgement()).discovery.loaded.clone();
+    assert!(loaded(&actions).contains("mcp__probe__echo"));
+    servers_started(&mut actions, probe(), Vec::new(), &[]);
+    assert!(loaded(&actions).contains("mcp__probe__echo"));
+}
+
+/// A tool server that fails to start: once the startup completes, the Session step gives its
+/// failure notice back to the client, in the tool servers' adapter's words.
+#[test]
+fn the_session_step_returns_the_notice_of_a_server_that_failed_to_start() {
+    use crate::adapters::output::mcp::{Startup, StdioConfig};
+    use std::time::{Duration, Instant};
+    let missing = StdioConfig {
+        command: r"D:\p\no-such-folder\no-such-server.exe".into(),
+        args: Vec::new(),
+        env: Default::default(),
+    };
+    let servers = Startup::servers(
+        Default::default(),
+        vec![("broken".into(), missing)],
+        Default::default(),
+        Vec::new(),
+    );
+    let session = background_session();
+    let (mut startup, _shutdown) = session.tool_servers.begin(servers).unwrap();
+    let until = Instant::now() + Duration::from_secs(20);
+    let (client, notices) = loop {
+        if let Some(started) = startup.poll() {
+            break started;
+        }
+        assert!(Instant::now() < until, "the startup did not complete");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let mut actions = session.actions.lock().unwrap();
+    let notices = servers_started(&mut actions, client, notices, &[]);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(
+        notices[0].starts_with("MCP server \"broken\" failed"),
+        "{notices:?}"
+    );
+}

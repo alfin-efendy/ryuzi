@@ -602,6 +602,7 @@ pub(super) fn session<P: Profile>(
     chat.set_session_id(&opened.id);
     chat.set_context(assembled.context);
     let selected = assembled.selection.expect("the shell's access selects");
+    let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let mut conversation = conversation(chat, selected, pin, save)
         .with_effort(launch.models.effort)
@@ -642,10 +643,10 @@ pub(super) fn session<P: Profile>(
     } else {
         peers::saved(&workspace)
     };
+    // They start in the background through the Session, which gives the startup to poll.
     let servers = mcp::Startup::servers(saved.user, project_servers, saved.local, launch.servers);
     let has_mcp = !servers.is_empty();
-    if has_mcp {
-        let (startup, shutdown) = mcp::Startup::begin(servers, &workspace);
+    if let Some((startup, shutdown)) = tool_servers.begin(servers) {
         _shutdown = shutdown;
         conversation.mcp_state = profile::state_file();
         conversation.mcp_startup = Some((startup, opened.reopened.records));
