@@ -2,7 +2,7 @@
 id: f01-cli-and-print/00
 type: epic
 title: "Cut the open work of F01 CLI and print into tickets"
-status: approved
+status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
 approved_digest: "sha256:5fc0d80043d7178c766ef2d96927643ed864063f52df3ddeb1ec83f71f490350"
 spec: docs/specs/2026-12-18-f01-cli-and-print/spec.md

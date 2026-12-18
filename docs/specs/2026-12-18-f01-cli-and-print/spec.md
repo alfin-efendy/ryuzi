@@ -1,7 +1,7 @@
 ---
 title: "F01 CLI and print: process entry, print mode, input and output formats, stream records and debug output"
 spec_id: f01-cli-and-print
-status: approved
+status: in-progress
 size: standard
 created: 2026-12-18
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
