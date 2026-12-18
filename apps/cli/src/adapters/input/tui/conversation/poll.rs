@@ -91,7 +91,13 @@ impl Conversation {
         let (ended, request_failed) = loop {
             let next = match running.handoff.take() {
                 Some(reply) => Ok(Event::TakePrompts(reply)),
-                None => running.events.try_recv().map(Event::from),
+                None => loop {
+                    match running.events.try_recv().map(Event::shown) {
+                        Ok(None) => continue,
+                        Ok(Some(event)) => break Ok(event),
+                        Err(error) => break Err(error),
+                    }
+                },
             };
             let event = match next {
                 Ok(event) => {

@@ -238,7 +238,11 @@ fn start(turn: Turn<Ran>) -> (Receiver<Event>, Receiver<Result<(), PromptFailure
     let interrupt = Interrupt::default();
     let cancel = Cancel::with_interrupt(interrupt.clone());
     thread::spawn(move || {
-        let spending = Mutex::default();
+        // The shell's launch inputs, which these Turns had before the Session's inputs existed.
+        let session = SessionState::following(Inputs {
+            count_saved_results: false,
+            record_prompt_mode: true,
+        });
         run(
             turn,
             interrupt,
@@ -246,7 +250,7 @@ fn start(turn: Turn<Ran>) -> (Receiver<Event>, Receiver<Result<(), PromptFailure
             &environment(),
             send,
             ready,
-            &spending,
+            &session,
         )
     });
     (events, recorded)
@@ -289,6 +293,11 @@ fn name(event: &Event) -> String {
         Event::Stopped(_) => "Stopped".into(),
         Event::TakePrompts(_) => "TakePrompts".into(),
         Event::Unrecorded(_) => "Unrecorded".into(),
+        Event::Part(_) => "Part".into(),
+        Event::Fallback(model) => format!("Fallback({model})"),
+        Event::StopBlock(text) => format!("StopBlock({text})"),
+        Event::StopCapped(text) => format!("StopCapped({text})"),
+        Event::Hook(hook) => format!("Hook({})", hook.name),
         Event::End { .. } => "End".into(),
     }
 }
@@ -859,7 +868,7 @@ fn limited(
 fn budget(value: &str) -> Options {
     Options {
         budget: Some(usd(value)),
-        max_turns: None,
+        ..Options::default()
     }
 }
 
@@ -916,8 +925,8 @@ fn a_turn_limit_of_one_ends_the_turn_after_one_round() {
     let mut chat = signed_in(&provider);
     let mut handle = Handle::new(environment());
     let options = Options {
-        budget: None,
         max_turns: Some(1),
+        ..Options::default()
     };
     let (seen, result, spent, kept) = limited(
         &mut handle,
@@ -1278,4 +1287,373 @@ fn a_turn_without_a_budget_still_adds_to_the_sessions_total() {
         handle.cost("anthropic", "unpriced", &turn.reply.usage),
         None
     );
+}
+
+/// A Provider whose main Model fails as an overloaded Model fails once its retries are spent,
+/// before any content; any other Model answers as `inner` does. It keeps the Models it refused.
+struct Overloaded {
+    inner: Arc<Recording>,
+    refused: Mutex<Vec<String>>,
+}
+
+impl Provider for Overloaded {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn connect(
+        &self,
+        credential: &Credential,
+    ) -> Result<crate::application::chat::Catalog, String> {
+        self.inner.connect(credential)
+    }
+
+    fn stream(
+        &self,
+        request: &crate::application::chat::Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        if request.model == "main-model" {
+            self.refused.lock().unwrap().push(request.model.clone());
+            return Err(TurnError::Overloaded(Box::new(
+                crate::domain::turn::Answer {
+                    status: 529,
+                    message: "Overloaded.".into(),
+                    ..Default::default()
+                },
+            )));
+        }
+        self.inner
+            .stream(request, credential, delta, event, interrupt)
+    }
+}
+
+/// A Chat signed in to `provider` alone, as `anthropic`.
+fn signed_in_to(provider: Arc<dyn Provider>) -> Chat {
+    let store = Memory::default().with("anthropic", Credential::api_key("synthetic"));
+    let mut chat = Chat::new(vec![provider], Box::new(store));
+    chat.login("anthropic").unwrap();
+    chat
+}
+
+/// print_fallback_switches_only_after_three_overloads_to_a_different_model: the Turn's first
+/// request, overloaded before any content, goes once more to the fallback Model, and the client
+/// is told.
+#[test]
+fn an_overloaded_first_request_goes_once_to_the_fallback_model() {
+    let inner = provider(vec![vec![text("From the backup.")]]);
+    let overloaded = Arc::new(Overloaded {
+        inner: inner.clone(),
+        refused: Mutex::default(),
+    });
+    let mut chat = signed_in_to(overloaded.clone());
+    let mut handle = Handle::new(environment());
+    let options = Options {
+        fallback: Some("backup".into()),
+        ..Options::default()
+    };
+    let (seen, result, _, _) = limited(
+        &mut handle,
+        &mut chat,
+        "hello",
+        print_actions(&Ran::default()),
+        options,
+    );
+    let turn = result.unwrap().expect("a Turn with Actions");
+    assert_eq!(turn.reply.text, "From the backup.");
+    assert_eq!(turn.reply.model, "backup");
+    assert!(seen.contains(&"Fallback(backup)".to_owned()), "{seen:?}");
+    assert_eq!(*overloaded.refused.lock().unwrap(), ["main-model"]);
+    let sent = inner.requests();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].model, "backup");
+}
+
+/// Without a fallback Model the overloaded request fails the Turn, and nothing goes elsewhere.
+#[test]
+fn without_a_fallback_model_an_overloaded_request_fails_the_turn() {
+    let inner = provider(vec![vec![text("Never.")]]);
+    let overloaded = Arc::new(Overloaded {
+        inner: inner.clone(),
+        refused: Mutex::default(),
+    });
+    let mut chat = signed_in_to(overloaded.clone());
+    let mut handle = Handle::new(environment());
+    let (seen, result, _, _) = limited(
+        &mut handle,
+        &mut chat,
+        "hello",
+        print_actions(&Ran::default()),
+        Options::default(),
+    );
+    assert!(
+        matches!(result, Err(TurnError::Overloaded(_))),
+        "{:?}",
+        result.err()
+    );
+    assert!(
+        !seen.iter().any(|event| event.starts_with("Fallback")),
+        "{seen:?}"
+    );
+    assert!(inner.requests().is_empty());
+}
+
+/// Hooks whose PreToolUse prepares a PostToolUse hook that reports its start and its end, and
+/// whose Stop blocks every time with the same reason when `stop` is set.
+struct Progressing {
+    stop: bool,
+}
+
+impl PromptHooks for Progressing {
+    fn run(
+        &mut self,
+        input: &Input<'_>,
+        _: &Interrupt,
+        _: &mut dyn FnMut(Progress<'_>),
+    ) -> Result<Responses, Blocked> {
+        match input.hook {
+            Hook::PreToolUse { .. } => Ok(Responses {
+                verdict: Some(hooks::ToolHooks {
+                    before: None,
+                    after: Some(Box::new(|_, _, _, mut progress| {
+                        progress("PostToolUse", Progress::Started);
+                        progress(
+                            "PostToolUse",
+                            Progress::Finished {
+                                stdout: "checked\n",
+                                stderr: "",
+                                exit_code: 0,
+                                outcome: hooks::Outcome::Success,
+                            },
+                        );
+                        Vec::new()
+                    })),
+                    post_progress: None,
+                }),
+                ..Responses::default()
+            }),
+            Hook::Stop { .. } if self.stop => Ok(Responses {
+                blocks: vec!["keep going".into()],
+                ..Responses::default()
+            }),
+            _ => Ok(Responses::default()),
+        }
+    }
+}
+
+/// The hooks of a Turn of the Session `hooks` gives.
+fn turn_hooks(hooks: impl PromptHooks + Send + 'static) -> TurnHooks {
+    let session = SessionHooks::new(
+        hooks,
+        PathBuf::from(r"D:\p\profile"),
+        PathBuf::from(r"D:\p\ws"),
+        "session-one",
+    );
+    session.turn(PathBuf::from(r"D:\p\t.jsonl"), "prompt-one".into(), None)
+}
+
+/// A PostToolUse hook's progress comes as hook events, with the names print mode writes in
+/// stream-json: `PostToolUse` and `PostToolUse:<tool>`, no tool call ID, and what it reported.
+#[test]
+fn a_post_tool_use_hooks_progress_comes_as_hook_events() {
+    let provider = provider(vec![
+        vec![call(
+            "install",
+            "Bash",
+            serde_json::json!({"command": "npm install", "description": "Install"}),
+        )],
+        vec![text("Installed.")],
+    ]);
+    let mut chat = signed_in(&provider);
+    let kept = Kept::default();
+    let hooks = turn_hooks(Progressing { stop: false });
+    let turn = turn(
+        &mut chat,
+        "install it",
+        Some((shell_actions(&Ran::default()), Some(hooks))),
+        &kept,
+    );
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    let mut progress = Vec::new();
+    loop {
+        match submitted.events.recv_timeout(WAIT).expect("an event") {
+            Event::Ask(_, _, reply) => reply.send(Answer::Yes).unwrap(),
+            Event::TakePrompts(reply) => reply.send(Ok(Vec::new())).unwrap(),
+            Event::Hook(hook) if hook.event == "PostToolUse" => progress.push(hook),
+            Event::End { result, .. } => {
+                result.unwrap();
+                break;
+            }
+            _ => {}
+        }
+    }
+    let after = |progress: Reported| HookProgress {
+        event: "PostToolUse",
+        name: "PostToolUse:Bash".into(),
+        tool_id: String::new(),
+        progress,
+    };
+    let finished = Reported::Finished {
+        stdout: "checked\n".into(),
+        stderr: String::new(),
+        exit_code: 0,
+        outcome: hooks::Outcome::Success,
+    };
+    assert_eq!(progress, [after(Reported::Started), after(finished)]);
+}
+
+/// A Stop hook that blocks: the client is told each block's feedback, the reminder goes with the
+/// next request, and after the cap's consecutive blocks the Turn ends with its warning, as print
+/// mode caps it.
+#[test]
+fn a_blocking_stop_hook_is_told_and_capped() {
+    let provider = provider(Vec::new());
+    let mut chat = signed_in(&provider);
+    let kept = Kept::default();
+    let hooks = turn_hooks(Progressing { stop: true });
+    let turn = turn(
+        &mut chat,
+        "hello",
+        Some((shell_actions(&Ran::default()), Some(hooks))),
+        &kept,
+    );
+    let mut handle = Handle::new(Environment {
+        stop_block_cap: || 2,
+        ..environment()
+    });
+    let submitted = handle.submit(turn);
+    let (seen, result) = until_end(&submitted.events, &mut |_| None);
+    result.unwrap();
+    let feedback = format!("StopBlock({})", hooks::stop_feedback("keep going"));
+    assert_eq!(
+        seen.iter().filter(|event| **event == feedback).count(),
+        3,
+        "{seen:?}"
+    );
+    let capped = format!("StopCapped({})", hooks::stop_cap_warning(3));
+    assert_eq!(seen.iter().filter(|event| **event == capped).count(), 1);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(
+        requests[1].messages.last(),
+        Some(&hooks::stop_reminder(&["keep going".into()]))
+    );
+}
+
+/// A Session that counts the tokens of saved tool-server results counts each on the Turn's
+/// responder; one that does not counts none.
+#[test]
+fn saved_tool_server_results_are_counted_only_when_the_session_counts_them() {
+    let provider = provider(Vec::new());
+    let mut chat = signed_in(&provider);
+    let outgoing = chat.submit("hello").unwrap();
+    let counting = Inputs {
+        count_saved_results: true,
+        record_prompt_mode: false,
+    };
+    count_saved(
+        counting,
+        &outgoing,
+        vec!["a long result".into()],
+        &Interrupt::default(),
+    );
+    assert_eq!(provider.counted(), ["a long result"]);
+    count_saved(
+        Inputs::default(),
+        &outgoing,
+        vec!["another".into()],
+        &Interrupt::default(),
+    );
+    assert_eq!(provider.counted(), ["a long result"]);
+}
+
+/// A journal that keeps the mode each prompt's record carries.
+#[derive(Clone, Default)]
+struct Prompts(Arc<Mutex<Vec<Option<Mode>>>>);
+
+impl super::super::session::Journal for Prompts {
+    fn append(&mut self, _: &Record) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn append_prompt(&mut self, _: &Record, mode: Option<Mode>) -> Result<(), String> {
+        self.0.lock().unwrap().push(mode);
+        Ok(())
+    }
+}
+
+/// A Turn of `prompt` recorded in `prompts`.
+fn recorded_in(chat: &mut Chat, prompt: &str, prompts: &Prompts) -> Turn<Ran> {
+    let outgoing = chat.submit(prompt).unwrap();
+    Turn {
+        options: Options::default(),
+        log: Arc::new(Mutex::new(TurnLog::anchored(outgoing.context_anchor))),
+        outgoing,
+        prompt: Some(prompt.into()),
+        recorded: Message::User(prompt.into()),
+        mode: Mode::Default,
+        attached: Vec::new(),
+        actions: None,
+        journal: Some(Arc::new(Mutex::new(Recorder::new(Box::new(
+            prompts.clone(),
+        ))))),
+    }
+}
+
+/// The prompt's record carries the Session's mode when the Session records it, and none when it
+/// does not.
+#[test]
+fn the_prompt_record_carries_the_mode_only_when_the_session_records_it() {
+    let provider = provider(Vec::new());
+    let mut chat = signed_in(&provider);
+    let prompts = Prompts::default();
+    let mut handle = Handle::new(environment());
+    for record_prompt_mode in [true, false] {
+        handle.follow(Inputs {
+            count_saved_results: false,
+            record_prompt_mode,
+        });
+        let submitted = handle.submit(recorded_in(&mut chat, "hello", &prompts));
+        until_end(&submitted.events, &mut |_| None).1.unwrap();
+        chat.fail();
+    }
+    assert_eq!(*prompts.0.lock().unwrap(), [Some(Mode::Default), None]);
+}
+
+/// A shell Session's Turns follow the shell's launch inputs, read from the Session: the prompt's
+/// record carries the mode, and no saved tool-server result is counted.
+#[test]
+fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
+    let provider = provider(Vec::new());
+    let mut chat = signed_in(&provider);
+    let prompts = Prompts::default();
+    let shell = Inputs {
+        count_saved_results: false,
+        record_prompt_mode: true,
+    };
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(recorded_in(&mut chat, "before", &prompts));
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    chat.fail();
+    handle.follow(shell);
+    let submitted = handle.submit(recorded_in(&mut chat, "after", &prompts));
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    assert_eq!(*prompts.0.lock().unwrap(), [None, Some(Mode::Default)]);
+    chat.fail();
+    let outgoing = chat.submit("count").unwrap();
+    count_saved(
+        shell,
+        &outgoing,
+        vec!["a long result".into()],
+        &Interrupt::default(),
+    );
+    assert!(provider.counted().is_empty());
 }

@@ -638,10 +638,16 @@ enum Event {
 }
 
 /// The events of the engine's Turn driver as the shell draws them: a sub-agent's reply with the
-/// rows of its calls, and AskUserQuestion's questions as their dialog.
-impl From<driver::Event> for Event {
-    fn from(event: driver::Event) -> Self {
-        match event {
+/// rows of its calls, AskUserQuestion's questions as their dialog, and a Stop hook's feedback and
+/// warning as notices. The shell draws nothing of the stream's parts, a fallback or a hook's
+/// progress (R19 withdrawn).
+impl Event {
+    pub(super) fn shown(event: driver::Event) -> Option<Self> {
+        Some(match event {
+            driver::Event::Part(_) | driver::Event::Fallback(_) | driver::Event::Hook(_) => {
+                return None
+            }
+            driver::Event::StopBlock(text) | driver::Event::StopCapped(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
                 text,
@@ -679,7 +685,7 @@ impl From<driver::Event> for Event {
                 result,
                 request_failed,
             },
-        }
+        })
     }
 }
 
@@ -1579,7 +1585,11 @@ impl Conversation {
             queue_paused: false,
             running: None,
             interrupted: Vec::new(),
-            turns: driver::Handle::new(submit::TURNS),
+            turns: {
+                let turns = driver::Handle::new(submit::TURNS);
+                turns.follow(submit::SHELL);
+                turns
+            },
             panel: None,
             points: Vec::new(),
             omitted: Vec::new(),
@@ -1659,6 +1669,20 @@ impl Conversation {
 
     pub fn with_effort(mut self, effort: Effort) -> Self {
         self.effort = effort;
+        self
+    }
+
+    /// Follows the launch inputs of the Session the assembly opened: whether the tokens of saved
+    /// tool-server results are counted, and whether a prompt's record carries the mode.
+    pub fn with_session_inputs(
+        self,
+        count_saved_results: bool,
+        record_prompt_mode: bool,
+    ) -> Conversation {
+        self.turns.follow(driver::Inputs {
+            count_saved_results,
+            record_prompt_mode,
+        });
         self
     }
 

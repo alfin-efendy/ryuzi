@@ -39,6 +39,8 @@ pub struct Recording {
     logins: Mutex<Vec<String>>,
     /// The secret of the credential each request was sent with, kept apart from the request.
     keys: Mutex<Vec<String>>,
+    /// The text of each message a token count was asked for.
+    counted: Mutex<Vec<String>>,
 }
 
 impl Recording {
@@ -70,6 +72,7 @@ impl Recording {
             requests: Mutex::new(Vec::new()),
             logins: Mutex::new(Vec::new()),
             keys: Mutex::new(Vec::new()),
+            counted: Mutex::new(Vec::new()),
         }
     }
 
@@ -135,6 +138,11 @@ impl Recording {
         self.keys.lock().unwrap().clone()
     }
 
+    /// The texts whose tokens were counted, in order.
+    pub fn counted(&self) -> Vec<String> {
+        self.counted.lock().unwrap().clone()
+    }
+
     fn wait(&self) {
         if let Some(gate) = self.gate.lock().unwrap().as_ref() {
             let _ = gate.recv();
@@ -149,6 +157,27 @@ impl Provider for Recording {
 
     fn name(&self) -> &str {
         self.name
+    }
+
+    fn count_tokens(
+        &self,
+        _model: &str,
+        messages: &[crate::domain::session::Message],
+        _tools: &[crate::application::tools::ToolSpec],
+        _key: &Credential,
+        _stop: &Interrupt,
+    ) -> Result<Option<u64>, TurnError> {
+        let mut counted = self.counted.lock().unwrap();
+        for message in messages {
+            if let crate::domain::session::Message::UserBlocks(blocks) = message {
+                for block in blocks {
+                    if let Content::Text(text) = block {
+                        counted.push(text.clone());
+                    }
+                }
+            }
+        }
+        Ok(None)
     }
 
     fn connect(&self, credential: &Credential) -> Result<Catalog, String> {

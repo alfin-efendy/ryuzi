@@ -456,7 +456,10 @@ impl Conversation {
     ) -> bool {
         // close_results guarantees that every committed result has already
         // queued its Answered event. Never wait for another worker event.
-        while let Ok(event) = running.events.try_recv().map(Event::from) {
+        while let Ok(event) = running.events.try_recv() {
+            let Some(event) = Event::shown(event) else {
+                continue;
+            };
             if let Event::Stopped(left) = event {
                 background::stopped(
                     &mut self.panel,
@@ -837,6 +840,14 @@ fn start(
         said: None,
     }
 }
+
+/// The launch inputs the shell's Session gives the Turn driver (D9): the mode with each prompt's
+/// record, and no count of saved tool-server results. The Session the assembly opens sets the
+/// same ([`Conversation::with_session_inputs`]).
+pub(super) const SHELL: driver::Inputs = driver::Inputs {
+    count_saved_results: false,
+    record_prompt_mode: true,
+};
 
 /// What the Turn driver reaches of the shell's adapters: the automatic compaction settings of
 /// the Workspace, the cap on Stop hook blocks, and the debug log, which writes each Turn's start
