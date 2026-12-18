@@ -32,14 +32,15 @@ Consumes (exists at this ticket's base):
 - The shell opens its Session through the assembly with the shell entrypoint and all four client capabilities (from 35)
 - The shell's Session owns its Chat and its journal recorder, as print mode's does (from 49)
 Produces (exact, because 43 and 48 build on it):
-- With a background start, the Session gives the client a startup to poll, and one Session step for the client to call when the startup completes.
-- That step sets the tool servers on the Actions, restores the tools of reopened records, and returns the notices the client shows. 48 extends the same step to refresh what the Model is told about servers that need a sign-in (R20).
+- With a background start, the Session gives the client the startup that `mcp::Startup::begin` returns today, to poll, and the guard that stops the servers when it drops. The shell keeps the pending startup in `Conversation::mcp_startup` beside the reopened records, `Option<(mcp::Startup, Vec<Record>)>` today, so that `/resume`, `/clear` and rewind still replace those records while the startup is pending. The four tests in `apps/cli/src/adapters/input/tui/tests/mcp_recordings.rs` that assign `mcp_startup` keep their setup, so the field still accepts the `mcp::Startup` value they assign. How the Session API names that type without an `adapters::` path in `crates/ryuzi-engine/src/application/` (ADR 0074) is the builder's choice.
+- One Session step for the client to call when the startup completes. It takes the polled client, its notices and the reopened records. It sets the client on the Actions, calls `restore_tools` with the records when there are any, and returns the notices the client shows. The shell reads `started_servers` from the client before the call, and builds its `/mcp` inventory from the Session's servers and places after it, as `Conversation::poll` does today.
+- 48 extends the same step to refresh what the Model is told about servers that need a sign-in (R20).
 
 ## Acceptance criteria
 
 - [ ] AC1 Given the production code of `apps/cli/src` after this ticket, when it is searched, then it holds no `mcp::Startup::begin`, and the shell's poll reaches the started tool servers only through the Session step. Verify: the search, with its output in the pull request, and a review of the poll's diff.
 - [ ] AC2 Given a Session with one approved project tool server, when its background startup completes and the Session step is called, then the step sets the started server on the Actions, and the Actions offer its tools. Verify: a new unit test of the Session step.
-- [ ] AC3 Given a Session reopened with records of a tool server's calls, when the startup completes, then the Session step restores those tools, as `restore_tools` does today. Verify: a new unit test of the Session step.
+- [ ] AC3 Given records of a tool server's calls passed to the Session step, when the startup completes, then the step restores those tools, as `restore_tools` does today. Given no records, it calls no restore. Verify: a new unit test of the Session step.
 - [ ] AC4 Given a tool server that fails to start, when the startup completes, then the Session step returns the failure notice to the client. Verify: a new unit test of the Session step.
 
 ## Test seam
@@ -50,6 +51,9 @@ The Session step as a unit. Guards, which hold before and after this ticket: the
 
 - A prompt submitted before the startup completes is sent at once, as today.
 - Declining the project-server question leaves those servers out, as today; the question stays before the assembly (D34).
+- A launch that declines the Transfer dialog starts no tool server, as today. The dialog is settled before the assembly (D44, and the stop rule of 49), so the assembly's background start comes after it.
+- Resume from the picker, `/clear` and rewind while the startup is pending still replace the pending records (`reset_session`, the rewind branch and `resume_selected` write them today).
+- The guard that stops the servers drops after the Actions, as `_shutdown` does today, so that the servers see an orderly end of input.
 
 ## Scope
 
@@ -59,7 +63,7 @@ Out of scope: plugin tool servers in the shell (43); what the Model is told abou
 
 ## Hints (may be stale)
 
-- The shell begins the startup in its Session building, after the screen opens, and polls the result in `Conversation::poll`, then calls `set_mcp` and `restore_tools` on the UI thread.
+- The shell begins the startup in its Session building, after the screen opens, and polls the result in `Conversation::poll`, then calls `set_mcp` and `restore_tools` on the UI thread. The records the shell holds beside the startup are written in `Conversation::reset_session`, in the rewind branch of `Conversation` and in `resume_selected`.
 - The shell's tool-server tests are in `apps/cli/src/adapters/input/tui/tests/mcp_recordings.rs` and `apps/cli/src/adapters/input/tui/tests/project_mcp.rs`.
 
 ## Open questions

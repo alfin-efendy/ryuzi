@@ -4,7 +4,7 @@ type: epic
 title: "Engine Session and Turn: one engine opens a Session and drives a Turn for print mode and the shell"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:9719f8aa0c0f68ee86b566d5af1411e694c2f02c340618bd5318a1e56a7da0ab"
+approved_digest: "sha256:98c3dd0a4b93732eee48b2035b560bee1afd2495447f27ae607c9b826602448e"
 spec: docs/specs/2026-12-18-engine-session-and-turn/spec.md
 spec_digest: "sha256:d0a590b40f30ead2ac30f9b6e87596e0a351876548bc456120e309829798876c"
 method: flow

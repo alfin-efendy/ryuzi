@@ -23,25 +23,27 @@ A child folder's instruction files and matching scoped rules follow the result o
 
 ## Why
 
-The `Edit` and `Write` triggers, the absence after `Grep` and `Glob`, the single copy after a repeated read and the title request are compared by no test. Spec: f07-context-and-memory R5.
+The `Edit` and `Write` triggers, the absence after `Grep` and `Glob`, the single copy after a repeated read and the session-naming request are compared by no test. Spec: f07-context-and-memory R5; ADR 0026.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+- The code and tests of the executable as they stand (existing): the `Read`, `Edit`, `Write`, `Grep` and `Glob` tools and the child folder's reminder after `Read`.
+Produces (exact):
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `tests/fixtures/context/child-instructions-after-tools-print.json`, when each recorded tool call runs in print mode, then request 1 holds no child marker and the request after `Read`, `Edit` or `Write` holds each marker as recorded. Verify: a test at the executable seam compares the fixture.
-- [ ] AC2 Given the same fixture, when `Grep` or `Glob` runs in a child folder, or the same file is read twice, then no marker is attached after `Grep` and `Glob`, and one copy follows the repeated read. Verify: a test at the executable seam compares the fixture.
-- [ ] AC3 Given `tests/fixtures/context/instruction-title-order-120x40.json`, when the recorded launches submit the prompt, then the session-naming request carries no instruction text and the order of the requests equals the recording. Verify: a test at the shell seam compares the fixture.
+The fixtures' file names map to Ryuzi's by ADR 0026: `CLAUDE.md` to `AGENTS.md`, `.claude/CLAUDE.md` to `.ryuzi/AGENTS.md`, `CLAUDE.local.md` to `AGENTS.local.md` and `.claude/rules/` to `.ryuzi/rules/`. The five child markers of `tests/fixtures/context/child-instructions-after-tools-print.json` are the child folder's `AGENTS.md`, `.ryuzi/AGENTS.md`, `AGENTS.local.md`, the plain rule and the scoped rule (`paths: ["**/*.txt"]`).
+
+- [ ] AC1 Given the cases `child-edit`, `child-edit-direct` and `child-write` of `tests/fixtures/context/child-instructions-after-tools-print.json`, run in print mode with `--permission-mode acceptEdits`, when the call is a `Read` then an `Edit`, an `Edit` with no `Read` before it, or a `Write` of a new file in `child`, then request 1 holds none of the five child markers, and the request after that call holds the five markers as reminder blocks after the tool result, in the recorded order and with the recorded block kinds. Verify: a test at the executable seam compares the cases of the fixture.
+- [ ] AC2 Given the cases `child-edit`, `child-read-repeat`, `child-grep` and `child-glob` of the same fixture, when an `Edit` or a second `Read` of the same file follows the first `Read`, then neither adds a second copy of the five markers, and when `Grep` or `Glob` finds `child/a.txt`, then the next request holds no child marker. Verify: a test at the executable seam compares the cases of the fixture.
+- [ ] AC3 Given the cases of `tests/fixtures/context/instruction-title-order-120x40.json` for the layout `claude-md` (the layout `agents-md` has no counterpart, because the comparator ignores a lone `AGENTS.md` and Ryuzi reads it as the primary file), when the prompt `TITLE_ORDER_PROMPT` is submitted and the scripted `Read` of `child/notes.txt` runs, then three requests are sent, the session-naming request holds the prompt and none of the instruction markers, request 2 holds the markers in the recorded source order, and request 3 holds the child and scoped reminders after the `Read` result as recorded. Verify: a test at the shell seam compares the fixture.
 - [ ] AC4 The ledger row of R5 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
-The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the request that the mock Provider records, compared with the fixture after the file name substitutions of ADR 0026 and with the prose of each block left out (ADR 0025). The existing tests of the area stay as guards. The title order is observed at AS2.
+The executable at AS1 of the root spec: argv, pipes and a fresh profile, observed through the request that the mock Provider records, compared with the fixture after the file name substitutions of ADR 0026 and with the prose of each block left out (ADR 0025). The existing tests of the area stay as guards. AC3 is observed at AS2 on conhost at 120x40, through the requests the mock Provider records and the `Loaded` rows. The arrival order of the session-naming request and request 2 is not compared: the fixture's eight runs show the naming request first by 1 to 2 ms, and its coverage note says they establish no fixed order or timing bound.
 
 ## Scope
 

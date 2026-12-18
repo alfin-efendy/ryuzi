@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The variable sets how a reply's tool-use input streams, as the reference does. Demo path: run a print Turn with a tool-use reply, with and without the variable, and read the requests the mock Provider received.
+`RYUZI_ENABLE_FINE_GRAINED_TOOL_STREAMING` (the reference's `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING`, renamed by ADR 0004) sets how a reply's tool-use input streams on the Anthropic adapter, as the reference does. Demo path: run a print Turn with a tool-use reply, with and without the variable, and read the requests the mock Provider received.
 
 ## Why
 
@@ -34,8 +34,8 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for a tool-use reply with `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING` set to each value, with the request that each sends and the records that each writes is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given each recorded value of the variable, when a print Turn replies with a tool-use block, then the request and the stream-json records equal the recording. Verify: a test at the executable seam compares the fixtures.
+- [ ] AC1 The reference's behaviour for a tool-use reply with `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING` set to `1`, to `0`, to an invalid value and unset, with the request that each sends and the records that each writes, is recorded as a fixture beside the existing ones. In the reference, false turns the feature off and true turns it on for any route, and unset follows a hosted flag and the route (`chunk-apeq4vjx.js`, function `AHo`); the harness reaches no hosted flag, so the unset case is what the recording shows. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used. The recording is made only through the harness whose rules are in `D:\ryuzi-probes\orchestrator\stock\TASK-HEADER.md` (print mode or a terminal, on loopback, no sign-in, nothing read from the user's home).
+- [ ] AC2 Given each recorded value, when a print Turn replies with a tool-use block, then the request the Anthropic adapter sends and the stream-json records equal the recording in the fields the fixture records, leaving out the system prompt and the tool descriptions, which are Ryuzi's own wording (ADR 0025). The test sets the variable as `RYUZI_ENABLE_FINE_GRAINED_TOOL_STREAMING`, and Ryuzi never reads `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING` (ADR 0004). Verify: a test at the executable seam compares the fixtures.
 - [ ] AC3 The ledger row of R6 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -45,12 +45,12 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 ## Scope
 
 Owns: turn/tool-input-streaming.
-Touches shared: the request builder (one beta field).
-Out of scope: running the tool and its permission prompt (F08).
+Touches shared: the request builder (the field or header that the recording shows).
+Out of scope: running the tool and its permission prompt (F08), and a Provider other than Anthropic.
 
 ## Hints (may be stale)
 
-The reference lists the variable in chunk-gw03y702.js.
+The reference lists the variable in `chunk-gw03y702.js`.
 
 ## Open questions
 
