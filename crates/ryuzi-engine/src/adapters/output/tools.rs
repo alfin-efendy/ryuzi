@@ -1647,6 +1647,29 @@ mod tests {
         assert!(!run.timed_out);
     }
 
+    /// The call sees the normal exit before it reads the command's last output: the
+    /// bounded drain after the exit still returns every byte still in the pipe.
+    #[test]
+    fn bash_exit_keeps_output_still_in_the_pipe() {
+        let scratch = Scratch::new("bash-exit-pipe-tail");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        local.after_output = Some((
+            1,
+            Box::new(|child| {
+                let _ = child.wait();
+            }),
+        ));
+        let shell = ShellCommand {
+            command: "printf p; sleep 1; head -c 4000 /dev/zero | tr '\\0' e",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(30),
+            interactive: None,
+        };
+        let run = local.bash(&shell, &Cancel::default()).unwrap();
+        assert_eq!(run.code, Some(0));
+        assert_eq!(run.output, format!("p{}", "e".repeat(4000)));
+    }
+
     #[cfg(windows)]
     #[test]
     fn task_stop_marker() {
