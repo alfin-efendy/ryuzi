@@ -9,6 +9,8 @@
 #[path = "print/agents.rs"]
 mod agents;
 mod common;
+#[path = "print/debug.rs"]
+mod debug;
 #[path = "print/hooks.rs"]
 mod hooks;
 #[path = "print/mcp_scopes.rs"]
