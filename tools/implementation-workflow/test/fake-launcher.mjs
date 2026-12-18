@@ -4,7 +4,33 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { setTimeout as wait } from 'node:timers/promises'
 
 const [playFile, backend, ...args] = process.argv.slice(2)
-const option = name => args.includes('-' + name) ? args[args.indexOf('-' + name) + 1] : ''
+// The param blocks of run-worker2.ps1 (codex), run-ryuzi-worker2.ps1 and run-claude-worker.ps1:
+// a name the real launcher lacks stops PowerShell before the worker starts.
+const LAUNCHERS = {
+  codex: { values: ['Name', 'Cli', 'Model', 'Effort', 'Target', 'TestRoot', 'Minutes', 'AgyMode', 'Root', 'Dir', 'Out', 'WriteDirs'], switches: ['Write', 'GitWrite'], required: ['Cli'] },
+  ryuzi: {
+    values: ['Name', 'Root', 'Model', 'Effort', 'Target', 'TestRoot', 'Minutes', 'Exe', 'Profile', 'ReadDir', 'McpConfig', 'AllowTools', 'Account',
+      'StallMinutes', 'Dir', 'Out', 'ReadDirs', 'WriteDirs', 'MergeRefs', 'TestCommand', 'ReadFiles'],
+    switches: ['Write', 'GitWrite', 'Yolo'], required: [],
+  },
+  claude: { values: ['Dir', 'Name', 'Out', 'Model', 'Effort', 'Minutes', 'Target', 'TestRoot'], switches: [], required: ['Dir', 'Name', 'Out'] },
+}
+const given = new Map()
+for (let i = 0; i < args.length; i++) {
+  const name = args[i].replace(/^-/, '')
+  const known = LAUNCHERS[backend]
+  const refuse = why => { console.error(`fake ${backend} launcher: ${why}`); process.exit(1) }
+  if (!args[i].startsWith('-') || given.has(name)) refuse(`unexpected or repeated argument ${args[i]}`)
+  if (known.switches.includes(name)) { given.set(name, true); continue }
+  if (!known.values.includes(name)) refuse(`no parameter named ${args[i]}`)
+  const value = args[++i]
+  if (value === undefined || value === '') refuse(`no value for ${args[i - 1]}`)
+  if (['Minutes', 'StallMinutes'].includes(name) && !/^\d+$/.test(value)) refuse(`${args[i - 1]} takes a whole number`)
+  given.set(name, value)
+}
+for (const name of LAUNCHERS[backend].required) if (!given.has(name)) { console.error(`fake ${backend} launcher: -${name} is required`); process.exit(1) }
+if (backend === 'codex' && given.get('Cli') !== 'codex') { console.error('fake codex launcher: -Cli codex'); process.exit(1) }
+const option = name => given.get(name) || ''
 const read = path => readFileSync(path, 'utf8')
 const wt = option('Dir')
 const output = option('Out') + '/' + option('Name')
