@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F08 Actions and tools into tickets"
 status: approved
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:476aca14b000e1e648df14f8b779a5c5c51806a1b814a708d9380192d6da15f5"
+approved_digest: "sha256:12ace9fccbadd26511c6df11da914f097806d40f045996806e709c9c526f3cd1"
 spec: docs/specs/2026-12-18-f08-actions-and-tools/spec.md
-spec_digest: "sha256:72b4353aa05879e8e1917fb69d1a9aff28fb913087d6e745488657387cfac741"
+spec_digest: "sha256:42e1f433cedf4c4d615b1ea28016b82be91b9d906bc55546cba92d7665610ae7"
 method: flow
 tracker: local
 tracker_container: ""
