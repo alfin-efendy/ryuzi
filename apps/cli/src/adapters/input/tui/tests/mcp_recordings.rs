@@ -107,6 +107,56 @@ fn check_rows(shell: &Shell, step: &Value) {
     }
 }
 
+/// Hold the first poll until the picker, rewind and clear have each changed the journal.
+#[test]
+fn pending_mcp_startup_follows_the_picked_rewound_and_cleared_session() {
+    let scratch = Scratch::new("pending-mcp");
+    let path = scratch.0.join("picked.jsonl");
+    let mut boot = Boot::default();
+    {
+        let (mut shell, _) = journal_shell(
+            &mut boot,
+            vec![text("First."), text("Second.")],
+            allow_bash(),
+            None,
+            &path,
+        );
+        shell.prompt("One");
+        shell.prompt("Two");
+    }
+    let (writer, kept) = Writer::open(path, Path::new(r"D:\p\ws"), Entrypoint::Shell).unwrap();
+    let reopened = journal::reopen(kept);
+    let picked = Opened {
+        id: "picked".into(),
+        recorder: Recorder::reopened(Box::new(writer), &reopened),
+        reopened,
+    };
+    let (startup, _shutdown) = mcp::Startup::begin(vec![("probe".into(), probe())], &scratch.0);
+    let (mut shell, _) = tool_shell(&mut boot, vec![], allow_bash(), None);
+    shell.workspace = scratch.0.clone();
+    shell.session_data = Some(scratch.0.clone());
+    shell.conversation.mcp_startup = Some((startup, vec![Record::Title("old".into())]));
+    let pending = |shell: &Shell| shell.conversation.mcp_startup.as_ref().unwrap().1.clone();
+    let expected = picked.reopened.records.clone();
+    assert!(shell
+        .resume_selected(Resume::Picker("/resume".into()), Some(picked), |_, _| {
+            Ok(super::super::Answer::Proceed)
+        })
+        .unwrap());
+    assert_eq!(pending(&shell), expected);
+
+    shell.conversation.show_rewind();
+    for key in [Key::Up, Key::Enter, Key::Char('1')] {
+        shell.key(key);
+    }
+    let kept = journal::reopen(pending(&shell));
+    assert!(kept.history.contains(&user("One")));
+    assert!(!kept.history.contains(&user("Two")));
+    assert!(shell.clear("/clear".into()));
+    assert!(pending(&shell).is_empty());
+    shell.wait(|s| s.conversation.mcp_startup.is_none());
+}
+
 #[test]
 fn mcp_panel_reconnect_and_disable_120x40() {
     let fixture: Value = serde_json::from_str(include_str!(
