@@ -1,3 +1,6 @@
+//! The Anthropic adapter and its exchange: the Provider as the environment configures it, each
+//! request of a Turn with its retries and its one follow-up, and the user's custom headers.
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Read;

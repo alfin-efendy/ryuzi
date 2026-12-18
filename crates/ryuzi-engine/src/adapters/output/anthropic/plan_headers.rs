@@ -1,3 +1,6 @@
+//! What an Anthropic reply's headers say: a subscription's limit levels, and the answer of an
+//! error response with its retry and rate-limit headers.
+
 use serde_json::{json, Value};
 
 use crate::domain::turn::{Answer, Limit, TurnError};
