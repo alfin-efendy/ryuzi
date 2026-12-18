@@ -26,7 +26,7 @@ Real concurrency would need a second Turn loop on another thread, with the Actio
 
 ## Consequences
 
-What follows from this order is recorded as different: no notification can reach the launching Turn; a held result includes the queued sub-agents' run in its `duration_ms`, where the comparator's is the Turn's own time; and the Stop hooks of the launching Turn run after the queued sub-agents have run (the order in `apps/cli/src/adapters/input/print.rs` and `crates/ryuzi-engine/src/application/tools.rs`, not measured against the comparator). The order is the launching reply recorded, then the queued sub-agents run, then the launching Turn's Stop hooks and any further request a block asks for, then the notification Turns. With stream-json input, a launched sub-agent's notification Turn runs right after its launching Turn and before the Turn of queued user records (not measured against the comparator).
+What follows from this order is recorded as different: no notification can reach the launching Turn; a held result includes the queued sub-agents' run in its `duration_ms`, where the comparator's is the Turn's own time; and the Stop hooks of the launching Turn run after the queued sub-agents have run (the order in `apps/cli/src/adapters/input/print.rs` and `crates/ryuzi-engine/src/application/tools/turn_loop.rs`, not measured against the comparator). The order is the launching reply recorded, then the queued sub-agents run, then the launching Turn's Stop hooks and any further request a block asks for, then the notification Turns. With stream-json input, a launched sub-agent's notification Turn runs right after its launching Turn and before the Turn of queued user records (not measured against the comparator).
 
 ## Evidence
 
