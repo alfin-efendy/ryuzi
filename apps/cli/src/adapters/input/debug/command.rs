@@ -1,7 +1,9 @@
 //! The prompt `/debug` starts (fixtures/terminal/debug-command-120x40.json). The comparator's text
 //! is its bundled skill's prose, so the words here are Ryuzi's own and carry the facts the
 //! recording lists (ADR 0025): whether logging was just turned on, the log's path, its size and
-//! last lines or that it has no file yet, the issue, and the settings files.
+//! last lines or that it has no file yet, the issue, and the settings files. It leaves out the
+//! comparator's advice to restart with `--debug`, since Ryuzi's shell has no such launch option
+//! (the fixture's notes), as it leaves out the daemon and the documentation subagent.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -71,8 +73,7 @@ pub fn text(prompt: &Prompt<'_>) -> String {
             "\n## Debug logging turned on now\n\nDebug logging was off in this session until \
              this /debug, so nothing that happened before it is in the log.\n\nTell the user \
              that debug logging now writes to `{log}`, ask them to make the problem happen \
-             again, then read the log once more. To capture startup too, suggest restarting \
-             with `ryuzi --debug`.\n"
+             again, then read the log once more.\n"
         ));
     }
     text.push_str(&format!(
@@ -134,10 +135,12 @@ fn tail(path: &Path) -> io::Result<(u64, String)> {
 }
 
 /// A size as the comparator writes it: bytes under 1 KiB, else kilobytes, megabytes or
-/// gigabytes with one decimal and a trailing '.0' dropped.
+/// gigabytes with one decimal and a trailing '.0' dropped. A value halfway between two tenths
+/// rounds up, as the comparator's `toFixed(1)` does, where `{:.1}` would round it to even; the
+/// value is a whole number over a power of two, so times ten it is exact.
 fn size_text(bytes: u64) -> String {
     let one_decimal = |value: f64| {
-        let text = format!("{value:.1}");
+        let text = format!("{:.1}", (value * 10.0).round() / 10.0);
         text.trim_end_matches(".0").to_owned()
     };
     let kb = bytes as f64 / 1024.0;
@@ -189,6 +192,15 @@ mod tests {
         assert_eq!(size_text(1024 * 1024 - 52), "1023.9KB");
         assert_eq!(size_text(1024 * 1024 - 1), "1MB");
         assert_eq!(size_text(1024 * 1024), "1MB");
+    }
+
+    /// A size exactly halfway between two tenths rounds up, as the comparator's `toFixed(1)`
+    /// does: 1280 bytes is 1.25 KiB and 1310720 bytes is 1.25 MiB.
+    #[test]
+    fn a_size_halfway_between_two_tenths_rounds_up() {
+        assert_eq!(size_text(1280), "1.3KB");
+        assert_eq!(size_text(6400), "6.3KB");
+        assert_eq!(size_text(1_310_720), "1.3MB");
     }
 
     #[test]
@@ -281,6 +293,22 @@ mod tests {
             r"D:\w\.ryuzi\settings.local.json",
         ] {
             assert!(text.contains(file), "{text}");
+        }
+    }
+
+    /// Each `ryuzi …` command line the prompt has the Model suggest is one Ryuzi runs: the shell
+    /// has no launch option that turns debug logging on.
+    #[test]
+    fn the_prompt_suggests_no_command_line_ryuzi_refuses() {
+        use crate::adapters::input::cli::{self, Invocation};
+        use std::ffi::OsString;
+        let text = prompt(true, "");
+        for line in text.split('`').filter(|part| part.starts_with("ryuzi ")) {
+            let args: Vec<OsString> = line.split_whitespace().skip(1).map(Into::into).collect();
+            assert!(
+                !matches!(cli::parse(&args), Ok(Invocation::Unsupported)),
+                "`{line}` is refused, in {text}"
+            );
         }
     }
 }

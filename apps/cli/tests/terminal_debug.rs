@@ -214,7 +214,8 @@ fn debug_turns_on_logging_and_starts_the_prompt_as_recorded() {
         );
         assert!(prompt.contains(tool.as_str()), "missing {tool} in {prompt}");
     }
-    assert!(prompt.contains("ryuzi --debug"), "{prompt}");
+    // The shell has no `--debug` launch option, so the prompt suggests no restart with it.
+    assert!(!prompt.contains("--debug"), "{prompt}");
     assert!(
         prompt.contains("[ERROR]") && prompt.contains("[WARN]"),
         "{prompt}"
