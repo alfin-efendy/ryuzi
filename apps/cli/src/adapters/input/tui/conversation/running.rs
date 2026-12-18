@@ -1,0 +1,1394 @@
+use super::*;
+
+#[derive(Clone, Copy)]
+pub(super) enum Stop {
+    Withdraw,
+    Replace { interrupted: bool },
+}
+
+/// A Turn whose thread is sending its request and reading the reply.
+pub(super) struct Running {
+    pub(super) stopping: Option<Stop>,
+    pub(super) worker: Option<thread::JoinHandle<()>>,
+    /// Replacement waits for the original prompt, even if its worker hasn't started yet.
+    pub(super) first: Option<Receiver<Result<(), PromptFailure>>>,
+    /// A prompt taken from the queue is already shown as submitted.
+    pub(super) delivered: bool,
+    /// Only prompts preceding the first immediate command may join this Turn.
+    pub(super) before_command: Option<usize>,
+    pub(super) log: Arc<Mutex<TurnLog>>,
+    pub(super) events: Receiver<Event>,
+    /// Ends the Turn's thread: its wait before a retry, or the connection it reads.
+    pub(super) interrupt: Interrupt,
+    /// The submitted prompt, which a withdrawn Turn gives back to the composer; none for a Turn a
+    /// background command's end started, which is not withdrawn.
+    pub(super) prompt: Option<Draft>,
+    pub(super) invocation: Option<Invocation>,
+    /// The wait before the request is sent again, while it lasts (ADR 0040).
+    pub(super) wait: Option<Wait>,
+    /// Ends a running tool call (Esc).
+    pub(super) cancel: Cancel,
+    /// The tool call being shown.
+    pub(super) call: Option<Call>,
+    /// Release the worker only after the entire console read has been handled.
+    pub(super) handoff: Option<Handoff>,
+    /// Complete tool-use blocks waiting for their question, execution or refusal.
+    pub(super) pending: Vec<Call>,
+    pub(super) started: Instant,
+    #[cfg(test)]
+    pub(super) fixed_now: Option<Instant>,
+    /// Characters of reply text received.
+    pub(super) received: usize,
+    /// The text of the block being received, and of the reply's visible blocks.
+    pub(super) block: String,
+    pub(super) reply: String,
+    /// The prompt of a call that asked while a panel the user opened during the Turn
+    /// was open; it opens once that panel closes.
+    pub(super) waiting: Option<Panel>,
+    /// The reply's thinking, until the text block after it stops.
+    pub(super) thinking: Option<Thinking>,
+    /// When the block after a thinking block started, and how long the thinking took to then.
+    pub(super) thought: Option<(Instant, Duration)>,
+    /// The words the user added to a Yes, drawn as a prompt row once the call's row collapses.
+    pub(super) said: Option<String>,
+}
+
+/// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's
+/// number and the most retries, when the request goes out, the label for what failed, and the
+/// local time a rate limit resets, when the label names one.
+pub(super) struct Wait {
+    attempt: u32,
+    max: u32,
+    due: Instant,
+    label: String,
+    reset: Option<String>,
+}
+
+impl Wait {
+    /// The wait `retrying` announced at `now`. The label is 'API error' for the first two retries
+    /// and the Provider's error from the third, except that a rate limit the Provider names, or a
+    /// refused connection, is named from the first (fixtures/terminal/error-401-120x40.json,
+    /// rate-limit-unified-429-120x40.json and connection-error-120x40.json).
+    pub(super) fn new(retrying: &Retrying, now: Instant) -> Wait {
+        let (label, reset) = match &retrying.error {
+            TurnError::Answered(answer) if answer.limit.is_some() => {
+                let limit = answer.limit.as_ref().expect("a limit");
+                (
+                    format!("{} reached", limit_name(&limit.claim)),
+                    limit.reset.map(reset_time),
+                )
+            }
+            error @ TurnError::Unreachable(Connection::Refused) => (error_label(error), None),
+            _ if retrying.attempt < 3 => ("API error".to_owned(), None),
+            error => (error_label(error), None),
+        };
+        Wait {
+            attempt: retrying.attempt,
+            max: retrying.max_retries,
+            due: now + retrying.delay,
+            label,
+            reset,
+        }
+    }
+
+    /// The retry row at `now`: the label, the time left rounded up to whole seconds, as minutes
+    /// and seconds from a minute on, with the reset time after it, or 'retrying…' once it is up,
+    /// and the attempt (fixtures/terminal/retry-before-stream-120x40.json,
+    /// retry-after-http-date-and-sixty-120x40.json).
+    pub(super) fn row(&self, now: Instant) -> String {
+        let left = self.due.saturating_duration_since(now);
+        let countdown = match left.as_millis().div_ceil(1000) {
+            0 => "retrying…".to_owned(),
+            seconds => {
+                let time = match seconds {
+                    0..60 => format!("{seconds}s"),
+                    _ => format!("{}m {}s", seconds / 60, seconds % 60),
+                };
+                let reset = self
+                    .reset
+                    .as_ref()
+                    .map(|reset| format!(" ({reset})"))
+                    .unwrap_or_default();
+                format!("retrying in {time}{reset}")
+            }
+        };
+        format!(
+            "✻ {} · {countdown} · attempt {}/{}",
+            self.label, self.attempt, self.max
+        )
+    }
+}
+
+/// The retry row's name for what failed: an error status and the Provider's message, or the
+/// comparator's short name for a connection that failed.
+fn error_label(error: &TurnError) -> String {
+    match error {
+        TurnError::Answered(answer) => format!("{} {}", answer.status, answer.message),
+        TurnError::Unreachable(Connection::Dropped)
+        | TurnError::Cut
+        | TurnError::StreamStopped { partial: None, .. } => {
+            "Connection dropped (ECONNRESET)".to_owned()
+        }
+        error => {
+            let reason = failure::reason(error);
+            reason
+                .strip_prefix("API Error: ")
+                .unwrap_or(&reason)
+                .to_owned()
+        }
+    }
+}
+
+/// Suggest resending after server errors and retryable rate limits. Suppress that
+/// suggestion when OpenCode gives a wait time or the Provider vetoes a 429 retry
+/// (fixtures/terminal/x-should-retry-120x40.json and rate-limit-unified-429-120x40.json).
+pub(super) fn resend_may_cure(answer: &turn::Answer) -> bool {
+    match answer.status {
+        429 => {
+            answer.should_retry.as_deref() != Some("false")
+                && failure::opencode_wait(answer).is_none()
+        }
+        status => status >= 500,
+    }
+}
+
+/// A rate limit as the retry row names it, from the Provider's claim, its first letter capitalized
+/// (fixtures/terminal/rate-limit-unified-429-120x40.json: five_hour; the others by static reading
+/// of the comparator's names).
+fn limit_name(claim: &str) -> String {
+    let name = match claim {
+        "five_hour" => "5-hour limit",
+        "seven_day" => "weekly limit",
+        "seven_day_opus" => "Opus limit",
+        "seven_day_sonnet" => "Sonnet limit",
+        "overage" => "usage credit limit",
+        _ => "usage limit",
+    };
+    let mut chars = name.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+/// The local time `reset` (seconds since the Unix epoch) falls at, as the hour and am or pm, with
+/// the minutes only when they are not zero: '7am', '3:45pm'.
+fn reset_time(reset: u64) -> String {
+    let (hour, minute) = process::local_time();
+    let utc = process::now_ms() / 60_000 % 1440;
+    let offset = (i64::from(hour) * 60 + i64::from(minute) - utc as i64).rem_euclid(1440);
+    let local = ((reset / 60) as i64 + offset).rem_euclid(1440);
+    let (hour, minute) = (local / 60, local % 60);
+    let half = if hour < 12 { "am" } else { "pm" };
+    let hour = match hour % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    match minute {
+        0 => format!("{hour}{half}"),
+        _ => format!("{hour}:{minute:02}{half}"),
+    }
+}
+
+/// A thinking block of the running Turn: its text, when it started, and the Turn's elapsed time
+/// when it stopped.
+pub(super) struct Thinking {
+    pub(super) text: String,
+    pub(super) started: Instant,
+    pub(super) stopped: Option<Duration>,
+}
+
+/// The worker holds this lock from the fence check through the append and
+/// the update of the Turn's durable prefix. Never hold it over Provider I/O.
+#[derive(Default)]
+pub(super) struct TurnLog {
+    pub(super) closed: bool,
+    /// A replacement won't receive End with the worker's accumulated usage.
+    pub(super) completed: Vec<ReplyUsage>,
+    pub(super) deferred_call: Option<String>,
+    /// A prompt can replace the Turn before the worker records the grant.
+    pub(super) directories: Vec<std::path::PathBuf>,
+    pub(super) records: Vec<Record>,
+    remaining: usize,
+    pub(super) reminders: Vec<Content>,
+}
+
+impl TurnLog {
+    pub(super) fn append(
+        &mut self,
+        journal: Option<&SharedRecorder>,
+        message: &Message,
+        detail: Option<tools::RecordDetail<'_>>,
+    ) -> Result<(), String> {
+        if self.closed {
+            return Err("Turn replaced".into());
+        }
+        // A Read can discover instructions before the next call runs.
+        // Keep them behind the fence until the last real or synthetic result.
+        let mut message = message.clone();
+        match &mut message {
+            Message::AssistantBlocks(blocks) => {
+                self.remaining = blocks
+                    .iter()
+                    .filter(|b| matches!(b, Content::ToolUse(_)))
+                    .count();
+            }
+            Message::UserBlocks(blocks) if self.remaining > 0 => {
+                let count = blocks
+                    .iter()
+                    .filter(|b| matches!(b, Content::ToolResult(_)))
+                    .count();
+                if count == 0 {
+                    self.reminders.append(blocks);
+                    return Ok(());
+                }
+                self.remaining = self.remaining.saturating_sub(count);
+                if self.remaining == 0 {
+                    blocks.append(&mut self.reminders);
+                }
+            }
+            _ => {}
+        }
+        let mut recorder = journal.map(|j| j.lock().unwrap_or_else(|p| p.into_inner()));
+        let record = match detail {
+            Some(tools::RecordDetail::Tool(detail)) => {
+                if let Some(journal) = &mut recorder {
+                    journal.tool(&message, detail)?;
+                }
+                Record::Message(message)
+            }
+            Some(tools::RecordDetail::Review(review)) => {
+                if let Some(journal) = &mut recorder {
+                    journal.reviewed(&message, review.clone())?;
+                }
+                Record::PlanResult { message, review }
+            }
+            Some(tools::RecordDetail::Exit(path, _)) => {
+                // The shell recorded the transition when the user made it.
+                // A reminder can arrive after a newer key or prompt.
+                let record = Record::PlanExit { message, path };
+                if let Some(journal) = &mut recorder {
+                    journal.append(record.clone())?;
+                }
+                record
+            }
+            Some(tools::RecordDetail::PlanWrite(change, owner)) => {
+                let record = Record::PlanWrite(message, owner);
+                if let Some(journal) = &mut recorder {
+                    journal.track(change)?;
+                    journal.append(record.clone())?;
+                }
+                record
+            }
+            _ => {
+                if let Some(journal) = &mut recorder {
+                    if let Some(tools::RecordDetail::Report(Report::Ran {
+                        change: Some(change),
+                        ..
+                    })) = detail
+                    {
+                        journal.track(change)?;
+                    }
+                    journal.message(&message)?;
+                }
+                Record::Message(message)
+            }
+        };
+        self.records.push(record);
+        Ok(())
+    }
+}
+
+// The Turn holds the Actions lock while waiting for permission and for a server reply.
+// Keep the display data by full name, which cannot be split unambiguously on "__".
+pub(super) type McpTools = std::collections::BTreeMap<String, Arc<McpTool>>;
+
+pub(super) struct McpTool {
+    pub(super) server: String,
+    pub(super) name: String,
+    pub(super) title: Option<String>,
+    pub(super) description: String,
+    pub(super) workspace: String,
+}
+
+impl McpTool {
+    pub(super) fn inventory(servers: &[tools::mcp::Server], places: &Places) -> McpTools {
+        let mut inventory = McpTools::new();
+        let workspace = places
+            .root()
+            .map(|root| view::shown_workspace(root, places.home.as_deref()))
+            .unwrap_or_default();
+        let workspace = web_permission_text(&workspace, false);
+        for server in servers {
+            let name = web_permission_text(&server.name, false);
+            for tool in &server.tools {
+                // The recorded echo definition has no title and appears as "Echo Tool".
+                let mut label = tool.name.clone();
+                if let (None, Some(first)) = (&tool.title, label.chars().next()) {
+                    label.replace_range(..first.len_utf8(), &first.to_uppercase().to_string());
+                }
+                let description = tool.description.as_deref().unwrap_or_default();
+                let display = Self {
+                    server: name.to_string(),
+                    name: web_permission_text(&label, false).into_owned(),
+                    title: tool
+                        .title
+                        .as_deref()
+                        .map(|s| web_permission_text(s, false).into_owned()),
+                    description: web_permission_text(description, false).into_owned(),
+                    workspace: workspace.to_string(),
+                };
+                inventory.insert(server.full_name(tool), Arc::new(display));
+            }
+        }
+        inventory
+    }
+
+    // Split the available cells evenly, giving unused space back to the longer name.
+    pub(super) fn pair(&self, tool: &str, room: usize) -> String {
+        let cells = room.saturating_sub(3); // " — "
+        let server =
+            wrap::cells(&self.server).min((cells / 2).max(cells.saturating_sub(wrap::cells(tool))));
+        let middle = |text: &str, n: usize| view::cut_path(text, n, n.saturating_sub(1) / 2);
+        format!(
+            "{} — {}",
+            middle(&self.server, server),
+            middle(tool, cells - server)
+        )
+    }
+
+    pub(super) fn heading(&self, room: usize) -> String {
+        let mut heading = self.pair(&self.name, room);
+        if self.title.is_none() && wrap::cells(&heading) + 5 <= room {
+            heading.push_str(" Tool");
+        }
+        heading
+    }
+
+    pub(super) fn remember(&self, first: &str, label: &str, room: usize) -> Vec<String> {
+        // Keep the names together on a continuation row on narrow screens.
+        let mut rows = Vec::new();
+        let prefix = format!("{first}{label}");
+        let inline = room.saturating_sub(wrap::cells(label) + 1);
+        let (prefix, available) = if inline < 8 + 3 + 8 {
+            rows.push(prefix);
+            (" ".repeat(CHOICE_INDENT), room)
+        } else {
+            (format!("{prefix} "), inline)
+        };
+        let names = self.pair(&self.name, available);
+        let remaining = available.saturating_sub(wrap::cells(&names));
+        let mut row = format!("{prefix}{names}");
+        if remaining > 0 {
+            row.push_str(&view::cut(
+                &format!(" commands in {}", self.workspace),
+                remaining,
+            ));
+        }
+        rows.push(row);
+        rows
+    }
+}
+
+pub(super) struct CallContext<'a> {
+    pub(super) model: Option<&'a str>,
+    pub(super) places: Option<&'a Places>,
+    pub(super) mode: Mode,
+    pub(super) mcp: &'a McpTools,
+}
+
+impl Running {
+    /// The shell has completed this call but has yet to receive its result.
+    pub(super) fn entered_plan(&self) -> Option<&str> {
+        self.call
+            .as_ref()
+            .filter(|call| call.phase == Phase::PlanEntered)
+            .map(|call| call.id.as_str())
+    }
+
+    /// The same tool rows are due whether poll or replacement takes the event.
+    pub(super) fn tool_event(
+        &mut self,
+        event: Event,
+        now: Instant,
+        context: CallContext<'_>,
+        transcript: &mut Vec<Entry>,
+        usage: &mut SessionUsage,
+    ) {
+        match event {
+            Event::Delta(Delta::ToolStart(tool)) => {
+                self.show(Call::streaming(tool, now, context.mcp), transcript);
+            }
+            Event::Delta(Delta::ToolInput(text)) => {
+                self.received += text.chars().count();
+            }
+            Event::Delta(Delta::ToolUse(call)) => {
+                let mut shown = self
+                    .call
+                    .take_if(|call| call.phase == Phase::Streaming)
+                    .unwrap_or_else(|| Call::streaming(call.name.clone(), now, context.mcp));
+                shown.describe(&call, context.places, context.mode);
+                if call.name == "Agent" {
+                    let prompt = web_permission_text(call.text("prompt").unwrap_or(""), true);
+                    let model = context.model.unwrap_or_default();
+                    shown.agent = Some((
+                        prompt.into_owned(),
+                        format!("{:0>8} {model}", process::clock()),
+                    ));
+                }
+                // A pending Write can be rejected before it gets a prompt of its own.
+                if call.name == "Write" {
+                    if let Some(path) = call.file_path() {
+                        shown.change = tools::Change::recorded(&call, path.into(), None);
+                    }
+                }
+                shown.phase = Phase::Stopped;
+                self.pending.push(shown);
+            }
+            Event::AgentReply(text, calls) => {
+                if let Some(call) = self.call.as_mut().filter(|call| call.tool == "Agent") {
+                    call.result = Some(web_permission_text(&text, false).into_owned());
+                    call.agent_calls = calls;
+                }
+            }
+            Event::Running(id) => {
+                if let Some(call) = self.select(&id, transcript) {
+                    call.begin_execution(now);
+                }
+            }
+            Event::Answered {
+                id,
+                report,
+                content,
+                failed,
+                hook,
+            } => self.answered(&id, &report, (&content, hook), failed, transcript, usage),
+            Event::Notice(text) => transcript.push(Entry::Notice(text)),
+            Event::Loaded(id, files) => {
+                if let Some(call) = self.select(&id, transcript) {
+                    call.loaded.extend(files);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn recorded(&mut self) -> Result<(), PromptFailure> {
+        match self.first.take() {
+            Some(first) => first
+                .recv()
+                .map_err(|_| PromptFailure::Journal("Turn ended before recording".into()))?,
+            None => Ok(()),
+        }
+    }
+
+    pub(super) fn close_log(&self) -> Vec<Message> {
+        let mut log = self.log.lock().unwrap_or_else(|p| p.into_inner());
+        log.closed = true;
+        journal::history(&log.records)
+    }
+
+    /// The block being received ended: it joins the reply and is drawn, unless it holds only
+    /// whitespace.
+    pub(super) fn end_block(&mut self, transcript: &mut Vec<Entry>) {
+        self.collapse(transcript);
+        let block = std::mem::take(&mut self.block);
+        if !is_blank(&block) {
+            self.reply.push_str(&block);
+            transcript.push(Entry::Reply(block));
+        }
+    }
+
+    /// Calls run in sequence, even when their blocks arrived in one reply. A completed
+    /// call collapses before the next one, while amended refusals stay in the group.
+    pub(super) fn show(&mut self, mut next: Call, transcript: &mut Vec<Entry>) {
+        if let Some(previous) = self.call.take_if(|call| call.phase == Phase::Declined) {
+            next.declined = previous.declined;
+        }
+        self.collapse_call(transcript);
+        self.call = Some(next);
+    }
+
+    pub(super) fn select(&mut self, id: &str, transcript: &mut Vec<Entry>) -> Option<&mut Call> {
+        if let Some(at) = self.pending.iter().position(|call| call.id == id) {
+            let next = self.pending.remove(at);
+            self.show(next, transcript);
+        }
+        self.call.as_mut().filter(|call| call.id == id)
+    }
+
+    /// The call ended as `report`, with the result text its [`Event::Answered`] kept: one that ran
+    /// stays until the reply after it ends; one the user refused leaves 'Did not run 1 call', one interrupted while
+    /// running 'No result recorded for 1 call', each with its target and the interruption
+    /// (fixtures/authorization/bash-prompt-deny-120x40.json,
+    /// fixtures/terminal/esc-during-tool-call-120x40.json). A file change leaves its own rows at
+    /// once (fixtures/authorization/edit-write-remaining-120x40.json,
+    /// write-over-and-edit-failures-120x40.json): its call, and what it changed, what the user
+    /// rejected or that it could not change the file. A tool Ryuzi does not have leaves its error
+    /// under the rows before it, with no blank row between. A call a PreToolUse hook blocked,
+    /// which `hook` tells, leaves the rows of a denied call and the hook's reason
+    /// (fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json, rows 8 to 11).
+    pub(super) fn answered(
+        &mut self,
+        id: &str,
+        report: &Report,
+        (content, hook): (&str, bool),
+        failed: bool,
+        transcript: &mut Vec<Entry>,
+        usage: &mut SessionUsage,
+    ) {
+        let Some(call) = self.select(id, transcript) else {
+            return;
+        };
+        call.failed = failed;
+        // A hook's block leaves the same rows under every tool, also one whose other refusals
+        // are drawn by its own rows or by none.
+        if hook && *report == Report::Denied {
+            let mut rows = call.not_run();
+            rows.extend(denied_rows(None, content));
+            transcript.push(Entry::Rows(rows));
+            self.call = None;
+            return;
+        }
+        if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
+            let result = if failed {
+                Some(web_permission_text(content, false).into_owned())
+            } else {
+                call.result.take()
+            };
+            transcript.push(Entry::Agent {
+                managed: false,
+                row: format!("● {}", call.agent_title()),
+                result,
+                prompt,
+                label,
+            });
+            self.call = None;
+            return;
+        }
+        if call.tool == "AskUserQuestion" {
+            super::super::question::error(report, content, transcript);
+            self.call = None;
+            return;
+        }
+        if call.tool == "ExitPlanMode" {
+            super::super::plan::error(report, content, transcript);
+            self.call = None;
+            return;
+        }
+        if call.tool == tools::plan::ENTER.name {
+            match report {
+                Report::Ran { .. } => transcript.push(entry_rows(Entering::Entered)),
+                // The stopped batch determines whether the marker shares the result.
+                Report::Rejected => return,
+                _ => super::super::plan::error(report, content, transcript),
+            }
+            self.call = None;
+            return;
+        }
+        if call.tool == "ToolSearch" {
+            search_error(content, transcript);
+            self.call = None;
+            return;
+        }
+        let header = call.header();
+        match (report, header) {
+            (Report::Ran { change, grant, .. }, Some(header)) => {
+                let mut rows = vec![format!("● {header}")];
+                if let Some(change) = change {
+                    if *grant == permission::Grant::PlanFile {
+                        rows = vec!["● Updated plan".into(), "  ⎿ \u{a0}/plan to preview".into()];
+                    } else {
+                        rows.extend(call.done(change, Some(usage)));
+                    }
+                }
+                transcript.push(Entry::Rows(rows));
+                self.call = None;
+                return;
+            }
+            (Report::Rejected, Some(header))
+                if call.phase == Phase::Asking
+                    || call.phase == Phase::Stopped && call.tool == "Write" =>
+            {
+                if let Some(rejected) = call.rejected() {
+                    let mut rows = vec![format!("● {header}")];
+                    rows.extend(rejected);
+                    transcript.push(Entry::Rows(rows));
+                    self.call = None;
+                    return;
+                }
+            }
+            // An input check's error is not shown, but for an Edit of a file that does not exist
+            // or that the Session never read (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case
+            // refusal-rows; the rows by static reading of the comparator's bundle,
+            // chunk-2b7sfn90.js for Edit, chunk-bf09em2v.js for Write); a change that no longer
+            // applies shows its error (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case
+            // stale-write).
+            (Report::Refused, Some(header)) => {
+                let row = format!("● {header}");
+                let failed = match call.tool.as_str() {
+                    "Write" => "Couldn't write file",
+                    "NotebookEdit" => "Couldn't edit notebook",
+                    _ if content.contains(tools::MISSING_FILE) => "File not found",
+                    _ if content.contains(tools::NOT_READ) => "File must be read first",
+                    _ => "Couldn't edit file",
+                };
+                transcript.push(match content.starts_with("<tool_use_error>") {
+                    true => Entry::Rows(vec![row, format!("  ⎿ \u{a0}{failed}")]),
+                    false => Entry::Answered {
+                        row,
+                        result: vec![format!("Error: {content}")],
+                    },
+                });
+                self.call = None;
+                return;
+            }
+            // A notebook an Edit deny rule denies shows the denial under its call
+            // (fixtures/authorization/notebook-edit-more-120x40.json, case rules-and-positions).
+            (Report::Denied, Some(header))
+                if call.tool == "NotebookEdit" && content.starts_with("Permission to edit ") =>
+            {
+                transcript.push(Entry::Answered {
+                    row: format!("● {header}"),
+                    result: vec![format!("Error: {content}")],
+                });
+                self.call = None;
+                return;
+            }
+            (Report::Refused, None) if !tools::TOOLS.iter().any(|tool| tool.name == call.tool) => {
+                let error = content
+                    .strip_prefix("<tool_use_error>")
+                    .and_then(|text| text.strip_suffix("</tool_use_error>"))
+                    .unwrap_or(content);
+                let row = format!("  ⎿ \u{a0}{}", web_permission_text(error, false));
+                match transcript.last_mut() {
+                    Some(Entry::Rows(rows)) => rows.push(row),
+                    _ => transcript.push(Entry::Rows(vec![row])),
+                }
+                self.call = None;
+                return;
+            }
+            _ => {}
+        }
+        match report {
+            Report::Ran { .. } => call.phase = Phase::Ran,
+            Report::Mcp { .. } => {
+                call.phase = Phase::Ran;
+                call.result = Some(web_permission_text(content, false).into_owned());
+            }
+            Report::Searched { requests, .. } => {
+                let status = match requests {
+                    0 => "Did no searches".to_owned(),
+                    1 => "Did 1 search".to_owned(),
+                    n => format!("Did {n} searches"),
+                };
+                transcript.push(Entry::Rows(vec![
+                    format!("● {}", call.web_title()),
+                    format!("  ⎿ \u{a0}{status}"),
+                ]));
+                self.call = None;
+                // The words added to its Yes follow its rows as a prompt row, as under a call
+                // that collapses ([`Self::collapse_call`]; not measured for a search).
+                if let Some(line) = self.said.take() {
+                    transcript.push(Entry::Submitted {
+                        line,
+                        result: Vec::new(),
+                    });
+                }
+            }
+            Report::Fetched { receipt, .. } => {
+                transcript.push(Entry::Rows(vec![
+                    format!("● {}", call.web_title()),
+                    format!(
+                        "  ⎿ \u{a0}Received {} bytes ({})",
+                        receipt.bytes, receipt.status,
+                    ),
+                ]));
+                self.call = None;
+            }
+            // After calls refused with the user's words, count the group before considering
+            // the single-search summary (bash-prompt-amend-120x40.json, Esc).
+            Report::Rejected
+                if call.tool != "Read"
+                    && call.phase != Phase::Running
+                    && call.declined.is_some() =>
+            {
+                transcript.push(Entry::Rows(call.refused_after_declined()));
+                self.call = None;
+            }
+            Report::Rejected
+                if call.tool == "Read"
+                    || (call.pattern.is_some() && call.phase == Phase::Asking) =>
+            {
+                transcript.push(call.rejected_read());
+                self.call = None;
+            }
+            Report::Rejected if tools::is_web_tool(&call.tool) => {
+                transcript.push(Entry::Rows(vec![
+                    format!("● {}", call.web_title()),
+                    format!("  ⎿ \u{a0}{INTERRUPTION}"),
+                ]));
+                self.call = None;
+            }
+            Report::Rejected => {
+                let head = match call.phase {
+                    Phase::Running | Phase::Stopped => "No result recorded for 1 call",
+                    _ => "Did not run 1 call",
+                };
+                transcript.push(Entry::Rows(call.stopped(head)));
+                self.call = None;
+            }
+            // A call refused with the user's words stays in its group, which the next call's
+            // rows count; the Turn goes on (bash-prompt-amend-120x40.json, the steps).
+            Report::Declined => {
+                let target = call.target();
+                call.declined.get_or_insert((target, 0)).1 += 1;
+                call.phase = Phase::Declined;
+            }
+            // bash-shapes-follow-ups-120x40.json, d-deny-edit-tty and d-deny-read-tty.
+            Report::RedirectionDenied(source) => {
+                let mut rows = match call.command.as_deref() {
+                    Some(command) if command.starts_with("cat < ") => {
+                        vec!["  Read 1 file".to_owned()]
+                    }
+                    _ => call.not_run(),
+                };
+                rows.extend(denied_rows(Some(*source), content));
+                transcript.push(Entry::Rows(rows));
+                self.call = None;
+            }
+            Report::Denied | Report::Refused => {
+                transcript.push(Entry::Rows(call.not_run()));
+                self.call = None;
+            }
+        }
+    }
+
+    /// A call that ran collapses to one row naming what ran, once the reply after it ends
+    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json: 'Ran 1 shell command'), with a
+    /// row under it for each file a read attached (fixtures/context/
+    /// interactive-instruction-layouts-120x40.json: '⎿  Loaded child\CLAUDE.md', ADR 0026), and
+    /// the words the user added to its Yes as a prompt row
+    /// (fixtures/authorization/bash-prompt-amend-120x40.json, the Yes case). A call refused with
+    /// the user's words and followed by no other call leaves its not-run rows then (not
+    /// measured).
+    pub(super) fn collapse_call(&mut self, transcript: &mut Vec<Entry>) {
+        if let Some(call) = self.call.take_if(|call| call.phase == Phase::Declined) {
+            transcript.push(Entry::Rows(call.not_run()));
+            return;
+        }
+        if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
+            call.record_run(transcript);
+            if let Some(line) = self.said.take() {
+                transcript.push(Entry::Submitted {
+                    line,
+                    result: Vec::new(),
+                });
+            }
+        }
+    }
+
+    /// A thinking group that stopped collapses to one row without its text.
+    fn collapse(&mut self, transcript: &mut Vec<Entry>) {
+        if let Some(Thinking {
+            stopped: Some(at), ..
+        }) = self.thinking.take_if(|thinking| thinking.stopped.is_some())
+        {
+            transcript.push(Entry::Row(format!("  Thought for {}", duration(at))));
+        }
+    }
+}
+
+/// The running Turn's tool call: its tool, command and description, or file as shown, once its
+/// block stopped, how far it got, and when it started, which its row's blinking counts from.
+pub(super) struct Call {
+    pub(super) server: Option<String>,
+    result: Option<String>,
+    /// Prompt and time/model label for the detailed transcript.
+    agent: Option<(String, String)>,
+    agent_calls: Vec<String>,
+    pub(super) move_drawn: bool,
+    pub(super) move_pending: bool,
+    pub(super) id: String,
+    pub(super) tool: String,
+    skill: Option<String>,
+    command: Option<String>,
+    description: Option<String>,
+    file: Option<String>,
+    cell_id: Option<String>,
+    web_target: Option<String>,
+    pub(super) pattern: Option<String>,
+    pub(super) phase: Phase,
+    started: Instant,
+    /// The worker starts after streaming and any permission wait. Blinking starts earlier.
+    execution_started: Option<Instant>,
+    /// The files the call's read attached, named relative to the working directory.
+    loaded: Vec<String>,
+    /// The calls of the group refused with the user's words: the first one's target, and how
+    /// many.
+    declined: Option<(Option<String>, usize)>,
+    /// The change a Write or an Edit that asked proposed, and its line diff as its prompt worked
+    /// it out ([`preview_hunks`]).
+    pub(super) change: Option<tools::Change>,
+    pub(super) hunks: Vec<Hunk>,
+    /// Whether it ran with an error result.
+    pub(super) failed: bool,
+}
+
+/// The interruption a call that did not end in a result leaves.
+pub(super) const INTERRUPTION: &str = "Interrupted · What should Ryuzi do instead?";
+
+/// How many calls of a group the user refused with words: '1 action not run · rejected'
+/// (fixtures/authorization/bash-prompt-amend-120x40.json); the plural is not measured.
+fn not_run_count(count: usize) -> String {
+    match count {
+        1 => "1 action not run · rejected".to_owned(),
+        _ => format!("{count} actions not run · rejected"),
+    }
+}
+
+/// A file a call names, as its rows show it: relative to the working directory when it lies in
+/// it, under '~' when it lies in the home directory, and in full otherwise
+/// (fixtures/authorization/read-outside-prompt-120x40.json: '~\outside\notes.txt';
+/// settings/webfetch-read-ask-prompt-120x40.json: 'src\a.txt').
+fn shown_file(path: &str, places: Option<&Places>) -> String {
+    let Some(places) = places else {
+        return path.to_owned();
+    };
+    let resolved = places.resolve(std::path::Path::new(path));
+    let under = |dir: &std::path::Path| {
+        resolved
+            .strip_prefix(dir)
+            .ok()
+            .filter(|rest| !rest.as_os_str().is_empty())
+            .map(|rest| rest.display().to_string())
+    };
+    if let Some(rest) = places.root().and_then(under) {
+        return rest;
+    }
+    if let Some(rest) = places.home.as_deref().and_then(under) {
+        return format!("~{}{rest}", std::path::MAIN_SEPARATOR);
+    }
+    resolved.display().to_string()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Phase {
+    /// Its block is streaming.
+    Streaming,
+    /// Its block stopped; the message has not.
+    Stopped,
+    /// The prompt asks about it.
+    Asking,
+    /// The shell entered plan mode and the worker still owes the result.
+    PlanEntered,
+    Running,
+    /// It ran; it collapses once the reply after it ends.
+    Ran,
+    /// The user refused it with words; the next call's group counts it.
+    Declined,
+}
+
+impl Call {
+    pub(super) fn streaming(tool: String, started: Instant, mcp: &McpTools) -> Self {
+        Self {
+            server: mcp.get(&tool).map(|tool| tool.server.clone()),
+            result: None,
+            agent: None,
+            agent_calls: Vec::new(),
+            move_drawn: false,
+            move_pending: false,
+            id: String::new(),
+            tool,
+            skill: None,
+            command: None,
+            description: None,
+            file: None,
+            cell_id: None,
+            web_target: None,
+            pattern: None,
+            phase: Phase::Streaming,
+            started,
+            execution_started: None,
+            loaded: Vec::new(),
+            declined: None,
+            change: None,
+            hunks: Vec::new(),
+            failed: false,
+        }
+    }
+
+    pub(super) fn begin_execution(&mut self, now: Instant) {
+        self.phase = Phase::Running;
+        self.execution_started = Some(now);
+    }
+
+    pub(super) fn describe(&mut self, call: &ToolUse, places: Option<&Places>, mode: Mode) {
+        self.id.clone_from(&call.id);
+        self.tool.clone_from(&call.name);
+        if self.tool.starts_with("mcp__") {
+            // Even "command" and "description" are arbitrary arguments here.
+            return;
+        }
+        self.skill = call.text("skill").map(str::to_owned);
+        self.command = call.text("command").map(str::to_owned);
+        self.description = call.text("description").map(str::to_owned);
+        self.file = call.file_path().map(|path| shown_file(path, places));
+        self.cell_id = call.text("cell_id").map(str::to_owned);
+        self.web_target = Self::web_target(call);
+        self.pattern = match (mode, call.name.as_str()) {
+            (Mode::Default, "Grep" | "Glob") | (Mode::AcceptEdits | Mode::Plan, "Grep") => call
+                .text("pattern")
+                .map(|text| web_permission_text(text, false).into_owned()),
+            _ => None,
+        };
+    }
+
+    fn agent_title(&self) -> String {
+        let description = web_permission_text(self.description.as_deref().unwrap_or(""), false);
+        format!("Agent({description})")
+    }
+
+    pub(super) fn agent_progress(block: &Content) -> Option<String> {
+        let Content::ToolUse(call) = block else {
+            return None;
+        };
+        let target = call
+            .text("command")
+            .or_else(|| call.file_path())
+            .unwrap_or("");
+        Some(format!(
+            "{}({})",
+            web_permission_text(&call.name, false),
+            web_permission_text(target, false)
+        ))
+    }
+
+    fn web_target(call: &ToolUse) -> Option<String> {
+        match call.name.as_str() {
+            "WebFetch" => call.text("url"),
+            "WebSearch" => call.text("query"),
+            _ => None,
+        }
+        .map(str::to_owned)
+    }
+
+    fn web_title(&self) -> String {
+        let target = self.web_target.as_deref().unwrap_or_default();
+        if self.tool == "WebSearch" {
+            format!("Web Search(\"{target}\")")
+        } else {
+            format!("Fetch({target})")
+        }
+    }
+
+    /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
+    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json).
+    pub(super) fn rows(
+        &self,
+        now: Instant,
+        cancel: &Cancel,
+        width: usize,
+        batch: bool,
+    ) -> Vec<String> {
+        let shown = now.saturating_duration_since(self.started);
+        if self.tool == "Agent" && self.phase == Phase::Running {
+            let mut rows = vec![format!("● {}", self.agent_title())];
+            rows.extend(self.agent_calls.iter().map(|line| format!("  ⎿  {line}")));
+            return rows;
+        }
+        let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
+            0 => "● ",
+            _ => "  ",
+        };
+        if let Some(server) = &self.server {
+            if let Some(result) = &self.result {
+                return Entry::Answered {
+                    row: self.ran(),
+                    result: vec![result.clone()],
+                }
+                .rows(width);
+            }
+            let elapsed = self
+                .execution_started
+                .map(|start| now.saturating_duration_since(start))
+                .filter(|time| time.as_secs() > 0)
+                .map(|time| format!(" · {}", duration(time)))
+                .unwrap_or_default();
+            return wrap::hard(&format!("{blink}Calling {server}{elapsed}…"), width);
+        }
+        // A Read names its file once its block stopped
+        // (fixtures/authorization/read-outside-prompt-120x40.json: 'Reading ~\outside\notes.txt').
+        let reading = self
+            .file
+            .as_ref()
+            .filter(|_| self.tool == "Read" && self.phase != Phase::Streaming);
+        // A file change names its file once its block stopped
+        // (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Write(existing.txt)',
+        // 'Update(multi.txt)').
+        let changing = self.header().filter(|_| self.phase != Phase::Streaming);
+        let title = match (
+            self.phase,
+            &self.description,
+            reading,
+            changing,
+            &self.pattern,
+        ) {
+            // chunk-apeq4vjx.js, lee and getActivityDescription. Only the title is cut.
+            (.., Some(pattern)) => match (self.tool.as_str(), pattern.is_empty()) {
+                ("Grep", true) => "Searching".to_owned(),
+                (_, true) => "Finding files".to_owned(),
+                ("Grep", false) => format!("Searching for {}", view::cut(pattern, 50)),
+                (_, false) => format!("Finding {}", view::cut(pattern, 50)),
+            },
+            (Phase::Asking, ..) if self.tool == "Skill" => {
+                let name = web_permission_text(self.skill.as_deref().unwrap_or_default(), false);
+                format!("Skill({name})")
+            }
+            (phase, ..) if tools::is_web_tool(&self.tool) && phase != Phase::Streaming => {
+                self.web_title()
+            }
+            (_, _, Some(file), ..) => format!("Reading {file}"),
+            (_, _, _, Some(header), _) => header,
+            (
+                Phase::Asking | Phase::Running | Phase::Ran | Phase::Declined,
+                Some(description),
+                ..,
+            ) => gerund(description),
+            _ => format!("Running 1 {}…", noun(&self.tool)),
+        };
+        let mut rows = vec![format!("{blink}{title}")];
+        if self.phase == Phase::Running && self.tool == "Bash" {
+            let progress = cancel
+                .foreground()
+                .as_ref()
+                .filter(|shell| shell.call == self.id)
+                .and_then(|shell| shell.progress(now));
+            if let Some((elapsed, lines)) = progress {
+                let time = duration(elapsed);
+                if batch {
+                    rows[0] = format!("{blink}Running 1 shell command · {time}…");
+                } else {
+                    rows[0].push_str(&format!(" · {time}"));
+                }
+                let count = match lines {
+                    0 => String::new(),
+                    1 => " · 1 line".to_owned(),
+                    n => format!(" · {n} lines"),
+                };
+                rows.extend(
+                    self.target()
+                        .map(|target| format!("  ⎿  {target} ({time}{count})")),
+                );
+                rows.push(MOVE_HINT.to_owned());
+                return rows;
+            }
+        }
+        // The calls refused with the user's words come before the target
+        // (fixtures/authorization/bash-prompt-amend-120x40.json, the second prompt).
+        if let Some((_, count)) = self
+            .declined
+            .as_ref()
+            .filter(|_| self.phase != Phase::Declined)
+        {
+            rows.push(format!("  ⎿ \u{a0}{}", not_run_count(*count)));
+        }
+        if self.phase != Phase::Streaming {
+            rows.extend(self.target().map(|target| format!("  ⎿  {target}")));
+        }
+        rows
+    }
+
+    /// The rows a call refused without words leaves after calls of its group were refused with
+    /// them: all the group's calls, the first one's target, the interruption and how many were
+    /// refused with words (bash-prompt-amend-120x40.json, the Esc on the second prompt).
+    fn refused_after_declined(&self) -> Vec<String> {
+        let Some((first, count)) = &self.declined else {
+            return self.stopped("Did not run 1 call");
+        };
+        let mut rows = vec![format!("  Did not run {} calls", count + 1)];
+        rows.extend(first.as_ref().map(|target| format!("  ⎿ \u{a0}{target}")));
+        rows.push(format!("  ⎿ \u{a0}{INTERRUPTION}"));
+        rows.push(format!("  ⎿ \u{a0}{}", not_run_count(*count)));
+        rows
+    }
+
+    /// What the call acts on, as its rows show it: a command after `$`, or a Read's file.
+    fn target(&self) -> Option<String> {
+        if let Some(server) = &self.server {
+            let tool = self.tool.strip_prefix(&format!("mcp__{server}__"))?;
+            return Some(format!("{server} - {tool} (MCP)"));
+        }
+        match (&self.command, &self.pattern) {
+            (Some(command), _) => Some(format!("$ {command}")),
+            (_, Some(pattern)) => Some(quoted(pattern)),
+            _ => self.file.clone().filter(|_| self.tool == "Read"),
+        }
+    }
+
+    /// The rows a call that did not end in a result leaves: `head`, its target and the
+    /// interruption, the space after each ⎿ a no-break space as committed rows have it.
+    pub(super) fn stopped(&self, head: &str) -> Vec<String> {
+        let mut rows = vec![format!("  {head}")];
+        rows.extend(self.target().map(|target| format!("  ⎿ \u{a0}{target}")));
+        rows.push(format!("  ⎿ \u{a0}{INTERRUPTION}"));
+        rows
+    }
+
+    /// A rejected Read or search leaves its summary and the interruption without its target
+    /// (read-outside-prompt-120x40.json and grep-glob-default-mode-120x40.json, escape).
+    pub(super) fn rejected_read(&self) -> Entry {
+        let summary = if self.pattern.is_some() {
+            "  Searched for 1 pattern"
+        } else {
+            "  Read 1 file"
+        };
+        Entry::Rows(vec![
+            summary.to_owned(),
+            format!("  ⎿ \u{a0}{INTERRUPTION}"),
+        ])
+    }
+
+    /// The rows a denied or refused call leaves: 'Did not run 1 call' and its target.
+    pub(super) fn not_run(&self) -> Vec<String> {
+        let mut rows = vec!["  Did not run 1 call".to_owned()];
+        rows.extend(self.target().map(|target| format!("  ⎿ \u{a0}{target}")));
+        rows
+    }
+
+    /// A file change's row: 'Write({file})', or 'Update({file})' for an Edit.
+    pub(super) fn header(&self) -> Option<String> {
+        let verb = match self.tool.as_str() {
+            "Write" => "Write",
+            "Edit" => "Update",
+            // A call that names no cell shows its file alone (evidence
+            // 552e0f90-847a-4c06-a515-5fa6ca2e245d, case tty-insert: 'Edit Notebook(nb.ipynb)').
+            "NotebookEdit" => {
+                let file = self.file.as_deref()?;
+                return Some(match self.cell_id.as_deref() {
+                    Some(id) if !id.is_empty() => format!("Edit Notebook({file}@{id})"),
+                    _ => format!("Edit Notebook({file})"),
+                });
+            }
+            _ => return None,
+        };
+        Some(format!(
+            "{verb}({})",
+            self.file.as_deref().unwrap_or_default()
+        ))
+    }
+
+    /// The rows under a file change's row once it was made: how many lines it added and removed
+    /// and every row of its hunks, or for a new file how many lines it wrote and its first lines
+    /// ([`written_rows`]) (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Added
+    /// 1 line, removed 1 line'; settings/add-dir-120x40-and-print.json: 'Wrote 1 line to …';
+    /// evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-yes: the 86 rows of a 40-line
+    /// Edit and the 120 of a 60-line Overwrite). The hunks are the proposal's, unless the change
+    /// made differs from it, as for a file that changed while its prompt was open.
+    pub(super) fn done(
+        &self,
+        change: &tools::Change,
+        usage: Option<&mut SessionUsage>,
+    ) -> Vec<String> {
+        // The inserted cell is shown under its new ID, which is empty in a notebook without IDs,
+        // and every line of the call's new_source follows, for a deletion too
+        // (fixtures/authorization/notebook-edit-120x40.json, step 4;
+        // notebook-edit-more-120x40.json, cases rules-and-positions and long-replace).
+        if let Some(cell) = &change.cell {
+            let mut rows = vec![format!("  ⎿ \u{a0}Updated cell {}:", cell.id)];
+            rows.extend(content_rows(&cell.new_source, DIFF_INDENT + 2));
+            return rows;
+        }
+        let after = String::from_utf8_lossy(&change.after);
+        let file = self.file.as_deref().unwrap_or_default();
+        match &change.before {
+            Some(before) => {
+                let worked_out;
+                let hunks = match self.change.as_ref() == Some(change) {
+                    true => &self.hunks,
+                    false => {
+                        worked_out = patch::hunks(&String::from_utf8_lossy(before), &after);
+                        &worked_out
+                    }
+                };
+                let (added, removed) = patch::counts(hunks);
+                if let Some(usage) = usage {
+                    usage.added += added;
+                    usage.removed += removed;
+                }
+                let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
+                rows.extend(diff_rows(hunks, DIFF_INDENT, None));
+                rows
+            }
+            None => {
+                let count = after.split_inclusive('\n').count();
+                if let Some(usage) = usage {
+                    usage.added += count;
+                }
+                let lines = if count == 1 { "line" } else { "lines" };
+                let mut rows = vec![format!("  ⎿ \u{a0}Wrote {count} {lines} to {file}")];
+                rows.extend(written_rows(&after));
+                rows
+            }
+        }
+    }
+
+    /// The rows under a file change's row once the user rejected its proposal: 'Rejected write to
+    /// {file}' and the first lines of the content it would have written ([`written_rows`]), or
+    /// 'Rejected update to {file}' and every row of its hunks
+    /// (fixtures/authorization/edit-write-remaining-120x40.json; evidence
+    /// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-no: a 60-line Write and a 40-line Edit).
+    /// None for a call that proposed no change. A notebook's cell is named as the call named
+    /// it: 'Rejected delete {file} at cell {id}' alone, or 'Rejected replace cell in {file} at
+    /// cell {id}' ('insert cell in' for an insert), a blank row and every line of the new source
+    /// (fixtures/authorization/notebook-edit-more-120x40.json, cases delete, insert and
+    /// long-replace: the 12 lines of a replace, not cut as a Write's are).
+    fn rejected(&self) -> Option<Vec<String>> {
+        let change = self.change.as_ref()?;
+        let file = self.file.as_deref().unwrap_or_default();
+        if let Some(cell) = &change.cell {
+            let id = self.cell_id.as_deref().unwrap_or_default();
+            let what = match cell.operation {
+                notebook::Operation::Delete => {
+                    return Some(vec![format!(
+                        "  ⎿ \u{a0}Rejected delete {file} at cell {id}"
+                    )])
+                }
+                notebook::Operation::Insert => "insert",
+                notebook::Operation::Replace => "replace",
+            };
+            let mut rows = vec![
+                format!("  ⎿ \u{a0}Rejected {what} cell in {file} at cell {id}"),
+                String::new(),
+            ];
+            rows.extend(content_rows(&cell.new_source, DIFF_INDENT));
+            return Some(rows);
+        }
+        Some(match self.tool.as_str() {
+            "Write" => {
+                let mut rows = vec![format!("  ⎿ \u{a0}Rejected write to {file}")];
+                rows.extend(written_rows(&String::from_utf8_lossy(&change.after)));
+                rows
+            }
+            _ => {
+                let mut rows = vec![format!("  ⎿ \u{a0}Rejected update to {file}")];
+                rows.extend(diff_rows(&self.hunks, DIFF_INDENT, None));
+                rows
+            }
+        })
+    }
+
+    /// Consecutive successful searches share a row both live and on reopening
+    /// (fixtures/authorization/grep-glob-default-mode-120x40.json, inside).
+    pub(super) fn record_run(&self, transcript: &mut Vec<Entry>) {
+        if let ("Skill", Some(name), false) = (self.tool.as_str(), &self.skill, self.failed) {
+            transcript.push(Entry::Rows(vec![
+                format!("● Skill({name})"),
+                "  ⎿ \u{a0}Loaded skill".into(),
+            ]));
+        } else if self.pattern.is_some() && !self.failed {
+            match transcript.last_mut() {
+                Some(Entry::Searches(n)) => *n += 1,
+                _ => transcript.push(Entry::Searches(1)),
+            }
+        } else if self.loaded.is_empty() {
+            transcript.push(Entry::Row(self.ran()));
+        } else {
+            let mut rows = vec![self.ran()];
+            rows.extend(
+                self.loaded
+                    .iter()
+                    .map(|file| format!("  ⎿ \u{a0}Loaded {file}")),
+            );
+            transcript.push(Entry::Rows(rows));
+        }
+    }
+
+    /// The one row a call that ran collapses to, which counts it as failed when its result is an
+    /// error (fixtures/authorization/bash-failures-120x40.json: 'Ran 1 shell command · 1
+    /// failed').
+    fn ran(&self) -> String {
+        if let Some(server) = &self.server {
+            return format!("  Called {server}");
+        }
+        let row = match self.tool.as_str() {
+            "Bash" => "  Ran 1 shell command".to_owned(),
+            "Read" => "  Read 1 file".to_owned(),
+            _ => format!("  Ran 1 {}", noun(&self.tool)),
+        };
+        match self.failed {
+            true => format!("{row} · 1 failed"),
+            false => row,
+        }
+    }
+}
+
+pub(in super::super) const MOVE_HINT: &str = "     (ctrl+b to run in background)";
+pub(super) const STILL_RUNNING: &str = " · 1 shell still running";
+
+/// A finished Turn's completion row: how long it ran and the local time it finished.
+pub(super) fn worked_row(elapsed: Duration, clock: &str) -> String {
+    format!("✻ Worked for {} · done {clock}", duration(elapsed))
+}
+
+// fixtures/context/tool-search-120x40.json: discovery itself draws no row.
+pub(super) fn search_error(content: &str, transcript: &mut Vec<Entry>) {
+    if let Some(issue) = content
+        .strip_prefix("<tool_use_error>")
+        .and_then(|s| s.strip_suffix("</tool_use_error>"))
+        .filter(|s| s.starts_with("InputValidationError:"))
+    {
+        transcript.push(Entry::ToolError(
+            format!("Error: {issue}")
+                .lines()
+                .map(str::to_owned)
+                .collect(),
+        ));
+    }
+}
+
+pub(super) fn single_bash(reply: &Message) -> bool {
+    let Message::AssistantBlocks(blocks) = reply else {
+        return false;
+    };
+    let mut calls = blocks.iter().filter_map(|block| match block {
+        Content::ToolUse(call) => Some(call),
+        _ => None,
+    });
+    calls.next().is_some_and(|call| call.name == "Bash") && calls.next().is_none()
+}
+
+/// A refusal's marker follows the whole result batch, including cancellations.
+/// Stop at the next prompt or reply, even when the batch has no marker.
+pub(super) fn tool_marker(records: &[Record], at: usize) -> Option<Phase> {
+    let (before, results) = records.split_at(at);
+    for (i, record) in results.iter().enumerate() {
+        let followed_by_prompt = matches!(results.get(i + 1), Some(Record::Prompt { .. }));
+        let blocks = match record {
+            Record::QueuedRefusal if followed_by_prompt => return Some(Phase::Asking),
+            Record::QueuedRefusal => return Some(Phase::Running),
+            Record::Message(Message::UserBlocks(blocks)) => blocks,
+            _ => break,
+        };
+        for block in blocks {
+            let Content::Text(text) = block else { continue };
+            if text.trim_end_matches('\n') != INTERRUPTED {
+                continue;
+            }
+            // A prompt can arrive after Bash has stopped. Its presence alone
+            // cannot turn the separate, LF-free marker into a permission refusal.
+            if i == 0 || (text == INTERRUPTED && !followed_by_prompt) {
+                return Some(Phase::Running);
+            }
+            if i == 1
+                && blocks.len() == 1
+                && text == INTERRUPTED
+                && matches!(before.last(), Some(Record::Message(reply)) if single_bash(reply))
+            {
+                return Some(Phase::Running);
+            }
+            return Some(Phase::Asking);
+        }
+    }
+    None
+}

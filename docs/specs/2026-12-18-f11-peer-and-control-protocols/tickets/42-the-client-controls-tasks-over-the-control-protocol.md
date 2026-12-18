@@ -32,7 +32,7 @@ The reference answers `start_shell_task` only on a cloud worker on Linux with Ba
 Consumes (exists at this ticket's base):
 - The reader of `control_request` lines and the single writer of `control_response` that carries the request's `request_id`; a handler is registered there for a subtype and never writes a reply itself (from 02).
 - Background Bash tasks with their `task_started` record, their output file and TaskStop (existing: `apps/cli/tests/tool_loop.rs::bg_start_print`, `apps/cli/tests/tool_loop.rs::background_task_read_print` and `apps/cli/tests/tool_loop.rs::bk_stop_print`; R27 and R29 of f12-background-and-delegated-work are delivered).
-- The shell's Ctrl+B move of a running foreground command to the background (existing: `apps/cli/src/adapters/input/tui/conversation.rs`, `MOVE_HINT`).
+- The shell's Ctrl+B move of a running foreground command to the background (existing: `apps/cli/src/adapters/input/tui/conversation/running.rs`, `MOVE_HINT`).
 Produces:
 - Nothing that another ticket builds on.
 
