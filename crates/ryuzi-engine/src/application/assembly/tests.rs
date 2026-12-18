@@ -6,10 +6,11 @@ use crate::application::hooks::{self, Blocked, Input, Progress, Responses, Verdi
 use crate::application::retry::Interrupt;
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use crate::application::tools::{
-    judged, question, run_with_hooks, unanswered_text, Cancel, ShellCommand, ShellRun, Step,
+    judged, question, run_with_hooks, unanswered_text, Answer, Cancel, Inquiry, ShellCommand,
+    ShellRun, Step,
 };
 use crate::domain::action::{Content, ToolUse};
-use crate::domain::permission::Ask;
+use crate::domain::permission::{Ask, Mode};
 use crate::domain::plugin::{Enabled, Scope};
 use crate::domain::turn::{Reply, Timeline, Usage};
 
@@ -70,6 +71,7 @@ impl PromptHooks for NoHooks {
 /// Files in memory: the withheld hooks the hook files report, and what each port was asked.
 #[derive(Default)]
 struct Files {
+    user_agents: Vec<Agent>,
     withheld: Vec<(&'static str, usize)>,
     hooks_read: RefCell<Vec<(Entrypoint, bool)>>,
     labels: RefCell<Vec<(String, bool)>>,
@@ -94,7 +96,7 @@ impl HookFiles for Files {
         _: &Path,
         trusted: bool,
         _: &Inventory,
-    ) -> (Box<dyn PromptHooks>, Vec<(&'static str, usize)>) {
+    ) -> (Box<dyn PromptHooks + Send>, Vec<(&'static str, usize)>) {
         self.hooks_read.borrow_mut().push((entrypoint, trusted));
         (Box::new(NoHooks), self.withheld.clone())
     }
@@ -102,7 +104,7 @@ impl HookFiles for Files {
 
 impl AgentFiles for Files {
     fn user(&self) -> Vec<Agent> {
-        Vec::new()
+        self.user_agents.clone()
     }
     fn project(&self, _: &Path) -> Vec<Agent> {
         Vec::new()
@@ -118,11 +120,15 @@ impl InstructionFiles for Files {
         _: &[PathBuf],
         _: &[PathBuf],
         offers_bash: bool,
-    ) -> (Context, Option<Box<dyn Attachments + Send>>) {
+    ) -> (
+        Context,
+        Option<Box<dyn Attachments + Send>>,
+        Vec<Instruction>,
+    ) {
         self.labels
             .borrow_mut()
             .push((label.to_owned(), offers_bash));
-        (Context::default(), None)
+        (Context::default(), None, Vec::new())
     }
 }
 
@@ -148,11 +154,14 @@ fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
         entrypoint: Entrypoint::Print,
         workspace: PathBuf::from(WORKSPACE),
         added: Vec::new(),
+        approved: Vec::new(),
         sources: Vec::new(),
         trusted,
         project_values: ProjectValues::default(),
         web_search: web_search::Service::default(),
         permissions: Launch::default(),
+        reopen: &Reopen::New,
+        saved_mode: None,
         system: SystemOptions::default(),
         plugins,
         plugin_agents: false,
@@ -749,4 +758,248 @@ fn replacing_the_chat_starts_no_tool_server_again() {
     session.replace_chat(access(vec![Arc::new(Named("second"))]));
     assert_eq!(ids(&session), ["second"]);
     assert_eq!(servers.starts.len(), 1);
+}
+
+/// The shell's launch inputs in `WORKSPACE`, as the shell gives them: a trusted Workspace, the
+/// agents of installed plugins, no saved-output discard, its tool servers started later, no
+/// Provider access, the counting of saved tool-server results off and the prompt's mode record on.
+fn shell_inputs(plugins: &Inventory) -> Inputs<'_, NoAccess> {
+    Inputs {
+        entrypoint: Entrypoint::Shell,
+        workspace: PathBuf::from(WORKSPACE),
+        added: Vec::new(),
+        approved: Vec::new(),
+        sources: Vec::new(),
+        trusted: true,
+        project_values: ProjectValues::default(),
+        web_search: web_search::Service::default(),
+        permissions: Launch::default(),
+        reopen: &Reopen::New,
+        saved_mode: None,
+        system: SystemOptions::default(),
+        plugins,
+        plugin_agents: true,
+        agent_turns: None,
+        discard_outputs: false,
+        skills: None,
+        environment: &no_environment,
+        tool_servers: ServerInputs {
+            start: Start::Background,
+            plugins: false,
+            strict: false,
+            disabled: Vec::new(),
+        },
+        provider_access: NoAccess,
+        journal: None,
+        count_saved_results: false,
+        record_prompt_mode: true,
+    }
+}
+
+/// The shell's Session offers the question and plan tools, and a Bash call its policy asks about
+/// becomes a permission question. It counts no saved tool-server result and records the mode with
+/// each prompt.
+#[test]
+fn the_shells_session_offers_the_question_tools_and_asks_about_an_asking_bash_call() {
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let (session, notices) = open(
+        shell_inputs(&plugins),
+        ClientCapabilities::all(),
+        Bare,
+        &mut files.ports(&mut Servers::default()),
+    )
+    .unwrap();
+    assert_eq!(notices, []);
+    assert!(!session.count_saved_results);
+    assert!(session.record_prompt_mode);
+    let mut actions = session.actions.lock().unwrap();
+    let listed = names(&actions);
+    for name in [question::SPEC.name, "EnterPlanMode", "ExitPlanMode"] {
+        assert!(listed.contains(&name), "{name} not in {listed:?}");
+    }
+    let bash = ToolUse {
+        id: "b".into(),
+        name: "Bash".into(),
+        input: serde_json::json!({"command": "touch notes.txt"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    };
+    let mut replies = [
+        reply(vec![Content::ToolUse(bash)], "tool_use"),
+        reply(vec![Content::Text("Done".into())], "end_turn"),
+    ]
+    .into_iter();
+    let mut asked = Vec::new();
+    run_with_hooks(
+        &mut actions,
+        &[],
+        &mut |_| Ok(replies.next().unwrap()),
+        &mut |call, inquiry| {
+            asked.push((call.name.clone(), matches!(inquiry, Inquiry::Permission(_))));
+            Answer::No
+        },
+        &mut |_, _| {},
+        &Cancel::default(),
+        &mut |_, _| Ok(()),
+        &mut |_, _, _| None,
+    )
+    .unwrap();
+    assert_eq!(asked, [("Bash".to_owned(), true)]);
+}
+
+#[test]
+fn shell_mentions_use_the_agents_enabled_at_launch() {
+    let original = agent::agent("Helper", "At launch");
+    let mut files = Files {
+        user_agents: vec![original.clone()],
+        ..Files::default()
+    };
+    let (session, _) = open(
+        shell_inputs(&Inventory::default()),
+        ClientCapabilities::all(),
+        Bare,
+        &mut files.ports(&mut Servers::default()),
+    )
+    .unwrap();
+    files.user_agents.clear();
+    let actions = session.actions.lock().unwrap();
+    assert_eq!(actions.agents.file_agents(), [original]);
+}
+
+/// Settings in memory, as a picker re-reads them.
+struct Settings(Vec<(Source, SourceSettings)>);
+
+impl PermissionSettings for Settings {
+    fn read(&self, _: &Path) -> (Vec<(Source, SourceSettings)>, web_search::Service) {
+        (self.0.clone(), web_search::Service::default())
+    }
+}
+
+/// A Session reopened from the shell's `/resume` picker gets the mode, the bypass availability
+/// and the Places that `shell_permissions` with `ModeOpening::Picker` gave at 5404e9a1 for the
+/// same launch, settings and saved mode (the mode set by a question switch, a saved bypass mode,
+/// a bypass the settings now disable, `--dangerously-skip-permissions` keeping its mode).
+#[test]
+fn a_session_reopened_from_the_picker_gets_the_shells_mode_bypass_and_places() {
+    use Mode::{AcceptEdits, BypassPermissions, Default, DontAsk, Plan};
+    let option = |mode| Launch {
+        mode: Some(mode),
+        ..Launch::default()
+    };
+    let bypass = Launch {
+        bypass_confirmed: true,
+        ..option(BypassPermissions)
+    };
+    let skip = Launch {
+        skip: true,
+        bypass_confirmed: true,
+        ..Launch::default()
+    };
+    let allow_skip = Launch {
+        allow_skip: true,
+        bypass_confirmed: true,
+        ..Launch::default()
+    };
+    let project = |settings: SourceSettings| vec![(Source::Project, settings)];
+    let user_mode = |mode| {
+        vec![(
+            Source::User,
+            SourceSettings {
+                default_mode: Some(Some(mode)),
+                ..SourceSettings::default()
+            },
+        )]
+    };
+    let accept_by_default = SourceSettings {
+        default_mode: Some(Some(AcceptEdits)),
+        ..SourceSettings::default()
+    };
+    let disabled = SourceSettings {
+        disable_bypass: true,
+        ..SourceSettings::default()
+    };
+    let switched = Some(SavedMode::QuestionSwitch);
+    let saved = |mode| Some(SavedMode::PromptOrKey(mode));
+    #[rustfmt::skip]
+    let cases = [
+        // Case, launch, settings, saved mode, expected mode and bypass availability.
+        ("question-switch", Launch::default(), Vec::new(), switched, Default, false),
+        ("question-switch-option", option(AcceptEdits), Vec::new(), switched, AcceptEdits, false),
+        ("prompt-plan", Launch::default(), Vec::new(), saved(Plan), Plan, false),
+        ("prompt-accept", Launch::default(), Vec::new(), saved(AcceptEdits), Default, false),
+        ("prompt-plan-option-accept", option(AcceptEdits), Vec::new(), saved(Plan), Plan, false),
+        ("rs-picker-default", option(AcceptEdits), Vec::new(), saved(Default), AcceptEdits, false),
+        ("rp-plan-saved-accept", option(Plan), Vec::new(), saved(AcceptEdits), Plan, false),
+        ("rp-default-saved-plan", option(Default), Vec::new(), saved(Plan), Plan, false),
+        ("rp-dontask-saved-plan", option(DontAsk), Vec::new(), saved(Plan), Plan, false),
+        ("picker-dontAsk-accept", Launch::default(), user_mode(DontAsk), saved(AcceptEdits), DontAsk, false),
+        // The saved mode cannot supply bypass consent, even if the user's settings request it.
+        ("picker-bypass", Launch::default(), user_mode(BypassPermissions), saved(Plan), Default, false),
+        ("saved-bypass-without-consent", Launch::default(), Vec::new(), saved(BypassPermissions), Default, false),
+        ("settings-accept-saved-plan", Launch::default(), project(accept_by_default), saved(Plan), Plan, false),
+        ("saved-bypass", bypass.clone(), Vec::new(), saved(BypassPermissions), BypassPermissions, true),
+        ("bypass-now-disabled", bypass, project(disabled.clone()), saved(BypassPermissions), Default, false),
+        ("skip-now-disabled", skip.clone(), project(disabled), None, Default, false),
+        ("skip-keeps-mode", skip, Vec::new(), saved(Plan), BypassPermissions, true),
+        ("allow-skip", allow_skip, Vec::new(), None, Default, true),
+    ];
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let mut failures = Vec::new();
+    for (case, launch, settings, saved_mode, mode, bypass) in cases {
+        let mut inputs = shell_inputs(&plugins);
+        inputs.permissions = launch.clone();
+        let (session, _) = open(
+            inputs,
+            ClientCapabilities::all(),
+            Bare,
+            &mut files.ports(&mut Servers::default()),
+        )
+        .unwrap();
+        let grants = Grants {
+            entrypoint: Entrypoint::Shell,
+            workspace: Path::new(WORKSPACE),
+            launch: &launch,
+            approved: &[],
+            trusted: true,
+        };
+        (session.actions).resume_picked(&grants, saved_mode, &Settings(settings), &files);
+        let actions = session.actions.lock().unwrap();
+        assert_eq!(actions.places().working, [Path::new(WORKSPACE)], "{case}");
+        let available = judged(&actions.judgement()).policy.bypass_available;
+        if (actions.mode(), available) != (mode, bypass) {
+            failures.push((case, actions.mode(), available));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+
+    // The folders the settings add come before those the launch approved.
+    let (session, _) = open(
+        shell_inputs(&plugins),
+        ClientCapabilities::all(),
+        Bare,
+        &mut files.ports(&mut Servers::default()),
+    )
+    .unwrap();
+    let parent = Path::new("D:/p");
+    let approved = [parent.join("approved")];
+    let grants = Grants {
+        entrypoint: Entrypoint::Shell,
+        workspace: &parent.join("ws"),
+        launch: &Launch::default(),
+        approved: &approved,
+        trusted: true,
+    };
+    let added = SourceSettings {
+        directories: vec!["../extra".into()],
+        ..SourceSettings::default()
+    };
+    (session.actions).resume_picked(&grants, None, &Settings(project(added)), &files);
+    let places = session.actions.lock().unwrap().places();
+    assert_eq!(
+        places.additional(),
+        [parent.join("extra"), parent.join("approved")]
+    );
 }

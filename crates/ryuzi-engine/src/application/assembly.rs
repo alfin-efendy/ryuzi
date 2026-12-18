@@ -4,7 +4,9 @@
 //! returns the notices a client shows about what it withheld, as values the client words.
 //! Settings, hooks, tool servers, agent files and instruction files are reached through the ports
 //! below, which the engine's adapters implement. Two Session steps follow the opening: binding the
-//! journal recorder, and replacing the Chat for a recorded route that is no longer available.
+//! journal recorder, and replacing the Chat for a recorded route that is no longer available. The
+//! Policy and the Places come from one function, [`permissions`], which the shell's `/resume`
+//! picker reaches through a Session call, [`SessionActions::resume_picked`].
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -12,17 +14,24 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::chat::{Chat, Credential, CredentialStore, Provider};
 use super::client::ClientCapabilities;
 use super::hooks::PromptHooks;
-use super::session::Opened;
+use super::session::{Opened, Opener, Reopen};
 use super::tools::bash::Timeouts;
 use super::tools::mcp::Mcp;
 use super::tools::{web_search, Actions, Attachments, Effects, ExpandSkill, FindSkills};
 use crate::domain::agent::{self, Agent};
 use crate::domain::command::Catalog;
-use crate::domain::context::{Context, SystemOptions};
-use crate::domain::permission::{Launch, Places, Policy, Source, SourceSettings};
+use crate::domain::context::{Context, Instruction, SystemOptions};
+use crate::domain::journal::SavedMode;
+use crate::domain::permission::{Launch, Source, SourceSettings};
 use crate::domain::plugin::{Inventory, Plugin};
 use crate::domain::session::Entrypoint;
 use crate::domain::workspace::{PrintValues, ProjectValues};
+
+mod permissions;
+
+pub use permissions::{
+    permissions, policy, resumed_mode, Grants, Opening, PermissionSettings, SessionActions,
+};
 
 /// Where a launch's folders are: the home directory, whether a path is a folder, and the folder
 /// a Session's long tool results go to.
@@ -67,7 +76,7 @@ pub trait HookFiles {
         workspace: &Path,
         trusted: bool,
         plugins: &Inventory,
-    ) -> (Box<dyn PromptHooks>, Vec<(&'static str, usize)>);
+    ) -> (Box<dyn PromptHooks + Send>, Vec<(&'static str, usize)>);
 }
 
 /// The user's and the project's agent files.
@@ -78,7 +87,8 @@ pub trait AgentFiles {
 
 /// The instruction files and the environment a Session's requests carry.
 pub trait InstructionFiles {
-    /// The context of a Session labelled `label` in `workspace`, and what a read attaches.
+    /// The context of a Session labelled `label` in `workspace`, what a read attaches, and the
+    /// instruction files the context holds.
     fn read(
         &self,
         label: &str,
@@ -87,7 +97,11 @@ pub trait InstructionFiles {
         added: &[PathBuf],
         additional: &[PathBuf],
         offers_bash: bool,
-    ) -> (Context, Option<Box<dyn Attachments + Send>>);
+    ) -> (
+        Context,
+        Option<Box<dyn Attachments + Send>>,
+        Vec<Instruction>,
+    );
 }
 
 /// The ports the assembly reaches the files and the tool servers of a launch through.
@@ -148,6 +162,34 @@ impl ProviderAccess {
     }
 }
 
+/// What a client gives the assembly for Provider access: how it resolves the access the
+/// assembly builds the Session's Chat from, or [`NoAccess`].
+pub trait Access {
+    /// The Chat the Session holds.
+    type Chat;
+    fn chat(self) -> Result<Self::Chat, Failure>;
+}
+
+/// The client resolves access after blocking servers start, before the Chat is built.
+impl<F: FnOnce() -> Result<ProviderAccess, Failure>> Access for F {
+    type Chat = Chat;
+
+    fn chat(self) -> Result<Chat, Failure> {
+        Ok(self()?.chat())
+    }
+}
+
+/// No Provider access: the client builds its Chat itself, and the Session holds none.
+pub struct NoAccess;
+
+impl Access for NoAccess {
+    type Chat = ();
+
+    fn chat(self) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
 /// The skills a Session offers, and how a skill is expanded and found.
 pub struct Skills {
     pub catalog: Catalog,
@@ -155,14 +197,17 @@ pub struct Skills {
     pub find: FindSkills,
 }
 
-/// What a client launches a Session with.
-pub struct Inputs<'a> {
+/// What a client launches a Session with, and its Provider access.
+pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 'a>> {
     /// Who opens the Session. The context label and the hook reading follow from it.
     pub entrypoint: Entrypoint,
     /// The working folder.
     pub workspace: PathBuf,
     /// The folders `--add-dir` added, whose instruction files may be read too.
     pub added: Vec<PathBuf>,
+    /// The folders the client asked about and the user approved, added to the Places as they
+    /// are, as the shell asks about `--add-dir` folders.
+    pub approved: Vec<PathBuf>,
     /// The permission settings of each settings source.
     pub sources: Vec<(Source, SourceSettings)>,
     /// Whether a trust record trusts the Workspace.
@@ -172,6 +217,10 @@ pub struct Inputs<'a> {
     pub web_search: web_search::Service,
     /// The permission mode and the rules given on the command line.
     pub permissions: Launch,
+    /// The kind of reopen the command line asks for.
+    pub reopen: &'a Reopen,
+    /// The saved mode of the journal the client reopened, which the shell's mode follows.
+    pub saved_mode: Option<SavedMode>,
     pub system: SystemOptions,
     /// The plugins the launch loaded.
     pub plugins: &'a Inventory,
@@ -185,8 +234,8 @@ pub struct Inputs<'a> {
     /// The process environment.
     pub environment: &'a dyn Fn(&str) -> Option<String>,
     pub tool_servers: ServerInputs,
-    /// The client resolves access after blocking servers start, before the Chat is built.
-    pub provider_access: Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 'a>,
+    /// How the Session's Chat comes from Provider access ([`Access`]).
+    pub provider_access: A,
     /// The journal the client has already opened, as print mode opens it for `-c` and
     /// `--resume`.
     pub journal: Option<Opened>,
@@ -224,13 +273,16 @@ pub struct Failure {
 }
 
 /// An opened Session: its Actions behind one lock, with the Policy, the Places, the tool
-/// servers, the agents and the instruction context set on them, the context, the hooks it runs,
-/// its Chat, and its journal behind a lock of its own once one is given or bound.
-pub struct Session<E: Effects> {
+/// servers, the agents and the instruction context set on them, the context and the instruction
+/// files it holds, the hooks it runs, its Chat, and its journal behind a lock of its own once one
+/// is given or bound.
+pub struct Session<E: Effects, C = Chat> {
     pub actions: Arc<Mutex<Actions<E>>>,
     pub context: Context,
-    pub hooks: Box<dyn PromptHooks>,
-    pub chat: Chat,
+    /// The instruction files the context holds.
+    pub instructions: Vec<Instruction>,
+    pub hooks: Box<dyn PromptHooks + Send>,
+    pub chat: C,
     pub journal: Option<Arc<Mutex<Opened>>>,
     /// Whether the Turn driver counts the tokens of saved tool-server results.
     pub count_saved_results: bool,
@@ -277,23 +329,29 @@ impl<E: Effects> Session<E> {
     }
 }
 
+/// An opened Session, holding a Chat of type `C`, and the notices its opening produced.
+pub type Assembled<E, C = Chat> = (Session<E, C>, Vec<Notice>);
+
 /// Opens a Session for a client that declared `capabilities`, with `effects`, from `inputs`,
 /// and gives the notices it produced in the order a client shows them.
-pub fn open<E: Effects>(
-    inputs: Inputs<'_>,
+pub fn open<E: Effects, A: Access>(
+    inputs: Inputs<'_, A>,
     capabilities: ClientCapabilities,
     effects: E,
     ports: &mut Ports<'_>,
-) -> Result<(Session<E>, Vec<Notice>), Failure> {
+) -> Result<Assembled<E, A::Chat>, Failure> {
     let Inputs {
         entrypoint,
         workspace,
         added,
+        approved,
         sources,
         trusted,
         project_values,
         web_search,
         permissions,
+        reopen,
+        saved_mode,
         system,
         plugins,
         plugin_agents,
@@ -337,11 +395,22 @@ pub fn open<E: Effects>(
             notices.push(Notice::WithheldPlugins(withheld));
         }
     }
-    let mut actions = actions(
-        &workspace,
-        &permissions,
+    let grants = Grants {
+        entrypoint,
+        workspace: &workspace,
+        launch: &permissions,
+        approved: &approved,
         trusted,
+    };
+    let opener = match entrypoint {
+        Entrypoint::Print => Opener::Print,
+        Entrypoint::Shell => Opener::Shell,
+    };
+    let mut actions = actions(
+        &grants,
         &sources,
+        saved_mode,
+        Opening::Launch(opener, reopen),
         discard_outputs,
         effects,
         ports.folders,
@@ -384,7 +453,7 @@ pub fn open<E: Effects>(
         Entrypoint::Print => "print",
         Entrypoint::Shell => "interactive",
     };
-    let (context, attachments) = ports.instructions.read(
+    let (context, attachments, instructions) = ports.instructions.read(
         label,
         &workspace,
         &system,
@@ -404,8 +473,9 @@ pub fn open<E: Effects>(
     let session = Session {
         actions: Arc::new(Mutex::new(actions)),
         context,
+        instructions,
         hooks,
-        chat: provider_access()?.chat(),
+        chat: provider_access.chat()?,
         journal: journal.map(|journal| Arc::new(Mutex::new(journal))),
         count_saved_results,
         record_prompt_mode,
@@ -413,15 +483,16 @@ pub fn open<E: Effects>(
     Ok((session, notices))
 }
 
-/// The Actions of a launch in `workspace`: the command line's `permissions` over the settings
-/// `sources`, judged against the workspace, the folders `--add-dir` and the settings add, and the
+/// The Actions of a launch: the Policy and the Places [`permissions`] builds for `grants` over the
+/// settings `sources`, with `saved`, the reopened journal's saved mode, as the Session `opening`
+/// takes it, judged against the workspace, the folders `--add-dir` and the settings add, and the
 /// home directory, with `effects` and the timeouts and tool search the `environment` sets.
 #[allow(clippy::too_many_arguments)]
 pub fn actions<E: Effects>(
-    workspace: &Path,
-    permissions: &Launch,
-    trusted: bool,
+    grants: &Grants<'_>,
     sources: &[(Source, SourceSettings)],
+    saved: Option<SavedMode>,
+    opening: Opening<'_>,
     discard_outputs: bool,
     mut effects: E,
     folders: &dyn Folders,
@@ -431,18 +502,11 @@ pub fn actions<E: Effects>(
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
-    let places = Places::of_launch(
-        workspace.to_path_buf(),
-        folders.home(),
-        permissions,
-        &sources,
-        trusted,
-        |path| folders.is_dir(path),
-    );
+    let (policy, places) = permissions(grants, &sources, saved, opening, folders);
     if discard_outputs {
         effects.discard_outputs_on_exit();
     }
-    Actions::new(Policy::new(permissions, &sources, trusted), places, effects)
+    Actions::new(policy, places, effects)
         .with_tool_search(environment)
         .with_timeouts(Timeouts::from_env(environment))
 }

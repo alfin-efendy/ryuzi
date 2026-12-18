@@ -122,6 +122,11 @@ impl Drop for Active {
 }
 
 impl Runner {
+    /// The agents available for mentions, from the files read at launch.
+    pub fn file_agents(&self) -> &[Agent] {
+        &self.file_agents
+    }
+
     pub fn discard_launches(&mut self) {
         self.queued.clear();
     }

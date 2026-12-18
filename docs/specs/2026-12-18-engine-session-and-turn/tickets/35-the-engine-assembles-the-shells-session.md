@@ -2,7 +2,7 @@
 id: engine-session-and-turn/35
 type: task
 title: "The engine assembles the shell's policy, tools, hooks and agents"
-status: ready-for-agent
+status: done
 blocked_by: [34]
 covers: [R9, R10, SC1, SC3, SC4, R21]
 areas: [engine/session-assembly, shell/launch]
