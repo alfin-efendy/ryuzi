@@ -1,6 +1,7 @@
 //! Use cases and the ports they need, in the order their effects happen.
 
 pub mod chat;
+pub mod client;
 pub mod combo;
 pub mod hooks;
 pub mod model;

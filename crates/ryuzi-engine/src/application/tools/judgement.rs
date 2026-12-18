@@ -67,7 +67,10 @@ pub struct Judgement {
     pub(crate) mcp_instructions: String,
     pub(super) skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
-    pub(super) interactive: bool,
+    /// The answers the Session's client declared it can give.
+    pub(super) capabilities: ClientCapabilities,
+    /// Who opened the Session: every decision that is not about an answer follows it.
+    pub(super) entrypoint: Entrypoint,
     pub policy: Policy,
     pub places: Places,
     /// How many additional working directories still precede the primary directory's grant.
@@ -90,6 +93,16 @@ pub fn judged(shared: &SharedJudgement) -> MutexGuard<'_, Judgement> {
 }
 
 impl Judgement {
+    /// The answers the Session's client declared it can give.
+    pub fn capabilities(&self) -> ClientCapabilities {
+        self.capabilities
+    }
+
+    /// Who opened the Session.
+    pub fn entrypoint(&self) -> Entrypoint {
+        self.entrypoint
+    }
+
     pub fn plan_path(&self) -> Option<&Path> {
         self.plan.file()
     }
@@ -224,17 +237,16 @@ impl Judgement {
         self.withheld_by_agent(name)
             || (name == agent::SPEC.name && self.agents != agent::Scope::Main)
             || (tasks::is_task(name) && !tasks::enabled_for(self.task_tools, model))
-            || ((name == question::SPEC.name
-                || name == plan::SPEC.name
-                || name == plan::ENTER.name)
-                && !self.interactive)
+            || (name == question::SPEC.name && !self.capabilities.user_question)
+            || ((name == plan::SPEC.name || name == plan::ENTER.name)
+                && !self.capabilities.plan_approval)
             || (name == "Skill" && self.skills.is_none())
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
             // Monitor is print mode's main conversation's alone, and a deny rule for the whole
             // Bash tool takes it away too (chunk-x81e5t9f.js, `bmt=[_s`), as a missing shell
             // does: it is deferred, so that the search for deferred tools must not find it.
             || (name == monitor::SPEC.name
-                && (self.interactive
+                && (self.entrypoint == Entrypoint::Shell
                     || matches!(self.agents, agent::Scope::Child(_))
                     || self.shell_missing
                     || self.policy.disables("Bash", None)))
@@ -507,7 +519,8 @@ impl<E: Effects> Actions<E> {
                 mcp_unannounced: Default::default(),
                 mcp_instructions: String::new(),
                 skills: None,
-                interactive: false,
+                capabilities: ClientCapabilities::none(),
+                entrypoint: Entrypoint::Print,
                 policy,
                 places,
                 root_granted: None,

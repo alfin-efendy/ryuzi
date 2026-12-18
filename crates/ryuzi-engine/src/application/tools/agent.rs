@@ -16,6 +16,7 @@ use super::{
 use crate::application::chat::{AgentTurn, Request};
 use crate::domain::agent::{normalized, tool_name, Agent, Tools};
 use crate::domain::context::{attribution_reminder, Context};
+use crate::domain::session::Entrypoint;
 use crate::domain::turn::Usage;
 
 /// subagent-run-120x40, expected.toolDefinitions.Agent. The captures
@@ -637,8 +638,11 @@ fn drive<E: Effects>(
     record: &mut super::RecordMessage<'_>,
 ) -> Result<Ended, TurnError> {
     let (limit, shell) = (child.limit, child.shell);
-    let interactive = actions.judged().interactive;
-    let swap = interactive && actions.agents.live.is_none();
+    let (asked, entrypoint) = {
+        let judged = actions.judged();
+        (judged.capabilities.permission_question, judged.entrypoint)
+    };
+    let swap = entrypoint == Entrypoint::Shell && actions.agents.live.is_none();
     let parent = actions.judgement();
     if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
@@ -698,7 +702,7 @@ fn drive<E: Effects>(
             Ok(reply)
         },
         &mut |call, question| {
-            if interactive {
+            if asked {
                 ask(call, question)
             } else {
                 Answer::Unanswerable

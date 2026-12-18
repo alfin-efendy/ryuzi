@@ -272,7 +272,7 @@ pub fn run_with_hooks<E: Effects>(
         let tool_use = reply.stop_reason.as_deref() == Some("tool_use")
             || (reply.complete_write_at_limit() && {
                 let judged = actions.judged();
-                judged.interactive
+                judged.entrypoint == Entrypoint::Shell
                     && judged.shell_mode() == Mode::AcceptEdits
                     && !matches!(judged.agents, agent::Scope::Child(_))
             });
@@ -747,7 +747,9 @@ pub fn run_with_hooks<E: Effects>(
                     crate::domain::action::Outcome::Ran(Some(false)),
                 ) = (&outcome.1, outcome.0.outcome)
                 {
-                    if bash_rule_prompt || *source == Source::CliArg && actions.judged().interactive
+                    if bash_rule_prompt
+                        || *source == Source::CliArg
+                            && actions.judged().entrypoint == Entrypoint::Shell
                     {
                         tool_record = Some(ToolRecord::Bash {
                             source: *source,
@@ -882,7 +884,7 @@ pub fn run_with_hooks<E: Effects>(
                         .collect();
                     // A replacement can interrupt the interactive batch. Its
                     // log needs these now to finish with synthetic results.
-                    if actions.judged().interactive {
+                    if actions.judged().entrypoint == Entrypoint::Shell {
                         record(&Message::UserBlocks(loaded.clone()), None)?;
                     }
                     reminders.extend(loaded);
@@ -905,7 +907,7 @@ pub fn run_with_hooks<E: Effects>(
             )?;
             results.push(body);
         }
-        if !reminders.is_empty() && !actions.judged().interactive {
+        if !reminders.is_empty() && actions.judged().entrypoint == Entrypoint::Print {
             record(&Message::UserBlocks(reminders.clone()), None)?;
         }
         results.extend(reminders);
@@ -916,7 +918,7 @@ pub fn run_with_hooks<E: Effects>(
             record(&Message::UserBlocks(said.clone()), None)?;
             results.extend(said);
         }
-        if !stopped && !cancel.stopped() && actions.judged().interactive {
+        if !stopped && !cancel.stopped() && actions.judged().entrypoint == Entrypoint::Shell {
             // The shell journals the batch while handing it to this request.
             let mut prompts = Ok(Vec::new());
             observe(Step::TakePrompts(&mut prompts), Meta::Ordinary);

@@ -23,11 +23,7 @@ const KEY_LIMIT: usize = 200;
 /// Who writes a Session: print mode or the shell, which the comparator records as the
 /// entrypoints `sdk-cli` and `cli`. Interactive `--continue` opens only the shell's Sessions
 /// (fixtures/sessions/resume-picker-and-continue-120x40.json, printSessionsOnly).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Entrypoint {
-    Print,
-    Shell,
-}
+pub use crate::domain::session::Entrypoint;
 
 impl Entrypoint {
     pub fn name(self) -> &'static str {

@@ -60,6 +60,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use super::client::ClientCapabilities;
 use super::hooks::{self, Completion, Meta, Verdict};
 use serde_json::Value;
 
@@ -72,7 +73,7 @@ use crate::domain::notebook::{self, Operation, Unreadable};
 use crate::domain::permission::{
     self, Ask, Call, Decision, Denial, Grant, McpServer, Mode, Places, Policy, Rule, Source,
 };
-use crate::domain::session::Message;
+use crate::domain::session::{Entrypoint, Message};
 use crate::domain::turn::{Reply, TurnError};
 use bash::Timeouts;
 use read::Reading;
@@ -5770,6 +5771,8 @@ mod tests {
         let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
         assert!(matches!(actions.check(&cp), Check::Ask(_)));
     }
+
+    mod client;
 
     // MEASURED/outside-forms.md, print mode on 2026-12-15.
     #[cfg(windows)]
