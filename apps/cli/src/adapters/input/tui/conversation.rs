@@ -1769,7 +1769,7 @@ impl Conversation {
     /// A picker selection starts with the same grants as a launch of that Session: the Session
     /// call builds them for `grants` by the picker's rules and `saved`, the selected journal's
     /// saved mode, from the settings as they are now.
-    pub fn resume_picked(&mut self, grants: &Grants<'_>, saved: Option<SavedMode>) {
+    pub(super) fn resume_picked(&mut self, grants: &Grants<'_>, saved: Option<SavedMode>) {
         if let Some((actions, _)) = &self.actions {
             actions.resume_picked(grants, saved, &Disk, &Disk);
         }

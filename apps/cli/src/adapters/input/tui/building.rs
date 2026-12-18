@@ -3,7 +3,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::composer::{Composer, Paths};
 use super::conversation::{self, Conversation, Pin, Save, SaveRule, SharedActions};
@@ -31,7 +31,6 @@ use crate::application::policy::{self, NotSaved};
 use crate::application::tools::web_search::Service;
 use crate::application::tools::Effects;
 use crate::application::workspace::{Opening, Profile};
-use crate::domain::agent;
 use crate::domain::context::SystemOptions;
 use crate::domain::journal::SavedMode;
 use crate::domain::mention;
@@ -521,10 +520,6 @@ pub(super) fn session<P: Profile>(
         .as_ref()
         .map(|skills| skills.catalog.clone())
         .unwrap_or_default();
-    // The user's, the project's and the plugins' agents are read once too, for the @ list.
-    let mut user_agents = agents::user();
-    user_agents.extend(loaded.agents());
-    let agents = agent::merged(user_agents, agents::project(&workspace));
     let paths = WorkspaceFiles(workspace.clone());
     let shown = view::shown_workspace(&workspace, home.as_deref());
     let save: Save = Box::new(move |edit| {
@@ -588,6 +583,14 @@ pub(super) fn session<P: Profile>(
         &mut Disk.ports(&mut tool_servers),
     )
     .map_err(|failure| io::Error::other(failure.message))?;
+    // The @ list and the Agent tool use the same files, read once at launch.
+    let agents = assembled
+        .actions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .agents
+        .file_agents()
+        .to_vec();
     chat.set_session_id(&opened.id);
     chat.set_context(assembled.context);
     let mentioned = workspace.clone();
