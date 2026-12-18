@@ -370,6 +370,19 @@ if (process.argv[1].endsWith('driver.mjs')) {
     assert.match(r.issue('02').why, /^verifier: .*exit TIMEOUT/)
     assert.deepEqual(r.merged, [])
   })
+  test('a merge whose reply cannot be read is sent twice, then left', async t => {
+    const s = setup(t)
+    write(s.root + '/nomerge.mjs', `import fs from 'node:fs'
+if (process.argv.includes('drive') && process.argv.includes('merge')) {
+  fs.appendFileSync(${JSON.stringify(s.root + '/merges')}, 'x')
+  console.log('not a line')
+  process.exit(1)
+}`)
+    const r = await s.run({}, {}, [], { NODE_OPTIONS: '--import=' + pathToFileURL(s.root + '/nomerge.mjs').href })
+    assert.equal(read(s.root + '/merges'), 'xx')
+    assert.match(r.issue('02').why, /"drive merge 02" gave no reply that could be read, twice/)
+    assert.deepEqual(r.merged, [])
+  })
   test('non-JSON decider reply escalates without a ruling', async t => {
     const s = setup(t)
     const r = await s.run({ '02-implementer': [ask], '02-decider': [{ raw: 'rule it' }] })

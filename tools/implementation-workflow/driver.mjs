@@ -951,12 +951,24 @@ const extraPass = async (t, repair) => {
 }
 
 const removed = new Set()
+// A command that twice gave no reply to read, while the ledger shows that it
+// did nothing, is not sent a third time: the ticket waits for the orchestrator.
+const unheard = (line, t, what, sentTwice) => {
+  const now = line.reread ? at(line, t.nn) : null
+  if (!now || now.step !== t.step || now.interrupted) return false
+  if (sentTwice || !again(`${t.nn}:${t.step}:unheard`)) {
+    leave(t.nn, `"drive ${what}" gave no reply that could be read, twice, and the ledger shows it did nothing`, now.head ? { head: now.head } : {})
+  }
+  return true
+}
+
 async function merge(t) {
   const { nn, worktree } = t
   const line = await drive('merge ' + nn)
   if (!S.merged.includes(nn)) {
-    if (at(S, nn)?.interrupted && !again(nn + ':interrupted')) halt('Finish the interrupted merge of ' + nn + ' by hand')
-    taken(line, nn)
+    const cut = at(S, nn)?.interrupted
+    if (cut && !again(nn + ':interrupted')) halt('Finish the interrupted merge of ' + nn + ' by hand')
+    if (cut || !unheard(line, t, 'merge ' + nn, false)) taken(line, nn)
     return
   }
   log(nn + ': merged')
@@ -1054,7 +1066,11 @@ const stepOf = async t => {
 }
 
 const allowed = nn => !A.onlyTickets || A.onlyTickets.map(String).includes(nn)
-const plain = async (t, action) => taken(await record(action + ' ' + t.nn, t.nn, t.step), t.nn)
+// record already sent the command a second time when the first reply was lost.
+const plain = async (t, action) => {
+  const line = await record(action + ' ' + t.nn, t.nn, t.step)
+  if (!unheard(line, t, action + ' ' + t.nn, true)) taken(line, t.nn)
+}
 
 async function loop() {
   const once = values.once
