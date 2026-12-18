@@ -130,8 +130,8 @@ fn press(shell: &mut Shell, input: &Value, history: &mut Vec<String>) {
         .expire(Instant::now() + Duration::from_secs(2));
 }
 
-// Without bundled skills the descriptions start at 23. The two rows of
-// /clear fit on one line and the /he window has room for /tasks and /fork.
+// Descriptions start at 23. The two rows of /clear fit on one line and
+// the /he window has room for /tasks and the bundled /debug skill.
 fn menu_rows(rows: &mut [String], step: &Value) {
     let draft = step["draft"].as_str().unwrap();
     rows[39] = if draft.is_empty() {
@@ -155,7 +155,10 @@ fn menu_rows(rows: &mut [String], step: &Value) {
                 "    {:19}View and manage this session's background work",
                 "/tasks"
             );
-            rows[35] = format!("    {:19}Copy this conversation into a new background session and keep working here", "/fork");
+            rows[35] = format!(
+                "    {:19}Turn on debug logging and investigate problems",
+                "/debug"
+            );
         }
         "/clera" if rows[34].trim_start().starts_with("/clear") => {
             rows[35] = format!("{} {}", rows[34], rows[35].trim());
