@@ -2,7 +2,7 @@
 id: engine-session-and-turn/07
 type: task
 title: "Move the Running and Call rows out of conversation.rs"
-status: in-progress
+status: done
 blocked_by: [06]
 covers: [R2, SC1, SC4, R21]
 areas: [shell/conversation]

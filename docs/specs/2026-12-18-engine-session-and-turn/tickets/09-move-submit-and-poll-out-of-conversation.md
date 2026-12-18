@@ -2,7 +2,7 @@
 id: engine-session-and-turn/09
 type: task
 title: "Move submit and interruption and poll out of conversation.rs"
-status: ready-for-agent
+status: done
 blocked_by: [08]
 covers: [R2, SC1, SC4, R21]
 areas: [shell/conversation]

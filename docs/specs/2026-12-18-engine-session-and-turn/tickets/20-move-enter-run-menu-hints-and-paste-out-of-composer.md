@@ -2,7 +2,7 @@
 id: engine-session-and-turn/20
 type: task
 title: "Move enter, run and menu and hints and paste out of composer.rs"
-status: ready-for-agent
+status: done
 blocked_by: [19]
 covers: [R5, SC1, SC4, R21]
 areas: [shell/composer]

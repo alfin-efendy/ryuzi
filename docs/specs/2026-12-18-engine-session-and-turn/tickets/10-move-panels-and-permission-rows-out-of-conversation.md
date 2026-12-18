@@ -2,7 +2,7 @@
 id: engine-session-and-turn/10
 type: task
 title: "Move panels and status and the permission rows out of conversation.rs"
-status: ready-for-agent
+status: done
 blocked_by: [09]
 covers: [R2, SC1, SC4, R21, SC2, R22]
 areas: [shell/conversation]

@@ -2,7 +2,7 @@
 id: engine-session-and-turn/28
 type: task
 title: "Move the Shell implementation out of tui.rs"
-status: ready-for-agent
+status: done
 blocked_by: [27]
 covers: [R7, SC1, SC4, R21, SC2, R22]
 areas: [shell/launch]

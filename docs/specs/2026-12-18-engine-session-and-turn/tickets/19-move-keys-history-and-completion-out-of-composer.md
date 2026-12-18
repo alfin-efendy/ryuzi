@@ -2,7 +2,7 @@
 id: engine-session-and-turn/19
 type: task
 title: "Move keys and history and list and mention completion out of composer.rs"
-status: in-progress
+status: done
 blocked_by: [18]
 covers: [R5, SC1, SC4, R21]
 areas: [shell/composer]

@@ -4,8 +4,8 @@ spec_id: engine-session-and-turn
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:d0a590b40f30ead2ac30f9b6e87596e0a351876548bc456120e309829798876c"
+approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval under R21)"
+approved_digest: "sha256:7aaa3c5cbc76bbaf909374d1b2b82d703bfa1410ea13d890b87d4688fca5b541"
 language: id
 published: []
 tickets: "docs/specs/2026-12-18-engine-session-and-turn/tickets/"
@@ -98,7 +98,7 @@ Session assembly exists twice:
 The Turn exists twice:
 
 - Print mode's loop is `Configured::send` in `apps/cli/src/adapters/input/print.rs`. It wraps `run_with_hooks` in a Stop-hook loop and routes conversation, sub-agent and WebFetch requests. It also enforces budget and turn limit and applies the fallback Model. Permission questions get `Answer::Unanswerable`.
-- The shell's `start` in `apps/cli/src/adapters/input/tui/conversation.rs` spawns one thread per Turn. That thread locks the shared Actions for the whole Turn and calls `run_turn` in `apps/cli/src/adapters/input/tui/tool_hooks.rs`, a copy of print mode's loop. Its `ask` callback sends an event to the UI thread and blocks on the answer.
+- The shell's `start` in `apps/cli/src/adapters/input/tui/conversation/submit.rs` spawns one thread per Turn. That thread locks the shared Actions for the whole Turn and calls `run_turn` in `apps/cli/src/adapters/input/tui/tool_hooks.rs`, a copy of print mode's loop. Its `ask` callback sends an event to the UI thread and blocks on the answer.
 
 The flag `Actions::interactive()` is set only by the shell. In the engine it decides:
 

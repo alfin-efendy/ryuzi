@@ -2,7 +2,7 @@
 id: engine-session-and-turn/21
 type: task
 title: "Move the editor helpers out of composer.rs"
-status: ready-for-agent
+status: done
 blocked_by: [20]
 covers: [R5, SC1, SC4, R21, SC2, R22]
 areas: [shell/composer]

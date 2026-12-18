@@ -2,7 +2,7 @@
 id: engine-session-and-turn/30
 type: task
 title: "Move the console input mode and its tests out of terminal.rs"
-status: in-progress
+status: done
 blocked_by: [29]
 covers: [R8, SC1, SC4, R21, SC2, R22]
 areas: [shell/terminal]

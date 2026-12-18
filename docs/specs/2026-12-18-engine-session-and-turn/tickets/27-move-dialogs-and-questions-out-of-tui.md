@@ -2,7 +2,7 @@
 id: engine-session-and-turn/27
 type: task
 title: "Move dialogs and questions out of tui.rs"
-status: in-progress
+status: done
 blocked_by: [26]
 covers: [R7, SC1, SC4, R21]
 areas: [shell/launch]

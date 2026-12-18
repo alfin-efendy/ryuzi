@@ -2,7 +2,7 @@
 id: engine-session-and-turn/08
 type: task
 title: "Move key handling and login, effort and Model out of conversation.rs"
-status: ready-for-agent
+status: done
 blocked_by: [07]
 covers: [R2, SC1, SC4, R21]
 areas: [shell/conversation]
