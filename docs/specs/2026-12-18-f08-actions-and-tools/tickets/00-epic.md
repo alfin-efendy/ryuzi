@@ -3,8 +3,8 @@ id: f08-actions-and-tools/00
 type: epic
 title: "Cut the open work of F08 Actions and tools into tickets"
 status: approved
-approved: "2026-12-18 by alfin-efendy (path-only change under D45)"
-approved_digest: "sha256:12ace9fccbadd26511c6df11da914f097806d40f045996806e709c9c526f3cd1"
+approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
+approved_digest: "sha256:51d57f028cc8341d2d20ed90a8eb125769d6ce7c181841df5fa94a4813fbbdfb"
 spec: docs/specs/2026-12-18-f08-actions-and-tools/spec.md
 spec_digest: "sha256:aab18f807def77534c56c7cba0054400831cd325b4cb28b79a1e97157a2c1b74"
 method: flow

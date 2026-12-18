@@ -30,25 +30,30 @@ Nothing records PreSkillShellCommand, and Ryuzi has no inline skill shell until 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
 - `the inline shell step of a skill or command` (from 17)
-Produces (exact, because 43 builds on it):
+
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for PreSkillShellCommand is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given a skill with an inline command and a PreSkillShellCommand hook, then the hook runs before the command with the recorded stdin. Verify: a test at AS5 compares the fixture.
-- [ ] AC3 Given a hook that blocks, then the command does not run. Verify: a test at AS5.
+- [ ] AC1 Given the pinned reference build 2.1.337 run through the probe harness (see Hints), when a skill with an inline command has a PreSkillShellCommand hook, then the hook's stdin, its exit-code and JSON effects, and the notices and replacement text they cause are recorded as a fixture beside the existing ones in `tests/fixtures/extensions/`, with a hook that passes, one that exits 2 and one that exits with another code. The case runs outside the command sandbox, because the comparator starts a shell, as the harness rules say. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC2 Given a skill with an inline command and a PreSkillShellCommand hook, then the hook runs before the command with the stdin the recording shows (the reference describes `tool_name`, `tool_input` with the `command`, `command_name`, `command_source` and `invoked_by`), and a matcher selects it by the tool name, as recorded. Verify: a test at AS5 compares the fixture.
+- [ ] AC3 Given a hook that blocks, by exit code 2 or by a JSON denial, then the command does not run and its place in the body holds the recorded text, which the reference's source builds as `[not run: blocked by hook: <reason>]` (`[not run: blocked by hook]` without a reason). Given a hook that exits with another code, then stderr is shown to the user and the command runs. Verify: a test at AS5 per case compares the fixture. The reason text the hook prints is data and is compared verbatim.
 - [ ] AC4 The ledger row of R21 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
-AS5 of the root spec: a versioned skill folder in a temporary profile and workspace.
+AS5 of the root spec: a versioned skill folder in a temporary profile and workspace. A hook comes from the user's settings file or from a trusted workspace (ADR 0052).
 
 ## Scope
 
 Owns: hooks/skill-shell.
 Touches shared: none.
 Out of scope: The inline shell itself (17).
+
+## Hints (may be stale)
+
+The reference's description of the event is under `PreSkillShellCommand` in `chunk-j0xdkw92.js` of the reference modules, and the code that builds its stdin and the replacement text is the function `wRn` and the class `ERn` in `chunk-apeq4vjx.js` (search those files one at a time). The harness rules are in `D:\ryuzi-probes\orchestrator\stock\TASK-HEADER.md`.
 
 ## Open questions
 
