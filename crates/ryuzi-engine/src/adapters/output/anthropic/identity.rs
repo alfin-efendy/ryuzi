@@ -369,10 +369,13 @@ pub(super) fn plan_catalog_beta() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::super::client::custom_headers;
+    use super::super::request::Outbound;
     use super::super::*;
     use crate::adapters::output::catalog::tests::{serve, WireRequest};
     use crate::adapters::output::{catalog, enrollment, opencode, plan};
     use crate::application::chat::Provider;
+    use crate::domain::context::Context;
+    use crate::domain::session::Message;
     use crate::{comparator, identity};
 
     const BASE_BETA: &str = "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05,thinking-token-count-2026-05-13";
