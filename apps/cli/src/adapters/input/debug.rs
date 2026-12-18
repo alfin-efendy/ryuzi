@@ -3,11 +3,13 @@
 //! debug-to-stderr.json). Each line is `<ISO time>Z [<LEVEL>] <message>` and LF. The lines go to
 //! the `--debug-file` path, else to `RYUZI_DEBUG_LOGS_DIR`, else to `<profile>/debug/<Session
 //! ID>.txt`, or to stderr with `-d2e`; never to stdout. A `--debug=<filter>` keeps the messages
-//! whose categories it names, and the file is made with the first line kept.
+//! whose categories it names, and the file is made with the first line kept once the run passed
+//! its input checks, with a `latest` link beside it.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
-use std::path::PathBuf;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use regex::Regex;
@@ -165,7 +167,11 @@ struct Log {
     lowest: Level,
     sink: Sink,
     held: Vec<String>,
-    file: Option<File>,
+    /// Whether the run passed its input checks. Until then the lines for a file are held, so
+    /// that an input error leaves no file behind (ADR 0045).
+    proceeding: bool,
+    /// The open file, or `Err` once opening or writing it failed and was reported.
+    file: Option<Result<File, ()>>,
 }
 
 impl Log {
@@ -175,6 +181,10 @@ impl Log {
                 let _ = std::io::stderr().write_all(line.as_bytes());
                 return;
             }
+            _ if !self.proceeding => {
+                self.held.push(line);
+                return;
+            }
             Sink::Path(path) => path.clone(),
             Sink::Session(_, None) => {
                 self.held.push(line);
@@ -182,38 +192,96 @@ impl Log {
             }
             Sink::Session(dir, Some(id)) => dir.join(format!("{id}.txt")),
         };
-        if self.file.is_none() {
-            if let Some(parent) = path.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            self.file = OpenOptions::new().create(true).append(true).open(path).ok();
+        let Ok(file) = self.file.get_or_insert_with(|| open(&path)) else {
+            return;
+        };
+        if let Err(error) = file.write_all(line.as_bytes()) {
+            report(&path, &error);
+            self.file = Some(Err(()));
         }
-        if let Some(file) = &mut self.file {
-            let _ = file.write_all(line.as_bytes());
+    }
+
+    /// Writes the held lines, when they can be.
+    fn flush(&mut self) {
+        if self.proceeding {
+            for line in std::mem::take(&mut self.held) {
+                self.write(line);
+            }
         }
     }
 
     fn name(&mut self, session: &str) {
         if let Sink::Session(_, id @ None) = &mut self.sink {
             *id = Some(session.to_owned());
-            for line in std::mem::take(&mut self.held) {
-                self.write(line);
-            }
+            self.flush();
         }
     }
 }
 
+/// Opens the log at `path` for appending, making its folder, and points `latest` beside it at
+/// it; a failure is reported once.
+fn open(path: &Path) -> Result<File, ()> {
+    let opened = match path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        Some(dir) => fs::create_dir_all(dir),
+        None => Ok(()),
+    }
+    .and_then(|()| OpenOptions::new().create(true).append(true).open(path));
+    match opened {
+        Ok(file) => {
+            link_latest(path);
+            Ok(file)
+        }
+        Err(error) => {
+            report(path, &error);
+            Err(())
+        }
+    }
+}
+
+/// Says on stderr that the log at `path` is not written, and why; a closed stderr is ignored.
+fn report(path: &Path, error: &io::Error) {
+    let line = format!("Debug log not written to {}: {error}\n", path.display());
+    let _ = io::stderr().write_all(line.as_bytes());
+}
+
+/// Points the link `latest` beside the log at the log's absolute path, as the comparator does
+/// when its first line lands: a link already there is replaced, a log named `latest` gets none,
+/// and a link that cannot be made (a symbolic link may need a right the process lacks) is left
+/// out without a word.
+fn link_latest(log: &Path) {
+    let Ok(log) = std::path::absolute(log) else {
+        return;
+    };
+    let (Some(dir), Some(name)) = (log.parent(), log.file_name()) else {
+        return;
+    };
+    if name.eq_ignore_ascii_case("latest") {
+        return;
+    }
+    let link = dir.join("latest");
+    if fs::symlink_metadata(&link).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        let _ = fs::remove_file(&link);
+    }
+    #[cfg(windows)]
+    let _ = std::os::windows::fs::symlink_file(&log, &link);
+    #[cfg(unix)]
+    let _ = std::os::unix::fs::symlink(&log, &link);
+}
+
 static LOG: Mutex<Option<Log>> = Mutex::new(None);
 
+/// The Turns started in this process.
+static TURNS: AtomicUsize = AtomicUsize::new(0);
+
 /// Ends the debug log when dropped: lines still held for a Session that never opened go to a
-/// file of their own.
+/// file of their own when the run passed its input checks, and are dropped when it did not.
 pub struct Started;
 
 impl Drop for Started {
     fn drop(&mut self) {
         let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(log) = log.as_mut() {
-            if !log.held.is_empty() {
+            if log.proceeding && !log.held.is_empty() {
                 log.name(&history::new_session_id());
             }
         }
@@ -254,10 +322,19 @@ pub fn start(options: &Options, var: impl Fn(&str) -> Option<String>) -> Started
             .unwrap_or(Level::Debug),
         sink,
         held: Vec::new(),
+        proceeding: false,
         file: None,
     };
     *LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(log);
     Started
+}
+
+/// The run passed its input checks: the held lines and the next ones may go to their file.
+pub fn proceed() {
+    if let Some(log) = LOG.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        log.proceeding = true;
+        log.flush();
+    }
 }
 
 /// Names the Session whose file the held lines and the next ones go to.
@@ -265,6 +342,18 @@ pub fn session(id: &str) {
     if let Some(log) = LOG.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         log.name(id);
     }
+}
+
+/// Writes the start of the run's next Turn, and gives its number for [`turn_end`].
+pub fn turn_start() -> usize {
+    let turn = TURNS.fetch_add(1, Ordering::Relaxed) + 1;
+    log(Level::Debug, &format!("[engine] turn {turn} start"));
+    turn
+}
+
+/// Writes the end of Turn `turn`.
+pub fn turn_end(turn: usize) {
+    log(Level::Debug, &format!("[engine] turn {turn} end"));
 }
 
 /// Writes `message` at `level` when the log is on, the level is not below the lowest and the
@@ -319,12 +408,15 @@ mod tests {
             .unwrap_or_else(|| panic!("no case {name}"))
     }
 
-    /// Each recorded `--debug=<filter>` keeps exactly the lines of its recorded log.
+    /// Each recorded `--debug=<filter>` keeps exactly the lines of its recorded log, in order:
+    /// the recorded lines themselves, the unfiltered lines but those the log did not hold, or,
+    /// for a filter that sets none, every unfiltered line.
     #[test]
     fn the_filters_keep_the_recorded_lines() {
         let fixture: Value = serde_json::from_str(RECORDED).unwrap();
         let lines = unfiltered();
         assert_eq!(lines.len(), 188);
+        let all: Vec<&str> = lines.iter().map(|(line, _)| line.as_str()).collect();
         for name in [
             "debug-cat-startup-eq",
             "eq-not-startup",
@@ -340,15 +432,30 @@ mod tests {
                 .map(|(line, _)| line.as_str())
                 .collect();
             let expect = &case["expect"];
+            let recorded: Vec<&str> = if let Some(recorded) = expect["linesNormalized"].as_array() {
+                recorded.iter().map(|l| l.as_str().unwrap()).collect()
+            } else if let Some(dropped) = expect["droppedUnfilteredIndices"].as_array() {
+                let dropped: Vec<usize> = dropped
+                    .iter()
+                    .map(|i| i.as_u64().unwrap() as usize)
+                    .collect();
+                (0..all.len())
+                    .filter(|i| !dropped.contains(i))
+                    .map(|i| all[i])
+                    .collect()
+            } else if expect["lines"] == 188 {
+                assert_eq!(filter, None, "{name} sets no filter");
+                all.clone()
+            } else {
+                assert_eq!(expect["lines"], 0, "{name} records which lines it kept");
+                Vec::new()
+            };
             assert_eq!(
-                kept.len() as u64,
+                recorded.len() as u64,
                 expect["lines"].as_u64().unwrap(),
                 "{name}"
             );
-            if let Some(recorded) = expect["linesNormalized"].as_array() {
-                let recorded: Vec<&str> = recorded.iter().map(|l| l.as_str().unwrap()).collect();
-                assert_eq!(kept, recorded, "{name}");
-            }
+            assert_eq!(kept, recorded, "{name}");
         }
     }
 

@@ -4,11 +4,77 @@
 //! option (fixtures/print/debug-to-stderr.json, debug-to-stderr-argument.json,
 //! debug-filter-and-file.json). The lines' text is Ryuzi's own, as the fixtures' identity says.
 
-use super::{run_queued, strings, Run};
+use super::{feed, forward, run_queued, strings, FreshDirs, MockProvider, Run, DUMMY_KEY};
 use crate::common;
 use std::path::Path;
 
 const MODEL: &str = "claude-opus-5-5";
+
+/// A print run of `argv` with `stdin` in `dirs`, which the caller has prepared, against a mock
+/// answering `Mock reply.`, with the variables of `env` set.
+fn run_in(dirs: FreshDirs, argv: &[&str], stdin: &str, env: &[(&str, &str)]) -> Run {
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    let port = mock.port();
+    let mut command = dirs.command(argv);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("ANTHROPIC_MODEL", MODEL);
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    let output = feed(&mut command, stdin);
+    Run {
+        output,
+        requests: mock.finish(),
+        port,
+        dirs,
+    }
+}
+
+/// Whether this machine lets a process make a symbolic link, tried in `dir`.
+fn links_can_be_made(dir: &Path) -> bool {
+    let target = dir.join("link-probe-target");
+    let link = dir.join("link-probe");
+    std::fs::write(&target, "").unwrap();
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(&target, &link).is_ok();
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&target, &link).is_ok();
+    let _ = std::fs::remove_file(&link);
+    let _ = std::fs::remove_file(&target);
+    made
+}
+
+/// The `latest` link beside `log`: a symbolic link to it, as the comparator makes one
+/// (fixtures/print/debug-filter-and-file.json, entries); where no symbolic link can be made, none,
+/// as the comparator then leaves none.
+fn assert_latest(run: &Run, log: &Path) {
+    let link = log.parent().unwrap().join("latest");
+    match std::fs::symlink_metadata(&link) {
+        Ok(meta) => {
+            assert!(meta.file_type().is_symlink(), "{link:?} is not a link");
+            assert_eq!(
+                std::fs::canonicalize(&link).unwrap(),
+                std::fs::canonicalize(log).unwrap(),
+                "{link:?}"
+            );
+        }
+        Err(_) => assert!(
+            !links_can_be_made(run.dirs.harness()),
+            "no latest link beside {log:?}"
+        ),
+    }
+}
+
+/// The debug lines of a text that may hold other lines too, each without its time and level.
+fn debug_messages(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|line| framed(line))
+        .map(|line| line[24..].split_once("] ").unwrap().1.to_owned())
+        .collect()
+}
 
 /// `<ISO time with milliseconds>Z [<LEVEL>] <text>`, as the fixtures' stderrFraming records.
 fn framed(line: &str) -> bool {
@@ -48,7 +114,7 @@ fn messages(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The files of the run's debug folder in the profile, by their names.
+/// The entries of the run's debug folder in the profile, by their names.
 fn profile_logs(run: &Run) -> Vec<String> {
     run.dirs
         .entries("config")
@@ -58,12 +124,17 @@ fn profile_logs(run: &Run) -> Vec<String> {
         .collect()
 }
 
-/// The one log in the profile's debug folder, named for the run's Session.
+/// The one log in the profile's debug folder, named for the run's Session, beside its `latest`
+/// link.
 fn profile_log(run: &Run) -> String {
-    let logs = profile_logs(run);
+    let logs: Vec<String> = profile_logs(run)
+        .into_iter()
+        .filter(|name| name != "latest")
+        .collect();
     let [name] = logs.as_slice() else {
         panic!("debug folder: {logs:?}");
     };
+    assert_latest(run, &run.dirs.dir("config").join("debug").join(name));
     let id = name.strip_suffix(".txt").expect("a .txt log");
     let journals: Vec<String> = ["config", "home"]
         .iter()
@@ -74,8 +145,11 @@ fn profile_log(run: &Run) -> String {
     std::fs::read_to_string(run.dirs.dir("config").join("debug").join(name)).unwrap()
 }
 
-fn read(path: &Path) -> String {
-    std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{path:?}: {error}"))
+/// The log at `path` in the run's workspace, beside its `latest` link.
+fn workspace_log(run: &Run, path: &str) -> String {
+    let path = run.dirs.dir("workspace").join(path);
+    assert_latest(run, &path);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"))
 }
 
 /// A print run with the recorded stdin and `words` after `-p`, and `env`.
@@ -161,18 +235,45 @@ fn print_debug_to_stderr_with_a_prompt_argument() {
         .filter(|word| *word != "--debug-to-stderr")
         .cloned()
         .collect();
-    let id = case["queuedReply"]["id"].str();
     let reply = fixture["provider"]["reply"].str();
-    let run = run_queued(&argv, case["stdinUtf8"].str(), reply, id);
-    let plain = run_queued(&without, case["stdinUtf8"].str(), reply, id);
+    let run = run_queued(
+        &argv,
+        case["stdinUtf8"].str(),
+        reply,
+        case["queuedReply"]["id"].str(),
+    );
     assert_eq!(run.stdout(), case["expect"]["stdoutUtf8"].str());
-    assert_eq!(run.stdout(), plain.stdout());
     assert_eq!(
         run.output.status.code().map(i64::from),
         Some(case["expect"]["exitCode"].integer())
     );
-    assert_eq!(plain.stderr(), "");
     assert!(!messages(&run.stderr()).is_empty());
+    // The recorded run without the option, which the debug run's stdout and status equal.
+    let control = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == "c8-control")
+        .expect("the c8-control case");
+    assert_eq!(control["argv"].strings(), without);
+    let plain = run_queued(
+        &without,
+        control["stdinUtf8"].str(),
+        reply,
+        control["queuedReply"]["id"].str(),
+    );
+    let expect = &control["expect"];
+    assert_eq!(plain.stdout(), expect["stdoutUtf8"].str());
+    assert_eq!(plain.stderr(), expect["stderrUtf8"].str());
+    assert_eq!(
+        plain.output.status.code().map(i64::from),
+        Some(expect["exitCode"].integer())
+    );
+    assert_eq!(
+        plain.requests.len() as i64,
+        expect["providerRequests"].integer()
+    );
+    assert_eq!(run.stdout(), plain.stdout());
+    assert_eq!(run.output.status.code(), plain.output.status.code());
 }
 
 /// AC3: where the log goes and what turns it on, as recorded.
@@ -198,17 +299,11 @@ fn print_debug_log_destinations_and_variables_as_recorded() {
     let file = print(&["--debug-file", "dbg/file.log"], &[]);
     assert_unchanged(&file, "--debug-file");
     assert!(profile_logs(&file).is_empty());
-    assert_eq!(
-        messages(&read(&file.dirs.dir("workspace").join("dbg/file.log"))),
-        unfiltered
-    );
+    assert_eq!(messages(&workspace_log(&file, "dbg/file.log")), unfiltered);
     let named = print(&["--debug"], &[("RYUZI_DEBUG_LOGS_DIR", Some("dbglogs"))]);
     assert_unchanged(&named, "RYUZI_DEBUG_LOGS_DIR");
     assert!(profile_logs(&named).is_empty());
-    assert_eq!(
-        messages(&read(&named.dirs.dir("workspace").join("dbglogs"))),
-        unfiltered
-    );
+    assert_eq!(messages(&workspace_log(&named, "dbglogs")), unfiltered);
     // `DEBUG` and `DEBUG_SDK` turn it on; `CLAUDE_DEBUG` does not, and a level above every line
     // writes no file.
     for name in ["DEBUG", "DEBUG_SDK"] {
@@ -281,12 +376,141 @@ fn print_debug_filter_keeps_only_its_categories() {
 
     let file = print(&["--debug=STARTUP", "--debug-file", "dbg/eq.log"], &[]);
     assert_unchanged(&file, "file");
-    assert_eq!(
-        messages(&read(&file.dirs.dir("workspace").join("dbg/eq.log"))),
-        startup
-    );
+    assert_eq!(messages(&workspace_log(&file, "dbg/eq.log")), startup);
 
     let stderr = print(&["--debug-to-stderr", "--debug=STARTUP"], &[]);
     assert_unchanged(&stderr, "-d2e");
     assert_eq!(messages(&stderr.stderr()), startup);
+}
+
+/// An input error leaves no debug log behind, in the profile or at `--debug-file` (ADR 0045).
+#[test]
+fn print_debug_input_errors_leave_no_log() {
+    for (words, stdin) in [
+        (&["-p"][..], ""),
+        (&["-p"][..], " \n\t\n"),
+        (
+            &["-p", "--output-format", "stream-json"][..],
+            "Reply with one line.\n",
+        ),
+    ] {
+        for debug in [&["--debug"][..], &["--debug-file", "dbg/file.log"]] {
+            let mut argv = strings(words);
+            argv.extend(strings(debug));
+            let run = Run::with(&argv, stdin, Some(MODEL));
+            let context = format!("{argv:?} {stdin:?}");
+            assert_eq!(run.output.status.code(), Some(1), "{context}");
+            assert!(run.requests.is_empty(), "{context}");
+            assert!(profile_logs(&run).is_empty(), "{context}");
+            assert!(
+                !run.dirs
+                    .entries("workspace")
+                    .iter()
+                    .any(|entry| entry.starts_with("dbg")),
+                "{context}"
+            );
+        }
+    }
+}
+
+/// The turn and request lines come with the Turns and requests that happen: none for a prompt a
+/// UserPromptSubmit hook blocks, and one start, request and end for each Turn of a record run.
+#[test]
+fn print_debug_turn_and_request_lines_follow_what_happened() {
+    let turns = |run: &Run| -> Vec<String> {
+        debug_messages(&run.stderr())
+            .into_iter()
+            .filter_map(|message| match message {
+                m if m.starts_with("[API REQUEST]") => Some("[API REQUEST]".to_owned()),
+                m if m.starts_with("[engine]") => Some(m),
+                _ => None,
+            })
+            .collect()
+    };
+
+    let dirs = FreshDirs::new();
+    let script = dirs.harness().join("block.sh");
+    std::fs::write(&script, "printf 'NOT_THIS\\n' >&2\nexit 2\n").unwrap();
+    let command = format!("bash '{}'", forward(&script));
+    let settings = serde_json::json!({"hooks":{"UserPromptSubmit":[{"hooks":[
+        {"type":"command","command":command}
+    ]}]}});
+    std::fs::write(
+        dirs.dir("config").join("settings.json"),
+        settings.to_string(),
+    )
+    .unwrap();
+    let blocked = run_in(
+        dirs,
+        &["-p", "--debug-to-stderr", "--output-format", "json"],
+        "Reply with one line.\n",
+        &[],
+    );
+    assert!(
+        blocked.stdout().contains("blocked by hook"),
+        "{}",
+        blocked.stdout()
+    );
+    assert!(blocked.requests.is_empty());
+    assert_eq!(turns(&blocked), Vec::<String>::new());
+
+    let records = r#"{"type":"user","message":{"role":"user","content":"first"}}
+{"type":"user","message":{"role":"user","content":"second"}}
+"#;
+    let run = run_in(
+        FreshDirs::new(),
+        &[
+            "-p",
+            "--debug-to-stderr",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ],
+        records,
+        &[],
+    );
+    assert_eq!(run.output.status.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.requests.len(), 2);
+    assert_eq!(
+        turns(&run),
+        [
+            "[engine] turn 1 start",
+            "[API REQUEST]",
+            "[engine] turn 1 end",
+            "[engine] turn 2 start",
+            "[API REQUEST]",
+            "[engine] turn 2 end",
+        ]
+    );
+}
+
+/// A `--debug-file` that cannot be written is reported once on stderr, with its path and cause;
+/// the reply and the exit status stay those of the run without it.
+#[test]
+fn print_debug_file_that_cannot_be_written_is_reported_once() {
+    let dirs = FreshDirs::new();
+    std::fs::write(
+        dirs.dir("workspace").join("blocker"),
+        "a file, not a folder",
+    )
+    .unwrap();
+    let run = run_in(
+        dirs,
+        &["-p", "--debug-file", "blocker/dbg.log"],
+        "Reply with one line.\n",
+        &[],
+    );
+    assert_unchanged(&run, "unwritable --debug-file");
+    let stderr = run.stderr();
+    let lines: Vec<&str> = stderr.lines().collect();
+    let [line] = lines.as_slice() else {
+        panic!("one report on stderr: {stderr:?}");
+    };
+    assert!(
+        line.starts_with("Debug log not written to blocker/dbg.log: ") && line.len() > 42,
+        "{line:?}"
+    );
+    assert_eq!(run.dirs.entries("workspace"), ["blocker"]);
 }

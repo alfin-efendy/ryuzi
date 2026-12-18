@@ -219,8 +219,29 @@ impl<P: FnOnce()> Configured<P> {
     /// `ended`, the ends of background commands that came while a request was out are taken up
     /// before each of its events and given to it. With `stop`, the Stop hooks run after a reply
     /// that leaves no tool call to run, and a block sends one more request with their reminder.
+    /// Each call is one Turn, whose start and end go to the debug log.
     #[allow(clippy::too_many_arguments)]
     fn send<E: Effects>(
+        &mut self,
+        outgoing: Outgoing,
+        spending: &mut Spending,
+        actions: &mut Actions<E>,
+        recorder: &mut Recorder,
+        event: &mut dyn FnMut(Event),
+        observe: &mut dyn FnMut(Step<'_>, hooks::Meta),
+        ended: Option<&mut dyn FnMut(&Notification)>,
+        stop: bool,
+    ) -> Result<Printed, TurnError> {
+        let turn = debug::turn_start();
+        let outcome = self.send_turn(
+            outgoing, spending, actions, recorder, event, observe, ended, stop,
+        );
+        debug::turn_end(turn);
+        outcome
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send_turn<E: Effects>(
         &mut self,
         mut outgoing: Outgoing,
         spending: &mut Spending,
@@ -383,6 +404,13 @@ impl<P: FnOnce()> Configured<P> {
                     // Native adapters announce an empty reply's follow-up before exposing
                     // the first request's usage. Stop there if we cannot price that request.
                     let mut unmetered = false;
+                    debug::log(
+                        Level::Debug,
+                        &format!(
+                            "[API REQUEST] dispatching to {} model={}",
+                            self.model.provider, self.model.id
+                        ),
+                    );
                     let reply = dispatch(
                         &mut outgoing,
                         wire,
@@ -799,6 +827,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         temporary::create_directory();
         return cli::refuse(message, 1);
     }
+    debug::proceed();
     let Some(prompt) = prompts.first() else {
         temporary::create_directory();
         return ExitCode::SUCCESS;
@@ -864,14 +893,6 @@ pub fn run<P: FnOnce(), E: Effects>(
         let results = journal::tool_results(&data, workspace, &session.id);
         actions.set_session(&session.id, results);
     }
-    debug::log(Level::Debug, "[engine] turn 1 start");
-    debug::log(
-        Level::Debug,
-        &format!(
-            "[API REQUEST] dispatching to {} model={}",
-            run.model.provider, run.model.id
-        ),
-    );
     if options.records {
         return answer_records(
             prompts, session, run, actions, &context, plugins, started, spending, attach, &options,
@@ -909,7 +930,6 @@ pub fn run<P: FnOnce(), E: Effects>(
             &mut session.recorder,
             None,
         );
-        debug::log(Level::Debug, "[engine] turn 1 end");
         // The same wait as text and json output's, below; each notification Turn writes its
         // records as the first Turn does, after the end's own records
         // (fixtures/background/bg-start-1-print.json, stdoutSequence and resultRecords[1]).
@@ -962,7 +982,6 @@ pub fn run<P: FnOnce(), E: Effects>(
         None,
         true,
     );
-    debug::log(Level::Debug, "[engine] turn 1 end");
     // A background command that ended while its Turn ran was announced within that Turn
     // (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). Print mode then waits for those still
     // running ([`notification_turns`]): each one's end sends its notification as the next prompt,

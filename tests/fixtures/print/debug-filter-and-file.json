@@ -284,7 +284,9 @@
       "expect": {
         "logWrittenTo": "{profile}\\debug\\{sessionId}.txt",
         "lines": 149,
-        "dropped": "the 6 [STARTUP] lines and the 33 lines whose text has no category"
+        "dropped": "the 6 [STARTUP] lines and the 33 lines whose text has no category",
+        "droppedUnfilteredIndices": [0, 20, 23, 29, 35, 41, 47, 53, 60, 61, 62, 66, 67, 78, 79, 80, 86, 96, 103, 107, 109, 113, 114, 115, 116, 117, 131, 135, 141, 142, 146, 152, 160, 161, 169, 175, 181, 185, 187],
+        "droppedUnfilteredIndicesNote": "the indices in unfilteredLines (from 0) of the lines this case's log does not hold: each of the 149 lines it wrote was matched, normalized, to one line of unfilteredLines, and these 39 were left over. The two runs order a few lines differently (the loaded-skills and output-styles lines, one .claude.json write), so the log is matched line for line and not as a sequence"
       }
     },
     {
