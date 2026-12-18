@@ -1,3 +1,7 @@
+//! Where the profile keeps its Sessions: the journal paths under `{data}/projects/{projectKey}/`,
+//! their listing, the resume picker's choices, and the Projects store that creates, finds,
+//! opens and forks them.
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};

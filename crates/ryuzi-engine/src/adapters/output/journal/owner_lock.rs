@@ -1,3 +1,7 @@
+//! The owner lock of a journal: the lock file `{sessionId}.lock` beside it, which names the
+//! owner's process id, that process's start time and a random nonce, and is taken over only
+//! once its owner is verified dead.
+
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
