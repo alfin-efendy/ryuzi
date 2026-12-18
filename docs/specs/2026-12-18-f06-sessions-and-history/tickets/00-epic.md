@@ -4,9 +4,9 @@ type: epic
 title: "Cut the open work of F06 Sessions and history into tickets"
 status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:45cf460a187a4de96faab01bceff155802811dc6a3d43fbef11462ef51dd1909"
+approved_digest: "sha256:2329bb6f1161a97a4f6219f08bc0a7a961ef20fd35f5249aeef9b4f20ae436d3"
 spec: docs/specs/2026-12-18-f06-sessions-and-history/spec.md
-spec_digest: "sha256:dd228b828f1e928445847f47ed05daf056e8a8b25f0bff2de72a7db813081e72"
+spec_digest: "sha256:921764b3e62fb5ce5a6e232e1a3c978b8c43dda34ce50024189212a8e04b15d4"
 method: flow
 tracker: local
 tracker_container: ""
@@ -45,9 +45,7 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 | 1 | 03 The shell continues and resumes as the reference does | story | none | M | medium | review |
 | 1 | 04 Session ID and no-persistence refusals match their fixtures | story | none | S | low | review |
 | 1 | 05 The picker shows and renames the titles the reference shows | story | none | M | medium | review |
-| 1 | 06 A reopened Session reports its running model usage and reopens a shell Session in print | story | none | M | medium | review |
 | 1 | 07 Reopen after an Esc interrupt or a refused call, and keep a refused prompt | story | none | M | medium | review |
-| 1 | 08 The exit hint matches the reference after every launch | story | none | S | low | review |
 | 1 | 09 Name a Session with --name, /rename and /clear <name> | story | none | M | medium | review |
 | 1 | 10 The export dialog matches its recordings | story | none | S | low | review |
 | 1 | 11 /branch and /fork do what the reference does | story | none | M | medium | review |
@@ -60,8 +58,10 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 | 1 | 18 --from-pr and --session-mirror | story | none | M | medium | review |
 | 1 | 19 Permission modes and the task list after a reopen | story | none | M | medium | review |
 | 1 | 20 Hold the deferred rows of sessions and history | story | none | M | low | review |
+| 2 | 06 A reopened Session reports its running model usage and reopens a shell Session in print | story | 05 | M | medium | review |
+| 2 | 08 The exit hint matches the reference after every launch | story | 03, 09 | S | low | review |
 
-1 wave; at most 20 tickets to build at the same time.
+2 waves; at most 18 tickets to build at the same time.
 
 ## Coverage
 

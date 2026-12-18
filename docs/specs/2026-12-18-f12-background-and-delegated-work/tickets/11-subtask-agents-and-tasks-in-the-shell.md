@@ -19,16 +19,17 @@ pr: ""
 
 ## Outcome
 
-R25, R26, R32 of the family spec hold in Ryuzi, as the ledger rows describe the gap today. Demo path: run /subtask, /agents and /tasks in the shell.
+`/subtask <task>` sends a sub-agent off with the conversation's context and the result comes back. `/agents` prints the notice that the command was removed and returns to the composer. `/bashes` opens what `/tasks` opens. Demo path: run `/subtask`, `/agents` and `/bashes` in the shell.
 
 ## Why
 
-The open work of R25, R26, R32. Spec: f12-background-and-delegated-work R25, R26, R32.
+The open work of R25, R26 and R32. Spec: f12-background-and-delegated-work R25, R26, R32.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code, tests and fixtures that the ledger rows of R25, R26, R32 name (existing).
+- The `/tasks` command, its `Background` list and its detail views (existing; the tests of ledger row R32 name them).
+- The composer's slash command list, where `/subtask` and `/agents` appear by name only (existing).
 - `ledger rows R10, R11 of the family are delivered` (from 03)
 - `ledger rows R4, R5, R7 of the family are delivered` (from 07)
 Produces (exact, because later tickets and the ledger build on it):
@@ -36,24 +37,32 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R25 holds in Ryuzi: `/subtask <task>` sends a sub-agent off with the full context, and its result comes back to the conversation. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
-- [ ] AC2 R26 holds in Ryuzi: `/agents` prints the notice that the command was removed and returns to the composer, with no request. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/agents-command-with-project-agent-120x40.json`.
-- [ ] AC3 R32 holds in Ryuzi: `/tasks` (alias `/bashes`) opens the background work of the Session, shells and sub-agents, as a detail for one running item or as the `Background` list. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/subagent-tasks-120x40.json`.
-- [ ] AC4 The ledger rows of R25, R26, R32 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [ ] AC1 Given the shell and `/subtask <task>`, then the main conversation shows the sub-agent started with the full conversation context, the screen and the sub-agent's request equal the new recording, and the sub-agent's result comes back to the conversation as the recording shows. The recording shows which Agent type and which input the command uses, and Ryuzi uses the same. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against a new recording of the reference under `tests/fixtures/background/` that this ticket adds.
+- [ ] AC2 Given the shell and `/agents` with a project agent file present, then Enter prints the notice that the command was removed and the composer stays open, with no Provider request and no selection on Down, Enter or Escape. The notice is the rows of `agents-open` in `tests/fixtures/background/agents-command-with-project-agent-120x40.json` with the product name substituted (ADR 0003) and `.claude/agents/` and `~/.claude/agents/` replaced by Ryuzi's agent folders (ADR 0005). The notice ends before the last row of the recording, which links the reference's vendor documentation (ADR 0023: Ryuzi has no documentation address). Today `/agents` is only listed. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against the same fixture.
+- [ ] AC3 Given a running background sub-agent, then `/bashes` opens what `/tasks` opens: the detail for one running item, or the `Background` list when several run. Verify: an AS2 test on conhost (ADR 0001), which compares the screen with the rows of `tests/fixtures/background/subagent-tasks-120x40.json` for `/tasks`, against a new recording of the reference with `/bashes` that this ticket adds. The recording also shows whether `/bashes` is a hidden command in the command list, and Ryuzi follows it (ADR 0038). The alias belongs to F03's list of `other` items, and this ticket adds only its behaviour.
+- [ ] AC4 The ledger rows of R25, R26 and R32 name their new proof and carry the state that the root spec's rules give. The row of R32 lists the test that runs `/bashes`. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 
 The family spec's Testing decisions: an AS2 test on conhost (ADR 0001), which compares the screen.
 
+Guard, true before this ticket: `/tasks` opens the `Background` list and the detail views as `subagent-tasks-120x40.json` records (the tests `background_footer.rs::open_list` and `subagent_recordings.rs::subagent_tasks_run_1` name them). These tests must keep passing.
+
+## Edge cases to pin
+
+- `/subtask` without a task text gets the answer that the recording shows.
+
 ## Scope
 
-Owns: tui-agent-commands, and the state and proof of the ledger rows of R25, R26, R32.
-Touches shared: none.
-Out of scope: the footer and the shell list, which exist.
+Owns: tui-agent-commands, and the state and proof of the ledger rows of R25, R26 and R32.
+Touches shared: the composer's command table in the shell, after 03 and 07.
+Out of scope: the footer and the shell list, which exist; the other aliases of F03's list.
 
 ## Hints (may be stale)
 
-- Fixtures of these rows: `tests/fixtures/background/agents-command-with-project-agent-120x40.json`, `tests/fixtures/background/subagent-tasks-120x40.json`.
+- Fixtures of these rows: `tests/fixtures/background/agents-command-with-project-agent-120x40.json`, `tests/fixtures/background/subagent-tasks-120x40.json`; the rows of the notice are named in the `agents-open` note, in `fixtures/discovery/argument-rows-and-hidden-commands-120x40.json`.
+- The reference's commands: `chunk-apeq4vjx.js` (`subtask`, the notice text).
+- The composer's command table is `("tasks", "")` to `Effect::Tasks` in `apps/cli/src/adapters/input/tui/composer.rs`; no `bashes` alias exists there yet.
 - The items of these rows are listed in `research/surface.md` of the family folder.
 
 ## Open questions

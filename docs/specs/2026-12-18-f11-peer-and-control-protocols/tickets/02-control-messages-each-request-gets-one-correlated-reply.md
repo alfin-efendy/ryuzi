@@ -28,27 +28,35 @@ Ryuzi reads a `control_request` line as unsupported input and writes no `control
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code and tests of the executable as they stand (existing).
+- The stream-json input reader of print mode, which reads a `control_request` line as unsupported input and refuses the run with `ryuzi: unsupported invocation` (`apps/cli/src/adapters/input/print/records.rs`, existing).
+- The malformed-line rule of F01: a line that is not JSON ends the run at once with exit 1 and the one stderr line `Error parsing streaming input line (type=<type or unknown>, <n> chars): <error name>` (`tests/fixtures/print/stream-json-input.json`, `apps/cli/tests/stream_json.rs::stream_json_input_with_a_malformed_line_sends_nothing`, existing).
 Produces:
 - The reader of `control_request` lines (subtype, `request_id`, payload) and the single writer of `control_response` (`success` or `error`) that carries the request's `request_id`; a later subtype ticket registers its handler there and never writes a reply itself.
+- For each request a handler has in flight, a cancel signal that a `control_cancel_request` with the same `request_id` sets. A `control_cancel_request` or a `control_response` whose `request_id` matches no request in flight and no request Ryuzi sent has no effect.
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a stream-json print run, when the client writes a `control_request` with an unknown subtype, then exactly one `control_response` of subtype `error` with `error_code` `unsupported_request` and the same `request_id` is written, as `tests/fixtures/protocols/stream-json-control-requests.json` records. Verify: a test at AS1 compares the fixture.
-- [ ] AC2 Given a `control_response` with a `request_id` nobody sent, or a reply after stdin closed while a request waits, then nothing reaches the Session and no uncorrelated result is written. Verify: a test at AS1 compares the fixture.
-- [ ] AC3 The reference's behaviour for `control_cancel_request` and a malformed line is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC4 Given a pending request, when the client writes `control_cancel_request` with its `request_id`, then the request is withdrawn and the run goes on; given a malformed line, then it changes nothing, as recorded. Verify: a test at AS1 compares the new fixture.
-- [ ] AC5 The ledger row of R40 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC1 Given a stream-json print run, when the client writes `{"type":"control_request","request_id":"req-unknown-1","request":{"subtype":"no_such_subtype"}}`, then exactly one line is written for it, `{"type":"control_response","response":{"subtype":"error","request_id":"req-unknown-1","error":"Unsupported control request subtype: no_such_subtype","error_code":"unsupported_request"}}`, and the run goes on. The text is kept verbatim: it names no product and it is a short functional text (ADR 0037, ADR 0025). Verify: a test at AS1 sends that one request and compares the line with the step `req-unknown-1` of the first case of `tests/fixtures/protocols/stream-json-control-requests.json`. The other steps of that case need subtypes that later tickets build, so this ticket does not compare them.
+- [ ] AC2 Given a `control_response` line whose `request_id` nobody sent, when the run reads it with no request pending, then nothing is written for it, no Turn starts, and the run ends as a run without that line does. Verify: a test at AS1 compares stdout, stderr and the exit status with those of the recording of AC3. The reference does the same by static reading: its reader returns from the `control_response` branch when no pending request has that id (`chunk-f1f52pf1.js`, the branch that calls `settleUnknownResponse`).
+- [ ] AC3 The reference's behaviour for a `control_cancel_request` whose `request_id` matches no request in flight, and for a `control_response` with a `request_id` nobody sent, is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. The harness writes the whole stdin at once and closes it, so each recorded run writes its line alone or before a user record. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC4 Given a `control_cancel_request` whose `request_id` matches no request in flight, then nothing is written for it, as the recording of AC3 shows. Given a test handler in flight for `request_id` X and a `control_cancel_request` with `request_id` X, then the handler's cancel signal is set once. Verify: the first case is a test at AS1 that compares the new fixture. The second is a unit test of the reader with a handler that waits for its cancel signal.
+- [ ] AC5 Given a handler registered for a subtype, when a `control_request` of that subtype with `request_id` X arrives and the handler returns an object, then exactly one `{"type":"control_response","response":{"subtype":"success","request_id":"X","response":<that object>}}` is written. When the handler returns an error text and a code, then exactly one `error` response with `request_id` X, `error` and `error_code` is written. Verify: a unit test of the reader with test handlers.
+- [ ] AC6 The ledger row of R40 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
-AS1 of the root spec: print runs with `--input-format stream-json --output-format stream-json --verbose` and the mock Provider, observed through each `control_response`, its `request_id` and the records around it.
+AS1 of the root spec: print runs with `--input-format stream-json --output-format stream-json --verbose` and the mock Provider, observed through each `control_response`, its `request_id` and the records around it. AC4 (second case) and AC5 use a unit test of the reader and writer, because no subtype exists at this ticket's base that stays in flight or answers `success`.
 
 ## Scope
 
 Owns: control/envelope.
 Touches shared: none.
-Out of scope: the subtypes other than the envelope (the tickets of R41 to R52), and the record shapes (F01).
+Out of scope: the subtypes other than the envelope (the tickets of R41 to R52), the record shapes (F01), the malformed-line exit (F01, built), and a reply after stdin closed while a request waits for the client (`can_use_tool`, the ticket of R43).
+
+## Hints (may be stale)
+
+- The reference's reader of a client's `control_cancel_request` aborts the handler registered under that id and does nothing for an unknown id (`chunk-jweyq8hm.js`, the `control_cancel_request` branch). A line without a string `request_id` is dropped (`chunk-f1f52pf1.js`).
+- A `control_request` without a `request` member ends the reference with `Error: Missing request on control_request` and exit 1 (`chunk-f1f52pf1.js`). No fixture records it.
 
 ## Open questions
 

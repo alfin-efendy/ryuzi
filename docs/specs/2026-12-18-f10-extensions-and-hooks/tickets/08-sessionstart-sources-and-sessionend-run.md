@@ -19,35 +19,52 @@ pr: ""
 
 ## Outcome
 
-SessionStart runs with the sources `resume`, `clear` and `compact`, and SessionEnd runs when a Session ends within `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS`. Demo path: run `--resume` with a SessionStart hook and read its stdin.
+SessionStart runs with the sources `resume`, `clear` and `compact` where the reference runs it, and SessionEnd runs when a Session ends, within the time that the hooks' own timeouts and `RYUZI_SESSIONEND_HOOKS_TIMEOUT_MS` allow. Demo path: run `--resume` with a SessionStart hook and read its stdin.
 
 ## Why
 
-SessionStart runs with `startup` only, and Ryuzi runs no SessionEnd hook. Spec: f10-extensions-and-hooks R9, R10.
+Print mode runs SessionStart with the source `startup` only, the shell does not run it with the source `compact`, Ryuzi runs no SessionEnd hook, and `RYUZI_SESSIONEND_HOOKS_TIMEOUT_MS` (the counterpart of the reference's `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS`, ADR 0004) is not read. Spec: f10-extensions-and-hooks R9, R10.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The code and tests of the executable as they stand (existing).
-Produces (exact, because 43 builds on it):
+- The SessionStart hook of print mode (source `startup`) and of the shell (sources `startup`, `resume` after `/resume`, and `clear`), the hook's `additionalContext` and stdout reaching the first request, and `/compact` in the shell (existing).
+Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 Given `--resume` or `--continue`, when a print run starts, then SessionStart runs with source `resume` and adds no new hook line, as `tests/fixtures/extensions/session-start-resume-and-continue-print.json` records. Verify: a test at AS1 compares that fixture, and `apps/cli/tests/print/hooks.rs::print_hook_startup_resume_and_continue` is updated.
-- [ ] AC2 Given the `clear` and `compact` sources, then SessionStart runs with them in the shell as `tests/fixtures/extensions/session-start-resume-and-clear-120x40.json` records. Verify: a test at AS2 compares that fixture.
-- [ ] AC3 Given a SessionEnd hook, when a Session ends, then it runs with the recorded stdin, within the time `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` allows. Verify: a test at AS1 compares `tests/fixtures/extensions/session-end-and-notification-print.json`.
-- [ ] AC4 The ledger rows of R9, R10 in `ledger.md` have the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC1 The reference's behaviour for these cases is recorded as fixtures beside the existing ones, by the measuring rules of `AGENTS.md`: SessionStart after a manual `/compact` in the shell; SessionStart with `--resume <id>` and `--fork-session` in print mode; SessionEnd in the shell on `/clear`, on a switch with `/resume`, and on exit; SessionEnd with a hook that sleeps 5 s and has no `timeout`, one with `timeout` 3, and one with `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` set below and above its sleep; and a group with a matcher that fits the source or the reason and one that does not. The recording uses the comparator's variable name, and Ryuzi's tests set `RYUZI_SESSIONEND_HOOKS_TIMEOUT_MS` (ADR 0004). The hooks start a shell, so the runs are made outside the harness's sandbox, as the existing hook fixtures state in their `conditions`. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC2 Given `--resume` or `--continue`, when a print run starts, then SessionStart runs with the source `resume`, its stdin holds `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `source`, `seconds_since_last_response` and `context_tokens` as `tests/fixtures/extensions/session-start-resume-and-continue-print.json` records, and the request adds no new hook line. Verify: a test at AS1 compares that fixture, and `apps/cli/tests/print/hooks.rs::print_hook_startup_resume_and_continue`, which pins the single run, is updated.
+- [ ] AC3 Given `/resume` and `/clear` in the shell, then SessionStart runs with the sources `resume` and `clear` as `tests/fixtures/extensions/session-start-resume-and-clear-120x40.json` records. Verify: a test at AS2 compares that fixture.
+- [ ] AC4 Given a manual `/compact` in the shell, then SessionStart runs with the source `compact` as AC1's recording shows. Verify: a test at AS2 compares the recording.
+- [ ] AC5 Given `--resume <id>` with `--fork-session` in print mode, then SessionStart runs with the source that AC1's recording shows. Verify: a test at AS1 compares the recording.
+- [ ] AC6 Given a SessionEnd hook, when a print run ends, then it runs once with the stdin of the case `h2-end` of `tests/fixtures/extensions/session-end-and-notification-print.json` (`session_id`, `transcript_path`, `cwd`, `prompt_id`, `hook_event_name` and `reason` `other`). Verify: a test at AS1 compares that case.
+- [ ] AC7 Given a SessionEnd hook, when the shell ends a Session by `/clear`, by `/resume` or by exit, then it runs with the `reason` and the order against SessionStart that AC1's recording shows. Verify: a test at AS2 compares the recording.
+- [ ] AC8 Given a SessionEnd hook that sleeps longer than the time allowed, then the end of the Session waits as long as AC1's recording shows for a hook without `timeout`, with `timeout` 3 and with `RYUZI_SESSIONEND_HOOKS_TIMEOUT_MS` set, and then ends the hook's whole process tree (ADR 0046). Verify: a test at AS1 compares the recording.
+- [ ] AC9 Given a group whose matcher fits the source of SessionStart or the reason of SessionEnd and one whose matcher does not, then only the first runs, as AC1's recording shows. Verify: a test at AS1 compares the recording.
+- [ ] AC10 The ledger row of R10 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. The row of R9 has the state `partial` with the new tests as proof and a gap that names `prompt_cache_likely_expired` and `estimated_cache_write_usd` of the `resume` stdin, which this ticket leaves out. `index.md` is regenerated by `make docs-index`. Verify: `make docs-check` prints no failure for the family folder, and the change holds the new `index.md`.
 
 ## Test seam
 
-AS1 for print runs and AS2 on conhost for the shell sources, as the root spec defines them.
+AS1 for print runs and AS2 on conhost for the shell sources and reasons, as the root spec defines them.
+
+A request is compared by its roles, its content-block kinds, its tool results and the text a hook supplies. The hook notice prefixes (`SessionStart:{source} hook success:`, ADR 0046) are compared as recorded, with identity spans substituted (ADR 0003). The system prompt, tool descriptions and the compaction prompt are Ryuzi's own wording (ADR 0025) and are not compared.
+
+## Edge cases to pin
+
+- A resumed Session keeps its retained startup line and gets no second hook line (`session-start-resume-and-continue-print.json`).
+- The SessionEnd `reason` `logout` needs a sign-in, which the harness cannot record, so it stays on static reading.
 
 ## Scope
 
 Owns: hooks/session.
 Touches shared: none.
-Out of scope: The start of a resumed Session itself (F06).
+Out of scope: The start of a resumed Session itself (F06); the `resume` stdin members `prompt_cache_likely_expired` and `estimated_cache_write_usd`, whose source for a Provider-agnostic Model is not decided; automatic compaction, which F07 builds (SessionStart with the source `compact` after it follows the same code); and the SessionEnd reason `logout`.
+
+## Hints (may be stale)
+
+The reference reads its SessionEnd time budget in `chunk-apeq4vjx.js`: 1500 ms by default, raised to the longest `timeout` of a SessionEnd hook (in seconds) up to 60000 ms, and the variable can raise it to at most 3600000 ms. The recording confirms or corrects these values. The SessionStart matcher values are `startup`, `resume`, `clear`, `compact` and `fork`, and the SessionEnd values `clear`, `resume`, `logout`, `prompt_input_exit` and `other` (`chunk-j0xdkw92.js`, `chunk-w5hzhzjk.js`). Ryuzi's session hooks are the `SessionStart`, `SessionResume` and `SessionClear` variants in `crates/ryuzi-engine/src/application/hooks.rs`.
 
 ## Open questions
 
