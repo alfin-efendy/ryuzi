@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use super::completion::listed_column;
 use super::*;
 
 impl Composer {
