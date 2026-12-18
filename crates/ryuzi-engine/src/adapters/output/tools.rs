@@ -375,6 +375,14 @@ mod background {
             Ok((file, writer))
         }
 
+        /// The path is compared as the comparator compares it, with case, so that a spelling
+        /// the Session was never given stays under the normal check.
+        pub(super) fn owns(&self, session: &str, path: &Path) -> bool {
+            started().files.iter().any(|file| {
+                Arc::ptr_eq(&self.0, &file.owner) && file.session == session && file.path == path
+            })
+        }
+
         pub(super) fn discard(&self, file: &Path) {
             started().remove(|output| Arc::ptr_eq(&self.0, &output.owner) && output.path == file);
         }
@@ -1063,6 +1071,10 @@ impl Effects for Local {
         task.job.end();
         self.join_task(at);
         true
+    }
+
+    fn owns_task_output(&self, session: &str, path: &Path) -> bool {
+        self.output.owns(session, path) && fs::symlink_metadata(path).is_ok_and(|f| f.is_file())
     }
 
     fn remove_task_output(&mut self, session: &str) {
@@ -2119,6 +2131,26 @@ mod tests {
             local.agent_output("a2", &scratch.0, "session").unwrap_err(),
             "There is no temporary directory for the sub-agent's output file"
         );
+    }
+
+    /// The Session owns its registered output file by that exact path, as the comparator compares
+    /// it: no other Session, no unregistered sibling and no path that differs only in case.
+    #[test]
+    fn task_output_is_owned_by_its_session_at_its_exact_path() {
+        let scratch = Scratch::new("owns-output");
+        let (local, folder) = Local::for_task_test(&scratch.0);
+        let (file, _writer) = local.output.create(&folder, "session", "b1").unwrap();
+        let sibling = file.with_file_name("b2.output");
+        fs::write(&sibling, "").unwrap();
+        // On Windows this names the registered file; elsewhere it is a second file.
+        let case = file.with_file_name("B1.OUTPUT");
+        if !case.exists() {
+            fs::write(&case, "").unwrap();
+        }
+        assert!(local.owns_task_output("session", &file));
+        assert!(!local.owns_task_output("other", &file));
+        assert!(!local.owns_task_output("session", &sibling));
+        assert!(!local.owns_task_output("session", &case));
     }
 
     #[test]
