@@ -6,7 +6,7 @@ status: in-progress
 approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval under R21)"
 approved_digest: "sha256:0d1ff709cf43ea88daf7e0e3e59104329379aeee7e1154041573374755060449"
 spec: docs/specs/2026-12-18-engine-session-and-turn/spec.md
-spec_digest: "sha256:d0a590b40f30ead2ac30f9b6e87596e0a351876548bc456120e309829798876c"
+spec_digest: "sha256:7aaa3c5cbc76bbaf909374d1b2b82d703bfa1410ea13d890b87d4688fca5b541"
 method: flow
 tracker: local
 tracker_container: ""
