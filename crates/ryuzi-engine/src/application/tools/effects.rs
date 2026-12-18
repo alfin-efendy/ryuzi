@@ -1,3 +1,7 @@
+//! The ports of Actions: Effects reaches the shell, the files and the web, and Attachments the
+//! files a read attaches. Beside them, what an Action carries through a Turn: the control of a
+//! running Action, a call's decision and report, and the question that puts a call to the user,
+//! with the user's answer.
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
