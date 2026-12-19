@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/14
 type: story
 title: "The exit and kill recordings are compared"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R59, R61]
 areas: [terminal/exit-and-restore]
