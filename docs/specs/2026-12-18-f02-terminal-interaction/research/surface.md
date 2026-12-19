@@ -357,6 +357,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Press up to edit queued messages, Enter to send them now` | other | chunk-7efwbsvy.js: "Press up to edit queued messages, Enter to send them now" | R55 |
 | `Review your answers` | other | chunk-7efwbsvy.js: "Review your answers" | R65 |
 | `Showing detailed transcript` | other | chunk-7efwbsvy.js: "Showing detailed transcript" | R17 |
+| `We.pointer` | other | chunk-7efwbsvy.js: "We.pointer" | R75 |
 
 ## Completeness
 

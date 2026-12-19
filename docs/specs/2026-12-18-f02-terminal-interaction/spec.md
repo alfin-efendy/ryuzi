@@ -114,6 +114,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R72** | Internal switches of the renderer, the composer and the idle notice that change no behaviour a user or a script can observe: the away countdown and timeout, the early-key, layout and lone-key guards, in-place and plain deltas, forced synchronized output, the launch composer, menu lanes, the hover rest, keybinding fixes and the file-progress mascot (`clawdFileProgressEnabled`). | chunk-w5hzhzjk.js: ",clawdFileProgressEnabled:()=>M().optional().describe("@internal Whether to show Clawd, Claude Code's mascot, " | Withdrawn (2026-12-18: not-copied: not applicable, product-parity/D23) |
 | **R73** | `/powerup` teaches the product's features in short lessons, and `CLAUDE_CODE_POWERUP_ONBOARDING` (`banner` or `step`) offers them after onboarding. | chunk-apeq4vjx.js: "name:"powerup",description:"Learn Claude Code features in short lessons",requires:{ink:!0}};var oms={des" | in |
 | **R74** | On a wide screen a diff sidebar opens beside the transcript, and `diffSidebarOpen` keeps whether the user left it open or closed. | chunk-knvn4k26.js: "let n=_e().diffSidebarOpen;if(n===!1)return!1;return t>=(n===!0?zwe:bNn)" | in |
+| **R75** | The prompt, menu pointer and other terminal glyphs use the reference fallbacks when the environment does not identify a Unicode terminal. | chunk-7efwbsvy.js: "We.pointer"; `tests/fixtures/terminal/terminal-setup-120x40.json` | in |
 
 Acceptance examples:
 
