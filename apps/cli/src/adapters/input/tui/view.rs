@@ -14,6 +14,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::draft::{self, Draft};
 use super::markdown;
 use super::menu::Menu;
+use super::theme::{self, Palette, Role, Span};
 use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
 use crate::domain::workspace::{SettingsError, TrustRoot};
@@ -698,6 +699,8 @@ pub enum Entry {
     Searches(usize),
     /// Rows drawn as they are, with no blank row between them.
     Rows(Vec<String>),
+    /// A successful tool call followed by its result. The outcome determines the bullet colour.
+    SuccessfulCall(Vec<String>),
     /// A foreground answer, or a launch when the agent was queued.
     Agent {
         managed: bool,
@@ -782,7 +785,7 @@ impl Entry {
             Entry::Row(row) => vec![row.clone()],
             Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
             Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
-            Entry::Rows(rows) => rows
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => rows
                 .iter()
                 .flat_map(|row| expand_result_row(row.as_str(), width))
                 .collect(),
@@ -862,6 +865,37 @@ fn result_rows(result: &[String], width: usize) -> impl Iterator<Item = String> 
         })
 }
 
+/// What each of an entry's `count` rows shows, for its colours: a submitted line's rows and its
+/// result's, a reply's first row, and the rows of tool calls and the completion row.
+fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
+    let mut roles = vec![Role::Plain; count];
+    match entry {
+        Entry::Submitted { line, .. } => {
+            let echo = line
+                .split('\n')
+                .map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)).len())
+                .sum::<usize>()
+                .min(count);
+            roles[..echo].fill(Role::Submitted);
+            roles[echo..].fill(Role::Result);
+        }
+        Entry::Reply(_) => {
+            if let Some(first) = roles.first_mut() {
+                *first = Role::Reply;
+            }
+        }
+        Entry::SuccessfulCall(_) => {
+            if let Some((first, results)) = roles.split_first_mut() {
+                *first = Role::SuccessfulCall;
+                results.fill(Role::Calls);
+            }
+        }
+        Entry::Row(_) | Entry::Rows(_) | Entry::Answered { .. } => roles.fill(Role::Calls),
+        _ => {}
+    }
+    roles
+}
+
 /// The Session's header and visible transcript at the file export's fixed width.
 pub fn export(
     workspace: &str,
@@ -880,7 +914,9 @@ pub fn export(
             Entry::Refusal(text) => Entry::Refusal(redact(text)),
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Searches(_) => entry.clone(),
-            Entry::Rows(rows) => Entry::Rows(rows.iter().map(|row| redact(row)).collect()),
+            Entry::Rows(rows) | Entry::SuccessfulCall(rows) => {
+                Entry::Rows(rows.iter().map(|row| redact(row)).collect())
+            }
             Entry::Agent { row, result, .. } => Entry::Answered {
                 row: redact(row),
                 result: vec![redact(result.as_deref().unwrap_or("Backgrounded agent"))],
@@ -992,6 +1028,12 @@ pub struct Frame<'a> {
     pub scroll: usize,
     /// The running Turn's thinking group, drawn after the transcript.
     pub group: Option<Vec<String>>,
+    /// The theme's colours, none without colours.
+    pub palette: Option<&'static Palette>,
+    /// The Session colour /color set for the composer's rules, none for the theme's own.
+    pub bar: Option<String>,
+    /// The cells the panel draws in a style of the theme.
+    pub panel_styles: Vec<Span>,
 }
 
 /// What the transcript's last row shows while it is scrolled up, centered with a blank cell on each
@@ -1011,7 +1053,11 @@ pub const DETAILED_FOOTER: &str = "  Showing detailed transcript · ctrl+o to to
 
 /// The message under the header after /tui fullscreen.
 pub const FULLSCREEN_ON: &str =
-    "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic";
+    "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic
+    · Click to move your cursor in the text input
+    · Click to expand collapsed tool results
+    · By default, text auto-copies when you select it (/config to change)
+    · Hold Shift while selecting to use your terminal's native copy instead";
 /// The message under the header after /tui classic.
 pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 
@@ -1025,15 +1071,28 @@ pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 /// not move it, and hides the rows it covers and the row above it.
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
+        let roles = self.draw(area, buf);
+        if let Some(palette) = self.palette {
+            theme::paint(buf, area, &roles, palette, self.bar.as_deref());
+        }
+    }
+}
+
+impl Frame<'_> {
+    /// Draws the frame's text and inverse cells, and the panel's styled cells, and returns what
+    /// each of its rows shows, for the theme's colours.
+    fn draw(&self, area: Rect, buf: &mut Buffer) -> Vec<Role> {
         let width = usize::from(area.width);
-        let mut put = |row: usize, text: &str| {
-            if let Ok(row) = u16::try_from(row) {
-                if row < area.height {
-                    buf.set_stringn(area.x, area.y + row, text, width, Style::default());
+        let mut roles = vec![Role::Plain; usize::from(area.height)];
+        let mut put = |row: usize, text: &str, role: Role| {
+            if let Ok(y) = u16::try_from(row) {
+                if y < area.height {
+                    buf.set_stringn(area.x, area.y + y, text, width, Style::default());
+                    roles[row] = role;
                 }
             }
         };
-        let (above, prompts, entry_ends) = self.above(width);
+        let (above, prompts, entry_ends, above_roles) = self.above(width);
         let height = usize::from(area.height);
         // The consent panel takes the place of the composer and its footer, showing its end when
         // it is taller than the screen ([`fitted`]); the detailed transcript leaves only the
@@ -1063,10 +1122,24 @@ impl Widget for &Frame<'_> {
             let clipped = skipped > 0 && entry_ends.contains(&(skipped + 1));
             let visible = above[skipped..].iter().take(top).enumerate();
             for (row, text) in visible.skip(usize::from(clipped)) {
-                put(row, text);
+                put(row, text, above_roles[skipped + row]);
             }
             for (index, text) in bottom.iter().enumerate() {
-                put(top + index, text);
+                put(top + index, text, Role::Plain);
+            }
+            if self.panel.is_some() {
+                for &(row, from, to, style) in &self.panel_styles {
+                    let Some(y) = (top + row).checked_sub(hidden) else {
+                        continue;
+                    };
+                    for x in from..to.min(width) {
+                        if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) {
+                            if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                                cell.set_style(style);
+                            }
+                        }
+                    }
+                }
             }
             let inverse = self
                 .panel_inverse
@@ -1093,7 +1166,7 @@ impl Widget for &Frame<'_> {
                     }
                 }
             }
-            return;
+            return roles;
         }
         let rows = &self.draft.rows;
         let (cursor_row, cursor_column) = self.draft.cursor;
@@ -1101,19 +1174,23 @@ impl Widget for &Frame<'_> {
         let lower = height.saturating_sub(footer.len() + 1);
         let Some((top, room)) = self.room(width, height) else {
             for (row, text) in above.iter().enumerate() {
-                put(row, text);
+                put(row, text, above_roles[row]);
             }
-            return;
+            return roles;
         };
         for (index, text) in rows[skipped_rows..skipped_rows + shown].iter().enumerate() {
-            put(top + index, text);
+            put(top + index, text, Role::Plain);
         }
         let below = rows.len() - skipped_rows - shown;
         let below = (below > 0).then(|| format!("↓ {below} more"));
-        put(lower, &labelled_rule(width, below.as_deref()));
+        put(lower, &labelled_rule(width, below.as_deref()), Role::Rule);
         if let Some(rule_row) = top.checked_sub(1) {
             let above = (skipped_rows > 0).then(|| format!("↑ {skipped_rows} more"));
-            put(rule_row, &self.draft.upper_rule(width, above.as_deref()));
+            put(
+                rule_row,
+                &self.draft.upper_rule(width, above.as_deref()),
+                Role::Rule,
+            );
         }
         // The open list, ending on the notice row, and its first row.
         let list = match (self.menu.as_ref(), top.checked_sub(2)) {
@@ -1131,7 +1208,7 @@ impl Widget for &Frame<'_> {
         let scroll = self.scroll.min(bottom);
         let skipped = bottom - scroll;
         if let (Some(spinner), Some(row)) = (&self.spinner, top.checked_sub(3)) {
-            put(row, spinner);
+            put(row, spinner, Role::Plain);
         }
         let end = list
             .as_ref()
@@ -1139,11 +1216,15 @@ impl Widget for &Frame<'_> {
         // As above a panel, a lone last row of a clipped entry stays blank.
         let clipped = skipped > 0 && entry_ends.contains(&(skipped + 1));
         for (row, text) in (0..end).zip(&above[skipped..]).skip(usize::from(clipped)) {
-            put(row, text);
+            put(row, text, above_roles[skipped + row]);
         }
         if let (true, Some(last)) = (scroll > 0, end.checked_sub(1)) {
             if let Some(&prompt) = prompts.iter().rev().find(|&&at| at < skipped) {
-                put(0, &overlay("", 0, &above[prompt], width));
+                put(
+                    0,
+                    &overlay("", 0, &above[prompt], width),
+                    above_roles[prompt],
+                );
             }
             // The hint clears one cell on each side of it.
             let column = width.saturating_sub(wrap::cells(SCROLLED)) / 2;
@@ -1151,23 +1232,33 @@ impl Widget for &Frame<'_> {
             put(
                 last,
                 &overlay(under, column, &format!(" {SCROLLED} "), width),
+                Role::Plain,
             );
         }
         match (list, top.checked_sub(2)) {
             (Some((from, rows)), _) => {
                 for (row, text) in (from..).zip(&rows) {
-                    put(row, text);
+                    put(row, text, Role::Plain);
                 }
             }
             (None, Some(row)) => {
                 if let Some(notice) = &self.notice {
-                    put(row, &ending_at(notice, width.saturating_sub(2)));
+                    put(
+                        row,
+                        &ending_at(notice, width.saturating_sub(2)),
+                        Role::Notice,
+                    );
                 }
             }
             _ => {}
         }
         for (index, text) in footer.iter().enumerate() {
-            put(lower + 1 + index, text);
+            let role = if index == 0 {
+                Role::Footer
+            } else {
+                Role::Plain
+            };
+            put(lower + 1 + index, text, role);
         }
         if let Some(count) = footer
             .first()
@@ -1182,7 +1273,7 @@ impl Widget for &Frame<'_> {
                     cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
                 }
             }
-            return;
+            return roles;
         }
         let row = top + cursor_row - skipped_rows;
         let at = (u16::try_from(cursor_column), u16::try_from(row));
@@ -1191,6 +1282,7 @@ impl Widget for &Frame<'_> {
                 cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
             }
         }
+        roles
     }
 }
 
@@ -1226,17 +1318,24 @@ impl Frame<'_> {
     /// The rows above the composer: a blank row, the header, a blank row, the message, the notice
     /// under the header, each transcript entry after a blank row and the running Turn's thinking
     /// group after one; the rows of submitted lines and each entry's exclusive end.
-    fn above(&self, width: usize) -> (Vec<String>, Vec<usize>, Vec<usize>) {
+    fn above(&self, width: usize) -> (Vec<String>, Vec<usize>, Vec<usize>, Vec<Role>) {
         let mut above = vec![String::new()];
-        above.extend(header(width, self.workspace, self.model.as_deref()));
+        let header = header(width, self.workspace, self.model.as_deref());
+        let mut roles: Vec<Role> = std::iter::once(Role::Plain)
+            .chain((0..header.len()).map(Role::Header))
+            .collect();
+        above.extend(header);
         above.push(String::new());
-        above.extend(self.message.map(String::from));
+        if let Some(message) = self.message {
+            above.extend(message.lines().map(String::from));
+        }
         above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut agent_label = None;
         for entry in self.transcript {
+            roles.resize(above.len(), Role::Plain);
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
             }
@@ -1266,7 +1365,12 @@ impl Frame<'_> {
                     let padding = width.saturating_sub(1 + wrap::cells(label));
                     agent_label = Some(format!("{}{label}", " ".repeat(padding)));
                 }
-                _ => above.extend(entry.rows(width)),
+                _ => {
+                    let rows = entry.rows(width);
+                    roles.resize(above.len(), Role::Plain);
+                    roles.extend(entry_roles(entry, rows.len(), width));
+                    above.extend(rows);
+                }
             }
             if self.panel.is_some() || !self.detailed {
                 entry_ends.push(above.len());
@@ -1277,7 +1381,8 @@ impl Frame<'_> {
             above.push(String::new());
             above.extend(group.iter().cloned());
         }
-        (above, prompts, entry_ends)
+        roles.resize(above.len(), Role::Plain);
+        (above, prompts, entry_ends, roles)
     }
 
     /// On a screen `width` x `height`: how many of the draft's rows its area shows, how many rows
@@ -1400,17 +1505,9 @@ pub fn classic_header(
     rows
 }
 
-/// The rows a command submitted in the classic renderer leaves above its composer: the command
-/// after '❯' and an ordinary space, a blank row, the row of the comparator's spinner and a blank
-/// row (fixtures/terminal/exit-paths.json). The comparator's spinner runs there while it relaunches
-/// itself for /tui fullscreen; Ryuzi switches in its own process, so the row stays blank.
-pub fn echo(command: &str) -> [String; 4] {
-    [
-        format!("❯ {command}"),
-        String::new(),
-        String::new(),
-        String::new(),
-    ]
+/// The command and blank row above the busy classic frame at the switch.
+pub fn echo(command: &str) -> [String; 2] {
+    [format!("❯ {command}"), String::new()]
 }
 
 /// The classic renderer's frame on a screen `width` columns wide and `height` rows high, drawn
@@ -2711,7 +2808,7 @@ pub(super) mod tests {
     fn a_submitted_command_is_echoed_after_an_ordinary_space() {
         assert_eq!(
             echo("/tui fullscreen"),
-            ["❯ /tui fullscreen", "", "", ""].map(String::from)
+            ["❯ /tui fullscreen", ""].map(String::from)
         );
     }
 

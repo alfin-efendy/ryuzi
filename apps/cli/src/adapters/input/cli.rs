@@ -52,6 +52,8 @@ pub enum Invocation {
         plugin_dirs: Vec<String>,
         mcp_config: Option<String>,
         strict_mcp_config: bool,
+        /// The text of `--prefill`, the draft at launch.
+        prefill: Option<String>,
     },
     /// One prompt, answered on stdout in a Session.
     Print(PrintOptions),
@@ -360,7 +362,18 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
 fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
     let args: Vec<&str> = words.iter().map(String::as_str).collect();
-    let args = args.as_slice();
+    let Some((rest, text)) = hidden::prefill(&args) else {
+        return parse_split(&args);
+    };
+    let mut invocation = parse_split(&rest)?;
+    if let Invocation::Interactive { prefill, .. } = &mut invocation {
+        *prefill = text;
+    }
+    Ok(invocation)
+}
+
+/// [`parse_words`] once combined flags are split and the prefill options taken out.
+fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
     let version = |verbose| Ok(Invocation::Version { verbose });
     let shell = |reopen, model| {
         Ok(Invocation::Interactive {
@@ -373,6 +386,7 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
             plugin_dirs: Vec::new(),
             mcp_config: None,
             strict_mcp_config: false,
+            prefill: None,
         })
     };
     match Some(args) {
@@ -390,6 +404,7 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
             plugin_dirs: Vec::new(),
             mcp_config: None,
             strict_mcp_config: false,
+            prefill: None,
         }),
         Some(args) if let Some(plugin_dirs) = plugin::dirs_only(args) => {
             Ok(Invocation::Interactive {
@@ -402,6 +417,7 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
                 plugin_dirs,
                 mcp_config: None,
                 strict_mcp_config: false,
+                prefill: None,
             })
         }
         Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
@@ -527,6 +543,12 @@ fn split_combined(words: Vec<String>) -> Vec<String> {
     let mut split = Vec::with_capacity(words.len());
     let mut words = words.into_iter();
     while let Some(mut word) = words.next() {
+        // The draft is one argument even when its text looks like combined flags.
+        if matches!(word.as_str(), "--prefill" | "--prefill-b64") {
+            split.push(word);
+            split.extend(words.next());
+            continue;
+        }
         if word == "--" {
             split.push(word);
             split.extend(words);
@@ -1327,6 +1349,7 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
         plugin_dirs: Vec::new(),
         mcp_config: None,
         strict_mcp_config: false,
+        prefill: None,
     }))
 }
 
@@ -1456,6 +1479,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             plugin_dirs,
             mcp_config,
             strict_mcp_config,
+            prefill: None,
         }),
         Err(message) => shell_refused(message),
     }))
@@ -2010,6 +2034,48 @@ mod tests {
             assert!(matches!(parsed(&command), Ok(Invocation::Combo(words)) if words == args));
         }
         assert!(matches!(parsed(&["usage"]), Ok(Invocation::Usage(words)) if words.is_empty()));
+    }
+
+    #[test]
+    fn the_prefill_text_is_the_launch_draft() {
+        // fixtures/terminal/prefill-at-launch-120x40.json: --prefill fills the draft;
+        // --prefill-b64 alone leaves it empty.
+        for (args, want) in [
+            (&["--prefill", "hello"][..], Some("hello")),
+            (&["--prefill", "-cp"][..], Some("-cp")),
+            (&["--prefill-b64", "-cpA"][..], None),
+            (
+                &[
+                    "--model",
+                    "claude-opus-5-5",
+                    "--prefill",
+                    "first line\nsecond line",
+                ][..],
+                Some("first line\nsecond line"),
+            ),
+            (&["--prefill-b64", "aGVsbG8gd29ybGQ"][..], None),
+            (&["--prefill", ""][..], None),
+        ] {
+            let Ok(Invocation::Interactive { prefill, .. }) = parsed(args) else {
+                panic!("expected an interactive launch for {args:?}");
+            };
+            assert_eq!(prefill.as_deref(), want, "{args:?}");
+        }
+        let Ok(Invocation::Interactive { model, .. }) =
+            parsed(&["--model", "claude-opus-5-5", "--prefill", "x"])
+        else {
+            panic!("expected an interactive launch");
+        };
+        assert_eq!(model.as_deref(), Some("claude-opus-5-5"));
+        // Print mode has no draft: the option is accepted and does nothing there.
+        assert!(matches!(
+            parsed(&["-p", "hi", "--prefill", "x"]),
+            Ok(Invocation::Print(_))
+        ));
+        assert!(matches!(
+            parsed(&["--prefill"]),
+            Err(UsageError::MissingValue("--prefill <text>"))
+        ));
     }
 
     #[test]

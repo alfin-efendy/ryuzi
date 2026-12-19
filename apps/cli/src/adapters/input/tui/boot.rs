@@ -1,6 +1,7 @@
 //! Run and boot: the shell's launch inputs from the command line, its run in the console, and
 //! the renderer's boot record.
 
+use std::env;
 use std::io;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -14,7 +15,7 @@ use crate::application::chat::{Chat, Credential};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::context::SystemOptions;
 use crate::domain::permission;
-use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
+use crate::domain::renderer::{self, Launch, Pending, Renderer, Variables, Verdict, HEALTHY_AFTER};
 
 /// The Models the launch names outside the settings files.
 pub struct Models {
@@ -37,8 +38,7 @@ pub struct EnvironmentKey {
 /// `launch`es it.
 pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
     temporary::create_directory();
-    let renderer = start_renderer();
-    let mut boot = Boot::default();
+    let (renderer, mut boot) = start_renderer();
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
         console.close(&ending.message, ending.spare_row)?;
@@ -56,10 +56,26 @@ pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
     }
 }
 
-/// The renderer this launch starts in. The boot record is read and tidied at every launch; when
-/// the settings ask for the fullscreen renderer and a fullscreen start failed, this launch uses
-/// the classic one and says why on stderr.
-fn start_renderer() -> Renderer {
+/// The renderer this launch starts in, and its boot entry. The renderer variables choose first
+/// (fixtures/terminal/renderer-variables-120x40.json): flicker-free rendering asked for by the
+/// environment starts the fullscreen renderer without reading or writing the boot record. Otherwise
+/// the boot record is read and tidied; when the settings ask for the fullscreen renderer and a
+/// fullscreen start failed, this launch uses the classic one and says why on stderr.
+fn start_renderer() -> (Renderer, Boot) {
+    // These renderer switches leave the buffer, rows and modes unchanged in the recorded
+    // launches, including the 60-line reply (renderer-variables-120x40.json, cases e).
+    let _ = env::var_os("RYUZI_NEW_RENDERER");
+    let _ = env::var_os("RYUZI_DISABLE_VIRTUAL_SCROLL");
+    let _ = env::var_os("RYUZI_ALT_SCREEN_FULL_REPAINT");
+    let disable_alternate_screen = env::var("RYUZI_DISABLE_ALTERNATE_SCREEN").ok();
+    let no_flicker = env::var("RYUZI_NO_FLICKER").ok();
+    let chosen = renderer::by_environment(&Variables {
+        disable_alternate_screen: disable_alternate_screen.as_deref(),
+        no_flicker: no_flicker.as_deref(),
+    });
+    if chosen == Some(Renderer::Fullscreen) {
+        return (Renderer::Fullscreen, Boot::unrecorded());
+    }
     let host = process::host_name();
     let launch = Launch {
         now: process::now_ms(),
@@ -74,8 +90,8 @@ fn start_renderer() -> Renderer {
         verdict
     })
     .unwrap_or(Verdict::Clear);
-    if settings::user_renderer() == Renderer::Classic {
-        return Renderer::Classic;
+    if chosen == Some(Renderer::Classic) || settings::user_renderer() == Renderer::Classic {
+        return (Renderer::Classic, Boot::default());
     }
     let notice = match verdict {
         Verdict::Strike => Some(view::strike_notice()),
@@ -85,10 +101,11 @@ fn start_renderer() -> Renderer {
     if let Some(notice) = notice {
         eprintln!("{notice}");
     }
-    match verdict.classic() {
+    let renderer = match verdict.classic() {
         true => Renderer::Classic,
         false => Renderer::Fullscreen,
-    }
+    };
+    (renderer, Boot::default())
 }
 
 /// This launch's entry in the boot record: written before the first fullscreen frame and
@@ -97,10 +114,22 @@ fn start_renderer() -> Renderer {
 pub(super) struct Boot {
     armed: std::cell::Cell<bool>,
     healthy_at: Option<Instant>,
+    /// The launch writes no entry: the environment chose the fullscreen renderer.
+    unrecorded: bool,
 }
 
 impl Boot {
+    fn unrecorded() -> Boot {
+        Boot {
+            unrecorded: true,
+            ..Boot::default()
+        }
+    }
+
     pub(super) fn arm(&mut self) {
+        if self.unrecorded {
+            return;
+        }
         let entry = Pending {
             pid: std::process::id(),
             started_at: process::now_ms(),
@@ -168,4 +197,6 @@ pub struct Launched {
     pub servers: Vec<(String, mcp::ShellConfig)>,
     pub strict_mcp_config: bool,
     pub resume_flags: String,
+    /// The text of `--prefill`, the draft at launch.
+    pub prefill: Option<String>,
 }

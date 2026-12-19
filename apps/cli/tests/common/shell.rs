@@ -147,6 +147,17 @@ pub fn terminate(label: &str) -> Step {
     ))
 }
 
+/// Waits up to `timeout_ms` for output that arrives after the step starts and contains `raw`,
+/// then terminates the program's job with exit code 1 at once, as a forced kill timed on a frame
+/// does.
+pub fn terminate_when_raw(label: &str, raw: &str, timeout_ms: u64) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "terminate": 1, "whenRaw": {}, "timeoutMs": {timeout_ms}, "required": true}}"#,
+        quote(label),
+        quote(raw)
+    ))
+}
+
 /// `step` without the wait for quiet output after it: its snapshot is taken at once, so that the
 /// next step follows within the fixtures' windows.
 pub fn quick(step: Step) -> Step {
@@ -314,15 +325,16 @@ fn restore_mock_listing(listing: MockListing) {
             .get_mut("modelSettings")
             .and_then(serde_json::Value::as_object_mut)
         {
+            // Removed in place, so that the keys after it keep the order the shell wrote.
             for (key, value) in &listing.injected {
                 if model_settings.get(key) == Some(value) {
-                    model_settings.remove(key);
+                    model_settings.shift_remove(key);
                 }
             }
             empty = model_settings.is_empty();
         }
         if empty && !listing.had_model_settings {
-            object.remove("modelSettings");
+            object.shift_remove("modelSettings");
         }
     }
     let mut text = serde_json::to_string_pretty(&value).unwrap();
@@ -525,21 +537,52 @@ impl Probe {
             cwd,
             size,
             steps,
-            extra,
+            (extra, &[]),
             Some(&mut observe),
+        )
+    }
+
+    /// Like launch_with, without `NO_COLOR` in the environment, so that the shell draws its
+    /// theme's colours.
+    pub fn launch_coloured(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+    ) -> Capture {
+        self.run_with(
+            (env!("CARGO_BIN_EXE_ryuzi"), args),
+            cwd,
+            size,
+            steps,
+            (extra, &["NO_COLOR"]),
+            None,
         )
     }
 
     /// Runs the packaged binary under `cmd.exe` after 45 shell lines, as
     /// fixtures/terminal/trust-decline.json measured: cmd returns the program's status.
     pub fn launch_under_cmd(&self, cwd: &Path, size: (usize, usize), steps: &[Step]) -> Capture {
+        self.launch_under_cmd_with(cwd, size, steps, &[])
+    }
+
+    /// As [`Probe::launch_under_cmd`], with `extra` variables in the environment.
+    pub fn launch_under_cmd_with(
+        &self,
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+    ) -> Capture {
         let system_root = env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let cmd = format!(r"{system_root}\System32\cmd.exe");
         let line = format!(
             "(for /L %i in (1,1,45) do @echo shell-line-%i) & {}",
             env!("CARGO_BIN_EXE_ryuzi").replace('/', "\\")
         );
-        self.run(&cmd, &["/d", "/s", "/c", &line], cwd, size, steps)
+        self.launch_program(&cmd, &["/d", "/s", "/c", &line], cwd, size, steps, extra)
     }
 
     /// Runs `executable` with `args` in `cwd` on a pseudo console of `size`, with this probe's
@@ -553,7 +596,7 @@ impl Probe {
         steps: &[Step],
         extra: &[(&'static str, String)],
     ) -> Capture {
-        self.run_with((executable, args), cwd, size, steps, extra, None)
+        self.run_with((executable, args), cwd, size, steps, (extra, &[]), None)
     }
 
     /// Runs the packaged binary with no arguments in `cwd`, with stdin, stdout and stderr piped
@@ -636,7 +679,7 @@ impl Probe {
         size: (usize, usize),
         steps: &[Step],
     ) -> Capture {
-        self.run_with((executable, args), cwd, size, steps, &[], None)
+        self.run_with((executable, args), cwd, size, steps, (&[], &[]), None)
     }
 
     fn run_with(
@@ -645,14 +688,17 @@ impl Probe {
         cwd: &Path,
         size: (usize, usize),
         steps: &[Step],
-        extra: &[(&'static str, String)],
+        (extra, unset): (&[(&'static str, String)], &[&str]),
         observe: Option<&mut dyn FnMut(&Json)>,
     ) -> Capture {
         static RUNS: AtomicUsize = AtomicUsize::new(0);
         let path = |dir: &Path| dir.to_string_lossy().into_owned();
         let mut environment = self.environment();
-        // A variable in `extra` replaces the probe's own, such as a PATH with git on it.
-        environment.retain(|(name, _)| !extra.iter().any(|(added, _)| added == name));
+        // A variable in `extra` replaces the probe's own, such as a PATH with git on it, and one
+        // in `unset` is left out.
+        environment.retain(|(name, _)| {
+            !extra.iter().any(|(added, _)| added == name) && !unset.contains(name)
+        });
         environment.extend(extra.iter().cloned());
         let env: Vec<String> = environment
             .iter()
@@ -887,6 +933,18 @@ impl Capture {
         &self.raw[start as usize..end as usize]
     }
 
+    /// The raw output from the first output chunk at or after the last input write of step
+    /// `label` to the end of the capture.
+    pub fn output_after(&self, label: &str) -> &[u8] {
+        let written = *self.input_times(label).last().expect("an input write");
+        let first = self
+            .chunks
+            .iter()
+            .find(|chunk| chunk["atMs"].integer() >= written)
+            .unwrap_or_else(|| panic!("no output after step {label}"));
+        &self.raw[first["offset"].integer() as usize..]
+    }
+
     /// The harness time, in milliseconds from start, of the snapshot of step `label`.
     pub fn snapshot_time(&self, label: &str) -> i64 {
         self.record(label)["atMs"].integer()
@@ -1077,6 +1135,33 @@ pub fn inverse_cells(screen: &Json) -> Vec<(usize, usize)> {
         .filter(|run| run[3].str().split(',').any(|attr| attr == "inverse"))
         .map(|run| (run[0].integer() as usize, run[1].integer() as usize))
         .collect()
+}
+
+/// The attributes of each cell of `row`, as the harness's `styles` give them ("" for none), from
+/// column 0 to the screen's width. A blank cell keeps only its background and inverse video,
+/// which are all that show on it.
+pub fn cell_styles(screen: &Json, row: usize) -> Vec<String> {
+    let text: Vec<char> = screen["rows"][row].str().chars().collect();
+    let columns = screen["size"]["columns"].integer() as usize;
+    let mut cells = vec![String::new(); columns];
+    for run in screen["styles"].array() {
+        if run[0].integer() as usize != row {
+            continue;
+        }
+        for cell in &mut cells[run[1].integer() as usize..run[2].integer() as usize] {
+            *cell = run[3].str().to_owned();
+        }
+    }
+    for (column, cell) in cells.iter_mut().enumerate() {
+        if matches!(text.get(column), None | Some(' ' | '\u{a0}')) {
+            let shown: Vec<&str> = cell
+                .split(',')
+                .filter(|attr| attr.starts_with("bg=") || *attr == "inverse")
+                .collect();
+            *cell = shown.join(",");
+        }
+    }
+    cells
 }
 
 /// Requires the screen's only inverse cell, the composer's drawn cursor, at `row`, `column`.

@@ -409,7 +409,7 @@ fn resume_hint_reopen() {
     let opened = sessions::open_in(
         Some(store.data.clone()),
         &cli::Reopen::Resume(id.into()),
-        Opener::Shell,
+        Entrypoint::Shell,
         true,
         &store.workspace,
         None,
@@ -445,7 +445,7 @@ fn tty_resume_unknown_id() {
     let Err(reason) = sessions::open_in(
         Some(store.data.clone()),
         &cli::Reopen::Resume(id.into()),
-        Opener::Shell,
+        Entrypoint::Shell,
         true,
         &store.workspace,
         None,
@@ -568,7 +568,7 @@ fn reopen_mode<'a>(
     let opened = sessions::open_in(
         Some(store.data.clone()),
         &reopen,
-        Opener::Shell,
+        Entrypoint::Shell,
         true,
         &store.workspace,
         None,
@@ -583,7 +583,7 @@ fn reopen_mode<'a>(
         &launch,
         &[(Source::User, &settings)],
         opened.reopened.saved_mode,
-        ModeOpening::Launch(Opener::Shell, &reopen),
+        ModeOpening::Launch(Entrypoint::Shell, &reopen),
     );
     let (mut shell, record) = tool_shell(boot, replies, policy, None);
     shell.session = opened.id;

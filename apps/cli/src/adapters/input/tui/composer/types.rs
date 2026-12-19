@@ -84,6 +84,8 @@ pub enum Effect {
         line: String,
     },
     Memory,
+    /// Opens the theme picker of /theme.
+    Theme,
     Help(Vec<menu::HelpCommand>, bool),
     Usage,
     Status,
@@ -95,6 +97,11 @@ pub enum Effect {
     Rewind,
     Resume(Resume),
     Rename(String, String),
+    /// /color: its line and the colour it sets.
+    Color {
+        line: String,
+        color: String,
+    },
     Redraw,
     Context {
         line: String,

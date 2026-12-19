@@ -38,6 +38,7 @@ use super::question::Dialog;
 use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
 use super::status::{self, Tab};
+use super::theme::{Palette, Picker as ThemePicker, Theme};
 use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry};
 use super::wrap;
@@ -48,10 +49,10 @@ use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
 use crate::adapters::output::settings::ModelEdit;
 use crate::adapters::output::{enrollment, mcp, plan, process};
-use crate::application::assembly::{Grants, SessionActions};
+use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
-    replacement, BareLogout, Chat, Credential, Delta, LoginError, LogoutError, Outgoing, Source,
-    USER_INTERRUPT,
+    replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
+    Outgoing, Source, USER_INTERRUPT,
 };
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
@@ -95,6 +96,8 @@ pub(super) enum PromptFrame {
 
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
+pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
+pub(super) use submit::TURNS;
 
 fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
     journal
@@ -123,6 +126,19 @@ const POLL: Duration = Duration::from_millis(40);
 /// 133a55e3-7f2b-4e4f-b50d-34051c932a2f).
 const THOUGHT_NOTE: Duration = Duration::from_millis(2_000);
 const BLINK: Duration = Duration::from_millis(500);
+/// The spinner's glyph under `prefersReducedMotion`, which also holds a running group's first
+/// cells still (fixtures/terminal/reduced-motion-120x40.json).
+const STILL: char = '●';
+
+/// A running group's first two cells, `shown` after it was first drawn: blinking between '● '
+/// and two spaces every [`BLINK`], or held at '● ' when `still`.
+fn bullet(shown: Duration, still: bool) -> &'static str {
+    if still || (shown.as_millis() / BLINK.as_millis()).is_multiple_of(2) {
+        "● "
+    } else {
+        "  "
+    }
+}
 /// The composer's placeholder after a key the Provider refused, and after a server error or a
 /// connection that failed (fixtures/terminal/error-401-120x40.json, connection-error-120x40.json).
 const FIX_KEY: &str = "Once fixed, resend your message";
@@ -145,6 +161,8 @@ pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 
 pub struct Conversation {
     pub(super) session_name: Option<String>,
+    /// The colour /color set for the composer's rules, none for the theme's own.
+    pub(super) session_color: Option<String>,
     pub(super) session_title: Option<String>,
     chat: Chat,
     pub(super) memory: super::memory::Memory,
@@ -162,7 +180,7 @@ pub struct Conversation {
     pub(super) queue_paused: bool,
     running: Option<Running>,
     /// The Turn driver of the Session: its owner thread runs every Turn.
-    turns: driver::Handle<Box<dyn Effects + Send>>,
+    turns: Turns,
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
@@ -190,6 +208,8 @@ pub struct Conversation {
     pin: Option<Pin>,
     save: Save,
     detailed: bool,
+    /// `prefersReducedMotion`: the spinner's glyph and a running group's first cells stay still.
+    reduced_motion: bool,
     /// The composer's placeholder after the last Turn failed, until the next prompt.
     placeholder: Option<&'static str>,
     /// The Actions Turns run, with what saves a prompt's lasting rule; none when the shell
@@ -221,6 +241,8 @@ pub struct Conversation {
     /// The Session's policy and working directories as the /permissions panel and /add-dir show
     /// and change them, with the settings files they save changes in; none without Actions.
     policy: Option<Editor>,
+    /// The theme the frame is drawn in, and the setting /theme saves.
+    theme: Theme,
 }
 
 /// Background provider work that can be dismissed without saving a late result.
@@ -243,6 +265,7 @@ struct AutomaticSubmission {
 
 enum OperationResult {
     Compacted(String),
+    Automatic(AutomaticSummary),
     Summarized(RewindSummary),
     Context {
         counts: crate::application::chat::Counts,
@@ -481,7 +504,7 @@ fn transcript(
                         if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
                             let mut rows = vec![format!("● {header}")];
                             rows.extend(call.done(&change, None));
-                            entries.push(Entry::Rows(rows));
+                            entries.push(Entry::SuccessfulCall(rows));
                             continue;
                         }
                     }
@@ -1068,6 +1091,7 @@ enum Panel {
     Skills(super::skill_panel::Panel),
     ModelPicker(super::model_picker::Picker),
     Effort(effort_panel::Panel),
+    Theme(super::theme::Picker),
     Hooks(hooks_panel::Panel),
     Mcp(mcp_panel::Panel),
     Transfer {
@@ -1318,26 +1342,22 @@ impl Conversation {
         if op.automatic.is_some() {
             let op = self.operation.take().unwrap();
             let pending = op.automatic.unwrap();
-            if let Ok(OperationResult::Compacted(summary)) = response {
-                let saved = self.journal.as_ref().map_or(Ok(()), |journal| {
-                    let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
-                    recorder.protect(self.credential_mask());
-                    recorder.message_with(
-                        &Message::Summary(summary.clone()),
-                        MessageDetail::Compaction(self.chat.compaction_metadata(
-                            &summary,
-                            true,
-                            op.started.elapsed(),
-                            crate::application::chat::pending_bytes(
-                                &pending.submission.request,
-                                &pending.mentioned.attached,
-                            ),
-                        )),
-                    )
-                });
+            if let Ok(OperationResult::Automatic(summary)) = response {
+                let mut recorder = self
+                    .journal
+                    .as_ref()
+                    .map(|journal| journal.lock().unwrap_or_else(|p| p.into_inner()));
+                if let Some(recorder) = &mut recorder {
+                    recorder.protect(self.chat.credential_mask());
+                }
+                let saved = summary.apply(
+                    &mut self.chat,
+                    recorder.as_deref_mut(),
+                    op.started.elapsed(),
+                );
+                drop(recorder);
                 match saved {
-                    Ok(()) => {
-                        self.chat.compact(summary.clone());
+                    Ok((summary, _)) => {
                         self.compact_reads();
                         for point in &mut self.points {
                             point.history = None;
@@ -1392,6 +1412,9 @@ impl Conversation {
                 let result = self.memory.usage(counts, all, self.chat.active(), skills);
                 self.record(|recorder| recorder.command(&op.line, &result));
                 result.join("\n")
+            }
+            Ok(OperationResult::Automatic(_)) => {
+                unreachable!("an automatic summary has a pending prompt")
             }
             Ok(OperationResult::Compacted(summary)) => {
                 let mut journal = self
@@ -1620,7 +1643,17 @@ impl Conversation {
         None
     }
 
+    #[cfg(test)]
     pub fn new(chat: Chat, pin: Option<Pin>, save: Save) -> Conversation {
+        Self::with_turns(chat, pin, save, Turns::new(TURNS))
+    }
+
+    pub(super) fn with_turns(
+        chat: Chat,
+        pin: Option<Pin>,
+        save: Save,
+        turns: Turns,
+    ) -> Conversation {
         Conversation {
             chat,
             memory: Default::default(),
@@ -1637,7 +1670,7 @@ impl Conversation {
             queue_paused: false,
             running: None,
             interrupted: Vec::new(),
-            turns: driver::Handle::new(submit::TURNS),
+            turns,
             panel: None,
             points: Vec::new(),
             omitted: Vec::new(),
@@ -1655,6 +1688,7 @@ impl Conversation {
             pin,
             save,
             detailed: false,
+            reduced_motion: false,
             placeholder: None,
             actions: None,
             hooks: None,
@@ -1668,10 +1702,12 @@ impl Conversation {
             places: None,
             journal: None,
             session_name: None,
+            session_color: None,
             session_title: None,
             attach: None,
             judgement: Default::default(),
             policy: None,
+            theme: Theme::default(),
         }
     }
 
@@ -1805,6 +1841,15 @@ impl Conversation {
             .rev()
             .find_map(journal::renamed)
             .map(str::to_owned);
+        // A relaunch with --continue draws the colour again (prompt-bar-colour-120x40.json,
+        // continue).
+        self.session_color = reopened
+            .records
+            .iter()
+            .rev()
+            .find_map(journal::colored)
+            .filter(|color| *color != "default")
+            .map(str::to_owned);
         self.session_title = journal::title(&reopened.records).map(str::to_owned);
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|p| p.into_inner());
@@ -1848,22 +1893,21 @@ impl Conversation {
         }
     }
 
-    fn install_recorder(&mut self, mut recorder: Recorder) {
-        recorder.protect(self.credential_mask());
-        recorder.bind_recipient(self.recipient(false).as_deref());
+    fn install_recorder(&mut self, recorder: Recorder) {
         // A fork reads its parent's records but writes its own journal.
         let session = recorder
             .transcript_path()
             .map(|path| crate::adapters::output::journal::session_of(&path));
-        if let Some((actions, _)) = &self.actions {
-            let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
-            let results = recorder.tool_results();
-            if let (Some(id), Some(folder)) = (session, &results) {
-                actions.set_session(&id, folder.clone());
-            }
-            actions.keep_tool_results_in(results);
-        }
-        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        let journal = Arc::new(Mutex::new(recorder));
+        assembly::bind_recorder(
+            &journal,
+            &self.chat,
+            true,
+            self.recipient(false).as_deref(),
+            &mut self.turns,
+            CommandOutput::Journal(session.as_deref()),
+        );
+        self.journal = Some(journal);
         // A journal counts its prompts from when it is installed.
         self.points.clear();
         self.omitted.clear();
@@ -1912,6 +1956,7 @@ impl Conversation {
 
     pub fn reset_session(&mut self) {
         self.session_name = None;
+        self.session_color = None;
         self.session_title = None;
         self.agents.reset_finished();
         self.agents.managed = false;
@@ -1961,6 +2006,18 @@ impl Conversation {
         result
     }
 
+    /// Sets the composer's rules to `color`, a name of /color's list or `default` for the theme's
+    /// own, and records it with the command `line` (prompt-bar-colour-120x40.json).
+    pub(super) fn color(&mut self, line: String, color: &str, transcript: &mut Vec<Entry>) {
+        let result = vec![match color {
+            "default" => "Session color reset to default".to_owned(),
+            _ => format!("Session color set to: {color}"),
+        }];
+        self.command(&line, &result);
+        self.session_color = (color != "default").then(|| color.to_owned());
+        transcript.push(Entry::Submitted { line, result });
+    }
+
     pub fn command(&self, line: &str, result: &[String]) {
         self.record(|journal| journal.command(line, result));
     }
@@ -2007,6 +2064,8 @@ impl Conversation {
             shared.set_shell_mode(launch);
             self.judgement = shared.judgement();
         }
+        #[cfg(test)]
+        self.turns.set_test_actions(actions.clone());
         self.actions = Some((actions, save_rule));
         self
     }
@@ -2021,6 +2080,12 @@ impl Conversation {
             .active()
             .and_then(|model| self.effort.level(&model.provider, &model.id).ok().flatten());
         Some(hooks.turn(transcript, effort))
+    }
+
+    /// Draws the spinner and running groups without motion (`prefersReducedMotion`).
+    pub fn with_reduced_motion(mut self, reduced: bool) -> Conversation {
+        self.reduced_motion = reduced;
+        self
     }
 
     /// Shows and changes the Actions' policy and working directories in the /permissions panel
@@ -2050,6 +2115,29 @@ impl Conversation {
             (id.to_owned(), text)
         });
         self
+    }
+
+    /// Draws the frame in `theme`.
+    pub fn with_theme(mut self, theme: Theme) -> Conversation {
+        self.theme = theme;
+        self
+    }
+
+    /// The colours the frame is drawn in: the previewed theme's while the theme picker is open,
+    /// else the saved theme's; none without colours.
+    pub fn palette(&self) -> Option<&'static Palette> {
+        match &self.panel {
+            Some(Panel::Theme(picker)) => match picker.previewed() {
+                Some(value) => self.theme.preview(value),
+                None => self.theme.palette(),
+            },
+            _ => self.theme.palette(),
+        }
+    }
+
+    /// /theme: the theme picker over the composer.
+    pub fn show_theme(&mut self) {
+        self.panel = Some(Panel::Theme(ThemePicker::new(self.theme.setting())));
     }
 
     /// Keeps `error`, why the launch's configured Model named no Model, for the prompts submitted
@@ -2425,7 +2513,11 @@ impl Conversation {
         }
         let elapsed = now.saturating_duration_since(running.started);
         let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
-        let mut row = format!("{} Working…", SPINNER[frame]);
+        let glyph = match self.reduced_motion {
+            true => STILL,
+            false => SPINNER[frame],
+        };
+        let mut row = format!("{glyph} Working…");
         // From a thinking block's start until the next block starts, the spinner says it is
         // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
         let note = match (&running.thinking, running.thought) {
@@ -2479,13 +2571,14 @@ impl Conversation {
                         (call.phase, call.tool.as_str()),
                         (Phase::Asking, "Write") | (Phase::Running, "Bash")
                     ) && writes.peek().is_some();
-                    let mut rows = call.rows(now, &running.cancel, width, batch);
+                    let still = self.reduced_motion;
+                    let mut rows = call.rows(now, &running.cancel, width, batch, still);
                     if batch {
                         // The move shortcut belongs below the whole group.
                         let hint = rows.pop_if(|row| row == MOVE_HINT);
                         for next in writes {
                             rows.push(String::new());
-                            rows.extend(next.rows(now, &running.cancel, width, false));
+                            rows.extend(next.rows(now, &running.cancel, width, false, still));
                         }
                         rows.extend(hint);
                     }
@@ -2494,10 +2587,7 @@ impl Conversation {
         };
         let stopped = thinking.stopped?;
         let shown = now.saturating_duration_since(running.started + stopped);
-        let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
-            0 => "● ",
-            _ => "  ",
-        };
+        let blink = bullet(shown, self.reduced_motion);
         let mut rows = vec![format!("{blink}Thinking for {}…", duration(stopped))];
         let text = wrap::words(&thinking.text, width.saturating_sub(5).max(1));
         rows.extend(
@@ -3279,7 +3369,7 @@ mod tests {
         call.phase = Phase::Asking;
         let row = |call: &Call, seconds| {
             let now = start + Duration::from_secs(seconds);
-            call.rows(now, &Cancel::default(), 120, false)[0].replacen('●', " ", 1)
+            call.rows(now, &Cancel::default(), 120, false, false)[0].replacen('●', " ", 1)
         };
         assert_eq!(row(&call, 1), "  Calling probe…");
         assert_eq!(row(&call, 12), "  Calling probe…");

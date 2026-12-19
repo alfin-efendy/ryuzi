@@ -126,27 +126,6 @@ pub enum RecordDetail<'a> {
 pub type RecordMessage<'a> =
     dyn FnMut(&Message, Option<RecordDetail<'_>>) -> Result<(), String> + 'a;
 
-/// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
-/// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
-/// runs or refuses it, reports it to `observe`, and sends the results with the next request,
-/// followed by a system message naming any working directory an answer added, then, outside the
-/// interactive shell, one with the notice of each background command that ended meanwhile,
-/// which is then not notified again (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The
-/// sub-agents the main conversation launched in the background run once its Turn's last reply
-/// is recorded, before the Turn is given ([`agent::run_launched`]). The
-/// history keeps each call as the reply gives it ([`kept`]). A call that needs approval is put to
-/// `ask`. A call the user refuses, or one interrupted by `cancel`, gets the rejection, each later
-/// call of the same reply gets the cancellation without running, and the Turn stops there without
-/// another request. Words the user adds to a Yes follow the reply's results in the same message,
-/// and words added to a No are the reason the refused call is given; either way the Turn goes on.
-/// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
-/// stopped for another reason ends the Turn with [`MISSING`] for each, except for a complete
-/// interactive Write at the output limit in acceptEdits mode.
-///
-/// Each message the Turn adds goes to `record` as soon as it is complete (ADR 0010, part 4): a
-/// reply's blocks before any of its calls runs, which records each call's start, and each call's
-/// result as soon as it has one. A message that cannot be recorded ends the Turn there, before
-/// any further call or request.
 #[cfg(test)]
 pub fn run_turn<E: Effects>(
     actions: &mut Actions<E>,
@@ -173,6 +152,27 @@ pub(super) type Capture<'a> = Option<&'a mut Option<Completion<'static>>>;
 /// The hooks of a call, given its mode and whether a sub-agent made it.
 pub(super) type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode, bool) -> Option<hooks::ToolHooks> + 'a;
 
+/// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
+/// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
+/// runs or refuses it, reports it to `observe`, and sends the results with the next request,
+/// followed by a system message naming any working directory an answer added, then, outside the
+/// interactive shell, one with the notice of each background command that ended meanwhile,
+/// which is then not notified again (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The
+/// sub-agents the main conversation launched in the background run once its Turn's last reply
+/// is recorded, before the Turn is given ([`agent::run_launched`]). The
+/// history keeps each call as the reply gives it ([`kept`]). A call that needs approval is put to
+/// `ask`. A call the user refuses, or one interrupted by `cancel`, gets the rejection, each later
+/// call of the same reply gets the cancellation without running, and the Turn stops there without
+/// another request. Words the user adds to a Yes follow the reply's results in the same message,
+/// and words added to a No are the reason the refused call is given; either way the Turn goes on.
+/// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
+/// stopped for another reason ends the Turn with [`MISSING`] for each, except for a complete
+/// interactive Write at the output limit in acceptEdits mode.
+///
+/// Each message the Turn adds goes to `record` as soon as it is complete (ADR 0010, part 4): a
+/// reply's blocks before any of its calls runs, which records each call's start, and each call's
+/// result as soon as it has one. A message that cannot be recorded ends the Turn there, before
+/// any further call or request.
 #[allow(clippy::too_many_arguments)]
 pub fn run_with_hooks<E: Effects>(
     actions: &mut Actions<E>,
@@ -637,19 +637,13 @@ pub fn run_with_hooks<E: Effects>(
                                 ),
                                 _ => unanswered_text(&call.name, ask),
                             };
-                            // Only these default-mode approvals have a recorded print notice
-                            // (print/stream-json-permission-decision.json and
-                            // authorization/stream-permission-records-print.json, spr-default-none).
-                            if mode == Mode::Default
-                                && verdict.is_none()
-                                && !child
-                                && matches!(
-                                    (call.name.as_str(), ask),
-                                    ("Bash", Ask::ShellPath { .. }) | ("Write", Ask::Edit(_))
-                                )
-                                && actions.judged().entrypoint == Entrypoint::Print
-                            {
-                                meta = Meta::Unanswered;
+                            // Without a hook's verdict the client words its report from these.
+                            if verdict.is_none() {
+                                meta = Meta::Unasked {
+                                    approval: hooks::Approval::of(ask),
+                                    mode,
+                                    child,
+                                };
                             }
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }

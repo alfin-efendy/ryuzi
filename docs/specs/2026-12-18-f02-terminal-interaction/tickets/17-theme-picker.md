@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/17
 type: story
 title: "The theme picker previews, saves and restores a theme"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R2]
 areas: [theme/picker]

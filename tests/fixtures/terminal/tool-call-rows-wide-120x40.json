@@ -1,0 +1,243 @@
+{
+  "case": "tool-call-rows-wide-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "6f0a2d3e-23f0-4c2b-9e1a-0f02c23a1c15",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Measured 2026-12-20 on the host through the comparator harness (case file f02_23_wide_rows.py, label f02-23). Each run has its own home, profile, temporary directory and trusted workspace (ws, under the run folder). The profile is onboarded. Its settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The scenario inherits no environment variables. HOME and USERPROFILE point to the run folder, CLAUDE_CONFIG_DIR to its profile, TEMP and TMP to its temp directory. WT_SESSION is set. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1.",
+    "The loopback Python mock answers each main request with the next queued script; title requests get ok. ANTHROPIC_BASE_URL points at the mock and ANTHROPIC_API_KEY holds a dummy key.",
+    "read-wide: before the launch the file {workspace}\\notes\\abcdefghijk\\ab漢cdefghijk\\abcdefghijk\\abcdefghijk\\abcd字efghijk\\abcdefghijk\\abcdefghijk\\abcdefghijk\\abc語def漢ghijk\\abcdefghijk\\abcdef字ghijk\\abc.txt holds 'line one\\nline two\\n'. The prompt 'Read the file.' is answered by one Read call of that file; the reply after it is held 8000 ms after its request arrives (READ-DONE), so the call's rows stay on the screen. read-running-2 is taken 1500 ms after 'Reading' first shows, without waiting for quiet output; read-done after READ-DONE shows.",
+    "bash-wide-refused: the prompt 'Make the folder.' is answered by one Bash call of the 150-character command with the description 'Make a folder'. bash-prompt is taken once 'Do you want' shows; Escape refuses the call at its permission prompt (bash-refused, 2500 ms after the key). The command never runs and no request follows the refusal.",
+    "Both strings are 150 characters with wide characters (U+6F22, U+5B57, U+8A9E, two cells each) among them. The Read path's relative part starts a wide character at its cells 109 and 114 (the last cell of the 'Reading ' row and of the row after '⎿  '); the command starts one at its cell 112 (the last cell of the row after '⎿  $ ')."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "scripts": {
+    "read-wide-queue-1": {
+      "toolUse": {
+        "id": "toolu_f0223_r1",
+        "name": "Read",
+        "input": {
+          "file_path": "{workspace}\\notes\\abcdefghijk\\ab漢cdefghijk\\abcdefghijk\\abcdefghijk\\abcd字efghijk\\abcdefghijk\\abcdefghijk\\abcdefghijk\\abc語def漢ghijk\\abcdefghijk\\abcdef字ghijk\\abc.txt"
+        }
+      }
+    },
+    "read-wide-queue-2": {
+      "heldMs": 8000,
+      "text": {
+        "id": "msg_f0223_r1",
+        "text": "READ-DONE"
+      }
+    },
+    "bash-wide-refused-queue-1": {
+      "toolUse": {
+        "id": "toolu_f0223_b1",
+        "name": "Bash",
+        "input": {
+          "command": "mkdir klmnopqrst-klmnopqrst-kl漢mnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmno字pqrst-klmnopqrst-klmnopqrs語t-klmnopend",
+          "description": "Make a folder"
+        }
+      }
+    },
+    "bash-wide-refused-queue-2": {
+      "text": {
+        "id": "msg_f0223_b1",
+        "text": "BASH-AFTER"
+      },
+      "note": "never requested"
+    }
+  },
+  "expected": {
+    "initialRows": "Rows 0 to 5 are the composer header of the launch, not compared here: ' ▐▛███▛█   Claude Code v2.1.337', '▝▜██████▀  Opus 5.5 · API Usage Billing', ' ▝▝   ▝▝   ~\\ws'.",
+    "providerRequests": {
+      "read-wide": "one title request and two main requests; the second carries the Read's tool_result '1\\tline one\\n2\\tline two\\n3\\t'",
+      "bash-wide-refused": "one title request and one main request; nothing is sent after the refusal"
+    },
+    "wrapping": "A call row wider than the screen is broken by cell, not by word, and nothing is cut at the right edge. The title row ('Reading <file>') continues two cells in; a row after '⎿' and two cells continues five cells in. A wide character that would take the last cell and one past it starts the next row, and the last cell stays blank (those rows are 119 cells wide).",
+    "readDone": "Once the reply after it ends, the Read collapses to '  Read 1 file' (row 8).",
+    "outOfScope": "Rows 24 to 33 of bash-prompt are the permission prompt (F08), kept as measured and not compared by this family."
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code in rows 1 to 3 (not compared)",
+      "interruptionText": "{assistantName} in bash-refused row 11 is the comparator's assistant name, Claude on its screen"
+    }
+  },
+  "normalizations": [
+    "<run> is the run folder; the screen spells the workspace '~\\ws' and the Read path relative to it with backslashes. {workspace} in an input is the run's working folder.",
+    "rows lists every row from 6 to 33 that is not blank, zero-based, trailing spaces removed; a row not listed is blank. Rows 34 to 39 (spinner, composer and footer) are not part of this recording. U+00A0 is kept as it is drawn: the row after '⎿' has two plain spaces while the call runs or is asked about, and a space and a no-break space once the call is refused.",
+    "{blink} is the call's blinking mark, '● ' or two spaces. {pastVerb}, {seconds} and {clock} are the completion row's random verb, elapsed seconds and local time.",
+    "cursor is the terminal cursor of the snapshot, not compared."
+  ],
+  "coverage": "Two runs of each case (read-wide runs 3 and 4, bash-wide-refused runs 2 and 3) agreed on every listed row; earlier runs used other strings and are not kept. Each run left no process and made no connection beyond 127.0.0.1. The Bash call is refused at its permission prompt, so no shell starts. Not recorded: a call row at 80x24, a Bash call that runs with a wide command, and a Read refused at its prompt.",
+  "variants": [
+    {
+      "variant": "read-wide",
+      "runs": [
+        "read-wide/run-3",
+        "read-wide/run-4"
+      ],
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-read",
+        "submit-read",
+        "wait-read-row",
+        "read-running",
+        "read-row-idle",
+        "read-running-2",
+        "wait-read-done",
+        "read-done-idle",
+        "read-done",
+        "exit-1",
+        "exit-2",
+        "wait-exit"
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "read-running-2"
+          ],
+          "rows": {
+            "6": "❯ Read the file.",
+            "8": "{blink}Reading notes\\abcdefghijk\\ab漢cdefghijk\\abcdefghijk\\abcdefghijk\\abcd字efghijk\\abcdefghijk\\abcdefghijk\\abcdefghijk\\abc",
+            "9": "  語def漢ghijk\\abcdefghijk\\abcdef字ghijk\\abc.txt",
+            "10": "  ⎿  notes\\abcdefghijk\\ab漢cdefghijk\\abcdefghijk\\abcdefghijk\\abcd字efghijk\\abcdefghijk\\abcdefghijk\\abcdefghijk\\abc語def",
+            "11": "     漢ghijk\\abcdefghijk\\abcdef字ghijk\\abc.txt"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "read-done"
+          ],
+          "rows": {
+            "6": "❯ Read the file.",
+            "8": "  Read 1 file",
+            "10": "● READ-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "bash-wide-refused",
+      "runs": [
+        "bash-wide-refused/run-2",
+        "bash-wide-refused/run-3"
+      ],
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-bash-prompt",
+        "submit-bash-prompt",
+        "wait-bash-prompt",
+        "bash-prompt-idle",
+        "bash-prompt",
+        "key-bash-refused",
+        "bash-refused-idle",
+        "bash-refused",
+        "exit-1",
+        "exit-2",
+        "wait-exit"
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "bash-prompt"
+          ],
+          "rows": {
+            "6": "❯ Make the folder.",
+            "8": "{blink}Making a folder",
+            "9": "  ⎿  $ mkdir klmnopqrst-klmnopqrst-kl漢mnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmno",
+            "10": "     字pqrst-klmnopqrst-klmnopqrs語t-klmnopend",
+            "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "25": " Bash command",
+            "26": " Make a folder",
+            "28": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "29": " │ mkdir klmnopqrst-klmnopqrst-kl漢mnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmno字pq",
+            "30": " │ rst-klmnopqrst-klmnopqrs語t-klmnopend",
+            "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "33": " Do you want to proceed?"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 8,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "bash-refused"
+          ],
+          "rows": {
+            "6": "❯ Make the folder.",
+            "8": "  Did not run 1 call",
+            "9": "  ⎿  $ mkdir klmnopqrst-klmnopqrst-kl漢mnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmnopqrst-klmno",
+            "10": "     字pqrst-klmnopqrst-klmnopqrs語t-klmnopend",
+            "11": "  ⎿  Interrupted · What should {assistantName} do instead?"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    }
+  ]
+}
