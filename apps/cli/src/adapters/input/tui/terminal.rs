@@ -23,8 +23,9 @@ pub use reading::{Console, Event};
 const SHELL_MODES: &str = "\x1b[?2004h\x1b[?2031h\x1b[?1004h\x1b[<u\x1b[>5u\x1b[>4;2m";
 /// The modes written again before a key read long after the previous one.
 const RESUMED_MODES: &str = "\x1b[?2004h\x1b[<u\x1b[>5u\x1b[>4;2m";
-/// Everything `SHELL_MODES` set except focus reporting, which the comparator leaves set too.
-const RESET_SHELL_MODES: &str = "\x1b[>4m\x1b[<u\x1b[?2031l\x1b[?2004l";
+/// Leave focus reporting set and reset pixel mouse coordinates even if never enabled
+/// (console-mode-classic-80x24.json and kept-classic-frame-after-tui.json).
+const RESET_SHELL_MODES: &str = "\x1b[>4m\x1b[<u\x1b[?2031l\x1b[?2004l\x1b[?1016l";
 const MOUSE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
 const RESET_MOUSE: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
 /// A key read longer than this after the previous read is preceded by `RESUMED_MODES`.

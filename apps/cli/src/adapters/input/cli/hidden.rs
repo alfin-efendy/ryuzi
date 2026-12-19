@@ -204,6 +204,39 @@ pub(super) fn unavailable(option: &str) -> String {
     format!("Error: {option} is not available in Ryuzi.")
 }
 
+/// The words of a launch without its `--prefill <text>` and `--prefill-b64 <b64>` options, and the
+/// text of the last `--prefill`, when the launch has either option with a value and does not start
+/// with a command word. `--prefill-b64` is decoded only with `--deep-link-origin`
+/// (f13-host-handoff R7), so here its value is taken out unused. An empty text fills nothing.
+pub(super) fn prefill<'a>(args: &[&'a str]) -> Option<(Vec<&'a str>, Option<String>)> {
+    if args.first().is_some_and(|word| may_name_command(word)) {
+        return None;
+    }
+    let mut rest = Vec::with_capacity(args.len());
+    let mut text = None;
+    let mut found = false;
+    let mut words = args.iter().copied();
+    while let Some(word) = words.next() {
+        match word {
+            "--" => {
+                rest.push(word);
+                rest.extend(words.by_ref());
+            }
+            "--prefill" | "--prefill-b64" => {
+                let value = words.next()?;
+                found = true;
+                if word == "--prefill" {
+                    text = Some(value)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_owned);
+                }
+            }
+            _ => rest.push(word),
+        }
+    }
+    found.then_some((rest, text))
+}
+
 /// Classifies the hidden option `option`, whose signature is `signature`, and the arguments
 /// after it. Only the shapes the hidden-option fixture and this cycle's differential measured are
 /// answered; every other use is not implemented yet.

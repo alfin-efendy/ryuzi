@@ -515,13 +515,14 @@ fn approved(plan: Option<&str>, shown_path: Option<&str>, transcript: &mut Vec<E
 }
 
 fn rejected(text: &str, transcript: &mut Vec<Entry>) {
-    let preceding = if let Some(Entry::Rows(rows)) = transcript.last_mut() {
-        let rows = std::mem::take(rows);
-        transcript.pop();
-        rows
-    } else {
-        Vec::new()
-    };
+    let preceding =
+        if let Some(Entry::Rows(rows) | Entry::SuccessfulCall(rows)) = transcript.last_mut() {
+            let rows = std::mem::take(rows);
+            transcript.pop();
+            rows
+        } else {
+            Vec::new()
+        };
     transcript.push(Entry::RejectedPlan {
         preceding,
         text: text.to_owned(),

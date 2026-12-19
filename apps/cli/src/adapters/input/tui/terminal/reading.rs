@@ -231,7 +231,7 @@ impl Console {
                             self.parser = Parser::default();
                         }
                         if !self.parser.pasting()
-                            && (Parser::starts_escape(&text) || text.contains('\x03'))
+                            && (Parser::starts_escape(&text) || Parser::interrupts(&text))
                         {
                             self.input_frame = frame;
                             let inputs = self.parser.push_waiting(&text, at);
@@ -571,6 +571,17 @@ impl Console {
     pub fn leave_alternate(&mut self) -> io::Result<()> {
         self.alternate = false;
         write(&format!("{RESET_MOUSE}\x1b[?1049l"))
+    }
+
+    /// Resets the input modes as an exit does, while the main screen is handed over to the
+    /// fullscreen renderer (fixtures/terminal/kept-classic-frame-after-tui.json).
+    pub fn reset_modes(&self) -> io::Result<()> {
+        write(&format!("{RESET_MOUSE}{RESET_SHELL_MODES}"))
+    }
+
+    /// Sets the shell's input modes again, as a launch does.
+    pub fn set_modes(&self) -> io::Result<()> {
+        write(SHELL_MODES)
     }
 
     /// Names the title after the product on the main screen and hides the cursor, which a

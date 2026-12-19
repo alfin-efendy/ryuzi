@@ -138,6 +138,7 @@ impl Composer {
                 })
             }
             ("memory", _) => Effect::Memory,
+            ("theme", "") => Effect::Theme,
             ("help", "") => Effect::Help(menu::help_commands(&self.catalog), self.classic),
             ("usage", "") => Effect::Usage,
             ("status", "") => Effect::Status,
@@ -168,6 +169,25 @@ impl Composer {
                 value: value.to_owned(),
             }),
             ("rename", name) => Effect::Rename(line.clone(), name.to_owned()),
+            ("color", color) => Effect::Color {
+                line: line.clone(),
+                color: match color {
+                    // Without a name the comparator draws one of its colours at random
+                    // (prompt-bar-colour-120x40.json, noArgument).
+                    "" => {
+                        use std::hash::{BuildHasher, RandomState};
+                        let colours: Vec<&str> = command
+                            .choices()
+                            .iter()
+                            .copied()
+                            .filter(|choice| *choice != "default")
+                            .collect();
+                        let drawn = RandomState::new().hash_one(Instant::now());
+                        colours[(drawn % colours.len() as u64) as usize].to_owned()
+                    }
+                    color => color.to_owned(),
+                },
+            },
             ("context", args) => Effect::Context {
                 line: line.clone(),
                 all: args == "all",
@@ -183,6 +203,19 @@ impl Composer {
                 line: line.clone(),
                 filename: filename.to_owned(),
             },
+            ("tui", "") => {
+                let renderer = if self.classic {
+                    "classic"
+                } else {
+                    "fullscreen"
+                };
+                Effect::Transcript(Entry::Submitted {
+                    line: line.clone(),
+                    result: vec![format!(
+                        "Current renderer: {renderer}. Usage: /tui <classic|fullscreen>"
+                    )],
+                })
+            }
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
             ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),
             ("login" | "connect", provider) => Effect::Login {

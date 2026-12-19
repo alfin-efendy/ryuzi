@@ -341,6 +341,21 @@ pub fn renamed(record: &Record) -> Option<&str> {
     (matches!(command, "/rename" | "/name") && output == name).then_some(name)
 }
 
+/// The colour a /color set, as its answer names it: a name of its list, or `default` for a reset
+/// (fixtures/terminal/prompt-bar-colour-120x40.json). A refused name sets none.
+pub fn colored(record: &Record) -> Option<&str> {
+    let Record::Command { line, result } = record else {
+        return None;
+    };
+    if line.split(' ').next() != Some("/color") {
+        return None;
+    }
+    match result.first()?.as_str() {
+        "Session color reset to default" => Some("default"),
+        output => output.strip_prefix("Session color set to: "),
+    }
+}
+
 /// The Conversation History `records` keep. The results of one reply, recorded one by one as
 /// each Action ended, and the interruption after them join into one user message, as the Turn
 /// kept them.
@@ -677,6 +692,31 @@ mod tests {
 
     fn text(text: &str) -> Content {
         Content::Text(text.into())
+    }
+
+    #[test]
+    fn colored_reads_the_colour_from_the_answer_of_color() {
+        let command = |line: &str, result: &str| Record::Command {
+            line: line.into(),
+            result: vec![result.into()],
+        };
+        let set = command("/color green", "Session color set to: green");
+        assert_eq!(colored(&set), Some("green"));
+        // Without a name the answer names the colour drawn.
+        let drawn = command("/color", "Session color set to: pink");
+        assert_eq!(colored(&drawn), Some("pink"));
+        let reset = command("/color default", "Session color reset to default");
+        assert_eq!(colored(&reset), Some("default"));
+        let refused = command(
+            "/color mauve",
+            "\"mauve\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default",
+        );
+        assert_eq!(colored(&refused), None);
+        assert_eq!(
+            colored(&command("/colors", "Session color set to: red")),
+            None
+        );
+        assert_eq!(colored(&prompt("Session color set to: red")), None);
     }
 
     /// followup/manual-tool/run-1, request 8: after the kept reply, the file the conversation

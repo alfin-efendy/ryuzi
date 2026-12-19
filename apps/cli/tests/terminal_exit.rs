@@ -76,8 +76,7 @@ fn after_shell(capture: &Capture) -> Vec<String> {
 /// The classic frame that /tui fullscreen leaves on the main screen, still there after the
 /// fullscreen renderer exits: the header and two blank rows, the command echoed after '❯' and an
 /// ordinary space as the fixture's `afterExit` text writes it, a blank row, the comparator's
-/// spinner row (not compared: the comparator relaunches itself there, Ryuzi switches in its own
-/// process), a blank row and the emptied composer, its drawn cursor in column 2. The cursor is in
+/// spinner row, a blank row and the busy composer, its drawn cursor in column 2. The cursor is in
 /// column 0 of the row below the footer, with a blank row below it, as the comparator's relaunch
 /// leaves it (evidence 325ce115 exit/e1 and e2 launch 6, and 2d8c94ed). Returns the screen row of
 /// the emptied prompt.
@@ -98,21 +97,18 @@ fn assert_switched_from_classic(
         .map(|(_, text)| text)
         .collect();
     expected.extend([String::new(), String::new(), echo, String::new()]);
-    let spinner = expected.len();
     expected.extend([
-        String::new(),
+        "· Working…".into(),
         String::new(),
         rule(),
         "❯\u{a0}".into(),
         rule(),
     ]);
-    expected.push(common::shell::DEFAULT_FOOTER.into());
+    expected.push("  ⏸ manual mode on · esc to interrupt".into());
     let rows = after_shell(capture);
     assert_eq!(rows.len(), expected.len(), "{context}: {rows:?}");
     for (index, (got, want)) in rows.iter().zip(&expected).enumerate() {
-        if index != spinner {
-            assert_eq!(got, want, "{context}: row {index} after the shell lines");
-        }
+        assert_eq!(got, want, "{context}: row {index} after the shell lines");
     }
     let after = capture.screen("exit");
     let prompt = (0..SIZE.1)
@@ -749,6 +745,8 @@ const TARGET: &str = "CONSOLE_MODE_TARGET";
 const LABEL: &str = "CONSOLE_MODE_LABEL";
 /// The milliseconds after which the wrapper kills the program, when set.
 const KILL: &str = "CONSOLE_MODE_KILL_MS";
+/// Stop after the wrapper's own output so the test harness cannot move the cursor.
+const KEEP_SCREEN: &str = "CONSOLE_MODE_KEEP_SCREEN";
 
 /// The wrapper's report: the modes before and after, each sampled change and the exit code.
 struct Report {
@@ -1031,6 +1029,185 @@ fn console_modes_around_an_interactive_launch() {
     }
 }
 
+/// console-mode-classic-80x24.json: the classic renderer's console modes and exit status under
+/// the wrapper, and the screen each exit leaves. Ryuzi does not draw the comparator's auto-mode
+/// notice, which takes rows 5-9 at 80 columns, nor the
+/// effort indicator, which waits for a Model.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn console_modes_in_the_classic_renderer() {
+    let fixture = common::fixture("terminal/console-mode-classic-80x24.json");
+    let hex = |text: &str| u32::from_str_radix(text.trim_start_matches("0x"), 16).unwrap();
+    let columns = 80;
+    for (index, exit) in [(0, "ctrlc"), (1, "exit")] {
+        let observed = &fixture["wrappers"][index]["observed"];
+        let input_before = hex(observed["inputBefore"].str());
+        let during = hex(observed["inputDuring"].str());
+        let output = hex(observed["outputDuring"].str());
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
+        let shown = workspace.to_string_lossy().into_owned();
+        let report = probe.dir("report").join("modes.txt");
+        let mut steps = vec![composer(), sleep("idle", 2500)];
+        match exit {
+            "ctrlc" => steps.push(keys_apart("ctrl-c", &["Ctrl+C", "Ctrl+C"], 310)),
+            _ => steps.extend([
+                text("command", "/exit"),
+                sleep("pause", 700),
+                keys("enter", &["Enter"]),
+            ]),
+        }
+        steps.push(wait_exit("exit"));
+        let wrapper = env::current_exe().unwrap();
+        let mut args = vec![WRAPPER_TEST];
+        args.extend(WRAPPER_FLAGS);
+        let capture = probe.launch_program(
+            &wrapper.to_string_lossy(),
+            &args,
+            &workspace,
+            (columns, 24),
+            &steps,
+            &[
+                (REPORT, report.to_string_lossy().into_owned()),
+                (TARGET, env!("CARGO_BIN_EXE_ryuzi").to_owned()),
+                (LABEL, exit.to_owned()),
+                (KEEP_SCREEN, "1".into()),
+            ],
+        );
+        let context = format!("classic, exit by {exit}");
+        assert_eq!(capture.exit_code(), 0, "{context}: the wrapper");
+        let report = read_report(&report);
+        let before = (input_before, hex(observed["outputBefore"].str()));
+        assert_eq!(report.before, before, "{context}: before");
+        let after = (
+            hex(observed["inputAfter"].str()),
+            hex(observed["outputAfter"].str()),
+        );
+        assert_eq!(report.after, after, "{context}: after");
+        assert_eq!(
+            report.code,
+            observed["exitCode"].integer() as i32,
+            "{context}: ryuzi's exit code"
+        );
+        assert!(
+            report.samples.iter().all(|(_, out)| *out == output),
+            "{context}: output mode changed: {:?}",
+            report.samples
+        );
+        let inputs: Vec<u32> = report.samples.iter().map(|(input, _)| *input).collect();
+        let mut expected = vec![input_before];
+        expected.extend(observed["inputOnExit"].strings().iter().map(|v| hex(v)));
+        let without_step = vec![input_before, during, input_before];
+        assert!(
+            inputs == expected || inputs == without_step,
+            "{context}: input modes {inputs:x?}, expected {expected:x?}"
+        );
+        if inputs == without_step {
+            eprintln!("{context}: the sampler did not see the 0x0007 step");
+        }
+
+        // The missing auto-mode notice moves the Ctrl+C cursor up five rows. The /exit menu
+        // fills the available rows, so the wrapper still ends at the bottom of the screen.
+        let screen = capture.screen("exit");
+        let member =
+            &fixture["expected"]["screenAfterExit"][if exit == "ctrlc" { "ctrlC" } else { "exit" }];
+        assert_eq!(screen["buffer"].str(), member["buffer"].str(), "{context}");
+        assert_restored(screen, &context);
+        let cursor = &member["cursor"];
+        let row = cursor["row"].integer() - if exit == "ctrlc" { 5 } else { 0 };
+        let written = capture.output_after(if exit == "ctrlc" { "ctrl-c" } else { "enter" });
+        assert!(
+            contains(written, "\x1b[?1016l"),
+            "{context}: mode 1016 reset"
+        );
+        assert_eq!(
+            (
+                screen["cursor"]["row"].integer(),
+                screen["cursor"]["col"].integer()
+            ),
+            (row, cursor["column"].integer()),
+            "{context}: final cursor"
+        );
+        let rows = &member["rows"];
+        // A fixture row with Ryuzi's identity, without the effort indicator, with the prompt's
+        // U+00A0 written as a space, as the transcript below is.
+        let theirs = |index: usize| {
+            let text = substitute(rows[index.to_string().as_str()].str(), columns, &shown);
+            match text.find("{padTo") {
+                Some(at) => text[..at].to_owned(),
+                None => text,
+            }
+            .trim_end()
+            .to_owned()
+        };
+        let transcript: Vec<String> = capture
+            .transcript()
+            .iter()
+            .map(|line| line.replace('\u{a0}', " ").trim_end().to_owned())
+            .collect();
+        let after_line = format!(
+            "[conmode {exit}-after] in={} out={}",
+            observed["inputAfter"].str(),
+            observed["outputAfter"].str()
+        );
+        let after_at = transcript
+            .iter()
+            .position(|line| *line == after_line)
+            .unwrap_or_else(|| panic!("{context}: {transcript:?}"));
+        assert_eq!(
+            transcript[after_at + 1],
+            format!("[conmode {exit}] child exit Some(0)"),
+            "{context}"
+        );
+        match exit {
+            "ctrlc" => {
+                let before_at = transcript
+                    .iter()
+                    .position(|line| *line == theirs(0))
+                    .unwrap_or_else(|| panic!("{context}: {transcript:?}"));
+                let mut expected: Vec<String> = composer_header(0, columns, &shown)
+                    .into_iter()
+                    .map(|(_, text)| text)
+                    .collect();
+                expected.extend([String::new(), String::new()]);
+                expected.extend((11..=15).map(theirs));
+                assert_eq!(
+                    transcript[before_at + 1..after_at + 1],
+                    expected[..],
+                    "{context}: the frame between the wrapper's lines"
+                );
+            }
+            _ => {
+                // The frame and the menu rows below it, then blank rows down to the wrapper's
+                // lines.
+                let echo = transcript
+                    .iter()
+                    .position(|line| *line == theirs(7))
+                    .unwrap_or_else(|| panic!("{context}: {transcript:?}"));
+                // The menu's description column follows the longest name of the command
+                // catalog, which is F03's: the menu rows are compared by their words.
+                let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+                let want: Vec<String> = [6, 7, 8, 9, 10]
+                    .into_iter()
+                    .map(|index| words(&theirs(index)))
+                    .collect();
+                let got: Vec<String> = transcript[echo - 1..echo + 4]
+                    .iter()
+                    .map(|line| words(line))
+                    .collect();
+                assert_eq!(got, want, "{context}: the frame and the menu");
+                assert!(
+                    transcript[echo + 4..after_at].iter().all(String::is_empty),
+                    "{context}: {:?}",
+                    &transcript[echo + 4..after_at]
+                );
+            }
+        }
+    }
+}
+
 /// The wrapper side of the console-mode test. It does nothing unless that test starts it on the
 /// pseudo console with the report path, the program and a label in the environment. While the
 /// program runs, a sampler reads both modes on its own handles as often as it can and records
@@ -1083,6 +1260,7 @@ fn interactive_console_mode_wrapper() {
         .env_remove(TARGET)
         .env_remove(LABEL)
         .env_remove(KILL)
+        .env_remove(KEEP_SCREEN)
         .spawn()
         .expect("run the wrapped program on the console");
     // A forced kill: TerminateProcess with exit code 1, as console-mode-ctrld-and-kill-80x24.json
@@ -1104,6 +1282,10 @@ fn interactive_console_mode_wrapper() {
     text.push_str(&format!("after {input_after} {output_after}\n"));
     text.push_str(&format!("exit {}\n", status.code().unwrap_or(-1)));
     fs::write(report, text).unwrap();
+    if env::var_os(KEEP_SCREEN).is_some() {
+        // Only the isolated wrapper runs here. Its two final println! calls end in newlines.
+        std::process::exit(0);
+    }
 }
 
 fn mode_of(console: &fs::File) -> u32 {

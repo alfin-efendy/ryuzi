@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/41
 type: task
 title: "Give 16 environment variables one owner each in the surface lists"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R30, R63, R64]
 areas: [research/environment-ownership]

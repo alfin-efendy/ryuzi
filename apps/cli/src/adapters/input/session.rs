@@ -10,7 +10,7 @@ use crate::adapters::output::journal::{Entrypoint, Projects};
 use crate::adapters::output::{history, process, profile};
 use crate::application::chat::{Chat, Source};
 use crate::application::session::{self, Store};
-pub use crate::application::session::{is_uuid, Opened, Opener, Refusal};
+pub use crate::application::session::{is_uuid, Opened, Refusal};
 
 use super::cli::Reopen;
 
@@ -67,16 +67,23 @@ pub fn open_selected(store: &dyn Store, saved: session::Saved) -> Result<Opened,
     session::open_saved(store, saved).map_err(|refusal| refused(&refusal))
 }
 
-/// Opens the Session `reopen` names for `opener` in `cwd`, writing nothing unless `persist`, or
+/// Opens the Session `reopen` names for `entrypoint` in `cwd`, writing nothing unless `persist`, or
 /// the line that refuses it.
 pub fn open(
     reopen: &Reopen,
-    opener: Opener,
+    entrypoint: Entrypoint,
     persist: bool,
     cwd: &Path,
     recipient: Option<String>,
 ) -> Result<Opened, String> {
-    open_in(profile::data_dir(), reopen, opener, persist, cwd, recipient)
+    open_in(
+        profile::data_dir(),
+        reopen,
+        entrypoint,
+        persist,
+        cwd,
+        recipient,
+    )
 }
 
 pub fn check_print_ids(reopen: &Reopen, cwd: &Path) -> Result<(), Refusal> {
@@ -92,26 +99,23 @@ pub fn check_print_ids(reopen: &Reopen, cwd: &Path) -> Result<(), Refusal> {
 pub fn open_in(
     data: Option<std::path::PathBuf>,
     reopen: &Reopen,
-    opener: Opener,
+    entrypoint: Entrypoint,
     persist: bool,
     cwd: &Path,
     recipient: Option<String>,
 ) -> Result<Opened, String> {
-    try_open_in(data, reopen, opener, persist, cwd, recipient).map_err(|refusal| refused(&refusal))
+    try_open_in(data, reopen, entrypoint, persist, cwd, recipient)
+        .map_err(|refusal| refused(&refusal))
 }
 
 pub fn try_open_in(
     data: Option<std::path::PathBuf>,
     reopen: &Reopen,
-    opener: Opener,
+    entrypoint: Entrypoint,
     persist: bool,
     cwd: &Path,
     recipient: Option<String>,
 ) -> Result<Opened, Refusal> {
-    let entrypoint = match opener {
-        Opener::Print => Entrypoint::Print,
-        Opener::Shell => Entrypoint::Shell,
-    };
     let store = data.map(|data| Projects {
         data,
         workspace: cwd.to_owned(),
@@ -119,7 +123,7 @@ pub fn try_open_in(
         recipient,
     });
     let store = store.as_ref().map(|store| store as &dyn Store);
-    session::open(store, reopen, opener, persist, history::new_session_id)
+    session::open(store, reopen, entrypoint, persist, history::new_session_id)
 }
 
 /// The line that refuses a Session, with Ryuzi's command name (ADR 0001).
@@ -361,38 +365,35 @@ mod tests {
             .append(&Record::Message(Message::User("Alpha topic.".into())))
             .unwrap();
         drop(writer);
-        let store = |opener| Projects {
+        let store = |entrypoint| Projects {
             data: scratch.0.clone(),
             workspace: ws.to_owned(),
             recipient: None,
-            entrypoint: match opener {
-                Opener::Print => Entrypoint::Print,
-                Opener::Shell => Entrypoint::Shell,
-            },
+            entrypoint,
         };
-        let open = |reopen: &Reopen, opener| {
-            let store = store(opener);
-            session::open(Some(&store), reopen, opener, true, || "new".into())
+        let open = |reopen: &Reopen, entrypoint| {
+            let store = store(entrypoint);
+            session::open(Some(&store), reopen, entrypoint, true, || "new".into())
         };
         assert_eq!(
-            open(&Reopen::Continue, Opener::Shell)
+            open(&Reopen::Continue, Entrypoint::Shell)
                 .err()
                 .map(|r| refused(&r)),
             Some("No conversation found to continue".to_owned())
         );
-        let continued = open(&Reopen::Continue, Opener::Print).unwrap();
+        let continued = open(&Reopen::Continue, Entrypoint::Print).unwrap();
         assert_eq!(continued.id, print);
         assert_eq!(continued.reopened.repairs, [Record::NoResponse]);
         drop(continued);
         let unknown = "1f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
         assert_eq!(
-            open(&Reopen::Resume(unknown.into()), Opener::Shell)
+            open(&Reopen::Resume(unknown.into()), Entrypoint::Shell)
                 .err()
                 .map(|r| refused(&r)),
             Some(format!("No conversation found with session ID: {unknown}"))
         );
         assert_eq!(
-            open(&Reopen::Resume("Alpha topic.".into()), Opener::Print).err(),
+            open(&Reopen::Resume("Alpha topic.".into()), Entrypoint::Print).err(),
             Some(Refusal::NoSuchTitle("Alpha topic.".into()))
         );
     }
