@@ -1718,14 +1718,94 @@ fn read_prompts(options: &PrintOptions) -> Result<Vec<Prompt>, Unread> {
 }
 
 /// The input a prompt is read from: the prompt argument and piped stdin, joined, unless stdin
-/// passes the limit.
+/// passes the limit. A terminal stdin is not read. A stdin that has sent nothing after
+/// `STDIN_WAIT` is left with the held-pipe warning, and a pipe that cannot be read with the
+/// unreadable-stdin warning; either way the input is the argument alone (chunk-gaks3nmw.js,
+/// fixtures/cli/prompt-argument-with-held-stdin.json, fixtures/print/unreadable-or-terminal-stdin.json).
 pub(super) fn read_input(argument: Option<&str>) -> Result<String, Oversized> {
     let stdin = io::stdin();
     let text = match stdin.is_terminal() {
         true => String::new(),
-        false => read_text(&mut stdin.lock(), STDIN_LIMIT)?,
+        false => match first_read(STDIN_WAIT) {
+            First::Data(first) => {
+                read_text(&mut io::Cursor::new(first).chain(stdin.lock()), STDIN_LIMIT)?
+            }
+            First::End => String::new(),
+            First::Unreadable if stdin_is_pipe() => {
+                cli::report(STDIN_UNREADABLE);
+                String::new()
+            }
+            First::Unreadable => String::new(),
+            First::Silent => {
+                cli::report(STDIN_SILENT);
+                String::new()
+            }
+        },
     };
     Ok(join_input(argument.unwrap_or(""), &text))
+}
+
+/// How long stdin may send nothing before print mode goes on without it (the reference's 3000 ms
+/// timer, which the first data cancels).
+const STDIN_WAIT: Duration = Duration::from_millis(3000);
+/// Written when stdin sent nothing within `STDIN_WAIT`.
+const STDIN_SILENT: &str = "Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.";
+/// Written when a stdin pipe cannot be read, as the reference words a pipe's write end (ENOTCONN),
+/// with Ryuzi's name (ADR 0001).
+const STDIN_UNREADABLE: &str = "Warning: stdin is unreadable (ENOTCONN), proceeding without piped input. If you piped input, it was not received — pass it as a prompt argument, or check that the process launching Ryuzi wires stdin to a pipe or /dev/null.";
+
+/// What the first read of stdin gave.
+enum First {
+    Data(Vec<u8>),
+    /// Stdin was at its end, or had no handle that names an open object.
+    End,
+    /// The read failed.
+    Unreadable,
+    /// Nothing arrived within the wait.
+    Silent,
+}
+
+/// The first read of stdin, made on a thread of its own so that a stdin that sends nothing is
+/// given up after `wait`. That thread stays blocked in its read until the process ends.
+fn first_read(wait: Duration) -> First {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut chunk = vec![0; 64 * 1024];
+        let first = loop {
+            match io::stdin().lock().read(&mut chunk) {
+                Ok(0) => break First::End,
+                Ok(read) => {
+                    chunk.truncate(read);
+                    break First::Data(chunk);
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break First::Unreadable,
+            }
+        };
+        let _ = sender.send(first);
+    });
+    receiver.recv_timeout(wait).unwrap_or(First::Silent)
+}
+
+/// Whether stdin is a pipe, whose failed read the reference reports; a disk file, a directory or
+/// a device that cannot be read reads as an empty stdin.
+#[cfg(windows)]
+fn stdin_is_pipe() -> bool {
+    use std::os::windows::io::AsRawHandle;
+
+    const FILE_TYPE_PIPE: u32 = 3;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileType(file: *mut std::ffi::c_void) -> u32;
+    }
+    // SAFETY: GetFileType only reads the handle's type; any handle value is allowed.
+    unsafe { GetFileType(io::stdin().as_raw_handle()) == FILE_TYPE_PIPE }
+}
+
+/// Other platforms are not characterized: a stdin that cannot be read reads as empty there.
+#[cfg(not(windows))]
+fn stdin_is_pipe() -> bool {
+    false
 }
 
 /// The text of `reader` decoded as UTF-8, each invalid sequence as U+FFFD, or nothing when it
