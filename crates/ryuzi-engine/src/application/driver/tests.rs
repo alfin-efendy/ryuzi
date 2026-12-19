@@ -299,6 +299,7 @@ fn until_end(
 fn name(event: &Event) -> String {
     match event {
         Event::Delta(_) => "Delta".into(),
+        Event::AccountRefused(..) => "AccountRefused".into(),
         Event::AgentReply(text, _) => format!("AgentReply({text})"),
         Event::Ask(call, ..) => format!("Ask({})", call.name),
         Event::Collect(..) => "Collect".into(),
@@ -2340,6 +2341,13 @@ fn the_end_names_the_model_that_answered_after_a_fallback_or_a_combo() {
     let submitted = handle.submit(fallback);
     assert_eq!(ended_on(&submitted), model("anthropic", "backup"));
 
+    let (mut chat, second) = refusing_combo();
+    let submitted = handle.submit(turn(&mut chat, "hello", actions(), &Kept::default()));
+    assert_eq!(ended_on(&submitted), model("anthropic", "two"));
+    assert_eq!(second.requests().len(), 1);
+}
+
+fn refusing_combo() -> (Chat, Arc<Recording>) {
     let refused = TurnError::Answered(Box::new(crate::domain::turn::Answer {
         status: 403,
         account_refused: true,
@@ -2364,9 +2372,7 @@ fn the_end_names_the_model_that_answered_after_a_fallback_or_a_combo() {
         .unwrap();
     let keys = vec![Credential::api_key("a"), Credential::api_key("b")];
     chat.select_combo(combo, keys).unwrap();
-    let submitted = handle.submit(turn(&mut chat, "hello", actions(), &Kept::default()));
-    assert_eq!(ended_on(&submitted), model("anthropic", "two"));
-    assert_eq!(second.requests().len(), 1);
+    (chat, second)
 }
 
 /// A request the client sent itself, charged through the Session before its prompt's Turn, is in
@@ -2611,6 +2617,29 @@ fn user_prompt_submit_run_before_the_turn_runs_once_and_its_context_follows_the_
     );
     assert_eq!(*blocking.runs.lock().unwrap(), ["UserPromptSubmit"]);
     assert_eq!(provider.requests().len(), 2);
+}
+
+#[test]
+fn a_notification_turn_runs_tool_hooks_without_prompt_or_stop_hooks() {
+    let provider = provider(vec![
+        vec![call("check", "Bash", serde_json::json!({"command": "pwd"}))],
+        vec![text("Checked.")],
+    ]);
+    let mut chat = signed_in(&provider);
+    let hooks = Prompted::default();
+    let ran = Ran::default();
+    let actions = (
+        bash_actions(ran.clone(), true),
+        Some(turn_hooks(hooks.clone())),
+    );
+    let mut notification = turn_of(&mut chat, "Task ended.", Some(actions), None);
+    notification.prompt = None;
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(notification);
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert_eq!(result.unwrap().unwrap().reply.text, "Checked.");
+    assert_eq!(*ran.0.lock().unwrap(), ["pwd"]);
+    assert_eq!(*hooks.runs.lock().unwrap(), ["PreToolUse"]);
 }
 
 /// A Provider that answers as `inner`, except the request of the sub-agent
@@ -3103,4 +3132,156 @@ fn print_mode_records_a_plan_write_as_any_result_and_the_shell_as_a_plans_write(
             _ => panic!("print {print}: {written:?} {seen:?}"),
         }
     }
+}
+
+#[test]
+fn print_logs_a_turn_even_when_interrupted_before_its_first_request() {
+    static LOG: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+    let mut handle = Handle::new(Environment {
+        turn_start: || {
+            LOG.lock().unwrap().push("start");
+            7
+        },
+        request: |_| LOG.lock().unwrap().push("request"),
+        turn_end: |id| {
+            assert_eq!(id, 7);
+            LOG.lock().unwrap().push("end");
+        },
+        ..environment()
+    });
+    let provider = provider(vec![vec![text("Unused.")]]);
+    let mut chat = signed_in(&provider);
+    let actions = Some((print_actions(&Ran::default()), None));
+    let mut turn = turn(&mut chat, "hello", actions, &Kept::default());
+    let interrupt = Interrupt::default();
+    interrupt.set();
+    turn.interrupt = Some(interrupt);
+    let submitted = handle.submit(turn);
+    handle.recorded().unwrap();
+    let end = submitted.events.recv_timeout(WAIT);
+    assert_eq!(*LOG.lock().unwrap(), ["start", "end"]);
+    assert!(matches!(
+        end,
+        Ok(Event::End {
+            result: Err(TurnError::Interrupted),
+            ..
+        })
+    ));
+    assert!(provider.requests().is_empty());
+}
+
+#[test]
+fn print_reports_a_refused_account_before_the_next_target_and_the_debug_end() {
+    static LOG: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+    let mut handle = Handle::new(Environment {
+        request: |_| LOG.lock().unwrap().push("request"),
+        turn_end: |_| LOG.lock().unwrap().push("end"),
+        ..environment()
+    });
+    let (mut chat, second) = refusing_combo();
+    let actions = Some((print_actions(&Ran::default()), None));
+    let mut turn = turn(&mut chat, "hello", actions, &Kept::default());
+    turn.interrupt = Some(Interrupt::default());
+    let submitted = handle.submit(turn);
+    // A slow client can leave every unacknowledged event queued until the owner finishes.
+    let mut queued = Vec::new();
+    loop {
+        match submitted.events.recv_timeout(WAIT).unwrap() {
+            Event::Delta(Delta::AccountRefused(line)) => queued.push(line),
+            Event::AccountRefused(line, written) => {
+                assert!(line.contains("Verify your account"));
+                assert!(second.requests().is_empty());
+                LOG.lock().unwrap().push("refused");
+                written.send(()).unwrap();
+            }
+            Event::End { result, .. } => {
+                result.unwrap();
+                break;
+            }
+            _ => {}
+        }
+    }
+    for _ in queued {
+        LOG.lock().unwrap().push("refused");
+    }
+    assert_eq!(*LOG.lock().unwrap(), ["request", "refused", "end"]);
+    assert_eq!(second.requests().len(), 1);
+}
+
+#[test]
+fn print_can_leave_background_ends_until_after_the_stream_for_text_and_json() {
+    let tasks = Tasks::default();
+    let inner = provider(vec![vec![background("bg")], vec![text("Done.")]]);
+    let mut chat = signed_in_to(Arc::new(EndsWhileOut {
+        inner: inner.clone(),
+        ended: tasks.ended.clone(),
+        at: 2,
+        before: true,
+    }));
+    let actions = bash_actions(tasks, true);
+    let kept = Kept::default();
+    let journal = Arc::new(Mutex::new(Recorder::new(Box::new(kept.clone()))));
+    let mut turn = turn_of(
+        &mut chat,
+        "wait",
+        Some((actions.clone(), None)),
+        Some(journal),
+    );
+    turn.options.defer_background_ends = true;
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    let (seen, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+    let turn = result.unwrap().unwrap();
+    assert_eq!(turn.reply.text, "Done.");
+    assert_eq!(inner.requests().len(), 2);
+    assert!(!seen.contains(&"Ended(b1)".to_owned()), "{seen:?}");
+    let mut actions = actions.lock().unwrap();
+    let notification = actions.notification(None).unwrap();
+    assert_eq!(notification.ended.call, "bg");
+    assert!(actions.notification(None).is_none());
+    let records = kept.0.lock().unwrap();
+    assert!(
+        matches!(
+            records.as_slice(),
+            [
+                Record::Prompt { .. },
+                Record::Message(Message::AssistantBlocks(_)),
+                Record::Message(Message::UserBlocks(_)),
+                Record::Message(Message::AssistantBlocks(_)),
+            ]
+        ),
+        "{records:?}"
+    );
+}
+
+#[test]
+fn print_records_a_plan_exit_then_the_unmarked_mode_as_the_recorder_does() {
+    let actions = print_actions(&Ran::default());
+    let judgement = actions.lock().unwrap().judgement();
+    let mut judged = tools::judged(&judgement);
+    judged.cycle_to(Mode::Plan);
+    judged.cycle_by_key(Mode::Default);
+    drop(judged);
+
+    let provider = provider(vec![vec![text("Ready.")]]);
+    let mut chat = signed_in(&provider);
+    let kept = Kept::default();
+    let mut turn = turn(&mut chat, "go", Some((actions, None)), &kept);
+    turn.outgoing
+        .request
+        .messages
+        .insert(0, Message::System("Plan mode is active.".into()));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    let records = kept.0.lock().unwrap();
+    let [Record::Prompt { .. }, Record::PlanExit { message, path }, Record::PermissionMode {
+        mode: Mode::Default,
+        origin: journal::ModeOrigin::Unmarked,
+    }, Record::Message(Message::AssistantBlocks(_))] = records.as_slice()
+    else {
+        panic!("unexpected plan exit records: {records:?}");
+    };
+    assert!(plan::is_exit(message));
+    assert!(path.is_none());
 }
