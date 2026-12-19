@@ -3,8 +3,9 @@
 //! the renderer variables under their Ryuzi names (ADR 0004) and the `tui` setting
 //! (fixtures/terminal/renderer-variables-120x40.json), the classic renderer's Esc recordings
 //! (lone-esc-hold-classic-120x40.json, esc-key-pairs-classic-120x40.json), /tui fullscreen from the
-//! classic composer (kept-classic-frame-after-tui.json) and the modes written again before a late
-//! first key (first-key-mode-rewrite-120x40.json).
+//! classic composer (kept-classic-frame-after-tui.json), the modes written again before a late
+//! first key (first-key-mode-rewrite-120x40.json) and the forced offer of the fullscreen renderer
+//! with its answers (fullscreen-offer-120x40.json).
 //!
 //! A fixture's rows become Ryuzi's by these rules: the comparator's auto-mode notice ('▎' rows)
 //! is not drawn and its label row is blank until M2 (ADR 0018), so the classic rows below the
@@ -34,8 +35,9 @@ use common::shell::{
 const SIZE: (usize, usize) = (120, 40);
 const PROMPT: &str = "❯\u{a0}";
 const MODEL: &str = "claude-opus-5-5";
-/// The comparator's footer left texts in its default auto mode, and Ryuzi's in their place.
-const FOOTERS: [(&str, &str); 3] = [
+/// The comparator's footer left texts in its default auto mode, and Ryuzi's in their place; and
+/// its manual-mode footer with the agents suffix, a timed row Ryuzi omits (ADR 0025).
+const FOOTERS: [(&str, &str); 4] = [
     (
         "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents",
         "  ⏸ manual mode on · esc to interrupt",
@@ -45,6 +47,10 @@ const FOOTERS: [(&str, &str); 3] = [
         DEFAULT_FOOTER,
     ),
     ("  ⏵⏵ auto mode on (shift+tab to cycle)", DRAFT_FOOTER),
+    (
+        "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+        DEFAULT_FOOTER,
+    ),
 ];
 const EFFORT: &str = "◐ medium · /effort";
 const BOOT_KEYS: [&str; 3] = [
@@ -104,7 +110,6 @@ fn frame(rows: &Json, buffer: &str, columns: usize, workspace: &str) -> Vec<(usi
     members.sort();
     let mut expected = Vec::new();
     let mut notice = 0;
-    let mut header = false;
     let mut index = 0;
     while index < members.len() {
         let (at, text) = members[index];
@@ -124,9 +129,9 @@ fn frame(rows: &Json, buffer: &str, columns: usize, workspace: &str) -> Vec<(usi
                 expected.push((at + offset, line));
             }
         } else if text.starts_with("{logo}") {
-            if !header {
+            // Each header's first row; a relaunch draws a second header below the first frame.
+            if text.starts_with("{logo} {productName}") {
                 expected.extend(composer_header(at, columns, workspace));
-                header = true;
             }
         } else if let Some(text) = ours(text, columns, workspace) {
             expected.push((at, text));
@@ -986,5 +991,174 @@ fn modes_written_again_before_a_late_first_key() {
             "{case}: the draft"
         );
         assert_eq!(capture.exit_code(), 0, "{case}");
+    }
+}
+
+/// The offer's title, which a launch waits for before its first frame.
+const OFFER: &str = "Try the new fullscreen renderer?";
+
+/// A comparator variable of the fullscreen offer under its Ryuzi name (ADR 0004).
+fn offer_variable(name: &str) -> &'static str {
+    match name {
+        "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL" => "RYUZI_FORCE_FULLSCREEN_UPSELL",
+        other => ryuzi_name(other),
+    }
+}
+
+/// The steps of a launch of fullscreen-offer-120x40.json after its first frame, as its
+/// `conditions` describe them, up to its `end`.
+fn offer_steps(case: &str, offered: bool, end: &str) -> Vec<Step> {
+    let first = if offered { OFFER } else { "for shortcuts" };
+    let mut steps = vec![wait_for("offer", first), sleep("settled", 1500)];
+    let yes = || keys("yes", &["Enter"]);
+    match case {
+        "a" | "d" | "e" | "f" | "g" => {}
+        "a-esc" => steps.extend([keys("esc", &["Escape"]), sleep("esc-idle", 2000)]),
+        "b" => steps.extend([
+            yes(),
+            wait_for("relaunched", "for shortcuts"),
+            sleep("relaunch-settled", 1500),
+        ]),
+        "b-trial" => steps.extend([
+            yes(),
+            wait_for("relaunched", "Using flicker-free rendering"),
+            sleep("relaunch-idle", 1500),
+            sleep("healthy", 12_000),
+        ]),
+        "b-trial-early" | "b-trial-killed" => steps.extend([
+            yes(),
+            wait_for("relaunched", "Using flicker-free rendering"),
+        ]),
+        "c" => steps.extend([
+            keys("down", &["Down"]),
+            keys("not-now", &["Enter"]),
+            wait_for("after", "for shortcuts"),
+        ]),
+        other => panic!("a launch this test does not drive: {other}"),
+    }
+    match end {
+        "kill" => steps.extend([terminate("kill"), wait_exit("exit")]),
+        "ctrlCTwice" => steps.extend(exit_by_ctrl_c_twice()),
+        other => panic!("{case}: end {other}"),
+    }
+    steps
+}
+
+/// A JSON object's members in name order, for files whose writer may order them differently.
+fn sorted(object: &Json) -> Vec<(String, Json)> {
+    let Json::Object(members) = object else {
+        panic!("not an object: {object:?}")
+    };
+    let mut members = members.clone();
+    members.sort_by(|a, b| a.0.cmp(&b.0));
+    members
+}
+
+/// Requires the fullscreen* keys of the global state file that `want` names: the count of the
+/// offer's impressions as recorded, and a pending entry of this host and version for `{pid}`.
+fn assert_offer_state(probe: &Probe, want: &Json, context: &str) {
+    let Json::Object(state) = probe.global_state() else {
+        panic!("{context}: the global state file")
+    };
+    let got: Vec<(String, Json)> = state
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("fullscreen"))
+        .collect();
+    let names: Vec<String> = sorted(&Json::Object(got.clone()))
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let wanted: Vec<String> = sorted(want).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, wanted, "{context}: fullscreen keys {got:?}");
+    for (name, value) in sorted(want) {
+        let ours = &got.iter().find(|(key, _)| *key == name).unwrap().1;
+        match name.as_str() {
+            "fullscreenUpsellSeenCount" => assert_eq!(ours, &value, "{context}: {name}"),
+            "fullscreenBootPending" => {
+                let Json::Object(entries) = ours else {
+                    panic!("{context}: pending {ours:?}")
+                };
+                assert_eq!(entries.len(), 1, "{context}: pending {entries:?}");
+                assert_eq!(sorted(&value)[0].0, "{pid}", "{context}");
+                let (pid, entry) = &entries[0];
+                assert!(pid.parse::<u32>().is_ok(), "{context}: {pid}");
+                assert_eq!(entry["version"].str(), VERSION, "{context}");
+                assert_eq!(entry["platform"].str(), "windows", "{context}");
+                assert_eq!(entry["host"].str(), host_name(), "{context}");
+                assert!(
+                    entry["startedAt"].integer() > now_ms() - 600_000,
+                    "{context}"
+                );
+            }
+            other => panic!("{context}: {other}"),
+        }
+    }
+}
+
+/// fullscreen-offer-120x40.json under Ryuzi's names (ADR 0004): every launch's frames (buffer,
+/// rows and drawn cursor), exit code, and through the profile after the exit the offer's count and
+/// boot entry in the global state file and `settings.json` (seam S4). The trial's relaunch is
+/// seen through its frame: the classic renderer where the `tui` setting names it, else the
+/// fullscreen renderer with the switch message, kept in `settings.json` once healthy or at a clean
+/// exit and not after a kill.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_forced_fullscreen_offer_and_its_answers() {
+    let fixture = common::fixture("terminal/fullscreen-offer-120x40.json");
+    let launches = fixture["expected"]["launches"].array();
+    assert_eq!(launches.len(), 11);
+    for launch in launches {
+        let case = launch["case"].str();
+        let context = format!("{case} ({})", launch["name"].str());
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        probe.write_settings(&launch["settings"].to_text());
+        if let Some(seed) = launch.get("seed") {
+            let seed = sorted(seed);
+            probe.edit_global_state(|members| members.extend(seed));
+        }
+        let extra: Vec<(&'static str, String)> = sorted(&launch["env"])
+            .iter()
+            .map(|(name, value)| (offer_variable(name), value.str().to_owned()))
+            .collect();
+        let frames = launch["frames"].array();
+        let offered = frames[0]["rows"].to_text().contains(OFFER);
+        let steps = offer_steps(case, offered, launch["end"].str());
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        let shown = workspace.to_string_lossy().into_owned();
+        for recorded in frames {
+            let label = recorded["label"].str();
+            let context = format!("{context}: {label}");
+            let screen = capture.screen(label);
+            let buffer = recorded["buffer"].str();
+            assert_eq!(screen["buffer"].str(), buffer, "{context}: buffer");
+            let expected = frame(&recorded["rows"], buffer, SIZE.0, &shown);
+            assert_screen(screen, &expected, &context);
+            match &recorded["drawnCursor"] {
+                Json::Null => assert_eq!(
+                    common::shell::inverse_cells(screen),
+                    [],
+                    "{context}: no drawn cursor"
+                ),
+                cursor => assert_drawn_cursor(
+                    screen,
+                    cursor["row"].integer() as usize,
+                    cursor["column"].integer() as usize,
+                    &context,
+                ),
+            }
+        }
+        assert_eq!(
+            capture.exit_code(),
+            launch["exitCode"].integer(),
+            "{context}"
+        );
+        assert_offer_state(&probe, &launch["globalStateAfterExit"], &context);
+        assert_eq!(
+            sorted(&probe.settings()),
+            sorted(&launch["settingsAfterExit"]),
+            "{context}: settings.json"
+        );
     }
 }

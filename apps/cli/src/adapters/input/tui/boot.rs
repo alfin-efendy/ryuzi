@@ -69,12 +69,18 @@ fn start_renderer() -> (Renderer, Boot) {
     let _ = env::var_os("RYUZI_ALT_SCREEN_FULL_REPAINT");
     let disable_alternate_screen = env::var("RYUZI_DISABLE_ALTERNATE_SCREEN").ok();
     let no_flicker = env::var("RYUZI_NO_FLICKER").ok();
+    // The trial the offer's `Yes, try it` hands on is read once and not passed to the processes
+    // this launch starts (chunk-2h7h8xbz.js, latchFromEnv).
+    let trial = renderer::is_trial(env::var("RYUZI_TUI_TRIAL").ok().as_deref());
+    env::remove_var("RYUZI_TUI_TRIAL");
     let chosen = renderer::by_environment(&Variables {
         disable_alternate_screen: disable_alternate_screen.as_deref(),
         no_flicker: no_flicker.as_deref(),
     });
     if chosen == Some(Renderer::Fullscreen) {
-        return (Renderer::Fullscreen, Boot::unrecorded());
+        let boot = Boot::unrecorded();
+        boot.trial.set(trial);
+        return (Renderer::Fullscreen, boot);
     }
     let host = process::host_name();
     let launch = Launch {
@@ -105,7 +111,9 @@ fn start_renderer() -> (Renderer, Boot) {
         true => Renderer::Classic,
         false => Renderer::Fullscreen,
     };
-    (renderer, Boot::default())
+    let boot = Boot::default();
+    boot.trial.set(trial);
+    (renderer, boot)
 }
 
 /// This launch's entry in the boot record: written before the first fullscreen frame and
@@ -116,6 +124,10 @@ pub(super) struct Boot {
     healthy_at: Option<Instant>,
     /// The launch writes no entry: the environment chose the fullscreen renderer.
     unrecorded: bool,
+    /// A trial of the fullscreen renderer, kept in the `tui` setting once it is healthy or ends
+    /// cleanly (fixtures/terminal/fullscreen-offer-120x40.json, launches b-trial and
+    /// b-trial-early); a trial killed before that keeps nothing (b-trial-killed).
+    trial: std::cell::Cell<bool>,
 }
 
 impl Boot {
@@ -169,10 +181,25 @@ impl Boot {
     }
 
     pub(super) fn end(&self) {
-        if self.armed.replace(false) {
+        let armed = self.armed.replace(false);
+        if armed {
             let pid = std::process::id();
             let _ = profile::change_boot_record(|record| record.disarm(pid));
         }
+        let fullscreen = armed || self.unrecorded;
+        if renderer::keeps_trial(
+            self.trial.replace(false),
+            fullscreen,
+            settings::user_renderer_set(),
+        ) {
+            let _ = settings::set_user_renderer(Renderer::Fullscreen);
+            let _ = profile::change_offer_seen(|seen| seen.max(renderer::OFFER_SEEN_LIMIT));
+        }
+    }
+
+    /// The offer's `Yes, try it`: the fullscreen renderer that this launch opens next is a trial.
+    pub(super) fn try_fullscreen(&self) {
+        self.trial.set(true);
     }
 }
 

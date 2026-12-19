@@ -24,11 +24,20 @@ use crate::domain::workspace::{ProjectSettings, ProjectValues, SettingsError};
 /// The renderer the user settings file asks for. `"tui": "default"` is the classic renderer, as
 /// /tui classic writes it; anything else, and a missing or invalid file, is the fullscreen one.
 pub fn user_renderer() -> Renderer {
-    let tui = user_settings_file()
+    let tui = user_tui().and_then(|tui| Some(tui.as_str()?.to_owned()));
+    renderer(tui.as_deref())
+}
+
+/// Whether the user settings file holds a `tui` key, whatever its value.
+pub fn user_renderer_set() -> bool {
+    user_tui().is_some()
+}
+
+fn user_tui() -> Option<Value> {
+    user_settings_file()
         .and_then(|file| fs::read(file).ok())
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .and_then(|settings| Some(settings.get("tui")?.as_str()?.to_owned()));
-    renderer(tui.as_deref())
+        .and_then(|mut settings| settings.get_mut("tui").map(Value::take))
 }
 
 fn renderer(tui: Option<&str>) -> Renderer {

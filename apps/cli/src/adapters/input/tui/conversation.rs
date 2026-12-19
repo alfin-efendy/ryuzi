@@ -188,6 +188,8 @@ pub struct Conversation {
     pub(super) restored_prompt: Option<String>,
     pub(super) blocked_draft: Option<Draft>,
     pub(super) summary_notice: Option<&'static str>,
+    /// The answer to the fullscreen offer, until the shell acts on it.
+    pub(super) offer_answer: Option<super::fullscreen_offer::Answer>,
     pub(super) previous: Option<String>,
     pub(super) resume: Option<String>,
     approved_command: Option<Invocation>,
@@ -1069,6 +1071,8 @@ struct Submission {
 enum Panel {
     Background(super::background_panel::Panel),
     BackgroundExit(super::background_exit::Dialog),
+    /// The offer of a trial of the fullscreen renderer.
+    Offer(super::fullscreen_offer::Offer),
     Status {
         panel: Box<status::Panel>,
         plans: Vec<PlanUsage>,
@@ -1660,6 +1664,7 @@ impl Conversation {
             restored_prompt: None,
             blocked_draft: None,
             summary_notice: None,
+            offer_answer: None,
             previous: None,
             resume: None,
             approved_command: None,
@@ -2133,6 +2138,11 @@ impl Conversation {
             Some(Panel::Plan(dialog)) => Some(dialog),
             _ => None,
         }
+    }
+
+    /// Opens the offer of a trial of the fullscreen renderer in the composer's place.
+    pub(super) fn offer_fullscreen(&mut self) {
+        self.panel = Some(Panel::Offer(Default::default()));
     }
 
     pub(super) fn background_exit_open(&self) -> bool {

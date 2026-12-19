@@ -165,6 +165,40 @@ pub struct Variables<'a> {
     pub no_flicker: Option<&'a str>,
 }
 
+/// Impressions of the fullscreen offer that the global state file counts, at most.
+pub const OFFER_SEEN_LIMIT: u64 = 3;
+
+/// Whether this launch offers a trial of the fullscreen renderer: only when
+/// `RYUZI_FORCE_FULLSCREEN_UPSELL` is set to a true value, whatever the renderer, the `tui` setting
+/// and the count of earlier impressions (fixtures/terminal/fullscreen-offer-120x40.json, launches
+/// (d) and (e)). Ryuzi has no hosted flag that offers it otherwise.
+pub fn offers_fullscreen(forced: Option<&str>) -> bool {
+    forced.is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+/// The count of impressions once the offer has been shown: one more, at most the limit; a count
+/// already past it stays.
+pub fn seen_after_impression(seen: u64) -> u64 {
+    seen.max((seen + 1).min(OFFER_SEEN_LIMIT))
+}
+
+/// Whether `RYUZI_TUI_TRIAL` starts a trial of the fullscreen renderer, as the offer's
+/// `Yes, try it` hands it to the launch it starts: only the value `fullscreen`.
+pub fn is_trial(trial: Option<&str>) -> bool {
+    trial == Some("fullscreen")
+}
+
+/// Whether a trial keeps the fullscreen renderer once it is healthy or ends cleanly: it drew in
+/// the fullscreen renderer and the user settings hold no `tui` key.
+pub fn keeps_trial(trial: bool, fullscreen: bool, tui_set: bool) -> bool {
+    trial && fullscreen && !tui_set
+}
+
 /// The renderer the variables choose, ahead of the boot check and the `tui` setting; `None`
 /// leaves the choice to those (fixtures/terminal/renderer-variables-120x40.json). The alternate
 /// screen turned off, or flicker-free rendering turned off, is the classic renderer and is checked
@@ -442,6 +476,37 @@ mod tests {
         for value in ["", "2", "maybe"] {
             assert_eq!(chosen(Some(value), Some(value)), None, "{value}");
         }
+    }
+
+    #[test]
+    fn only_the_forced_variable_offers_fullscreen() {
+        assert!(!offers_fullscreen(None));
+        for value in ["1", "true", " Yes ", "ON"] {
+            assert!(offers_fullscreen(Some(value)), "{value}");
+        }
+        for value in ["", "0", "false", "no", "off", "2"] {
+            assert!(!offers_fullscreen(Some(value)), "{value}");
+        }
+    }
+
+    #[test]
+    fn an_impression_counts_up_to_the_limit() {
+        assert_eq!(seen_after_impression(0), 1);
+        assert_eq!(seen_after_impression(2), 3);
+        assert_eq!(seen_after_impression(3), 3);
+        assert_eq!(seen_after_impression(7), 7);
+    }
+
+    #[test]
+    fn a_healthy_trial_is_kept_only_without_a_tui_key() {
+        assert!(is_trial(Some("fullscreen")));
+        for value in [None, Some("default"), Some("1"), Some("Fullscreen")] {
+            assert!(!is_trial(value), "{value:?}");
+        }
+        assert!(keeps_trial(true, true, false));
+        assert!(!keeps_trial(true, true, true));
+        assert!(!keeps_trial(true, false, false));
+        assert!(!keeps_trial(false, true, false));
     }
 
     #[test]

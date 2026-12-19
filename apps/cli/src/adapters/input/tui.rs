@@ -17,6 +17,7 @@ mod draft;
 mod editor;
 mod effort_panel;
 mod export;
+mod fullscreen_offer;
 mod help;
 mod hooks_panel;
 mod joined;

@@ -75,6 +75,8 @@ pub enum Effect {
     Exit,
     /// Switches to this renderer, run by this command.
     Switch(Renderer, String),
+    /// `Yes, try it` on the fullscreen offer: the trial of the fullscreen renderer.
+    TryFullscreen,
     /// Adds this entry to the transcript.
     Transcript(Entry),
     /// Submits this prompt.

@@ -275,6 +275,24 @@ pub fn change_boot_record<T>(change: impl FnOnce(&mut BootRecord) -> T) -> io::R
     Ok(result.expect("the change ran"))
 }
 
+/// The count of the fullscreen offer's impressions in the global state file.
+const OFFER_SEEN: &str = "fullscreenUpsellSeenCount";
+
+/// Changes `fullscreenUpsellSeenCount` to what `change` makes of it (0 when it is missing); a
+/// count that `change` leaves as it is is not written.
+pub fn change_offer_seen(change: impl FnOnce(u64) -> u64) -> io::Result<()> {
+    if let Some(path) = state_file() {
+        update_file(&path, |state| {
+            let seen = state.get(OFFER_SEEN).and_then(Value::as_u64);
+            let next = change(seen.unwrap_or(0));
+            if Some(next) != seen {
+                state.insert(OFFER_SEEN.into(), json!(next));
+            }
+        })?;
+    }
+    Ok(())
+}
+
 /// Records that a trailing backslash and Enter inserted a newline, as `hasUsedBackslashReturn`.
 pub fn record_backslash_return() -> io::Result<()> {
     if let Some(path) = state_file() {

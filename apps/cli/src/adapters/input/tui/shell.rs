@@ -21,7 +21,8 @@ use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::terminal::{self, Console, Event};
 use super::view::{self, DraftView, Entry, Frame};
 use super::{
-    draft, editor, export, help, hooks_panel, plugin_panel, quit, resume, skill_panel, wrap, Ending,
+    draft, editor, export, fullscreen_offer, help, hooks_panel, plugin_panel, quit, resume,
+    skill_panel, wrap, Ending,
 };
 use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
@@ -32,7 +33,7 @@ use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
 use crate::domain::command::Catalog;
 use crate::domain::permission::{self, Mode, Source};
-use crate::domain::renderer::Renderer;
+use crate::domain::renderer::{self, Renderer};
 use crate::domain::session::Entrypoint;
 
 /// The rows a shell that ends with a kept Session prints below what it left on screen: how to
@@ -301,6 +302,15 @@ impl Shell<'_> {
                     .finish_model_pick(&mut self.transcript, &mut self.composer);
                 if self.conversation.exit_confirmed() {
                     return vec![Effect::Exit];
+                }
+                match self.conversation.offer_answer.take() {
+                    Some(fullscreen_offer::Answer::Try) => return vec![Effect::TryFullscreen],
+                    // Esc and `Not now` count the offer as seen for good.
+                    Some(fullscreen_offer::Answer::NotNow) => {
+                        let _ =
+                            profile::change_offer_seen(|seen| seen.max(renderer::OFFER_SEEN_LIMIT));
+                    }
+                    None => {}
                 }
                 if let Some(id) = self.conversation.resume.take() {
                     if self.checking_skills()
@@ -1300,6 +1310,14 @@ impl Shell<'_> {
         picked: bool,
         mut initial_prompt: Option<String>,
     ) -> io::Result<Ending> {
+        // The offer of a trial of the fullscreen renderer is forced by its variable only: Ryuzi has
+        // no hosted flag that offers it otherwise (fixtures/terminal/fullscreen-offer-120x40.json).
+        // Its impression is counted as it opens.
+        let forced = std::env::var("RYUZI_FORCE_FULLSCREEN_UPSELL").ok();
+        if renderer::offers_fullscreen(forced.as_deref()) {
+            let _ = profile::change_offer_seen(renderer::seen_after_impression);
+            self.conversation.offer_fullscreen();
+        }
         let mut drawing = self.open(console, renderer, None)?;
         // On launch the restored entries have never been printed on the classic
         // screen. Switching renderers later keeps the current transcript position.
@@ -1387,6 +1405,7 @@ impl Shell<'_> {
                         Effect::Switch(target, command) => {
                             drawing = self.switch(console, drawing, target, &command)?;
                         }
+                        Effect::TryFullscreen => drawing = self.try_fullscreen(console, drawing)?,
                         // The shell's own effects were taken in `input`.
                         Effect::Transcript(_)
                         | Effect::Submit(_)
@@ -1519,6 +1538,36 @@ impl Shell<'_> {
                 };
                 self.transcript.push(view::already_using(command, name));
                 Ok(Drawing { screen, ..drawing })
+            }
+        }
+    }
+
+    /// `Yes, try it` on the fullscreen offer. The comparator relaunches itself with the trial
+    /// (`RYUZI_TUI_TRIAL` under Ryuzi's name): the offer stays on the main screen, the input modes
+    /// are reset and set again below it, and the renderer the `tui` setting names, the fullscreen
+    /// one when it names none, draws from the row below the offer: the classic header and
+    /// composer, or the fullscreen renderer with the switch message, as a trial
+    /// (fixtures/terminal/fullscreen-offer-120x40.json, launches b and b-trial).
+    fn try_fullscreen(&mut self, console: &mut Console, drawing: Drawing) -> io::Result<Drawing> {
+        let target = settings::user_renderer();
+        match drawing.screen {
+            Screen::Classic(_) => {
+                console.reset_modes()?;
+                console.set_modes()?;
+                if target == Renderer::Fullscreen {
+                    self.boot.try_fullscreen();
+                    return self.open(console, target, Some(view::FULLSCREEN_ON));
+                }
+                self.open(console, target, None)
+            }
+            // Already in the fullscreen renderer: the trial goes on in it.
+            screen => {
+                self.boot.try_fullscreen();
+                Ok(Drawing {
+                    screen,
+                    shown: None,
+                    ..drawing
+                })
             }
         }
     }
