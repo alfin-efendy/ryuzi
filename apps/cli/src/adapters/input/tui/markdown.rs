@@ -23,6 +23,8 @@
 //! inside it add their bars to their lines and no rows. The text is wrapped as a whole, so a
 //! row a list item or a table row wraps to starts under the first bar.
 
+use std::collections::BTreeSet;
+
 use unicode_width::UnicodeWidthStr;
 
 use super::wrap;
@@ -37,10 +39,18 @@ const BARS: usize = 16;
 /// as LF, as the comparator's lexer reads them (fixtures/terminal/reply-line-before-block.json,
 /// cr-lf-at-full-width).
 pub fn rows(text: &str, width: usize) -> Vec<String> {
+    rows_within(text, width, width)
+}
+
+/// The rows of `text` in a column `width` cells wide whose paragraphs, headings, lists and block
+/// quotes wrap in its first `prose` cells, while its code and tables keep the whole column
+/// (`maxProseWidth`, chunk-jqy333nh.js; fixtures/terminal/reply-max-prose-width-120x40.json).
+pub fn rows_within(text: &str, width: usize, prose: usize) -> Vec<String> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
     let mut reply = Reply {
-        width,
+        width: prose.min(width),
+        code_width: width,
         ..Reply::default()
     };
     let mut at = 0;
@@ -51,11 +61,11 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
             skip(&lines, at, blank)
         } else if indented(line) {
             let (code, next) = indented_code(&lines, at);
-            reply.text(&code, 1);
+            reply.code(&code);
             next
         } else if let Some(fence) = fence(line) {
             let (code, next) = code(&lines, at, fence);
-            reply.text(&code, 1);
+            reply.code(&code);
             next
         } else if let Some(title) = heading(line) {
             reply.text(&inline(title), 2);
@@ -65,11 +75,11 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
             reply.block(rows, Drawn::Block);
             next
         } else if quote(line).is_some() {
-            let (rows, next) = quotation(&lines, at, width);
+            let (rows, next) = quotation(&lines, at, reply.width);
             reply.block(rows, Drawn::Block);
             next
         } else if item(line).is_some() {
-            let (rows, next) = list(&lines, at, width);
+            let (rows, next) = list(&lines, at, reply.width);
             reply.block(rows, Drawn::List);
             next
         } else {
@@ -94,12 +104,17 @@ enum Drawn {
 
 #[derive(Default)]
 struct Reply {
+    /// The column prose wraps in.
     width: usize,
+    /// The column code wraps in.
+    code_width: usize,
     rows: Vec<String>,
     /// The paragraphs, headings, code and blank lines since the last list, table or block
     /// quote, as the comparator gathers them: a paragraph's text and a line end, a heading's and
     /// two, code's and one, and one line end for a run of blank lines.
     prose: String,
+    /// The lines of `prose` that are code, by their index in it.
+    code: BTreeSet<usize>,
     drawn: Drawn,
     /// Whether the prose drawn last ended with a blank line, or only blank lines came after it.
     blank_line: bool,
@@ -112,11 +127,19 @@ impl Reply {
         self.prose.push_str(&"\n".repeat(ends));
     }
 
+    /// Adds code and a line end to the prose, its lines kept apart to wrap in the whole column.
+    fn code(&mut self, code: &str) {
+        let first = self.prose.matches('\n').count();
+        self.code.extend(first..=first + code.matches('\n').count());
+        self.text(code, 1);
+    }
+
     /// Draws the prose gathered, without the line ends it starts with or the whitespace it ends
     /// with, after a blank row unless it is the reply's first or follows a list with no blank
     /// line between.
     fn flush(&mut self) {
         let prose = std::mem::take(&mut self.prose);
+        let code = std::mem::take(&mut self.code);
         if prose.is_empty() {
             return;
         }
@@ -133,8 +156,13 @@ impl Reply {
         if blank_row {
             self.rows.push(String::new());
         }
-        for line in text.split('\n') {
-            self.rows.extend(wrapped(line, self.width));
+        let leading = prose.len() - prose.trim_start_matches('\n').len();
+        for (index, line) in text.split('\n').enumerate() {
+            let width = match code.contains(&(leading + index)) {
+                true => self.code_width,
+                false => self.width,
+            };
+            self.rows.extend(wrapped(line, width));
         }
         self.drawn = Drawn::Prose;
         self.blank_line = ends_with_blank_line(&prose);
@@ -361,6 +389,22 @@ fn list(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
             });
         }
         next += 1;
+        let after = skip(lines, next, blank);
+        let goes_on = |(spaces, number, _, _): (usize, Option<u64>, usize, &str)| {
+            let depth = open
+                .iter()
+                .take_while(|list| list.content <= spaces)
+                .count();
+            depth > 0 || open[0].numbers.is_some() == number.is_some()
+        };
+        if after > next
+            && lines
+                .get(after)
+                .and_then(|line| item(line))
+                .is_some_and(goes_on)
+        {
+            next = after;
+        }
     }
     (rows, next)
 }
@@ -619,7 +663,8 @@ fn cells(line: &str) -> Vec<String> {
 }
 
 /// The rows of the table that starts at `at`, and the line after it: each column as wide as its
-/// widest cell and a space on each side, the cells left-aligned.
+/// widest cell and a space on each side, the header's cells centered (the odd cell after them)
+/// and the others left-aligned (reply-max-prose-width-120x40.json).
 fn table(lines: &[&str], at: usize) -> (Vec<String>, usize) {
     let mut table: Vec<Vec<String>> =
         vec![cells(lines[at]).iter().map(|cell| inline(cell)).collect()];
@@ -653,7 +698,16 @@ fn table(lines: &[&str], at: usize) -> (Vec<String>, usize) {
             .enumerate()
             .map(|(column, width)| {
                 let cell = row.get(column).map_or("", String::as_str);
-                format!(" {cell}{} ", " ".repeat(width - cell.width()))
+                let room = width - cell.width();
+                let before = match index {
+                    0 => room / 2,
+                    _ => 0,
+                };
+                format!(
+                    " {}{cell}{} ",
+                    " ".repeat(before),
+                    " ".repeat(room - before)
+                )
             })
             .collect();
         rows.push(format!("│{}│", parts.join("│")));
@@ -662,9 +716,9 @@ fn table(lines: &[&str], at: usize) -> (Vec<String>, usize) {
     (rows, next)
 }
 
-/// Inline text with its markers removed: code spans as their text, links as their text, and
-/// emphasis delimiters (`***`, `**`, `*` and the same of `_`) that close later on the line; a
-/// backslash escapes the character after it.
+/// Inline text with its markers removed: code spans as their text, links as their text, images
+/// as their alt text and path in parentheses, and emphasis delimiters (`***`, `**`, `*` and the
+/// same of `_`) that close later on the line; a backslash escapes the character after it.
 fn inline(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
@@ -689,8 +743,15 @@ fn inline(text: &str) -> String {
                     at += 1;
                 }
             },
+            '!' if chars.get(at + 1) == Some(&'[') && link(&chars, at + 1).is_some() => {
+                // An image: its alt text and its path in parentheses
+                // (reply-wrap-and-markdown-more-120x40.json, extra-markdown-blocks).
+                let (alt, path, end) = link(&chars, at + 1).unwrap_or_default();
+                out.push_str(&format!("{} ({path})", inline(&alt)));
+                at = end;
+            }
             '[' => match link(&chars, at) {
-                Some((label, end)) => {
+                Some((label, _, end)) => {
                     out.push_str(&inline(&label));
                     at = end;
                 }
@@ -738,14 +799,18 @@ fn closing(chars: &[char], from: usize, marker: &[char]) -> Option<usize> {
     (from..chars.len()).find(|&at| chars[at..].starts_with(marker))
 }
 
-/// A link `[label](target)` starting at `at`: its label and the index after it.
-fn link(chars: &[char], at: usize) -> Option<(String, usize)> {
+/// A link `[label](target)` starting at `at`: its label, its target and the index after it.
+fn link(chars: &[char], at: usize) -> Option<(String, String, usize)> {
     let close = closing(chars, at + 1, &[']'])?;
     if chars.get(close + 1) != Some(&'(') {
         return None;
     }
     let end = closing(chars, close + 2, &[')'])?;
-    Some((chars[at + 1..close].iter().collect(), end + 1))
+    Some((
+        chars[at + 1..close].iter().collect(),
+        chars[close + 2..end].iter().collect(),
+        end + 1,
+    ))
 }
 
 #[cfg(test)]
@@ -761,6 +826,52 @@ mod tests {
                             f\"Hello, {name}!\"\n```\n\n| Name | Value |\n| --- | --- |\n| alpha \
                             | 1 |\n| beta | 22 |\n\nSee [the docs](https://example.com/docs) for \
                             more.";
+
+    #[test]
+    fn an_image_shows_its_alt_text_and_path_and_html_and_task_markers_stay() {
+        // fixtures/terminal/reply-wrap-and-markdown-more-120x40.json, extra-markdown-blocks.
+        let text = "> QUOTE_MARK\n\n![IMAGE_ALT](probe-image.png)\n\n<span>HTML_MARK</span>\n\n\
+                    - [ ] TASK_OPEN\n- [x] TASK_DONE";
+        assert_eq!(
+            rows(text, 118),
+            [
+                "▎ QUOTE_MARK",
+                "",
+                "IMAGE_ALT (probe-image.png)",
+                "",
+                "<span>HTML_MARK</span>",
+                "",
+                "- [ ] TASK_OPEN",
+                "- [x] TASK_DONE",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_list_goes_on_after_blank_lines_without_a_blank_row() {
+        // fixtures/terminal/reply-wrap-and-markdown-more-120x40.json, ordered-list-numbers: the
+        // items after a blank line go on with the list's numbers and no blank row; a paragraph
+        // ends it, and an item numbered other than 1 does not interrupt that paragraph.
+        let text = "1. LIST_ONE\n3. LIST_THREE\n7. LIST_SEVEN\n\n5. LIST_FIVE\n6. LIST_SIX\n\n\
+                    LIST_PARA\n3. LIST_CONT\n\n1. LIST_OUTER\n   2. LIST_NEST\n      4. LIST_DEEP";
+        assert_eq!(
+            rows(text, 118),
+            [
+                "1. LIST_ONE",
+                "2. LIST_THREE",
+                "3. LIST_SEVEN",
+                "4. LIST_FIVE",
+                "5. LIST_SIX",
+                "",
+                "LIST_PARA",
+                "3. LIST_CONT",
+                "",
+                "1. LIST_OUTER",
+                "   b. LIST_NEST",
+                "      iv. LIST_DEEP",
+            ]
+        );
+    }
 
     #[test]
     fn markdown_is_drawn_without_its_markers() {

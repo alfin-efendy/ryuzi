@@ -73,14 +73,27 @@ pub fn cells(c: char) -> usize {
 /// zero-width joiner or a skin-tone modifier, else the sum of its characters' cells, which is two
 /// for a flag's pair of regional indicators
 /// (fixtures/terminal/header-emoji-and-combining-paths-120x40.json,
-/// emoji-sequences-draft-transcript-header-120x40.json).
+/// emoji-sequences-draft-transcript-header-120x40.json). A spacing mark joined to the character
+/// before it takes a cell of its own (reply-wrap-and-markdown-more-120x40.json, space-mod-0903).
 pub fn grapheme_cells(grapheme: &str) -> usize {
     let joined = grapheme
         .chars()
         .any(|c| c == '\u{200d}' || ('\u{1f3fb}'..='\u{1f3ff}').contains(&c));
     match joined {
         true => 2,
-        false => grapheme.chars().map(cells).sum(),
+        // A legacy cluster after the first starts with what only an extended grapheme joins: a
+        // spacing mark.
+        false => grapheme
+            .graphemes(false)
+            .enumerate()
+            .map(|(index, cluster)| {
+                let cells: usize = cluster.chars().map(cells).sum();
+                match index {
+                    0 => cells,
+                    _ => cells.max(1),
+                }
+            })
+            .sum(),
     }
 }
 
@@ -612,6 +625,15 @@ fn break_word(text: &[char], start: usize, end: usize, width: usize, rows: &mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spacing_mark_after_a_character_takes_a_cell() {
+        // fixtures/terminal/reply-wrap-and-markdown-more-120x40.json, space-mod-0903.
+        assert_eq!(grapheme_cells(" \u{903}"), 2);
+        assert_eq!(grapheme_cells("e\u{301}"), 1);
+        assert_eq!(grapheme_cells(" \u{1f3fb}"), 2);
+        assert_eq!(grapheme_cells("\u{6f22}"), 2);
+    }
 
     fn typed(text: &str) -> Draft {
         let mut draft = Draft::default();

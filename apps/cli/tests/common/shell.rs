@@ -1079,6 +1079,21 @@ pub fn inverse_cells(screen: &Json) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// The screen's two-cell entries as their row, first column and text, in screen order.
+pub fn wide_cells(screen: &Json) -> Vec<(usize, usize, String)> {
+    screen["wideCells"]
+        .array()
+        .iter()
+        .map(|cell| {
+            (
+                cell[0].integer() as usize,
+                cell[1].integer() as usize,
+                cell[2].str().to_owned(),
+            )
+        })
+        .collect()
+}
+
 /// Requires the screen's only inverse cell, the composer's drawn cursor, at `row`, `column`.
 pub fn assert_drawn_cursor(screen: &Json, row: usize, column: usize, context: &str) {
     assert_eq!(

@@ -682,6 +682,29 @@ pub fn auto_compact(workspace: Option<&Path>) -> crate::application::chat::AutoC
     }
 }
 
+/// `maxProseWidth`, the cells a reply's prose wraps in at most, with the settings precedence of
+/// Model selection: the first file that sets it to an integer of at least 40. Any other value is
+/// ignored, as the comparator parses it with `.int().min(40).optional().catch(void 0)`
+/// (chunk-w5hzhzjk.js; fixtures/terminal/reply-max-prose-width-120x40.json, 39 and 60.5).
+pub fn max_prose_width(workspace: &Path) -> Option<usize> {
+    [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok())
+    .find_map(|settings| prose_width(&settings["maxProseWidth"]))
+}
+
+/// A `maxProseWidth` value as cells: an integer of at least 40, however it is written.
+fn prose_width(value: &Value) -> Option<usize> {
+    let number = value.as_f64()?;
+    (number.fract() == 0.0 && number >= 40.0 && number <= usize::MAX as f64)
+        .then_some(number as usize)
+}
+
 fn user_settings_file_in(data_dir: &Path) -> PathBuf {
     data_dir.join("settings.json")
 }
@@ -1427,6 +1450,20 @@ mod tests {
         assert_eq!(renderer(Some("fullscreen")), Renderer::Fullscreen);
         assert_eq!(renderer(Some("classic")), Renderer::Fullscreen);
         assert_eq!(renderer(None), Renderer::Fullscreen);
+    }
+
+    #[test]
+    fn max_prose_width_is_an_integer_of_at_least_40() {
+        // fixtures/terminal/reply-max-prose-width-120x40.json: 60 is read, 39 and 60.5 are not.
+        let width = |text: &str| prose_width(&serde_json::from_str::<Value>(text).unwrap());
+        assert_eq!(width("60"), Some(60));
+        assert_eq!(width("40"), Some(40));
+        assert_eq!(width("60.0"), Some(60));
+        assert_eq!(width("39"), None);
+        assert_eq!(width("60.5"), None);
+        assert_eq!(width("-60"), None);
+        assert_eq!(width(r#""60""#), None);
+        assert_eq!(width("null"), None);
     }
 
     #[test]

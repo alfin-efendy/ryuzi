@@ -361,6 +361,7 @@ pub(super) fn session<P: Profile>(
         directories: Vec::new(),
         ..launch.permissions
     };
+    view::set_max_prose_width(settings::max_prose_width(&workspace));
     let user_file = settings::user_settings_file();
     let (settings, consent) = settings::tool_settings(&workspace, user_file.as_deref());
     let sources: Vec<_> = settings
