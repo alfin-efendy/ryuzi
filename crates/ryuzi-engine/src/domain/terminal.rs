@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn each_recorded_set_of_variables_names_the_recorded_terminal() {
         let cases = recorded();
-        assert_eq!(cases.len(), 50);
+        assert_eq!(cases.len(), 63);
         for case in cases {
             assert_eq!(
                 identity_of(&case).as_deref(),

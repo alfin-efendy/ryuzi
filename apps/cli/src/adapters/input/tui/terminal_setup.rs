@@ -293,6 +293,29 @@ fn setting(name: &str, path: &Path, key: &str, value: Value) -> String {
     }
 }
 
+/// Windows's ERROR_BAD_PATHNAME (ENOENT to the reference), ERROR_PRIVILEGE_NOT_HELD (EPERM) and
+/// ERROR_CANT_RESOLVE_FILENAME (ELOOP), for which Rust has no stable kind of the same meaning.
+const BAD_PATHNAME: i32 = 161;
+const PRIVILEGE_NOT_HELD: i32 = 1314;
+const CANT_RESOLVE_FILENAME: i32 = 1921;
+/// What the command prints when an Alacritty candidate is a folder.
+const IS_A_DIRECTORY: &str = "Error: EISDIR: illegal operation on a directory, read";
+
+/// Whether a failed read of an Alacritty candidate means the next candidate is read, as `_n`
+/// (chunk-qvmafw23.js) decides: ENOENT, EACCES, EPERM, ENOTDIR, ELOOP, ENAMETOOLONG and EROFS,
+/// as Rust reports them on Windows.
+fn skips_candidate(error: &io::Error) -> bool {
+    use io::ErrorKind::*;
+    matches!(
+        error.kind(),
+        NotFound | PermissionDenied | NotADirectory | InvalidFilename | ReadOnlyFilesystem
+    ) || (cfg!(windows)
+        && matches!(
+            error.raw_os_error(),
+            Some(BAD_PATHNAME | PRIVILEGE_NOT_HELD | CANT_RESOLVE_FILENAME)
+        ))
+}
+
 fn alacritty(places: &Places) -> Result<String, String> {
     let mut candidates = vec![match &places.config_home {
         Some(config) => config.join("alacritty").join("alacritty.toml"),
@@ -313,7 +336,10 @@ fn alacritty(places: &Places) -> Result<String, String> {
                 found = Some((candidate.clone(), text));
                 break;
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            // Windows refuses to open a folder as a file; the reference opens it, and its
+            // read fails with EISDIR, which it does not skip and does not catch.
+            Err(_) if candidate.is_dir() => return Err(IS_A_DIRECTORY.to_owned()),
+            Err(error) if skips_candidate(&error) => {}
             Err(_) => return Err(failed()),
         }
     }

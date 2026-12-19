@@ -115,6 +115,131 @@ fn alacritty_prefers_xdg_then_appdata_and_backs_up_before_appending() {
 }
 
 #[test]
+fn a_folder_in_place_of_the_first_alacritty_candidate_stops_the_setup() {
+    let dir = Scratch::new("alacritty-folder");
+    let places = places(&dir);
+    fs::create_dir_all(dir.0.join("xdg/alacritty/alacritty.toml")).unwrap();
+    let roaming = dir.0.join("roaming/alacritty/alacritty.toml");
+    seed(&roaming, "[window]\nopacity = 0.9\n");
+    assert_eq!(
+        alacritty(&places).unwrap_err(),
+        "Error: EISDIR: illegal operation on a directory, read"
+    );
+    assert_eq!(
+        fs::read_to_string(&roaming).unwrap(),
+        "[window]\nopacity = 0.9\n"
+    );
+    assert!(backups(&roaming).is_empty());
+    assert!(dir.0.join("xdg/alacritty/alacritty.toml").is_dir());
+}
+
+#[test]
+fn read_errors_the_reference_skips_go_on_to_the_next_candidate() {
+    use io::ErrorKind::*;
+    // ENOENT, EACCES and EPERM, ENOTDIR, ENAMETOOLONG and an invalid name, EROFS.
+    for kind in [
+        NotFound,
+        PermissionDenied,
+        NotADirectory,
+        InvalidFilename,
+        ReadOnlyFilesystem,
+    ] {
+        assert!(skips_candidate(&kind.into()), "{kind:?}");
+    }
+    for kind in [
+        IsADirectory,
+        ResourceBusy,
+        InvalidData,
+        InvalidInput,
+        Interrupted,
+        OutOfMemory,
+        Other,
+    ] {
+        assert!(!skips_candidate(&kind.into()), "{kind:?}");
+    }
+}
+
+/// The Windows errors of a failed read and the code the reference's runtime gives each.
+#[cfg(windows)]
+#[test]
+fn windows_read_errors_skip_as_the_reference_does() {
+    let skipped = [
+        (2, "ENOENT: ERROR_FILE_NOT_FOUND"),
+        (3, "ENOENT: ERROR_PATH_NOT_FOUND"),
+        (123, "ENOENT: ERROR_INVALID_NAME"),
+        (161, "ENOENT: ERROR_BAD_PATHNAME"),
+        (5, "EPERM or EACCES: ERROR_ACCESS_DENIED"),
+        (1314, "EPERM: ERROR_PRIVILEGE_NOT_HELD"),
+        (267, "ENOTDIR or ENOENT: ERROR_DIRECTORY"),
+        (1921, "ELOOP: ERROR_CANT_RESOLVE_FILENAME"),
+        (206, "ENAMETOOLONG: ERROR_FILENAME_EXCED_RANGE"),
+        (19, "EROFS: ERROR_WRITE_PROTECT"),
+    ];
+    for (code, name) in skipped {
+        assert!(
+            skips_candidate(&io::Error::from_raw_os_error(code)),
+            "{name}"
+        );
+    }
+    let failed = [
+        (32, "EBUSY: ERROR_SHARING_VIOLATION"),
+        (33, "EBUSY: ERROR_LOCK_VIOLATION"),
+        (1117, "EIO: ERROR_IO_DEVICE"),
+        (87, "EINVAL: ERROR_INVALID_PARAMETER"),
+        (8, "ENOMEM: ERROR_NOT_ENOUGH_MEMORY"),
+    ];
+    for (code, name) in failed {
+        assert!(
+            !skips_candidate(&io::Error::from_raw_os_error(code)),
+            "{name}"
+        );
+    }
+}
+
+/// A first candidate that another handle holds without sharing (a sharing violation, EBUSY to
+/// the reference): neither skipped nor read on, so the setup fails as a whole.
+#[cfg(windows)]
+#[test]
+fn another_read_error_keeps_the_generic_failure() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = Scratch::new("alacritty-busy");
+    let places = places(&dir);
+    let first = dir.0.join("xdg/alacritty/alacritty.toml");
+    seed(&first, "# held");
+    let roaming = dir.0.join("roaming/alacritty/alacritty.toml");
+    seed(&roaming, "# user");
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&first)
+        .unwrap();
+    let result = alacritty(&places);
+    drop(held);
+    assert_eq!(
+        result.unwrap_err(),
+        "Couldn't install the Alacritty Shift+Enter key binding"
+    );
+    assert_eq!(fs::read_to_string(&first).unwrap(), "# held");
+    assert_eq!(fs::read_to_string(&roaming).unwrap(), "# user");
+}
+
+#[test]
+fn an_invalid_first_candidate_name_falls_back_to_appdata() {
+    let dir = Scratch::new("alacritty-name");
+    let mut places = places(&dir);
+    // A name Windows refuses (ERROR_INVALID_NAME, ENOENT to the reference).
+    places.config_home = Some(dir.0.join("bad<name"));
+    let roaming = dir.0.join("roaming").join("alacritty").join("alacritty.toml");
+    seed(&roaming, "# user");
+    let message = alacritty(&places).unwrap();
+    assert!(
+        message.ends_with(&format!("See {}\n", roaming.display())),
+        "{message}"
+    );
+    assert_eq!(backups(&roaming), ["# user"]);
+}
+
+#[test]
 fn zed_adds_shift_enter_to_the_existing_terminal_context_on_windows() {
     let dir = Scratch::new("zed-existing");
     let path = dir.0.join(".config/zed/keymap.json");
@@ -211,7 +336,7 @@ fn unreadable_files_report_which_installation_failed() {
     }
     assert_eq!(
         alacritty(&places).unwrap_err(),
-        "Couldn't install the Alacritty Shift+Enter key binding"
+        "Error: EISDIR: illegal operation on a directory, read"
     );
     assert_eq!(
         zed(&places).unwrap_err(),

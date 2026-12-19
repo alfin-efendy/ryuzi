@@ -244,6 +244,11 @@ fn launch(probe: &Probe, case: &Json, steps: &[Step]) -> Capture {
             fs::write(path, text.str()).unwrap();
         }
     }
+    if let Some(folders) = case.get("seededFolders") {
+        for name in folders.strings() {
+            fs::create_dir_all(probe.home.join(name)).unwrap();
+        }
+    }
     let Json::Object(variables) = &case["variables"] else {
         panic!("variables is not an object")
     };
@@ -322,6 +327,14 @@ fn check_case(case: &Json) {
         expected_files(case, &home),
         "{name}: the files under the home"
     );
+    if let Some(folders) = case.get("foldersLeft") {
+        for folder in folders.strings() {
+            assert!(
+                probe.home.join(&folder).is_dir(),
+                "{name}: the seeded folder {folder} is left"
+            );
+        }
+    }
     assert_eq!(
         probe.global_state().get("shiftEnterKeyBindingInstalled"),
         case["state"].get("shiftEnterKeyBindingInstalled"),
