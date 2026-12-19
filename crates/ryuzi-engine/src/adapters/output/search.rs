@@ -118,6 +118,52 @@ fn rg(error: impl std::fmt::Display) -> String {
     format!("rg: {error}")
 }
 
+/// Each print fixture runs in its own CLI process. Only a fixture with this marker
+/// drives the search clock, shared by the walker, the search worker and the receiver.
+#[cfg(feature = "testing")]
+struct TestClock {
+    start: Instant,
+    seconds: AtomicUsize,
+    grep_files: usize,
+}
+
+#[cfg(feature = "testing")]
+fn test_clock() -> Option<&'static TestClock> {
+    static CLOCK: std::sync::OnceLock<Option<TestClock>> = std::sync::OnceLock::new();
+    CLOCK
+        .get_or_init(|| {
+            let dir = std::env::var_os("RYUZI_CONFIG_DIR")?;
+            let files = fs::read_to_string(Path::new(&dir).join("test-search-clock")).ok()?;
+            Some(TestClock {
+                start: Instant::now(),
+                seconds: AtomicUsize::new(0),
+                grep_files: files.parse().unwrap_or(0),
+            })
+        })
+        .as_ref()
+}
+
+fn now() -> Instant {
+    #[cfg(feature = "testing")]
+    if let Some(clock) = test_clock() {
+        return clock.start + Duration::from_secs(clock.seconds.load(Ordering::Relaxed) as u64);
+    }
+    Instant::now()
+}
+
+fn receive_before<T>(
+    receive: &mpsc::Receiver<T>,
+    deadline: Instant,
+) -> Result<T, RecvTimeoutError> {
+    // A manual tick makes the worker drop its sender. A wall-clock wait here
+    // would still time out during a slow filesystem operation.
+    #[cfg(feature = "testing")]
+    if test_clock().is_some() {
+        return receive.recv().map_err(|_| RecvTimeoutError::Disconnected);
+    }
+    receive.recv_timeout(deadline.saturating_duration_since(now()))
+}
+
 /// A worker sends each completed item independently. The receiver can return the
 /// completed items at the deadline even when the filesystem is slow to answer.
 enum SearchEvent<T> {
@@ -132,12 +178,12 @@ where
     I: Iterator<Item = T>,
     F: FnOnce(Instant) -> Result<I, String> + Send + 'static,
 {
-    let deadline = Instant::now() + timeout;
+    let deadline = now() + timeout;
     let (send, receive) = mpsc::sync_channel(64);
     std::thread::Builder::new()
         .name("file-search".into())
         .spawn(move || {
-            if Instant::now() >= deadline {
+            if now() >= deadline {
                 return;
             }
             let mut items = match make(deadline) {
@@ -147,14 +193,14 @@ where
                     return;
                 }
             };
-            while Instant::now() < deadline {
+            while now() < deadline {
                 let Some(item) = items.next() else {
-                    if Instant::now() < deadline {
+                    if now() < deadline {
                         let _ = send.send(SearchEvent::Finished);
                     }
                     return;
                 };
-                if Instant::now() >= deadline || send.send(SearchEvent::Item(item)).is_err() {
+                if now() >= deadline || send.send(SearchEvent::Item(item)).is_err() {
                     return;
                 }
             }
@@ -162,13 +208,12 @@ where
         .map_err(rg)?;
     let mut items = Vec::new();
     loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        match receive.recv_timeout(remaining) {
+        match receive_before(&receive, deadline) {
             Ok(SearchEvent::Item(item)) => items.push(item),
             Ok(SearchEvent::Finished) => return Ok((items, false)),
             Ok(SearchEvent::Rejected(message)) => return Err(message),
             Err(RecvTimeoutError::Timeout) => return Ok((items, true)),
-            Err(RecvTimeoutError::Disconnected) if Instant::now() >= deadline => {
+            Err(RecvTimeoutError::Disconnected) if now() >= deadline => {
                 return Ok((items, true));
             }
             Err(RecvTimeoutError::Disconnected) => return Err("rg: search worker stopped".into()),
@@ -185,7 +230,7 @@ pub(super) fn find_files(
     query: &FileQuery,
     options: Options,
 ) -> Result<SearchResult<Found>, String> {
-    let start = Instant::now();
+    let start = now();
     let target = query.target.clone();
     let query = query.clone();
     let (paths, stopped) = collect_before(options.timeout, move |deadline| {
@@ -203,7 +248,7 @@ pub(super) fn find_files(
                 walk.run(|| {
                     let send = send.clone();
                     Box::new(move |entry| {
-                        if Instant::now() >= deadline {
+                        if now() >= deadline {
                             return WalkState::Quit;
                         }
                         match entry {
@@ -220,7 +265,7 @@ pub(super) fn find_files(
         Ok(receive.into_iter())
     })?;
     // The stage has what is left of the limit, and at least a quarter of it.
-    let deadline = (start + options.timeout).max(Instant::now() + options.timeout / 4);
+    let deadline = (start + options.timeout).max(now() + options.timeout / 4);
     let (items, ran_out) = modification_times(paths, &target, deadline);
     Ok(SearchResult {
         items,
@@ -252,8 +297,12 @@ fn modification_times(paths: Vec<PathBuf>, target: &Path, deadline: Instant) -> 
     // free, at least one.
     let processors = std::thread::available_parallelism().map_or(1, usize::from);
     let workers = (processors - processors.div_ceil(4)).max(1);
+    #[cfg(feature = "testing")]
+    if let Some(clock) = test_clock() {
+        clock.seconds.fetch_add(1, Ordering::Relaxed);
+    }
     for chunk in found.chunks_mut(SORT_CHUNK) {
-        if Instant::now() >= deadline {
+        if now() >= deadline {
             return (found, true);
         }
         let (next, read) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -267,13 +316,13 @@ fn modification_times(paths: Vec<PathBuf>, target: &Path, deadline: Instant) -> 
                     let Some(path) = paths.get(index) else {
                         return;
                     };
-                    if Instant::now() >= deadline {
+                    if now() >= deadline {
                         return;
                     }
                     let within = path
                         .parent()
                         .is_some_and(|folder| real_folder(folder, target, &folders));
-                    if Instant::now() >= deadline {
+                    if now() >= deadline {
                         return;
                     }
                     if let Some(modified) = within
@@ -340,11 +389,20 @@ pub(super) fn search(
             .overrides(overrides)
             .types(types)
             .build();
+        #[cfg(feature = "testing")]
+        let mut searched = 0;
         Ok(walk
-            .take_while(move |_| Instant::now() < deadline)
+            .take_while(move |_| now() < deadline)
             .filter_map(Result::ok)
             .filter(is_file)
             .filter_map(move |entry| {
+                #[cfg(feature = "testing")]
+                if let Some(clock) = test_clock() {
+                    if searched == clock.grep_files {
+                        clock.seconds.fetch_add(1, Ordering::Relaxed);
+                    }
+                    searched += 1;
+                }
                 let walked = entry.depth() > 0;
                 search_file(entry.path(), walked, &regex, &query, deadline)
             }))
@@ -424,7 +482,7 @@ fn search_file(
     deadline: Instant,
 ) -> Option<FileHits> {
     let bytes = fs::read(path).ok()?;
-    if Instant::now() >= deadline {
+    if now() >= deadline {
         return None;
     }
     let bytes = decoded(bytes);
@@ -439,15 +497,15 @@ fn search_file(
         }
         _ => &bytes[..],
     };
-    if Instant::now() >= deadline {
+    if now() >= deadline {
         return None;
     }
     let lines = split_lines(searched, deadline)?;
-    if Instant::now() >= deadline {
+    if now() >= deadline {
         return None;
     }
     let matching = matching_lines(searched, &lines, regex, query.multiline, deadline)?;
-    if Instant::now() >= deadline {
+    if now() >= deadline {
         return None;
     }
     let count = matching.iter().filter(|matched| **matched).count();
@@ -496,7 +554,7 @@ fn split_lines(bytes: &[u8], deadline: Instant) -> Option<Vec<(usize, usize)>> {
     let mut lines = Vec::new();
     let mut start = 0;
     for (at, byte) in bytes.iter().enumerate() {
-        if at.is_multiple_of(BUFFER) && Instant::now() >= deadline {
+        if at.is_multiple_of(BUFFER) && now() >= deadline {
             return None;
         }
         if *byte == b'\n' {
@@ -528,7 +586,7 @@ fn matching_lines(
     if !multiline {
         let mut matching = Vec::with_capacity(lines.len());
         for (start, end) in lines {
-            if Instant::now() >= deadline {
+            if now() >= deadline {
                 return None;
             }
             matching.push(regex.is_match(&bytes[*start..*end]));
@@ -539,7 +597,7 @@ fn matching_lines(
     for found in regex.find_iter(bytes) {
         let last = found.end().saturating_sub(1).max(found.start());
         for (index, (start, end)) in lines.iter().enumerate() {
-            if index.is_multiple_of(1024) && Instant::now() >= deadline {
+            if index.is_multiple_of(1024) && now() >= deadline {
                 return None;
             }
             if *end >= found.start() && *start <= last {
@@ -562,7 +620,7 @@ fn printed_lines(
 ) -> Option<Vec<Line>> {
     let mut shown = vec![false; lines.len()];
     for (index, _) in matching.iter().enumerate().filter(|(_, matched)| **matched) {
-        if Instant::now() >= deadline {
+        if now() >= deadline {
             return None;
         }
         let first = index.saturating_sub(query.before);
@@ -573,7 +631,7 @@ fn printed_lines(
     let mut printed = Vec::new();
     let mut previous: Option<usize> = None;
     for (index, line) in lines.iter().enumerate() {
-        if Instant::now() >= deadline {
+        if now() >= deadline {
             return None;
         }
         if !shown[index] || (query.only_matching && !matching[index]) {
@@ -588,7 +646,7 @@ fn printed_lines(
             (true, true) => printed.extend(
                 regex
                     .find_iter(&bytes[line.0..line.1])
-                    .take_while(|_| Instant::now() < deadline)
+                    .take_while(|_| now() < deadline)
                     .filter(|found| !found.as_bytes().is_empty())
                     .map(|found| {
                         Line::Match(number, String::from_utf8_lossy(found.as_bytes()).into())
