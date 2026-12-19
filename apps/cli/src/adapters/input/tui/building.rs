@@ -546,7 +546,7 @@ pub(super) fn session<P: Profile>(
     let inputs = assembly::Inputs {
         entrypoint: Entrypoint::Shell,
         workspace: workspace.clone(),
-        added: Vec::new(),
+        added: added.clone(),
         approved: added.clone(),
         sources,
         trusted: true,

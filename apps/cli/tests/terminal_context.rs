@@ -507,6 +507,95 @@ fn the_shell_environment_names_the_settings_and_accepted_add_dir_folders() {
     probe.assert_no_provider_request();
 }
 
+/// Replay the first main request of added-folder-instructions-shell.json after approval of the
+/// added directory. ADR 0026 maps the instruction file and the environment variable to Ryuzi's
+/// names.
+fn added_folder_instruction_case(read: bool) {
+    let fixture = common::fixture("context/added-folder-instructions-shell.json");
+    let case = &fixture["cases"][0];
+    let recorded = &case["firstMainRequest"];
+    let recorded_blocks = recorded["messages"][0]["blocks"].array();
+    let source = &recorded_blocks[0]["instructionSources"][0];
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    let added = probe.dir("added");
+    let file = added.join("AGENTS.md");
+    fs::write(&file, fixture["layout"][source["path"].str()].str()).unwrap();
+    probe.seed_profile(&[&workspace]);
+    let reply = case["replyRow"].str().strip_prefix("● ").unwrap();
+    let mock = MockProvider::start(&probe.dir("mock"), reply);
+    let mut env = vec![("ANTHROPIC_BASE_URL", mock.base_url())];
+    if read {
+        env.push(("RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD", "1".to_owned()));
+    }
+    let args = case["argv"].strings();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let mut steps = vec![
+        wait_for("trust dialog", "Yes, add it"),
+        keys("down", &["Down"]),
+        keys("approve", &["Enter"]),
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", recorded_blocks[2]["text"].str()),
+        keys("send", &["Enter"]),
+        wait_for("reply", reply),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&args, &workspace, SIZE, &steps, &env);
+    assert_eq!(capture.exit_code(), case["exitCode"].integer());
+    let requests = mock.finish();
+    probe.assert_no_provider_request();
+    assert_eq!(requests.len(), 1);
+    let body = Json::parse(requests[0]["bodyUtf8"].str());
+    assert_eq!(body["model"], recorded["model"]);
+    assert_eq!(roles(&body), recorded["messageRoles"].strings());
+    let blocks = body["messages"][0]["content"].array();
+    let expected_sources = if read {
+        vec![(
+            file.display().to_string(),
+            source["label"].str().to_owned(),
+            source["content"].str().trim().to_owned(),
+        )]
+    } else {
+        Vec::new()
+    };
+    assert_eq!(sources(&body), expected_sources);
+    let blocks = if read {
+        assert!(blocks[0]["text"].str().starts_with(INSTRUCTIONS));
+        assert_eq!(blocks[0]["type"], recorded_blocks[0]["type"]);
+        assert!(blocks[0].get("cache_control").is_none());
+        &blocks[1..]
+    } else {
+        blocks
+    };
+    assert_eq!(blocks.len(), 2);
+    assert!(blocks[0]["text"].str().starts_with(ATTRIBUTION));
+    assert_eq!(blocks[1]["text"], recorded_blocks[2]["text"]);
+    let environment = body["messages"][1]["content"][0]["text"].str();
+    let root = workspace.parent().unwrap().display().to_string();
+    let lines: Vec<_> = environment
+        .lines()
+        .filter(|line| line.contains("working director") || line.starts_with("  - "))
+        .collect();
+    let expected: Vec<_> = recorded["messages"][1]["blocks"][0]["observedLinesInOrder"]
+        .strings()
+        .iter()
+        .map(|line| line.replace("<run>", &root))
+        .collect();
+    assert_eq!(lines, expected);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_added_folder_instructions_read_with_variable() {
+    added_folder_instruction_case(true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_added_folder_instructions_omitted_without_variable() {
+    added_folder_instruction_case(false);
+}
+
 /// The title of the external imports dialog, with Ryuzi's file name (ADR 0043).
 const IMPORTS_TITLE: &str = "Allow external AGENTS.md file imports?";
 
