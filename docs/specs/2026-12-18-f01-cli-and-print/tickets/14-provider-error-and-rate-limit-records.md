@@ -2,7 +2,7 @@
 id: f01-cli-and-print/14
 type: story
 title: "Print writes api_error and rate_limit_event records"
-status: ready-for-agent
+status: in-progress
 blocked_by: []
 covers: [R29, R41]
 areas: [stream/provider-records]
