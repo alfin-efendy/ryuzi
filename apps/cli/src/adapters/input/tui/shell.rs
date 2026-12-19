@@ -160,6 +160,7 @@ pub(super) struct Shown {
     scroll: usize,
     group: Option<Vec<String>>,
     palette: Option<&'static theme::Palette>,
+    bar: Option<String>,
     panel_styles: Vec<theme::Span>,
 }
 
@@ -445,6 +446,7 @@ impl Shell<'_> {
                 | Effect::SubmitCommand(_)
                 | Effect::ReloadSkills(_)
                 | Effect::Effort { .. }
+                | Effect::Color { .. }
                 | Effect::Compact { .. }
                 | Effect::Context { .. }
                 | Effect::Memory
@@ -522,6 +524,9 @@ impl Shell<'_> {
             match effect {
                 Effect::Effort { level, line } => {
                     self.conversation.effort(&level, line, &mut self.transcript)
+                }
+                Effect::Color { line, color } => {
+                    self.conversation.color(line, &color, &mut self.transcript)
                 }
                 Effect::Compact { line, args } => {
                     self.conversation.compact(line, &args, &mut self.transcript)
@@ -1410,6 +1415,7 @@ impl Shell<'_> {
                         | Effect::SkillPanel(_)
                         | Effect::Rewind
                         | Effect::Rename(..)
+                        | Effect::Color { .. }
                         | Effect::Export { .. }
                         | Effect::SubmitCommand(_)
                         | Effect::ReloadSkills(_)
@@ -1662,6 +1668,7 @@ impl Shell<'_> {
             detailed: self.conversation.detailed(),
             group,
             palette: self.conversation.palette(),
+            bar: self.conversation.session_color.clone(),
             panel_styles: match &self.export {
                 Some(_) => Vec::new(),
                 None => self.conversation.panel_styles(width),
@@ -1695,6 +1702,7 @@ impl Shell<'_> {
             scroll: shown.scroll,
             group: shown.group.clone(),
             palette: shown.palette,
+            bar: shown.bar.clone(),
             panel_styles: shown.panel_styles.clone(),
         };
         (shown, frame)

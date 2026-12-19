@@ -1020,6 +1020,8 @@ pub struct Frame<'a> {
     pub group: Option<Vec<String>>,
     /// The theme's colours, none without colours.
     pub palette: Option<&'static Palette>,
+    /// The Session colour /color set for the composer's rules, none for the theme's own.
+    pub bar: Option<String>,
     /// The cells the panel draws in a style of the theme.
     pub panel_styles: Vec<Span>,
 }
@@ -1061,7 +1063,7 @@ impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let roles = self.draw(area, buf);
         if let Some(palette) = self.palette {
-            theme::paint(buf, area, &roles, palette);
+            theme::paint(buf, area, &roles, palette, self.bar.as_deref());
         }
     }
 }

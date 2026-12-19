@@ -159,6 +159,8 @@ pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 
 pub struct Conversation {
     pub(super) session_name: Option<String>,
+    /// The colour /color set for the composer's rules, none for the theme's own.
+    pub(super) session_color: Option<String>,
     pub(super) session_title: Option<String>,
     chat: Chat,
     pub(super) memory: super::memory::Memory,
@@ -1688,6 +1690,7 @@ impl Conversation {
             places: None,
             journal: None,
             session_name: None,
+            session_color: None,
             session_title: None,
             attach: None,
             judgement: Default::default(),
@@ -1826,6 +1829,15 @@ impl Conversation {
             .rev()
             .find_map(journal::renamed)
             .map(str::to_owned);
+        // A relaunch with --continue draws the colour again (prompt-bar-colour-120x40.json,
+        // continue).
+        self.session_color = reopened
+            .records
+            .iter()
+            .rev()
+            .find_map(journal::colored)
+            .filter(|color| *color != "default")
+            .map(str::to_owned);
         self.session_title = journal::title(&reopened.records).map(str::to_owned);
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|p| p.into_inner());
@@ -1933,6 +1945,7 @@ impl Conversation {
 
     pub fn reset_session(&mut self) {
         self.session_name = None;
+        self.session_color = None;
         self.session_title = None;
         self.agents.reset_finished();
         self.agents.managed = false;
@@ -1980,6 +1993,18 @@ impl Conversation {
         self.session_name = Some(name.clone());
         self.session_title = Some(name);
         result
+    }
+
+    /// Sets the composer's rules to `color`, a name of /color's list or `default` for the theme's
+    /// own, and records it with the command `line` (prompt-bar-colour-120x40.json).
+    pub(super) fn color(&mut self, line: String, color: &str, transcript: &mut Vec<Entry>) {
+        let result = vec![match color {
+            "default" => "Session color reset to default".to_owned(),
+            _ => format!("Session color set to: {color}"),
+        }];
+        self.command(&line, &result);
+        self.session_color = (color != "default").then(|| color.to_owned());
+        transcript.push(Entry::Submitted { line, result });
     }
 
     pub fn command(&self, line: &str, result: &[String]) {
