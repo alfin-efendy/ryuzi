@@ -305,6 +305,7 @@ fn main() -> ExitCode {
             };
             // Both adapters receive the Session context and the permitted tools.
             let inputs = assembly::Inputs {
+                turns: print::TURNS,
                 entrypoint: Entrypoint::Print,
                 workspace: workspace.clone(),
                 added,

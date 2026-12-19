@@ -67,7 +67,7 @@ const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model
 /// the Workspace, the cap on consecutive Stop hook blocks, and the debug log, which numbers each
 /// Turn as it starts, writes its end, and names the destination of each request of the
 /// conversation before it goes.
-const TURNS: driver::Environment = driver::Environment {
+pub(crate) const TURNS: driver::Environment = driver::Environment {
     auto_compact: crate::adapters::output::settings::auto_compact,
     stop_block_cap: super::stop_block_cap,
     turn_start: debug::turn_start,
@@ -166,7 +166,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
     /// comes back once its prompt is recorded.
     fn user_prompt(
         &mut self,
-        session: &mut Held<'_, E>,
+        session: &mut Held<'_>,
         (prompt, attached): (&str, &[Attachment]),
         options: &PrintOptions,
         started: Instant,
@@ -263,7 +263,8 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             match reply {
                 Ok((summary, reply)) => {
                     // The Session's running total counts the compaction, as a Turn's request.
-                    let exhausted = session
+                    let exhausted = self
+                        .session
                         .turns
                         .charge(
                             compaction.recipient(),
@@ -340,7 +341,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
     /// sent.
     fn start_turn(
         &mut self,
-        session: &mut Held<'_, E>,
+        session: &mut Held<'_>,
         outgoing: Outgoing,
         (prompt, user): (&str, bool),
         attached: Vec<Attachment>,
@@ -358,7 +359,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             )
         });
         let mode = actions.mode();
-        let submitted = session.turns.submit(driver::Turn {
+        let submitted = self.session.turns.submit_prompt(driver::Submission {
             options: driver::Options {
                 budget: session.budget,
                 max_turns: self.max_turns,
@@ -373,12 +374,11 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             recorded: Message::User(prompt.to_owned()),
             mode,
             attached,
-            actions: Some((self.session.actions.clone(), hooks)),
-            journal: Some(session.journal.recorder.clone()),
+            hooks,
             log: log.clone(),
         });
         if let Err(PromptFailure::Journal(why) | PromptFailure::Blocked(why)) =
-            session.turns.recorded()
+            self.session.turns.recorded()
         {
             return Err(record_failure(why));
         }
@@ -751,9 +751,8 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         .bind_recorder(fresh, options.persist, recipient.as_deref(), &Disk)
         .expect("print mode's Session has a journal");
     // The Session's Turns run in the engine's Turn driver, which prices their requests with the user's table.
-    let turns = Handle::new(TURNS);
-    turns.price_with(prices);
-    let mut session = Held::of(&journal, turns, &options);
+    run.session.turns.price_with(prices);
+    let mut session = Held::of(&journal, &options);
     if let Some(name) = &options.name {
         session.recorder().name(name);
     }
@@ -791,7 +790,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         Err(code) => return code,
     };
     if let Some(mut records) = written {
-        let outcome = records.turn(&mut run, pending, &session, started, None);
+        let outcome = records.turn(&mut run, pending, started, None);
         // The same wait as text and json output's, below; each notification Turn writes its
         // records as the first Turn does, after the end's own records
         // (fixtures/background/bg-start-1-print.json, stdoutSequence and resultRecords[1]).
@@ -811,14 +810,14 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                     records.init(actions, key_source);
                 };
                 let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
-                Ok(records.turn(run, pending, session, Instant::now(), Some(notification)))
+                Ok(records.turn(run, pending, Instant::now(), Some(notification)))
             },
         );
         for task in &stopped {
             records.stopped(task);
         }
         // A result still held when the wait ends, whatever ended it, is written now.
-        records.release(&session.turns, &run.actions().agents.stats);
+        records.release(&run.session.turns, &run.actions().agents.stats);
         return match outcome {
             Ok(Ok(_)) => ExitCode::SUCCESS,
             Ok(Err(code)) | Err(code) => code,
@@ -867,12 +866,15 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     match outcome {
         Ok(turn) => {
             let spent = turn.spent();
-            let cost = (session.turns).cost(&run.model.provider, &turn.reply.model, &spent);
+            let cost = run
+                .session
+                .turns
+                .cost(&run.model.provider, &turn.reply.model, &spent);
             let text = match (options.output, turn.end) {
                 (OutputFormat::Json, _) if index > 0 => json_line(&notification_result(
                     &turn,
                     &run.model.provider,
-                    &session.turns,
+                    &run.session.turns,
                     started,
                     &session.id,
                     (index, &earlier, told),
@@ -948,7 +950,7 @@ fn print_turn<P: FnOnce(), E: Effects + Send + 'static>(
 }
 
 /// What a notification Turn runs with: the configured Model and the Session.
-type Running<'a, 'b, P, E> = (&'a mut Configured<P, E>, &'a mut Held<'b, E>);
+type Running<'a, 'b, P, E> = (&'a mut Configured<P, E>, &'a mut Held<'b>);
 
 /// Runs a notification Turn with what it runs with, its checked request, the end that started it
 /// and the last Turn's outcome, and gives its own, or the exit code of a prompt not recorded.
@@ -1234,7 +1236,7 @@ fn failure_usage() -> String {
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
     prompts: Vec<String>,
-    session: &mut Held<'_, E>,
+    session: &mut Held<'_>,
     mut run: Configured<P, E>,
     context: &Context,
     plugins: &Inventory,
@@ -1259,7 +1261,7 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             Ok(pending) => pending,
             Err(code) => return code,
         };
-        let outcome = records.turn(&mut run, pending, session, started, None);
+        let outcome = records.turn(&mut run, pending, started, None);
         let mut stopped = Vec::new();
         let outcome = notification_turns(
             (&mut run, &mut *session),
@@ -1276,14 +1278,14 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
                     records.init(actions, key_source);
                 };
                 let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut init)?;
-                Ok(records.turn(run, pending, session, Instant::now(), Some(notification)))
+                Ok(records.turn(run, pending, Instant::now(), Some(notification)))
             },
         );
         for task in &stopped {
             records.stopped(task);
         }
         // A result still held when the wait ends, whatever ended it, is written now.
-        records.release(&session.turns, &run.actions().agents.stats);
+        records.release(&run.session.turns, &run.actions().agents.stats);
         if let Ok(Err(code)) | Err(code) = outcome {
             return code;
         }
@@ -1337,23 +1339,21 @@ fn writable_recipient<P, E: Effects>(run: &Configured<P, E>) -> Option<String> {
 
 /// The Session as print mode holds it while it runs: its ID, what it reopened, its journal, whose
 /// Recorder print mode and the Turn driver share, each taking it for one record at a time, the
-/// handle its Turns go through, and the budget they run under.
-struct Held<'a, E: Effects + Send + 'static> {
+/// budget its Turns run under and the output format.
+struct Held<'a> {
     id: String,
     reopened: &'a Reopened,
     journal: &'a Journal,
-    turns: Handle<E>,
     budget: Option<Usd>,
     output: OutputFormat,
 }
 
-impl<'a, E: Effects + Send + 'static> Held<'a, E> {
-    fn of(journal: &'a Journal, turns: Handle<E>, options: &PrintOptions) -> Self {
+impl<'a> Held<'a> {
+    fn of(journal: &'a Journal, options: &PrintOptions) -> Self {
         Held {
             id: journal.id.clone(),
             reopened: &journal.reopened,
             journal,
-            turns,
             budget: options.limits.max_budget,
             output: options.output,
         }

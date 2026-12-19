@@ -95,6 +95,8 @@ pub(super) enum PromptFrame {
 
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
+pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
+pub(super) use submit::TURNS;
 
 fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
     journal
@@ -162,7 +164,7 @@ pub struct Conversation {
     pub(super) queue_paused: bool,
     running: Option<Running>,
     /// The Turn driver of the Session: its owner thread runs every Turn.
-    turns: driver::Handle<Box<dyn Effects + Send>>,
+    turns: Turns,
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
@@ -1607,7 +1609,17 @@ impl Conversation {
         None
     }
 
+    #[cfg(test)]
     pub fn new(chat: Chat, pin: Option<Pin>, save: Save) -> Conversation {
+        Self::with_turns(chat, pin, save, Turns::new(TURNS))
+    }
+
+    pub(super) fn with_turns(
+        chat: Chat,
+        pin: Option<Pin>,
+        save: Save,
+        turns: Turns,
+    ) -> Conversation {
         Conversation {
             chat,
             memory: Default::default(),
@@ -1624,7 +1636,7 @@ impl Conversation {
             queue_paused: false,
             running: None,
             interrupted: Vec::new(),
-            turns: driver::Handle::new(submit::TURNS),
+            turns,
             panel: None,
             points: Vec::new(),
             omitted: Vec::new(),
@@ -1846,7 +1858,7 @@ impl Conversation {
             &self.chat,
             true,
             self.recipient(false).as_deref(),
-            self.actions.as_ref().map(|(actions, _)| actions.as_ref()),
+            &mut self.turns,
             CommandOutput::Journal(session.as_deref()),
         );
         self.journal = Some(journal);
@@ -1993,6 +2005,8 @@ impl Conversation {
             shared.set_shell_mode(launch);
             self.judgement = shared.judgement();
         }
+        #[cfg(test)]
+        self.turns.set_test_actions(actions.clone());
         self.actions = Some((actions, save_rule));
         self
     }

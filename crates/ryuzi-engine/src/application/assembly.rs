@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::chat::{Chat, Credential, CredentialStore, Provider};
 use super::client::ClientCapabilities;
-use super::driver::SharedRecorder;
+use super::driver::{self, SharedRecorder};
 use super::hooks::PromptHooks;
 use super::session::{Opened, Reopen};
 use super::tools::bash::Timeouts;
@@ -217,6 +217,8 @@ pub struct Skills {
 pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 'a>> {
     /// Who opens the Session. The context label and the hook reading follow from it.
     pub entrypoint: Entrypoint,
+    /// The client's settings and logging functions for the Turn driver.
+    pub turns: driver::Environment,
     /// The working folder.
     pub workspace: PathBuf,
     /// The folders `--add-dir` added, whose instruction files may be read too. The shell
@@ -289,6 +291,8 @@ pub struct Failure {
 /// assembly made it, and its journal, whose Recorder is behind a lock of its own, once one is
 /// given or bound.
 pub struct Session<E: Effects> {
+    /// Submits prompts to the owner thread started when this Session opened.
+    pub turns: driver::Handle<E>,
     pub actions: Arc<Mutex<Actions<E>>>,
     pub context: Context,
     /// The instruction files the context holds.
@@ -317,7 +321,7 @@ pub fn bind_recorder<E: Effects>(
     chat: &Chat,
     persist: bool,
     recipient: Option<&str>,
-    actions: Option<&Mutex<Actions<E>>>,
+    turns: &mut driver::Handle<E>,
     output: CommandOutput<'_>,
 ) {
     let mut recorder = journal.lock().unwrap_or_else(PoisonError::into_inner);
@@ -325,7 +329,8 @@ pub fn bind_recorder<E: Effects>(
     if persist {
         recorder.bind_recipient(recipient);
     }
-    if let Some(actions) = actions {
+    turns.journal = Some(journal.clone());
+    if let Some(actions) = &turns.actions {
         let mut actions = actions.lock().unwrap_or_else(PoisonError::into_inner);
         let results = recorder.tool_results();
         let command = match output {
@@ -364,7 +369,7 @@ impl<E: Effects> Session<E> {
             &self.chat,
             persist,
             recipient,
-            Some(&self.actions),
+            &mut self.turns,
             CommandOutput::Workspace(&journal.id, folders),
         );
         Some(journal)
@@ -401,7 +406,7 @@ pub type Assembled<E> = (Session<E>, Vec<Notice>);
 
 /// Opens a Session for a client that declared `capabilities`, with `effects`, from `inputs`,
 /// and gives the notices it produced in the order a client shows them.
-pub fn open<E: Effects, A: Access>(
+pub fn open<E: Effects + Send + 'static, A: Access>(
     inputs: Inputs<'_, A>,
     capabilities: ClientCapabilities,
     effects: E,
@@ -409,6 +414,7 @@ pub fn open<E: Effects, A: Access>(
 ) -> Result<Assembled<E>, Failure> {
     let Inputs {
         entrypoint,
+        turns,
         workspace,
         added,
         approved,
@@ -541,8 +547,12 @@ pub fn open<E: Effects, A: Access>(
         start: tool_servers.start,
         workspace,
     };
+    let actions = Arc::new(Mutex::new(actions));
+    let mut turns = driver::Handle::new(turns);
+    turns.actions = Some(actions.clone());
     let session = Session {
-        actions: Arc::new(Mutex::new(actions)),
+        turns,
+        actions,
         context,
         instructions,
         hooks,

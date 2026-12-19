@@ -434,6 +434,7 @@ pub(super) fn session<P: Profile>(
     let (sources, web_search) = assembly_files::Disk.read(&workspace);
     let environment = |name: &str| std::env::var(name).ok();
     let inputs = assembly::Inputs {
+        turns: conversation::TURNS,
         entrypoint: Entrypoint::Shell,
         workspace: workspace.clone(),
         added: added.clone(),
@@ -522,14 +523,17 @@ pub(super) fn session<P: Profile>(
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let startup_actions = assembled.actions.clone();
-    let mut conversation = conversation(chat, selected, pin, save)
-        .with_fallback(fallback)
-        .with_effort(launch.models.effort)
-        .with_actions(assembled.actions, rule_saver(&workspace))
-        .with_attach(Box::new(move |prompt| {
-            files::attachments(prompt, &mentioned)
-        }))
-        .with_files(Box::new(SettingsFiles(workspace.clone())));
+    let mut conversation = conversation(
+        Conversation::with_turns(chat, pin, save, assembled.turns),
+        selected,
+    )
+    .with_fallback(fallback)
+    .with_effort(launch.models.effort)
+    .with_actions(assembled.actions, rule_saver(&workspace))
+    .with_attach(Box::new(move |prompt| {
+        files::attachments(prompt, &mentioned)
+    }))
+    .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation
         .background_agents(|| Box::new(tools::Local::new(|name| std::env::var(name).ok(), false)));
     if let Some(data) = profile::data_dir() {
@@ -644,12 +648,12 @@ fn public() -> Arc<dyn Provider> {
 /// (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
 /// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json). A source that names no Model
 /// leaves it unset, and the shell still opens: a prompt is refused with why (ADR 0036).
-fn conversation(chat: Chat, selected: Selection, pin: Option<Pin>, save: Save) -> Conversation {
+fn conversation(conversation: Conversation, selected: Selection) -> Conversation {
     let error = selected.refusal.map(|refusal| match refusal {
         Refusal::Combo(message) => message,
         Refusal::Model(refused) => selection::refused(&refused),
     });
-    let conversation = Conversation::new(chat, pin, save)
+    let conversation = conversation
         .with_launch_error(error)
         .with_model_sources(selected.sources);
     match selected.origin {
@@ -671,7 +675,7 @@ pub(super) fn launched(
     let mut sources = sources;
     Conversation::resolve_saved_alias(&chat, &mut sources);
     let selected = assembly::select(&mut chat, sources, route, &combos::resolve, &public());
-    conversation(chat, selected, pin, save)
+    conversation(Conversation::new(chat, pin, save), selected)
 }
 
 /// Why the `model` user setting was not saved to `file`: the file as the shell shows it, and that
