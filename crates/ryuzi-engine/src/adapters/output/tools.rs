@@ -1083,6 +1083,11 @@ impl Effects for Local {
             .map_err(|error| error.to_string())
     }
 
+    fn agent_output_path(&self, id: &str, cwd: &Path, session: &str) -> Option<PathBuf> {
+        let folder = self.workspace_output(cwd)?.join(session).join("tasks");
+        Some(folder.join(format!("{id}.output")))
+    }
+
     /// The next background command that ended, from the channel its thread reports on.
     fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {
         let (id, code) = match wait.filter(|_| !self.tasks.is_empty()) {
