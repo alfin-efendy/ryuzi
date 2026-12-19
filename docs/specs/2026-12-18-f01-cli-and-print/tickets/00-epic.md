@@ -3,10 +3,10 @@ id: f01-cli-and-print/00
 type: epic
 title: "Cut the open work of F01 CLI and print into tickets"
 status: in-progress
-approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: the drafts 03, 18, 19 and 22 made ready and 20 cancelled after the comparator's source settled their open questions, D13 to D38)"
-approved_digest: "sha256:92a2f2557a2629f24edfef85ced78a49cd5b6b9e0fd5f41083a41d2bf51d717a"
+approved: "2026-12-20 by alfin-efendy (delegated to the orchestrator: ticket 27 for the local ui_invalidate record, D39)"
+approved_digest: "sha256:8b8f337fb64d96a4c2e85b9212f07af905c4a2cb52f51a3c0aa6a5f989e53fb0"
 spec: docs/specs/2026-12-18-f01-cli-and-print/spec.md
-spec_digest: "sha256:5b4c04fa789fa81b2fd6bc2805b6cf21e8aaa982f6988b65774d498f275a6979"
+spec_digest: "sha256:1cf51c6046ff2f492a41ddb205aafd50c3e5ce821a72b97100259869d97fb96c"
 method: flow
 tracker: local
 tracker_container: ""
@@ -66,6 +66,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | 2 | 06 Print reads odd and held stdin as recorded | story | 05 | M | low | review |
 | 2 | 15 Print writes the status and notification records | story | 10 | S | low | review |
 | 2 | 25 The debug command turns on debug logging for the Session | story | 24 | S | low | review |
+| 2 | 27 Print writes ui_invalidate first in simple mode | story | 22 | S | medium | review |
 
 2 waves; at most 22 tickets to build at the same time.
 
@@ -110,7 +111,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | R35 | 19 |
 | R36 | 01 |
 | R37 | 21 |
-| R38 | 22 |
+| R38 | 22, 27 |
 | R39 | 26 |
 | R40 | 13 |
 | R41 | 14 |
