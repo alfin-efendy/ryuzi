@@ -1797,7 +1797,21 @@ pub(super) fn session_title_changed(session: &str, title: &str) {
 /// is not in simple mode (`RYUZI_SIMPLE`) (fixtures/print/stream-json-plugin-install.json, the
 /// sync, sync-zero, sync-simple and sync-simple-zero cases).
 pub(super) fn installs_plugins(var: impl Fn(&str) -> Option<String>) -> bool {
-    debug::truthy(var("RYUZI_SYNC_PLUGIN_INSTALL")) && !debug::truthy(var("RYUZI_SIMPLE"))
+    debug::truthy(var("RYUZI_SYNC_PLUGIN_INSTALL")) && !simple(&var)
+}
+
+/// Whether the run is in simple mode: `RYUZI_SIMPLE` is `1`, `true`, `yes` or `on`
+/// (fixtures/print/stream-json-ui-invalidate.json, the simple cases and their controls).
+pub(super) fn simple(var: impl Fn(&str) -> Option<String>) -> bool {
+    debug::truthy(var("RYUZI_SIMPLE"))
+}
+
+/// Writes system/ui_invalidate with event `ui.render` for the Session `session`: in simple mode,
+/// once, just before the run's first system/init, with no plugin UI host
+/// (fixtures/print/stream-json-ui-invalidate.json).
+pub(super) fn ui_invalidate(session: &str) {
+    let record = json!({"type":"system","subtype":"ui_invalidate","event":"ui.render"});
+    system(record, session);
 }
 
 /// Writes system/plugin_install with `status` (`started` or `completed`) for the Session

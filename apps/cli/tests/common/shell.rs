@@ -909,6 +909,18 @@ impl Capture {
         &self.raw[start as usize..end as usize]
     }
 
+    /// The raw output from the first output chunk at or after the last input write of step
+    /// `label` to the end of the capture.
+    pub fn output_after(&self, label: &str) -> &[u8] {
+        let written = *self.input_times(label).last().expect("an input write");
+        let first = self
+            .chunks
+            .iter()
+            .find(|chunk| chunk["atMs"].integer() >= written)
+            .unwrap_or_else(|| panic!("no output after step {label}"));
+        &self.raw[first["offset"].integer() as usize..]
+    }
+
     /// The harness time, in milliseconds from start, of the snapshot of step `label`.
     pub fn snapshot_time(&self, label: &str) -> i64 {
         self.record(label)["atMs"].integer()

@@ -183,6 +183,19 @@ impl Composer {
                 line: line.clone(),
                 filename: filename.to_owned(),
             },
+            ("tui", "") => {
+                let renderer = if self.classic {
+                    "classic"
+                } else {
+                    "fullscreen"
+                };
+                Effect::Transcript(Entry::Submitted {
+                    line: line.clone(),
+                    result: vec![format!(
+                        "Current renderer: {renderer}. Usage: /tui <classic|fullscreen>"
+                    )],
+                })
+            }
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
             ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),
             ("login" | "connect", provider) => Effect::Login {

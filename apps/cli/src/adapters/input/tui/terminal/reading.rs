@@ -571,6 +571,17 @@ impl Console {
         write(&format!("{RESET_MOUSE}\x1b[?1049l"))
     }
 
+    /// Resets the input modes as an exit does, while the main screen is handed over to the
+    /// fullscreen renderer (fixtures/terminal/kept-classic-frame-after-tui.json).
+    pub fn reset_modes(&self) -> io::Result<()> {
+        write(&format!("{RESET_MOUSE}{RESET_SHELL_MODES}"))
+    }
+
+    /// Sets the shell's input modes again, as a launch does.
+    pub fn set_modes(&self) -> io::Result<()> {
+        write(SHELL_MODES)
+    }
+
     /// Sets the composer's title on the main screen and hides the cursor, which a dropped
     /// ratatui terminal shows.
     pub fn start_inline(&self) -> io::Result<()> {
