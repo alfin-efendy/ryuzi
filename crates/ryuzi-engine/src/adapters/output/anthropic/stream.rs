@@ -173,6 +173,9 @@ pub(super) struct Stream {
     /// Whether message_delta gave a stop reason after the last content event.
     stop_reason_last: bool,
     usage: Usage,
+    /// A summary request rejected after message_start and before any content
+    /// can fall back to a non-streaming request.
+    pub(super) bad_request_before_content: bool,
     /// Whether message_stop arrived.
     complete: bool,
 }
@@ -236,6 +239,7 @@ impl Stream {
             stop_reason: None,
             stop_reason_last: false,
             usage: Usage::unreported(),
+            bad_request_before_content: false,
             complete: false,
         }
     }
@@ -413,6 +417,10 @@ impl Stream {
                 return Ok(true);
             }
             Some("error") => {
+                self.bad_request_before_content = self.started
+                    && self.content.is_empty()
+                    && !self.in_block
+                    && event["error"]["type"] == "invalid_request_error";
                 let message = event["error"]["message"]
                     .as_str()
                     .unwrap_or("unknown error");

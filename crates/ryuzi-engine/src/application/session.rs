@@ -75,6 +75,31 @@ pub enum MessageDetail {
     Plain,
     Reply(crate::domain::turn::ContextUsage),
     AutomaticCompaction,
+    Compaction(super::chat::CompactionMetadata),
+}
+
+/// The stream record refers to the same boundary as the journal.
+pub struct CompactionBoundary {
+    pub metadata: super::chat::CompactionMetadata,
+    pub uuid: Option<String>,
+    pub logical_parent_uuid: Option<String>,
+    pub preserved_uuids: Vec<String>,
+}
+
+impl CompactionBoundary {
+    pub fn new(
+        metadata: super::chat::CompactionMetadata,
+        ids: Option<(String, Option<String>)>,
+    ) -> Self {
+        let (uuid, logical_parent_uuid) =
+            ids.map_or((None, None), |(uuid, parent)| (Some(uuid), parent));
+        Self {
+            metadata,
+            uuid,
+            logical_parent_uuid,
+            preserved_uuids: Vec::new(),
+        }
+    }
 }
 
 /// A Session's journal, behind a port: only its current owner appends.
@@ -144,6 +169,14 @@ pub trait Journal: Send {
     /// Where the full transcript will remain after a successful append.
     fn transcript_path(&self) -> Option<PathBuf> {
         None
+    }
+
+    fn last_record_ids(&self) -> Option<(String, Option<String>)> {
+        None
+    }
+
+    fn compaction_preserved_uuids(&self) -> Vec<String> {
+        Vec::new()
     }
 
     /// The Session's folder for binary tool results, absent for transient journals.
@@ -493,6 +526,15 @@ impl Recorder {
 
     pub fn transcript_path(&self) -> Option<PathBuf> {
         self.journal.transcript_path()
+    }
+
+    pub fn compaction_boundary(
+        &self,
+        metadata: super::chat::CompactionMetadata,
+    ) -> CompactionBoundary {
+        let mut boundary = CompactionBoundary::new(metadata, self.journal.last_record_ids());
+        boundary.preserved_uuids = self.journal.compaction_preserved_uuids();
+        boundary
     }
 
     pub fn tool_results(&self) -> Option<PathBuf> {

@@ -25,6 +25,7 @@ use crate::application::chat::CredentialMask;
 use crate::application::driver::{self, HookProgress};
 use crate::application::hooks::{Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
+use crate::application::session::CompactionBoundary;
 use crate::application::tools::{
     self, agent, bash, monitor, Actions, Background, Effects, Notification, Report, Told,
 };
@@ -222,6 +223,8 @@ impl Records {
                     }
                 }
             },
+            driver::Event::CompactionStarted => compaction_started(&self.session),
+            driver::Event::CompactionFinished(result) => compaction_finished(&self.session, result),
             driver::Event::Stopped(stopped) => self.stopped(&stopped),
             driver::Event::Began(began) => self.began(&began),
             driver::Event::Ended(ended) => self.ended(&ended),
@@ -1351,6 +1354,87 @@ fn denial_meta(session: &str, call: &ToolUse, result: &ToolResult, kind: Meta) -
 
 /// Writes one record, escaped as the comparator's writer escapes it, and LF in one write; a
 /// closed stdout is not a failure.
+pub(super) fn compaction_started(session: &str) {
+    write(&object(&[
+        ("type", string("system")),
+        ("subtype", string("status")),
+        ("status", string("compacting")),
+        ("compact_output_chars", "0".into()),
+        ("session_id", string(session)),
+        ("uuid", string(&uuid_v4())),
+        ("written_at", string(&now())),
+    ]));
+}
+
+pub(super) fn compaction_finished(session: &str, result: Result<CompactionBoundary, String>) {
+    let mut status = vec![
+        ("type", string("system")),
+        ("subtype", string("status")),
+        ("status", "null".into()),
+        (
+            "compact_result",
+            string(if result.is_ok() { "success" } else { "failed" }),
+        ),
+    ];
+    if let Err(error) = &result {
+        status.push(("compact_error", string(error)));
+    }
+    status.extend([
+        ("session_id", string(session)),
+        ("uuid", string(&uuid_v4())),
+        ("written_at", string(&now())),
+    ]);
+    write(&object(&status));
+    if let Ok(boundary) = result {
+        let metadata = boundary.metadata;
+        let mut compact_metadata = vec![
+            ("trigger", string(metadata.trigger())),
+            ("pre_tokens", metadata.pre_tokens.to_string()),
+            ("post_tokens", metadata.post_tokens.to_string()),
+            ("cumulative_dropped_tokens", "0".into()),
+            ("duration_ms", metadata.duration_ms.to_string()),
+        ];
+        if let (Some(anchor), Some(head), Some(tail)) = (
+            boundary.uuid.as_deref(),
+            boundary.preserved_uuids.first(),
+            boundary.preserved_uuids.last(),
+        ) {
+            compact_metadata.push((
+                "preserved_segment",
+                object(&[
+                    ("head_uuid", string(head)),
+                    ("anchor_uuid", string(anchor)),
+                    ("tail_uuid", string(tail)),
+                ]),
+            ));
+            let uuids =
+                serde_json::to_string(&boundary.preserved_uuids).expect("UUID strings serialize");
+            compact_metadata.push((
+                "preserved_messages",
+                object(&[
+                    ("anchor_uuid", string(anchor)),
+                    ("uuids", uuids.clone()),
+                    ("all_uuids", uuids),
+                ]),
+            ));
+        }
+        let mut members = vec![
+            ("type", string("system")),
+            ("subtype", string("compact_boundary")),
+            ("uuid", string(&boundary.uuid.unwrap_or_else(uuid_v4))),
+            ("compact_metadata", object(&compact_metadata)),
+        ];
+        if let Some(parent) = boundary.logical_parent_uuid {
+            members.push(("logical_parent_uuid", string(&parent)));
+        }
+        members.extend([
+            ("session_id", string(session)),
+            ("written_at", string(&now())),
+        ]);
+        write(&object(&members));
+    }
+}
+
 fn write(record: &str) {
     let _ = cli::answer(&json_line(record));
 }

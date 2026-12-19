@@ -22,14 +22,16 @@ impl Journal for Writer {
         let bytes = fs::read(&self.journal).ok()?;
         // A mode key after rewind compares against the retained branch.
         let mut parent_mode = None;
+        let mut context_anchor = crate::domain::session::ContextAnchor::default();
         let Decoded {
             mut records, leaf, ..
         } = decode_through(
             &bytes,
             self.leaf.as_deref(),
-            |row, last_mode| {
+            |row, last_mode, anchor| {
                 if row["uuid"].as_str() == parent.as_deref() {
                     parent_mode = last_mode;
+                    context_anchor = anchor;
                 }
             },
             record_from,
@@ -67,8 +69,12 @@ impl Journal for Writer {
         self.checkpoint_dirs.truncate(index);
         self.backups.rewind(index);
         Some(if prefixes.is_empty() {
-            journal::reopen(records)
+            let mut reopened = journal::reopen(records);
+            reopened.context_anchor = context_anchor;
+            reopened
         } else {
+            // Restored prefixes are appended as summary records on the retained
+            // chain. Reopening that chain clears the old reply's usage anchor.
             journal::restore_prefixes(records, prefixes)
         })
     }
@@ -130,6 +136,76 @@ impl Journal for Writer {
 
     fn transcript_path(&self) -> Option<PathBuf> {
         Some(self.journal.clone())
+    }
+
+    fn last_record_ids(&self) -> Option<(String, Option<String>)> {
+        Some((self.leaf.clone()?, self.last_parent.clone()))
+    }
+
+    fn compaction_preserved_uuids(&self) -> Vec<String> {
+        let Some(parent) = self.last_parent.as_deref() else {
+            return Vec::new();
+        };
+        let Ok(bytes) = fs::read(&self.journal) else {
+            return Vec::new();
+        };
+        let mut ids = Vec::new();
+        let decoded = decode_through(
+            &bytes,
+            Some(parent),
+            |row, _, _| {
+                if record_from(&row).is_some() {
+                    if let Some(uuid) = row["uuid"].as_str() {
+                        ids.push(uuid.to_owned());
+                    }
+                }
+            },
+            record_from,
+            None,
+        );
+        let records = decoded.records;
+        let history = journal::history(&records);
+        let paired = journal::paired_tool_tail(&history).is_some();
+        if !paired
+            && !matches!(
+                history.last(),
+                Some(Message::Assistant(_) | Message::AssistantBlocks(_))
+            )
+        {
+            return Vec::new();
+        }
+        let Some(start) = records.iter().rposition(|record| match record {
+            Record::Message(Message::AssistantBlocks(blocks)) => !blocks.is_empty(),
+            Record::Message(Message::Assistant(_)) | Record::NoResponse => true,
+            _ => false,
+        }) else {
+            return Vec::new();
+        };
+        if !paired {
+            return ids.get(start).cloned().into_iter().collect();
+        }
+        records
+            .iter()
+            .zip(ids)
+            .skip(start)
+            .filter_map(|(record, id)| {
+                matches!(
+                    record,
+                    Record::Message(
+                        Message::Assistant(_)
+                            | Message::AssistantBlocks(_)
+                            | Message::UserBlocks(_)
+                            | Message::System(_)
+                    ) | Record::PlanWrite(..)
+                        | Record::PlanInterruption(_)
+                        | Record::PlanResult { .. }
+                        | Record::PlanExit { .. }
+                        | Record::InvalidResultFlags { .. }
+                        | Record::QueuedRefusal
+                )
+                .then_some(id)
+            })
+            .collect()
     }
 
     fn tool_results(&self) -> Option<PathBuf> {
@@ -225,6 +301,54 @@ mod tests {
         }
     }
 
+    #[test]
+    fn rewind_recovers_context_before_compaction() {
+        rewind_recovers_context(1, 100);
+    }
+
+    #[test]
+    fn rewind_recovers_context_after_compaction() {
+        rewind_recovers_context(4, 300);
+    }
+
+    fn rewind_recovers_context(index: usize, expected: u64) {
+        use crate::domain::turn::ContextUsage;
+        {
+            let scratch = Scratch::new(&format!("rewind-context-{index}"));
+            let ws = &scratch.0;
+            let mut writer = Writer::create(path(ws, ws, "s1"), ws, Entrypoint::Shell);
+            for (n, tokens) in [100, 200, 300, 400].into_iter().enumerate() {
+                if n == 2 {
+                    writer
+                        .append(&Record::Message(Message::Summary("Summary.".into())))
+                        .unwrap();
+                }
+                writer
+                    .append(&Record::Prompt {
+                        message: Message::User(format!("Prompt {n}")),
+                        model: "test".into(),
+                    })
+                    .unwrap();
+                writer
+                    .append_message(
+                        &Record::Message(Message::AssistantBlocks(vec![Content::Text(format!(
+                            "Reply {n}"
+                        ))])),
+                        MessageDetail::Reply(ContextUsage {
+                            input_tokens: tokens,
+                            output_tokens: 5,
+                            ..Default::default()
+                        }),
+                    )
+                    .unwrap();
+            }
+            let reopened = writer.rewind(index).unwrap();
+            assert_eq!(
+                reopened.context_anchor.split(&reopened.history).0,
+                expected + 5
+            );
+        }
+    }
     /// rewind-files-120x40.json and rewind-both-120x40.json, next prompt's snapshot.
     #[test]
     fn rewind_files_next_snapshot_versions_the_replacements() {
