@@ -154,6 +154,20 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_a_moves_to_the_start_of_the_current_line() {
+        let now = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "first", now);
+        press(&mut composer, Key::Newline, now);
+        typed(&mut composer, "hello world", now);
+        for _ in 0..2 {
+            press(&mut composer, Key::CtrlA, now);
+            assert_eq!(composer.draft().cursor(), 6);
+            assert_eq!(composer.draft().text(), "first\nhello world");
+        }
+    }
+
+    #[test]
     fn ctrl_d_deletes_forward_in_a_draft_and_exits_from_an_empty_one() {
         let start = Instant::now();
         let mut composer = fresh();

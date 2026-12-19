@@ -1346,14 +1346,6 @@ fn altgr_text_follows_the_variable_as_recorded() {
             let label = case["label"].str();
             let context = format!("{name}: {label} ({})", case["decoded"].to_text());
             let screen = capture.screen(&format!("key-{label}"));
-            if case["decoded"].str() == "a ctrl meta" {
-                // Not text, so Ctrl+A, which moves the reference's cursor to the line start.
-                // Ryuzi's composer has no Ctrl+A yet: that readline key is R41's (ticket 06), so
-                // only the draft rows are compared here; the key is shown to be Ctrl+A by
-                // keys.rs::altgr_text_follows_the_variable_and_wt_session.
-                assert_draft_rows(screen, case, glyph, &context);
-                continue;
-            }
             assert_decoded(screen, case, glyph, &context);
         }
         assert_eq!(capture.exit_code(), 0, "{name}");

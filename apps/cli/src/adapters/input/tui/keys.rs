@@ -116,7 +116,11 @@ pub struct Parser {
 
 impl Parser {
     pub fn starts_escape(text: &str) -> bool {
-        text == "\x1b" || matches!(next(text), Parsed::Done(_, Some(Token::Key(Key::Esc))))
+        text == "\x1b"
+            || matches!(
+                next(text),
+                Parsed::Done(_, Some(Token::Key(_, Some(Key::Esc))))
+            )
     }
 
     /// Finish parsing the old screen's last sequence, including a possible
@@ -181,7 +185,7 @@ impl Parser {
             .is_some_and(|body| !body.bytes().all(|byte| (0x20..=0x7e).contains(&byte)));
         if !partial && !malformed {
             match next(&self.pending) {
-                Parsed::Done(n, Some(Token::Key(key))) if n == self.pending.len() => {
+                Parsed::Done(n, Some(Token::Key(_, Some(key)))) if n == self.pending.len() => {
                     self.pending.clear();
                     return Some(key);
                 }
@@ -199,6 +203,16 @@ impl Parser {
     }
 
     pub fn push_at(&mut self, text: &str, at: Instant) -> Vec<Input> {
+        self.push_decoded(text, at, |_| {})
+    }
+
+    /// Report each decoded key, including unbound keys, before dispatch to existing handlers.
+    pub fn push_decoded(
+        &mut self,
+        text: &str,
+        at: Instant,
+        mut report: impl FnMut(Decoded),
+    ) -> Vec<Input> {
         self.pending.push_str(text);
         let mut inputs = Vec::new();
         loop {
@@ -236,15 +250,19 @@ impl Parser {
                         .ctrl_x
                         .take()
                         .is_some_and(|start| at.saturating_duration_since(start) < CHORD_TIMEOUT);
-                    let chord = ctrl_letter(&self.pending[..length]);
-                    if pending && chord == Some('s') {
-                        inputs.push(Input::Key(Key::SendNow));
-                    } else if !pending && chord == Some('x') {
-                        self.ctrl_x = Some(at);
-                    }
                     self.pending.drain(..length);
                     match parsed {
-                        Some(Token::Key(key)) if !self.discarding => inputs.push(Input::Key(key)),
+                        Some(Token::Key(decoded, action)) if !self.discarding => {
+                            report(decoded);
+                            if pending && decoded == Decoded::new(Name::Char('s'), 5) {
+                                inputs.push(Input::Key(Key::SendNow));
+                            } else if !pending && decoded == Decoded::new(Name::Char('x'), 5) {
+                                self.ctrl_x = Some(at);
+                            }
+                            if let Some(key) = action {
+                                inputs.push(Input::Key(key));
+                            }
+                        }
                         Some(Token::PasteStart) => self.paste = Some(String::new()),
                         _ => {}
                     }
@@ -311,19 +329,19 @@ impl Parser {
 
     /// An interrupt, as its byte or encoded, breaks a held key sequence, but is literal inside a
     /// paste.
-    pub fn push_waiting(&mut self, text: &str, at: Instant) -> Vec<Input> {
-        let Some((start, length)) = first_interrupt(text) else {
-            return self.push_at(text, at);
-        };
-        let mut inputs = self.push_at(&text[..start], at);
-        let interrupt = &text[start..start + length];
-        if self.paste.is_some() {
-            self.push_at(interrupt, at);
-        } else {
-            *self = Self::default();
-            inputs.push(Input::Key(Key::CtrlC));
+    pub fn push_waiting(&mut self, mut text: &str, at: Instant) -> Vec<Input> {
+        let mut inputs = Vec::new();
+        while let Some((start, length)) = first_interrupt(text) {
+            inputs.extend(self.push_at(&text[..start], at));
+            if self.paste.is_some() {
+                self.push_at(&text[start..start + length], at);
+            } else {
+                *self = Self::default();
+                inputs.push(Input::Key(Key::CtrlC));
+            }
+            text = &text[start + length..];
         }
-        inputs.extend(self.push_waiting(&text[start + length..], at));
+        inputs.extend(self.push_at(text, at));
         inputs
     }
 
@@ -350,12 +368,12 @@ enum Parsed {
 }
 
 enum Token {
-    Key(Key),
+    Key(Decoded, Option<Key>),
     PasteStart,
 }
 
-fn key(length: usize, key: Key) -> Parsed {
-    Parsed::Done(length, Some(Token::Key(key)))
+fn key(length: usize, decoded: Decoded, action: Option<Key>) -> Parsed {
+    Parsed::Done(length, Some(Token::Key(decoded, action)))
 }
 
 fn ignored(length: usize) -> Parsed {
@@ -367,26 +385,26 @@ fn next(text: &str) -> Parsed {
     let Some(first) = text.chars().next() else {
         return Parsed::Empty;
     };
-    let one = first.len_utf8();
-    match first {
-        '\x1b' => escape(text),
-        '\r' => key(one, Key::Enter),
-        '\n' => key(one, Key::Newline),
-        '\x01' => key(one, Key::CtrlA),
-        '\x02' => key(one, Key::CtrlB),
-        '\x03' => key(one, Key::CtrlC),
-        '\x04' => key(one, Key::CtrlD),
-        '\x07' => key(one, Key::CtrlG),
-        '\x0f' => key(one, Key::CtrlO),
-        '\x10' => key(one, Key::CtrlP),
-        '\x12' => key(one, Key::CtrlR),
-        '\x15' => key(one, Key::CtrlU),
-        '\x0e' => key(one, Key::CtrlN),
-        '\x7f' | '\x08' => key(one, Key::Backspace),
-        '\t' => key(one, Key::Tab),
-        c if c.is_control() => ignored(one),
-        c => key(one, Key::Char(c)),
-    }
+    let (name, modifier, action) = match first {
+        '\x1b' => return escape(text),
+        '\r' => (Name::Return, 1, Some(Key::Enter)),
+        '\n' => (Name::Enter, 1, Some(Key::Newline)),
+        '\x7f' | '\x08' => (Name::Backspace, 1, Some(Key::Backspace)),
+        '\t' => (Name::Tab, 1, Some(Key::Tab)),
+        '\x01'..='\x1a' => {
+            let letter = char::from(first as u8 + b'a' - 1);
+            (Name::Char(letter), 5, control(letter))
+        }
+        '\x1c'..='\x1f' => (Name::Char(char::from(first as u8 + 64)), 5, None),
+        ' ' => (Name::Space, 1, Some(Key::Char(' '))),
+        c if c.is_control() => return ignored(c.len_utf8()),
+        c => (
+            Name::Char(c.to_ascii_lowercase()),
+            if c.is_ascii_uppercase() { 2 } else { 1 },
+            Some(Key::Char(c)),
+        ),
+    };
+    key(first.len_utf8(), Decoded::new(name, modifier), action)
 }
 
 /// Reads a sequence that starts with ESC.
@@ -399,36 +417,44 @@ fn escape(text: &str) -> Parsed {
         '[' => csi(text),
         'O' => match chars.next() {
             None => Parsed::Incomplete,
-            Some(final_char) => {
-                let length = 2 + final_char.len_utf8();
-                match cursor_key(final_char, 1) {
-                    Some(found) => key(length, found),
-                    None => ignored(length),
-                }
-            }
+            Some('\x1b') => ignored(2),
+            Some(c @ 'P'..='S') => key(3, Decoded::new(Name::F(c as u8 - b'P' + 1), 1), None),
+            Some(c) => cursor_key(2 + c.len_utf8(), c, 1),
         },
-        '\r' => key(2, Key::MetaEnter),
-        '\x7f' => key(2, Key::MetaBackspace),
-        c if c.is_ascii_alphanumeric() || c == '\t' => key(2, Key::Meta(c)),
+        '\r' => key(2, Decoded::new(Name::Return, 3), Some(Key::MetaEnter)),
+        '\x7f' => key(
+            2,
+            Decoded::new(Name::Backspace, 3),
+            Some(Key::MetaBackspace),
+        ),
+        '\t' => key(2, Decoded::new(Name::Tab, 3), Some(Key::Meta('\t'))),
+        c if c.is_ascii_alphanumeric() => {
+            let modifier = if c.is_ascii_uppercase() { 4 } else { 3 };
+            let name = match c {
+                'b' => Name::Left,
+                'f' => Name::Right,
+                _ => Name::Char(c.to_ascii_lowercase()),
+            };
+            key(2, Decoded::new(name, modifier), Some(Key::Meta(c)))
+        }
         // Any other character, ESC included, ends the hold at once: Escape, then that character.
-        _ => key(1, Key::Esc),
+        _ => key(1, Decoded::new(Name::Escape, 1), Some(Key::Esc)),
     }
 }
 
 /// Reads a control sequence `ESC [ params final`.
 fn csi(text: &str) -> Parsed {
     let body = &text[2..];
-    let Some(end) = body.find(|c: char| ('\x40'..='\x7e').contains(&c)) else {
-        // Parameters and intermediates only: wait, unless something else interrupts them.
-        return match body.find(|c: char| !('\x20'..='\x3f').contains(&c)) {
-            Some(_) => key(1, Key::Esc),
-            None => Parsed::Incomplete,
+    // A fresh ESC starts its own sequence, even if its '[' is in the next read.
+    let Some(end) = body.find(|c: char| c == '\x1b' || ('\x40'..='\x7e').contains(&c)) else {
+        return if body.bytes().all(|b| (0x20..=0x3f).contains(&b)) {
+            Parsed::Incomplete
+        } else {
+            key(1, Decoded::new(Name::Escape, 1), Some(Key::Esc))
         };
     };
-    // The ESC of the next sequence ends one left open: drop the open one, so that its final
-    // byte is not taken from the next sequence, which is read on its own.
-    if let Some(next) = body[..end].find('\x1b') {
-        return ignored(2 + next);
+    if body.as_bytes()[end] == 0x1b {
+        return ignored(2 + end);
     }
     let params = &body[..end];
     let final_char = body[end..].chars().next().unwrap_or_default();
@@ -445,21 +471,23 @@ fn csi(text: &str) -> Parsed {
             fields.next(),
             fields.next(),
         ) {
-            // Ignore Shift, Alt and Ctrl, but keep motion and horizontal wheel bits.
-            match button & !28 {
-                64 => return key(length, Key::WheelUp),
-                65 => return key(length, Key::WheelDown),
-                _ => {}
-            }
+            let (name, action) = match button & !28 {
+                64 => (Name::WheelUp, Key::WheelUp),
+                65 => (Name::WheelDown, Key::WheelDown),
+                _ => return ignored(length),
+            };
+            return key(
+                length,
+                Decoded::new(name, 1 + ((button >> 2) & 7)),
+                Some(action),
+            );
         }
         return ignored(length);
     }
     if final_char == 'u' || (final_char == '~' && params.starts_with("27;")) {
         // The kitty keyboard encoding and modifyOtherKeys, which the shell asks the terminal for.
-        return match encoded(params, final_char, AltGr::current)
-            .and_then(|(found, shifted)| found.key(shifted))
-        {
-            Some(found) => key(length, found),
+        return match encoded(params, final_char, AltGr::current) {
+            Some((decoded, shifted)) => key(length, decoded, decoded.key(shifted)),
             None => ignored(length),
         };
     }
@@ -468,39 +496,45 @@ fn csi(text: &str) -> Parsed {
         .map(|part| part.parse().unwrap_or(0))
         .collect();
     let modifier = numbers.get(1).copied().unwrap_or(1);
-    let found = match (final_char, numbers.first().copied().unwrap_or(0)) {
-        ('~', 3) => Some(Key::Delete),
-        ('~', 1 | 7) => Some(Key::Home),
-        ('~', 4 | 8) => Some(Key::End),
-        ('~', 5) => Some(Key::PageUp),
-        ('~', 6) => Some(Key::PageDown),
-        ('Z', _) => Some(Key::BackTab),
-        _ => cursor_key(final_char, modifier),
+    let code = numbers.first().copied().unwrap_or(0);
+    let (name, action) = match (final_char, code) {
+        ('~', 2) => (Name::Insert, None),
+        ('~', 3) => (Name::Delete, Some(Key::Delete)),
+        ('~', 1 | 7) => (Name::Home, Some(Key::Home)),
+        ('~', 4 | 8) => (Name::End, Some(Key::End)),
+        ('~', 5) => (Name::PageUp, Some(Key::PageUp)),
+        ('~', 6) => (Name::PageDown, Some(Key::PageDown)),
+        ('~', 11..=15) => (Name::F((code - 10) as u8), None),
+        ('~', 17..=21) => (Name::F((code - 11) as u8), None),
+        ('~', 23 | 24) => (Name::F((code - 12) as u8), None),
+        ('P' | 'Q' | 'S', _) => (Name::F(final_char as u8 - b'P' + 1), None),
+        ('Z', _) => {
+            let mut decoded = Decoded::new(Name::Tab, modifier);
+            decoded.shift = true;
+            return key(length, decoded, Some(Key::BackTab));
+        }
+        _ => return cursor_key(length, final_char, modifier),
     };
-    match found {
-        Some(found) => key(length, found),
-        None => ignored(length),
-    }
+    key(length, Decoded::new(name, modifier), action)
 }
 
 /// The cursor keys, with the xterm modifier parameter (1 for none, 5 for Ctrl).
-fn cursor_key(final_char: char, modifier: u32) -> Option<Key> {
-    let ctrl = modifier == 5;
-    Some(match final_char {
-        'A' => Key::Up,
-        'B' => Key::Down,
-        'C' => Key::Right,
-        'D' => Key::Left,
-        'H' if ctrl => Key::CtrlHome,
-        'F' if ctrl => Key::CtrlEnd,
-        'H' => Key::Home,
-        'F' => Key::End,
-        _ => return None,
-    })
+fn cursor_key(length: usize, final_char: char, modifier: u32) -> Parsed {
+    let (name, action) = match final_char {
+        'A' => (Name::Up, Key::Up),
+        'B' => (Name::Down, Key::Down),
+        'C' => (Name::Right, Key::Right),
+        'D' => (Name::Left, Key::Left),
+        'H' if modifier == 5 => (Name::Home, Key::CtrlHome),
+        'F' if modifier == 5 => (Name::End, Key::CtrlEnd),
+        'H' => (Name::Home, Key::Home),
+        'F' => (Name::End, Key::End),
+        _ => return ignored(length),
+    };
+    key(length, Decoded::new(name, modifier), Some(action))
 }
 
-/// A key of the kitty keyboard encoding or the modifyOtherKeys encoding, with the name and the
-/// modifiers the reference gives it.
+/// A key's name and modifiers before it is matched to a shell action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Decoded {
     pub name: Name,
@@ -517,6 +551,10 @@ pub struct Decoded {
 pub enum Name {
     Char(char),
     Return,
+    Enter,
+    F(u8),
+    WheelUp,
+    WheelDown,
     Escape,
     Tab,
     Backspace,
@@ -533,7 +571,24 @@ pub enum Name {
     PageDown,
 }
 
+/// The xterm and kitty modifier parameter is one more than its bits (chunk-ajg1nr7c.js F).
+fn modifier_flags(modifiers: u32) -> (bool, bool, bool, bool) {
+    let bits = modifiers.wrapping_sub(1);
+    (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0)
+}
+
 impl Decoded {
+    fn new(name: Name, modifiers: u32) -> Self {
+        let (shift, meta, ctrl, super_key) = modifier_flags(modifiers);
+        Self {
+            name,
+            shift,
+            meta,
+            ctrl,
+            super_key,
+        }
+    }
+
     /// The key the shell acts on: the one the console host's own bytes for the same key give, so
     /// that an encoded key reaches the handler of that key. `shifted` is the text of a shifted
     /// key, from the kitty encoding's shifted code. `None` for a key the shell ignores.
@@ -545,13 +600,21 @@ impl Decoded {
             shift,
             super_key,
         } = self;
+        // Return already submitted with other modifiers. Keep that fallback
+        // after the two newline bindings, without losing the decoded flags.
+        if name == Name::Return {
+            return Some(match (ctrl, meta, shift, super_key) {
+                (false, false, true, false) => Key::Newline,
+                (false, true, false, false) => Key::MetaEnter,
+                _ => Key::Enter,
+            });
+        }
         if super_key {
             return None;
         }
         Some(match (ctrl, meta, shift, name) {
             (false, false, false, Name::Char(c)) => Key::Char(c),
             (false, false, false, Name::Space) => Key::Char(' '),
-            (false, false, false, Name::Return) => Key::Enter,
             (false, false, false, Name::Escape) => Key::Esc,
             (false, false, false, Name::Tab) => Key::Tab,
             (false, false, false, Name::Backspace) => Key::Backspace,
@@ -565,13 +628,10 @@ impl Decoded {
             (false, false, false, Name::PageUp) => Key::PageUp,
             (false, false, false, Name::PageDown) => Key::PageDown,
             (false, false, true, Name::Tab) => Key::BackTab,
-            (false, false, true, Name::Return) => Key::Newline,
             (false, false, true, Name::Char(c)) => Key::Char(shifted.or_else(|| upper(c))?),
             (false, true, false, Name::Char(c)) if c.is_ascii_alphanumeric() => Key::Meta(c),
             (false, true, false, Name::Tab) => Key::Meta('\t'),
-            (false, true, false, Name::Return) => Key::MetaEnter,
             (false, true, false, Name::Backspace) => Key::MetaBackspace,
-            (true, false, false, Name::Return) => Key::Enter,
             // Ctrl+Alt with a letter that is not AltGr text acts as Ctrl and the letter
             // (fixtures/terminal/key-decoding-120x40.json, altgr-a).
             (true, _, false, Name::Char(c)) => control(c)?,
@@ -690,19 +750,17 @@ fn encoded(
         }
         _ => return None,
     };
-    // chunk-ajg1nr7c.js F: the modifier parameter is one more than its bits.
-    let bits = modifiers.wrapping_sub(1);
-    let (shift, meta, ctrl, super_key) =
-        (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+    let (shift, meta, ctrl, super_key) = modifier_flags(modifiers);
     if ctrl && meta && !super_key && altgr().text(code) {
+        let character = char::from_u32(code)?;
         let key = Decoded {
-            name: Name::Char(char::from_u32(code)?),
+            name: Name::Char(character),
             ctrl: false,
             meta: false,
             shift,
             super_key: false,
         };
-        return Some((key, None));
+        return Some((key, Some(character)));
     }
     let named = match base {
         Some(base) if ctrl && code > 127 => base,
@@ -767,7 +825,7 @@ pub fn is_interrupt(text: &str) -> bool {
 /// The length of the Ctrl+C at the start of `text`, if one is there.
 fn interrupt_length(text: &str) -> Option<usize> {
     match next(text) {
-        Parsed::Done(length, Some(Token::Key(Key::CtrlC))) => Some(length),
+        Parsed::Done(length, Some(Token::Key(_, Some(Key::CtrlC)))) => Some(length),
         _ => None,
     }
 }
@@ -777,29 +835,6 @@ fn first_interrupt(text: &str) -> Option<(usize, usize)> {
     text.char_indices()
         .filter(|&(_, c)| c == '\x03' || c == '\x1b')
         .find_map(|(start, _)| Some((start, interrupt_length(&text[start..])?)))
-}
-
-/// The letter of Ctrl and a letter, as a control byte or encoded, for the Ctrl+X Ctrl+S chord.
-fn ctrl_letter(sequence: &str) -> Option<char> {
-    match sequence {
-        "\x13" => return Some('s'),
-        "\x18" => return Some('x'),
-        _ => {}
-    }
-    let body = sequence.strip_prefix("\x1b[")?;
-    let final_char = body.chars().last()?;
-    let params = &body[..body.len() - final_char.len_utf8()];
-    let (key, _) = encoded(params, final_char, AltGr::current)?;
-    match key {
-        Decoded {
-            name: Name::Char(c),
-            ctrl: true,
-            meta: false,
-            shift: false,
-            super_key: false,
-        } => Some(c),
-        _ => None,
-    }
 }
 
 impl Parser {
@@ -959,6 +994,69 @@ mod tests {
     }
 
     #[test]
+    fn parser_reports_names_and_modifiers_before_dispatch() {
+        let mut parser = Parser::default();
+        let mut seen = Vec::new();
+        let now = Instant::now();
+        for text in [
+            "\x1b[107;",
+            "9u\x1b[98;6u\x1b[27;3;112~\x1b[1;2A",
+            "\x1bP\r\n\x1bOP\x1b[24~\x1b[<64;1;2M\x1b[<65;1;2M",
+        ] {
+            parser.push_decoded(text, now, |key| seen.push(Some(key)));
+        }
+        assert_eq!(
+            seen,
+            [
+                named(Name::Char('k'), "super"),
+                named(Name::Char('b'), "ctrl shift"),
+                named(Name::Char('p'), "meta"),
+                named(Name::Up, "shift"),
+                named(Name::Char('p'), "meta shift"),
+                named(Name::Return, ""),
+                named(Name::Enter, ""),
+                named(Name::F(1), ""),
+                named(Name::F(12), ""),
+                named(Name::WheelUp, ""),
+                named(Name::WheelDown, ""),
+            ]
+        );
+    }
+
+    #[test]
+    fn waiting_paste_keeps_a_large_run_of_interrupt_bytes_literal() {
+        let mut parser = Parser::default();
+        let body = "\x03".repeat(8192);
+        parser.push("\x1b[200~");
+        assert!(parser.push_waiting(&body, Instant::now()).is_empty());
+        assert_eq!(parser.push("\x1b[201~"), [Input::Paste(body)]);
+    }
+
+    #[test]
+    fn unfinished_sequences_leave_the_next_encoded_key_intact() {
+        for prefix in ["\x1bO", "\x1b[1;"] {
+            for (sequence, key) in [
+                ("\x1b[27u", Key::Esc),
+                ("\x1b[99;5u", Key::CtrlC),
+                ("\x1b[100;5u", Key::CtrlD),
+                ("\x1b[9;2u", Key::BackTab),
+            ] {
+                for split in 0..=sequence.len() {
+                    let mut parser = Parser::default();
+                    assert!(parser.push(prefix).is_empty());
+                    let mut inputs = parser.push(&sequence[..split]);
+                    inputs.extend(parser.push(&sequence[split..]));
+                    assert_eq!(
+                        inputs,
+                        [Input::Key(key)],
+                        "{prefix:?}, {sequence:?} at {split}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn kitty_and_modify_other_keys_decode_as_the_reference() {
         // chunk-ajg1nr7c.js A, Q, j and F, checked against fixtures/terminal/key-decoding-120x40.json.
         let cases = [
@@ -1031,6 +1129,10 @@ mod tests {
             ("\x1b[27;5;106~", Key::Newline),
             ("\x1b[13;2u", Key::Newline),
             ("\x1b[13u", Key::Enter),
+            ("\x1b[13;3u", Key::MetaEnter),
+            ("\x1b[13;5u", Key::Enter),
+            ("\x1b[13;6u", Key::Enter),
+            ("\x1b[13;9u", Key::Enter),
             ("\x1b[109;5u", Key::Enter),
             ("\x1b[105;5u", Key::Tab),
             ("\x1b[104;5u", Key::Backspace),
@@ -1043,6 +1145,7 @@ mod tests {
         }
         for sequence in [
             "\x1b[107;9u",
+            "\x1b[13;1:1u",
             "\x1b[27;1:1u",
             "\x1b[99;5:3u",
             "\x1b[27;1:2u",
@@ -1106,6 +1209,9 @@ mod tests {
             decoded("\x1b[53;7u", AltGr::Auto),
             ctrl_meta(Name::Char('5'))
         );
+        // AltGr supplies the character itself, even with Shift held.
+        assert_eq!(text("\x1b[64;8u", AltGr::Auto), Some(Key::Char('@')));
+        assert_eq!(text("\x1b[27;8;8364~", AltGr::Force), Some(Key::Char('€')));
         // Off: never text.
         assert_eq!(
             decoded("\x1b[64;7u", AltGr::Off),
