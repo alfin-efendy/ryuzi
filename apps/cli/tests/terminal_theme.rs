@@ -1112,7 +1112,12 @@ fn a_custom_theme_draws_the_frame_in_its_colours() {
         wait_for("write", " · done "),
     ]);
     steps.extend(exit_by_ctrl_c_twice());
-    let capture = launch(&probe, &ws, &steps, &[("ANTHROPIC_BASE_URL", mock.base_url())]);
+    let capture = launch(
+        &probe,
+        &ws,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
     for shot in shots {
         let label = shot["step"].str();
         assert_custom_shot(capture.screen(label), shot, &probe.profile, label);
