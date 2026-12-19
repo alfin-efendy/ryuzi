@@ -1008,13 +1008,19 @@ fn delegated<E: Effects>(
     }
     let session = actions.session.as_ref().map(|(id, _)| id.clone());
     let cwd = actions.cwd();
-    let file = (actions.effects).agent_output(
-        &child.turn.id,
-        &cwd,
-        session.as_deref().unwrap_or_default(),
-    );
+    let session = session.as_deref().unwrap_or_default();
+    let id = &child.turn.id;
+    // The foreground call can finish without the empty file. Its notification still names
+    // the path (chunk-aqsawjv1.js, Sk, and chunk-7667f2b3.js, Ay and P4a).
+    let file = match actions.effects.agent_output(id, &cwd, session) {
+        Ok(file) => file,
+        Err(_) => actions
+            .effects
+            .agent_output_path(id, &cwd, session)
+            .unwrap_or_default(),
+    };
     let description = call.text("description").unwrap_or_default();
-    Some(child.task(&call.id, description, file.unwrap_or_default(), None))
+    Some(child.task(&call.id, description, file, None))
 }
 
 /// Runs the sub-agents the main conversation's Turn launched in the background, once its last

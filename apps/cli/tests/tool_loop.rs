@@ -9772,6 +9772,13 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
     fn replay_tasks(case: &Json, order: &[usize]) -> ToolRun {
         let fixture = common::fixture("background/task-records-print.json");
         let mut setup = setup(&case["localSettings"]["permissions"]);
+        if let Some(settings) = case.get("userSettings") {
+            setup.settings.push(("user", settings.to_text()));
+        }
+        if let Some(env) = case.get("env") {
+            let diff = env["CLAUDE_CODE_BASH_EDIT_DIFF"].str();
+            setup.env.push(("RYUZI_BASH_EDIT_DIFF", diff.to_owned()));
+        }
         setup
             .contents
             .push(("ws/note.txt".to_owned(), b"NOTE-SEVENTEEN\n".to_vec()));
@@ -9812,6 +9819,9 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
                     assert_shaped(ours, recorded, &format!("{path}[{n}]"), bound);
                 }
             }
+            (_, Json::String(mask)) if mask == "{epochMs}" => {
+                assert!(ours.integer() > 0, "{path}");
+            }
             (Json::String(ours), Json::String(recorded)) => {
                 if ["{agentId}", "{runId}", "{sessionId}"].contains(&recorded.as_str()) {
                     match bound.iter().find(|(mask, _)| mask == recorded) {
@@ -9837,6 +9847,21 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
         let run = replay_tasks(&case, order);
         let records = records(&run);
         let expect = &case["expect"];
+        assert_eq!(
+            run.requests.len() as i64,
+            expect["providerRequests"].integer(),
+            "{name}"
+        );
+        let created = match name {
+            "fg-write" => Some(("written.txt", "WRITTEN\n")),
+            "fg-bash" | "fg-bash-diff" | "fg-two" | "fg-pair" => Some(("made.txt", "MADE\n")),
+            "bg-bash" => Some(("made.txt", "MADE\nMADE\n")),
+            _ => None,
+        };
+        if let Some((file, contents)) = created {
+            let actual = fs::read_to_string(run.dirs.workspace.join(file)).unwrap();
+            assert_eq!(actual.replace("\r\n", "\n"), contents, "{name}");
+        }
         let system: Vec<&Json> = records
             .iter()
             .filter(|record| record["type"].str() == "system")
@@ -9881,6 +9906,34 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
             .collect()
     }
 
+    /// A foreground task names its output independently of creating the empty file
+    /// (chunk-aqsawjv1.js, Sk, and chunk-7667f2b3.js, Ay and P4a).
+    #[test]
+    fn a_foreground_task_names_its_output_when_creation_fails() {
+        let case = task_case("fg-read");
+        let mut setup = setup(&case["localSettings"]["permissions"]);
+        setup.files.push(("root/blocked", "regular file"));
+        setup.files.push(("ws/note.txt", "NOTE-SEVENTEEN\n"));
+        setup.env.push(("RYUZI_TMPDIR", "{root}/blocked".to_owned()));
+        let run = ToolRun::new(&STREAM_JSON, &setup, |ws| {
+            (0..4).map(|n| task_script(&case, n, ws)).collect()
+        });
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        assert_eq!(run.stderr(), "");
+        let stream = records(&run);
+        let notification = stream
+            .iter()
+            .find(|record| record.get("subtype").map(Json::str) == Some("task_notification"))
+            .unwrap();
+        assert_eq!(notification["status"].str(), "completed");
+        let file = Path::new(notification["output_file"].str());
+        assert!(file.starts_with(run.dirs.harness().join("blocked/ryuzi")));
+        let suffix = Path::new(notification["session_id"].str())
+            .join("tasks")
+            .join(format!("{}.output", notification["task_id"].str()));
+        assert!(file.ends_with(suffix));
+    }
+
     /// A foreground sub-agent that reads a file: its start, one task_progress for its Read, its
     /// change and its notification, with no list of background tasks
     /// (fixtures/background/task-records-print.json, fg-read).
@@ -9907,17 +9960,18 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
     /// come after the main conversation's, where the recording's raced (bg-read).
     #[test]
     fn a_background_sub_agents_tool_use_writes_task_progress() {
-        let records = assert_task_case("bg-read", &[0, 3, 1, 4, 5]);
+        let records = assert_task_case("bg-read", &[0, 1, 3, 2, 4, 5]);
         assert_eq!(progress(&records), [(1, "Read".to_owned())]);
     }
 
     /// A sub-agent whose Bash or Write call creates a file writes no subagent_file_changes
-    /// record, and no run writes task_summary or agents_killed (fg-bash, fg-write, bg-bash).
+    /// record, even with the Bash edit diff enabled. No run writes task_summary or agents_killed.
     #[test]
     fn a_sub_agents_file_change_writes_no_file_change_or_summary_record() {
         assert_task_case("fg-bash", &[0, 1, 2, 3]);
+        assert_task_case("fg-bash-diff", &[0, 1, 2, 3]);
         assert_task_case("fg-write", &[0, 1, 2, 3]);
-        assert_task_case("bg-bash", &[0, 3, 1, 4, 5]);
+        assert_task_case("bg-bash", &[0, 1, 3, 2, 4, 5]);
     }
 }
 

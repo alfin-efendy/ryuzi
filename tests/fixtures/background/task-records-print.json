@@ -156,7 +156,7 @@
             "run_id": "{runId}",
             "patch": {
               "status": "completed",
-              "end_time": 1797685720911
+              "end_time": "{epochMs}"
             },
             "uuid": "{uuid}",
             "session_id": "{sessionId}",
@@ -299,7 +299,7 @@
             "run_id": "{runId}",
             "patch": {
               "status": "completed",
-              "end_time": 1797685733072
+              "end_time": "{epochMs}"
             },
             "uuid": "{uuid}",
             "session_id": "{sessionId}",
@@ -475,7 +475,7 @@
             "run_id": "{runId}",
             "patch": {
               "status": "completed",
-              "end_time": 1797685936399
+              "end_time": "{epochMs}"
             },
             "uuid": "{uuid}",
             "session_id": "{sessionId}",
@@ -647,7 +647,7 @@
             "run_id": "{runId}",
             "patch": {
               "status": "completed",
-              "end_time": 1797685940776
+              "end_time": "{epochMs}"
             },
             "uuid": "{uuid}",
             "session_id": "{sessionId}",
@@ -791,7 +791,7 @@
             "run_id": "{runId}",
             "patch": {
               "status": "completed",
-              "end_time": 1797685783717
+              "end_time": "{epochMs}"
             },
             "uuid": "{uuid}",
             "session_id": "{sessionId}",
@@ -934,7 +934,7 @@
             "run_id": "{runId}",
             "patch": {
               "status": "completed",
-              "end_time": 1797685787507
+              "end_time": "{epochMs}"
             },
             "uuid": "{uuid}",
             "session_id": "{sessionId}",
@@ -1075,7 +1075,7 @@
                 "task_type": "local_agent",
                 "subagent_type": "general-purpose",
                 "description": "Check the note",
-                "start_time": 1797685736695
+                "start_time": "{epochMs}"
               }
             ],
             "uuid": "{uuid}",
@@ -1123,7 +1123,7 @@
             "run_id": "{runId}",
             "patch": {
               "status": "completed",
-              "end_time": 1797685737141
+              "end_time": "{epochMs}"
             },
             "uuid": "{uuid}",
             "session_id": "{sessionId}",
@@ -1269,7 +1269,7 @@
                 "task_type": "local_agent",
                 "subagent_type": "general-purpose",
                 "description": "Check the note",
-                "start_time": 1797685790522
+                "start_time": "{epochMs}"
               }
             ],
             "uuid": "{uuid}",
@@ -1317,7 +1317,7 @@
             "run_id": "{runId}",
             "patch": {
               "status": "completed",
-              "end_time": 1797685791393
+              "end_time": "{epochMs}"
             },
             "uuid": "{uuid}",
             "session_id": "{sessionId}",
@@ -1409,7 +1409,7 @@
   "normalizations": [
     "<run> is the run's folder (backslash spelling in stdout), {ws} its workspace, {home} its home and {profileDir} its profile. {dummyKey}, {mockPort} and {proxyPort} mask the dummy key and the loopback ports.",
     "{sessionId} is the run's session ID, {agentId} the sub-agent's task ID, {runId} its run ID, {hex16} the hex folder under temp\\claude, {uuid} a record's uuid and {time} its written_at.",
-    "Numbers are kept as recorded: usage counts and durations, and end_time. They are run-dependent and compared by key and JSON type only. A member that holds text a Model wrote (summary) or text the comparator derives from a call's input (task_progress description, as Reading note.txt or Running Make a file) is compared by key and JSON type.",
+    "{epochMs} masks the start_time and end_time timestamps in milliseconds. Usage counts and durations are kept as recorded and compared by key and JSON type only. A member that holds text a Model wrote (summary) or text the comparator derives from a call's input (task_progress description, as Reading note.txt or Running Make a file) is compared by key and JSON type.",
     "stdoutSequence names each record by type and subtype; (sub-agent) marks a record with parent_tool_use_id set. The assistant, user and result records are not copied."
   ],
   "coverage": "One run per case, all outside the command sandbox; no repeat for agreement. task_progress: recorded in all eight cases (foreground and background, one tool call per reply, two replies with one call each, and one reply with two calls). task_summary: absent from stdout in all eight. The reference writes it only from a metadata change that holds task_summary (chunk-3c7cc3zk.js, notifyMetadataChanged) and asks for a summary only on a surface with the summary sink (chunk-zq5ajjkk.js: zhc gives the surfaces, c maps ccr, bridge, desktop and cli to summary, qhc returns false, and surface bg, which drops summary, comes from CLAUDE_CODE_SESSION_KIND=bg, not from a non-interactive run); a plain print run has none. subagent_file_changes: absent from stdout in all eight, including the six whose sub-agent created a file with Bash or Write, and with the Bash edit diff switched on (fg-bash-diff). The reference builds it in chunk-apeq4vjx.js (lYr) from changes kWt records only when s6e() holds and the sub-agent's context qualifies (Glt); no run met those conditions, and which run would was not established. agents_killed: not recorded. The reference builds it in chunk-apeq4vjx.js (XRa) as a transcript message; the print host chunk-jweyq8hm.js does not import it, and no situation the harness can drive in print mode writes it; it is absent from stdout in all eight runs. Not covered: a sub-agent that fails or is stopped while it calls tools, nested sub-agents, a background sub-agent that keeps its own command running (fixtures of F12), MCP tools, hooks, and the interactive shell."

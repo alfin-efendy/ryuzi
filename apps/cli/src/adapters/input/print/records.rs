@@ -1226,7 +1226,6 @@ pub(super) fn missing_resume(id: &str, message: &str) {
     ]));
 }
 
-/// The milliseconds since the background command `shell` started.
 /// What a sub-agent's tool use does, as its task_progress record describes it: the measured
 /// forms for Read and Write, with their file's name, and Bash, with its description or else its
 /// command; the tool's name for any other, which no recording shows
@@ -1251,6 +1250,7 @@ fn activity(call: &ToolUse) -> String {
     }
 }
 
+/// The milliseconds since the background command `shell` started.
 fn elapsed(shell: &tools::RunningShell) -> u64 {
     shell.started.elapsed().as_millis() as u64
 }
