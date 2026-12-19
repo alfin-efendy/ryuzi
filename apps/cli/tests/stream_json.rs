@@ -5005,24 +5005,24 @@ fn plugin_install_case<'a>(fixture: &'a Json, name: &str) -> &'a Json {
 
 /// Checks a stream-json launch against `expected` of `print/stream-json-plugin-install.json`: its
 /// record kinds, each record of a subtype the fixture lists, in order, like the recorded one, and
-/// the result. A deferred subtype (D36) is left out of both.
+/// the result. R38 tracks the missing first record in sync-simple pending review of D36.
 fn assert_plugin_install_launch(fixture: &Json, name: &str, expected: &Json, stdout: &str) {
     let Json::Object(subtypes) = &fixture["subtypes"] else {
         panic!("no subtypes")
     };
     let listed: Vec<&str> = subtypes.iter().map(|(name, _)| name.as_str()).collect();
-    let deferred: Vec<String> = subtypes
-        .iter()
-        .filter(|(_, subtype)| subtype.get("deferred").is_some())
-        .map(|(name, _)| format!("system/{name}"))
-        .collect();
     let records = records(stdout);
-    let expected_kinds: Vec<String> = expected["stdoutKinds"]
-        .strings()
-        .into_iter()
-        .filter(|kind| !deferred.contains(kind))
-        .collect();
-    assert_eq!(kinds(&records), expected_kinds, "{name}");
+    let expected_kinds = expected["stdoutKinds"].strings();
+    let recorded = expected["records"].array();
+    let start = if name == "sync-simple" {
+        assert_eq!(expected_kinds[0], "system/ui_invalidate");
+        assert_eq!(recorded[0]["subtype"].str(), "ui_invalidate");
+        assert_eq!(recorded[0]["event"].str(), "ui.render");
+        1
+    } else {
+        0
+    };
+    assert_eq!(kinds(&records), expected_kinds[start..], "{name}");
     let actual: Vec<&Json> = records
         .iter()
         .filter(|record| {
@@ -5031,11 +5031,7 @@ fn assert_plugin_install_launch(fixture: &Json, name: &str, expected: &Json, std
                 .is_some_and(|s| listed.contains(&s.str()))
         })
         .collect();
-    let recorded: Vec<&Json> = expected["records"]
-        .array()
-        .iter()
-        .filter(|record| !deferred.contains(&format!("system/{}", record["subtype"].str())))
-        .collect();
+    let recorded = &recorded[start..];
     assert_eq!(actual.len(), recorded.len(), "{name}: {actual:?}");
     for (actual, template) in actual.into_iter().zip(recorded) {
         assert_like(actual, template, "", "", &no_extra);

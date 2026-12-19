@@ -834,8 +834,7 @@
         "bare",
         "sync-simple"
       ],
-      "deferred": "D36: the ui_* records wait for the plugin UI host (R39). Written first in simple mode, with or without the variable.",
-      "note": "event ui.render."
+      "note": "Local print writes this record first with event ui.render in simple mode without a host. The comparison remains open pending review of D36."
     },
     "task_list_statuses": {
       "stdout": "not written",
@@ -847,5 +846,5 @@
     "{uuid} is a fresh UUID v4 of the run, {sessionId} the run's session id (system/init's, the same in every record of a launch) and {isoTime} the time a record was written (YYYY-MM-DDTHH:MM:SS.mmmZ).",
     "records lists, in stdout order, only the records of the subtypes this fixture lists under subtypes; stdoutKinds gives every record's type and subtype from process start through EOF. result keeps only the result's subtype, is_error and num_turns; toolResults the content of each tool_result block and the record's tool_use_result."
   ],
-  "coverage": "13 cases, each run at least twice in fresh profiles (sync-name-emit four times); the runs agreed on exit status, stderr, the stdout record kinds, the listed records and the tool results after the normalizations. Recorded: plugin_install started and completed before system/init with the variable in stream-json (with title and running state written between them when those are on), none without it, with 0, in json output, with --bare or with CLAUDE_CODE_SIMPLE=1; ui_invalidate first in simple mode (deferred, D36); no task_list_statuses around two TaskCreate calls without or with an explicit TaskUpdate, nor in the resumed Turn. Not covered: a plugin_install with a name or an error (an installation that runs or fails needs a configured marketplace or plugin, F10), --input-format stream-json, text output, a task status change made by anything other than TaskUpdate (none was observed), and elicitation_complete, control_request_progress, scheduled_task_fire and peer_message_hold, which wait for their named tickets."
+  "coverage": "13 cases, each run at least twice in fresh profiles (sync-name-emit four times); the runs agreed on exit status, stderr, the stdout record kinds, the listed records and the tool results after the normalizations. Recorded: plugin_install started and completed before system/init with the variable in stream-json (with title and running state written between them when those are on), none without it, with 0, in json output, with --bare or with CLAUDE_CODE_SIMPLE=1; ui_invalidate first without a host in sync-simple, sync-bare and bare. Ryuzi does not yet compare ui_invalidate. The --bare cases (sync-bare and bare) check plugin_install absence only because Ryuzi refuses --bare pending F10. The comparator wrote no task_list_statuses around two TaskCreate calls without or with an explicit TaskUpdate, nor in the resumed Turn. Not covered: a plugin_install with a name or an error (an installation that runs or fails needs a configured marketplace or plugin, F10), --input-format stream-json, text output, a task status change made by anything other than TaskUpdate (none was observed), and elicitation_complete, control_request_progress, scheduled_task_fire and peer_message_hold, which wait for their named tickets."
 }
