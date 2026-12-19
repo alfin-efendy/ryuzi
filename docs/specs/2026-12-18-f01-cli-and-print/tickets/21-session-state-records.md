@@ -2,7 +2,7 @@
 id: f01-cli-and-print/21
 type: story
 title: "Print writes the Session state records"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R37]
 areas: [stream/session-records]

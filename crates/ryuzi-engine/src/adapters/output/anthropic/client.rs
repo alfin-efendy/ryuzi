@@ -564,6 +564,7 @@ fn redact_subscription(mut error: TurnError, token: &str) -> TurnError {
         TurnError::Failed(message) => redact(message),
         TurnError::Answered(answer) => {
             redact(&mut answer.message);
+            redact(&mut answer.body);
             for field in [
                 &mut answer.kind,
                 &mut answer.retry_after,

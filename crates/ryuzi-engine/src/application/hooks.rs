@@ -246,6 +246,9 @@ pub struct Responses {
     /// What each blocking handler of a Stop run said, in handler order. A handler that ends the
     /// Turn leaves none.
     pub blocks: Vec<String>,
+    /// Whether a handler of a Stop run blocked or ended with an exit status other than 0, even
+    /// one that ended the Turn (chunk-7pst6nva.js, the Stop run's errors).
+    pub stop_failed: bool,
 }
 
 /// Prepare both phases with the same prompt, mode and settings. A post-only
