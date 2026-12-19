@@ -331,6 +331,33 @@ fn version_reader_closed_in_a_fresh_pipe() {
     dirs.assert_untouched();
 }
 
+#[test]
+fn root_version_does_not_override_ryuzi_commands() {
+    for command in ["combo", "usage"] {
+        let output = common::run_in_fresh_pipe(&[command, "--version"]);
+        assert_eq!(output.status.code(), Some(1), "{command}");
+        assert!(output.stdout.is_empty());
+        assert!(output
+            .stderr
+            .starts_with(format!("Usage: ryuzi {command} ").as_bytes()));
+    }
+}
+
+#[test]
+fn combined_flags_stay_literal_in_combo_names() {
+    let dirs = common::FreshDirs::new();
+    let argv = [
+        "combo",
+        "set",
+        "-pc",
+        "priority",
+        "opencode-free:public:sample",
+    ];
+    let output = dirs.command(&argv).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8(output.stdout).unwrap().contains("-pc"));
+}
+
 /// Operands around `--version`, and the short version and help flags with the other long flag:
 /// the version line and nothing else, as the reference answered each.
 #[test]

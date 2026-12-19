@@ -475,6 +475,13 @@ const COMBINED_FLAGS: [&str; 3] = ["-c", "-p", "-v"];
 /// split again (`-pc` is `-p -c`, `-vx` is `-v -x`). A word that names an option stays whole,
 /// and so does every word after `--`.
 fn split_combined(words: Vec<String>) -> Vec<String> {
+    // A command parses its own arguments. Even a Combo name can look like a flag.
+    if words
+        .first()
+        .is_some_and(|word| hidden::may_name_command(word))
+    {
+        return words;
+    }
     let mut split = Vec::with_capacity(words.len());
     let mut words = words.into_iter();
     while let Some(mut word) = words.next() {
