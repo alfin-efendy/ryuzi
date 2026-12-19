@@ -5494,24 +5494,15 @@ fn plugin_install_case<'a>(fixture: &'a Json, name: &str) -> &'a Json {
 
 /// Checks a stream-json launch against `expected` of `print/stream-json-plugin-install.json`: its
 /// record kinds, each record of a subtype the fixture lists, in order, like the recorded one, and
-/// the result. R38 tracks the missing first record in sync-simple pending review of D36.
+/// the result, from the first record on (sync-simple's first is system/ui_invalidate).
 fn assert_plugin_install_launch(fixture: &Json, name: &str, expected: &Json, stdout: &str) {
     let Json::Object(subtypes) = &fixture["subtypes"] else {
         panic!("no subtypes")
     };
     let listed: Vec<&str> = subtypes.iter().map(|(name, _)| name.as_str()).collect();
     let records = records(stdout);
-    let expected_kinds = expected["stdoutKinds"].strings();
     let recorded = expected["records"].array();
-    let start = if name == "sync-simple" {
-        assert_eq!(expected_kinds[0], "system/ui_invalidate");
-        assert_eq!(recorded[0]["subtype"].str(), "ui_invalidate");
-        assert_eq!(recorded[0]["event"].str(), "ui.render");
-        1
-    } else {
-        0
-    };
-    assert_eq!(kinds(&records), expected_kinds[start..], "{name}");
+    assert_eq!(kinds(&records), expected["stdoutKinds"].strings(), "{name}");
     let actual: Vec<&Json> = records
         .iter()
         .filter(|record| {
@@ -5520,7 +5511,6 @@ fn assert_plugin_install_launch(fixture: &Json, name: &str, expected: &Json, std
                 .is_some_and(|s| listed.contains(&s.str()))
         })
         .collect();
-    let recorded = &recorded[start..];
     assert_eq!(actual.len(), recorded.len(), "{name}: {actual:?}");
     for (actual, template) in actual.into_iter().zip(recorded) {
         assert_like(actual, template, "", "", &no_extra);
@@ -5681,5 +5671,115 @@ fn no_task_list_statuses_around_task_calls_as_recorded() {
             assert_eq!(results, recorded, "{name}");
         }
         provider.finish();
+    }
+}
+
+/// Runs the case of `print/stream-json-ui-invalidate.json` named `name` with its variables under
+/// Ryuzi's names, its stdin records, and the recorded replies.
+fn ui_invalidate_run<'a>(fixture: &'a Json, name: &str) -> (&'a Json, Run) {
+    let case = fixture["expected"]["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    let env = ryuzi_env(case);
+    let env: Vec<(&str, &str)> = env.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+    let stdin: String = case.get("stdin").map_or(String::new(), |records| {
+        records.array().iter().map(|r| r.to_text() + "\n").collect()
+    });
+    let replies = match case.get("stdin") {
+        Some(_) => vec!["reply:Mock reply.", "reply:Second reply."],
+        None => vec!["reply:Mock reply."],
+    };
+    let mock: Vec<&str> = replies.iter().flat_map(|plan| ["--respond", *plan]).collect();
+    let argv = case["argv"].strings();
+    let run = Run::launch(&argv, &stdin, &mock, &[], Key::Dummy, &env, &|_| {});
+    let expected = &case["expected"];
+    assert_eq!(
+        run.code,
+        Some(expected["exitCode"].integer() as i32),
+        "{name}: {}",
+        run.stderr
+    );
+    assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+    (expected, run)
+}
+
+/// `print/stream-json-ui-invalidate.json` (evidence 74f53ca5-e1bc-4c4d-a25d-6bbbf1e82b8b), the
+/// stream-json cases: in simple mode (`RYUZI_SIMPLE` 1, true, yes or on) one
+/// system/ui_invalidate with event ui.render is written just before the first system/init, the
+/// first record unless the Session's title and running state come first, and not again for a
+/// second Turn of streamed input; none with the variable unset or 0, or for streamed input alone.
+#[test]
+fn ui_invalidate_records_as_recorded() {
+    let fixture = common::fixture("print/stream-json-ui-invalidate.json");
+    let Json::Object(subtypes) = &fixture["subtypes"] else {
+        panic!("no subtypes")
+    };
+    let listed: Vec<&str> = subtypes.iter().map(|(name, _)| name.as_str()).collect();
+    let names = [
+        "simple",
+        "sync-simple",
+        "simple-true",
+        "simple-yes",
+        "simple-on",
+        "simple-unset",
+        "simple-zero",
+        "simple-stream-in",
+        "stream-in",
+        "simple-name-emit",
+    ];
+    for name in names {
+        let (expected, run) = ui_invalidate_run(&fixture, name);
+        let records = records(&run.stdout);
+        assert_eq!(kinds(&records), expected["stdoutKinds"].strings(), "{name}");
+        let actual: Vec<&Json> = records
+            .iter()
+            .filter(|record| {
+                record
+                    .get("subtype")
+                    .is_some_and(|s| listed.contains(&s.str()))
+            })
+            .collect();
+        let recorded = expected["records"].array();
+        assert_eq!(actual.len(), recorded.len(), "{name}: {actual:?}");
+        for (actual, template) in actual.into_iter().zip(recorded) {
+            assert_like(actual, template, "", "", &no_extra);
+        }
+        let results: Vec<&Json> = records
+            .iter()
+            .filter(|record| record["type"].str() == "result")
+            .collect();
+        let recorded = expected["results"].array();
+        assert_eq!(results.len(), recorded.len(), "{name}");
+        for (result, recorded) in results.into_iter().zip(recorded) {
+            for key in ["subtype", "is_error", "num_turns", "result"] {
+                assert_eq!(result[key], recorded[key], "{name}: {key}");
+            }
+        }
+        assert_one_session(&records);
+        assert_eq!(run.requests.len(), recorded.len(), "{name}");
+    }
+}
+
+/// The same fixture's json and text cases in simple mode: the one json result, or the reply
+/// alone, with no ui_invalidate anywhere on stdout.
+#[test]
+fn no_ui_invalidate_in_json_or_text_output() {
+    let fixture = common::fixture("print/stream-json-ui-invalidate.json");
+    for name in ["simple-json", "simple-text"] {
+        let (expected, run) = ui_invalidate_run(&fixture, name);
+        assert!(!run.stdout.contains("ui_invalidate"), "{name}: {}", run.stdout);
+        if let Some(text) = expected.get("stdoutUtf8") {
+            assert_eq!(run.stdout, text.str(), "{name}");
+            continue;
+        }
+        assert_eq!(run.stdout.matches('\n').count(), 1, "{name}: {}", run.stdout);
+        let result = Json::parse(&run.stdout);
+        let kind = format!("{}/{}", result["type"].str(), result["subtype"].str());
+        assert_eq!([kind], expected["stdoutKinds"].strings()[..], "{name}");
+        for key in ["subtype", "is_error", "num_turns"] {
+            assert_eq!(result[key], expected["result"][key], "{name}: {key}");
+        }
     }
 }
