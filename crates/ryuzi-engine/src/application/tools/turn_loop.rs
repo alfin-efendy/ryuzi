@@ -638,9 +638,10 @@ pub fn run_with_hooks<E: Effects>(
                                 _ => unanswered_text(&call.name, ask),
                             };
                             // Print reports the question nobody could answer as a refusal
-                            // (fixtures/print/stream-json-permission-decision.json); an MCP
-                            // call keeps its own record.
-                            if matches!(meta, Meta::Ordinary)
+                            // (fixtures/print/stream-json-permission-decision.json, no hook);
+                            // an MCP call keeps its own record.
+                            if verdict.is_none()
+                                && matches!(meta, Meta::Ordinary)
                                 && !child
                                 && !call.name.starts_with("mcp__")
                             {
