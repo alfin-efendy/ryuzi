@@ -1387,6 +1387,7 @@ fn default_timeout_heartbeats() {
             "elapsed_time_seconds":30 * (i + 1),"heartbeat":true});
         assert_eq!(record["uuid"].as_str().unwrap().len(), 36);
         assert!(record["written_at"].as_str().unwrap().ends_with('Z'));
+        assert!(record["session_id"].is_string());
         for key in ["uuid", "session_id", "written_at"] {
             expected[key] = record[key].clone();
         }
