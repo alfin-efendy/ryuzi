@@ -273,6 +273,7 @@ impl Queued {
                 prompt: self.child.prompt.clone(),
                 end,
             }),
+            owner: None,
         }
     }
 

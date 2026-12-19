@@ -418,8 +418,13 @@ impl Records {
         let run = self.run_id(task);
         let mut patch = json!({"status":updated,"end_time":now});
         let mut notification = json!({"type":"system","subtype":"task_notification",
-            "task_id":task,"run_id":run,"tool_use_id":ended.call,"status":notified,
-            "output_file":ended.task.file.display().to_string()});
+            "task_id":task,"run_id":run});
+        if ended.owner.is_some() {
+            notification["owned_by_subagent"] = json!(true);
+        }
+        notification["tool_use_id"] = json!(ended.call);
+        notification["status"] = json!(notified);
+        notification["output_file"] = json!(ended.task.file.display().to_string());
         let launched = ended.launched.as_ref();
         match launched.and_then(|launched| launched.end.as_ref()) {
             Some(Ok(report)) => {
@@ -450,14 +455,19 @@ impl Records {
     /// (fixtures/background/bg-start-1-print.json, taskRecords 3 and 4). A sub-agent the main
     /// conversation's Agent call launched in the background has them too, with its type and its
     /// prompt (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent,
-    /// records 7 and 8).
+    /// records 7 and 8). A foreground sub-agent's command is marked as the sub-agent's, with the
+    /// sub-agent's ID as its parent (the comparator's agent-bash-foreground recording).
     fn began(&self, began: &Background) {
         self.began.borrow_mut().push(began.clone());
         self.tasks_changed(&began.running, process::now_ms());
         let task = &began.task.id;
         let mut record = json!({"type":"system","subtype":"task_started","task_id":task,
-            "run_id":self.run_id(task),"tool_use_id":began.call,
-            "description":began.shell.description});
+            "run_id":self.run_id(task)});
+        if began.owner.is_some() {
+            record["owned_by_subagent"] = json!(true);
+        }
+        record["tool_use_id"] = json!(began.call);
+        record["description"] = json!(began.shell.description);
         match &began.launched {
             Some(launched) => {
                 record["subagent_type"] = json!(launched.kind);
@@ -468,6 +478,9 @@ impl Records {
             }
             None => {
                 record["is_backgrounded"] = json!(true);
+                if let Some(owner) = &began.owner {
+                    record["parent_task_id"] = json!(owner);
+                }
                 record["task_type"] = json!("local_bash");
             }
         }
@@ -492,6 +505,9 @@ impl Records {
                 }
                 task["description"] = json!(shell.description);
                 task["start_time"] = json!(now.saturating_sub(elapsed(shell)));
+                if let Some(owner) = &began.owner {
+                    task["parent_task_id"] = json!(owner);
+                }
                 Some(task)
             })
             .collect();

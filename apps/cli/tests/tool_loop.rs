@@ -9642,6 +9642,35 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
         );
         assert_eq!(tasks[1]["patch"]["status"].str(), "killed");
         assert_eq!(tasks[2]["status"].str(), "stopped");
+        // The recording marks the child's command as the sub-agent's and names the Agent's
+        // task as its parent (agent-bash-foreground run-1, task_started and task_notification
+        // of the child's command, and the background_tasks_changed list at its start).
+        let handed = user_record(&records, "toolu_agent").to_text();
+        let agent: String = handed
+            .split("agentId: ")
+            .nth(1)
+            .expect("the hand-back names the agent")
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        assert!(!agent.is_empty());
+        assert_eq!(tasks[0].get("owned_by_subagent"), Some(&Json::Bool(true)));
+        assert_eq!(tasks[0]["parent_task_id"].str(), agent);
+        assert_eq!(tasks[1].get("owned_by_subagent"), None);
+        assert_eq!(tasks[2].get("owned_by_subagent"), Some(&Json::Bool(true)));
+        assert_eq!(tasks[2].get("parent_task_id"), None);
+        let listed: Vec<&Json> = records
+            .iter()
+            .filter(|record| {
+                record.get("subtype").map(Json::str) == Some("background_tasks_changed")
+            })
+            .flat_map(|record| record["tasks"].array())
+            .filter(|task| task["task_id"].str() == child)
+            .collect();
+        assert!(!listed.is_empty());
+        for task in listed {
+            assert_eq!(task["parent_task_id"].str(), agent, "{}", task.to_text());
+        }
         let end = records
             .iter()
             .position(|record| std::ptr::eq(record, tasks[2]))

@@ -72,7 +72,8 @@ pub(super) enum Start {
 /// A background command that started, that a TaskStop call ended or that ended by itself: its
 /// task, the call that started it, what it runs, and the background tasks still running after
 /// the change ([`Actions::running_tasks`]). A sub-agent launched in the background is told the
-/// same way, with what a command does not have in `launched`.
+/// same way, with what a command does not have in `launched`. A sub-agent's own command names
+/// that sub-agent's ID in `owner`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Background {
     pub task: Task,
@@ -80,6 +81,7 @@ pub struct Background {
     pub shell: RunningShell,
     pub running: Vec<RunningShell>,
     pub launched: Option<agent::Launched>,
+    pub owner: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +221,7 @@ impl<E: Effects> Actions<E> {
             shell: started.shell,
             running: self.running_tasks(),
             launched: None,
+            owner: started.owner.map(|owner| owner.id),
         })
     }
 
@@ -383,6 +386,7 @@ impl<E: Effects> Actions<E> {
                 shell: started.shell,
                 running: self.running_tasks(),
                 launched: None,
+                owner: started.owner.as_ref().map(|owner| owner.id.clone()),
             };
             let notification = Notification {
                 told: Told::Ended,
@@ -468,6 +472,7 @@ impl<E: Effects> Actions<E> {
                 shell: started.shell.clone(),
                 running: self.running_tasks(),
                 launched: None,
+                owner: started.owner.as_ref().map(|owner| owner.id.clone()),
             },
             agent: started.owner.is_some(),
         }
@@ -535,6 +540,7 @@ impl<E: Effects> Actions<E> {
             shell: started.shell.clone(),
             running: self.running_tasks(),
             launched: None,
+            owner: started.owner.as_ref().map(|owner| owner.id.clone()),
         })
     }
 
