@@ -447,7 +447,9 @@ fn a_failed_background_sub_agent_is_told_with_its_reason() {
 }
 
 /// A call the sub-agent was denied is among the denials of the Turn that launched it, in that
-/// Turn's result, and is counted as one of the sub-agent's tool uses.
+/// Turn's result, and is counted as one of the sub-agent's tool uses. Its tool use writes a
+/// task_progress record when the reply that asks for it arrives, before the call is judged
+/// (fixtures/background/task-records-print.json, bg-bash).
 #[test]
 fn a_background_sub_agents_denied_call_is_in_the_first_result() {
     let input = json!({"command": "mkdir probe-dir-9", "description": "Create probe-dir-9"});
@@ -461,9 +463,12 @@ fn a_background_sub_agents_denied_call_is_in_the_first_result() {
     let run = launch(&STREAM, &[], &queue);
     let records = run.records();
     assert_eq!(run.bodies.len(), 5);
-    assert_eq!(kinds(&records), SEQUENCE);
+    let mut sequence = SEQUENCE.to_vec();
+    sequence.insert(6, "system/task_progress");
+    assert_eq!(kinds(&records), sequence);
     assert!(!run.dirs.workspace.join("probe-dir-9").exists());
-    assert_eq!(records[7]["usage"]["tool_uses"], 1);
+    assert_eq!(records[6]["last_tool_name"], "Bash");
+    assert_eq!(records[8]["usage"]["tool_uses"], 1);
     let [first, second] = results(&records)[..] else {
         panic!("two results");
     };

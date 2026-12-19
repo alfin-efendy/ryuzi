@@ -50,7 +50,7 @@ use crate::domain::session::{Denied, Message};
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
-use records::{Prompt, Records};
+use records::{Prompt, Records, StateEvents};
 
 pub(super) const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
@@ -833,11 +833,18 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     run.session
         .chat
         .set_context(context.with_notices(&mentioned.notices));
-    // Stream-json output writes system/init once the prompt is recorded, before the Turn runs.
+    // Stream-json output writes system/init once the prompt is recorded, before the Turn runs,
+    // after the Session's title and its running state
+    // (fixtures/print/stream-json-session-state-records.json, name-emit).
     let (model, id, key_source) = (run.model.clone(), session.id.clone(), run.key_source);
+    let states = StateEvents::from(|name| env::var_os(name));
     let mut written = None;
     let mut init = |actions: &Actions<E>| {
         if options.output == OutputFormat::StreamJson {
+            if let Some(title) = &options.name {
+                records::session_title_changed(&id, title);
+            }
+            states.write(&id, "running");
             let records = Records::new(model.clone(), actions.mode(), id.clone(), plugins);
             let mut records = records
                 .holding()
@@ -879,8 +886,10 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         for task in &stopped {
             records.stopped(task);
         }
-        // A result still held when the wait ends, whatever ended it, is written now.
+        // A result still held when the wait ends, whatever ended it, is written now; then the
+        // Session is idle.
         records.release(&session.turns, &run.actions().agents.stats);
+        states.write(&id, "idle");
         return match outcome {
             Ok(Ok(_)) => ExitCode::SUCCESS,
             Ok(Err(code)) | Err(code) => code,

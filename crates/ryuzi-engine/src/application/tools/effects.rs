@@ -280,6 +280,11 @@ pub trait Effects {
     fn agent_output(&mut self, _id: &str, _cwd: &Path, _session: &str) -> Result<PathBuf, String> {
         Err("There is no folder for a background task's output".to_owned())
     }
+    /// The path a foreground sub-agent names even if creating the empty file failed.
+    /// Naming the path grants no ownership of a file there.
+    fn agent_output_path(&self, _id: &str, _cwd: &Path, _session: &str) -> Option<PathBuf> {
+        None
+    }
     /// A background command that ended since the last call, with its exit code; with `wait`,
     /// waits that long for one while any runs.
     fn ended_task(&mut self, _wait: Option<Duration>) -> Option<(String, i32)> {
@@ -589,6 +594,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn agent_output(&mut self, id: &str, cwd: &Path, session: &str) -> Result<PathBuf, String> {
         (**self).agent_output(id, cwd, session)
+    }
+
+    fn agent_output_path(&self, id: &str, cwd: &Path, session: &str) -> Option<PathBuf> {
+        (**self).agent_output_path(id, cwd, session)
     }
 
     fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {

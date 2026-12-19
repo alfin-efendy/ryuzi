@@ -4334,6 +4334,8 @@ mod tests {
                     Step::Stopped(_) => "stopped".to_owned(),
                     Step::Began(_) => "began".to_owned(),
                     Step::Ended(_) => "ended".to_owned(),
+                    Step::Delegated(_) => "delegated".to_owned(),
+                    Step::Progress(_) => "progress".to_owned(),
                     Step::TakePrompts(_) => unreachable!("not interactive"),
                 })
             },
