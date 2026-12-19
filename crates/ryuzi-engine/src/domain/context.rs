@@ -11,11 +11,12 @@ use super::action::{Content, Outcome};
 use super::session::Message;
 use super::turn::reminder;
 
-/// Ryuzi's identity line, without and with an append option (ADR 0044: a block of its own that
-/// switches when an append option is given, and only then).
+/// Print mode's identity line, without and with an append option (ADR 0044, ADR 0081).
 const IDENTITY: &str = "You are Ryuzi, a coding agent that works in the user's terminal.";
 const IDENTITY_APPENDED: &str = "You are Ryuzi, a coding agent that works in the user's terminal, \
                                  with instructions the user added below.";
+/// The shell's identity line stays the same for every system prompt option (ADR 0081).
+const IDENTITY_SHELL: &str = "You are Ryuzi, an interactive coding agent in the user's terminal.";
 
 /// Ryuzi's main system prompt (ADR 0025: its own prose, never the comparator's bundled text).
 const MAIN_PROMPT: &str = "\
@@ -291,12 +292,14 @@ impl SystemOptions {
 }
 
 /// The system field (ADR 0044): Ryuzi's client line for `mode` with no cache breakpoint where the
-/// comparator holds its billing header, the identity line, switched by an append option, and the
-/// main prompt, replaced or added to as the options say, each with a breakpoint.
+/// comparator holds its billing header, the identity line (switched by an append option in print
+/// mode only, ADR 0081), and the main prompt, replaced or added to as the options say, each with
+/// a breakpoint.
 pub fn system_blocks(mode: &str, options: &SystemOptions) -> Vec<SystemBlock> {
-    let identity = match options.append {
-        Some(_) => IDENTITY_APPENDED,
-        None => IDENTITY,
+    let identity = match (mode, &options.append) {
+        ("interactive", _) => IDENTITY_SHELL,
+        ("print", Some(_)) => IDENTITY_APPENDED,
+        _ => IDENTITY,
     };
     let mut main = options
         .replace

@@ -2,7 +2,7 @@
 id: engine-session-and-turn/46
 type: story
 title: "Print mode records the permission mode with each prompt"
-status: ready-for-agent
+status: done
 blocked_by: [45]
 covers: [R17, SC1, SC2, SC4, R21, R22]
 areas: [engine/turn-driver, print/turn]

@@ -2003,8 +2003,7 @@ fn undeclared_tool_that_the_session_disables() {
     check_output(&run, &json!({"permission_denials":[]}));
 }
 
-/// A plugin's agent is no type: the plugin's skill is listed, its agent is not, and its name
-/// is refused as unknown.
+/// A plugin's qualified agent type runs with its file body; its skill stays listed.
 #[test]
 fn plugin_agents_are_no_types() {
     let setup = files(&[
@@ -2023,15 +2022,145 @@ fn plugin_agents_are_no_types() {
         ),
     ]);
     let argv = [ARGS, &["--plugin-dir", "plug"]].concat();
-    let (run, text) = refused(&setup, &argv, typed("plug-agent"));
-    assert_eq!(
-        text,
-        "Agent type 'plug-agent' not found. Available agents: general-purpose, probe-agent"
-    );
+    let run = ToolRun::new(&argv, &setup, |_| {
+        vec![
+            delegate(typed("plug:plug-agent")),
+            text_script("msg_sub", "PROBE_OK done"),
+            text_script("msg_main", "MAIN_DONE"),
+        ]
+    });
     let first = body(&run, 0);
     let environment = environment(&first);
     assert!(environment.contains("PLUG_SKILL_DESC"));
     assert!(environment.contains("- probe-agent: PROBE_AGENT_DESC (Tools: Read)"));
-    assert!(!environment.contains("PLUG_AGENT_DESC"));
-    assert!(!run.requests[0]["bodyUtf8"].str().contains("plug-agent"));
+    assert!(environment.contains("- plug:plug-agent: PLUG_AGENT_DESC (Tools: All tools)"));
+    assert_eq!(stats(&run)["completed"], 1);
+    assert_eq!(
+        body(&run, 1)["system"][2]["text"],
+        format!("PLUG_AGENT_BODY\n\n{FRAME}")
+    );
+}
+
+/// The comparator's inline and installed print listings, under the names given by the
+/// shell's plugin inventory and ADR 0066's merge order.
+fn plugin_agent_recording() -> Value {
+    serde_json::from_str(
+        &common::fixture("extensions/plugin-agents-inline-and-installed-print.json").to_text(),
+    )
+    .unwrap()
+}
+
+fn recorded_plugin_files(recording: &Value, case: &Value, folder: &str) -> Vec<(String, Vec<u8>)> {
+    let mut manifest = recording["contributions"]["pluginManifest"].clone();
+    manifest["name"] = case["plugin"].clone();
+    vec![
+        (
+            format!("{folder}/.ryuzi-plugin/plugin.json"),
+            manifest.to_string().into_bytes(),
+        ),
+        (
+            format!("{folder}/agents/probe-agent.md"),
+            recording["contributions"]["agents/probe-agent.md"]
+                .as_str()
+                .unwrap()
+                .as_bytes()
+                .to_vec(),
+        ),
+    ]
+}
+
+fn check_plugin_agent_listing(run: &ToolRun, case: &Value) {
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let first = body(run, 0);
+    let environment = environment(&first);
+    let line = case["expect"]["agentLine"].as_str().unwrap();
+    let name = line.split_once(": ").unwrap().0;
+    let types: Vec<_> = environment
+        .lines()
+        .filter(|line| line.starts_with("- general-purpose:") || line.contains(" (Tools: "))
+        .map(|line| line.split_once(": ").unwrap().0)
+        .collect();
+    assert_eq!(
+        types,
+        ["- general-purpose", name, "- probe-agent", "- user-helper"]
+    );
+    assert!(
+        environment.lines().any(|actual| actual == line),
+        "missing {line}"
+    );
+}
+
+#[test]
+fn inline_plugin_agent_is_listed() {
+    let recording = plugin_agent_recording();
+    let case = &recording["cases"][0];
+    let setup = Setup {
+        trusted: true,
+        contents: recorded_plugin_files(&recording, case, "ws/inline-probe"),
+        ..files(&[PROBE, HELPER])
+    };
+    let run = ToolRun::new(
+        &["-p", "hello", "--plugin-dir", "inline-probe"],
+        &setup,
+        |_| vec![text_script("msg_ok", "OK.")],
+    );
+    check_plugin_agent_listing(&run, case);
+}
+
+/// Seed exactly the installed directory marketplace and records the comparator launch uses.
+fn installed_plugin_agent(scope: &'static str, trusted: bool) {
+    let recording = plugin_agent_recording();
+    let case = &recording["cases"][1];
+    let mut contents =
+        recorded_plugin_files(&recording, case, "ws/probe-market/plugins/market-probe");
+    contents.extend(recorded_plugin_files(
+        &recording,
+        case,
+        "root/config/plugins/cache/probe-market/market-probe/0.0.1",
+    ));
+    contents.push((
+        "ws/probe-market/.ryuzi-plugin/marketplace.json".into(),
+        recording["contributions"]["marketplace"]
+            .to_string()
+            .into_bytes(),
+    ));
+    let setup = Setup {
+        trusted,
+        contents,
+        settings: vec![(scope, case["userSettings"].to_string())],
+        ..files(&[PROBE, HELPER])
+    };
+    let run = ToolRun::new_with_argv(
+        |root| {
+            let plugins = root.join("config/plugins");
+            fs::create_dir_all(&plugins).unwrap();
+            let market = root.join("ws/probe-market");
+            fs::write(
+                plugins.join("known_marketplaces.json"),
+                json!({"probe-market": {"source": {"source": "directory", "path": market}, "installLocation": market}}).to_string(),
+            ).unwrap();
+            fs::write(
+                plugins.join("installed_plugins.json"),
+                json!({"version": 2, "plugins": {"market-probe@probe-market": [{
+                    "scope": "user", "installPath": plugins.join("cache/probe-market/market-probe/0.0.1"),
+                    "version": "0.0.1"
+                }]}}).to_string(),
+            ).unwrap();
+            vec!["-p".into(), "hello".into()]
+        },
+        &setup,
+        |_| vec![text_script("msg_ok", "OK.")],
+    );
+    check_plugin_agent_listing(&run, case);
+}
+
+#[test]
+fn enabled_installed_plugin_agent_is_listed() {
+    installed_plugin_agent("user", true);
+}
+
+#[test]
+fn withheld_installed_plugin_agent_is_listed() {
+    // An untrusted Workspace's project-only enablement withholds hooks and servers, not agents.
+    installed_plugin_agent("project", false);
 }

@@ -255,8 +255,6 @@ fn start(turn: Turn<Ran>) -> (Receiver<Event>, Receiver<Result<(), PromptFailure
     thread::spawn(move || {
         // The shell's launch inputs, which these Turns had before the Session's inputs existed.
         let session = SessionState::following(Inputs {
-            count_saved_results: false,
-            record_prompt_mode: true,
             fail_sub_agent_calls: false,
         });
         run(
@@ -1756,32 +1754,20 @@ fn a_blocking_stop_hook_is_told_and_capped() {
     );
 }
 
-/// A Session that counts the tokens of saved tool-server results counts each on the Turn's
-/// responder; one that does not counts none.
+/// The driver counts each saved tool-server result on the Turn's responder.
 #[test]
 fn saved_tool_server_results_are_counted_only_when_the_session_counts_them() {
     let provider = provider(Vec::new());
     let mut chat = signed_in(&provider);
     let outgoing = chat.submit("hello").unwrap();
-    let counting = Inputs {
-        count_saved_results: true,
-        record_prompt_mode: false,
-        fail_sub_agent_calls: false,
-    };
     count_saved(
-        counting,
         &outgoing,
         vec!["a long result".into()],
         &Interrupt::default(),
     );
     assert_eq!(provider.counted(), ["a long result"]);
-    count_saved(
-        Inputs::default(),
-        &outgoing,
-        vec!["another".into()],
-        &Interrupt::default(),
-    );
-    assert_eq!(provider.counted(), ["a long result"]);
+    count_saved(&outgoing, vec!["another".into()], &Interrupt::default());
+    assert_eq!(provider.counted(), ["a long result", "another"]);
 }
 
 /// A stdio tool server whose single text block reaches the persistence threshold.
@@ -1844,8 +1830,6 @@ fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
         }));
         let mut handle = Handle::new(environment());
         handle.follow(Inputs {
-            count_saved_results: !shell,
-            record_prompt_mode: shell,
             fail_sub_agent_calls: !shell,
         });
         let mut turn = recorded_in(&mut chat, "read", &prompts);
@@ -1861,12 +1845,10 @@ fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
                 block, Content::ToolResult(result) if result.content.contains("long.json")
             ))
         )));
-        assert_eq!(*prompts.0.lock().unwrap(), [shell.then_some(Mode::Default)]);
+        assert_eq!(*prompts.0.lock().unwrap(), [Some(Mode::Default)]);
         let counted = provider.counted();
-        assert_eq!(counted.len(), usize::from(!shell));
-        if !shell {
-            assert!(counted[0] == "x".repeat(200_000));
-        }
+        assert_eq!(counted.len(), 1);
+        assert!(counted[0] == "x".repeat(200_000));
     }
 }
 
@@ -1905,37 +1887,37 @@ fn recorded_in(chat: &mut Chat, prompt: &str, prompts: &Prompts) -> Turn<Ran> {
     }
 }
 
-/// The prompt's record carries the Session's mode when the Session records it, and none when it
-/// does not.
+/// The prompt's record carries the Session's mode for both clients.
 #[test]
 fn the_prompt_record_carries_the_mode_only_when_the_session_records_it() {
     let provider = provider(Vec::new());
     let mut chat = signed_in(&provider);
     let prompts = Prompts::default();
     let mut handle = Handle::new(environment());
-    for record_prompt_mode in [true, false] {
+    for (fail_sub_agent_calls, mode) in [(true, Mode::Default), (false, Mode::AcceptEdits)] {
         handle.follow(Inputs {
-            count_saved_results: false,
-            record_prompt_mode,
-            fail_sub_agent_calls: false,
+            fail_sub_agent_calls,
         });
-        let submitted = handle.submit(recorded_in(&mut chat, "hello", &prompts));
+        let mut turn = recorded_in(&mut chat, "hello", &prompts);
+        turn.mode = mode;
+        let submitted = handle.submit(turn);
         until_end(&submitted.events, &mut |_| None).1.unwrap();
         chat.fail();
     }
-    assert_eq!(*prompts.0.lock().unwrap(), [Some(Mode::Default), None]);
+    assert_eq!(
+        *prompts.0.lock().unwrap(),
+        [Some(Mode::Default), Some(Mode::AcceptEdits)]
+    );
 }
 
-/// A shell Session's Turns follow the shell's launch inputs, read from the Session: the prompt's
-/// record carries the mode, and no saved tool-server result is counted.
+/// A Session's Turns record the mode before and after its shell launch inputs are set, and
+/// count saved tool-server results.
 #[test]
 fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
     let provider = provider(Vec::new());
     let mut chat = signed_in(&provider);
     let prompts = Prompts::default();
     let shell = Inputs {
-        count_saved_results: false,
-        record_prompt_mode: true,
         fail_sub_agent_calls: false,
     };
     let mut handle = Handle::new(environment());
@@ -1945,16 +1927,15 @@ fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
     handle.follow(shell);
     let submitted = handle.submit(recorded_in(&mut chat, "after", &prompts));
     until_end(&submitted.events, &mut |_| None).1.unwrap();
-    assert_eq!(*prompts.0.lock().unwrap(), [None, Some(Mode::Default)]);
+    assert_eq!(*prompts.0.lock().unwrap(), [Some(Mode::Default); 2]);
     chat.fail();
     let outgoing = chat.submit("count").unwrap();
     count_saved(
-        shell,
         &outgoing,
         vec!["a long result".into()],
         &Interrupt::default(),
     );
-    assert!(provider.counted().is_empty());
+    assert_eq!(provider.counted(), ["a long result"]);
 }
 
 /// Effects that start every background command as task `b1`, which ends with exit code 0 once
@@ -2714,7 +2695,6 @@ fn a_failed_sub_agent_request_fails_its_call_or_the_turn_as_the_session_says() {
         let mut handle = Handle::new(environment());
         handle.follow(Inputs {
             fail_sub_agent_calls,
-            ..Inputs::default()
         });
         let actions = print_actions(&Ran::default());
         let (seen, result, _, _) =
@@ -2744,7 +2724,6 @@ fn a_failed_sub_agent_request_fails_its_call_or_the_turn_as_the_session_says() {
         let mut handle = Handle::new(environment());
         handle.follow(Inputs {
             fail_sub_agent_calls,
-            ..Inputs::default()
         });
         let actions = Some((print_actions(&Ran::default()), None));
         let submitted = handle.submit(turn(&mut chat, "check", actions, &Kept::default()));

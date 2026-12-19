@@ -592,6 +592,7 @@ Old ids and old paths that no row allows are replaced by the new requirement or 
 | `tests/fixtures/settings/webfetch-read-ask-prompt-120x40.json` | `C09 loopback page` | Fixture values: a page the probe server returned to the reference. |
 | `tests/fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
 | `tests/fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
+| `tests/fixtures/extensions/plugin-dir-mcp-shell.json` | `C10 probe` | Fixture value: the probe plugin description given to the reference. |
 | `tests/fixtures/extensions/plugin-dir-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
 | `tests/fixtures/extensions/plugin-marketplace-install-remove-120x40.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |
 | `tests/fixtures/extensions/session-start-and-prompt-submit-hooks-print.json` | `C10 probe` | Fixture values: probe plugin, marketplace and hook files given to the reference. |

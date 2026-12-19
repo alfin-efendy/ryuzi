@@ -141,8 +141,8 @@ pub struct Called {
 /// The limits a client gives a Turn at submit, all optional: a budget in US dollars, which the
 /// Session's running total counts against, a turn limit, the most requests of the conversation
 /// the Turn sends, and a fallback Model, which the Turn's first request goes to once when the
-/// Model is overloaded before any content (ADR 0034). A Turn without them runs without limits,
-/// as the shell's do. `destination` is what the debug request hook names as each request's
+/// Model is overloaded before any content (ADR 0034). A Turn without them runs without limits.
+/// `destination` is what the debug request hook names as each request's
 /// destination ([`Environment::request`]); without it, the Model the Turn's request names as
 /// the Turn starts.
 #[derive(Clone, Debug, Default)]
@@ -156,16 +156,12 @@ pub struct Options {
     pub defer_background_ends: bool,
 }
 
-/// What the driver follows of the Session's launch inputs: whether the tokens of saved
-/// tool-server results are counted, and whether a prompt's record carries the permission mode
-/// (D9). Print mode counts and records no mode; the shell records the mode and counts nothing.
+/// What the driver follows of the Session's launch inputs (D9).
 /// `fail_sub_agent_calls` says how a failed sub-agent request other than an interrupt ends: as
 /// the failure of the sub-agent's call, and the Turn goes on, as in print mode, or as the
 /// Turn's error, as in the shell (D55).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Inputs {
-    pub count_saved_results: bool,
-    pub record_prompt_mode: bool,
     pub fail_sub_agent_calls: bool,
 }
 
@@ -876,8 +872,8 @@ impl<E: Effects> Turn<E> {
 /// (ADR 0010, part 4). Every priced reply adds to the Session's running total in `session`; with
 /// a budget or a turn limit among the Turn's options, the Turn ends when one is reached, and its
 /// fallback Model takes its first request once, as print mode ends and falls back. The Turn
-/// follows the Session's launch inputs in `session`: whether saved tool-server results are
-/// counted, and whether the prompt's record carries the mode.
+/// records the prompt with the Turn's permission mode, and follows the Session's launch inputs
+/// in `session`: how a failed sub-agent request ends.
 #[allow(clippy::too_many_arguments)]
 fn run<E: Effects>(
     turn: Turn<E>,
@@ -939,9 +935,8 @@ fn run<E: Effects>(
         }
         if let Some(journal) = &journal {
             let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
-            let recorded_mode = inputs.record_prompt_mode.then_some(mode);
             journal
-                .prompt_message(&attached, &recorded, &outgoing.model(), recorded_mode)
+                .prompt_message(&attached, &recorded, &outgoing.model(), Some(mode))
                 .map_err(PromptFailure::Journal)?;
             for note in &notes {
                 journal.message(note).map_err(PromptFailure::Journal)?;
@@ -1177,7 +1172,7 @@ fn run<E: Effects>(
                             added,
                             save_compaction,
                         ) => {
-                            count_saved(inputs, &outgoing, counts, &ended);
+                            count_saved(&outgoing, counts, &ended);
                             if let Some(error) = helper_error.take() {
                                 reached = partial.take().map(|mut reply| {
                                     reply.content.clear();
@@ -1582,13 +1577,10 @@ fn spend(spending: &Mutex<Spending>) -> MutexGuard<'_, Spending> {
     spending.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Counts the tokens of the saved tool-server results `counts` on the Turn's responder, as print
-/// mode counts them, when the Session's `inputs` count them (D9).
-fn count_saved(inputs: Inputs, outgoing: &Outgoing, counts: Vec<String>, interrupt: &Interrupt) {
-    if inputs.count_saved_results {
-        for text in counts {
-            outgoing.count_mcp_result(text, interrupt);
-        }
+/// Counts the tokens of the saved tool-server results `counts` on the Turn's responder.
+fn count_saved(outgoing: &Outgoing, counts: Vec<String>, interrupt: &Interrupt) {
+    for text in counts {
+        outgoing.count_mcp_result(text, interrupt);
     }
 }
 
@@ -1618,7 +1610,7 @@ pub fn dispatch_for_test(
 /// request can change Models, and only before any response content (ADR 0034): with `fallback`, a
 /// request that fails as an overloaded Model fails before any content, and that `interrupt` did
 /// not stop, goes once more, to the same Provider with the same account and the `fallback`
-/// Model, which `fell_back` is told; its parts are not reported.
+/// Model, which `fell_back` is told. Its deltas and parts reach the client as usual.
 fn dispatch(
     outgoing: &mut Outgoing,
     messages: &[Message],
@@ -1655,7 +1647,7 @@ fn dispatch(
     if !started.get() && !interrupt.is_set() && matches!(result, Err(TurnError::Overloaded(_))) {
         fell_back(&model);
         outgoing.request.model = model;
-        return outgoing.continue_with(messages, &mut |_| {}, event, interrupt);
+        return outgoing.continue_with(messages, delta, event, interrupt);
     }
     result
 }

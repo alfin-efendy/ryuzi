@@ -370,7 +370,6 @@ impl<E: Effects> Actions<E> {
                         (monitor::started(&task.id, timeout), None, Some(watch))
                     }
                 };
-                let agent = matches!(self.judged().agents, agent::Scope::Child(_));
                 self.tasks.push(Started {
                     shell: RunningShell {
                         id: task.id.clone(),
@@ -380,7 +379,7 @@ impl<E: Effects> Actions<E> {
                     },
                     task,
                     call: call.id.clone(),
-                    agent,
+                    owner: self.agent_owner.clone(),
                     watch,
                 });
                 (

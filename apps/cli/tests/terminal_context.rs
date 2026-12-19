@@ -9,6 +9,7 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
@@ -74,6 +75,163 @@ fn roles(body: &Json) -> Vec<&str> {
         .iter()
         .map(|message| message["role"].str())
         .collect()
+}
+
+/// Ticket 50 replays the main request of the shell recording. The auxiliary request in the
+/// recording is outside the system prompt options' contract.
+fn system_prompt_case(fixture: &Json, name: &str) -> Vec<Json> {
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap();
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    let prompts = probe.dir("prompts");
+    for (path, content) in [
+        ("sp.txt", &fixture["layout"][r"<run>\prompts\sp.txt"]),
+        ("asp.txt", &fixture["layout"][r"<run>\prompts\asp.txt"]),
+    ] {
+        fs::write(prompts.join(path), content.str()).unwrap();
+    }
+    probe.seed_profile(&[&workspace]);
+    let reply = fixture["expected"]["allSuccessfulCases"]["replyRow"]
+        .str()
+        .strip_prefix("● ")
+        .unwrap();
+    let mock = MockProvider::start(&probe.dir("mock"), reply);
+    let model = fixture["systemField"]["firstMainRequest"]["model"].str();
+    let mut args = vec!["--model", model, "--permission-mode", "default"];
+    args.extend(case["argv"].array().iter().map(Json::str));
+    let starts = case.get("shellStarts").is_none_or(Json::bool);
+    let steps = if starts {
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("prompt", "Reply with one line."),
+            keys("send", &["Enter"]),
+            wait_for("reply", reply),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        steps
+    } else {
+        vec![wait_exit("exit")]
+    };
+    let capture = probe.launch_with(
+        &args,
+        &workspace,
+        SIZE,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(capture.exit_code(), case["exitCode"].integer(), "{name}");
+    let requests = mock.finish();
+    probe.assert_no_provider_request();
+    if !starts {
+        let expected = case["screen"].str().replace(
+            "<run>",
+            &workspace
+                .parent()
+                .unwrap()
+                .display()
+                .to_string()
+                .replace('/', "\\"),
+        );
+        assert_eq!(capture.transcript().concat(), expected, "{name}");
+        assert_eq!(requests.len() as i64, case["providerRequests"].integer());
+        return Vec::new();
+    }
+    let body = Json::parse(requests.first().expect("first request")["bodyUtf8"].str());
+    assert_eq!(body["model"].str(), model);
+    let blocks = body["system"].array();
+    let recorded = fixture["systemField"]["firstMainRequest"]["blocks"].array();
+    assert_eq!(blocks.len(), recorded.len(), "{name}");
+    for (actual, expected) in blocks.iter().zip(recorded) {
+        assert_eq!(&actual["type"], &expected["type"], "{name}");
+        assert_eq!(
+            actual.get("cache_control"),
+            (expected["cache_control"] != Json::Null).then_some(&expected["cache_control"]),
+            "{name}"
+        );
+        assert!(!actual["text"].str().is_empty(), "{name}");
+    }
+    blocks.to_vec()
+}
+
+fn shell_system_baseline(fixture: &Json) -> &'static [Json] {
+    static BASELINE: OnceLock<Vec<Json>> = OnceLock::new();
+    BASELINE.get_or_init(|| system_prompt_case(fixture, "no option (baseline)"))
+}
+
+fn assert_shell_system_option(name: &str) {
+    let fixture = common::fixture("context/system-prompt-options-shell.json");
+    let baseline = shell_system_baseline(&fixture);
+    let actual = system_prompt_case(&fixture, name);
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap();
+    let main = case["system[2]"]["text"]
+        .str()
+        .replace("{bundledPromptShell}", baseline[2]["text"].str());
+    assert_eq!(actual[2]["text"].str(), main, "{name}");
+    assert_eq!(actual[1], baseline[1], "{name}: shell identity");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_system_prompt_identity_is_distinct_from_print_mode() {
+    use ryuzi_engine::domain::context::{system_blocks, SystemOptions};
+
+    let fixture = common::fixture("context/system-prompt-options-shell.json");
+    let baseline = shell_system_baseline(&fixture);
+    let identity = baseline[1]["text"].str();
+    assert_eq!(identity.lines().count(), 1);
+    let default = SystemOptions::default();
+    let appended = SystemOptions {
+        append: Some("User instruction".into()),
+        ..default.clone()
+    };
+    assert_ne!(identity, system_blocks("print", &default)[1].text);
+    assert_ne!(identity, system_blocks("print", &appended)[1].text);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_system_prompt_text_replaces_main_block() {
+    assert_shell_system_option("--system-prompt");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_system_prompt_file_replaces_main_block() {
+    assert_shell_system_option("--system-prompt-file");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_system_prompt_text_appends_to_main_block() {
+    assert_shell_system_option("--append-system-prompt");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_system_prompt_file_appends_to_main_block() {
+    assert_shell_system_option("--append-system-prompt-file");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_system_prompt_missing_replacement_file_refuses_launch() {
+    let fixture = common::fixture("context/system-prompt-options-shell.json");
+    system_prompt_case(&fixture, "missing --system-prompt-file");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_system_prompt_missing_append_file_refuses_launch() {
+    let fixture = common::fixture("context/system-prompt-options-shell.json");
+    system_prompt_case(&fixture, "missing --append-system-prompt-file");
 }
 
 /// The 'claude' layout of the fixture with Ryuzi's names (ADR 0026): the profile's, the parent's

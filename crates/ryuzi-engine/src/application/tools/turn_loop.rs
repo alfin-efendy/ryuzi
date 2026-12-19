@@ -7,10 +7,11 @@ use super::*;
 pub enum Step<'a> {
     /// The call with this ID is about to run.
     Running(&'a str),
-    /// A TaskStop call ended this background command; the call's own Answered follows.
+    /// A TaskStop call or the end of a foreground Agent stopped this command before the
+    /// enclosing call's Answered.
     Stopped(&'a Background),
-    /// A Bash or Monitor call of the main conversation started this background command, or its
-    /// Agent call launched this sub-agent in the background; the call's own Answered follows.
+    /// A Bash or Monitor call started this background command, or an Agent call launched
+    /// this sub-agent in the background; the enclosing call's Answered follows.
     Began(&'a Background),
     /// A background command ended by itself, or a monitor was stopped at its timeout, and that
     /// was taken up: the notification the Turn's next request, or else a Turn of its own,
@@ -767,6 +768,7 @@ pub fn run_with_hooks<E: Effects>(
                         &mut denials,
                         before,
                         ask,
+                        observe,
                     )?
                 } else if call.name.starts_with("mcp__") {
                     actions.run_mcp(

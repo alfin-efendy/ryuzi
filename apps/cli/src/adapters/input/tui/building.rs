@@ -15,7 +15,7 @@ use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched};
 use crate::adapters::input::session::{self as sessions, Opener};
-use crate::adapters::input::{cli, combos, selection};
+use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly::{self as assembly_files, Disk};
 use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
@@ -31,7 +31,6 @@ use crate::application::policy::{self, NotSaved};
 use crate::application::tools::web_search::Service;
 use crate::application::tools::Effects;
 use crate::application::workspace::{Opening, Profile};
-use crate::domain::context::SystemOptions;
 use crate::domain::journal::SavedMode;
 use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Mode, Places, Policy, Rule, Source};
@@ -556,9 +555,8 @@ pub(super) fn session<P: Profile>(
         permissions: permissions.clone(),
         reopen: &launch.reopen,
         saved_mode: opened.reopened.saved_mode,
-        system: SystemOptions::default(),
+        system: launch.system,
         plugins: &loaded,
-        plugin_agents: true,
         agent_turns: None,
         discard_outputs: false,
         skills: skills.as_ref().map(|skills| assembly::Skills {
@@ -569,7 +567,6 @@ pub(super) fn session<P: Profile>(
         environment: &environment,
         tool_servers: assembly::ServerInputs {
             start: assembly::Start::Background,
-            plugins: false,
             strict: launch.strict_mcp_config,
             disabled: Vec::new(),
         },
@@ -581,20 +578,22 @@ pub(super) fn session<P: Profile>(
             public: public(),
         },
         journal: None,
-        count_saved_results: false,
-        record_prompt_mode: true,
         fail_sub_agent_calls: false,
     };
     let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(environment, false));
-    let mut tool_servers = assembly_files::Servers::new(Vec::new(), &loaded);
-    // A trusted Workspace withholds nothing, and no tool server starts here: no notice.
-    let (assembled, _) = assembly::open(
+    let mut server_files = assembly_files::Servers::new(Vec::new(), &loaded);
+    // A trusted Workspace withholds nothing; reading a plugin's servers can give notices.
+    let (assembled, notices) = assembly::open(
         inputs,
         ClientCapabilities::all(),
         effects,
-        &mut Disk.ports(&mut tool_servers),
+        &mut Disk.ports(&mut server_files),
     )
     .map_err(|failure| io::Error::other(failure.message))?;
+    mcp_notices.extend(notices.into_iter().filter_map(|notice| match notice {
+        assembly::Notice::ToolServer(message) => Some(message),
+        _ => None,
+    }));
     let mut chat = assembled.chat;
     // The @ list and the Agent tool use the same files, read once at launch.
     let agents = assembled
@@ -607,15 +606,38 @@ pub(super) fn session<P: Profile>(
     chat.set_session_id(&opened.id);
     chat.set_context(assembled.context);
     let selected = assembled.selection.expect("the shell's access selects");
+    let fallback = if launch.fallback.is_some()
+        && (chat.is_combo()
+            || chat
+                .active()
+                .is_some_and(|model| model.provider == OpenCode::ID))
+    {
+        Err(selection::FALLBACK_ROUTE.to_owned())
+    } else if chat.active().is_none() {
+        // The shell opens without a Model (ADR 0020); each Turn uses the fallback only on its own
+        // Provider, so none needs consent.
+        (launch.fallback.as_deref())
+            .map(|selector| chat.resolve(selector))
+            .transpose()
+            .map_err(|why| selection::unresolved(&why))
+    } else {
+        print::fallback(&chat, launch.fallback.as_deref())
+    };
+    let fallback = match fallback {
+        Ok(fallback) => fallback,
+        Err(message) => {
+            terminal::write(&format!("\x1b[H\x1b[J{message}\r\n"))?;
+            return Ok(quit(1));
+        }
+    };
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let inputs = driver::Inputs {
-        count_saved_results: assembled.count_saved_results,
-        record_prompt_mode: assembled.record_prompt_mode,
         fail_sub_agent_calls: assembled.fail_sub_agent_calls,
     };
     let mut conversation = conversation(chat, selected, pin, save)
         .with_session_inputs(inputs)
+        .with_fallback(fallback)
         .with_effort(launch.models.effort)
         .with_actions(assembled.actions, rule_saver(&workspace))
         .with_attach(Box::new(move |prompt| {
@@ -656,6 +678,7 @@ pub(super) fn session<P: Profile>(
     };
     // They start in the background through the Session, which gives the startup to poll.
     let servers = mcp::Startup::servers(saved.user, project_servers, saved.local, launch.servers);
+    let servers = server_files.background(servers);
     let has_mcp = !servers.is_empty();
     if let Some((startup, shutdown)) = tool_servers.begin(servers) {
         _shutdown = shutdown;

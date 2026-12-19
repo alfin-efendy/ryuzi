@@ -417,6 +417,32 @@ fn print_creates_one_session_named_by_its_id() {
     assert!(profile.dirs.entries("workspace").is_empty());
 }
 
+/// fixtures/sessions/print-torn-record-variants.json (`recordKeys.nextUser`) and
+/// print-prompt-permission-mode.json: the prompt records carry the Session's mode.
+#[test]
+fn print_records_the_permission_mode_with_each_prompt() {
+    let mut modes = Vec::new();
+    for args in [&[][..], &["--permission-mode", "acceptEdits"][..]] {
+        let profile = Profile::new();
+        let mut argv = vec!["-p", "hello", "--output-format", "json"];
+        argv.extend_from_slice(args);
+        let step = profile.answer(profile.ws_a(), &argv, "Hello.");
+        let id = step.result()["session_id"].str().to_owned();
+        step.assert_answered(&id, "Hello.");
+        let kept = records(&profile.journal(profile.ws_a(), &id));
+        let prompt = kept
+            .iter()
+            .find(|record| record_summary(record) == "user: hello")
+            .expect("the prompt record");
+        modes.push(
+            prompt
+                .get("permissionMode")
+                .map(|mode| mode.str().to_owned()),
+        );
+    }
+    assert_eq!(modes, [Some("default".into()), Some("acceptEdits".into())]);
+}
+
 #[test]
 fn environment_recipient_is_scoped_to_one_session_and_rebound_for_its_fork() {
     let profile = Profile::new();

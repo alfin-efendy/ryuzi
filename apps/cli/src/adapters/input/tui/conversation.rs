@@ -185,6 +185,8 @@ pub struct Conversation {
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
+    /// The launch's resolved fallback stays on its original Provider.
+    fallback: Option<ModelRef>,
     pin: Option<Pin>,
     save: Save,
     detailed: bool,
@@ -1640,6 +1642,7 @@ impl Conversation {
             debug_log: None,
             origin: None,
             launch_error: None,
+            fallback: None,
             pin,
             save,
             detailed: false,
@@ -1709,9 +1712,13 @@ impl Conversation {
         self
     }
 
-    /// Follows the launch inputs of the Session the assembly opened: whether the tokens of saved
-    /// tool-server results are counted, whether a prompt's record carries the mode, and how a
-    /// failed sub-agent request ends.
+    pub(super) fn with_fallback(mut self, fallback: Option<ModelRef>) -> Self {
+        self.fallback = fallback;
+        self
+    }
+
+    /// Follows the launch inputs of the Session the assembly opened: how a failed sub-agent
+    /// request ends.
     pub fn with_session_inputs(self, inputs: driver::Inputs) -> Conversation {
         self.turns.follow(inputs);
         self

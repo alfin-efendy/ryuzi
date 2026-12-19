@@ -171,21 +171,17 @@ fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
         saved_mode: None,
         system: SystemOptions::default(),
         plugins,
-        plugin_agents: false,
         agent_turns: None,
         discard_outputs: true,
         skills: None,
         environment: &no_environment,
         tool_servers: ServerInputs {
             start: Start::Blocking,
-            plugins: true,
             strict: false,
             disabled: Vec::new(),
         },
         provider_access: Box::new(|| Ok(access(Vec::new()))),
         journal: None,
-        count_saved_results: true,
-        record_prompt_mode: false,
         fail_sub_agent_calls: true,
     }
 }
@@ -455,6 +451,7 @@ struct Servers {
     project: Option<Result<Vec<String>, String>>,
     plugin_notices: Vec<String>,
     start_notices: Vec<String>,
+    plugins_declared: bool,
     declared: Vec<bool>,
     starts: Vec<Vec<String>>,
 }
@@ -476,12 +473,14 @@ impl Mcp for Started {
 }
 
 impl ToolServers for Servers {
-    fn declare(&mut self, _: &Path, plugins: bool) -> Declared {
-        self.declared.push(plugins);
-        Declared {
-            notices: self.plugin_notices.clone(),
-            project: self.project.clone().unwrap_or(Ok(Vec::new())),
-        }
+    fn declare_plugins(&mut self) -> Vec<String> {
+        self.plugins_declared = true;
+        self.plugin_notices.clone()
+    }
+
+    fn declare(&mut self, _: &Path) -> Result<Vec<String>, String> {
+        self.declared.push(self.plugins_declared);
+        self.project.clone().unwrap_or(Ok(Vec::new()))
     }
 
     fn start(
@@ -595,6 +594,7 @@ fn strict_servers_declare_nothing_and_a_background_start_starts_nothing() {
     )
     .unwrap();
     assert!(servers.declared.is_empty());
+    assert!(!servers.plugins_declared);
     assert_eq!(servers.starts.len(), 1);
 
     let mut servers = Servers::default();
@@ -608,22 +608,8 @@ fn strict_servers_declare_nothing_and_a_background_start_starts_nothing() {
     )
     .unwrap();
     assert!(servers.declared.is_empty() && servers.starts.is_empty());
+    assert!(servers.plugins_declared);
     assert_eq!(notices, []);
-}
-
-#[test]
-fn print_modes_session_counts_saved_results_and_leaves_the_mode_out_of_its_prompts() {
-    let files = Files::default();
-    let plugins = Inventory::default();
-    let (session, _) = open(
-        print_inputs(true, &plugins),
-        ClientCapabilities::none(),
-        Bare,
-        &mut files.ports(&mut Servers::default()),
-    )
-    .unwrap();
-    assert!(session.count_saved_results);
-    assert!(!session.record_prompt_mode);
 }
 
 /// What a journal was given: its records and the recipient it was bound to.
@@ -768,10 +754,9 @@ fn replacing_the_chat_starts_no_tool_server_again() {
     assert_eq!(servers.starts.len(), 1);
 }
 
-/// The shell's launch inputs in `WORKSPACE`, as the shell gives them: a trusted Workspace, the
-/// agents of installed plugins, no saved-output discard, its tool servers started later, a Chat
-/// with no Provider and no Model option, the counting of saved tool-server results off and the
-/// prompt's mode record on.
+/// The shell's launch inputs in `WORKSPACE`, as the shell gives them: a trusted Workspace, no
+/// saved-output discard, its tool servers started later, and a Chat with no Provider and no Model
+/// option.
 fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
     Inputs {
         entrypoint: Entrypoint::Shell,
@@ -787,14 +772,12 @@ fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
         saved_mode: None,
         system: SystemOptions::default(),
         plugins,
-        plugin_agents: true,
         agent_turns: None,
         discard_outputs: false,
         skills: None,
         environment: &no_environment,
         tool_servers: ServerInputs {
             start: Start::Background,
-            plugins: false,
             strict: false,
             disabled: Vec::new(),
         },
@@ -804,15 +787,12 @@ fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
             None,
         ),
         journal: None,
-        count_saved_results: false,
-        record_prompt_mode: true,
         fail_sub_agent_calls: false,
     }
 }
 
 /// The shell's Session offers the question and plan tools, and a Bash call its policy asks about
-/// becomes a permission question. It counts no saved tool-server result and records the mode with
-/// each prompt.
+/// becomes a permission question.
 #[test]
 fn the_shells_session_offers_the_question_tools_and_asks_about_an_asking_bash_call() {
     let files = Files::default();
@@ -825,8 +805,6 @@ fn the_shells_session_offers_the_question_tools_and_asks_about_an_asking_bash_ca
     )
     .unwrap();
     assert_eq!(notices, []);
-    assert!(!session.count_saved_results);
-    assert!(session.record_prompt_mode);
     let mut actions = session.actions.lock().unwrap();
     let listed = names(&actions);
     for name in [question::SPEC.name, "EnterPlanMode", "ExitPlanMode"] {
