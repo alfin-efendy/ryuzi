@@ -314,7 +314,34 @@ impl fmt::Display for UsageError {
 
 /// Classifies the arguments that follow the executable name.
 pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
-    let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
+    // A NUL cannot occur in argv. Mark a non-Unicode operand so we can tell whether it
+    // was the print prompt, even if a file path would have the same lossy spelling.
+    let mut invalid = None;
+    let mut words = Vec::with_capacity(args.len());
+    for arg in args {
+        match arg.to_str() {
+            Some(word) => words.push(word),
+            None if invalid.is_none() && !arg.as_encoded_bytes().starts_with(b"-") => {
+                invalid = Some(arg);
+                words.push("\0");
+            }
+            None => return Ok(Invocation::Unsupported),
+        }
+    }
+    match (invalid, parse_words(&words)) {
+        (None, result) => result,
+        (Some(arg), Ok(Invocation::Print(mut options)))
+            if options.prompt.as_deref() == Some("\0") =>
+        {
+            // Each unpaired surrogate becomes U+FFFD (fixtures/print/non-utf8-input.json).
+            options.prompt = Some(arg.to_string_lossy().into_owned());
+            Ok(Invocation::Print(options))
+        }
+        _ => Ok(Invocation::Unsupported),
+    }
+}
+
+fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     let version = |verbose| Ok(Invocation::Version { verbose });
     let shell = |reopen, model| {
         Ok(Invocation::Interactive {
@@ -329,7 +356,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             strict_mcp_config: false,
         })
     };
-    match args.as_deref() {
+    match Some(args) {
         Some(["mcp", "serve"]) => Ok(Invocation::Mcp(mcp::Command::Serve)),
         Some(["mcp", command @ ("add" | "remove"), rest @ ..]) => mcp::parse(command, rest),
         Some(["--resume" | "-r"]) => shell(Reopen::Pick, None),

@@ -68,6 +68,21 @@ fn print_sends_input_that_is_not_utf8_as_recorded() {
     }
 }
 
+/// Replacing unpaired surrogates in a prompt must not silently rewrite other arguments.
+#[test]
+fn lone_surrogates_outside_the_print_prompt_stay_unsupported() {
+    let invalid = OsString::from_wide(&[0xd800]);
+    for argv in [
+        vec!["--version".into(), invalid.clone()],
+        vec!["-p".into(), "--model".into(), invalid, "Hello".into()],
+    ] {
+        let run = run_bytes(&argv, b"");
+        assert_eq!(run.stderr(), "ryuzi: unsupported invocation\n", "{argv:?}");
+        assert!(!run.output.status.success());
+        run.assert_no_request();
+    }
+}
+
 /// fixtures/print/unreadable-or-terminal-stdin.json, handle cases: a NULL, invalid, stale,
 /// write-only file or directory stdin reads as empty stdin, with no wait and no warning; the
 /// write end of a pipe adds the unreadable-stdin warning with Ryuzi's name (ADR 0001). `-p`

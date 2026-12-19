@@ -37,12 +37,7 @@ use ryuzi_engine::{application, domain, identity};
 
 fn main() -> ExitCode {
     process::enter_cli();
-    // Each unpaired surrogate of the command line becomes U+FFFD, as the reference's runtime
-    // builds its argv (fixtures/print/non-utf8-input.json).
-    let args: Vec<_> = env::args_os()
-        .skip(1)
-        .map(|arg| arg.to_string_lossy().into_owned().into())
-        .collect();
+    let args: Vec<_> = env::args_os().skip(1).collect();
     let invocation = cli::parse(&args);
     match invocation {
         Ok(Invocation::Mcp(command)) => match command.run() {
