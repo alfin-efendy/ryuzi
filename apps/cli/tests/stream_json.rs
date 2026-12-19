@@ -89,9 +89,6 @@ impl Run {
         command.env("ANTHROPIC_BASE_URL", provider.base_url());
         match key {
             Key::Dummy => {}
-            Key::Anthropic(key) => {
-                command.env("ANTHROPIC_API_KEY", key);
-            }
             Key::Missing => {
                 command.env_remove("ANTHROPIC_API_KEY");
             }
@@ -144,12 +141,10 @@ impl Run {
     }
 }
 
-/// The key a run is given: the dummy key, another Anthropic key, none, or an OpenAI key with the
-/// OpenAI Model.
+/// The key a run is given: the dummy key, none, or an OpenAI key with the OpenAI Model.
 #[derive(Clone, Copy)]
 enum Key<'a> {
     Dummy,
-    Anthropic(&'a str),
     Missing,
     OpenAi(&'a str),
 }
