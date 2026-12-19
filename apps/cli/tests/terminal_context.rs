@@ -178,9 +178,11 @@ fn assert_shell_system_option(name: &str) {
     assert_eq!(actual[1], baseline[1], "{name}: shell identity");
 }
 
+/// The shell sends the Provider's identity line, print mode's without an append option, and an
+/// append option does not switch it (ADR 0081; owner, 2026-12-19).
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn shell_system_prompt_identity_is_distinct_from_print_mode() {
+fn shell_system_prompt_identity_is_the_providers_identity() {
     use ryuzi_engine::domain::context::{system_blocks, SystemOptions};
 
     let fixture = common::fixture("context/system-prompt-options-shell.json");
@@ -192,7 +194,7 @@ fn shell_system_prompt_identity_is_distinct_from_print_mode() {
         append: Some("User instruction".into()),
         ..default.clone()
     };
-    assert_ne!(identity, system_blocks("print", &default)[1].text);
+    assert_eq!(identity, system_blocks("print", &default)[1].text);
     assert_ne!(identity, system_blocks("print", &appended)[1].text);
 }
 
