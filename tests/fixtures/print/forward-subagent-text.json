@@ -7,7 +7,7 @@
   "conditions": [
     "Each run has a fresh home, profile, temporary directory and workspace. HOME and USERPROFILE name the run's directory, CLAUDE_CONFIG_DIR names its profile, TEMP and TMP name the run's temp directory, and the working directory is {ws}, which is trusted.",
     "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. No connection other than loopback was seen in any run. CLAUDE_CODE_DISABLE_CLAUDE_MDS=1.",
-    "Dummy API key, no sign-in, and the loopback mock Provider. Its queue answers the requests for claude-opus-5-5 in order: the main Model's Agent call toolu_agent_1 with input {\"description\": \"Say SUB_ALPHA\", \"prompt\": \"Say the word SUB_ALPHA.\", \"run_in_background\": false}; in the -tool runs the sub-agent's Read call toolu_child_read of {ws}\note.txt, which holds NOTE_BODY and LF; the sub-agent's reply msg_child_1, a thinking block 'The parent wants SUB_ALPHA.' with signature c2lnbmF0dXJlLWMwNXcz and a text block CHILD_SAYS; then the main Model's text MAIN_SAYS.",
+    "Dummy API key, no sign-in, and the loopback mock Provider. Its queue answers the requests for claude-opus-5-5 in order: the main Model's Agent call toolu_agent_1 with input {\"description\": \"Say SUB_ALPHA\", \"prompt\": \"Say the word SUB_ALPHA.\", \"run_in_background\": false}; in the -tool runs the sub-agent's Read call toolu_child_read of {ws}\\note.txt, which holds NOTE_BODY and LF; the sub-agent's reply msg_child_1, a thinking block 'The parent wants SUB_ALPHA.' with signature c2lnbmF0dXJlLWMwNXcz and a text block CHILD_SAYS; then the main Model's text MAIN_SAYS.",
     "Stdin is empty. argv is the member argv, followed by the run's argvAdded."
   ],
   "argv": [
