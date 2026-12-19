@@ -17,6 +17,11 @@
 //! and a blank written after either lands on what follows it (on the emo-short header row of
 //! header-emoji-and-combining-paths-120x40.json it erased the flag and the thumb's tone).
 //!
+//! A row of the frame below a row that shows a flag, after it showed cells, is written whole as
+//! well: the capture shows the rows under a flag that ends at the right edge shifted, and the
+//! comparator's draft row there holds none of the draft's earlier cells
+//! (fixtures/terminal/editor-hint-graphemes-120x40.json, eh-flag).
+//!
 //! A row the frame leaves blank, after it showed cells, is written whole as well. The comparator
 //! erases such a row in line, and conhost sends the erased row on as one run of spaces from its
 //! first cell, as it sends a row of blank cells written whole
@@ -25,6 +30,11 @@
 //! cell blank in both frames would otherwise keep what the shift put there, and the fixture's
 //! transcript shows none of the draft's cells after the reply's frame. With nothing left on the
 //! row, no blank can land on what follows a combining mark or a skin tone.
+//!
+//! Where the tail runs past the row's end, the comparator's hint row shows the joiner in the
+//! emoji's cell, blank cells after it and no wrap (fixtures/terminal/editor-hint-graphemes-120x40.json,
+//! eh-zwj): the sequence is sent up to its joiner, when the frame shows nothing in the joiner's
+//! cell.
 //!
 //! A space that U+FE0F joins to the next character is written as the space alone. The
 //! comparator's frame keeps the selector in the space's cell and its writer sends the space
@@ -115,6 +125,18 @@ fn tail(symbol: &str) -> u16 {
         .saturating_sub(cells(symbol))
 }
 
+/// `symbol` up to and including its first joiner, when that joiner falls in the cell `from` with
+/// a cell to spare and the rest of its tail does not fit before the row's end `columns`. The
+/// comparator's hint row shows the joiner in the emoji's cell, blank cells after it and no wrap
+/// (fixtures/terminal/editor-hint-graphemes-120x40.json, eh-zwj); the whole sequence would wrap
+/// its last character onto the next row. A joiner in the last column was not measured.
+fn cut_at_joiner(symbol: &str, from: u16, end: u16, columns: u16) -> Option<String> {
+    let mut chars = symbol.chars();
+    let first = chars.next()?;
+    (chars.next() == Some(JOINER) && end > columns && from.saturating_add(1) < columns)
+        .then(|| format!("{first}{JOINER}"))
+}
+
 /// `cell` as the console is sent it: a space U+FE0F joins without the selector.
 fn sent(mut cell: Cell) -> Cell {
     if cell.symbol().starts_with(' ') && cell.symbol().contains('\u{fe0f}') {
@@ -139,6 +161,9 @@ impl<B: Backend> Backend for Joined<B> {
             pending.insert((y, x), cell.clone());
         }
         whole.extend(self.showing(&rows, false));
+        if let Some(flagged) = self.showing(&rows, false).first() {
+            whole.extend(rows.range(flagged + 1..));
+        }
         let still = self.showing(&rows, true);
         whole.extend(rows.difference(&still));
         whole.retain(|y| drawn.contains(y));
@@ -154,8 +179,16 @@ impl<B: Backend> Backend for Joined<B> {
         }
         let mut written = Vec::with_capacity(pending.len());
         while let Some(((y, x), cell)) = pending.pop_first() {
-            let from = x.saturating_add(cells(cell.symbol()));
-            let to = from.saturating_add(tail(cell.symbol())).min(columns);
+            let mut cell = cell;
+            let mut from = x.saturating_add(cells(cell.symbol()));
+            let end = from.saturating_add(tail(cell.symbol()));
+            let to = end.min(columns);
+            if let Some(cut) = cut_at_joiner(cell.symbol(), from, end, columns)
+                .filter(|_| !self.shown.contains_key(&(y, from)))
+            {
+                cell.set_symbol(&cut);
+                from = to;
+            }
             written.push((x, y, sent(cell)));
             for column in from..to {
                 written.push((column, y, Cell::EMPTY));
@@ -437,5 +470,72 @@ mod tests {
         backend.clear().unwrap();
         let written = draw(&mut backend, &[(7, WOMAN)]);
         assert_eq!(written, cells_of(&[(7, WOMAN), (9, " ")]));
+    }
+
+    #[test]
+    fn a_tail_past_the_right_edge_keeps_the_joiner_beside_the_emoji() {
+        // fixtures/terminal/editor-hint-graphemes-120x40.json, eh-zwj: the hint's woman ends two
+        // cells before the edge, and the screen shows the joiner in her cell, the two cells after
+        // her blank and no wrap; the laptop is not sent, and the blank cells are left alone.
+        let mut backend = joined(120);
+        let written = draw(&mut backend, &[(116, WOMAN)]);
+        assert_eq!(written, cells_of(&[(116, "\u{1f469}\u{200d}")]));
+        // A cell the frame shows there is written again over the joiner.
+        let mut backend = joined(120);
+        draw(&mut backend, &[(118, "z")]);
+        let written = draw(&mut backend, &[(116, WOMAN)]);
+        assert_eq!(
+            written,
+            cells_of(&[(116, WOMAN), (118, " "), (119, " "), (118, "z")])
+        );
+    }
+
+    #[test]
+    fn a_row_below_a_flag_row_of_the_same_frame_is_written_whole() {
+        // fixtures/terminal/editor-hint-graphemes-120x40.json, eh-flag: the hint's flag ends at
+        // the right edge, and the capture shows the rows under it shifted; the comparator's
+        // draft row after Ctrl+J holds none of the draft's cells. Written by its changed cells,
+        // the row kept the draft's last letter.
+        let mut backend = joined(6);
+        let cells = |list: &[(u16, u16, &str)]| -> Vec<(u16, u16, Cell)> {
+            list.iter()
+                .map(|(x, y, symbol)| {
+                    let mut cell = Cell::EMPTY;
+                    cell.set_symbol(symbol);
+                    (*x, *y, cell)
+                })
+                .collect()
+        };
+        let first = cells(&[(0, 2, "a"), (1, 2, "b"), (2, 2, "c")]);
+        backend
+            .draw(first.iter().map(|(x, y, cell)| (*x, *y, cell)))
+            .unwrap();
+        backend.inner.written.clear();
+        let second = cells(&[(4, 1, FLAG), (0, 2, "x"), (1, 2, " "), (2, 2, " ")]);
+        backend
+            .draw(second.iter().map(|(x, y, cell)| (*x, *y, cell)))
+            .unwrap();
+        let row: Vec<(u16, String)> = backend
+            .inner
+            .written
+            .iter()
+            .filter(|(_, y, _)| *y == 2)
+            .map(|(x, _, symbol)| (*x, symbol.clone()))
+            .collect();
+        assert_eq!(
+            row,
+            cells_of(&[(0, "x"), (1, " "), (2, " "), (3, " "), (4, " "), (5, " ")])
+        );
+        // Without a flag above, the row is written by its changes.
+        let mut backend = joined(6);
+        backend
+            .draw(first.iter().map(|(x, y, cell)| (*x, *y, cell)))
+            .unwrap();
+        backend.inner.written.clear();
+        let third = cells(&[(4, 1, "z"), (0, 2, "x"), (1, 2, " "), (2, 2, " ")]);
+        backend
+            .draw(third.iter().map(|(x, y, cell)| (*x, *y, cell)))
+            .unwrap();
+        assert_eq!(backend.inner.written.len(), 4);
     }
 }

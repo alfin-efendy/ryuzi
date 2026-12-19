@@ -4,6 +4,7 @@
 use std::io;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::sync::{Arc, PoisonError};
+use std::time::Instant;
 
 use super::composer::{Composer, Paths};
 use super::conversation::{self, Conversation, Pin, Save, SaveRule};
@@ -589,6 +590,9 @@ pub(super) fn session<P: Profile>(
     }
     composer.set_mcp_configured(has_mcp);
     composer.set_renderer(renderer);
+    if let Some(text) = &launch.prefill {
+        composer.prefill(text, Instant::now());
+    }
     let mut shell = Shell {
         first_composer: true,
         session_data: profile::data_dir(),

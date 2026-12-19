@@ -1535,6 +1535,116 @@ fn editor_names_are_trimmed_and_every_ide_key_is_named() {
     }
 }
 
+/// A fixture row with its '{N × ─}' runs written out.
+fn rule_runs(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('{') {
+        let Some(end) = rest[start..].find(" × ─}") else {
+            break;
+        };
+        let count: usize = rest[start + 1..start + end].parse().unwrap();
+        out.push_str(&rest[..start]);
+        out.push_str(&rule(count));
+        rest = &rest[start + end + " × ─}".len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The wide cells of `screen` on `row`, as [column, text].
+fn wide_cells(screen: &Json, row: usize) -> Vec<(usize, String)> {
+    screen["wideCells"]
+        .array()
+        .iter()
+        .filter(|cell| cell[0].integer() as usize == row)
+        .map(|cell| (cell[1].integer() as usize, cell[2].str().to_owned()))
+        .collect()
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_editor_hint_names_an_editor_of_grapheme_clusters() {
+    // editor-hint-graphemes-120x40.json: VISUAL holding a ZWJ emoji, a skin-tone modifier, a
+    // flag and a Han name. Each case's hint row, the rows under it and the drawn cursor after
+    // Ctrl+J, and the frame after Ctrl+C clears the draft.
+    let fixture = common::fixture("terminal/editor-hint-graphemes-120x40.json");
+    let expected = &fixture["expected"];
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 4, "the fixture");
+    for case in cases {
+        let name = case["name"].str();
+        let visual = case["env"]["VISUAL"].str().to_owned();
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![
+            composer(),
+            sleep("start", 1500),
+            text("draft", "EDITOR_DRAFT"),
+            sleep("typed", 300),
+            keys("ctrl-j", &["Ctrl+J"]),
+            sleep("editor-hint", 400),
+            keys("ctrl-c", &["Ctrl+C"]),
+            sleep("editor-clear", 500),
+        ];
+        steps.extend(exit_steps());
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &[("VISUAL", visual)]);
+        let screen = capture.screen("editor-hint");
+        let first = case["cells"][0].integer() as usize;
+        let mut rows = vec![(34, format!("{}{}", " ".repeat(first), case["hint"].str()))];
+        let Json::Object(below) = case.get("rows").unwrap_or(&expected["rows"]) else {
+            panic!("{name}: rows")
+        };
+        rows.extend(
+            below
+                .iter()
+                .map(|(row, text)| (row.parse().unwrap(), rule_runs(text.str()))),
+        );
+        if case.get("rows").is_none() {
+            rows.push((35, rule(120)));
+        }
+        assert_rows(screen, &rows, name);
+        let wide: Vec<(usize, String)> = case["wideCells"]
+            .array()
+            .iter()
+            .map(|cell| (cell[1].integer() as usize, cell[2].str().to_owned()))
+            .collect();
+        assert_eq!(wide_cells(screen, 34), wide, "{name}: wide cells");
+        let styles = |member: &str| -> Vec<(usize, usize)> {
+            case[member]
+                .array()
+                .iter()
+                .map(|run| (run[0].integer() as usize, run[1].integer() as usize))
+                .collect()
+        };
+        assert_eq!(
+            inverse_cells(screen),
+            styles("styles"),
+            "{name}: drawn cursor"
+        );
+        let clear = capture.screen("editor-clear");
+        let cleared = rule_runs(expected["editorClear"]["rows"]["37"].str());
+        assert_rows(
+            clear,
+            &[
+                (34, String::new()),
+                (36, rule(120)),
+                (37, cleared),
+                (38, rule(120)),
+                (39, DEFAULT_FOOTER.into()),
+            ],
+            &format!("{name}: editor-clear"),
+        );
+        assert_eq!(
+            inverse_cells(clear),
+            styles("clearStyles"),
+            "{name}: editor-clear drawn cursor"
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+}
+
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_ctrl_c_hint_wraps_at_narrow_widths() {

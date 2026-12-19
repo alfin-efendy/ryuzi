@@ -1110,3 +1110,155 @@ fn esc_and_b_are_meta_b_within_the_hold() {
     assert!(seen.0 && seen.1, "both outcomes measured: {seen:?}");
     assert_eq!(capture.exit_code(), 0);
 }
+
+/// The case `name` of fixtures/terminal/prefill-at-launch-120x40.json.
+fn prefill_case<'a>(fixture: &'a Json, name: &str) -> &'a Json {
+    fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"))
+}
+
+/// A launch with `case`'s arguments against the mock Provider, with the Model selected.
+fn prefill_launch(probe: &Probe, case: &Json, mock: &MockProvider, steps: &[Step]) -> Capture {
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let args = case["args"].strings();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    probe.launch_with(
+        &args,
+        &workspace,
+        (120, 40),
+        steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ("ANTHROPIC_SMALL_FAST_MODEL", "claude-haiku-5-5".into()),
+        ],
+    )
+}
+
+/// The request bodies the mock Provider received.
+fn request_bodies(mock: &MockProvider) -> Vec<Json> {
+    mock.log()
+        .iter()
+        .filter(|item| item["type"].str() == "request")
+        .map(|item| Json::parse(item["bodyUtf8"].str()))
+        .collect()
+}
+
+/// Compares the snapshot's rows from row 4 on with the screen: each recorded row, with its
+/// rules written out, and every other row blank. The effort notice is timed and left out where
+/// either side shows it, as is the timed agents suffix of the comparator's footer (ADR 0025).
+fn assert_prefill_snapshot(screen: &Json, snapshot: &Json, context: &str) {
+    let Json::Object(rows) = &snapshot["rows"] else {
+        panic!("{context}: rows")
+    };
+    for index in 4..40 {
+        let want = rows
+            .iter()
+            .find(|(row, _)| row.parse::<usize>().unwrap() == index)
+            .map_or(String::new(), |(_, text)| {
+                text.str()
+                    .replace("{120 × ─}", &rule(120))
+                    .replace(" · ← for agents", "")
+            });
+        let shown = row(screen, index);
+        let effort = |text: &str| text.ends_with("◐ medium · /effort");
+        if effort(&want) || (want.is_empty() && effort(&shown)) {
+            continue;
+        }
+        assert_eq!(shown, want, "{context}: row {index}");
+    }
+    let inverse = snapshot["inverse"].array();
+    assert_eq!(inverse.len(), 1, "{context}: the fixture");
+    assert_drawn_cursor(
+        screen,
+        inverse[0][0].integer() as usize,
+        inverse[0][1].integer() as usize,
+        context,
+    );
+}
+
+/// fixtures/terminal/prefill-at-launch-120x40.json, pf-short, pf-long, pf-two-lines and pf-b64:
+/// the text of --prefill is the draft at launch, the notice under it, and nothing is sent; Ctrl+C
+/// clears both. --prefill-b64 alone leaves the draft empty.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prefill_puts_the_text_in_the_draft_without_sending_it() {
+    let fixture = common::fixture("terminal/prefill-at-launch-120x40.json");
+    for name in ["pf-short", "pf-long", "pf-two-lines", "pf-b64"] {
+        let case = prefill_case(&fixture, name);
+        let probe = Probe::new();
+        let mock = MockProvider::start(&probe.dir("mock"), "ok");
+        let mut steps = vec![
+            composer(),
+            sleep("start", 1500),
+            sleep("later", 4000),
+            keys("ctrl-c", &["Ctrl+C"]),
+            sleep("clear", 1000),
+        ];
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let capture = prefill_launch(&probe, case, &mock, &steps);
+        for (index, label) in ["start", "later", "clear"].into_iter().enumerate() {
+            let snapshot = &case["snapshots"][index];
+            assert_eq!(snapshot["label"].str(), label, "{name}: the fixture");
+            assert_prefill_snapshot(capture.screen(label), snapshot, &format!("{name}: {label}"));
+        }
+        assert!(
+            request_bodies(&mock).is_empty(),
+            "{name}: a request was sent"
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+    }
+}
+
+/// fixtures/terminal/prefill-at-launch-120x40.json, pf-enter: Enter sends the prefilled text as
+/// the prompt, and the notice goes with the draft.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn prefill_is_sent_on_enter() {
+    let fixture = common::fixture("terminal/prefill-at-launch-120x40.json");
+    let case = prefill_case(&fixture, "pf-enter");
+    let probe = Probe::new();
+    let mock = MockProvider::start(&probe.dir("mock"), "ok");
+    let mut steps = vec![
+        composer(),
+        sleep("start", 1500),
+        keys("enter", &["Enter"]),
+        wait_for("reply", "● ok"),
+    ];
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = prefill_launch(&probe, case, &mock, &steps);
+    assert_prefill_snapshot(
+        capture.screen("start"),
+        &case["snapshots"][0],
+        "pf-enter: start",
+    );
+    let recorded = case["providerRequests"].array();
+    assert_eq!(recorded.len(), 1, "the fixture");
+    let bodies = request_bodies(&mock);
+    assert_eq!(bodies.len(), 1);
+    let messages = bodies[0]["messages"].array();
+    let user = messages
+        .iter()
+        .rfind(|m| m["role"].str() == "user")
+        .unwrap();
+    let texts: Vec<&Json> = user["content"]
+        .array()
+        .iter()
+        .filter(|block| block["type"].str() == "text")
+        .collect();
+    assert_eq!(
+        texts.last().unwrap()["text"].str(),
+        recorded[0]["lastUserText"].str()
+    );
+    let reply = capture.screen("reply");
+    assert!(
+        (0..40).all(|index| !row(reply, index).contains("Pre-filled")),
+        "the notice stays after Enter"
+    );
+    assert_eq!(row(reply, 37), case["snapshots"][2]["rows"]["37"].str());
+    assert_eq!(capture.exit_code(), 0);
+}

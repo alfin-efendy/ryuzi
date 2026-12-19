@@ -168,4 +168,6 @@ pub struct Launched {
     pub servers: Vec<(String, mcp::ShellConfig)>,
     pub strict_mcp_config: bool,
     pub resume_flags: String,
+    /// The text of `--prefill`, the draft at launch.
+    pub prefill: Option<String>,
 }
