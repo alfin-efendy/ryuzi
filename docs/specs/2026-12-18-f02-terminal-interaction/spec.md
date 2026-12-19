@@ -58,7 +58,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R16** | The `verbose` setting shows full tool output instead of truncated summaries, and `viewMode` chooses the transcript view a Session starts in. | chunk-w5hzhzjk.js: "describe("Show full tool output instead of truncated summaries")"; chunk-w5hzhzjk.js: "describe("Default transcript view mode on startup")" | in |
 | **R17** | Ctrl+O opens the detailed transcript, which shows everything (Ctrl+E) and closes on Esc, q or Ctrl+C while keeping the draft. | chunk-7efwbsvy.js: "Showing detailed transcript" | in |
 | **R18** | `/focus` toggles the focus view, which shows only the prompt, a summary and the reply. | chunk-apeq4vjx.js: "name:"focus",description:"Toggle focus view: just your prompt, summary, and response"" | in |
-| **R19** | When brief mode is on (the `--brief` root option or its variable), `/brief` and Ctrl+Shift+B toggle the brief-only view. | chunk-q16xncwp.js: "name:"brief",description:"Toggle brief-only mode"" | in |
+| **R19** | F02 parses `--brief` and `RYUZI_BRIEF`. In brief mode Ctrl+Shift+B toggles the view of SendUserMessage deliveries. Ryuzi does not offer `/brief` because it requires a hosted flag. | chunk-q16xncwp.js: "isEnabled:()=>i().enable_slash_command"; chunk-8wnzpmd9.js: "let e=o.brief,g=r.CLAUDE_CODE_BRIEF"; chunk-z0vtgbmd.js: ""ctrl+shift+b":"app:toggleBrief"" | in |
 | **R20** | The fullscreen transcript scrolls by line, half page, page and to either end with the scroll keys and the mouse wheel, follows new output when `autoScrollEnabled` is on, and draws its top row as the reference does when an entry is cut there. | chunk-w5hzhzjk.js: "describe("Auto-scroll the conversation view to bottom (fullscreen mode only)" | in |
 | **R21** | The mouse wheel's speed is set by `/scroll-speed` and the scroll-speed variable, and ramps during fast scrolls when `wheelScrollAccelerationEnabled` is on. | chunk-apeq4vjx.js: "name:"scroll-speed",description:"Adjust mouse wheel scroll speed"" | in |
 | **R22** | In the fullscreen renderer the mouse selects text, the selection extends with Shift and the arrow keys and is copied, and the mouse variables turn mouse reporting or clicks off. | chunk-z0vtgbmd.js: ""ctrl+shift+c":"selection:copy"" | in |
@@ -164,8 +164,8 @@ The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the r
 - A setting key or environment variable belongs to F02 when its effect is the screen's form: layout, colour, animation, keys, notifications or the terminal's state. A key that switches on another family's feature belongs to that family, even when the feature is drawn on the screen (for example `showThinkingSummaries`, F05).
 - The question dialog's screen (R65) is F02's. The AskUserQuestion tool is F08's (product-parity, the tool rule).
 - The composer's shell mode (R67) is F02's. The Bash tool it runs is F08's.
-- `/copy` and the clipboard belong to F13 (local terminal and clipboard integration), and `/btw` to F05. `--brief` is a root option and F01's; `/brief`, Ctrl+Shift+B and the brief-only view (R19) are F02's.
-- Root options and message subtypes are not listed here: F01 owns every root option and every message subtype and stream record (the run's ownership rules; f01 D1). `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief` are F01's items; the screen and draft behaviour they start is owned by R40, R51 and R19.
+- `/copy` and clipboard transport belong to F13. F02 owns selection and `copyOnSelect` (R22). F05 owns `/btw`.
+- Under D13, F02 owns `--ax-screen-reader` (R40), `--prefill` and `--prefill-b64` (R51), and `--brief` with `RYUZI_BRIEF` (R19). F01 owns message subtypes and stream records.
 
 ### Files of the family
 
@@ -211,6 +211,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D12 | The screen diagnostic variables (R66) are `in`, because each has an effect a user can observe (a log file, a recording, an early exit) | in; not-copied under product-parity/D23 | in | agent's call |
 | D13 | The root options `--ax-screen-reader`, `--prefill`, `--prefill-b64` and `--brief` are F02's items under R40, R51 and R19, because product-parity R6 and D47 give a root option to the family of its effect (the final review of the docs-restructure-parity-audit plan); this replaces D11 | F02; F01 | F02 | agent's call |
 | D14 | Omit `$schema` and `$docs` from the keybindings template until Ryuzi has addresses of its own (ADR 0003). Accept and ignore both on read. An empty schema breaks editor lookup and an empty documentation link tells the reader nothing. | omit both or write empty strings | omit both | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
+| D15 | Keep `/brief` out of the command list. In chunk-q16xncwp.js `tengu_kairos_brief_config.enable_slash_command` defaults to false. The same rule excludes the hosted timestamp toggle and extra stamps (R23). | follow the offline gates or force them on | follow the offline gates | the orchestrator's ruling under the owner's delegation, 2026-12-20 |
 
 ## Left to the builder
 
