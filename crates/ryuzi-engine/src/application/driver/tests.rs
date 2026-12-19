@@ -314,6 +314,7 @@ fn name(event: &Event) -> String {
         Event::Fallback(model) => format!("Fallback({model})"),
         Event::StopBlock(text) => format!("StopBlock({text})"),
         Event::StopCapped(text) => format!("StopCapped({text})"),
+        Event::Reminded(text) => format!("Reminded({text})"),
         Event::Hook(hook) => format!("Hook({})", hook.name),
         Event::End { .. } => "End".into(),
     }

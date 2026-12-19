@@ -48,6 +48,7 @@ mod shell_control;
 pub use shell_control::{start_record, Background, Notification, RunningShell, Told};
 use shell_control::{Start, Started};
 mod specs;
+pub mod structured_output;
 pub use specs::{conform, kept, ToolSpec, CANCELLED, MISSING, REJECTED, TOOLS};
 use specs::{DECLINED, DONT_ASK_GUIDANCE};
 mod tasks;

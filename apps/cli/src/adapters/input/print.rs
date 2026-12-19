@@ -37,6 +37,7 @@ use crate::application::hooks::{Blocked, Hook};
 use crate::application::pricing::{self, Usd};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{MessageDetail, Recorder};
+use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
 use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
 use crate::domain::action::ToolUse;
@@ -446,7 +447,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                         ctx.written.write(&progress);
                     }
                 }
-                driver::Event::StopBlock(feedback) => {
+                driver::Event::StopBlock(feedback) | driver::Event::Reminded(feedback) => {
                     if let Some(ctx) = &self.tool_context {
                         ctx.written.synthetic(&feedback);
                     }
@@ -488,6 +489,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                     apart: spent.apart,
                     denials: turn.denials,
                     end: End::from(spent.ending),
+                    structured: spent.structured,
                 })
             }
             Err(error) => {
@@ -507,12 +509,20 @@ struct Printed {
     apart: Usage,
     denials: Vec<ToolUse>,
     end: End,
+    /// How the structured output ended the Turn, when it did.
+    structured: Option<structured_output::Outcome>,
 }
 
 impl Printed {
     /// What the run spent on the Turn: its own usage and its background sub-agents'.
     fn spent(&self) -> Usage {
         self.reply.usage.clone() + self.apart.clone()
+    }
+
+    /// Whether the Turn's end fails the run: a limit, or StructuredOutput's retries running out.
+    fn failed(&self) -> bool {
+        matches!(self.end, End::MaxTurns(_) | End::Budget(_))
+            || matches!(self.structured, Some(Outcome::Exhausted { .. }))
     }
 }
 
@@ -523,6 +533,8 @@ enum End {
     Interrupted,
     MaxTurns(usize),
     Budget(Usd),
+    /// A StructuredOutput call was accepted, or the retries ran out.
+    StructuredOutput,
 }
 
 impl From<Ending> for End {
@@ -532,6 +544,7 @@ impl From<Ending> for End {
             Ending::Interrupted => End::Interrupted,
             Ending::MaxTurns(limit) => End::MaxTurns(limit),
             Ending::Budget(limit) => End::Budget(limit),
+            Ending::StructuredOutput => End::StructuredOutput,
         }
     }
 }
@@ -752,6 +765,9 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         {
             let mut actions = (run.session.actions.lock()).unwrap_or_else(PoisonError::into_inner);
             actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
+            if let Some(schema) = &options.limits.json_schema {
+                actions.set_structured_output(schema.clone());
+            }
             actions.set_plan_profile(profile::data_dir());
             actions.reopen_tools(reopened);
         }
@@ -913,12 +929,18 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                 )),
                 (_, End::Budget(limit)) => format!("Error: Exceeded USD budget ({limit})"),
                 (_, End::MaxTurns(limit)) => format!("Error: Reached max turns ({limit})"),
+                // Text output writes the accepted output's JSON, or the error with no final LF
+                // (fixtures/print/json-schema-structured-output.json, valid-text, exhaust-text).
+                (_, End::StructuredOutput) => match &turn.structured {
+                    Some(Outcome::Exhausted {
+                        attempts, error, ..
+                    }) => format!("Error: {}", exhausted(*attempts, error)),
+                    Some(Outcome::Accepted(output)) => format!("{output}\n"),
+                    None => format!("{}\n", turn.reply.text),
+                },
                 _ => format!("{}\n", turn.reply.text),
             };
-            cli::answer_with(
-                &text,
-                u8::from(matches!(turn.end, End::MaxTurns(_) | End::Budget(_))),
-            )
+            cli::answer_with(&text, u8::from(turn.failed()))
         }
         // As the comparator does, the message is the turn's text result, and the run fails.
         Err(TurnError::Invalid(message)) if options.output == OutputFormat::Text => {
@@ -1776,6 +1798,7 @@ fn result(
         started,
         denials: &turn.denials,
         origin: None,
+        structured: turn.structured.as_ref(),
     };
     object(&result.result(Ok(reply), turn.end))
 }
@@ -1805,6 +1828,7 @@ fn notification_result(
         started,
         denials: &turn.denials,
         origin: Some(notification_origin(told)),
+        structured: turn.structured.as_ref(),
     };
     object(&result.result(Ok(reply), turn.end))
 }
@@ -1853,6 +1877,8 @@ struct Turn<'a> {
     denials: &'a [ToolUse],
     /// What started a Turn other than a prompt: a background command's notification.
     origin: Option<String>,
+    /// How the structured output ended the Turn, when it did.
+    structured: Option<&'a Outcome>,
 }
 
 /// The diagnostic the comparator's result carries after a tool call was interrupted
@@ -1904,6 +1930,24 @@ impl Turn<'_> {
                 Ok(r) => ("completed", r.requests + skill_bodies, None),
                 Err(_) => ("api_error", 1, None),
             },
+            // The structured output counts the round it ended, as a limit does
+            // (fixtures/print/json-schema-structured-output.json, facts).
+            End::StructuredOutput => {
+                let turns = reply.map_or(1, |r| r.requests + 1);
+                match self.structured {
+                    Some(Outcome::Exhausted {
+                        attempts, error, ..
+                    }) => (
+                        "structured_output_retry_exhausted",
+                        turns,
+                        Some((
+                            "error_max_structured_output_retries",
+                            exhausted(*attempts, error),
+                        )),
+                    ),
+                    _ => ("completed", turns, None),
+                }
+            }
         };
         let mut members = vec![
             ("duration_api_ms", api_ms),
@@ -1912,10 +1956,10 @@ impl Turn<'_> {
             ("total_cost_usd", self.total.to_string()),
             (
                 "usage",
-                if matches!(end, End::Budget(_)) {
-                    failure_usage()
-                } else {
-                    usage_object(self.usage)
+                match self.structured {
+                    _ if matches!(end, End::Budget(_)) => failure_usage(),
+                    Some(Outcome::Exhausted { usage, .. }) => usage_object(usage),
+                    _ => usage_object(self.usage),
                 },
             ),
             ("modelUsage", self.model_usage),
@@ -1941,6 +1985,12 @@ impl Turn<'_> {
                 ("queued_turn_count", zero()),
                 ("result_index", self.index.to_string()),
             ]);
+            // Retries that ran out put is_error, num_turns and stop_reason first
+            // (fixtures/print/json-schema-structured-output.json, exhaust-json keysInOrder).
+            if matches!(end, End::StructuredOutput) {
+                let first = ["is_error", "duration_api_ms", "num_turns", "stop_reason"];
+                members.sort_by_key(|(name, _)| first.iter().position(|f| f == name).unwrap_or(4));
+            }
             return members;
         }
         members.extend([("subtype", string("success")), ("api_error_status", null())]);
@@ -1962,8 +2012,20 @@ impl Turn<'_> {
         // A reply without text has no first-content timings
         // (fixtures/print/no-content-block-follow-up.json, repeated-json).
         let timeline = &reply.timeline;
-        let first_text = |name| timeline.first_text.map(|at| (name, ms(self.started, at)));
-        members.push(("result", string(&reply.text)));
+        // An accepted structured output has them from the call (fixtures/print/
+        // json-schema-structured-output.json, valid-json keysInOrder).
+        let accepted = matches!(self.structured, Some(Outcome::Accepted(_)));
+        let first = timeline
+            .first_text
+            .or(accepted.then_some(timeline.first_event));
+        let first_text = |name| first.map(|at| (name, ms(self.started, at)));
+        match self.structured {
+            Some(Outcome::Accepted(output)) => members.extend([
+                ("result", string(&output.to_string())),
+                ("structured_output", output.to_string()),
+            ]),
+            _ => members.push(("result", string(&reply.text))),
+        }
         members.extend(first_text("ttft_ms"));
         members.extend([
             ("type", string("result")),
@@ -1980,6 +2042,14 @@ impl Turn<'_> {
         members
     }
 }
+/// The error of a Turn whose `attempts` StructuredOutput calls all failed, the last with `error`.
+fn exhausted(attempts: usize, error: &str) -> String {
+    format!(
+        "Failed to provide valid structured output after {attempts} attempts \u{2014} last \
+         StructuredOutput error: {error}"
+    )
+}
+
 /// The result's permission denials: each denied call's tool, ID and input as streamed.
 fn denials(calls: &[ToolUse]) -> String {
     let denials: Vec<String> = calls

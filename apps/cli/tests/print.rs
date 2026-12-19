@@ -18,6 +18,8 @@ mod mcp_scopes;
 #[cfg(windows)]
 #[path = "print/monitor.rs"]
 mod monitor;
+#[path = "print/structured_output.rs"]
+mod structured_output;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
