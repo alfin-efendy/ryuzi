@@ -509,8 +509,8 @@ fn the_shell_environment_names_the_settings_and_accepted_add_dir_folders() {
 
 /// Replay the first main request of added-folder-instructions-shell.json after approval of the
 /// added directory. ADR 0026 maps the instruction file and the environment variable to Ryuzi's
-/// names.
-fn added_folder_instruction_case(read: bool) {
+/// names. A folder the user leaves out ('No, start without it') gives no instructions.
+fn added_folder_instruction_case(read: bool, approve: bool) {
     let fixture = common::fixture("context/added-folder-instructions-shell.json");
     let case = &fixture["cases"][0];
     let recorded = &case["firstMainRequest"];
@@ -530,15 +530,20 @@ fn added_folder_instruction_case(read: bool) {
     }
     let args = case["argv"].strings();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let mut steps = vec![
-        wait_for("trust dialog", "Yes, add it"),
-        keys("down", &["Down"]),
-        keys("approve", &["Enter"]),
+    let mut steps = vec![wait_for("trust dialog", "Yes, add it")];
+    if approve {
+        steps.push(keys("down", &["Down"]));
+        steps.push(keys("approve", &["Enter"]));
+    } else {
+        steps.push(keys("decline", &["Enter"]));
+        steps.push(wait_for("notice", "Started without --add-dir"));
+    }
+    steps.extend([
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
         text("prompt", recorded_blocks[2]["text"].str()),
         keys("send", &["Enter"]),
         wait_for("reply", reply),
-    ];
+    ]);
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(&args, &workspace, SIZE, &steps, &env);
     assert_eq!(capture.exit_code(), case["exitCode"].integer());
@@ -549,6 +554,7 @@ fn added_folder_instruction_case(read: bool) {
     assert_eq!(body["model"], recorded["model"]);
     assert_eq!(roles(&body), recorded["messageRoles"].strings());
     let blocks = body["messages"][0]["content"].array();
+    let read = read && approve;
     let expected_sources = if read {
         vec![(
             file.display().to_string(),
@@ -570,6 +576,9 @@ fn added_folder_instruction_case(read: bool) {
     assert_eq!(blocks.len(), 2);
     assert!(blocks[0]["text"].str().starts_with(ATTRIBUTION));
     assert_eq!(blocks[1]["text"], recorded_blocks[2]["text"]);
+    if !approve {
+        return;
+    }
     let environment = body["messages"][1]["content"][0]["text"].str();
     let root = workspace.parent().unwrap().display().to_string();
     let lines: Vec<_> = environment
@@ -587,13 +596,19 @@ fn added_folder_instruction_case(read: bool) {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn shell_added_folder_instructions_read_with_variable() {
-    added_folder_instruction_case(true);
+    added_folder_instruction_case(true, true);
 }
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn shell_added_folder_instructions_omitted_without_variable() {
-    added_folder_instruction_case(false);
+    added_folder_instruction_case(false, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_added_folder_instructions_omitted_when_the_folder_is_left_out() {
+    added_folder_instruction_case(true, false);
 }
 
 /// The title of the external imports dialog, with Ryuzi's file name (ADR 0043).
