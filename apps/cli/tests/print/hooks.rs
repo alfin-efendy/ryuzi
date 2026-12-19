@@ -634,6 +634,139 @@ fn probe_bash_with_missing_temp() {
     assert!(output.stderr.is_empty(), "{output:?}");
 }
 
+fn install(dirs: &FreshDirs, scope: &str) {
+    for args in [
+        &["plugin", "marketplace", "add", "./c10-market"][..],
+        &[
+            "plugin",
+            "install",
+            "c10-plugin@c10-market",
+            "--scope",
+            scope,
+        ],
+    ] {
+        let output = dirs
+            .command(args)
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .envs(dirs.git_guard())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+}
+
+/// The startup probe's exec handler, using the test shell in the scrubbed environment.
+fn plugin_start(scope: &str, trusted: bool, stream: bool) {
+    let dirs = FreshDirs::new();
+    if trusted {
+        fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    }
+    super::common::plugin::write_market(&dirs.workspace);
+    let root = "./c10-market/plugins/c10-plugin";
+    let hooks = dirs.workspace.join(root).join("hooks");
+    let config = json!({"hooks":{"SessionStart":[{"matcher":"startup|clear|compact","hooks":[
+        {"type":"command","command":exec_bash(),"args":["${CLAUDE_PLUGIN_ROOT}/hooks/start.sh"],"timeout":5}
+    ]}]}});
+    fs::write(hooks.join("hooks.json"), config.to_string()).unwrap();
+    let output = r#"{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"MARKET_CONTEXT"}}"#;
+    fs::write(hooks.join("start.sh"), format!("echo '{output}'\n")).unwrap();
+    let mut args = STREAM.to_vec();
+    args.push(INCLUDE);
+    let suffix = if scope == "inline" {
+        args.extend(["--plugin-dir", root]);
+        "inline"
+    } else {
+        install(&dirs, scope);
+        "c10-market"
+    };
+    let input = if stream {
+        args.remove(1);
+        args.extend(["--input-format", "stream-json"]);
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Hello\"}}\n"
+    } else {
+        ""
+    };
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    let records = lines(&print_input(&dirs, &mock, &args, input));
+    let body = requests(mock, 1).remove(0);
+    let init = records.iter().find(|r| r["subtype"] == "init").unwrap();
+    assert_eq!(init["plugins"][0]["source"], format!("c10-plugin@{suffix}"));
+    let context = body["messages"][1]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(
+        (
+            records[0]["subtype"].as_str(),
+            context.starts_with("SessionStart hook additional context: MARKET_CONTEXT\n")
+        ),
+        (Some("hook_started"), true)
+    );
+    pair(
+        &records,
+        "SessionStart",
+        &format!("{output}\n"),
+        "",
+        0,
+        "success",
+    );
+    assert_eq!(records[2]["subtype"], "init");
+    assert!(dirs
+        .dir("config")
+        .join(format!("plugins/data/c10-plugin-{suffix}"))
+        .is_dir());
+}
+
+#[test]
+fn plugin_hook_inline_control() {
+    plugin_start("inline", false, false);
+}
+
+#[test]
+fn plugin_hook_user_before_trust() {
+    plugin_start("user", false, false);
+}
+
+#[test]
+fn plugin_hook_user_with_stream_input() {
+    plugin_start("user", true, true);
+}
+
+#[test]
+fn plugin_hook_trusted_project() {
+    plugin_start("project", true, false);
+}
+
+#[test]
+fn plugin_hook_installed_turn_events() {
+    let dirs = FreshDirs::new();
+    super::common::plugin::write_market(&dirs.workspace);
+    let events = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"];
+    let mut config = json!({"hooks":{}});
+    for event in events {
+        config["hooks"][event] = json!([{"hooks":[{"type":"command","command":"cat >> events"}]}]);
+    }
+    fs::write(
+        dirs.workspace
+            .join("c10-market/plugins/c10-plugin/hooks/hooks.json"),
+        config.to_string(),
+    )
+    .unwrap();
+    install(&dirs, "user");
+    let settings = fs::read_to_string(dirs.dir("config").join("settings.json")).unwrap();
+    let replay = pre_tool::run(
+        &dirs,
+        &serde_json::from_str(&settings).unwrap(),
+        &["--allowedTools", "Bash(mkdir marker)"],
+    );
+    assert_eq!(replay.stderr, "");
+    assert!(dirs.workspace.join("marker").is_dir());
+    let inputs = fs::read_to_string(dirs.workspace.join("events")).unwrap_or_default();
+    let inputs = inputs
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .map(|input| input["hook_event_name"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(inputs, events);
+}
+
 #[test]
 fn exec_plugin_events() {
     let dirs = FreshDirs::new();

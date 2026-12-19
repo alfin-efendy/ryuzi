@@ -265,7 +265,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
             let started = Instant::now();
             let stream = output == OutputFormat::StreamJson;
             if stream {
-                ready(&self.actions());
+                ready(&self.actions(), self.key_source);
                 initialized = true;
                 // The request the compaction goes before is told first
                 // (fixtures/print/stream-json-status-and-notification.json, compaction).
@@ -325,8 +325,10 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                                 MessageDetail::Compaction(metadata),
                             )
                             .map_err(record_failure)?;
+                        let mut boundary = recorder.compaction_boundary(metadata);
+                        boundary.summary = Some(text.clone());
                         self.session.chat.compact(text);
-                        result = Ok(recorder.compaction_boundary(metadata));
+                        result = Ok(boundary);
                     }
                 }
                 Err(error) => result = Err(failure::reason(&error).into_owned()),
@@ -341,17 +343,34 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         for message in &notes {
             self.session.chat.note_prompt_context(message.clone());
         }
-        let outgoing = self
-            .submit(prompt, attached.to_vec())
-            .map_err(|denied| refused(&denied, output))?;
+        let outgoing = match self.submit(prompt, attached.to_vec()) {
+            Ok(outgoing) => outgoing,
+            // Without a credential json and stream-json output answer with records, stream-json's
+            // system/init naming no key source (fixtures/print/no-key-json-and-stream-json.json).
+            Err(Denied::NotLoggedIn(model))
+                if model.providers.len() == 1 && output != OutputFormat::Text =>
+            {
+                if output == OutputFormat::StreamJson && !initialized {
+                    ready(&self.actions(), "none");
+                }
+                let message = selection::denied(&Denied::NotLoggedIn(model));
+                return Err(records::not_logged_in(
+                    output,
+                    &session.id,
+                    started,
+                    &message,
+                ));
+            }
+            Err(denied) => return Err(refused(&denied, output)),
+        };
         self.start_turn(
             session,
             outgoing,
             (prompt, true),
             attached.to_vec(),
-            &mut |actions| {
+            &mut |actions, key_source| {
                 if !initialized {
-                    ready(actions);
+                    ready(actions, key_source);
                 }
             },
         )
@@ -422,7 +441,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         {
             return Err(record_failure(why));
         }
-        ready(&actions);
+        ready(&actions, self.key_source);
         Ok(Pending {
             events: submitted.events,
             log,
@@ -443,10 +462,13 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         let preparation = std::mem::take(&mut self.preparation_usage);
         let mut requested = std::mem::take(&mut self.requested);
         let (result, spent, model) = loop {
-            let next = pending
-                .events
-                .recv()
-                .expect("the Turn ended without its end");
+            let Ok(next) = pending.events.recv() else {
+                self.session.chat.fail();
+                return Err(TurnError::StreamStopped {
+                    idle: None,
+                    partial: None,
+                });
+            };
             match next {
                 driver::Event::End {
                     result,
@@ -606,7 +628,7 @@ pub struct Launch {
     pub options: PrintOptions,
     /// A missing resume ID stops input reading, but is reported after server startup.
     missing_resume: Option<String>,
-    prompts: Option<Result<Vec<Prompt>, Unread>>,
+    prompts: Option<Result<Prompts, Unread>>,
     session: Option<Result<Opened, String>>,
     /// Whether the journal `-c` or `--resume` opened went to the Session's assembly.
     given: bool,
@@ -645,7 +667,7 @@ impl Launch {
         );
         let prompts = reopening.then(|| read_prompts(&options));
         let session = prompts.as_ref().and_then(|input| {
-            let prompts = input.as_ref().ok()?;
+            let (prompts, _) = input.as_ref().ok()?;
             if input_error(&options, prompts).is_some()
                 || is_add_dir(&options, &prompts.first()?.text)
             {
@@ -736,8 +758,8 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         missing_resume: _,
     } = launch;
     let started = Instant::now();
-    let prompts = match prompts.unwrap_or_else(|| read_prompts(&options)) {
-        Ok(prompts) => prompts,
+    let (prompts, input) = match prompts.unwrap_or_else(|| read_prompts(&options)) {
+        Ok(read) => read,
         Err(Unread::Records(records::Unread::Malformed(message))) => {
             temporary::create_directory();
             return cli::refuse(&message, 1);
@@ -828,6 +850,17 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         .session
         .bind_recorder(fresh, options.persist, recipient.as_deref(), &Disk)
         .expect("print mode's Session has a journal");
+    // A worker panic closes the channel. Let print mode report that failure in the
+    // selected format without Rust writing a second diagnostic to stderr; the panic
+    // itself goes to the debug log, so that its cause is not lost.
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if driver::on_turn_worker() {
+            debug::try_log(Level::Error, &format!("Turn worker panicked: {info}"));
+        } else {
+            report(info);
+        }
+    }));
     // The Session's Turns run in the engine's Turn driver, which prices their requests with the user's table.
     let turns = Handle::new(TURNS);
     turns.price_with(prices);
@@ -838,7 +871,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     let context = run.session.context.clone();
     if options.records {
         return answer_records(
-            prompts,
+            (prompts, input),
             &mut session,
             run,
             &context,
@@ -857,11 +890,11 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     // (fixtures/print/stream-json-session-state-records.json, name-emit). Plugin start-up, when
     // asked for, is started before them and completed after them
     // (fixtures/print/stream-json-plugin-install.json, sync-name-emit).
-    let (model, id, key_source) = (run.model.clone(), session.id.clone(), run.key_source);
+    let (model, id) = (run.model.clone(), session.id.clone());
     let states = StateEvents::from(|name| env::var_os(name));
     let installs = records::installs_plugins(|name| env::var(name).ok());
     let mut written = None;
-    let mut init = |actions: &Actions<E>| {
+    let mut init = |actions: &Actions<E>, key_source: &str| {
         if options.output == OutputFormat::StreamJson {
             if installs {
                 records::plugin_install(&id, "started");
@@ -901,9 +934,8 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
             Actions::running,
             &mut stopped,
             &mut |(run, session), outgoing, notification, _| {
-                let key_source = run.key_source;
                 let prompt = (notification.prompt.as_str(), false);
-                let mut init = |actions: &Actions<E>| {
+                let mut init = |actions: &Actions<E>, key_source: &str| {
                     records.ended(notification);
                     records.init(actions, key_source);
                 };
@@ -950,7 +982,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         &mut Vec::new(),
         &mut |(run, session), outgoing, notification, previous| {
             let prompt = (notification.prompt.as_str(), false);
-            let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut |_| {})?;
+            let pending = run.start_turn(session, outgoing, prompt, Vec::new(), &mut |_, _| {})?;
             if let Ok(turn) = &previous {
                 earlier = std::mem::take(&mut earlier) + turn.spent();
             }
@@ -1011,6 +1043,35 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
             let _ = cli::answer(&format!("{}\n", failure::reason(&error)));
             ExitCode::FAILURE
         }
+        // Json output answers with the error result stream-json ends with, counting what the
+        // cut attempt used (fixtures/print/failures-json-and-stream-json.json,
+        // json-every-stream-reset and json-every-stream-dropped).
+        Err(
+            ref error @ (TurnError::Dropped { ref usage, .. }
+            | TurnError::StreamStopped {
+                partial: Some(ref usage),
+                ..
+            }),
+        ) if options.output == OutputFormat::Json => {
+            let (provider, model) = (&run.model.provider, &run.model.id);
+            let cost = (session.turns).cost(provider, model, usage);
+            let result = Turn {
+                stats: run.actions().agents.stats.clone(),
+                session: &session.id,
+                usage,
+                model_usage: model_usage(model, provider, usage, cost),
+                total: cost.unwrap_or_default(),
+                index: 0,
+                started,
+                denials: &[],
+                origin: None,
+                structured: None,
+            };
+            let message = failure::reason(error);
+            let members = result.result(Err(&message), End::Completed(0));
+            let _ = cli::answer(&json_line(&object(&members)));
+            ExitCode::FAILURE
+        }
         // Ctrl+C ends the Turn with the comparator's text, with no line feed, and the run
         // succeeds (fixtures/print/interrupt-text-output.json); json output's is unmeasured and
         // takes the same text.
@@ -1061,8 +1122,8 @@ type NotificationTurn<'a, P, E, T> =
     dyn FnMut(Running<'_, '_, P, E>, Outgoing, &Notification, T) -> Result<T, ExitCode> + 'a;
 
 /// What print mode writes once a Turn's prompt is recorded and before the Turn runs, with the
-/// Actions the Turn takes next.
-type Ready<'a, E> = dyn FnMut(&Actions<E>) + 'a;
+/// Actions the Turn takes next and the source of the key it is sent with.
+type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 
 fn background_ceiling(value: Option<&str>) -> Duration {
     Duration::from_millis(value.and_then(|v| v.trim().parse().ok()).unwrap_or(600_000))
@@ -1246,34 +1307,8 @@ impl<'a> Failure<'a> {
 
     /// The error result's members, in the fixtures' order, for `session`'s result number `index`.
     fn result(&self, session: &str, index: usize) -> Vec<(&'static str, String)> {
-        let zero = || "0".to_owned();
-        let mut members = vec![
-            ("duration_api_ms", zero()),
-            ("stop_reason", string("stop_sequence")),
-            ("session_id", string(session)),
-            ("total_cost_usd", zero()),
-            ("usage", failure_usage()),
-            ("modelUsage", "{}".to_owned()),
-            ("permission_denials", "[]".to_owned()),
-            ("terminal_reason", string("api_error")),
-            ("fast_mode_state", string("off")),
-            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
-            ("subagent_stats", subagent_stats(&agent::Stats::default())),
-            ("safety_stops", zero()),
-            ("is_error", "true".to_owned()),
-            ("num_turns", "1".to_owned()),
-            ("subtype", string("success")),
-        ];
-        members.extend(self.kind());
-        members.extend([
-            ("result", string(&failure::reason(self.error))),
-            ("type", string("result")),
-            ("duration_ms", ms(self.started, Instant::now())),
-            ("uuid", string(&uuid_v4())),
-            ("queued_turn_count", zero()),
-            ("result_index", index.to_string()),
-        ]);
-        members
+        let message = failure::reason(self.error);
+        error_result(session, index, self.started, (self.kind(), &message))
     }
 
     /// What kind of failure it was: an answer's status and error type, or, for a request that got
@@ -1293,6 +1328,46 @@ impl<'a> Failure<'a> {
             ],
         }
     }
+}
+
+/// The members of the error result of a Turn that started at `started` and got no reply, in the
+/// fixtures' order, for `session`'s result number `index`: `kind`, the members that name the
+/// failure, and `message`, its text (fixtures/print/failures-json-and-stream-json.json and
+/// no-key-json-and-stream-json.json).
+fn error_result(
+    session: &str,
+    index: usize,
+    started: Instant,
+    (kind, message): (Vec<(&'static str, String)>, &str),
+) -> Vec<(&'static str, String)> {
+    let zero = || "0".to_owned();
+    let mut members = vec![
+        ("duration_api_ms", zero()),
+        ("stop_reason", string("stop_sequence")),
+        ("session_id", string(session)),
+        ("total_cost_usd", zero()),
+        ("usage", failure_usage()),
+        ("modelUsage", "{}".to_owned()),
+        ("permission_denials", "[]".to_owned()),
+        ("terminal_reason", string("api_error")),
+        ("fast_mode_state", string("off")),
+        ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+        ("subagent_stats", subagent_stats(&agent::Stats::default())),
+        ("safety_stops", zero()),
+        ("is_error", "true".to_owned()),
+        ("num_turns", "1".to_owned()),
+        ("subtype", string("success")),
+    ];
+    members.extend(kind);
+    members.extend([
+        ("result", string(message)),
+        ("type", string("result")),
+        ("duration_ms", ms(started, Instant::now())),
+        ("uuid", string(&uuid_v4())),
+        ("queued_turn_count", zero()),
+        ("result_index", index.to_string()),
+    ]);
+    members
 }
 
 /// The all-zero usage of an error result, in the order the comparator writes it there.
@@ -1327,9 +1402,10 @@ fn failure_usage() -> String {
 }
 
 /// Answers the user records on stdin as stream-json records: the first record in a Turn of its
-/// own, then the records queued behind it in one more Turn, each Turn's request carrying the
-/// Session's exchanges before it. A line that is not JSON ends the run before any Turn; no record
-/// at all ends it without output. The files a record's mentions name are attached before it as
+/// own, then, each time a Turn ends, the records waiting in one more Turn, or the next record to
+/// come alone, until stdin ends ([`records::Input`]); each Turn's request carries the Session's
+/// exchanges before it. A line that is not JSON ends the run before any Turn, or at once once one
+/// ran; no record at all ends it without output. The files a record's mentions name are attached before it as
 /// `attach` reads them, as for a prompt argument (measured 2026-12-14; ticket 30). A sub-agent a
 /// Turn launched in the background has ended when that Turn has: its notification is the prompt
 /// of a Turn of its own right after it, before the next Turn of user records and before the run
@@ -1338,7 +1414,7 @@ fn failure_usage() -> String {
 /// stream-json input not measured). Background commands are not waited for here, as before.
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
-    prompts: Vec<Prompt>,
+    (prompts, mut input): Prompts,
     session: &mut Held<'_, E>,
     mut run: Configured<P, E>,
     context: &Context,
@@ -1352,7 +1428,11 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
         .holding()
         .partial(options.include_partial_messages)
         .forwarding(options.forward_subagent_text);
-    for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
+    let mut prompts = prompts.into_iter();
+    let mut next = prompts.next();
+    input.wait(prompts);
+    let mut index = 0;
+    while let Some(prompt) = next {
         let started = if index == 0 { started } else { Instant::now() };
         let mentioned = attach(&prompt.text);
         if index == 0 {
@@ -1360,9 +1440,8 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
                 .chat
                 .set_context(context.clone().with_notices(&mentioned.notices));
         }
-        let key_source = run.key_source;
         let replay = prompt.content.as_ref().filter(|_| options.replay);
-        let mut init = |actions: &Actions<E>| {
+        let mut init = |actions: &Actions<E>, key_source: &str| {
             records.init(actions, key_source);
             if let Some(content) = replay {
                 records.replay(content);
@@ -1383,9 +1462,8 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
             Actions::awaits_agent_turn,
             &mut stopped,
             &mut |(run, session), outgoing, notification, _| {
-                let key_source = run.key_source;
                 let prompt = (notification.prompt.as_str(), false);
-                let mut init = |actions: &Actions<E>| {
+                let mut init = |actions: &Actions<E>, key_source: &str| {
                     records.ended(notification);
                     records.init(actions, key_source);
                 };
@@ -1401,6 +1479,8 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
         if let Ok(Err(code)) | Err(code) = outcome {
             return code;
         }
+        index += 1;
+        next = input.next();
     }
     ExitCode::SUCCESS
 }
@@ -1682,9 +1762,8 @@ fn remedy(key: &str, state_file: &str) -> String {
     )
 }
 
-/// The lines written before the request about the hooks and MCP servers print mode withholds from
-/// the `plugins` that only an untrusted Workspace's own settings file enables (ADR 0052), one for
-/// each kind a plugin has, in the form of ADR 0005's notices.
+/// Withheld plugin servers keep their own notice. Withheld hooks are counted with the
+/// settings file that enables the plugin (ADR 0052).
 pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) -> Vec<String> {
     let remedy = remedy(key, state_file);
     let mut notices = Vec::new();
@@ -1693,18 +1772,13 @@ pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) 
             Some(Scope::Local) => LOCAL_FILE,
             _ => PROJECT_FILE,
         };
-        let kinds = [
-            (plugin.hooks, "hook", "hooks"),
-            (plugin.servers, "MCP server", "MCP servers"),
-        ];
-        for (count, one, many) in kinds {
-            if count > 0 {
-                let noun = if count == 1 { one } else { many };
-                notices.push(format!(
-                    "Ignoring {count} {noun} from plugin {}, which {file} enables: {remedy}",
-                    plugin.key()
-                ));
-            }
+        let count = plugin.servers;
+        if count > 0 {
+            let noun = if count == 1 { "server" } else { "servers" };
+            notices.push(format!(
+                "Ignoring {count} MCP {noun} from plugin {}, which {file} enables: {remedy}",
+                plugin.key()
+            ));
         }
     }
     notices
@@ -1737,20 +1811,29 @@ enum Unread {
 /// Piped stdin held more than `STDIN_LIMIT` UTF-16 units of text; the rest is left unread.
 pub struct Oversized;
 
-fn read_prompts(options: &PrintOptions) -> Result<Vec<Prompt>, Unread> {
+/// The prompts read before the first Turn, and with stream-json input the user records read
+/// while the run answers them.
+type Prompts = (Vec<Prompt>, records::Input);
+
+fn read_prompts(options: &PrintOptions) -> Result<Prompts, Unread> {
+    let read = |prompts| (prompts, records::Input::default());
     match (options.records, options.verbose) {
         (false, _) => read_input(options.prompt.as_deref())
-            .map(|input| vec![Prompt::of(input)])
+            .map(|input| read(vec![Prompt::of(input)]))
             .map_err(Unread::Oversized),
-        (true, true) if io::stdin().is_terminal() => Ok(options
-            .prompt
-            .iter()
-            .filter(|p| !p.is_empty())
-            .map(|p| Prompt::of(p.clone()))
-            .collect()),
-        (true, true) => records::read_prompts(&read_stdin()).map_err(Unread::Records),
+        (true, true) if io::stdin().is_terminal() => Ok(read(
+            (options.prompt.iter())
+                .filter(|p| !p.is_empty())
+                .map(|p| Prompt::of(p.clone()))
+                .collect(),
+        )),
+        (true, true) => {
+            let mut input = records::Input::stdin();
+            let prompts = input.first().map_err(Unread::Records)?;
+            Ok((prompts, input))
+        }
         // The verbose check precedes consumption of the user-record stream (TNt).
-        (true, false) => Ok(Vec::new()),
+        (true, false) => Ok(read(Vec::new())),
     }
 }
 
@@ -1908,16 +1991,6 @@ fn decode_complete(bytes: &mut Vec<u8>) -> String {
     }
     *bytes = rest.to_vec();
     text
-}
-
-/// All of piped stdin, or nothing when stdin is a terminal or cannot be read.
-fn read_stdin() -> String {
-    let stdin = io::stdin();
-    let mut bytes = Vec::new();
-    if stdin.is_terminal() || stdin.lock().read_to_end(&mut bytes).is_err() {
-        return String::new();
-    }
-    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// The prompt argument and stdin joined by LF, leaving out an empty part.
@@ -2706,7 +2779,7 @@ mod tests {
     }
 
     #[test]
-    fn withheld_plugins_name_their_hooks_servers_and_the_file_that_enables_them() {
+    fn withheld_plugin_notices_only_name_servers_after_hooks_are_counted_by_file() {
         use crate::domain::plugin::{Enabled, Source};
         let remedy = "this workspace has not been trusted. Run Ryuzi interactively here once and \
                       accept the trust dialog, or set projects[\"D:/w\"].hasTrustDialogAccepted: \
@@ -2733,19 +2806,10 @@ mod tests {
         ];
         assert_eq!(
             withheld_plugin_notices(&plugins, "D:/w", "f"),
-            [
-                format!(
-                    "Ignoring 1 hook from plugin a@m, which .ryuzi/settings.json enables: {remedy}"
-                ),
-                format!(
-                    "Ignoring 2 MCP servers from plugin a@m, which .ryuzi/settings.json enables: \
+            [format!(
+                "Ignoring 2 MCP servers from plugin a@m, which .ryuzi/settings.json enables: \
                      {remedy}"
-                ),
-                format!(
-                    "Ignoring 3 hooks from plugin b@m, which .ryuzi/settings.local.json enables: \
-                     {remedy}"
-                ),
-            ]
+            ),]
         );
     }
 

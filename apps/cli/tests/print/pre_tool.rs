@@ -918,6 +918,264 @@ fn no_hooks_no_allow_rule() {
     assert!(!dirs.workspace.join("marker").exists());
 }
 
+const DECISION: &str =
+    include_str!("../../../../tests/fixtures/print/stream-json-permission-decision.json");
+
+fn kind(record: &Value) -> String {
+    match record["subtype"].as_str() {
+        Some(subtype) => format!("{}/{subtype}", record["type"].as_str().unwrap()),
+        None => record["type"].as_str().unwrap().to_owned(),
+    }
+}
+
+/// The recorded template with this run's values: the denial text, the Session id, and the fresh
+/// uuid and time of each record once their form is checked.
+fn filled(template: &Value, actual: &Value, denial: &str, session: &Value) -> Value {
+    match (template, actual) {
+        (Value::String(text), _) if text == "{uuid}" => {
+            let uuid = actual.as_str().unwrap();
+            assert_eq!(uuid.len(), 36, "{uuid}");
+            assert_ne!(actual, session);
+            actual.clone()
+        }
+        (Value::String(text), _) if text == "{isoTime}" => {
+            assert!(actual.as_str().unwrap().ends_with('Z'), "{actual}");
+            actual.clone()
+        }
+        (Value::String(text), _) if text == "{sessionId}" => session.clone(),
+        (Value::String(text), _) => json!(text.replace("{denial}", denial)),
+        (Value::Array(items), _) => Value::Array(
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, item)| filled(item, &actual[i], denial, session))
+                .collect(),
+        ),
+        (Value::Object(members), _) => Value::Object(
+            members
+                .iter()
+                .map(|(name, member)| {
+                    (name.clone(), filled(member, &actual[name], denial, session))
+                })
+                .collect(),
+        ),
+        (other, _) => other.clone(),
+    }
+}
+
+/// R33: a print case of fixtures/print/stream-json-permission-decision.json, replayed in
+/// stream-json: the records in order, the permission records with their keys and values, their
+/// link to the call, stderr and the exit status, and no retry notice on stdout.
+fn decision_case(index: usize) {
+    let fixture: Value = serde_json::from_str(DECISION).unwrap();
+    let case = &fixture["expected"]["cases"][index];
+    let expected = &case["expected"];
+    let argv: Vec<&str> = case["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    let flags = &argv[2..argv.len() - 3];
+    let call = &expected["toolUse"];
+    let id = call["id"].as_str().unwrap();
+    let dirs = FreshDirs::new();
+    // execute asserts the recorded exit status 0.
+    assert_eq!(expected["exitCode"], 0);
+    let replay = execute(
+        &dirs,
+        &json!({}),
+        &[("Bash", id, call["input"].clone())],
+        flags,
+        "stream",
+    );
+    assert_eq!(replay.stderr, expected["stderrUtf8"].as_str().unwrap());
+    let kinds: Vec<String> = replay.records.iter().map(kind).collect();
+    assert_eq!(json!(kinds), expected["stdoutKinds"]);
+    assert!(!replay
+        .records
+        .iter()
+        .any(|record| record["subtype"] == "permission_retry"));
+    let tool_use =
+        &replay.records[call["record"].as_u64().unwrap() as usize]["message"]["content"][0];
+    assert_eq!(tool_use["type"], "tool_use");
+    assert_eq!(tool_use["id"], call["id"]);
+    assert_eq!(tool_use["name"], call["name"]);
+    assert_eq!(tool_use["input"], call["input"]);
+    // ADR 0001: the product name in the denial text is Ryuzi's.
+    let denial = expected["denial"]
+        .as_str()
+        .unwrap_or("")
+        .replace("{ws}", &dirs.workspace.display().to_string())
+        .replace("Claude Code", "Ryuzi");
+    let session = &replay.result()["session_id"];
+    let mut rest = replay.records.iter();
+    for template in expected["records"].as_array().unwrap() {
+        let wanted = kind(template);
+        let actual = rest.find(|record| kind(record) == wanted).expect(&wanted);
+        let want = filled(template, actual, &denial, session);
+        assert_eq!(want.to_string(), actual.to_string());
+    }
+    let result = replay.result();
+    for (name, value) in expected["result"].as_object().unwrap() {
+        assert_eq!(&result[name], value, "{name}");
+    }
+    let entries: Vec<String> = fs::read_dir(&dirs.workspace)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let slash = if entry.file_type().unwrap().is_dir() {
+                "/"
+            } else {
+                ""
+            };
+            format!("{}{slash}", entry.file_name().to_string_lossy())
+        })
+        .collect();
+    assert_eq!(json!(entries), expected["workspaceAfterExit"]);
+}
+
+#[test]
+fn permission_decision_default_refusal() {
+    decision_case(0)
+}
+
+#[test]
+fn permission_decision_allowed_control() {
+    decision_case(1)
+}
+
+fn assert_plain_denial(replay: &Replay) {
+    assert_eq!(replay.tool()["is_error"], true);
+    assert_eq!(replay.result()["permission_denials"][0]["tool_use_id"], ID);
+    assert!(!replay
+        .records
+        .iter()
+        .any(|r| r["subtype"] == "permission_denied"));
+    assert_eq!(
+        replay.record("user")["tool_result_meta"],
+        json!([{"id":ID,"non_execution_kind":"permission-denied"}])
+    );
+}
+
+#[test]
+fn permission_decision_ask_rule_keeps_its_plain_denial() {
+    let dirs = FreshDirs::new();
+    let settings = json!({"permissions":{"ask":["Bash(mkdir marker)"]}});
+    assert_plain_denial(&run(&dirs, &settings, &[]));
+}
+
+#[test]
+fn permission_decision_quiet_hook_keeps_its_plain_denial() {
+    let dirs = FreshDirs::new();
+    assert_plain_denial(&run(&dirs, &config(&dirs, ""), &[]));
+}
+
+#[test]
+fn permission_decision_other_modes_keep_their_plain_denials() {
+    for mode in ["dontAsk", "plan"] {
+        let dirs = FreshDirs::new();
+        assert_plain_denial(&run(&dirs, &json!({}), &["--permission-mode", mode]));
+    }
+}
+
+#[test]
+fn permission_decision_outside_read_keeps_its_plain_denial() {
+    let dirs = FreshDirs::new();
+    let path = dirs.harness().join("note.txt");
+    fs::write(&path, "outside").unwrap();
+    let read = ("Read", ID, json!({"file_path":path}));
+    assert_plain_denial(&execute(&dirs, &json!({}), &[read], &[], "stream"));
+}
+
+#[test]
+fn permission_decision_journal_keeps_the_refusal() {
+    let dirs = FreshDirs::new();
+    let first = execute(&dirs, &json!({}), &[("Bash", ID, mkdir())], &[], "stream");
+    assert_eq!(
+        decision_members(&dirs, &first, ID),
+        (
+            json!("user-rejected"),
+            json!({"decision":"reject","source":"config","reasonCode":"unknown"})
+        )
+    );
+}
+
+#[test]
+fn permission_decision_resume_keeps_the_refusal_in_history() {
+    let dirs = FreshDirs::new();
+    let queue = dirs.harness().join("mkdir.sse");
+    fs::write(
+        &queue,
+        tool_use_script("msg_1", ID, "Bash", &mkdir().to_string()),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--queue-events",
+            queue.to_str().unwrap(),
+            "--reply",
+            "Done.",
+        ],
+    );
+    let run = |args: &[&str]| {
+        let mut argv = vec!["--output-format", "stream-json", "--verbose"];
+        argv.extend_from_slice(args);
+        lines(&print(&dirs, &mock, &argv))
+    };
+    let first = run(&["-p", "Create the marker directory."]);
+    let session = first.last().unwrap()["session_id"].as_str().unwrap();
+    let resumed = run(&["-p", "Next.", "--resume", session]);
+    assert_eq!(resumed.last().unwrap()["session_id"], session);
+    assert_eq!(resumed.last().unwrap()["permission_denials"], json!([]));
+    let bodies = requests(mock, 3);
+    let messages = bodies[2]["messages"].as_array().unwrap();
+    assert_eq!(messages[2]["content"][0]["id"], ID);
+    let result = &messages[3]["content"][0];
+    assert_eq!(result["tool_use_id"], ID);
+    assert_eq!(result["content"], baseline(&dirs));
+    assert_eq!(result["is_error"], true);
+    assert!(!resumed.iter().any(|r| matches!(
+        r["subtype"].as_str(),
+        Some("permission_denied" | "permission_retry")
+    )));
+}
+
+/// authorization/stream-permission-records-print.json, spr-default-none.
+#[test]
+fn permission_decision_default_write() {
+    let dirs = FreshDirs::new();
+    let path = dirs.workspace.join("new.txt");
+    let input = json!({"file_path":path,"content":"CREATE_LINE\n"});
+    let id = "toolu_spr_def_1";
+    let replay = execute_with(
+        &dirs,
+        &json!({}),
+        &[("Write", id, input)],
+        &["--permission-mode", "default"],
+        "stream",
+        Options {
+            prompt: "PROBE_AUTH",
+            model: Some("claude-opus-5-5"),
+            reply: "PROBE_DONE",
+        },
+    );
+    let notice = &replay.records[2];
+    assert_eq!(kind(notice), "system/permission_denied");
+    assert_eq!(notice["tool_use_id"], id);
+    assert_eq!(notice["message"], replay.tool()["content"]);
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/authorization/stream-permission-records-print.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        replay.records[3]["tool_result_meta"],
+        fixture["cases"][0]["expect"]["streamJson"][0]["stdout[3]"]["tool_result_meta"]
+    );
+    assert!(!path.exists());
+}
+
 pub(super) const PROJECT: &str = ".ryuzi/settings.json";
 pub(super) const LOCAL: &str = ".ryuzi/settings.local.json";
 

@@ -2,7 +2,7 @@
 id: f01-cli-and-print/18
 type: story
 title: "Print reports a denial without an interactive retry notice"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R33]
 areas: [stream/permission-records]
