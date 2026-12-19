@@ -2,7 +2,7 @@
 id: engine-session-and-turn/45
 type: story
 title: "The shell counts the tokens of saved tool-server results"
-status: ready-for-agent
+status: done
 blocked_by: [42]
 covers: [R16, SC1, SC2, SC4, R21, R22]
 areas: [engine/turn-driver, shell/turn]
