@@ -13,6 +13,7 @@
 //! Turn finishes on a thread of its own, and the next Turn starts at once (D53).
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -152,14 +153,15 @@ pub struct Inputs {
 /// What a Session's Turns share besides their Actions: the pricing and the running total, and
 /// the launch inputs the driver follows.
 #[derive(Default)]
-pub struct SessionState {
+struct SessionState {
     spending: Mutex<Spending>,
     inputs: Mutex<Inputs>,
 }
 
 impl SessionState {
     /// The state of a Session that follows `inputs`.
-    pub fn following(inputs: Inputs) -> Self {
+    #[cfg(test)]
+    fn following(inputs: Inputs) -> Self {
         Self {
             inputs: Mutex::new(inputs),
             ..Self::default()
@@ -840,7 +842,7 @@ impl<E: Effects> Turn<E> {
 /// follows the Session's launch inputs in `session`: whether saved tool-server results are
 /// counted, and whether the prompt's record carries the mode.
 #[allow(clippy::too_many_arguments)]
-pub fn run<E: Effects>(
+fn run<E: Effects>(
     turn: Turn<E>,
     interrupt: Interrupt,
     cancel: Cancel,
@@ -848,11 +850,11 @@ pub fn run<E: Effects>(
     events: Sender<Event>,
     ready: Sender<Result<(), PromptFailure>>,
     session: &SessionState,
+    finished: &AtomicBool,
 ) {
     let ended = interrupt;
     let stop = cancel;
     let submitted = turn.submitted().map(str::to_owned);
-    let spending = &session.spending;
     let inputs = session.inputs();
     let Turn {
         options,
@@ -866,6 +868,13 @@ pub fn run<E: Effects>(
         log: worker_log,
         ..
     } = turn;
+    // An interrupted Turn may finish while its replacement has a different budget.
+    // Share the total, but apply this Turn's limit on every access.
+    let spending = || {
+        let mut spending = spend(&session.spending);
+        spending.limit = options.budget;
+        spending
+    };
     let send = events;
     // What the debug log names as the destination of each request of the conversation.
     let destination = (options.destination.clone()).unwrap_or_else(|| outgoing.model());
@@ -901,6 +910,7 @@ pub fn run<E: Effects>(
         Err(why) => {
             drop(journal);
             let _ = ready.send(Err(why.clone()));
+            finished.store(true, Ordering::SeqCst);
             let _ = send.send(Event::Unrecorded(why));
             return;
         }
@@ -923,6 +933,7 @@ pub fn run<E: Effects>(
     }
     let _ = ready.send(Ok(()));
     if ended.is_set() {
+        finished.store(true, Ordering::SeqCst);
         return;
     }
     let parts = send.clone();
@@ -972,33 +983,73 @@ pub fn run<E: Effects>(
         request_failed = !matches!(error, TurnError::Invalid(_) | TurnError::Interrupted);
     };
     let mut launch = None;
-    spend(spending).limit = options.budget;
+    let metered = options.budget.is_some()
+        && (outgoing.is_combo() || outgoing.recipient() != "opencode-free");
+    let mut fallback = options.fallback;
+    let mut conversation = |out: &mut Outgoing, wire: &[Message], ends: &mut tools::EndsNow<'_>| {
+        // Adapters announce an empty reply's follow-up before they expose the first
+        // request's usage. A metered Turn stops there, with or without Actions.
+        let mut unmetered = false;
+        (environment.request)(&destination);
+        let reply = dispatch(
+            out,
+            wire,
+            fallback.take(),
+            &mut delta,
+            &mut |part| {
+                // Report background commands that ended during the request before its next part.
+                for ended in ends() {
+                    let _ = send.send(Event::Ended(ended));
+                }
+                if metered && matches!(part, Part::FollowUp(_)) {
+                    unmetered = true;
+                    ended.set();
+                } else {
+                    let _ = send.send(Event::Part(part));
+                }
+            },
+            &mut |model| {
+                let _ = send.send(Event::Fallback(model.to_owned()));
+            },
+            &ended,
+        )
+        .inspect_err(&mut sent_error);
+        if unmetered {
+            return Err(TurnError::Invalid(pricing::UNMETERED_FOLLOW_UP.into()));
+        }
+        reply
+    };
     let mut spent = Spent::default();
     // The Turn's start and end go to the client's debug log.
     let turn = (environment.turn_start)();
     let answered: ModelRef;
     let outcome = match actions {
         None => {
-            (environment.request)(&destination);
-            let outcome = outgoing
-                .run(&mut delta, &ended)
-                .inspect_err(&mut sent_error)
-                .and_then(|reply| {
-                    let _ =
-                        spend(spending).charge(outgoing.answering(), &reply.model, &reply.usage);
-                    if !reply.content.is_empty() {
-                        record(
-                            &Message::AssistantBlocks(reply.content.clone()),
-                            Some(tools::RecordDetail::Message(MessageDetail::Reply(
-                                reply.usage.context(),
-                            ))),
-                        )
-                        .map_err(|why| {
-                            TurnError::Failed(format!("the Session could not be recorded: {why}"))
-                        })?;
-                    }
-                    Ok(None)
-                });
+            if let Some(reminder) = spending().reminder() {
+                Arc::make_mut(&mut outgoing.request.context)
+                    .reminders
+                    .push(reminder);
+            }
+            let wire = outgoing.messages().to_vec();
+            let outcome = conversation(&mut outgoing, &wire, &mut Vec::new).and_then(|reply| {
+                if let Some(limit) =
+                    spending().charge(outgoing.answering(), &reply.model, &reply.usage)?
+                {
+                    spent.ending = Ending::Budget(limit);
+                }
+                if !reply.content.is_empty() {
+                    record(
+                        &Message::AssistantBlocks(reply.content.clone()),
+                        Some(tools::RecordDetail::Message(MessageDetail::Reply(
+                            reply.usage.context(),
+                        ))),
+                    )
+                    .map_err(|why| {
+                        TurnError::Failed(format!("the Session could not be recorded: {why}"))
+                    })?;
+                }
+                Ok(None)
+            });
             answered = outgoing.answered_by();
             outcome
         }
@@ -1024,7 +1075,6 @@ pub fn run<E: Effects>(
             let partial = RefCell::new(None::<Reply>);
             let mut reached: Option<Reached> = None;
             let mut helper_error: Option<String> = None;
-            let mut fallback = options.fallback.clone();
             let reminders = outgoing.request.context.reminders.len();
             let exceeded = |limit: Usd| format!("Error: Exceeded USD budget ({limit})");
             let limits = Limits {
@@ -1037,9 +1087,6 @@ pub fn run<E: Effects>(
                 &mut actions,
                 &mut messages,
                 &mut |request| {
-                    // A Combo is metered always, any other recipient but the free one too.
-                    let metered = options.budget.is_some()
-                        && (outgoing.is_combo() || outgoing.recipient() != "opencode-free");
                     match request {
                         TurnRequest::Conversation(
                             wire,
@@ -1080,7 +1127,7 @@ pub fn run<E: Effects>(
                                     "Error: Reached max turns ({count})"
                                 )));
                             }
-                            if let Some(reminder) = spend(spending).reminder() {
+                            if let Some(reminder) = spending().reminder() {
                                 let context = Arc::make_mut(&mut outgoing.request.context);
                                 context.reminders.truncate(reminders);
                                 context.reminders.push(reminder);
@@ -1099,7 +1146,7 @@ pub fn run<E: Effects>(
                                     summary_path.as_deref(),
                                     &ended,
                                 ) {
-                                    let exhausted = spend(spending).charge(
+                                    let exhausted = spending().charge(
                                         outgoing.recipient(),
                                         &reply.model,
                                         &reply.usage,
@@ -1129,48 +1176,20 @@ pub fn run<E: Effects>(
                                 }
                             }
                             sent_main = true;
-                            // Adapters announce an empty reply's follow-up before they expose
-                            // the first request's usage: a metered Turn stops there.
-                            let mut unmetered = false;
-                            (environment.request)(&destination);
-                            let reply = dispatch(
+                            let reply = conversation(
                                 &mut outgoing,
                                 compacted_wire.as_deref().unwrap_or(wire),
-                                fallback.take(),
-                                &mut delta,
-                                &mut |part| {
-                                    // The ends of background commands that came while the
-                                    // request was out are taken up before what it reports.
-                                    for ended in ends() {
-                                        let _ = send.send(Event::Ended(ended));
-                                    }
-                                    if metered && matches!(part, Part::FollowUp(_)) {
-                                        unmetered = true;
-                                        ended.set();
-                                    } else {
-                                        let _ = send.send(Event::Part(part));
-                                    }
-                                },
-                                &mut |model| {
-                                    let _ = send.send(Event::Fallback(model.to_owned()));
-                                },
-                                &ended,
+                                ends,
                             )
-                            .inspect_err(&mut sent_error)
                             .inspect(|reply| {
                                 let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
                                 if !log.closed && reply.stop_reason.as_deref() == Some("tool_use") {
                                     log.completed.push(ReplyUsage::from(reply));
                                 }
                             });
-                            if unmetered {
-                                return Err(TurnError::Invalid(
-                                    pricing::UNMETERED_FOLLOW_UP.into(),
-                                ));
-                            }
                             let reply = reply?;
                             rounds.set(rounds.get() + 1);
-                            let charged = spend(spending).charge(
+                            let charged = spending().charge(
                                 outgoing.answering(),
                                 &reply.model,
                                 &reply.usage,
@@ -1251,11 +1270,8 @@ pub fn run<E: Effects>(
                                     reply.content.clone(),
                                 ));
                             }
-                            let charged = spend(spending).charge(
-                                outgoing.answering(),
-                                &reply.model,
-                                &reply.usage,
-                            );
+                            let charged =
+                                spending().charge(outgoing.answering(), &reply.model, &reply.usage);
                             let error = match charged {
                                 Ok(None) => return Ok(reply),
                                 Ok(Some(limit)) => exceeded(limit),
@@ -1272,7 +1288,7 @@ pub fn run<E: Effects>(
                                 return Err(TurnError::Invalid(error.to_owned()));
                             }
                             let unpriced = {
-                                let spending = spend(spending);
+                                let spending = spending();
                                 spending.limit.is_some()
                                     && spending
                                         .cost(helper.recipient(), &helper.model, &Usage::default())
@@ -1282,11 +1298,8 @@ pub fn run<E: Effects>(
                                 return Err(TurnError::Invalid(pricing::UNPRICED_HELPER.into()));
                             }
                             let reply = helper.send(&ended)?;
-                            let charged = spend(spending).charge(
-                                helper.recipient(),
-                                &reply.model,
-                                &reply.usage,
-                            );
+                            let charged =
+                                spending().charge(helper.recipient(), &reply.model, &reply.usage);
                             match charged {
                                 Ok(Some(limit)) => helper_error = Some(exceeded(limit)),
                                 Ok(None) => {}
@@ -1308,14 +1321,7 @@ pub fn run<E: Effects>(
                         Ok(()) => {
                             #[cfg(any(test, feature = "testing"))]
                             stop.pause_step(tools::ToolStep::Question);
-                            // An interrupt ends the wait, as no answer.
-                            loop {
-                                match answer.recv_timeout(ANSWER_POLL) {
-                                    Ok(answer) => break answer,
-                                    Err(RecvTimeoutError::Timeout) if !stop.is_cancelled() => {}
-                                    Err(_) => break Answer::No,
-                                }
-                            }
+                            client_reply(answer, &stop).unwrap_or(Answer::No)
                         }
                         Err(_) => Answer::No,
                     }
@@ -1353,9 +1359,8 @@ pub fn run<E: Effects>(
                             if steps.send(Event::TakePrompts(reply)).is_ok() {
                                 #[cfg(any(test, feature = "testing"))]
                                 stop.pause_step(tools::ToolStep::Handoff);
-                                *prompts = waiting
-                                    .recv()
-                                    .unwrap_or_else(|_| Err("Turn replaced".into()));
+                                *prompts = client_reply(waiting, &stop)
+                                    .unwrap_or_else(|| Err("Turn replaced".into()));
                             } else {
                                 *prompts = Err("Turn replaced".into());
                             }
@@ -1445,6 +1450,7 @@ pub fn run<E: Effects>(
     (environment.turn_end)(turn);
     stop.finished();
     drop(journal);
+    finished.store(true, Ordering::SeqCst);
     let _ = send.send(Event::End {
         launch,
         result: outcome,
@@ -1531,6 +1537,17 @@ struct Limits<'a> {
 
 /// How often a Turn waiting for an answer looks whether it was interrupted.
 const ANSWER_POLL: Duration = Duration::from_millis(50);
+
+/// A client may keep the answer channel open after interrupting the Turn.
+fn client_reply<T>(answer: Receiver<T>, stop: &Cancel) -> Option<T> {
+    loop {
+        match answer.recv_timeout(ANSWER_POLL) {
+            Ok(answer) => return Some(answer),
+            Err(RecvTimeoutError::Timeout) if !stop.is_cancelled() => {}
+            Err(_) => return None,
+        }
+    }
+}
 
 /// The Turn's tool rounds and its Stop hooks. Only a user Turn runs Stop. As in print mode, a
 /// block adds the reminder to the journal and continues with the same prompt ID and accumulated
@@ -1698,8 +1715,16 @@ impl<E: Effects> Queued<E> {
             ended,
             ..
         } = self;
-        run(turn, interrupt, cancel, environment, events, ready, session);
-        ended.store(true, Ordering::SeqCst);
+        run(
+            turn,
+            interrupt,
+            cancel,
+            environment,
+            events,
+            ready,
+            session,
+            &ended,
+        );
     }
 }
 
@@ -1744,22 +1769,59 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// What the client's thread, the interrupt tokens and the owner thread share: the Turn the
-/// client submitted last, until it is interrupted, and whether each interrupted Turn has ended.
+/// The client's controls follow the same order as the owner thread's queue.
 #[derive(Default)]
 struct Shared {
-    current: Option<Current>,
+    turns: VecDeque<Current>,
     interrupted: Vec<Arc<AtomicBool>>,
 }
 
-/// The Turn the client submitted last: what stops it, its worker log, the confirmation of its
+impl Shared {
+    /// Keep the final Turn available until the client submits another. A pending interrupt
+    /// still needs its own prompt confirmation even if the Turn has already ended.
+    fn current(&mut self) -> Option<&mut Current> {
+        while self.turns.len() > 1 {
+            let first = &self.turns[0];
+            if first.signalled || !first.ended.load(Ordering::SeqCst) {
+                break;
+            }
+            self.turns.pop_front();
+        }
+        self.turns.front_mut()
+    }
+}
+
+/// Waiting on the client's thread must leave the same answer for an interrupt token.
+enum Confirmation {
+    Waiting(Receiver<Result<(), PromptFailure>>),
+    Received(Result<(), PromptFailure>),
+}
+
+impl Confirmation {
+    fn result(&mut self, wait: bool) -> Option<Result<(), PromptFailure>> {
+        let answer = match self {
+            Self::Received(answer) => return Some(answer.clone()),
+            Self::Waiting(first) if wait => first.recv().ok(),
+            Self::Waiting(first) => match first.try_recv() {
+                Ok(answer) => Some(answer),
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => None,
+            },
+        }
+        .unwrap_or_else(|| Err(PromptFailure::Journal("Turn ended before recording".into())));
+        *self = Self::Received(answer.clone());
+        Some(answer)
+    }
+}
+
+/// A submitted Turn: what stops it, its worker log, the confirmation of its
 /// prompt's record while it is awaited, whether it was signalled, where it is, whether it has
 /// ended, and how a new owner thread takes the Session's next Turns once it is interrupted.
 struct Current {
     interrupt: Interrupt,
     cancel: Cancel,
     log: Arc<Mutex<TurnLog>>,
-    first: Option<Receiver<Result<(), PromptFailure>>>,
+    first: Option<Arc<Mutex<Confirmation>>>,
     signalled: bool,
     phase: Arc<Mutex<Phase>>,
     ended: Arc<AtomicBool>,
@@ -1822,7 +1884,9 @@ impl<E: Effects + Send + 'static> Handle<E> {
             interrupt: interrupt.clone(),
             cancel: cancel.clone(),
             log: turn.log.clone(),
-            first: turn.confirms_record().then_some(first),
+            first: turn
+                .confirms_record()
+                .then(|| Arc::new(Mutex::new(Confirmation::Waiting(first)))),
             signalled: false,
             phase: phase.clone(),
             ended: ended.clone(),
@@ -1831,7 +1895,11 @@ impl<E: Effects + Send + 'static> Handle<E> {
                 std::thread::spawn(move || own(owner));
             }),
         };
-        self.lock().current = Some(current);
+        {
+            let mut shared = self.lock();
+            shared.turns.push_back(current);
+            shared.current();
+        }
         let queued = Queued {
             turn,
             interrupt: interrupt.clone(),
@@ -1851,22 +1919,16 @@ impl<E: Effects + Send + 'static> Handle<E> {
         }
     }
 
-    /// The worker log of the Turn submitted last, while it is not interrupted.
+    /// The worker log of the current Turn, while it is not interrupted.
     pub fn log(&self) -> Option<Arc<Mutex<TurnLog>>> {
-        self.lock().current.as_ref().map(|turn| turn.log.clone())
+        self.lock().current().map(|turn| turn.log.clone())
     }
 
-    /// Waits until the prompt of the Turn submitted last is recorded, or says why it was not.
+    /// Waits until the current prompt is recorded, or says why it was not.
     pub fn recorded(&mut self) -> Result<(), PromptFailure> {
-        let first = self
-            .lock()
-            .current
-            .as_mut()
-            .and_then(|turn| turn.first.take());
+        let first = self.lock().current().and_then(|turn| turn.first.clone());
         match first {
-            Some(first) => first
-                .recv()
-                .map_err(|_| PromptFailure::Journal("Turn ended before recording".into()))?,
+            Some(first) => lock(&first).result(true).expect("waited for the record"),
             None => Ok(()),
         }
     }
@@ -1916,7 +1978,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
             .unwrap_or_else(|p| p.into_inner()) = inputs;
     }
 
-    /// Interrupts the Turn submitted last ([`InterruptToken::interrupt`]).
+    /// Interrupts the current Turn ([`InterruptToken::interrupt`]).
     pub fn interrupt(&self) -> Interrupted {
         interrupt(&self.shared)
     }
@@ -1935,11 +1997,11 @@ impl<E: Effects + Send + 'static> Handle<E> {
         shared.interrupted.is_empty()
     }
 
-    /// Lets the interrupt release the Turn submitted last when a paused result holds its results
+    /// Lets the interrupt release the current Turn when a paused result holds its results
     /// open, as a test's file pause asks.
     #[cfg(any(test, feature = "testing"))]
     pub fn release_on_contention(&self, release: Sender<()>) {
-        if let Some(turn) = self.lock().current.as_mut() {
+        if let Some(turn) = self.lock().current() {
             turn.cancel.release_on_contention = Some(release);
         }
     }
@@ -1964,8 +2026,7 @@ impl InterruptToken {
     /// Closes the Turn's tool results and its worker log, signals its request and cancels its
     /// tool work, once; the Turn then finishes on a thread of its own, and the Session's next
     /// Turn starts at once. While the prompt's record is not confirmed the Turn is still
-    /// stopping; otherwise it gives the recording failure, or the messages the Turn saved, and
-    /// the Turn is no longer the one submitted last.
+    /// stopping. Otherwise it gives the recording failure or the messages the Turn saved.
     pub fn interrupt(&self) -> Interrupted {
         interrupt(&self.0)
     }
@@ -1973,7 +2034,7 @@ impl InterruptToken {
 
 fn interrupt(shared: &Mutex<Shared>) -> Interrupted {
     let mut shared = lock(shared);
-    let Some(turn) = shared.current.as_mut() else {
+    let Some(turn) = shared.current() else {
         return Interrupted::Idle;
     };
     turn.cancel.close_results();
@@ -1997,20 +2058,25 @@ fn interrupt(shared: &Mutex<Shared>) -> Interrupted {
             Phase::Interrupted | Phase::Ended => {}
         }
     }
-    let result = match turn.first.as_ref().map(Receiver::try_recv) {
-        Some(Err(TryRecvError::Empty)) => return Interrupted::Stopping,
-        Some(Err(TryRecvError::Disconnected)) => {
-            Err(PromptFailure::Journal("Turn ended before recording".into()))
+    let result = match &turn.first {
+        Some(first) => {
+            let mut first = match first.try_lock() {
+                Ok(first) => first,
+                Err(std::sync::TryLockError::WouldBlock) => return Interrupted::Stopping,
+                Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+            };
+            let Some(answer) = first.result(false) else {
+                return Interrupted::Stopping;
+            };
+            answer
         }
-        Some(Ok(result)) => result,
         None => Ok(()),
     };
+    let turn = shared.turns.pop_front().expect("the current Turn");
     if let Err(why) = result {
         // The prompt was not recorded: the Turn ended there.
-        shared.current = None;
         return Interrupted::Failed(why);
     }
-    let turn = shared.current.take().expect("the Turn submitted last");
     shared
         .interrupted
         .retain(|ended| !ended.load(Ordering::SeqCst));

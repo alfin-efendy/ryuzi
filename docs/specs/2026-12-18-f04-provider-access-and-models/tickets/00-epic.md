@@ -3,8 +3,8 @@ id: f04-provider-access-and-models/00
 type: epic
 title: "Cut the open work of F04 Provider access and models into tickets"
 status: approved
-approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval under R21)"
-approved_digest: "sha256:5a9abe1bf9107c81286a267abd9252b83fd3aa1707fcc01f3f2a752be2943601"
+approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: path-only change, the pricing reader moved into the engine by engine-session-and-turn/40)"
+approved_digest: "sha256:a20c65b4178d8bee0e37cbe3bcaf3c5678a30a2979cbc699f1561f52f14add2c"
 spec: docs/specs/2026-12-18-f04-provider-access-and-models/spec.md
 spec_digest: "sha256:98c4c834784cfc67e1bb4c41d03e759eaa2ce75647ee1979b7418a2f8ed7b1b3"
 method: flow

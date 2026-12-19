@@ -45,7 +45,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: usage/model-pricing.
-Touches shared: the pricing reader `apps/cli/src/adapters/input/print/pricing.rs`, which the budget and (after 25) the Usage tab read.
+Touches shared: the pricing reader `crates/ryuzi-engine/src/application/pricing.rs` (moved out of print mode by engine-session-and-turn/40), which the budget and (after 25) the Usage tab read.
 Out of scope: the budget itself (F05), and a price list that Ryuzi would carry (ADR 0001, ADR 0020).
 
 ## Hints (may be stale)

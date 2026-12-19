@@ -2,7 +2,7 @@
 id: engine-session-and-turn/41
 type: task
 title: "The Turn driver applies the fallback Model and sends print mode's events"
-status: ready-for-agent
+status: done
 blocked_by: [40]
 covers: [R12, SC1, SC4, R21]
 areas: [engine/turn-driver]

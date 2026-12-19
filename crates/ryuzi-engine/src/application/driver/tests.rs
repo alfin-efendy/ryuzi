@@ -73,6 +73,9 @@ impl Effects for Ran {
     fn agent_output(&mut self, id: &str, _: &Path, _: &str) -> Result<PathBuf, String> {
         Ok(PathBuf::from(r"D:\p\tasks").join(format!("{id}.output")))
     }
+    fn save_mcp_json(&mut self, folder: &Path, id: &str, _: &[u8]) -> io::Result<PathBuf> {
+        Ok(folder.join(format!("{id}.json")))
+    }
     fn fetch(
         &mut self,
         _: &web_fetch::Fetch<'_>,
@@ -263,6 +266,7 @@ fn start(turn: Turn<Ran>) -> (Receiver<Event>, Receiver<Result<(), PromptFailure
             send,
             ready,
             &session,
+            &AtomicBool::new(false),
         )
     });
     (events, recorded)
@@ -696,6 +700,78 @@ fn an_interrupt_before_the_prompt_is_recorded_is_still_stopping_until_it_is() {
     // The Turn was interrupted before it sent anything.
     assert!(submitted.events.recv_timeout(WAIT).is_err());
     assert!(provider.requests().is_empty());
+}
+
+#[test]
+fn waiting_for_the_record_preserves_the_failure_for_an_interrupt() {
+    let provider = provider(Vec::new());
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    let hooks = hooks(&Seen {
+        block: true,
+        ..Seen::default()
+    })
+    .turn(PathBuf::from("t.jsonl"), "prompt".into(), None);
+    let _submitted = handle.submit(turn(
+        &mut chat,
+        "blocked",
+        Some((shell_actions(&Ran::default()), Some(hooks))),
+        &Kept::default(),
+    ));
+    let failure = handle.recorded().unwrap_err();
+    assert!(matches!(failure, PromptFailure::Blocked(_)));
+    assert_eq!(handle.interrupt(), Interrupted::Failed(failure));
+}
+
+#[test]
+fn an_interrupt_stops_the_running_turn_even_with_another_queued() {
+    let mut held = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    );
+    let _first = held.hold_prompt("first");
+    let provider = held.shared();
+    let mut chat = signed_in(&provider);
+    let kept = Kept::default();
+    let mut handle = Handle::new(environment());
+    let running = handle.submit(turn(&mut chat, "first", None, &kept));
+    eventually(|| provider.requests().len() == 1);
+    chat.fail();
+    let queued = handle.submit(turn(&mut chat, "second", None, &kept));
+    assert_eq!(
+        handle.interrupt_token().interrupt(),
+        Interrupted::Saved(vec![])
+    );
+    assert!(running.interrupt.is_set());
+    assert!(!queued.interrupt.is_set());
+    until_end(&queued.events, &mut |_| None).1.unwrap();
+    assert_eq!(provider.requests().len(), 2);
+}
+
+#[test]
+fn an_interrupt_ends_the_wait_for_queued_prompts() {
+    let provider = provider(vec![vec![glob()]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn(
+        &mut chat,
+        "list",
+        Some((shell_actions(&Ran::default()), None)),
+        &Kept::default(),
+    ));
+    let _handoff = loop {
+        match submitted.events.recv_timeout(WAIT).unwrap() {
+            Event::Ask(_, _, reply) => reply.send(Answer::Yes).unwrap(),
+            Event::TakePrompts(reply) => break reply,
+            _ => {}
+        }
+    };
+    assert!(matches!(handle.interrupt(), Interrupted::Saved(_)));
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert!(matches!(result, Err(TurnError::Failed(why)) if why == "Turn replaced"));
+    assert_eq!(provider.requests().len(), 1);
 }
 
 #[test]
@@ -1323,6 +1399,50 @@ fn the_pricing_check_refuses_an_unpriced_model_under_a_budget() {
     );
 }
 
+#[test]
+fn a_turn_without_actions_still_enforces_its_budget() {
+    let provider = priced_provider(vec![vec![text("Hello.")]]);
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let mut turn = turn(&mut chat, "hello", None, &Kept::default());
+    turn.options = budget("0.0001");
+    let submitted = handle.submit(turn);
+    loop {
+        if let Event::End { result, spent, .. } = submitted.events.recv_timeout(WAIT).unwrap() {
+            assert!(result.unwrap().is_none());
+            assert_eq!(spent.ending, Ending::Budget(usd("0.0001")));
+            break;
+        }
+    }
+    assert_eq!(handle.total().to_string(), "0.000148");
+    assert!(provider.requests()[0]
+        .context
+        .reminders
+        .iter()
+        .any(|r| r.contains("USD budget: $0/$0.0001; $0.0001 remaining")));
+}
+
+#[test]
+fn a_turn_without_actions_refuses_an_unmetered_follow_up() {
+    let mut recording = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    )
+    .turns(vec![vec![]]);
+    recording.follow_up = true;
+    let mut chat = signed_in(&recording.shared());
+    let mut handle = Handle::new(environment());
+    handle.price_with(prices(false));
+    let mut turn = turn(&mut chat, "hello", None, &Kept::default());
+    turn.options = budget("0.01");
+    let submitted = handle.submit(turn);
+    let (_, result) = until_end(&submitted.events, &mut |_| None);
+    assert!(matches!(result, Err(TurnError::Invalid(why)) if why == pricing::UNMETERED_FOLLOW_UP));
+}
+
 /// Without a budget the Session's total still adds every priced reply, and the cost of a usage
 /// is what print mode's records report for it.
 #[test]
@@ -1437,6 +1557,26 @@ fn an_overloaded_first_request_goes_once_to_the_fallback_model() {
     let sent = inner.requests();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].model, "backup");
+}
+
+#[test]
+fn a_turn_without_actions_can_fall_back_after_an_overload() {
+    let inner = provider(vec![vec![text("From the backup.")]]);
+    let overloaded = Arc::new(Overloaded {
+        inner: inner.clone(),
+        refused: Mutex::default(),
+    });
+    let mut chat = signed_in_to(overloaded.clone());
+    let mut handle = Handle::new(environment());
+    let mut turn = turn(&mut chat, "hello", None, &Kept::default());
+    turn.options.fallback = Some("backup".into());
+    let submitted = handle.submit(turn);
+    let (seen, result) = until_end(&submitted.events, &mut |_| None);
+    assert!(result.unwrap().is_none());
+    assert!(seen.contains(&"Fallback(backup)".to_owned()), "{seen:?}");
+    assert_eq!(*overloaded.refused.lock().unwrap(), ["main-model"]);
+    assert_eq!(inner.requests().len(), 1);
+    assert_eq!(inner.requests()[0].model, "backup");
 }
 
 /// Without a fallback Model the overloaded request fails the Turn, and nothing goes elsewhere.
@@ -1637,6 +1777,92 @@ fn saved_tool_server_results_are_counted_only_when_the_session_counts_them() {
         &Interrupt::default(),
     );
     assert_eq!(provider.counted(), ["a long result"]);
+}
+
+/// A stdio tool server whose single text block reaches the persistence threshold.
+struct LongResult(tools::mcp::Server);
+
+impl tools::mcp::Mcp for LongResult {
+    fn servers(&self) -> &[tools::mcp::Server] {
+        std::slice::from_ref(&self.0)
+    }
+
+    fn is_stdio(&self, _: &str) -> bool {
+        true
+    }
+
+    fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<tools::mcp::CallResult, String> {
+        Ok(tools::mcp::CallResult {
+            content: vec![serde_json::json!({"type": "text", "text": "x".repeat(200_000)})],
+            is_error: false,
+            plain_error: false,
+            reconnected_server: None,
+        })
+    }
+}
+
+#[test]
+fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
+    use crate::domain::permission::{Rule, Source};
+
+    for shell in [false, true] {
+        let provider = provider(vec![
+            vec![call("long", "mcp__peer__read", serde_json::json!({}))],
+            vec![text("Read.")],
+        ]);
+        let mut chat = signed_in(&provider);
+        let prompts = Prompts::default();
+        let mut policy = Policy::default();
+        policy.allow(Rule::parse("mcp__peer__read").unwrap(), Source::CliArg);
+        let places = Places {
+            working: vec![PathBuf::from("workspace")],
+            home: None,
+        };
+        let mut actions = Actions::new(policy, places, Ran::default());
+        actions = if shell {
+            actions.for_client(ClientCapabilities::all(), Entrypoint::Shell)
+        } else {
+            actions.for_client(ClientCapabilities::none(), Entrypoint::Print)
+        };
+        actions.set_session("one", PathBuf::from("one/tool-results"));
+        actions.set_mcp(LongResult(tools::mcp::Server {
+            name: "peer".into(),
+            source: "dynamic",
+            display_name: Some("Peer".into()),
+            instructions: None,
+            tools: vec![tools::mcp::Tool {
+                name: "read".into(),
+                title: None,
+                description: None,
+                input_schema: serde_json::json!({"type": "object"}),
+            }],
+        }));
+        let mut handle = Handle::new(environment());
+        handle.follow(Inputs {
+            count_saved_results: !shell,
+            record_prompt_mode: shell,
+            fail_sub_agent_calls: !shell,
+        });
+        let mut turn = recorded_in(&mut chat, "read", &prompts);
+        turn.actions = Some((Arc::new(Mutex::new(actions)), None));
+        let submitted = handle.submit(turn);
+        until_end(&submitted.events, &mut |_| Some(Answer::Yes))
+            .1
+            .unwrap();
+        assert_eq!(provider.requests().len(), 2);
+        let requests = provider.requests();
+        assert!(requests[1].messages.iter().any(|message| matches!(
+            message, Message::UserBlocks(blocks) if blocks.iter().any(|block| matches!(
+                block, Content::ToolResult(result) if result.content.contains("long.json")
+            ))
+        )));
+        assert_eq!(*prompts.0.lock().unwrap(), [shell.then_some(Mode::Default)]);
+        let counted = provider.counted();
+        assert_eq!(counted.len(), usize::from(!shell));
+        if !shell {
+            assert!(counted[0] == "x".repeat(200_000));
+        }
+    }
 }
 
 /// A journal that keeps the mode each prompt's record carries.

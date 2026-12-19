@@ -53,7 +53,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 ## Scope
 
 Owns: usage/cost-and-stats.
-Touches shared: `apps/cli/src/adapters/input/tui/tests/status.rs` (new cases), and the pricing reader `apps/cli/src/adapters/input/print/pricing.rs`, which the Usage tab reads in place of the budget alone.
+Touches shared: `apps/cli/src/adapters/input/tui/tests/status.rs` (new cases), and the pricing reader `crates/ryuzi-engine/src/application/pricing.rs` (moved out of print mode by engine-session-and-turn/40), which the Usage tab reads in place of the budget alone.
 Out of scope: the subscription quota (R52, 28), the other tabs of the Settings panel (F09), the forms of the `Prompt cache (main)` row that the fixture does not hold (a reply with cache reads or writes), and any price Ryuzi would carry itself: Ryuzi has no built-in price list and invents no price for a Model it does not know (ADR 0001, ADR 0020), so the reference's own price for a Model is not copied.
 
 ## Hints (may be stale)
