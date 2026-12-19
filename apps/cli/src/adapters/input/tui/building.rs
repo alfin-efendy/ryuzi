@@ -613,6 +613,13 @@ pub(super) fn session<P: Profile>(
                 .is_some_and(|model| model.provider == OpenCode::ID))
     {
         Err(selection::FALLBACK_ROUTE.to_owned())
+    } else if chat.active().is_none() {
+        // The shell opens without a Model (ADR 0020); each Turn uses the fallback only on its own
+        // Provider, so none needs consent.
+        (launch.fallback.as_deref())
+            .map(|selector| chat.resolve(selector))
+            .transpose()
+            .map_err(|why| selection::unresolved(&why))
     } else {
         print::fallback(&chat, launch.fallback.as_deref())
     };

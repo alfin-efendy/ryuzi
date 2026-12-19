@@ -203,6 +203,47 @@ fn shell_fallback_refuses_other_provider_unknown_selector_and_public_routes() {
     probe.assert_no_provider_request();
 }
 
+/// A launch that configures no Model opens as it does without the option (ADR 0020), and the
+/// fallback applies once a Model of its Provider is chosen.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn shell_fallback_without_a_launch_model_applies_after_model() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "status:529",
+            "--respond",
+            "status:529",
+            "--respond",
+            "status:529",
+            "--respond",
+            "reply:ok",
+        ],
+    );
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        raw("switch", "/model anthropic::claude-opus-5-5\r"),
+        wait_for("selected", "Set model to claude-opus-5-5"),
+        raw("prompt", "Reply with one line.\r"),
+        wait_for_within("fallback", "● ok", 30_000),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--fallback-model", BACKUP],
+        &workspace,
+        SIZE,
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(models(&mock.finish()), [MAIN, MAIN, MAIN, BACKUP]);
+    probe.assert_no_provider_request();
+}
+
 /// An OpenAI fallback is resolved at launch; a later Anthropic Model must not use that ID.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
