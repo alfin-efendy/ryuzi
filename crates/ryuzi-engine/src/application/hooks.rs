@@ -323,6 +323,11 @@ pub type AfterTool =
     Box<dyn FnOnce(&ToolUse, Completion<'_>, Duration, PostProgress) -> Vec<Message> + Send>;
 
 pub trait PromptHooks {
+    /// Whether the settings turned every hook off for the Session (`disableAllHooks`).
+    fn all_off(&self) -> bool {
+        false
+    }
+
     fn run(
         &mut self,
         input: &Input<'_>,
@@ -333,6 +338,10 @@ pub trait PromptHooks {
 
 /// The hooks a Session assembly read, behind the box it hands them over in.
 impl<H: PromptHooks + ?Sized> PromptHooks for Box<H> {
+    fn all_off(&self) -> bool {
+        (**self).all_off()
+    }
+
     fn run(
         &mut self,
         input: &Input<'_>,
