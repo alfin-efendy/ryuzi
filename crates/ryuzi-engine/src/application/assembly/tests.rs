@@ -771,10 +771,9 @@ fn replacing_the_chat_starts_no_tool_server_again() {
     assert_eq!(servers.starts.len(), 1);
 }
 
-/// The shell's launch inputs in `WORKSPACE`, as the shell gives them: a trusted Workspace, the
-/// agents of installed plugins, no saved-output discard, its tool servers started later, a Chat
-/// with no Provider and no Model option, the counting of saved tool-server results off and the
-/// prompt's mode record on.
+/// The shell's launch inputs in `WORKSPACE`, as the shell gives them: a trusted Workspace, no
+/// saved-output discard, its tool servers started later, a Chat with no Provider and no Model
+/// option, the counting of saved tool-server results off and the prompt's mode record on.
 fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
     Inputs {
         entrypoint: Entrypoint::Shell,
