@@ -2,7 +2,7 @@
 id: f01-cli-and-print/09
 type: story
 title: "Print validates the final reply against --json-schema"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R22]
 areas: [print/structured-output]

@@ -1,0 +1,274 @@
+//! The StructuredOutput tool a print run's `--json-schema` adds: its input schema is the schema
+//! given, and the Turn ends as soon as a call's input satisfies it, or once five calls in a row
+//! failed it (tests/fixtures/print/json-schema-structured-output.json, facts). The tool name, the
+//! short results and the words of a failed check are the comparator's; the description and the
+//! reminder are Ryuzi's own (ADR 0025).
+use std::sync::{Arc, Mutex, PoisonError};
+
+use serde_json::{Map, Number, Value};
+
+use super::specs::ToolSpec;
+use crate::domain::action::{ToolResult, ToolUse};
+use crate::domain::json_schema;
+use crate::domain::turn::Usage;
+
+pub const NAME: &str = "StructuredOutput";
+
+const DESCRIPTION: &str = "Gives your final answer in the structured format the user asked for. \
+                           Call it once, at the end, with the whole answer as its input.";
+
+/// The result of a call whose input satisfies the schema.
+pub const ACCEPTED: &str = "Structured output provided successfully";
+
+/// How many calls may fail the schema before the Turn ends (facts.retryLimit).
+pub const ATTEMPTS: usize = 5;
+
+/// What the Turn tells the Model, once, when it ends with text before an accepted call.
+pub const REMINDER: &str = "Your answer is not complete until it comes through the \
+                            StructuredOutput tool. Call StructuredOutput now with your final \
+                            answer.";
+
+/// The tool of a Session whose client gave a schema, and the attempts of its running Turn.
+#[derive(Clone, Debug)]
+pub struct Structured {
+    pub(super) spec: ToolSpec,
+    schema: Arc<Value>,
+    attempts: Arc<Mutex<Attempts>>,
+}
+
+/// Two Sessions' tools are the same tool when they offer the same schema.
+impl PartialEq for Structured {
+    fn eq(&self, other: &Self) -> bool {
+        self.spec == other.spec && self.schema == other.schema
+    }
+}
+
+impl Eq for Structured {}
+
+/// What the calls of the running Turn did.
+#[derive(Debug, Default)]
+struct Attempts {
+    failed: usize,
+    last_error: String,
+    accepted: Option<Value>,
+    reminded: bool,
+}
+
+/// How the structured output ended a Turn.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    /// A call's input satisfied the schema: that input, as it was checked.
+    Accepted(Value),
+    /// `attempts` calls failed it; the last one's result was `error`. The result reports `usage`,
+    /// that of the Turn's requests before the last.
+    Exhausted {
+        attempts: usize,
+        error: String,
+        usage: Usage,
+    },
+}
+
+impl Outcome {
+    /// This outcome, reporting `usage` when the retries ran out.
+    pub(in crate::application) fn reporting(self, usage: Usage) -> Outcome {
+        match self {
+            Outcome::Exhausted {
+                attempts, error, ..
+            } => Outcome::Exhausted {
+                attempts,
+                error,
+                usage,
+            },
+            accepted => accepted,
+        }
+    }
+}
+
+/// The attempts of one Turn, as its driver reads them.
+#[derive(Clone, Debug)]
+pub struct Turn(Arc<Mutex<Attempts>>);
+
+impl Structured {
+    /// The tool for `schema`. The definition is interned once per Session for the life of the
+    /// process, as ToolSpec borrows static strings.
+    pub fn new(schema: Value) -> Structured {
+        Structured {
+            spec: ToolSpec {
+                name: NAME,
+                description: DESCRIPTION,
+                schema: schema.to_string().leak(),
+            },
+            schema: Arc::new(schema),
+            attempts: Arc::default(),
+        }
+    }
+
+    /// Starts a Turn with no attempt yet.
+    pub(in crate::application) fn begin(&self) -> Turn {
+        *lock(&self.attempts) = Attempts::default();
+        Turn(self.attempts.clone())
+    }
+
+    /// Checks `call`'s input, converted as the comparator converts it, against the schema.
+    pub(super) fn run(&self, call: &ToolUse) -> ToolResult {
+        let mut input = call.input.clone();
+        json_schema::coerce(&self.schema, &mut input);
+        let input = js_numbers(Value::Object(input));
+        let failures = json_schema::validate(&self.schema, &input);
+        let mut attempts = lock(&self.attempts);
+        if failures.is_empty() {
+            attempts.accepted = Some(input);
+            return ToolResult::ran(&call.id, ACCEPTED, None);
+        }
+        let error = format!(
+            "Output does not match required schema: {}",
+            failures.join(", ")
+        );
+        attempts.failed += 1;
+        attempts.last_error.clone_from(&error);
+        ToolResult::not_run(&call.id, error)
+    }
+}
+
+impl Turn {
+    /// How the structured output ends the Turn, if it does now.
+    pub fn outcome(&self) -> Option<Outcome> {
+        let attempts = lock(&self.0);
+        if let Some(accepted) = &attempts.accepted {
+            return Some(Outcome::Accepted(accepted.clone()));
+        }
+        (attempts.failed >= ATTEMPTS).then(|| Outcome::Exhausted {
+            attempts: attempts.failed,
+            error: attempts.last_error.clone(),
+            usage: Usage::default(),
+        })
+    }
+
+    /// Whether the Turn, ending with text before an accepted call, is reminded: only once.
+    pub fn remind(&self) -> bool {
+        let mut attempts = lock(&self.0);
+        let remind = attempts.accepted.is_none() && !attempts.reminded;
+        attempts.reminded = true;
+        remind
+    }
+}
+
+fn lock(attempts: &Mutex<Attempts>) -> std::sync::MutexGuard<'_, Attempts> {
+    attempts.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `value` with each whole number written as the comparator's runtime writes it: `1.0` as `1`.
+fn js_numbers(value: Value) -> Value {
+    match value {
+        Value::Number(number) => match number.as_f64() {
+            Some(float)
+                if number.is_f64()
+                    && float.fract() == 0.0
+                    && float.abs() < 9_007_199_254_740_992.0 =>
+            {
+                Value::Number(Number::from(float as i64))
+            }
+            _ => Value::Number(number),
+        },
+        Value::Array(items) => Value::Array(items.into_iter().map(js_numbers).collect()),
+        Value::Object(members) => Value::Object(
+            members
+                .into_iter()
+                .map(|(key, value)| (key, js_numbers(value)))
+                .collect::<Map<_, _>>(),
+        ),
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn call(id: &str, input: Value) -> ToolUse {
+        ToolUse {
+            id: id.into(),
+            name: NAME.into(),
+            input: input.as_object().unwrap().clone(),
+        }
+    }
+
+    fn tool() -> Structured {
+        Structured::new(
+            json!({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}),
+        )
+    }
+
+    #[test]
+    fn the_schema_is_the_tools_input_schema() {
+        let tool = tool();
+        assert_eq!(tool.spec.name, "StructuredOutput");
+        assert_eq!(
+            tool.spec.schema,
+            r#"{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}"#
+        );
+    }
+
+    #[test]
+    fn an_input_that_satisfies_the_schema_ends_the_turn_with_it() {
+        let tool = tool();
+        let turn = tool.begin();
+        let result = tool.run(&call("t1", json!({"name":"Ada"})));
+        assert_eq!(result, ToolResult::ran("t1", ACCEPTED, None));
+        assert_eq!(
+            turn.outcome(),
+            Some(Outcome::Accepted(json!({"name":"Ada"})))
+        );
+        assert!(!turn.remind());
+    }
+
+    #[test]
+    fn the_fifth_failed_call_ends_the_turn_with_its_error() {
+        let tool = tool();
+        let turn = tool.begin();
+        for n in 1..=4 {
+            let result = tool.run(&call("t", json!({ "name": n })));
+            assert_eq!(
+                result,
+                ToolResult::not_run(
+                    "t",
+                    "Output does not match required schema: /name: must be string"
+                )
+            );
+            assert_eq!(turn.outcome(), None, "after {n}");
+        }
+        tool.run(&call("t", json!({})));
+        assert_eq!(
+            turn.outcome(),
+            Some(Outcome::Exhausted {
+                attempts: 5,
+                error: "Output does not match required schema: root: must have required \
+                        property 'name'"
+                    .into(),
+                usage: Usage::default(),
+            })
+        );
+        // A new Turn starts with no attempt.
+        assert_eq!(tool.begin().outcome(), None);
+    }
+
+    #[test]
+    fn a_turn_is_reminded_once() {
+        let tool = tool();
+        let turn = tool.begin();
+        assert!(turn.remind());
+        assert!(!turn.remind());
+    }
+
+    #[test]
+    fn whole_numbers_are_written_without_a_fraction() {
+        let tool = Structured::new(json!({"type":"object"}));
+        let turn = tool.begin();
+        tool.run(&call("t", json!({"a":1.0,"b":[2.5,3.0]})));
+        let Some(Outcome::Accepted(value)) = turn.outcome() else {
+            panic!("accepted")
+        };
+        assert_eq!(value.to_string(), r#"{"a":1,"b":[2.5,3]}"#);
+    }
+}

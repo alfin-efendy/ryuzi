@@ -1,0 +1,520 @@
+{
+  "case": "print-replay-user-messages",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "f6aaf1c2-9a67-47ec-897e-504ad129e625",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Offline, on the host, through the comparator harness (case file f01_11_replay.py, label f01-11). Each run has a fresh home, profile, temporary directory and trusted workspace. HOME and USERPROFILE name {home}, CLAUDE_CONFIG_DIR names {home}\\profile, TEMP and TMP name {home}\\temp, and the working directory is the run's workspace.",
+    "System PATH only (system32, Windows, Wbem, WindowsPowerShell), color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy; NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a stub. CLAUDE_CODE_DISABLE_CLAUDE_MDS=1. No connection other than loopback and no leftover process was seen in any run.",
+    "A dummy API key and no sign-in. The loopback mock Provider answers the main Model's requests from a queue of text streams (12 input tokens, one text delta with the reply, end_turn and 5 output tokens), in the order of the run's provider.replies; a held reply is sent firstReplyHeldMs after its request arrived. Other requests get a fixed ok; none was made.",
+    "stdin is a pipe written as each run's stdinWrites say, in order, and then closed; stdout and stderr are piped separately. The driver reads stdout line by line while it writes."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages"
+  ],
+  "expected": {
+    "replay": "With --input-format stream-json, --output-format stream-json and --verbose, each Turn begun from user records writes one user record between that Turn's system/init and its first assistant record. Its members, in order: type user; message, with role user and the content the Turn was sent (for a Turn of one record its content as written, a string or a list of one text block; for records joined into one Turn their texts joined with LF, as a string); session_id; parent_tool_use_id null; uuid, the uuid of the Turn's user entry in the session file; timestamp; isReplay true. A record written while a Turn runs is not replayed in that Turn: it is replayed when the Turn it begins starts, joined with the records waiting beside it.",
+    "refusal": "Without both stream-json formats the run writes nothing on stdout, the line 'Error: --replay-user-messages requires both --input-format=stream-json and --output-format=stream-json.' and LF on stderr, exits 1 and sends nothing.",
+    "runs": [
+      {
+        "run": "two-waiting",
+        "description": "Two user records, the second written one second after the first Turn's result record was read.",
+        "argv": [
+          "-p",
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--replay-user-messages"
+        ],
+        "repeats": 2,
+        "provider": {
+          "replies": [
+            "Reply one.",
+            "Reply two."
+          ],
+          "firstReplyHeldMs": null
+        },
+        "stdinWrites": [
+          {
+            "label": "record-1",
+            "utf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say one.\"}}\n",
+            "when": "at launch"
+          },
+          {
+            "label": "record-2",
+            "utf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say two.\"}}\n",
+            "when": "1000 ms after the first result record was read"
+          },
+          {
+            "label": "close",
+            "closed": true,
+            "when": "after the last result record was read"
+          }
+        ],
+        "expected": {
+          "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+          "records": [
+            {
+              "record": "system/init"
+            },
+            {
+              "record": "user",
+              "template": {
+                "type": "user",
+                "message": {
+                  "role": "user",
+                  "content": "Say one."
+                },
+                "session_id": "{sessionId}",
+                "parent_tool_use_id": null,
+                "uuid": "{uuid}",
+                "timestamp": "{isoTime}",
+                "isReplay": true
+              }
+            },
+            {
+              "record": "assistant"
+            },
+            {
+              "record": "result/success"
+            },
+            {
+              "record": "system/init"
+            },
+            {
+              "record": "user",
+              "template": {
+                "type": "user",
+                "message": {
+                  "role": "user",
+                  "content": "Say two."
+                },
+                "session_id": "{sessionId}",
+                "parent_tool_use_id": null,
+                "uuid": "{uuid}",
+                "timestamp": "{isoTime}",
+                "isReplay": true
+              }
+            },
+            {
+              "record": "assistant"
+            },
+            {
+              "record": "result/success"
+            }
+          ],
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "requests": [
+            {
+              "lastUserText": "Say one."
+            },
+            {
+              "lastUserText": "Say two."
+            }
+          ],
+          "observedStdinWriteMs": [
+            [
+              65,
+              1499
+            ],
+            [
+              82,
+              1745
+            ]
+          ],
+          "observedExitMs": [
+            1580,
+            1840
+          ]
+        }
+      },
+      {
+        "run": "second-while-first-runs",
+        "description": "Two user records, the second written while the first Turn runs: 300 ms after the mock received the first Turn's request, whose reply the mock held for 2000 ms.",
+        "argv": [
+          "-p",
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--replay-user-messages"
+        ],
+        "repeats": 2,
+        "provider": {
+          "replies": [
+            "Reply one.",
+            "Reply two."
+          ],
+          "firstReplyHeldMs": 2000
+        },
+        "stdinWrites": [
+          {
+            "label": "record-1",
+            "utf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say one.\"}}\n",
+            "when": "at launch"
+          },
+          {
+            "label": "record-2",
+            "utf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say two.\"}}\n",
+            "when": "300 ms after the first request reached the mock"
+          },
+          {
+            "label": "close",
+            "closed": true,
+            "when": "after the last result record was read"
+          }
+        ],
+        "expected": {
+          "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+          "records": [
+            {
+              "record": "system/init"
+            },
+            {
+              "record": "user",
+              "template": {
+                "type": "user",
+                "message": {
+                  "role": "user",
+                  "content": "Say one."
+                },
+                "session_id": "{sessionId}",
+                "parent_tool_use_id": null,
+                "uuid": "{uuid}",
+                "timestamp": "{isoTime}",
+                "isReplay": true
+              }
+            },
+            {
+              "record": "assistant"
+            },
+            {
+              "record": "result/success"
+            },
+            {
+              "record": "system/init"
+            },
+            {
+              "record": "user",
+              "template": {
+                "type": "user",
+                "message": {
+                  "role": "user",
+                  "content": "Say two."
+                },
+                "session_id": "{sessionId}",
+                "parent_tool_use_id": null,
+                "uuid": "{uuid}",
+                "timestamp": "{isoTime}",
+                "isReplay": true
+              }
+            },
+            {
+              "record": "assistant"
+            },
+            {
+              "record": "result/success"
+            }
+          ],
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "requests": [
+            {
+              "lastUserText": "Say one."
+            },
+            {
+              "lastUserText": "Say two."
+            }
+          ],
+          "observedStdinWriteMs": [
+            [
+              48,
+              758
+            ],
+            [
+              80,
+              976
+            ]
+          ],
+          "observedExitMs": [
+            2520,
+            2760
+          ]
+        }
+      },
+      {
+        "run": "three-joined",
+        "description": "Three user records, the second and the third written together while the first Turn runs (300 ms after the mock received its request, whose reply the mock held for 2000 ms): the comparator joins them with LF into the prompt of the second Turn.",
+        "argv": [
+          "-p",
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--replay-user-messages"
+        ],
+        "repeats": 2,
+        "provider": {
+          "replies": [
+            "Reply one.",
+            "Reply two."
+          ],
+          "firstReplyHeldMs": 2000
+        },
+        "stdinWrites": [
+          {
+            "label": "record-1",
+            "utf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say one.\"}}\n",
+            "when": "at launch"
+          },
+          {
+            "label": "record-2",
+            "utf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say two.\"}}\n",
+            "when": "300 ms after the first request reached the mock"
+          },
+          {
+            "label": "record-3",
+            "utf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say three.\"}}\n",
+            "when": "right after record-2"
+          },
+          {
+            "label": "close",
+            "closed": true,
+            "when": "after the last result record was read"
+          }
+        ],
+        "expected": {
+          "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+          "records": [
+            {
+              "record": "system/init"
+            },
+            {
+              "record": "user",
+              "template": {
+                "type": "user",
+                "message": {
+                  "role": "user",
+                  "content": "Say one."
+                },
+                "session_id": "{sessionId}",
+                "parent_tool_use_id": null,
+                "uuid": "{uuid}",
+                "timestamp": "{isoTime}",
+                "isReplay": true
+              }
+            },
+            {
+              "record": "assistant"
+            },
+            {
+              "record": "result/success"
+            },
+            {
+              "record": "system/init"
+            },
+            {
+              "record": "user",
+              "template": {
+                "type": "user",
+                "message": {
+                  "role": "user",
+                  "content": "Say two.\nSay three."
+                },
+                "session_id": "{sessionId}",
+                "parent_tool_use_id": null,
+                "uuid": "{uuid}",
+                "timestamp": "{isoTime}",
+                "isReplay": true
+              }
+            },
+            {
+              "record": "assistant"
+            },
+            {
+              "record": "result/success"
+            }
+          ],
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "requests": [
+            {
+              "lastUserText": "Say one."
+            },
+            {
+              "lastUserText": "Say two.\nSay three."
+            }
+          ],
+          "observedStdinWriteMs": [
+            [
+              55,
+              745,
+              745
+            ],
+            [
+              82,
+              1043,
+              1043
+            ]
+          ],
+          "observedExitMs": [
+            2510,
+            2830
+          ]
+        }
+      },
+      {
+        "run": "block-content",
+        "description": "One user record whose content is a list of one text block.",
+        "argv": [
+          "-p",
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--replay-user-messages"
+        ],
+        "repeats": 2,
+        "provider": {
+          "replies": [
+            "Reply one."
+          ],
+          "firstReplyHeldMs": null
+        },
+        "stdinWrites": [
+          {
+            "label": "record-1",
+            "utf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Say one.\"}]}}\n",
+            "when": "at launch"
+          },
+          {
+            "label": "close",
+            "closed": true,
+            "when": "after the last result record was read"
+          }
+        ],
+        "expected": {
+          "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+          "records": [
+            {
+              "record": "system/init"
+            },
+            {
+              "record": "user",
+              "template": {
+                "type": "user",
+                "message": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Say one."
+                    }
+                  ]
+                },
+                "session_id": "{sessionId}",
+                "parent_tool_use_id": null,
+                "uuid": "{uuid}",
+                "timestamp": "{isoTime}",
+                "isReplay": true
+              }
+            },
+            {
+              "record": "assistant"
+            },
+            {
+              "record": "result/success"
+            }
+          ],
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "requests": [
+            {
+              "lastUserText": "Say one."
+            }
+          ],
+          "observedStdinWriteMs": [
+            [
+              89
+            ],
+            [
+              67
+            ]
+          ],
+          "observedExitMs": [
+            960,
+            660
+          ]
+        }
+      },
+      {
+        "run": "prompt-text",
+        "description": "A prompt argument, text output (no --output-format) and the option; stdin is a pipe closed at once, empty.",
+        "argv": [
+          "-p",
+          "Say one.",
+          "--replay-user-messages"
+        ],
+        "repeats": 2,
+        "stdinUtf8": "",
+        "provider": {
+          "replies": [
+            "Reply one."
+          ],
+          "firstReplyHeldMs": null
+        },
+        "expected": {
+          "stdoutUtf8": "",
+          "stderrUtf8": "Error: --replay-user-messages requires both --input-format=stream-json and --output-format=stream-json.\n",
+          "exitCode": 1,
+          "requests": 0
+        }
+      }
+    ]
+  },
+  "normalizations": [
+    "{sessionId} is the run's session id; {uuid} is a version 4 UUID, each record's own; {isoTime} is an ISO-8601 UTC time with milliseconds.",
+    "A record given as {\"record\": kind} alone is a record of that type (and subtype, after '/'), whose members are compared elsewhere (fixtures/print/stream-json-input.json and stream-json-two-deltas.json); only its place among the records is recorded here.",
+    "requests[].lastUserText is the text of the last user message of each request to the main Model, in order.",
+    "observedStdinWriteMs and observedExitMs are per repeat, in milliseconds from the launch; observed values are not compared. A write's 'when' says how the driver timed it.",
+    "{home} is the run directory, {profileDir} its profile directory, {dummyKey} the per-run dummy key, {mockPort} and {proxyPort} the mock's and the dead proxy's loopback ports, {gitSh} and {sshStub} the paths in GIT_SSH_COMMAND."
+  ],
+  "coverage": "Two repeats of each run; the repeats agree in every compared value. Recorded: two records with the process waiting between them, two records with the second written while the first Turn runs, three records of which two are joined into the second Turn, a record whose content is a list of one text block, and the refusal with a prompt argument and text output. Not covered: the option with json output, or with stream-json output and text input; records that are slash commands or carry other content blocks; the replay of control_response records (F11); an interrupted or failed Turn."
+}

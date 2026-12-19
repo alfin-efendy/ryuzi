@@ -37,6 +37,7 @@ use crate::application::hooks::{Blocked, Hook};
 use crate::application::pricing::{self, Usd};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{MessageDetail, Recorder};
+use crate::application::tools::structured_output::{self, Outcome};
 use crate::application::tools::Notification;
 use crate::application::tools::{agent, monitor, Actions, Answer, Background, Effects, Told};
 use crate::domain::action::ToolUse;
@@ -49,7 +50,7 @@ use crate::domain::session::{Denied, Message};
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
-use records::Records;
+use records::{Prompt, Records};
 
 const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
@@ -446,7 +447,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                         ctx.written.write(&progress);
                     }
                 }
-                driver::Event::StopBlock(feedback) => {
+                driver::Event::StopBlock(feedback) | driver::Event::Reminded(feedback) => {
                     if let Some(ctx) = &self.tool_context {
                         ctx.written.synthetic(&feedback);
                     }
@@ -488,6 +489,7 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                     apart: spent.apart,
                     denials: turn.denials,
                     end: End::from(spent.ending),
+                    structured: spent.structured,
                 })
             }
             Err(error) => {
@@ -507,12 +509,20 @@ struct Printed {
     apart: Usage,
     denials: Vec<ToolUse>,
     end: End,
+    /// How the structured output ended the Turn, when it did.
+    structured: Option<structured_output::Outcome>,
 }
 
 impl Printed {
     /// What the run spent on the Turn: its own usage and its background sub-agents'.
     fn spent(&self) -> Usage {
         self.reply.usage.clone() + self.apart.clone()
+    }
+
+    /// Whether the Turn's end fails the run: a limit, or StructuredOutput's retries running out.
+    fn failed(&self) -> bool {
+        matches!(self.end, End::MaxTurns(_) | End::Budget(_))
+            || matches!(self.structured, Some(Outcome::Exhausted { .. }))
     }
 }
 
@@ -523,6 +533,8 @@ enum End {
     Interrupted,
     MaxTurns(usize),
     Budget(Usd),
+    /// A StructuredOutput call was accepted, or the retries ran out.
+    StructuredOutput,
 }
 
 impl From<Ending> for End {
@@ -532,6 +544,7 @@ impl From<Ending> for End {
             Ending::Interrupted => End::Interrupted,
             Ending::MaxTurns(limit) => End::MaxTurns(limit),
             Ending::Budget(limit) => End::Budget(limit),
+            Ending::StructuredOutput => End::StructuredOutput,
         }
     }
 }
@@ -571,7 +584,7 @@ pub struct Launch {
     pub options: PrintOptions,
     /// A missing resume ID stops input reading, but is reported after server startup.
     missing_resume: Option<String>,
-    prompts: Option<Result<Vec<String>, Unread>>,
+    prompts: Option<Result<Vec<Prompt>, Unread>>,
     session: Option<Result<Opened, String>>,
     /// Whether the journal `-c` or `--resume` opened went to the Session's assembly.
     given: bool,
@@ -579,6 +592,17 @@ pub struct Launch {
 
 impl Launch {
     pub fn new(options: PrintOptions, workspace: &std::path::Path) -> Result<Self, ExitCode> {
+        if let Some(schema) = &options.limits.json_schema {
+            let warnings = crate::domain::json_schema::check_types(schema).map_err(|detail| {
+                cli::refuse(
+                    &format!("Error: --json-schema is not a valid JSON Schema: {detail}"),
+                    1,
+                )
+            })?;
+            for warning in warnings {
+                cli::report(warning);
+            }
+        }
         if let Err(refusal) = session::check_print_ids(&options.reopen, workspace) {
             if let session::Refusal::NoSuchId(id) = refusal {
                 return Ok(Self {
@@ -600,7 +624,9 @@ impl Launch {
         let prompts = reopening.then(|| read_prompts(&options));
         let session = prompts.as_ref().and_then(|input| {
             let prompts = input.as_ref().ok()?;
-            if input_error(&options, prompts).is_some() || is_add_dir(&options, prompts.first()?) {
+            if input_error(&options, prompts).is_some()
+                || is_add_dir(&options, &prompts.first()?.text)
+            {
                 return None;
             }
             Some(session::open(
@@ -703,7 +729,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         return cli::refuse(message, 1);
     }
     debug::proceed();
-    let Some(prompt) = prompts.first() else {
+    let Some(prompt) = prompts.first().map(|prompt| &prompt.text) else {
         temporary::create_directory();
         return ExitCode::SUCCESS;
     };
@@ -752,6 +778,9 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         {
             let mut actions = (run.session.actions.lock()).unwrap_or_else(PoisonError::into_inner);
             actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
+            if let Some(schema) = &options.limits.json_schema {
+                actions.set_structured_output(schema.clone());
+            }
             actions.set_plan_profile(profile::data_dir());
             actions.reopen_tools(reopened);
         }
@@ -807,7 +836,10 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     let mut init = |actions: &Actions<E>| {
         if options.output == OutputFormat::StreamJson {
             let records = Records::new(model.clone(), actions.mode(), id.clone(), plugins);
-            let mut records = records.holding();
+            let mut records = records
+                .holding()
+                .partial(options.include_partial_messages)
+                .forwarding(options.forward_subagent_text);
             records.init(actions, key_source);
             written = Some(records);
         }
@@ -913,12 +945,18 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                 )),
                 (_, End::Budget(limit)) => format!("Error: Exceeded USD budget ({limit})"),
                 (_, End::MaxTurns(limit)) => format!("Error: Reached max turns ({limit})"),
+                // Text output writes the accepted output's JSON, or the error with no final LF
+                // (fixtures/print/json-schema-structured-output.json, valid-text, exhaust-text).
+                (_, End::StructuredOutput) => match &turn.structured {
+                    Some(Outcome::Exhausted {
+                        attempts, error, ..
+                    }) => format!("Error: {}", exhausted(*attempts, error)),
+                    Some(Outcome::Accepted(output)) => format!("{output}\n"),
+                    None => format!("{}\n", turn.reply.text),
+                },
                 _ => format!("{}\n", turn.reply.text),
             };
-            cli::answer_with(
-                &text,
-                u8::from(matches!(turn.end, End::MaxTurns(_) | End::Budget(_))),
-            )
+            cli::answer_with(&text, u8::from(turn.failed()))
         }
         // As the comparator does, the message is the turn's text result, and the run fails.
         Err(TurnError::Invalid(message)) if options.output == OutputFormat::Text => {
@@ -1260,7 +1298,7 @@ fn failure_usage() -> String {
 /// stream-json input not measured). Background commands are not waited for here, as before.
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
-    prompts: Vec<String>,
+    prompts: Vec<Prompt>,
     session: &mut Held<'_, E>,
     mut run: Configured<P, E>,
     context: &Context,
@@ -1270,18 +1308,27 @@ fn answer_records<P: FnOnce(), E: Effects + Send + 'static>(
     options: &PrintOptions,
 ) -> ExitCode {
     let mode = run.actions().mode();
-    let mut records = Records::new(run.model.clone(), mode, session.id.clone(), plugins).holding();
+    let mut records = Records::new(run.model.clone(), mode, session.id.clone(), plugins)
+        .holding()
+        .partial(options.include_partial_messages)
+        .forwarding(options.forward_subagent_text);
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
-        let mentioned = attach(&prompt);
+        let mentioned = attach(&prompt.text);
         if index == 0 {
             run.session
                 .chat
                 .set_context(context.clone().with_notices(&mentioned.notices));
         }
         let key_source = run.key_source;
-        let mut init = |actions: &Actions<E>| records.init(actions, key_source);
-        let prompted = (prompt.as_str(), mentioned.attached.as_slice());
+        let replay = prompt.content.as_ref().filter(|_| options.replay);
+        let mut init = |actions: &Actions<E>| {
+            records.init(actions, key_source);
+            if let Some(content) = replay {
+                records.replay(content);
+            }
+        };
+        let prompted = (prompt.text.as_str(), mentioned.attached.as_slice());
         let pending = match run.user_prompt(session, prompted, options, started, &mut init) {
             Ok(pending) => pending,
             Err(code) => return code,
@@ -1624,10 +1671,10 @@ pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) 
 }
 
 /// Input and output format errors that precede opening the Session for writing.
-fn input_error(options: &PrintOptions, prompts: &[String]) -> Option<&'static str> {
+fn input_error(options: &PrintOptions, prompts: &[Prompt]) -> Option<&'static str> {
     match (options.records, prompts) {
-        (false, [text]) if text.is_empty() => Some(NO_INPUT),
-        (false, [text]) if is_blank(text) => Some(WHITESPACE_ONLY),
+        (false, [prompt]) if prompt.text.is_empty() => Some(NO_INPUT),
+        (false, [prompt]) if is_blank(&prompt.text) => Some(WHITESPACE_ONLY),
         _ if options.output == OutputFormat::StreamJson && !options.verbose => {
             Some(STREAM_JSON_NEEDS_VERBOSE)
         }
@@ -1644,16 +1691,16 @@ enum Unread {
 /// Piped stdin held more than `STDIN_LIMIT` UTF-16 units of text; the rest is left unread.
 pub struct Oversized;
 
-fn read_prompts(options: &PrintOptions) -> Result<Vec<String>, Unread> {
+fn read_prompts(options: &PrintOptions) -> Result<Vec<Prompt>, Unread> {
     match (options.records, options.verbose) {
         (false, _) => read_input(options.prompt.as_deref())
-            .map(|input| vec![input])
+            .map(|input| vec![Prompt::of(input)])
             .map_err(Unread::Oversized),
         (true, true) if io::stdin().is_terminal() => Ok(options
             .prompt
             .iter()
             .filter(|p| !p.is_empty())
-            .cloned()
+            .map(|p| Prompt::of(p.clone()))
             .collect()),
         (true, true) => records::read_prompts(&read_stdin()).map_err(Unread::Records),
         // The verbose check precedes consumption of the user-record stream (TNt).
@@ -1776,6 +1823,7 @@ fn result(
         started,
         denials: &turn.denials,
         origin: None,
+        structured: turn.structured.as_ref(),
     };
     object(&result.result(Ok(reply), turn.end))
 }
@@ -1805,6 +1853,7 @@ fn notification_result(
         started,
         denials: &turn.denials,
         origin: Some(notification_origin(told)),
+        structured: turn.structured.as_ref(),
     };
     object(&result.result(Ok(reply), turn.end))
 }
@@ -1853,6 +1902,8 @@ struct Turn<'a> {
     denials: &'a [ToolUse],
     /// What started a Turn other than a prompt: a background command's notification.
     origin: Option<String>,
+    /// How the structured output ended the Turn, when it did.
+    structured: Option<&'a Outcome>,
 }
 
 /// The diagnostic the comparator's result carries after a tool call was interrupted
@@ -1904,6 +1955,24 @@ impl Turn<'_> {
                 Ok(r) => ("completed", r.requests + skill_bodies, None),
                 Err(_) => ("api_error", 1, None),
             },
+            // The structured output counts the round it ended, as a limit does
+            // (fixtures/print/json-schema-structured-output.json, facts).
+            End::StructuredOutput => {
+                let turns = reply.map_or(1, |r| r.requests + 1);
+                match self.structured {
+                    Some(Outcome::Exhausted {
+                        attempts, error, ..
+                    }) => (
+                        "structured_output_retry_exhausted",
+                        turns,
+                        Some((
+                            "error_max_structured_output_retries",
+                            exhausted(*attempts, error),
+                        )),
+                    ),
+                    _ => ("completed", turns, None),
+                }
+            }
         };
         let mut members = vec![
             ("duration_api_ms", api_ms),
@@ -1912,10 +1981,10 @@ impl Turn<'_> {
             ("total_cost_usd", self.total.to_string()),
             (
                 "usage",
-                if matches!(end, End::Budget(_)) {
-                    failure_usage()
-                } else {
-                    usage_object(self.usage)
+                match self.structured {
+                    _ if matches!(end, End::Budget(_)) => failure_usage(),
+                    Some(Outcome::Exhausted { usage, .. }) => usage_object(usage),
+                    _ => usage_object(self.usage),
                 },
             ),
             ("modelUsage", self.model_usage),
@@ -1941,6 +2010,12 @@ impl Turn<'_> {
                 ("queued_turn_count", zero()),
                 ("result_index", self.index.to_string()),
             ]);
+            // Retries that ran out put is_error, num_turns and stop_reason first
+            // (fixtures/print/json-schema-structured-output.json, exhaust-json keysInOrder).
+            if matches!(end, End::StructuredOutput) {
+                let first = ["is_error", "duration_api_ms", "num_turns", "stop_reason"];
+                members.sort_by_key(|(name, _)| first.iter().position(|f| f == name).unwrap_or(4));
+            }
             return members;
         }
         members.extend([("subtype", string("success")), ("api_error_status", null())]);
@@ -1962,8 +2037,20 @@ impl Turn<'_> {
         // A reply without text has no first-content timings
         // (fixtures/print/no-content-block-follow-up.json, repeated-json).
         let timeline = &reply.timeline;
-        let first_text = |name| timeline.first_text.map(|at| (name, ms(self.started, at)));
-        members.push(("result", string(&reply.text)));
+        // An accepted structured output has them from the call (fixtures/print/
+        // json-schema-structured-output.json, valid-json keysInOrder).
+        let accepted = matches!(self.structured, Some(Outcome::Accepted(_)));
+        let first = timeline
+            .first_text
+            .or(accepted.then_some(timeline.first_event));
+        let first_text = |name| first.map(|at| (name, ms(self.started, at)));
+        match self.structured {
+            Some(Outcome::Accepted(output)) => members.extend([
+                ("result", string(&output.to_string())),
+                ("structured_output", output.to_string()),
+            ]),
+            _ => members.push(("result", string(&reply.text))),
+        }
         members.extend(first_text("ttft_ms"));
         members.extend([
             ("type", string("result")),
@@ -1980,6 +2067,14 @@ impl Turn<'_> {
         members
     }
 }
+/// The error of a Turn whose `attempts` StructuredOutput calls all failed, the last with `error`.
+fn exhausted(attempts: usize, error: &str) -> String {
+    format!(
+        "Failed to provide valid structured output after {attempts} attempts \u{2014} last \
+         StructuredOutput error: {error}"
+    )
+}
+
 /// The result's permission denials: each denied call's tool, ID and input as streamed.
 fn denials(calls: &[ToolUse]) -> String {
     let denials: Vec<String> = calls

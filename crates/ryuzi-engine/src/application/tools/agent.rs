@@ -209,11 +209,13 @@ impl<E: Effects> Actions<E> {
     }
 }
 
-/// A sub-agent ready to run: its turn with its ID, when its call started it, its type, its
-/// prompt, the context and the judgement of its conversation, whether it has a shell, and the
-/// most rounds it may take.
+/// A sub-agent ready to run: its turn with its ID, the call that started it and that call's
+/// description, when its call started it, its type, its prompt, the context and the judgement of
+/// its conversation, whether it has a shell, and the most rounds it may take.
 struct Child {
     turn: AgentTurn,
+    call: String,
+    description: String,
     started: Instant,
     kind: String,
     built_in: bool,
@@ -266,6 +268,18 @@ pub struct Progress {
     pub tool_uses: usize,
     pub duration_ms: u64,
     pub tool: ToolUse,
+}
+
+/// A foreground sub-agent as print mode tags the records of its conversation
+/// (fixtures/print/forward-subagent-text.json): its ID, the Agent call that started it, its
+/// agent type, that call's description and its prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Subagent {
+    pub id: String,
+    pub call: String,
+    pub kind: String,
+    pub description: String,
+    pub prompt: String,
 }
 
 /// How a sub-agent's run ended: with its final message, the tokens of its last reply and the
@@ -647,6 +661,8 @@ fn prepare<E: Effects>(actions: &mut Actions<E>, call: &ToolUse) -> Result<Child
     }
     Ok(Child {
         turn,
+        call: call.id.clone(),
+        description: call.text("description").unwrap_or_default().to_owned(),
         started,
         kind: name.to_owned(),
         built_in: file.is_none(),
@@ -719,6 +735,16 @@ fn drive<E: Effects>(
         actions.judgement = child.judgement.clone();
     }
     let inventory = actions.judgement();
+    if !apart {
+        let started = Subagent {
+            id: child.turn.id.clone(),
+            call: child.call.clone(),
+            kind: child.kind.clone(),
+            description: child.description.clone(),
+            prompt: child.prompt.clone(),
+        };
+        (observe.borrow_mut())(Step::AgentStarted(&started), Meta::Ordinary);
+    }
     // Preserve the stale-write checks, but a file in the parent's context must
     // still be read in full here. Child reads cannot authorize a later parent write.
     let reads = actions.read.clone();
@@ -809,10 +835,13 @@ fn drive<E: Effects>(
         },
         &mut |step, meta| match step {
             Step::Began(_) | Step::Stopped(_) => (observe.borrow_mut())(step, meta),
-            Step::Answered(tool, _, report) => {
+            Step::Answered(tool, result, report) => {
                 calls += 1;
                 if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
                     denials.push(tool.clone());
+                }
+                if !apart {
+                    (observe.borrow_mut())(Step::AgentAnswered(tool, result, report), meta);
                 }
             }
             _ => {}
