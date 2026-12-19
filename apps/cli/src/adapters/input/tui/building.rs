@@ -15,7 +15,7 @@ use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched};
 use crate::adapters::input::session as sessions;
-use crate::adapters::input::{cli, combos, print, selection};
+use crate::adapters::input::{cli, combos, debug, print, selection};
 use crate::adapters::output::assembly as assembly_files;
 use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
@@ -410,7 +410,12 @@ pub(super) fn session<P: Profile>(
         .map(|skills| skills.catalog.clone())
         .unwrap_or_default();
     let paths = WorkspaceFiles(workspace.clone());
-    let shown = view::shown_workspace(&workspace, home.as_deref());
+    // RYUZI_HIDE_CWD, the comparator's CLAUDE_CODE_HIDE_CWD (ADR 0004), hides the header's path
+    // when it turns something on (fixtures/terminal/header-hidden-path-120x40.json).
+    let shown = match debug::truthy(std::env::var("RYUZI_HIDE_CWD").ok()) {
+        true => String::new(),
+        false => view::shown_workspace(&workspace, home.as_deref()),
+    };
     let save: Save = Box::new(move |edit| {
         let file = settings::user_settings_file().ok_or("No user settings folder.")?;
         edit.save(&file)
