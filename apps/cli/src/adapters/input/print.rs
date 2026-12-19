@@ -31,7 +31,7 @@ use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
-use crate::application::chat::{Chat, Outgoing, Refused};
+use crate::application::chat::{self, Chat, Outgoing, Refused};
 use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
 use crate::application::hooks::{Blocked, Hook};
 use crate::application::pricing::{self, Usd};
@@ -99,8 +99,8 @@ pub enum Unconfigured {
 }
 
 /// Resolve the explicit fallback against the Active Model (ADR 0036). A different Provider
-/// would need consent, which a headless run cannot give (ADR 0010).
-pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<String>, String> {
+/// would need consent, which a launch option cannot give (ADR 0010).
+pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<ModelRef>, String> {
     let Some(selector) = selector else {
         return Ok(None);
     };
@@ -109,7 +109,7 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<String>, S
         .map_err(|why| selection::unresolved(&why))?;
     match chat.active() {
         Some(active) if active == &model => Ok(None),
-        Some(active) if active.provider == model.provider => Ok(Some(model.id)),
+        Some(active) if active.provider == model.provider => Ok(Some(model)),
         _ => {
             let name = chat.name(&model.provider).unwrap_or_default().to_owned();
             Err(selection::refused(&Refused::Consent { model, name }))
@@ -241,45 +241,80 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         if self.interrupt.is_set() {
             return Err(cli::answer(EXECUTION_ERROR));
         }
+        let mut initialized = false;
         let settings = crate::adapters::output::settings::auto_compact(root.as_deref());
-        if let Some(summary) = self.session.chat.automatic_compaction(
-            &settings,
-            &Message::User(prompt.to_owned()),
-            attached,
-        ) {
+        let pending = Message::User(prompt.to_owned());
+        if let Some(summary) = self
+            .session
+            .chat
+            .automatic_compaction(&settings, &pending, attached)
+        {
             let path = session.recorder().transcript_path();
-            if let Ok(reply) = summary.run(&mut |_| {}, &self.interrupt) {
-                // The Session's running total counts the compaction, as a Turn's request.
-                let exhausted = session
-                    .turns
-                    .charge(
-                        summary.recipient(),
-                        &reply.model,
-                        &reply.usage,
-                        session.budget,
-                    )
-                    .map_err(|error| cli::refuse(&failure::reason(&error), 1))?;
-                self.preparation_usage = reply.usage.clone();
-                if let Some(limit) = exhausted {
-                    return Err(cli::refuse(
-                        &format!("Error: Exceeded USD budget ({limit})"),
-                        1,
-                    ));
-                }
-                if let Some(text) = crate::domain::context::summary_message(
-                    &reply.text,
-                    path.as_deref(),
-                    &summary.request.messages,
-                ) {
-                    session
-                        .recorder()
-                        .message_with(
-                            &Message::Summary(text.clone()),
-                            MessageDetail::AutomaticCompaction,
+            let started = Instant::now();
+            let stream = output == OutputFormat::StreamJson;
+            if stream {
+                ready(&self.actions());
+                initialized = true;
+                records::compaction_started(&session.id);
+            }
+            let mut result = Err("No usable summary returned.".to_owned());
+            let interrupt = &self.interrupt;
+            let run = || summary.run(&mut |_| {}, interrupt);
+            let reply = if stream {
+                let id = session.id.clone();
+                chat::heartbeat(
+                    chat::COMPACTING_STATUS_EVERY,
+                    || records::compaction_started(&id),
+                    run,
+                )
+            } else {
+                run()
+            };
+            match reply {
+                Ok(reply) => {
+                    // The Session's running total counts the compaction, as a Turn's request.
+                    let exhausted = session
+                        .turns
+                        .charge(
+                            summary.recipient(),
+                            &reply.model,
+                            &reply.usage,
+                            session.budget,
                         )
-                        .map_err(record_failure)?;
-                    self.session.chat.compact(text);
+                        .map_err(|error| cli::refuse(&failure::reason(&error), 1))?;
+                    self.preparation_usage = reply.usage.clone();
+                    if let Some(limit) = exhausted {
+                        return Err(cli::refuse(
+                            &format!("Error: Exceeded USD budget ({limit})"),
+                            1,
+                        ));
+                    }
+                    if let Some(text) = crate::domain::context::summary_message(
+                        &reply.text,
+                        path.as_deref(),
+                        &summary.request.messages,
+                    ) {
+                        let metadata = self.session.chat.compaction_metadata(
+                            &text,
+                            true,
+                            started.elapsed(),
+                            chat::pending_bytes(&pending, attached),
+                        );
+                        let mut recorder = session.recorder();
+                        recorder
+                            .message_with(
+                                &Message::Summary(text.clone()),
+                                MessageDetail::Compaction(metadata),
+                            )
+                            .map_err(record_failure)?;
+                        self.session.chat.compact(text);
+                        result = Ok(recorder.compaction_boundary(metadata));
+                    }
                 }
+                Err(error) => result = Err(failure::reason(&error).into_owned()),
+            }
+            if stream {
+                records::compaction_finished(&session.id, result);
             }
             if self.interrupt.is_set() {
                 return Err(cli::answer(EXECUTION_ERROR));
@@ -291,7 +326,17 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         let outgoing = self
             .submit(prompt, attached.to_vec())
             .map_err(|denied| refused(&denied, output))?;
-        self.start_turn(session, outgoing, (prompt, true), attached.to_vec(), ready)
+        self.start_turn(
+            session,
+            outgoing,
+            (prompt, true),
+            attached.to_vec(),
+            &mut |actions| {
+                if !initialized {
+                    ready(actions);
+                }
+            },
+        )
     }
 
     /// Submits `prompt` through the chat's dispatch check, which starts its Turn and builds the

@@ -219,7 +219,8 @@ pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 
     pub entrypoint: Entrypoint,
     /// The working folder.
     pub workspace: PathBuf,
-    /// The folders `--add-dir` added, whose instruction files may be read too.
+    /// The folders `--add-dir` added, whose instruction files may be read too. The shell
+    /// supplies the folders approved at launch.
     pub added: Vec<PathBuf>,
     /// The folders the client asked about and the user approved, added to the Places as they
     /// are, as the shell asks about `--add-dir` folders.

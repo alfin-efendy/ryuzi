@@ -185,6 +185,8 @@ pub struct Conversation {
     /// Why the launch's configured Model named no Model, which a prompt is refused with until a
     /// Model is selected (ADR 0036).
     launch_error: Option<String>,
+    /// The launch's resolved fallback stays on its original Provider.
+    fallback: Option<ModelRef>,
     pin: Option<Pin>,
     save: Save,
     detailed: bool,
@@ -224,6 +226,7 @@ pub struct Conversation {
 /// Background provider work that can be dismissed without saving a late result.
 struct Operation {
     worker: thread::JoinHandle<()>,
+    started: Instant,
     line: String,
     status: String,
     interrupt: Interrupt,
@@ -644,9 +647,12 @@ enum Event {
 impl Event {
     pub(super) fn shown(event: driver::Event) -> Option<Self> {
         Some(match event {
-            driver::Event::Part(_) | driver::Event::Fallback(_) | driver::Event::Hook(_) => {
-                return None
-            }
+            // An automatic compaction's failure shows nothing (chunk-apeq4vjx.js, Dyo).
+            driver::Event::CompactionStarted
+            | driver::Event::CompactionFinished(_)
+            | driver::Event::Part(_)
+            | driver::Event::Fallback(_)
+            | driver::Event::Hook(_) => return None,
             driver::Event::StopBlock(text) | driver::Event::StopCapped(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
@@ -956,6 +962,16 @@ fn resume_waits_for_cancelled_operation() {
     assert_eq!(transcript.len(), 1);
 }
 
+/// A compaction between a Turn's rounds is automatic: its failure shows nothing in the shell
+/// (chunk-apeq4vjx.js, Dyo is skipped for an automatic compaction).
+#[test]
+fn a_failed_compaction_between_rounds_shows_no_notice() {
+    assert!(Event::shown(driver::Event::CompactionFinished(Err(
+        "API Error: 400 SUMMARY-FAIL-MARKER".into()
+    )))
+    .is_none());
+}
+
 #[test]
 fn a_disconnected_count_worker_leaves_a_local_notice_and_no_turn() {
     use crate::adapters::output::credentials::Memory;
@@ -971,6 +987,7 @@ fn a_disconnected_count_worker_leaves_a_local_notice_and_no_turn() {
     drop(tx);
     conversation.operation = Some(Operation {
         worker: thread::spawn(|| {}),
+        started: Instant::now(),
         line: "/context".into(),
         status: String::new(),
         interrupt: Interrupt::default(),
@@ -1219,7 +1236,7 @@ impl Conversation {
         self.start_operation(line, "Compacting conversation…".into(), move |stop| {
             let reply = outgoing
                 .run(&mut |_| {}, &stop)
-                .map_err(|error| failure::reason(&error).into_owned())?;
+                .map_err(|error| format!("Error during compaction: {}", failure::reason(&error)))?;
             crate::domain::context::summary_message(
                 &reply.text,
                 path.as_deref(),
@@ -1244,6 +1261,7 @@ impl Conversation {
         });
         self.operation = Some(Operation {
             worker,
+            started: Instant::now(),
             line,
             status,
             interrupt,
@@ -1285,14 +1303,23 @@ impl Conversation {
             Ok(response) => response,
         };
         if op.automatic.is_some() {
-            let pending = self.operation.take().unwrap().automatic.unwrap();
+            let op = self.operation.take().unwrap();
+            let pending = op.automatic.unwrap();
             if let Ok(OperationResult::Compacted(summary)) = response {
                 let saved = self.journal.as_ref().map_or(Ok(()), |journal| {
                     let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
                     recorder.protect(self.credential_mask());
                     recorder.message_with(
                         &Message::Summary(summary.clone()),
-                        MessageDetail::AutomaticCompaction,
+                        MessageDetail::Compaction(self.chat.compaction_metadata(
+                            &summary,
+                            true,
+                            op.started.elapsed(),
+                            crate::application::chat::pending_bytes(
+                                &pending.submission.request,
+                                &pending.mentioned.attached,
+                            ),
+                        )),
                     )
                 });
                 match saved {
@@ -1360,7 +1387,15 @@ impl Conversation {
                     .map(|j| j.lock().unwrap_or_else(|p| p.into_inner()));
                 if let Some(recorder) = &mut journal {
                     recorder.protect(self.credential_mask());
-                    if let Err(why) = recorder.message(&Message::Summary(summary.clone())) {
+                    if let Err(why) = recorder.message_with(
+                        &Message::Summary(summary.clone()),
+                        MessageDetail::Compaction(self.chat.compaction_metadata(
+                            &summary,
+                            false,
+                            op.started.elapsed(),
+                            0,
+                        )),
+                    ) {
                         let line = self.operation.take().unwrap().line;
                         transcript.push(Entry::Submitted {
                             line,
@@ -1603,6 +1638,7 @@ impl Conversation {
             debug_log: None,
             origin: None,
             launch_error: None,
+            fallback: None,
             pin,
             save,
             detailed: false,
@@ -1669,6 +1705,11 @@ impl Conversation {
 
     pub fn with_effort(mut self, effort: Effort) -> Self {
         self.effort = effort;
+        self
+    }
+
+    pub(super) fn with_fallback(mut self, fallback: Option<ModelRef>) -> Self {
+        self.fallback = fallback;
         self
     }
 

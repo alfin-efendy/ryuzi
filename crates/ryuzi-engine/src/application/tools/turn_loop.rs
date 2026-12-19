@@ -77,7 +77,8 @@ pub struct Turn {
 
 /// What takes up the background commands' ends while a request is out ([`Actions::ended_now`]).
 pub type EndsNow<'a> = dyn FnMut() -> Vec<Notification> + 'a;
-pub type SaveCompaction<'a> = dyn FnMut(String) -> Result<(), TurnError> + 'a;
+pub type SaveCompaction<'a> =
+    dyn FnMut(String, super::super::chat::CompactionMetadata) -> Result<(), TurnError> + 'a;
 
 pub enum TurnRequest<'a> {
     /// History to send, denials to retain if a limit stops this round, and what takes up the
@@ -280,10 +281,10 @@ pub fn run_with_hooks<E: Effects>(
             });
         }
         let mut compacted = None;
-        let mut save_compaction = |summary: String| {
+        let mut save_compaction = |summary: String, metadata| {
             record(
                 &Message::Summary(summary.clone()),
-                Some(RecordDetail::Message(MessageDetail::AutomaticCompaction)),
+                Some(RecordDetail::Message(MessageDetail::Compaction(metadata))),
             )?;
             compacted = Some(summary);
             Ok(())

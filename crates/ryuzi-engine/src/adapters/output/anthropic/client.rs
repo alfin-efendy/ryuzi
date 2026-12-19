@@ -1,7 +1,7 @@
 //! The Anthropic adapter and its exchange: the Provider as the environment configures it, each
 //! request of a Turn with its retries and its one follow-up, and the user's custom headers.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Read;
 use std::net::Shutdown;
@@ -151,12 +151,14 @@ impl Anthropic {
             .effort
             .level(Self::PROVIDER, request.model)
             .map_err(TurnError::Invalid)?;
+        let bad_request_before_content = Cell::new(false);
         let mut exchange = Exchange {
             effort: effort.as_deref(),
             request,
             follow_up: None,
             credential,
             streaming: Streaming::On,
+            bad_request_before_content: &bad_request_before_content,
             thinking: if self.subscription {
                 plan_thinking_for(request.model)
             } else {
@@ -210,7 +212,7 @@ impl Anthropic {
     ) -> Result<Reply, TurnError> {
         let sinks = RefCell::new((delta, event));
         let mut first = true;
-        retry::send(
+        let result = retry::send(
             interrupt,
             &mut |streaming| {
                 let mut sinks = sinks.borrow_mut();
@@ -229,7 +231,40 @@ impl Anthropic {
                 (sinks.0)(Delta::Retry(retrying.clone()));
                 (sinks.1)(Event::Retry(retrying.clone()));
             },
-        )
+        );
+        let limit = request.request.context.compaction_attempts;
+        if limit == 0 || self.free_session.is_some() {
+            return result;
+        }
+        let mut result = result;
+        let unstreamed = request.bad_request_before_content.get();
+        let (streaming, remaining) = if unstreamed {
+            (Streaming::Off, limit / 2)
+        } else {
+            (Streaming::On, limit - 1)
+        };
+        for _ in 0..remaining {
+            if interrupt.is_set() {
+                return Err(TurnError::Interrupted);
+            }
+            if !request.bad_request_before_content.get()
+                && !matches!(&result, Err(TurnError::Answered(answer)) if answer.status == 400 && !answer.account_refused && !answer.is_service_restriction() && answer.should_retry.as_deref() != Some("false"))
+            {
+                break;
+            }
+            // The measured compaction-specific fallback is immediate. The
+            // ordinary retry engine above retains its backoff and limits for
+            // overload and server errors.
+            let mut sinks = sinks.borrow_mut();
+            (sinks.0)(Delta::Resent);
+            let attempt = Exchange {
+                streaming,
+                ..*request
+            };
+            let (delta, event) = &mut *sinks;
+            result = self.exchange(&attempt, *delta, *event, interrupt);
+        }
+        result
     }
 
     /// One attempt at one request of a Turn: its messages and tools, with `follow_up`'s text after
@@ -246,6 +281,7 @@ impl Anthropic {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        exchange.bad_request_before_content.set(false);
         let Exchange {
             effort,
             request,
@@ -253,6 +289,7 @@ impl Anthropic {
             credential,
             streaming,
             thinking,
+            ..
         } = *exchange;
         // The free lane refuses `stream: false`; even the unstreamed last resort
         // goes out streamed and is reassembled from the stream.
@@ -474,6 +511,9 @@ impl Anthropic {
                             }
                             return Err(TurnError::Interrupted);
                         }
+                        exchange
+                            .bad_request_before_content
+                            .set(stream.bad_request_before_content);
                         result?;
                         stream.finish(model)
                     }
@@ -555,6 +595,7 @@ struct Exchange<'a> {
     follow_up: Option<&'static str>,
     credential: &'a Credential,
     streaming: Streaming,
+    bad_request_before_content: &'a Cell<bool>,
     thinking: Thinking,
 }
 
@@ -984,6 +1025,7 @@ mod tests {
             follow_up: None,
             credential: &credential,
             streaming: Streaming::Off,
+            bad_request_before_content: &Cell::new(false),
             thinking: Thinking::Disabled,
         };
         let reply = client

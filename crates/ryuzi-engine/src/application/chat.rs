@@ -73,6 +73,80 @@ fn context_size(messages: &[Message], anchor: ContextAnchor, pending_bytes: usiz
     tokens.saturating_add(bytes.div_ceil(4) as u64)
 }
 
+/// The bytes a submission adds that are not yet in the history: the prompt and its files.
+pub fn pending_bytes(prompt: &Message, attached: &[context::Attachment]) -> usize {
+    inspection::text(prompt).len()
+        + attached
+            .iter()
+            .map(|file| file.numbered.len())
+            .sum::<usize>()
+}
+
+/// Context sizes on the two sides of a persisted compaction boundary.
+#[derive(Clone, Copy, Debug)]
+pub struct CompactionMetadata {
+    pub automatic: bool,
+    pub pre_tokens: u64,
+    pub post_tokens: u64,
+    pub duration_ms: u64,
+}
+
+impl CompactionMetadata {
+    /// `pending_bytes` is a submission that waits for the compaction before a prompt: the
+    /// comparator records that prompt first and keeps it, so both counts include it
+    /// (f07-24-auto/print-pct, preTokens 15017).
+    pub fn new(
+        messages: &[Message],
+        anchor: ContextAnchor,
+        summary: &str,
+        automatic: bool,
+        duration: std::time::Duration,
+        pending_bytes: usize,
+    ) -> Self {
+        let mut compacted = messages.to_vec();
+        crate::domain::journal::compact(&mut compacted, summary.to_owned());
+        Self {
+            automatic,
+            pre_tokens: context_size(messages, anchor, pending_bytes),
+            post_tokens: context_size(&compacted, ContextAnchor::default(), pending_bytes),
+            duration_ms: duration.as_millis().try_into().unwrap_or(u64::MAX),
+        }
+    }
+
+    pub fn trigger(self) -> &'static str {
+        if self.automatic {
+            "auto"
+        } else {
+            "manual"
+        }
+    }
+}
+
+/// How often the compacting status is reported again while a summary request is out
+/// (exhaustion/print-500; chunk-apeq4vjx.js, hGs=30000).
+pub const COMPACTING_STATUS_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Runs `work`, calling `beat` every `every` until it returns.
+pub fn heartbeat<T>(
+    every: std::time::Duration,
+    beat: impl Fn() + Sync,
+    work: impl FnOnce() -> T,
+) -> T {
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    let beat = &beat;
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(every)
+            {
+                beat();
+            }
+        });
+        let result = work();
+        drop(stop);
+        result
+    })
+}
+
 fn enough_history(messages: &[Message]) -> bool {
     messages
         .iter()
@@ -724,7 +798,8 @@ impl Outgoing {
         reported: ContextAnchor,
         transcript: Option<&Path>,
         interrupt: &Interrupt,
-    ) -> Option<(Option<String>, Reply)> {
+        compacting: impl Fn() + Sync,
+    ) -> Option<Result<(Option<String>, Reply), TurnError>> {
         if settings.disabled
             || !enough_history(messages)
             || crate::domain::journal::paired_tool_tail(messages).is_none()
@@ -746,18 +821,26 @@ impl Outgoing {
         if let Some(inventory) = &self.inventory {
             request.tools = inventory.offered(model);
         }
-        Arc::make_mut(&mut request.context).compacting = true;
-        let reply = dispatch(
-            provider,
-            credential,
-            &mut request,
-            &mut |_| {},
-            &mut |_| {},
-            &interrupt.for_turn(self.helper_turn("compaction")),
+        let context = Arc::make_mut(&mut request.context);
+        context.compacting = true;
+        context.compaction_attempts = 8;
+        compacting();
+        Some(
+            heartbeat(COMPACTING_STATUS_EVERY, &compacting, || {
+                dispatch(
+                    provider,
+                    credential,
+                    &mut request,
+                    &mut |_| {},
+                    &mut |_| {},
+                    &interrupt.for_turn(self.helper_turn("compaction")),
+                )
+            })
+            .map(|reply| {
+                let summary = context::summary_message(&reply.text, transcript, messages);
+                (summary, reply)
+            }),
         )
-        .ok()?;
-        let summary = context::summary_message(&reply.text, transcript, messages);
-        Some((summary, reply))
     }
 
     /// A persisted boundary makes deferred tool discovery start afresh.
@@ -1690,13 +1773,14 @@ impl Chat {
         if self.history().is_empty() {
             return Ok(None);
         }
-        self.summary_request(
+        let mut outgoing = self.summary_request(
             "compaction",
             "Condense the conversation for the next turn.",
             instructions,
             None,
-        )
-        .map(Some)
+        )?;
+        Arc::make_mut(&mut outgoing.request.context).compaction_attempts = 10;
+        Ok(Some(outgoing))
     }
 
     /// Check the next main request's conversation size before recording its prompt.
@@ -1715,18 +1799,19 @@ impl Chat {
         let model = self.session.context_model().ok()?;
         let (provider, credential) = self.route(&model.provider).ok()?;
         let limits = provider.compaction_limits(&model.id, &credential, settings.max_context);
-        let bytes = inspection::text(prompt).len()
-            + attached
-                .iter()
-                .map(|file| file.numbered.len())
-                .sum::<usize>();
         if !settings.reached(
             limits,
-            context_size(self.history(), self.session.context_anchor, bytes),
+            context_size(
+                self.history(),
+                self.session.context_anchor,
+                pending_bytes(prompt, attached),
+            ),
         ) {
             return None;
         }
-        self.compaction("").ok().flatten()
+        let mut outgoing = self.compaction("").ok().flatten()?;
+        Arc::make_mut(&mut outgoing.request.context).compaction_attempts = 8;
+        Some(outgoing)
     }
 
     pub fn summarize(&self, context: &str, before: Option<usize>) -> Result<Outgoing, Denied> {
@@ -1758,6 +1843,10 @@ impl Chat {
         Arc::make_mut(&mut request.context).compacting = true;
         if let Some(end) = before {
             request.messages.truncate(end);
+        } else if role == "compaction"
+            && crate::domain::journal::completed_tool_reply(&request.messages)
+        {
+            request.messages.pop();
         }
         request.messages.push(Message::User(prompt));
         Ok(outgoing)
@@ -1794,6 +1883,24 @@ impl Chat {
         self.session
             .restored_skills
             .clone_from(&reopened.restored_skills);
+    }
+
+    /// The context sizes of a boundary that `summary` is about to make.
+    pub fn compaction_metadata(
+        &self,
+        summary: &str,
+        automatic: bool,
+        duration: std::time::Duration,
+        pending_bytes: usize,
+    ) -> CompactionMetadata {
+        CompactionMetadata::new(
+            self.history(),
+            self.session.context_anchor,
+            summary,
+            automatic,
+            duration,
+            pending_bytes,
+        )
     }
 
     /// Apply the same boundary live as a restart reads from the journal.

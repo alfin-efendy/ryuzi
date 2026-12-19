@@ -170,7 +170,7 @@ impl Projects {
     /// must not look like a successfully opened empty Session.
     pub fn preview(&self, saved: &Saved) -> io::Result<Reopened> {
         let bytes = fs::read(&saved.location)?;
-        let decoded = decode_through(&bytes, None, |_, _| {}, preview_record, None);
+        let decoded = decode_through(&bytes, None, |_, _, _| {}, preview_record, None);
         Ok(journal::reopen(decoded.records))
     }
 

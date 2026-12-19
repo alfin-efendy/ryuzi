@@ -15,7 +15,7 @@ use super::tool_hooks::ToolHooks;
 use super::view::{self, Entry};
 use super::{memory, permissions, quit, resume, terminal, Boot, Ending, EnvironmentKey, Launched};
 use crate::adapters::input::session::{self as sessions, Opener};
-use crate::adapters::input::{cli, combos, selection};
+use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly::{self as assembly_files, Disk};
 use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
@@ -30,7 +30,6 @@ use crate::application::policy::{self, NotSaved};
 use crate::application::tools::web_search::Service;
 use crate::application::tools::Effects;
 use crate::application::workspace::{Opening, Profile};
-use crate::domain::context::SystemOptions;
 use crate::domain::journal::SavedMode;
 use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Mode, Places, Policy, Rule, Source};
@@ -546,7 +545,7 @@ pub(super) fn session<P: Profile>(
     let inputs = assembly::Inputs {
         entrypoint: Entrypoint::Shell,
         workspace: workspace.clone(),
-        added: Vec::new(),
+        added: added.clone(),
         approved: added.clone(),
         sources,
         trusted: true,
@@ -555,7 +554,7 @@ pub(super) fn session<P: Profile>(
         permissions: permissions.clone(),
         reopen: &launch.reopen,
         saved_mode: opened.reopened.saved_mode,
-        system: SystemOptions::default(),
+        system: launch.system,
         plugins: &loaded,
         agent_turns: None,
         discard_outputs: false,
@@ -605,9 +604,34 @@ pub(super) fn session<P: Profile>(
     chat.set_session_id(&opened.id);
     chat.set_context(assembled.context);
     let selected = assembled.selection.expect("the shell's access selects");
+    let fallback = if launch.fallback.is_some()
+        && (chat.is_combo()
+            || chat
+                .active()
+                .is_some_and(|model| model.provider == OpenCode::ID))
+    {
+        Err(selection::FALLBACK_ROUTE.to_owned())
+    } else if chat.active().is_none() {
+        // The shell opens without a Model (ADR 0020); each Turn uses the fallback only on its own
+        // Provider, so none needs consent.
+        (launch.fallback.as_deref())
+            .map(|selector| chat.resolve(selector))
+            .transpose()
+            .map_err(|why| selection::unresolved(&why))
+    } else {
+        print::fallback(&chat, launch.fallback.as_deref())
+    };
+    let fallback = match fallback {
+        Ok(fallback) => fallback,
+        Err(message) => {
+            terminal::write(&format!("\x1b[H\x1b[J{message}\r\n"))?;
+            return Ok(quit(1));
+        }
+    };
     let tool_servers = assembled.tool_servers;
     let mentioned = workspace.clone();
     let mut conversation = conversation(chat, selected, pin, save)
+        .with_fallback(fallback)
         .with_effort(launch.models.effort)
         .with_actions(assembled.actions, rule_saver(&workspace))
         .with_attach(Box::new(move |prompt| {

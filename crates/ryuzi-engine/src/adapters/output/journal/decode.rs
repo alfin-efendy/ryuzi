@@ -30,7 +30,7 @@ pub(super) fn decode_records(
     decode_through(
         bytes,
         None,
-        |row, _| copy(row),
+        |row, _, _| copy(row),
         record_from,
         Some((session, workspace)),
     )
@@ -40,7 +40,7 @@ pub(super) fn decode_records(
 pub(super) fn decode_through(
     bytes: &[u8],
     through: Option<&str>,
-    mut copy: impl FnMut(Map<String, Value>, Option<(Mode, ModeOrigin)>),
+    mut copy: impl FnMut(Map<String, Value>, Option<(Mode, ModeOrigin)>, ContextAnchor),
     decode: fn(&Map<String, Value>) -> Option<Record>,
     scope: Option<(&str, &Path)>,
 ) -> Decoded {
@@ -166,7 +166,7 @@ pub(super) fn decode_through(
             }
             _ => {}
         }
-        copy(object, last_mode);
+        copy(object, last_mode, context_anchor);
         let Some(record) = record else {
             continue;
         };

@@ -293,6 +293,8 @@ fn until_end(
 
 fn name(event: &Event) -> String {
     match event {
+        Event::CompactionStarted => "CompactionStarted".into(),
+        Event::CompactionFinished(_) => "CompactionFinished".into(),
         Event::Delta(_) => "Delta".into(),
         Event::AccountRefused(..) => "AccountRefused".into(),
         Event::AgentReply(text, _) => format!("AgentReply({text})"),
