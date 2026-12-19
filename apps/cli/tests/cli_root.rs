@@ -4,8 +4,9 @@
 mod common;
 
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use common::json::Json;
@@ -189,6 +190,83 @@ fn version_verbose_without_git_metadata() {
     );
     assert_text(&output.stderr, expected["stderrUtf8"].str());
     assert_text(&output.stdout, &verbose_version(expected, None));
+}
+
+/// A branch ref held in `packed-refs` and moved from another worktree reaches the next build.
+#[test]
+fn build_commit_follows_a_packed_ref_moved_from_another_worktree() {
+    let probe = CommitProbe::new(&[]);
+    let first = probe.commit(&probe.repo);
+    probe.git(&probe.repo, &["pack-refs", "--all"]);
+    assert!(
+        !probe.repo.join(".git/refs/heads/main").exists(),
+        "the branch ref is still loose"
+    );
+    let other = probe.dirs.harness().join("other");
+    let mut add = vec!["worktree", "add", "--quiet", "--detach"];
+    let other_arg = other.to_string_lossy().into_owned();
+    add.push(&other_arg);
+    probe.git(&probe.repo, &add);
+    assert_eq!(probe.build(), first);
+
+    let moved = probe.commit(&other);
+    probe.git(&other, &["update-ref", "refs/heads/main", &moved]);
+    assert_eq!(probe.head(), moved);
+    assert_eq!(probe.build(), moved);
+}
+
+/// A new commit in a repository on the reftable backend reaches the next build.
+#[test]
+fn build_commit_follows_a_commit_on_the_reftable_backend() {
+    let probe = CommitProbe::new(&["--ref-format=reftable"]);
+    let first = probe.commit(&probe.repo);
+    assert_eq!(probe.build(), first);
+
+    let next = probe.commit(&probe.repo);
+    assert_eq!(probe.head(), next);
+    assert_eq!(probe.build(), next);
+}
+
+/// A new commit in a repository whose reflogs are disabled reaches the next build.
+#[test]
+fn build_commit_follows_a_commit_without_reflogs() {
+    let probe = CommitProbe::new(&[]);
+    probe.git(&probe.repo, &["config", "core.logAllRefUpdates", "false"]);
+    let first = probe.commit(&probe.repo);
+    assert_eq!(probe.build(), first);
+
+    let next = probe.commit(&probe.repo);
+    assert!(
+        !probe.repo.join(".git/logs").exists(),
+        "a reflog was written"
+    );
+    assert_eq!(probe.head(), next);
+    assert_eq!(probe.build(), next);
+}
+
+/// The first commit on an unborn HEAD reaches the build after a build that recorded none.
+#[test]
+fn build_commit_follows_the_first_commit_on_an_unborn_head() {
+    let probe = CommitProbe::new(&[]);
+    assert_eq!(probe.build(), "");
+
+    let first = probe.commit(&probe.repo);
+    assert_eq!(probe.head(), first);
+    assert_eq!(probe.build(), first);
+}
+
+/// A build where git cannot run records no commit.
+#[test]
+fn build_commit_is_empty_when_git_cannot_run() {
+    let probe = CommitProbe::new(&[]);
+    probe.commit(&probe.repo);
+    let path = env::var_os("PATH").unwrap_or_default();
+    let without_git = env::join_paths(env::split_paths(&path).filter(|dir| {
+        !dir.join(format!("git{}", env::consts::EXE_SUFFIX))
+            .is_file()
+    }))
+    .unwrap();
+    assert_eq!(probe.build_with_path(Some(without_git.as_os_str())), "");
 }
 
 #[test]
@@ -927,6 +1005,121 @@ fn source_commit() -> Option<String> {
             .trim_end()
             .to_owned()
     })
+}
+
+/// A temporary repository whose `apps/cli` holds a package built by a copy of this package's
+/// build script, which prints the `RYUZI_BUILD_COMMIT` it embedded. Every build of one probe goes
+/// into the same target folder, so cargo decides whether the script runs again.
+struct CommitProbe {
+    dirs: common::FreshDirs,
+    repo: PathBuf,
+    git_config: PathBuf,
+}
+
+impl CommitProbe {
+    fn new(init: &[&str]) -> CommitProbe {
+        let dirs = common::FreshDirs::new();
+        let git_config = dirs.harness().join("gitconfig");
+        fs::write(
+            &git_config,
+            "[user]\n\tname = Probe\n\temail = probe@example.invalid\n\
+             [init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n",
+        )
+        .unwrap();
+        let repo = dirs.harness().join("repo");
+        let package = repo.join("apps").join("cli");
+        fs::create_dir_all(package.join("src")).unwrap();
+        let probe = CommitProbe {
+            dirs,
+            repo,
+            git_config,
+        };
+        let mut args = vec!["init", "--quiet"];
+        args.extend_from_slice(init);
+        probe.git(&probe.repo, &args);
+        fs::write(
+            package.join("Cargo.toml"),
+            "[package]\nname = \"commit-probe\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+             [workspace]\n",
+        )
+        .unwrap();
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("build.rs"),
+            package.join("build.rs"),
+        )
+        .unwrap();
+        fs::write(
+            package.join("src").join("main.rs"),
+            "fn main() {\n    print!(\"{}\", env!(\"RYUZI_BUILD_COMMIT\"));\n}\n",
+        )
+        .unwrap();
+        probe
+    }
+
+    /// Runs git in `dir` with this probe's configuration only, and returns its trimmed stdout.
+    fn git(&self, dir: &Path, args: &[&str]) -> String {
+        let mut command = Command::new("git");
+        self.isolate_git(&mut command);
+        let output = command.args(args).current_dir(dir).output().unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .trim_end()
+            .to_owned()
+    }
+
+    fn isolate_git(&self, command: &mut Command) {
+        command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", &self.git_config)
+            .env("GIT_CEILING_DIRECTORIES", self.dirs.harness())
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_COMMON_DIR")
+            .env_remove("GIT_INDEX_FILE");
+    }
+
+    /// Makes an empty commit in the worktree at `dir` and returns its id.
+    fn commit(&self, dir: &Path) -> String {
+        self.git(dir, &["commit", "--quiet", "--allow-empty", "-m", "probe"]);
+        self.git(dir, &["rev-parse", "HEAD"])
+    }
+
+    /// The commit `HEAD` of the main worktree names.
+    fn head(&self) -> String {
+        self.git(&self.repo, &["rev-parse", "--verify", "HEAD^{commit}"])
+    }
+
+    /// Builds the package and returns the commit the build embedded.
+    fn build(&self) -> String {
+        self.build_with_path(None)
+    }
+
+    fn build_with_path(&self, path: Option<&OsStr>) -> String {
+        let target = self.dirs.harness().join("target");
+        let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+        self.isolate_git(&mut command);
+        command
+            .args(["build", "--quiet", "--offline", "--manifest-path"])
+            .arg(self.repo.join("apps").join("cli").join("Cargo.toml"))
+            .arg("--target-dir")
+            .arg(&target);
+        if let Some(path) = path {
+            command.env("PATH", path);
+        }
+        let status = command.status().expect("run cargo to build the probe");
+        assert!(status.success(), "building the probe failed: {status}");
+        let binary = target
+            .join("debug")
+            .join(format!("commit-probe{}", env::consts::EXE_SUFFIX));
+        let output = Command::new(binary).output().expect("run the probe");
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    }
 }
 
 fn workspace_root() -> &'static Path {
