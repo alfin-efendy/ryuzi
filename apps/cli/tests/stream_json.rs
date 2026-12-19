@@ -3773,6 +3773,43 @@ fn three_529s_in_a_row_end_the_turn() {
     }
 }
 
+/// `print/stream-json-model-change-records.json`, "three 529s, then the fallback model" (evidence
+/// 98d2355d-358f-423d-9d2e-8fef50e11cf1): the switch writes system/model_fallback after the two
+/// retries' records and before the fallback Model's assistant record, with the recorded keys in
+/// their order. The content names Models by the comparator's catalog, so it is compared by type.
+#[test]
+fn a_fallback_after_three_529s_writes_model_fallback() {
+    let fixture = common::fixture("print/stream-json-model-change-records.json");
+    let case = &fixture["expected"]["cases"][0];
+    let expected = &case["expected"];
+    let run = Run::new(
+        &case["argv"].strings(),
+        "",
+        &["--respond", "status:529"].repeat(3),
+        &[],
+    );
+    assert_eq!(run.code, Some(expected["exitCode"].integer() as i32));
+    assert_eq!(run.stderr, expected["stderrUtf8"].str());
+    let records = run.records();
+    assert_eq!(kinds(&records), expected["stdoutKinds"].strings());
+    let record = &records[3];
+    let template = &expected["records"][0];
+    let Json::Object(members) = template else {
+        panic!("not a record: {template:?}")
+    };
+    assert!(matches!(record["content"], Json::String(_)), "{record:?}");
+    let template = Json::Object(
+        members
+            .iter()
+            .map(|(name, value)| match name.as_str() {
+                "content" => (name.clone(), record["content"].clone()),
+                _ => (name.clone(), value.clone()),
+            })
+            .collect(),
+    );
+    assert_like(record, &template, "", "", &no_extra);
+}
+
 /// `print/connection-reset-after-response-start.json` (evidence
 /// a0a55cfb-ac31-4603-93c2-8e09bb532611): a connection reset or closed right after the status line
 /// and headers, before message_start, carries no response content, so ADR 0009 retries it as the

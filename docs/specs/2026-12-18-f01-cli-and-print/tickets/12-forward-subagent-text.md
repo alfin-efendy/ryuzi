@@ -2,7 +2,7 @@
 id: f01-cli-and-print/12
 type: story
 title: "Print forwards a sub-agent's text with --forward-subagent-text"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R27]
 areas: [print/forward-subagent-text]

@@ -141,6 +141,9 @@ pub struct PrintOptions {
     pub include_hook_events: bool,
     /// `--include-partial-messages`: a stream_event record for each event of a reply's stream.
     pub include_partial_messages: bool,
+    /// `--forward-subagent-text`: stream-json writes a foreground sub-agent's text and thinking
+    /// blocks as records with parent_tool_use_id.
+    pub forward_subagent_text: bool,
     pub verbose: bool,
     /// `--dangerously-skip-permissions` (`--yolo`), `--permission-mode`, `--allowedTools` and
     /// `--disallowedTools`, and the `--add-dir` directories, as given.
@@ -697,6 +700,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut models = vec![];
     let mut account = None;
     let mut verbose = false;
+    let mut forward_subagent_text = false;
     let mut include_hook_events = false;
     let mut include_partial_messages = false;
     let mut permissions = Launch::default();
@@ -854,6 +858,10 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 include_partial_messages = true;
                 continue;
             }
+            "--forward-subagent-text" => {
+                forward_subagent_text = true;
+                continue;
+            }
             "--disable-slash-commands" => {
                 slash_commands = false;
                 continue;
@@ -990,6 +998,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         records,
         include_hook_events,
         include_partial_messages,
+        forward_subagent_text,
         verbose,
         permissions,
         system,
@@ -1437,15 +1446,17 @@ pub fn refuse(message: &str, status: u8) -> ExitCode {
 }
 
 /// `--pool` with a self-hosted environment ID and stdout not on a terminal. Its prompt is read as
-/// print mode reads its input, after which start-up sets up the temporary directory. Without a
-/// prompt the use is refused; with one it would start a session in a hosted environment, which
-/// Ryuzi does not have (ADR 0022). With no prompt argument and stdin on a terminal it is not
-/// implemented yet.
+/// print mode reads its input, its stdin limit included, after which start-up sets up the
+/// temporary directory. Without a prompt the use is refused; with one it would start a session
+/// in a hosted environment, which Ryuzi does not have (ADR 0022). With no prompt argument and
+/// stdin on a terminal it is not implemented yet.
 pub fn environment(prompt: Option<String>) -> ExitCode {
     if prompt.is_none() && io::stdin().is_terminal() {
         return unsupported();
     }
-    let prompt = print::read_input(prompt.as_deref());
+    let Ok(prompt) = print::read_input(prompt.as_deref()) else {
+        return refuse(print::STDIN_TOO_LARGE, 1);
+    };
     temporary::create_directory();
     match print::is_blank(&prompt) {
         true => refuse(hidden::ENVIRONMENT_NEEDS_PROMPT, 1),
