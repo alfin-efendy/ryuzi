@@ -4,7 +4,7 @@
 use std::io::{self, Stdout};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::Terminal;
@@ -19,6 +19,7 @@ use super::keys::{Input, Key};
 use super::menu::Menu;
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::terminal::{self, Console, Event};
+use super::theme;
 use super::view::{self, DraftView, Entry, Frame};
 use super::{
     draft, editor, export, help, hooks_panel, plugin_panel, quit, resume, skill_panel,
@@ -26,7 +27,8 @@ use super::{
 };
 use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
-use crate::adapters::input::session::{self as sessions, Opened, Opener};
+use crate::adapters::input::session::{self as sessions, Opened};
+use crate::adapters::output::frame_timing::{self, Phases};
 use crate::adapters::output::{commands, history, process, profile, settings};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
@@ -87,6 +89,8 @@ pub(super) struct Shell<'a> {
     pub(super) panel_scroll: usize,
     pub(super) list_start: Option<usize>,
     pub(super) boot: &'a mut Boot,
+    /// The terminal title and progress state, written once the composer runs.
+    pub(super) status: Option<terminal::Status>,
 }
 
 pub(super) type Queue = std::collections::VecDeque<Effect>;
@@ -159,6 +163,9 @@ pub(super) struct Shown {
     detailed: bool,
     scroll: usize,
     group: Option<Vec<String>>,
+    palette: Option<&'static theme::Palette>,
+    bar: Option<String>,
+    panel_styles: Vec<theme::Span>,
 }
 
 impl Shell<'_> {
@@ -444,9 +451,11 @@ impl Shell<'_> {
                 | Effect::SubmitCommand(_)
                 | Effect::ReloadSkills(_)
                 | Effect::Effort { .. }
+                | Effect::Color { .. }
                 | Effect::Compact { .. }
                 | Effect::Context { .. }
                 | Effect::Memory
+                | Effect::Theme
                 | Effect::Help(..)
                 | Effect::PluginPanel(_)
                 | Effect::Hooks
@@ -526,6 +535,9 @@ impl Shell<'_> {
                 Effect::Effort { level, line } => {
                     self.conversation.effort(&level, line, &mut self.transcript)
                 }
+                Effect::Color { line, color } => {
+                    self.conversation.color(line, &color, &mut self.transcript)
+                }
                 Effect::Compact { line, args } => {
                     self.conversation.compact(line, &args, &mut self.transcript)
                 }
@@ -537,6 +549,7 @@ impl Shell<'_> {
                         .context(line, all, count, &mut self.transcript)
                 }
                 Effect::Memory => self.conversation.show_memory(),
+                Effect::Theme => self.conversation.show_theme(),
                 Effect::Help(commands, classic) => self.conversation.show_help(help::Panel::new(
                     commands,
                     view::SHORTCUTS,
@@ -674,7 +687,7 @@ impl Shell<'_> {
                 match sessions::try_open_in(
                     self.session_data.clone(),
                     &cli::Reopen::Resume(id.clone()),
-                    Opener::Shell,
+                    Entrypoint::Shell,
                     true,
                     &self.workspace,
                     None,
@@ -738,7 +751,7 @@ impl Shell<'_> {
         let opened = sessions::open_in(
             self.session_data.clone(),
             &cli::Reopen::New,
-            Opener::Shell,
+            Entrypoint::Shell,
             true,
             &self.workspace,
             None,
@@ -1231,9 +1244,20 @@ impl Shell<'_> {
                 }
             }
         }
+        // After the frame: the title follows the Session's name and the running Turn.
+        if let Some(status) = &mut self.status {
+            let name = self.conversation.session_title.as_deref();
+            status.update(
+                name.unwrap_or(view::PRODUCT),
+                self.conversation.busy(),
+                self.conversation.asking(),
+                Instant::now(),
+            )?;
+        }
         let deadline = [
             self.composer.deadline(),
             self.conversation.deadline(Instant::now()),
+            self.status.as_ref().and_then(terminal::Status::deadline),
         ]
         .into_iter()
         .flatten()
@@ -1312,14 +1336,10 @@ impl Shell<'_> {
         // screen. Switching renderers later keeps the current transcript position.
         drawing.printed = 0;
         let mut first = picked;
-        let mut title = None;
+        let terminal_settings = settings::terminal_settings(&self.workspace);
+        self.conversation.title_from_rename = terminal_settings.title_from_rename;
+        self.status = Some(terminal::Status::start(terminal_settings.progress_bar)?);
         loop {
-            if title != self.conversation.session_title {
-                title.clone_from(&self.conversation.session_title);
-                let name = title.as_deref().unwrap_or(view::PRODUCT);
-                let safe = name.replace(char::is_control, "");
-                terminal::write(&format!("\x1b]0;✳ {safe}\x07"))?;
-            }
             let rewinding = self.conversation.rewind_open();
             let input = if let Some(prompt) = initial_prompt.take() {
                 let (width, height) = drawing.size()?;
@@ -1401,6 +1421,7 @@ impl Shell<'_> {
                         | Effect::Compact { .. }
                         | Effect::Context { .. }
                         | Effect::Memory
+                        | Effect::Theme
                         | Effect::Help(..)
                         | Effect::Usage
                         | Effect::Status
@@ -1411,6 +1432,7 @@ impl Shell<'_> {
                         | Effect::SkillPanel(_)
                         | Effect::Rewind
                         | Effect::Rename(..)
+                        | Effect::Color { .. }
                         | Effect::Export { .. }
                         | Effect::SubmitCommand(_)
                         | Effect::ReloadSkills(_)
@@ -1504,12 +1526,18 @@ impl Shell<'_> {
             (Screen::Classic(mut drawn), Renderer::Fullscreen) => {
                 // The comparator relaunches itself here. The main screen keeps its last classic
                 // frame: the command echoed above the emptied composer, and a blank row below the
-                // cursor, as its exit and the new process's start leave it.
+                // cursor, as its exit and the new process's start leave it; the input modes are
+                // reset there and set again below the frame
+                // (fixtures/terminal/kept-classic-frame-after-tui.json).
                 let (width, height) = size()?;
-                let (_, frame) = self.frame(drawing.message, width, height);
+                let (_, mut frame) = self.frame(drawing.message, width, height);
+                frame.spinner = Some("· Working…".into());
+                frame.footer = self.mode_footer(width, true);
                 let rows = view::classic_frame(width, height, &frame);
                 rewrite_inline(&mut drawn, &view::echo(command), &rows)?;
+                console.reset_modes()?;
                 terminal::write(terminal::SPARE_ROW)?;
+                console.set_modes()?;
                 self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))
             }
             // /tui naming the renderer that is running stays in it and says so
@@ -1637,12 +1665,13 @@ impl Shell<'_> {
                 .map(str::to_owned)
                 .or_else(|| self.composer.notice())
                 .or_else(|| self.conversation.dismissal()),
-            footer: self
-                .composer
-                .footer()
-                .map(str::to_owned)
-                .or_else(|| self.mode_footer(width))
-                .or_else(|| self.interrupt_hint().map(str::to_owned)),
+            footer: self.prefilled(
+                self.composer
+                    .footer()
+                    .map(str::to_owned)
+                    .or_else(|| self.mode_footer(width, false))
+                    .or_else(|| self.interrupt_hint().map(str::to_owned)),
+            ),
             shortcuts: self.composer.shortcuts,
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
@@ -1657,6 +1686,12 @@ impl Shell<'_> {
             panel_inverse,
             detailed: self.conversation.detailed(),
             group,
+            palette: self.conversation.palette(),
+            bar: self.conversation.session_color.clone(),
+            panel_styles: match &self.export {
+                Some(_) => Vec::new(),
+                None => self.conversation.panel_styles(width),
+            },
         };
         shown.draft.agent = agent.map(|task| {
             conversation::web_permission_text(&task.shell.description, false).into_owned()
@@ -1685,8 +1720,23 @@ impl Shell<'_> {
             detailed: shown.detailed,
             scroll: shown.scroll,
             group: shown.group.clone(),
+            palette: shown.palette,
+            bar: shown.bar.clone(),
+            panel_styles: shown.panel_styles.clone(),
         };
         (shown, frame)
+    }
+
+    /// `footer` under the notice of a prefilled draft, on the row below the draft's lower rule
+    /// (fixtures/terminal/prefill-at-launch-120x40.json). The classic renderer's notice was not
+    /// recorded, and it shows none.
+    fn prefilled(&self, footer: Option<String>) -> Option<String> {
+        match (self.composer.prefill_notice(), footer) {
+            (Some(notice), Some(footer)) if !self.composer.classic => {
+                Some(format!("  {notice}\n{footer}"))
+            }
+            (_, footer) => footer,
+        }
     }
 
     /// The footer's hint while a Turn runs with an empty draft: Esc interrupts it; with a draft
@@ -1702,10 +1752,11 @@ impl Shell<'_> {
     /// (fixtures/authorization/mode-cycle-no-auto-120x40.json,
     /// settings/permission-default-mode-and-bypass-120x40.json,
     /// terminal/classic-stream-and-esc-120x40.json).
-    fn mode_footer(&self, width: usize) -> Option<String> {
+    fn mode_footer(&self, width: usize, switching: bool) -> Option<String> {
         let empty = self.composer.draft().is_empty();
-        let busy = self.conversation.busy() && empty;
+        let busy = (switching || self.conversation.busy()) && empty;
         let footer = match (self.conversation.mode(), busy) {
+            (Mode::Default, true) if switching => "  ⏸ manual mode on · esc to interrupt",
             (Mode::Default, _) => return Some(self.conversation.shell_footer(empty, width)),
             (Mode::BypassPermissions, false) => "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
             (Mode::BypassPermissions, true) => {
@@ -1737,6 +1788,7 @@ impl Shell<'_> {
         mut size: impl FnMut() -> io::Result<(usize, usize)>,
         rewrite_inline: impl FnOnce(&mut usize, &[String], &[String]) -> io::Result<()>,
     ) -> io::Result<bool> {
+        let started = Instant::now();
         self.sync_effort_levels();
         let (width, height) = match drawing.screen {
             Screen::Fullscreen(_) => drawing.size()?,
@@ -1753,14 +1805,19 @@ impl Shell<'_> {
         if drawing.shown.as_ref() == Some(&shown) {
             return Ok(false);
         }
+        let built = started.elapsed();
+        let mut rendered = Duration::ZERO;
         let mut offered = false;
         let mut painted = (width, height);
+        let writing = Instant::now();
         match &mut drawing.screen {
             Screen::Fullscreen(terminal) => {
                 let drawn = terminal.draw(|area| {
+                    let rendering = Instant::now();
                     let rect = area.area();
                     painted = (usize::from(rect.width), usize::from(rect.height));
                     area.render_widget(&frame, rect);
+                    rendered = rendering.elapsed();
                 })?;
                 // A menu, small screen or scroll position can hide the group's last row.
                 let hint = conversation::MOVE_HINT;
@@ -1791,7 +1848,9 @@ impl Shell<'_> {
                         rows
                     })
                     .collect();
+                let rendering = Instant::now();
                 let rows = view::classic_frame(width, height, &frame);
+                rendered = rendering.elapsed();
                 rewrite_inline(drawn, &printed, &rows)?;
                 // Classic has no second layout pass, but the console may
                 // have resized while the inline rows were being written.
@@ -1808,6 +1867,11 @@ impl Shell<'_> {
             shown.size = painted;
         }
         drawing.shown = (painted == shown.size).then_some(shown);
+        frame_timing::record(&Phases {
+            total: started.elapsed(),
+            renderer: built + rendered,
+            write: writing.elapsed().saturating_sub(rendered),
+        });
         Ok(offered)
     }
 }

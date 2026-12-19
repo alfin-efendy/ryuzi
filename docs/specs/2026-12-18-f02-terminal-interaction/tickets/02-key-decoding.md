@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/02
 type: story
 title: "Keys are decoded as the reference decodes them"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R56]
 areas: [input/key-decoding]

@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/39
 type: story
 title: "The screen diagnostic variables log frame timing and record the terminal"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R66]
 areas: [terminal/diagnostics]

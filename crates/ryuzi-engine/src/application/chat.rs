@@ -14,6 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use super::retry::{Interrupt, RequestTurn, Retrying};
+use super::session::{MessageDetail, Recorder};
 use super::tools::{self, web_search::Search, ToolSpec};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{self, Context, Mentioned};
@@ -74,12 +75,74 @@ fn context_size(messages: &[Message], anchor: ContextAnchor, pending_bytes: usiz
 }
 
 /// The bytes a submission adds that are not yet in the history: the prompt and its files.
-pub fn pending_bytes(prompt: &Message, attached: &[context::Attachment]) -> usize {
+fn pending_bytes(prompt: &Message, attached: &[context::Attachment]) -> usize {
     inspection::text(prompt).len()
         + attached
             .iter()
             .map(|file| file.numbered.len())
             .sum::<usize>()
+}
+
+/// A summary request prepared before a prompt. The shell can run it on a worker without
+/// handing over the Chat. Print can charge the reply before applying the summary.
+pub struct PromptCompaction {
+    outgoing: Outgoing,
+    pending_bytes: usize,
+}
+
+impl PromptCompaction {
+    pub fn recipient(&self) -> &str {
+        self.outgoing.recipient()
+    }
+
+    /// Only a client showing progress needs a heartbeat. A successful request still costs
+    /// its usage when the reply contains no usable summary.
+    pub fn run(
+        &self,
+        transcript: Option<&Path>,
+        interrupt: &Interrupt,
+        beat: Option<&(dyn Fn() + Sync)>,
+    ) -> Result<(Option<AutomaticSummary>, Reply), TurnError> {
+        let send = || self.outgoing.run(&mut |_| {}, interrupt);
+        let reply = match beat {
+            Some(beat) => heartbeat(COMPACTING_STATUS_EVERY, beat, send),
+            None => send(),
+        }?;
+        let summary =
+            context::summary_message(&reply.text, transcript, &self.outgoing.request.messages).map(
+                |text| AutomaticSummary {
+                    text,
+                    pending_bytes: self.pending_bytes,
+                },
+            );
+        Ok((summary, reply))
+    }
+}
+
+/// The pending prompt and its files count on both sides of the boundary.
+pub struct AutomaticSummary {
+    text: String,
+    pending_bytes: usize,
+}
+
+impl AutomaticSummary {
+    /// Install the summary on the client's thread only after the journal accepts it.
+    pub fn apply(
+        self,
+        chat: &mut Chat,
+        recorder: Option<&mut Recorder>,
+        duration: std::time::Duration,
+    ) -> Result<(String, CompactionMetadata), String> {
+        let metadata = chat.compaction_metadata(&self.text, true, duration, self.pending_bytes);
+        if let Some(recorder) = recorder {
+            recorder.message_with(
+                &Message::Summary(self.text.clone()),
+                MessageDetail::Compaction(metadata),
+            )?;
+        }
+        chat.compact(self.text.clone());
+        Ok((self.text, metadata))
+    }
 }
 
 /// Context sizes on the two sides of a persisted compaction boundary.
@@ -1818,26 +1881,24 @@ impl Chat {
         settings: &AutoCompact,
         prompt: &Message,
         attached: &[context::Attachment],
-    ) -> Option<Outgoing> {
+    ) -> Option<PromptCompaction> {
         if settings.disabled || !enough_history(self.history()) {
             return None;
         }
         let model = self.session.context_model().ok()?;
         let (provider, credential) = self.route(&model.provider).ok()?;
         let limits = provider.compaction_limits(&model.id, &credential, settings.max_context);
-        if !settings.reached(
-            limits,
-            context_size(
-                self.history(),
-                self.session.context_anchor,
-                pending_bytes(prompt, attached),
-            ),
-        ) {
+        let pending_bytes = pending_bytes(prompt, attached);
+        let tokens = context_size(self.history(), self.session.context_anchor, pending_bytes);
+        if !settings.reached(limits, tokens) {
             return None;
         }
         let mut outgoing = self.compaction("").ok().flatten()?;
         Arc::make_mut(&mut outgoing.request.context).compaction_attempts = 8;
-        Some(outgoing)
+        Some(PromptCompaction {
+            outgoing,
+            pending_bytes,
+        })
     }
 
     pub fn summarize(&self, context: &str, before: Option<usize>) -> Result<Outgoing, Denied> {

@@ -154,6 +154,16 @@ impl Composer {
         false
     }
 
+    /// The text of `--prefill` as the draft at launch, the cursor at its end, with its notice
+    /// under the draft (fixtures/terminal/prefill-at-launch-120x40.json). A second line shows the
+    /// editor hint as a typed one does.
+    pub fn prefill(&mut self, text: &str, now: Instant) {
+        let lines = self.draft.lines();
+        self.draft.set(text, true);
+        self.prefilled = Some(hints_paste::prefilled(text));
+        self.update_hints(lines, now);
+    }
+
     pub fn draft(&self) -> &Draft {
         &self.draft
     }

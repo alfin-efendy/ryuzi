@@ -104,6 +104,10 @@ struct Runner {
     screen: Screen,
     parser: anstyle_parse::Parser,
     out_dir: PathBuf,
+    timing: File,
+    /// Scenario field `fastAfterExit`: once the program has exited, the gap after a key is
+    /// skipped and a settle needs at most [`AFTER_EXIT_QUIET_MS`] without output.
+    fast_after_exit: bool,
     raw: File,
     chunks: File,
     inputs: File,
@@ -125,9 +129,34 @@ struct Runner {
     last_scrolled: u64,
 }
 
+/// The longest quiet window a settle needs after the program exited, with `fastAfterExit`.
+const AFTER_EXIT_QUIET_MS: u64 = 50;
+
+/// The step actions, as `timing.jsonl` names a step's kind.
+const ACTIONS: [&str; 13] = [
+    "keys",
+    "text",
+    "paste",
+    "raw",
+    "resize",
+    "post",
+    "sleepMs",
+    "waitFor",
+    "waitForGone",
+    "waitExit",
+    "terminate",
+    "closeConsole",
+    "snapshot",
+];
+
 impl Runner {
     fn ms(&self) -> u64 {
         self.start.elapsed().as_millis() as u64
+    }
+
+    /// Whether the program has exited and the scenario asked to hurry after that.
+    fn hurry(&self) -> bool {
+        self.fast_after_exit && self.exit.is_some()
     }
 
     fn ingest(&mut self, at: Instant, bytes: &[u8]) -> Result<()> {
@@ -187,6 +216,10 @@ impl Runner {
     fn settle(&mut self, quiet: u64, max: u64) -> Result<&'static str> {
         let begin = Instant::now();
         loop {
+            let quiet = match self.hurry() {
+                true => quiet.min(AFTER_EXIT_QUIET_MS),
+                false => quiet,
+            };
             let since = self.last_output.max(begin);
             if since.elapsed() >= Duration::from_millis(quiet) {
                 return Ok("quiet");
@@ -345,12 +378,15 @@ impl Runner {
         let gap = u64_field(step, "gapMs", 60);
         let timeout = u64_field(step, "timeoutMs", 15000);
         let mut settle = true;
+        let begin = self.ms();
         if let Some(keys) = step.get("keys").and_then(Value::as_array) {
             for key in keys {
                 let spec = key.as_str().ok_or("keys must be strings")?;
                 let encoded = keys::encode_key(spec, self.win32(), self.screen.dec(1))?;
                 self.send(&encoded, &format!("key:{spec}"))?;
-                self.pump_for(gap)?;
+                if !self.hurry() {
+                    self.pump_for(gap)?;
+                }
             }
         } else if let Some(text) = str_field(step, "text") {
             let char_gap = u64_field(step, "charGapMs", 0);
@@ -439,17 +475,38 @@ impl Runner {
         } else if step.get("snapshot").is_none() {
             return Err(format!("step has no action: {step}"));
         }
+        let acted = self.ms();
         if settle && step.get("settle") != Some(&Value::Bool(false)) {
             let quiet = u64_field(step, "quietMs", self.quiet_ms);
             let max = u64_field(step, "maxMs", self.max_ms);
             let by = self.settle(quiet, max)?;
             outcome.insert("settledBy".into(), json!(by));
         }
+        let settled = self.ms();
+        let timing = json!({
+            "label": label,
+            "kind": ACTIONS.iter().find(|kind| step.get(**kind).is_some()).copied().unwrap_or("?"),
+            "beginMs": begin,
+            "actionMs": acted - begin,
+            "settleMs": settled - acted,
+            "settledBy": outcome.get("settledBy"),
+            "matched": outcome.get("matched"),
+            "nKeys": step.get("keys").and_then(Value::as_array).map(Vec::len),
+            "outputSinceMs": self.last_output.duration_since(self.start).as_millis() as u64,
+        });
         let mut action = step.clone();
         if let Some(obj) = action.as_object_mut() {
             obj.remove("label");
         }
-        self.snapshot(&label, &action, Value::Object(outcome))
+        let record = self.snapshot(&label, &action, Value::Object(outcome))?;
+        let snapshot_ms = self.ms() - settled;
+        writeln!(
+            self.timing,
+            "{}",
+            json!({ "step": timing, "snapshotMs": snapshot_ms })
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(record)
     }
 }
 
@@ -525,6 +582,7 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         create("input.jsonl")?,
         create("steps.jsonl")?,
     );
+    let timing = create("timing.jsonl")?;
 
     let start = Instant::now();
     let (session, rx) = Session::spawn(
@@ -549,6 +607,8 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         ),
         parser: anstyle_parse::Parser::default(),
         out_dir: out_dir.to_path_buf(),
+        timing,
+        fast_after_exit: scenario.get("fastAfterExit") == Some(&Value::Bool(true)),
         raw,
         chunks,
         inputs,
@@ -598,6 +658,7 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
 
     // Cleanup is part of the record: say whether the program was still running.
     runner.step_index = steps.len();
+    let cleanup_begin = runner.ms();
     let still_running = runner.exit.is_none();
     if still_running {
         runner.session.terminate(0xC0DE);
@@ -616,6 +677,12 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         json!({}),
     )?;
     runner.session.join_reader();
+    let cleanup = json!({
+        "beginMs": cleanup_begin,
+        "ms": runner.ms() - cleanup_begin,
+        "stillRunning": still_running,
+    });
+    writeln!(runner.timing, "{}", json!({ "cleanup": cleanup })).map_err(|e| e.to_string())?;
 
     let final_fs: Vec<Value> = runner
         .observe
@@ -753,5 +820,109 @@ mod tests {
         let raw = std::fs::read(out.join("raw.vt")).unwrap();
         assert!(super::contains(&raw[..chunk_end as usize], b"ready-marker"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Runs a program that exits at once, then two keys 300 ms apart after its exit, with
+    /// `extra` added to the scenario, and returns the output directory.
+    fn keys_after_exit(name: &str, extra: serde_json::Value) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("conpty-capture-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let comspec =
+            std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into());
+        let mut scenario = serde_json::json!({
+            "executable": comspec,
+            "args": ["/d", "/s", "/c", "exit 0"],
+            "cwd": dir.to_string_lossy(),
+            "inheritEnv": ["SystemRoot"],
+            "size": { "columns": 80, "rows": 24 },
+            "steps": [
+                { "label": "exited", "waitExit": true, "timeoutMs": 10000, "required": true },
+                { "label": "keys", "keys": ["a", "b"], "gapMs": 300 }
+            ]
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            scenario[key] = value.clone();
+        }
+        let scenario_path = dir.join("scenario.json");
+        std::fs::write(&scenario_path, scenario.to_string()).unwrap();
+        let out = dir.join("out");
+        super::run(&scenario_path, &out).unwrap();
+        out
+    }
+
+    fn lines(path: &std::path::Path) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// The harness times of the keys step's writes and of its snapshot.
+    fn key_times(out: &std::path::Path) -> (Vec<u64>, u64) {
+        let writes = lines(&out.join("input.jsonl"))
+            .iter()
+            .filter(|input| input["step"] == 1)
+            .map(|input| input["atMs"].as_u64().unwrap())
+            .collect();
+        let snapshot = lines(&out.join("steps.jsonl"))[1]["atMs"].as_u64().unwrap();
+        (writes, snapshot)
+    }
+
+    #[test]
+    fn without_fast_after_exit_keys_after_exit_keep_their_gap_and_quiet_window() {
+        let out = keys_after_exit("slow-exit", serde_json::json!({}));
+        let (writes, snapshot) = key_times(&out);
+        assert_eq!(writes.len(), 2);
+        assert!(writes[1] - writes[0] >= 300, "{writes:?}");
+        // The gap after the last key, then 400 ms without output.
+        assert!(snapshot - writes[1] >= 700, "{writes:?} {snapshot}");
+        let _ = std::fs::remove_dir_all(out.parent().unwrap());
+    }
+
+    #[test]
+    fn fast_after_exit_skips_key_gaps_and_settles_on_50_ms_once_the_program_exited() {
+        let out = keys_after_exit("fast-exit", serde_json::json!({ "fastAfterExit": true }));
+        let (writes, snapshot) = key_times(&out);
+        assert_eq!(writes.len(), 2);
+        assert!(writes[1] - writes[0] < 300, "{writes:?}");
+        assert!(snapshot - writes[1] >= 50, "{writes:?} {snapshot}");
+        assert!(snapshot - writes[1] < 300, "{writes:?} {snapshot}");
+        let cleanup = lines(&out.join("timing.jsonl")).pop().unwrap();
+        assert!(
+            cleanup["cleanup"]["ms"].as_u64().unwrap() < 500,
+            "{cleanup}"
+        );
+        let _ = std::fs::remove_dir_all(out.parent().unwrap());
+    }
+
+    #[test]
+    fn timing_has_a_line_per_step_and_one_for_the_cleanup() {
+        let out = keys_after_exit("timing", serde_json::json!({}));
+        let timing = lines(&out.join("timing.jsonl"));
+        assert_eq!(timing.len(), 3, "{timing:?}");
+        let keys = &timing[1]["step"];
+        assert_eq!(keys["label"], "keys");
+        assert_eq!(keys["kind"], "keys");
+        assert_eq!(keys["nKeys"], 2);
+        assert_eq!(keys["settledBy"], "quiet");
+        assert!(keys["actionMs"].as_u64().unwrap() >= 600, "{keys}");
+        assert!(keys["settleMs"].as_u64().unwrap() >= 400, "{keys}");
+        for field in ["beginMs", "outputSinceMs"] {
+            assert!(keys[field].is_u64(), "{field}: {keys}");
+        }
+        assert!(timing[1]["snapshotMs"].is_u64());
+        let exited = &timing[0]["step"];
+        assert_eq!(exited["kind"], "waitExit");
+        assert_eq!(exited["matched"], true);
+        let cleanup = &timing[2]["cleanup"];
+        assert_eq!(cleanup["stillRunning"], false);
+        assert!(
+            cleanup["beginMs"].is_u64() && cleanup["ms"].is_u64(),
+            "{cleanup}"
+        );
+        let _ = std::fs::remove_dir_all(out.parent().unwrap());
     }
 }

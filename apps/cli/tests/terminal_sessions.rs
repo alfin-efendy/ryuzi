@@ -17,8 +17,8 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_restored, assert_rows, assert_screen, cell_width, exit_by_ctrl_c_twice, fixture_rows,
-    keys, resize, row, sleep, substitute, text, tree, wait_exit, wait_for, Capture, Probe, Step,
-    COMMAND, LOGO, PRODUCT, VERSION,
+    keys, quick, resize, row, sleep, substitute, text, tree, wait_exit, wait_for, Capture, Probe,
+    Step, COMMAND, CONSENT_QUIET_MS, LOGO, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -3104,7 +3104,7 @@ fn bare_resume_lists_previews_and_reopens_only_shell_sessions_in_this_project() 
         .find(|&at| at > resumed.snapshot_time("before expiry"))
         .unwrap();
     assert!((9500..=10500).contains(&(expired - first)));
-    assert_eq!(start["title"].str(), format!("✳ {PRODUCT}"));
+    assert_eq!(start["title"].str(), format!("▜ {PRODUCT}"));
     assert_eq!(row(start, 6), "❯ Bravo topic.");
     assert_eq!(row(start, 8), "● Bravo reply.");
     assert_eq!(row(start, 37), "❯ ");
@@ -3555,6 +3555,7 @@ fn the_shell_forks_history_without_changing_the_parent() {
                 "confirm transfer",
                 "Send conversation history to anthropic?",
             ),
+            sleep("consent ready", CONSENT_QUIET_MS),
             keys("decline", &["Enter"]),
             wait_exit("declined"),
         ],
@@ -3680,6 +3681,7 @@ fn a_reopened_export_masks_a_key_the_new_process_no_longer_has() {
             "changed endpoint",
             "Send conversation history to anthropic?",
         ),
+        sleep("consent ready", CONSENT_QUIET_MS),
         keys("approve transfer", &["Up", "Enter"]),
         wait_for("restored", "Echoed credential"),
         text("export", "/export reopened.txt"),
@@ -3845,7 +3847,14 @@ fn permissions_panel_session_rule_delete() {
             sleep("idle", 1500),
             text("prompt", "SESSION_RULE_PROMPT"),
             keys("send", &["Enter"]),
-            wait_for("question", "Do you want to proceed?"),
+            wait_for("question shown", "Do you want to proceed?"),
+            // The call's row blinks while the question waits (BLINK, 500 ms, in
+            // apps/cli/src/adapters/input/tui/conversation.rs); the recording shows it in its blank
+            // phase. The snapshot is taken when that phase is drawn.
+            quick(wait_for(
+                "question",
+                fixture["screens"]["question"]["rows"]["8"].str(),
+            )),
             keys("select-opt2", &["Down"]),
             keys("approve", &["Enter"]),
             wait_for("after-read", "SESSION_RULE_DONE"),

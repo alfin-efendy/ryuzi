@@ -232,6 +232,8 @@ pub struct Commands {
     bash: Option<std::path::PathBuf>,
     /// Whether the interactive shell runs the hooks, which their environment names.
     shell: bool,
+    /// Whether `disableAllHooks` turned every hook off.
+    disabled: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -356,7 +358,13 @@ impl Commands {
         }
         withheld.retain(|(_, count)| *count > 0);
         if disabled {
-            return (empty(), withheld);
+            return (
+                Self {
+                    disabled,
+                    ..empty()
+                },
+                withheld,
+            );
         }
         commands.resolve_shell();
         (commands, withheld)
@@ -844,6 +852,10 @@ impl Handler {
 }
 
 impl PromptHooks for Commands {
+    fn all_off(&self) -> bool {
+        self.disabled
+    }
+
     fn run(
         &mut self,
         input: &Input<'_>,

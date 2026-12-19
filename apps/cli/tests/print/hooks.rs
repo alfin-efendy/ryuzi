@@ -295,6 +295,85 @@ fn trusted_project_start_and_prompt() {
     }
 }
 
+/// enabled-plugins-and-disable-all-hooks-print.json, cases 0 to 4: when `disableAllHooks` turns
+/// the hooks off (cases 0 to 3), one system/ui_invalidate with event ui.render comes just before
+/// system/init and no hook record is written; with a project `false` over a user `true` (case 4)
+/// the hooks run and none is written. The recording gives the record as text only, so its type,
+/// subtype, event and place are compared.
+#[test]
+fn disable_all_hooks_writes_ui_invalidate_as_recorded() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json"
+    ))
+    .unwrap();
+    let start: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/extensions/session-start-and-prompt-submit-hooks-print.json"
+    ))
+    .unwrap();
+    let hook = start["contributions"]["workspace"][".claude/hooks/c10-hook.sh"]
+        .as_str()
+        .unwrap();
+    let (hooks, _) = fixture["contributions"]["hooks"]
+        .as_str()
+        .unwrap()
+        .split_once(", used as")
+        .unwrap();
+    let hooks = hooks.replace(".claude/", ".ryuzi/");
+    let argv: Vec<&str> = fixture["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|arg| arg.as_str().unwrap())
+        .collect();
+    for case in &fixture["cases"].as_array().unwrap()[..5] {
+        let name = case["name"].as_str().unwrap();
+        let dirs = FreshDirs::new();
+        fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        let project = dirs.workspace.join(".ryuzi");
+        fs::create_dir_all(project.join("hooks")).unwrap();
+        fs::write(project.join("hooks/c10-hook.sh"), hook).unwrap();
+        let settings = |member: &str| {
+            (case.get(member)).map(|text| text.as_str().unwrap().replace("{hooks}", &hooks))
+        };
+        if let Some(text) = settings("userSettings") {
+            fs::write(dirs.dir("config").join("settings.json"), text).unwrap();
+        }
+        if let Some(text) = settings("projectSettings") {
+            fs::write(project.join("settings.json"), text).unwrap();
+        }
+        let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+        let records = lines(&print(&dirs, &mock, &argv));
+        requests(mock, 1);
+        let at = |subtype: &str| -> Vec<usize> {
+            (records.iter().enumerate())
+                .filter(|(_, record)| record["subtype"] == subtype)
+                .map(|(index, _)| index)
+                .collect()
+        };
+        let init = at("init");
+        assert_eq!(init.len(), 1, "{name}");
+        let hook_records = (records.iter())
+            .filter(|record| {
+                record["subtype"]
+                    .as_str()
+                    .is_some_and(|s| s.starts_with("hook_"))
+            })
+            .count();
+        let invalidated = at("ui_invalidate");
+        if case["expect"]["hooksRun"] == "none" {
+            assert_eq!(invalidated.len(), 1, "{name}");
+            assert_eq!(invalidated[0] + 1, init[0], "{name}");
+            let record = &records[invalidated[0]];
+            assert_eq!(record["type"], "system", "{name}");
+            assert_eq!(record["event"], "ui.render", "{name}");
+            assert_eq!(hook_records, 0, "{name}");
+        } else {
+            assert_eq!(invalidated, Vec::<usize>::new(), "{name}");
+            assert_ne!(hook_records, 0, "{name}");
+        }
+    }
+}
+
 fn typed(disable: bool) {
     // prompt-submit-context-and-disable-all-hooks-print.json, h2-prompt-context and h2-disable.
     let dirs = FreshDirs::new();
@@ -584,6 +663,14 @@ fn successful_pair(records: &[Value], event: &str, tag: &str) {
         0,
         "success",
     );
+}
+
+/// The records after the system/ui_invalidate that comes first when disableAllHooks turns the
+/// hooks off (enabled-plugins-and-disable-all-hooks-print.json, cases 0 to 3).
+fn invalidated(records: &[Value]) -> &[Value] {
+    assert_eq!(records[0]["subtype"], "ui_invalidate");
+    assert_eq!(records[0]["event"], "ui.render");
+    &records[1..]
 }
 
 fn reply(records: &[Value], text: &str) {
@@ -1053,7 +1140,12 @@ fn inline_session_start_respects_settings() {
             }
         }
         let (records, body) = inline_start(&dirs, &[]);
-        reply(&records, "Mock reply.");
+        let records = if [personal, project, local].contains(&Some(&disabled)) {
+            invalidated(&records)
+        } else {
+            &records
+        };
+        reply(records, "Mock reply.");
         assert_eq!(
             records[0]["plugins"].as_array().unwrap().len(),
             usize::from(loaded)
@@ -1417,7 +1509,7 @@ fn print_hook_startup_matchers_and_disable() {
     let mut config = json!({"hooks":{"SessionStart":groups}, "disableAllHooks":true});
     let mock = MockProvider::start(dirs.harness(), "Mock reply.");
     user(&dirs, &config);
-    reply(&stream(&dirs, &mock, false), "Mock reply.");
+    reply(invalidated(&stream(&dirs, &mock, false)), "Mock reply.");
     assert!(!dirs.workspace.join("ran").exists());
     assert!(!dirs.dir("config").join("session-env").exists());
     config["disableAllHooks"] = json!(false);

@@ -10,8 +10,8 @@ use std::time::Instant;
 use super::super::keys::{Input, Key, Parser, ESCAPE_HOLD};
 use super::super::view::{COMMAND, PRODUCT};
 use super::{
-    mode, reader, write, HISTORY_QUIET, MOUSE, PASTE_IDLE, RESET_MOUSE, RESET_SHELL_MODES,
-    RESUMED_MODES, RESUME_AFTER, SHELL_MODES, SPARE_ROW,
+    mode, progress, reader, title, write, HISTORY_QUIET, MOUSE, PASTE_IDLE, RESET_MOUSE,
+    RESET_SHELL_MODES, RESUMED_MODES, RESUME_AFTER, SHELL_MODES, SPARE_ROW,
 };
 
 /// What the console reports.
@@ -149,7 +149,7 @@ impl Console {
             last_read: Instant::now(),
             dialog_interrupt: None,
         };
-        write(&format!("\x1b]0;{COMMAND}\x07{SHELL_MODES}\x1b[?25l"))?;
+        write(&format!("{}{SHELL_MODES}\x1b[?25l", title(COMMAND)))?;
         Ok(console)
     }
 
@@ -231,7 +231,7 @@ impl Console {
                             self.parser = Parser::default();
                         }
                         if !self.parser.pasting()
-                            && (Parser::starts_escape(&text) || text.contains('\x03'))
+                            && (Parser::starts_escape(&text) || Parser::interrupts(&text))
                         {
                             self.input_frame = frame;
                             let inputs = self.parser.push_waiting(&text, at);
@@ -556,11 +556,13 @@ impl Console {
         result
     }
 
-    /// Enters the alternate screen, clears it, turns on mouse reporting and sets the title.
+    /// Enters the alternate screen, clears it, turns on mouse reporting and names the title after
+    /// the product, which the shell then marks with its glyph.
     pub fn enter_alternate(&mut self) -> io::Result<()> {
         self.alternate = true;
         write(&format!(
-            "\x1b[?1049h\x1b[2J{MOUSE}\x1b]0;✳ {PRODUCT}\x07\x1b[?25l"
+            "\x1b[?1049h\x1b[2J{MOUSE}{}\x1b[?25l",
+            title(PRODUCT)
         ))
     }
 
@@ -571,10 +573,21 @@ impl Console {
         write(&format!("{RESET_MOUSE}\x1b[?1049l"))
     }
 
-    /// Sets the composer's title on the main screen and hides the cursor, which a dropped
-    /// ratatui terminal shows.
+    /// Resets the input modes as an exit does, while the main screen is handed over to the
+    /// fullscreen renderer (fixtures/terminal/kept-classic-frame-after-tui.json).
+    pub fn reset_modes(&self) -> io::Result<()> {
+        write(&format!("{RESET_MOUSE}{RESET_SHELL_MODES}"))
+    }
+
+    /// Sets the shell's input modes again, as a launch does.
+    pub fn set_modes(&self) -> io::Result<()> {
+        write(SHELL_MODES)
+    }
+
+    /// Names the title after the product on the main screen and hides the cursor, which a
+    /// dropped ratatui terminal shows.
     pub fn start_inline(&self) -> io::Result<()> {
-        write(&format!("\x1b]0;✳ {PRODUCT}\x07\x1b[?25l"))
+        write(&format!("{}\x1b[?25l", title(PRODUCT)))
     }
 
     /// Restores the terminal's modes, shows the cursor, clears the title and returns the console
@@ -609,7 +622,11 @@ impl Console {
         if self.alternate {
             text.push_str("\x1b[?1049l");
         }
-        text.push_str(&format!("\x1b[?25h{RESET_SHELL_MODES}\x1b]0;\x07"));
+        text.push_str(&format!(
+            "\x1b[?25h{RESET_SHELL_MODES}{}{}",
+            progress::at_exit(),
+            title("")
+        ));
         let written = write(&text);
         self.modes.cooked();
         written
